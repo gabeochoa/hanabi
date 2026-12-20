@@ -1647,6 +1647,26 @@ static void test_a_hidden_artifact_keeps_its_row_marked_and_a_stale_hide_is_igno
     CHECK(out[2].artifact().file_count == 1);
 }
 
+static void test_an_artifact_registration_is_bookkeeping_not_a_row() {
+    std::printf("test_an_artifact_registration_is_bookkeeping_not_a_row\n");
+    // Registration carries no audience, so it cannot say this reader was
+    // shown anything. It used to draw its own wire name as a muted row
+    // beside every artifact, with a drift line to match.
+    const std::string reply = R"({"type":"page","frames":[
+      {"seq":1,"event":{"type":"artifacts.artifact_registered","artifact_id":"art-9"}},
+      {"seq":2,"event":{"type":"artifact_created","title":"Chart",
+                "lineage":{"artifact_id":"art-9"},
+                "version":{"version_id":"v1","source":{"payload":{"files":[
+                    {"path":"c.png","mime":"image/png","bytes_len":10}]}}}}},
+      {"seq":3,"event":{"type":"artifacts.artifact_registered","artifact_id":"art-never-shown"}},
+      {"seq":4,"event":{"type":"artifact_shown","artifact_id":"art-9","version_id":"v1","audience":"to_client"}}
+    ]})";
+    const auto out = parse_page_frames(reply);
+    CHECK(out.size() == 1);
+    CHECK(out[0].kind == api::EventKind::Artifact);
+    CHECK(out[0].artifact().id == "art-9");
+}
+
 static void test_a_compaction_round_is_reported_while_it_runs() {
     // The ephemeral carries the anchor on every re-stage and the reading only
     // once the summarizer has one; a field the wire left out stays out of the
@@ -3640,6 +3660,7 @@ int main() {
     test_the_artifact_fetch_stops_at_the_cap_before_the_body_arrives();
     test_a_refused_artifact_credential_is_dropped_and_retried_once();
     test_a_hidden_artifact_keeps_its_row_marked_and_a_stale_hide_is_ignored();
+    test_an_artifact_registration_is_bookkeeping_not_a_row();
     test_declared_tool_calls_that_did_not_run_are_counted_on_the_run_terminal();
     test_a_delivered_input_is_labelled_by_its_source_kind();
     test_a_detached_session_ends_the_connection();
