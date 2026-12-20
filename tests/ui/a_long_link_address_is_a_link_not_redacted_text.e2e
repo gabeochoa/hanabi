@@ -1,0 +1,29 @@
+# A long address used to come back masked: the transcript redactor treated
+# the `//host/path…` run inside an ordinary https URL as an opaque token, so
+# the mask landed mid-address and the link parser gave up, leaving literal
+# text like `[label](https://…[redacted])` on screen — the reference's
+# recording. The redactor now masks only credential shapes, so every link
+# below renders as its label while the fake bearer token on the same reply
+# still masks.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MD_DEMO=links HANABI_OPEN=rlinks
+
+require_thread rlinks
+wait_frames 20
+
+# The labels render; no literal link syntax leaks through.
+expect_text "#689"
+expect_text "the install guide"
+expect_no_text "](https"
+
+# The table cell holds the link's label, not the raw markdown.
+assert_any_ui md_table_cell text="#689"
+
+# The bare and query addresses render as their full text, unmasked.
+expect_text "https://example.com/getting-started/installation-guide"
+expect_text "?q=hello+world&page=2"
+
+# The other direction: the fake credential on the same reply stays masked.
+expect_text "Bearer"
+expect_no_text "abcdef0123456789abcdef0123456789"

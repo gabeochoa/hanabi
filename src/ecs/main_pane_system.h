@@ -75,6 +75,7 @@
 #include "../util/wrap_count.h"
 #include "transcript_ledger.h"
 #include "transcript_render_cache.h"
+#include "redact_secrets.h"
 #include "composer_strip.h"
 #include "surface_tabs.h"
 #include "search_panel.h"
@@ -1546,61 +1547,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return out;
     }
 
-    // Display-only secret redaction for transcript text. Conversation content
-    // can contain real credentials a user pasted or a tool echoed (e.g. an
-    // "export NAVI_API_KEY=…" line, a JWT, a bearer token) — hanabi should not
-    // render those in the clear. This masks the obvious high-signal shapes and
-    // is applied ONLY at render time (the underlying api::Message is untouched,
-    // so a copy/export of the real data is unaffected — this is about not
-    // shoulder-surfing a secret on screen). Conservative: only long opaque
-    // tokens are masked, so normal prose is never mangled.
+    // Display-only secret redaction for transcript text. Delegates to
+    // hanabi::redact::redact_secrets (src/ecs/redact_secrets.h), which masks
+    // only credential-shaped values and never breaks link structure — the
+    // previous length-based mask fired on ordinary https URLs and left
+    // literal "[label](https://…•••[redacted])" text on screen.
     static std::string redact_secrets(const std::string& in) {
-        std::string out;
-        out.reserve(in.size());
-        const std::string kMask = "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"
-                                  "[redacted]";  // ••• [redacted]
-        auto is_tok = [](char c) {
-            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-                   (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
-                   c == '+' || c == '/' || c == '=';
-        };
-        size_t i = 0, n = in.size();
-        while (i < n) {
-            // A markdown image line keeps its address: it is drawn as a
-            // picture or a chip whose button needs the real source, and a long
-            // path or file id is not a credential's shape in that position.
-            if (i == 0 || in[i - 1] == '\n') {
-                const size_t e = in.find('\n', i);
-                const size_t end = e == std::string::npos ? n : e;
-                if (hanabi::md_image::parse_line(std::string_view(in.data() + i, end - i))) {
-                    out.append(in, i, end - i);
-                    i = end;
-                    continue;
-                }
-            }
-            // Scan the next run of token-ish chars.
-            if (is_tok(in[i])) {
-                size_t j = i;
-                while (j < n && is_tok(in[j])) ++j;
-                const size_t len = j - i;
-                std::string_view tok(in.data() + i, len);
-                // Mask a JWT (starts "eyJ" and long) or any very long opaque
-                // token (>= 24 chars with no space) — the shapes real API keys
-                // / bearer tokens / session ids take. Under the threshold we
-                // keep the text verbatim so ordinary words are never touched.
-                const bool jwt = len >= 12 && tok.substr(0, 3) == "eyJ";
-                if (jwt || len >= 32) {
-                    out += kMask;
-                } else {
-                    out.append(in, i, len);
-                }
-                i = j;
-            } else {
-                out.push_back(in[i]);
-                ++i;
-            }
-        }
-        return out;
+        return hanabi::redact::redact_secrets(in);
     }
 
     // Strip inline-markdown DELIMITERS from a display string so the body reads
