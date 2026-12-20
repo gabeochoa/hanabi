@@ -210,7 +210,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_custom_text_color(selected ? theme::text_primary()
                                                      : theme::text_secondary())
-                    .with_font_size(theme::type::BODY)
+                    .with_font_size(theme::type::CHROME_BODY)
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
                     .with_render_layer(11)

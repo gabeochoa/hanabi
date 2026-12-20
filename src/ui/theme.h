@@ -1,387 +1,539 @@
 #pragma once
 
-// Hanabi color theme.
+// Hanabi's theme: eleven declared colours, and everything else derived.
 //
-// All colors flow from a SINGLE swappable token set (`Tokens`). Two variants
-// ship — a dark palette (the anchor / default) and a light palette — and the
-// active set is chosen at runtime via theme::set_mode(). The token values
-// mirror the design mock's CSS custom properties one-to-one.
+// The reference declares eleven colours per theme, which is the single most
+// useful fact about its design system and the one hanabi hadn't taken. It used
+// to store a flat table of UI-specific hexes per palette, so a colour the
+// reference derives — text secondary, a link, the code palette, the bed under
+// the cards — was either baked for one theme or simply wrong. The dark code
+// background was the clearest case: hanabi matched the declared base to the
+// byte, and no theme draws that base.
 //
-// The historical inline color names (theme::SIDEBAR_BG etc.) are preserved as
-// thin accessors that read the active token set, so existing call sites keep
-// working while the whole palette becomes runtime-swappable.
+// So the shape here is the reference's. `ThemeDefinition` carries the eleven
+// colours and the few catalogued exceptions, `resolve()` runs the rules in
+// color_math.h over them, and `Tokens` is the resolved palette plus the named
+// fields call sites already read. Those fields are an adapter, not a second
+// source of truth: adding a theme means adding eleven colours, never another
+// table. Geometry lives in design_tokens.h for the same reason.
+//
+// Pane and chrome stay apart. `PaneScope` swaps the active palette for one
+// pane's own colours, while `chrome_tokens()` keeps furniture on the app
+// theme, which is what lets two themed conversations sit side by side without
+// repainting the sidebar. A tab strip is the interesting middle case — it
+// derives from the selected pane's canvas, so a light conversation inside a
+// dark window gets a light bar over a dark bed — and `shell_for()` takes the
+// canvas for exactly that reason.
 
 #include "../util/atlas_guard.h"
 #include "../util/prof.h"
 #include "../util/text_cache.h"
 #include "appearance_sink.h"
+#include "color_math.h"
+#include "design_tokens.h"
 #include "font_system.h"
 #include <afterhours/src/drawing_helpers.h>
 
+#include <array>
 #include <bitset>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace theme {
 
 using Color = afterhours::Color;
+using color::Rgb;
 
 enum class Mode { Dark, Light };
 
-// The complete token set. Adding a color means adding one field here and one
-// value in each of the two palettes below — nothing else in the app hardcodes
-// a color.
+// The eleven colours a theme declares. The aliases matter when reading drawing
+// code: header and sidebar are the surface, your bubble is the accent surface,
+// the agent bubble is elevated, and attention is warning. Muted here is the
+// DECLARED muted, which isn't text secondary in the light default.
+struct DeclaredColors {
+    Rgb background;      // canvas
+    Rgb surface;         // header, sidebar
+    Rgb accent_surface;  // your bubble
+    Rgb elevated;        // the agent bubble
+    Rgb accent;
+    Rgb highlight;  // violet in both defaults; orange stays on warning
+    Rgb success;
+    Rgb warning;  // attention
+    Rgb danger;
+    Rgb text_primary;
+    Rgb muted;
+};
+
+struct ThemeDefinition {
+    const char* name = "";
+    DeclaredColors colors;
+    // Catalogued fills, where a theme names its own rather than taking the
+    // deepening. A theme with an on-accent override keeps its fills raw.
+    std::optional<Rgb> accent_fill;
+    std::optional<Rgb> danger_fill;
+    std::optional<Rgb> on_accent;
+};
+
+enum class Tone { Accent, Highlight, Success, Warning, Danger };
+
+struct ToneColors {
+    Rgb tinted_ink;  // corrected for a 16% tint on the surface
+    Rgb filled;      // deepened until white clears 4.5:1
+};
+
+// Ground opacities over a backdrop, from the legibility maths rather than a
+// table. With no backdrop every one of these is 1, and while the window is
+// translucent chrome over the ground stays solid instead of stacking
+// translucency on translucency.
+struct GroundOpacities {
+    double user_bubble = 1.0;
+    double agent_bubble = 1.0;
+    double sidebar = 1.0;
+    double settings = 1.0;
+    double composer_strip = 1.0;
+    double composer_dock = 1.0;
+    double window_floor_canvas = 1.0;
+    double window_floor_surface = 1.0;
+};
+
+// One palette, resolved. Colours stay unrounded (see color_math.h), so a
+// composite of a derived ink doesn't inherit a rounding it never had.
+struct ResolvedColors {
+    DeclaredColors declared;
+    bool dark = true;
+    Rgb text_secondary;
+    double tertiary_alpha = opacity::kTertiaryStart;
+    Rgb link;
+    Rgb accent_fill;
+    Rgb danger_fill;
+    Rgb highlight_fill;
+    Rgb switch_off_track;
+    Rgb switch_off_knob;
+    Rgb chip_on_ink;
+    Rgb on_accent;
+    std::array<ToneColors, 5> tones{};
+    color::SyntaxColors syntax;
+    GroundOpacities grounds;
+};
+
+// The shell's colours for one canvas. Bed and stage come from the app theme's
+// canvas; a tab strip passes the selected pane's.
+struct ShellColors {
+    Rgb bed;
+    Rgb bar;
+    Rgb stage;         // also the selected outer tab
+    Rgb mini_selected;
+    color::Rgba inactive;
+    color::Rgba inactive_hover;
+    color::Rgba veil;  // bed over a backdrop
+};
+
+inline ShellColors shell_for(Rgb canvas) {
+    ShellColors out;
+    out.bed = color::shaded(canvas, 0.45, 0.14);
+    out.bar = color::shaded(canvas, 0.28, 0.07);
+    out.stage = color::lifted(canvas, 0.17, 0.07);
+    out.mini_selected = color::lifted(canvas, 0.25, 0.13);
+    out.inactive = {color::shaded(canvas, 0.18, 0.05), opacity::kInactiveTab};
+    out.inactive_hover = {color::lifted(canvas, 0.07, 0.09),
+                          opacity::kInactiveTabHover};
+    out.veil = {out.bed, opacity::kBackdropVeilBed};
+    return out;
+}
+
+inline Rgb tone_declared(const DeclaredColors& c, Tone tone) {
+    switch (tone) {
+        case Tone::Accent: return c.accent;
+        case Tone::Highlight: return c.highlight;
+        case Tone::Success: return c.success;
+        case Tone::Warning: return c.warning;
+        case Tone::Danger: return c.danger;
+    }
+    return c.accent;
+}
+
+namespace detail {
+
+// The declared syntax bases, which no theme draws. They're here because the
+// derivation needs their hues; the background in each is carried only so the
+// struct is whole, and nothing reads it.
+inline color::SyntaxColors syntax_base(bool dark) {
+    const auto rgb = [](int r, int g, int b) {
+        return color::from_color(Color{static_cast<unsigned char>(r),
+                                       static_cast<unsigned char>(g),
+                                       static_cast<unsigned char>(b), 255});
+    };
+    if (dark)
+        return {rgb(0x04, 0x07, 0x0C), rgb(0xE6, 0xED, 0xF3),
+                rgb(0xC7, 0x92, 0xEA), rgb(0x7F, 0xD9, 0x8C),
+                rgb(0x8B, 0x9B, 0xA5), rgb(0xF5, 0x93, 0x56),
+                rgb(0x5C, 0xC6, 0xF0), rgb(0xEB, 0xD8, 0x6B),
+                rgb(0xF0, 0x9A, 0xA8)};
+    return {rgb(0xD8, 0xDF, 0xE8), rgb(0x12, 0x14, 0x17),
+            rgb(0x7A, 0x21, 0xA8), rgb(0x1A, 0x63, 0x38),
+            rgb(0x4A, 0x58, 0x60), rgb(0x9E, 0x36, 0x00),
+            rgb(0x0B, 0x5C, 0x8A), rgb(0x63, 0x50, 0x00),
+            rgb(0x98, 0x21, 0x4F)};
+}
+
+// The accent hues rotate against: the dark default's for dark themes, the
+// light default's for light ones.
+inline Rgb syntax_reference_accent(bool dark);
+
+}  // namespace detail
+
+inline ResolvedColors resolve(const ThemeDefinition& definition) {
+    const DeclaredColors& c = definition.colors;
+    ResolvedColors out;
+    out.declared = c;
+    out.dark = color::is_dark(c.background);
+    out.text_secondary =
+        color::secondary_ink(c.muted, c.background, c.surface, c.accent);
+    out.tertiary_alpha = color::tertiary_alpha(c.muted, c.background, c.surface);
+    out.link = color::link_ink(c.accent, c.text_primary, c.background);
+    // Accent and danger deepen until white clears 5:1. Highlight stops at
+    // 4.5:1, which is why the send disc is brighter than a primary button.
+    if (definition.on_accent.has_value()) {
+        out.accent_fill = definition.accent_fill.value_or(c.accent);
+        out.danger_fill = definition.danger_fill.value_or(c.danger);
+    } else {
+        out.accent_fill =
+            definition.accent_fill.value_or(color::deepened(c.accent, 5.0));
+        out.danger_fill =
+            definition.danger_fill.value_or(color::deepened(c.danger, 5.0));
+    }
+    out.highlight_fill = color::deepened(c.highlight, 4.5);
+    out.on_accent = definition.on_accent.value_or(color::kWhite);
+    out.switch_off_track = color::switch_off_track(c.muted, c.background, c.surface);
+    out.switch_off_knob =
+        color::luminance(out.switch_off_track) > color::kDirectionFlipLuminance
+            ? color::kBlack
+            : color::kWhite;
+    {
+        const std::array<Rgb, 2> surfaces{c.background, c.surface};
+        out.chip_on_ink =
+            color::ink_on_tint(c.accent, surfaces, opacity::kChipFill);
+    }
+    for (std::size_t i = 0; i < out.tones.size(); ++i) {
+        const Rgb tone = tone_declared(c, static_cast<Tone>(i));
+        const std::array<Rgb, 1> surface{c.surface};
+        out.tones[i] = {
+            color::ink_on_tint(tone, surface, opacity::kTintedPillOn),
+            color::deepened(tone, 4.5)};
+    }
+    out.syntax = color::derive_syntax(
+        c.background, c.elevated, c.accent,
+        detail::syntax_reference_accent(out.dark),
+        detail::syntax_base(out.dark), out.dark);
+
+    GroundOpacities& g = out.grounds;
+    const Rgb text = c.text_primary;
+    g.user_bubble = color::bubble_opacity(text, c.accent_surface, c.background);
+    g.agent_bubble = color::bubble_opacity(text, c.elevated, c.background);
+    const double bubble = std::max(g.user_bubble, g.agent_bubble);
+    const double own_surface = color::bubble_opacity(text, c.surface, c.background);
+    const double own_canvas = color::bubble_opacity(text, c.background, c.background);
+    // Light or dark here is the gamma-weighted test, the third distinct one.
+    const bool light = color::is_light_gamma(c.background);
+    const auto& strip_band = light ? transparency::kComposerStripLightBand
+                                   : transparency::kComposerStripDarkBand;
+    const auto& dock_band =
+        light ? transparency::kDockLightBand : transparency::kDockDarkBand;
+    g.sidebar = color::strip_opacity(bubble, own_surface,
+                                     transparency::kSidebarSettingsBand[0],
+                                     transparency::kSidebarSettingsBand[1]);
+    g.settings = color::strip_opacity(bubble, own_canvas,
+                                      transparency::kSidebarSettingsBand[0],
+                                      transparency::kSidebarSettingsBand[1]);
+    g.composer_strip =
+        color::strip_opacity(bubble, own_surface, strip_band[0], strip_band[1]);
+    g.composer_dock =
+        color::strip_opacity(bubble, own_surface, dock_band[0], dock_band[1]);
+    const std::array<Rgb, 2> desktops{color::kWhite, color::kBlack};
+    g.window_floor_canvas = color::fill_floor(text, c.background, desktops);
+    g.window_floor_surface = color::fill_floor(text, c.surface, desktops);
+    return out;
+}
+
+// The complete token set call sites read: the resolved palette, plus named
+// 8-bit fields built from it in tokens_from(). A field that's a composite
+// names its ground in that function, because a translucent token has no
+// single hex and storing one answer for every surface is how the old table
+// went wrong. Where a call site knows its own ground it should composite
+// there instead (hairline_on(), row_hover_on() and friends).
 struct Tokens {
+    const char* name = "";
+    ResolvedColors resolved;
+
     // Window chrome
     Color window_bg;
     Color sidebar_bg;
     Color panel_bg;    // transcript / main
-    Color panel_bg_2;  // search field, tab hover surfaces
+    Color panel_bg_2;  // search field ground, and hanabi's raised cards
     Color border;
     Color border_soft;
-    // The sidebar's section-header strip (VIEWS / FOLDERS). A named surface
-    // rather than a reuse of panel_bg_2, because the strip and the search field
-    // are measurably different colours on the reference.
     Color section_header_bg;
-    // The single hairline parting the sidebar from the main pane. Distinct from
-    // `border`: the vertical rail divider is measurably darker than the
-    // horizontal rules the rest of the app draws with border.
     Color divider;
 
     // Text
     Color text_primary;
     Color text_secondary;
-    Color text_faint;
+    Color text_faint;  // tertiary, still translucent
     Color empty_state_text;
 
     // Accent / interactive
     Color accent;
     Color accent_soft;
-    // Behind a find-in-conversation match. Warm rather than accent-coloured so
-    // a highlighted run cannot be mistaken for a link or a selected row.
     Color find_match;
-    // Behind selected text. Blue-grey, the desktop convention, and distinct
-    // from the warm find band so the two read differently when both are up.
     Color selection_bg;
-    // A work-tracker id that opens somewhere. Brighter than accent so an id
-    // reads as a link against body text rather than as emphasis, and it is the
-    // only underlined run in the transcript.
     Color link;
     Color button_primary;
     Color button_secondary;
-    Color hover_bg;
+    Color hover_bg;  // a ROW wash; buttons wash harder on a dark pane
     Color selected_bg;
     Color row_separator;
     Color focus_ring;
 
-    // Disabled
     Color disabled_bg;
     Color disabled_text;
     Color destructive;
-
-    // Attention dot
     Color dot;
 
-    // Tag chips (fg over soft bg)
+    // Tag chips: a tinted pill, the tone at 16% under its corrected ink
     Color tag_blocked_fg, tag_blocked_bg;
     Color tag_ready_fg, tag_ready_bg;
     Color tag_done_fg, tag_done_bg;
 
-    // On-BACKGROUND status hues (section headers, sidebar status glyphs) — a
-    // saturated red / green that reads as its HUE on the pane/sidebar bg. These
-    // are DISTINCT from tag_*_fg, which is the on-PILL chip-text color: on light
-    // the chip text is a very dark maroon (for contrast on a pale-pink pill),
-    // which reads as near-black when drawn on the light background instead. So a
-    // header/glyph needs its own mid-saturation hue that carries "red/green =
-    // urgent/ready" on both themes.
+    // On-background status hues, distinct from the on-pill inks above: a
+    // header or glyph needs a hue that carries its meaning on the plane.
     Color status_blocked, status_review;
 
-    // Message role accents (transcript)
     Color role_user, role_assistant, role_system, role_tool;
     Color bubble_user_bg, bubble_assistant_bg, bubble_other_bg;
-
-    // Session-list status pips (legacy)
     Color status_active, status_idle, status_archived;
 
-    // Fenced code blocks. A syntax palette is not the UI palette: it has to
-    // separate six roles from each other AND stay legible on the sunken code
-    // surface, so these are their own tokens rather than reused accents. Plain
-    // code keeps text_secondary, so an uncoloured language looks exactly as it
-    // did before.
-    Color syntax_keyword, syntax_type, syntax_string, syntax_comment,
-        syntax_number, syntax_punct;
-    // The fence's own surface. It is NOT window_bg, which is what the block
-    // used to fill with: inside a bubble that fills with something else, a
-    // window-coloured fence punches a hole through the bubble and reads as two
-    // bubbles with a gap. Puffin gives the fence its own token
-    // (PuffinTheme.Color.codeBackground -> the theme's syntax.background) and
-    // draws it a step DARKER than whatever it sits on.
+    // Fenced code, all of it derived
+    Color syntax_plain, syntax_keyword, syntax_type, syntax_string,
+        syntax_comment, syntax_number, syntax_function, syntax_property,
+        syntax_punct;
     Color code_bg;
 };
 
-// -------- Dark palette (anchor / default) --------
-//
-// The reference's DEFAULT theme, the reference's default dark theme: the theme a fresh install
-// wears (`ThemeManager.init` reads the `theme` default and falls back to that
-// name). Read from the theme table at the pinned source (fb84b1d4,
-// Sources/Models/Models.swift, `the theme table's dark default`), and confirmed against
-// the reference capture: the harness PNGs carry the display's ICC profile, and
-// converted to sRGB their two dominant surfaces are #0C141D and #171F2A --
-// `nightSky` and `headerBg` to the byte.
-//
-// The reference declares ELEVEN colours per theme and derives everything else
-// (its theme file): hairline = mutedText at 20 %, a selected row = accent at
-// 25 %, hover = text at 9 %, a tinted pill = a hue at 16 % -- so every derived
-// token below is that formula pre-blended over the surface it sits on (the
-// renderer cannot blend, gap #13), and the ones that stay translucent keep the
-// reference's alpha.
-//
-//   nightSky  #0D141D  window_bg / panel_bg -- the window and the transcript
-//   headerBg  #171F2A  sidebar_bg / section_header_bg -- the rail, the settings
-//                      pane list, the tab strip; panel_bg_2 (raised: the search
-//                      field's ground) is text at 6 % over it (SearchFieldChrome)
-//   naviBlue  #3B9EDB  accent (and everything that takes the accent hue)
-//   lightText #F7F9FC  text_primary
-//   mutedText #8B9BA5  text_secondary; text_faint is the same ink, and the
-//                      hairline is 20 % of it
-//   errorRed  #F14E53 / faroreGreen #3FBF7F / triforceGold #FC6C05 -- the
-//                      status hues, as the reference draws them on the plane
-//   sheikahSlate #1E2733 agent bubble, kokiriGreen #16323F user bubble
-//   syntax.background #04070C  code_bg
-//
-// Every byte below is the reference's declared value or its exact recipe.
-// Where a recipe lands under the 4.5:1 small-text bar (the reference's own
-// tinted pill puts danger text at 3.9:1 on the dark rail; on the light default
-// the pills land at 4.1-4.5:1), test_theme_contrast REPORTS it as a diagnostic
-// and does not fail: matching the reference is the accepted target, and a
-// colour changed to satisfy an older bar would be a colour the reference does
-// not have. docs/sidebar-parity.md lists those readings.
-inline const Tokens kDark = {
-    /*window_bg*/ {13, 20, 29, 255},   // #0D141D  nightSky
-    /*sidebar_bg*/ {23, 31, 42, 255},  // #171F2A  headerBg
-    /*panel_bg*/ {13, 20, 29, 255},    // #0D141D  the transcript is the window
-    /*panel_bg_2*/ {36, 44, 55, 255},  // #242C37  text 6 % on headerBg: the search field's ground (capture #232A35)
-    /*border*/ {38, 47, 56, 255},      // #262F38  hairline: mutedText 20 % on nightSky
-    /*border_soft*/ {139, 155, 165, 51},  // the same hairline, kept translucent
-    /*section_header_bg*/ {23, 31, 42, 255},  // #171F2A  headerBg
-    /*divider*/ {38, 47, 56, 255},            // #262F38  the rail's hairline
+inline Tokens tokens_from(const ThemeDefinition& definition) {
+    Tokens t;
+    t.name = definition.name;
+    t.resolved = resolve(definition);
+    const ResolvedColors& r = t.resolved;
+    const DeclaredColors& c = r.declared;
+    const auto paint = [](Rgb x, double a = 1.0) { return color::to_color(x, a); };
+    const auto on = [](Rgb x, Rgb ground, double o) {
+        return color::to_color(color::tinted(x, ground, o));
+    };
 
-    /*text_primary*/ {247, 249, 252, 255},   // #F7F9FC  lightText
-    /*text_secondary*/ {139, 155, 165, 255}, // #8B9BA5  mutedText
-    /*text_faint*/ {139, 155, 165, 255},     // the reference has one muted ink
-    /*empty_state_text*/ {139, 155, 165, 255},
+    t.window_bg = paint(c.background);
+    t.sidebar_bg = paint(c.surface);
+    t.panel_bg = paint(c.background);
+    // Text at 6% over the surface: the search field's ground. Hanabi's raised
+    // cards borrow it too, which is a surface decision rather than a token
+    // one, and it's left where it was.
+    t.panel_bg_2 = on(c.text_primary, c.surface, opacity::kSearchFieldGround);
+    t.border = on(r.text_secondary, c.background, opacity::kSeparator);
+    t.border_soft = paint(r.text_secondary, opacity::kSeparator);
+    t.section_header_bg = paint(c.surface);
+    t.divider = t.border;
 
-    /*accent*/ {59, 158, 219, 255},       // #3B9EDB  naviBlue
-    /*accent_soft*/ {59, 158, 219, 41},   // 16 % -- the reference's tinted pill
-    /*find_match*/ {252, 108, 5, 90},     // triforceGold band, hanabi's alpha
-    /*selection_bg*/ {59, 158, 219, 96},
-    /*link*/ {59, 158, 219, 255},         // the accent IS the link colour
-    /*button_primary*/ {59, 158, 219, 255},
-    /*button_secondary*/ {30, 39, 51, 255},  // #1E2733  sheikahSlate
-    /*hover_bg*/ {247, 249, 252, 23},     // 9 %  -- HoverHighlight.hoverOpacity
-    /*selected_bg*/ {32, 63, 86, 255},    // #203F56  accent 25 % on headerBg (capture: #223F56)
-    /*row_separator*/ {38, 47, 56, 255},  // the hairline
-    /*focus_ring*/ {59, 158, 219, 255},
+    t.text_primary = paint(c.text_primary);
+    t.text_secondary = paint(r.text_secondary);
+    t.text_faint = paint(c.muted, r.tertiary_alpha);
+    t.empty_state_text = paint(r.text_secondary);
 
-    /*disabled_bg*/ {30, 39, 51, 255},
-    /*disabled_text*/ {139, 155, 165, 160},
-    /*destructive*/ {241, 78, 83, 255},   // #F14E53  errorRed
+    t.accent = paint(c.accent);
+    t.accent_soft = paint(c.accent, opacity::kStatusTint);
+    // The find band takes the highlight hue. Its alpha is hanabi's own choice
+    // -- the reference doesn't state one for this surface -- and it's the
+    // alpha that shipped, so only the hue moves.
+    t.find_match = paint(c.highlight, r.dark ? 90.0 / 255.0 : 120.0 / 255.0);
+    t.selection_bg = paint(c.accent, r.dark ? 96.0 / 255.0 : 70.0 / 255.0);
+    t.link = paint(r.link);
+    t.button_primary = paint(r.accent_fill);
+    t.button_secondary = paint(c.elevated);
+    t.hover_bg = paint(c.text_primary, opacity::kRowHover);
+    t.selected_bg = on(c.accent, c.surface, opacity::kSelected);
+    t.row_separator = t.border;
+    t.focus_ring = paint(c.accent);
 
-    /*dot*/ {59, 158, 219, 255},
+    t.disabled_bg = paint(c.elevated);
+    t.disabled_text = paint(c.text_primary, opacity::kDisabledUnfilledContent);
+    t.destructive = paint(c.danger);
+    t.dot = paint(c.accent);
 
-    // A tinted pill, the reference's recipe exactly: the hue at 16 %
-    // (ToggleChip.Tint.onFill) under the hue as its text. Contrast on the
-    // pill is a diagnostic the tests REPORT, not a reason to change the byte.
-    /*tag_blocked_fg*/ {241, 78, 83, 255},    // errorRed
-    /*tag_blocked_bg*/ {241, 78, 83, 41},
-    /*tag_ready_fg*/ {63, 191, 127, 255},     // faroreGreen
-    /*tag_ready_bg*/ {63, 191, 127, 41},
-    // DONE is a SETTLED state: the muted ink, not a hue.
-    /*tag_done_fg*/ {139, 155, 165, 255},     // mutedText
-    /*tag_done_bg*/ {139, 155, 165, 41},
+    const auto pill = [&](Tone tone, Color& fg, Color& bg) {
+        fg = paint(r.tones[static_cast<std::size_t>(tone)].tinted_ink);
+        bg = paint(tone_declared(c, tone), opacity::kTintedPillOn);
+    };
+    pill(Tone::Danger, t.tag_blocked_fg, t.tag_blocked_bg);
+    pill(Tone::Success, t.tag_ready_fg, t.tag_ready_bg);
+    // Done is a settled state: the muted ink, not a hue.
+    t.tag_done_fg = paint(r.text_secondary);
+    t.tag_done_bg = paint(r.text_secondary, opacity::kTintedPillOn);
 
-    /*status_blocked*/ {241, 78, 83, 255},    // errorRed  (danger)
-    /*status_review*/ {63, 191, 127, 255},    // faroreGreen (success)
+    t.status_blocked = paint(c.danger);
+    t.status_review = paint(c.success);
+    t.role_user = paint(c.accent);
+    t.role_assistant = paint(c.success);
+    t.role_system = paint(c.highlight);
+    t.role_tool = paint(r.text_secondary);
+    t.bubble_user_bg = paint(c.accent_surface);
+    t.bubble_assistant_bg = paint(c.elevated);
+    t.bubble_other_bg = paint(c.surface);
+    t.status_active = paint(c.success);
+    t.status_idle = paint(c.warning);
+    t.status_archived = paint(r.text_secondary);
 
-    /*role_user*/ {59, 158, 219, 255},
-    /*role_assistant*/ {63, 191, 127, 255},
-    /*role_system*/ {252, 108, 5, 255},       // triforceGold (highlight)
-    /*role_tool*/ {139, 155, 165, 255},
-    /*bubble_user_bg*/ {22, 50, 63, 255},       // #16323F  kokiriGreen
-    /*bubble_assistant_bg*/ {30, 39, 51, 255},  // #1E2733  sheikahSlate
-    /*bubble_other_bg*/ {23, 31, 42, 255},      // headerBg
+    t.syntax_plain = paint(r.syntax.plain);
+    t.syntax_keyword = paint(r.syntax.keyword);
+    t.syntax_type = paint(r.syntax.type);
+    t.syntax_string = paint(r.syntax.string);
+    t.syntax_comment = paint(r.syntax.comment);
+    t.syntax_number = paint(r.syntax.number);
+    t.syntax_function = paint(r.syntax.function);
+    t.syntax_property = paint(r.syntax.property);
+    t.syntax_punct = paint(r.syntax.plain);
+    t.code_bg = paint(r.syntax.background);
+    return t;
+}
 
-    /*status_active*/ {63, 191, 127, 255},
-    /*status_idle*/ {252, 108, 5, 255},
-    /*status_archived*/ {139, 155, 165, 255},
+namespace detail {
+inline Rgb hex(int r, int g, int b) {
+    return color::from_color(Color{static_cast<unsigned char>(r),
+                                   static_cast<unsigned char>(g),
+                                   static_cast<unsigned char>(b), 255});
+}
+}  // namespace detail
 
-    // Syntax: the reference's declared `.night` palette (SyntaxPalette.night),
-    // which its derivation keeps when it already clears the code surface.
-    /*syntax_keyword*/ {199, 146, 234, 255},  // #C792EA
-    /*syntax_type*/ {92, 198, 240, 255},      // #5CC6F0
-    /*syntax_string*/ {127, 217, 140, 255},   // #7FD98C
-    /*syntax_comment*/ {139, 155, 165, 255},  // #8B9BA5
-    /*syntax_number*/ {245, 147, 86, 255},    // #F59356
-    /*syntax_punct*/ {139, 155, 165, 255},
-    // LAST: positional initializer, see the field order in Tokens.
-    /*code_bg*/ {4, 7, 12, 255},              // #04070C  syntax.background
-};
+// The two defaults, eleven colours each. The dark one catalogues its accent
+// and danger fills rather than taking the deepening; everything else about
+// both is derived, including the light default's text secondary and both code
+// palettes.
+inline const ThemeDefinition kDarkDefinition{
+    "dark",
+    {detail::hex(0x0D, 0x14, 0x1D), detail::hex(0x17, 0x1F, 0x2A),
+     detail::hex(0x16, 0x32, 0x3F), detail::hex(0x1E, 0x27, 0x33),
+     detail::hex(0x3B, 0x9E, 0xDB), detail::hex(0xB4, 0x8C, 0xF0),
+     detail::hex(0x3F, 0xBF, 0x7F), detail::hex(0xFC, 0x6C, 0x05),
+     detail::hex(0xF1, 0x4E, 0x53), detail::hex(0xF7, 0xF9, 0xFC),
+     detail::hex(0x8B, 0x9B, 0xA5)},
+    detail::hex(0x1F, 0x6F, 0xA8),
+    detail::hex(0xC7, 0x2B, 0x31),
+    std::nullopt};
 
-// -------- Light palette --------
-//
-// The reference's light default, the reference's default light theme (`the theme table's light default`, the
-// second of its ten named themes and the pale twin of Night). Same eleven
-// colours, same derivations, read from the same pinned source. The reference
-// does not follow the system appearance -- a reader picks a theme by name --
-// so hanabi's Light MODE wears Day the way Dark wears Night.
-//
-//   nightSky  #F7F9FC  window_bg / panel_bg
-//   headerBg  #FFFFFF  sidebar_bg / section_header_bg; panel_bg_2 = text 6 % over it
-//   naviBlue  #0B5C8A  accent
-//   lightText #121417  text_primary;  mutedText #5C6B73  text_secondary
-//   errorRed  #C1272D / faroreGreen #1E7A4C / triforceGold #8A5A00
-//   sheikahSlate #ECEFF3 agent bubble, kokiriGreen #DCEEF8 user bubble
-//   syntax.background #D8DFE8  code_bg
-inline const Tokens kLight = {
-    /*window_bg*/ {247, 249, 252, 255},   // #F7F9FC  nightSky
-    /*sidebar_bg*/ {255, 255, 255, 255},  // #FFFFFF  headerBg
-    /*panel_bg*/ {247, 249, 252, 255},    // #F7F9FC
-    /*panel_bg_2*/ {241, 241, 241, 255},  // #F1F1F1  text 6 % on headerBg: the search field's ground
-    /*border*/ {216, 221, 225, 255},      // #D8DDE1  mutedText 20 % on nightSky
-    /*border_soft*/ {92, 107, 115, 51},
-    /*section_header_bg*/ {255, 255, 255, 255},
-    /*divider*/ {216, 221, 225, 255},
+inline const ThemeDefinition kLightDefinition{
+    "light",
+    {detail::hex(0xF7, 0xF9, 0xFC), detail::hex(0xFF, 0xFF, 0xFF),
+     detail::hex(0xDC, 0xEE, 0xF8), detail::hex(0xEC, 0xEF, 0xF3),
+     detail::hex(0x0B, 0x5C, 0x8A), detail::hex(0x6B, 0x3F, 0xA0),
+     detail::hex(0x1E, 0x7A, 0x4C), detail::hex(0x8A, 0x5A, 0x00),
+     detail::hex(0xC1, 0x27, 0x2D), detail::hex(0x12, 0x14, 0x17),
+     detail::hex(0x5C, 0x6B, 0x73)},
+    std::nullopt,
+    std::nullopt,
+    std::nullopt};
 
-    /*text_primary*/ {18, 20, 23, 255},      // #121417  lightText
-    /*text_secondary*/ {92, 107, 115, 255},  // #5C6B73  mutedText
-    /*text_faint*/ {92, 107, 115, 255},
-    /*empty_state_text*/ {92, 107, 115, 255},
+namespace detail {
+inline Rgb syntax_reference_accent(bool dark) {
+    return dark ? kDarkDefinition.colors.accent : kLightDefinition.colors.accent;
+}
+}  // namespace detail
 
-    /*accent*/ {11, 92, 138, 255},        // #0B5C8A  naviBlue
-    /*accent_soft*/ {11, 92, 138, 41},
-    /*find_match*/ {138, 90, 0, 120},     // triforceGold band
-    /*selection_bg*/ {11, 92, 138, 70},
-    /*link*/ {11, 92, 138, 255},
-    /*button_primary*/ {11, 92, 138, 255},
-    /*button_secondary*/ {236, 239, 243, 255},  // #ECEFF3  sheikahSlate
-    /*hover_bg*/ {18, 20, 23, 23},        // 9 % of the text
-    /*selected_bg*/ {194, 214, 226, 255}, // #C2D6E2  accent 25 % on headerBg
-    /*row_separator*/ {216, 221, 225, 255},
-    /*focus_ring*/ {11, 92, 138, 255},
-
-    /*disabled_bg*/ {236, 239, 243, 255},
-    /*disabled_text*/ {92, 107, 115, 160},
-    /*destructive*/ {193, 39, 45, 255},   // #C1272D  errorRed
-
-    /*dot*/ {11, 92, 138, 255},
-
-    // Tinted pills, the reference's recipe: the hue at 16 % under the hue.
-    /*tag_blocked_fg*/ {193, 39, 45, 255},    // errorRed
-    /*tag_blocked_bg*/ {193, 39, 45, 41},
-    /*tag_ready_fg*/ {30, 122, 76, 255},      // faroreGreen
-    /*tag_ready_bg*/ {30, 122, 76, 41},
-    /*tag_done_fg*/ {92, 107, 115, 255},      // mutedText
-    /*tag_done_bg*/ {92, 107, 115, 41},
-
-    /*status_blocked*/ {193, 39, 45, 255},   // errorRed
-    /*status_review*/ {30, 122, 76, 255},    // faroreGreen
-
-    /*role_user*/ {11, 92, 138, 255},
-    /*role_assistant*/ {30, 122, 76, 255},
-    /*role_system*/ {138, 90, 0, 255},       // triforceGold
-    /*role_tool*/ {92, 107, 115, 255},
-    /*bubble_user_bg*/ {220, 238, 248, 255},       // #DCEEF8  kokiriGreen
-    /*bubble_assistant_bg*/ {236, 239, 243, 255},  // #ECEFF3  sheikahSlate
-    /*bubble_other_bg*/ {255, 255, 255, 255},
-
-    /*status_active*/ {30, 122, 76, 255},
-    /*status_idle*/ {138, 90, 0, 255},
-    /*status_archived*/ {92, 107, 115, 255},
-
-    // Syntax: the reference's declared `.day` palette.
-    /*syntax_keyword*/ {122, 33, 168, 255},   // #7A21A8
-    /*syntax_type*/ {11, 92, 138, 255},       // #0B5C8A
-    /*syntax_string*/ {26, 99, 56, 255},      // #1A6338
-    /*syntax_comment*/ {74, 88, 96, 255},     // #4A5860
-    /*syntax_number*/ {158, 54, 0, 255},      // #9E3600
-    /*syntax_punct*/ {92, 107, 115, 255},
-    // LAST -- see the dark palette's note.
-    /*code_bg*/ {216, 223, 232, 255},         // #D8DFE8  syntax.background
-};
+inline const Tokens kDark = tokens_from(kDarkDefinition);
+inline const Tokens kLight = tokens_from(kLightDefinition);
 
 enum class Palette { Default, Classic, Win95 };
 
-inline const Tokens kClassic = [] {
-    Tokens c = kLight;
-    c.window_bg = {221, 221, 221, 255};
-    c.sidebar_bg = {204, 204, 204, 255};
-    c.panel_bg = {255, 255, 255, 255};
-    c.panel_bg_2 = {238, 238, 238, 255};
-    c.border = {0, 0, 0, 255};
-    c.border_soft = {0, 0, 0, 60};
-    c.section_header_bg = {204, 204, 204, 255};
-    c.divider = {0, 0, 0, 255};
-    c.text_primary = {0, 0, 0, 255};
-    c.text_secondary = {68, 68, 68, 255};
-    c.text_faint = {102, 102, 102, 255};
-    c.empty_state_text = {68, 68, 68, 255};
-    c.accent = {0, 0, 0, 255};
-    c.accent_soft = {0, 0, 0, 36};
-    c.find_match = {255, 204, 0, 150};
-    c.selection_bg = {153, 153, 255, 110};
-    c.link = {0, 0, 204, 255};
-    c.button_primary = {0, 0, 0, 255};
-    c.button_secondary = {238, 238, 238, 255};
-    c.hover_bg = {0, 0, 0, 20};
-    c.selected_bg = {170, 170, 170, 255};
-    c.row_separator = {153, 153, 153, 255};
-    c.focus_ring = {0, 0, 0, 255};
-    c.disabled_bg = {238, 238, 238, 255};
-    c.disabled_text = {136, 136, 136, 255};
-    c.dot = {0, 0, 0, 255};
-    c.bubble_user_bg = {238, 238, 238, 255};
-    c.bubble_assistant_bg = {255, 255, 255, 255};
-    c.bubble_other_bg = {246, 246, 246, 255};
-    c.code_bg = {238, 238, 238, 255};
-    return c;
-}();
+// Classic and Win95 are colours only in hanabi, and not the reference's
+// tables either: their chrome is a layout system of its own and belongs to
+// that lane. They still resolve from eleven colours here, so a derived token
+// can't quietly stay the light default's, and the overrides below keep the
+// look that shipped — a black hairline and a grey selection aren't things a
+// contrast derivation would ever produce.
+inline const ThemeDefinition kClassicDefinition{
+    "classic",
+    {detail::hex(255, 255, 255), detail::hex(204, 204, 204),
+     detail::hex(238, 238, 238), detail::hex(238, 238, 238),
+     detail::hex(0, 0, 0), kLightDefinition.colors.highlight,
+     kLightDefinition.colors.success, kLightDefinition.colors.warning,
+     kLightDefinition.colors.danger, detail::hex(0, 0, 0),
+     detail::hex(68, 68, 68)},
+    std::nullopt, std::nullopt, std::nullopt};
 
-inline const Tokens kWin95 = [] {
-    Tokens c = kLight;
-    c.window_bg = {0, 128, 128, 255};
-    c.sidebar_bg = {192, 192, 192, 255};
-    c.panel_bg = {255, 255, 255, 255};
-    c.panel_bg_2 = {192, 192, 192, 255};
-    c.border = {128, 128, 128, 255};
-    c.border_soft = {128, 128, 128, 120};
-    c.section_header_bg = {192, 192, 192, 255};
-    c.divider = {128, 128, 128, 255};
-    c.text_primary = {0, 0, 0, 255};
-    c.text_secondary = {64, 64, 64, 255};
-    c.text_faint = {96, 96, 96, 255};
-    c.empty_state_text = {64, 64, 64, 255};
-    c.accent = {0, 0, 128, 255};
-    c.accent_soft = {0, 0, 128, 40};
-    c.find_match = {255, 255, 0, 160};
-    c.selection_bg = {0, 0, 128, 90};
-    c.link = {0, 0, 255, 255};
-    c.button_primary = {0, 0, 128, 255};
-    c.button_secondary = {192, 192, 192, 255};
-    c.hover_bg = {0, 0, 0, 24};
-    c.selected_bg = {0, 0, 128, 70};
-    c.row_separator = {128, 128, 128, 255};
-    c.focus_ring = {0, 0, 128, 255};
-    c.disabled_bg = {192, 192, 192, 255};
-    c.disabled_text = {128, 128, 128, 255};
-    c.dot = {0, 0, 128, 255};
-    c.bubble_user_bg = {0, 0, 128, 28};
-    c.bubble_assistant_bg = {255, 255, 255, 255};
-    c.bubble_other_bg = {223, 223, 223, 255};
-    c.code_bg = {223, 223, 223, 255};
-    return c;
-}();
+inline const ThemeDefinition kWin95Definition{
+    "win95",
+    {detail::hex(255, 255, 255), detail::hex(192, 192, 192),
+     detail::hex(223, 223, 223), detail::hex(223, 223, 223),
+     detail::hex(0, 0, 128), kLightDefinition.colors.highlight,
+     kLightDefinition.colors.success, kLightDefinition.colors.warning,
+     kLightDefinition.colors.danger, detail::hex(0, 0, 0),
+     detail::hex(64, 64, 64)},
+    std::nullopt, std::nullopt, std::nullopt};
+
+namespace detail {
+inline void finish_retro(Tokens& c, Palette p, bool custom_accent) {
+    if (p == Palette::Classic) {
+        c.window_bg = {221, 221, 221, 255};
+        c.panel_bg_2 = {238, 238, 238, 255};
+        c.border = {0, 0, 0, 255};
+        c.border_soft = {0, 0, 0, 60};
+        c.divider = {0, 0, 0, 255};
+        c.text_faint = {102, 102, 102, 255};
+        c.find_match = {255, 204, 0, 150};
+        c.selection_bg = {153, 153, 255, 110};
+        c.hover_bg = {0, 0, 0, 20};
+        c.selected_bg = {170, 170, 170, 255};
+        c.row_separator = {153, 153, 153, 255};
+        c.disabled_text = {136, 136, 136, 255};
+        c.bubble_assistant_bg = {255, 255, 255, 255};
+        c.bubble_other_bg = {246, 246, 246, 255};
+        c.code_bg = {238, 238, 238, 255};
+        if (!custom_accent) c.link = {0, 0, 204, 255};
+    } else if (p == Palette::Win95) {
+        c.window_bg = {0, 128, 128, 255};
+        c.panel_bg_2 = {192, 192, 192, 255};
+        c.border = {128, 128, 128, 255};
+        c.border_soft = {128, 128, 128, 120};
+        c.divider = {128, 128, 128, 255};
+        c.text_faint = {96, 96, 96, 255};
+        c.find_match = {255, 255, 0, 160};
+        c.selection_bg = {0, 0, 128, 90};
+        c.hover_bg = {0, 0, 0, 24};
+        c.selected_bg = {0, 0, 128, 70};
+        c.row_separator = {128, 128, 128, 255};
+        c.disabled_bg = {192, 192, 192, 255};
+        c.disabled_text = {128, 128, 128, 255};
+        c.button_secondary = {192, 192, 192, 255};
+        c.bubble_user_bg = {0, 0, 128, 28};
+        c.bubble_assistant_bg = {255, 255, 255, 255};
+        c.code_bg = {223, 223, 223, 255};
+        if (!custom_accent) c.link = {0, 0, 255, 255};
+    }
+}
+
+inline Tokens retro_tokens(Palette p, bool custom_accent = false,
+                           std::optional<Rgb> accent = std::nullopt) {
+    ThemeDefinition definition =
+        p == Palette::Classic ? kClassicDefinition : kWin95Definition;
+    if (accent.has_value()) definition.colors.accent = *accent;
+    Tokens out = tokens_from(definition);
+    finish_retro(out, p, custom_accent);
+    return out;
+}
+}  // namespace detail
+
+inline const Tokens kClassic = detail::retro_tokens(Palette::Classic);
+inline const Tokens kWin95 = detail::retro_tokens(Palette::Win95);
 
 inline const Tokens& tokens_for(Mode m, Palette p) {
     if (m == Mode::Dark) return kDark;
@@ -391,6 +543,16 @@ inline const Tokens& tokens_for(Mode m, Palette p) {
         case Palette::Default: break;
     }
     return kLight;
+}
+
+inline const ThemeDefinition& definition_for(Mode m, Palette p) {
+    if (m == Mode::Dark) return kDarkDefinition;
+    switch (p) {
+        case Palette::Classic: return kClassicDefinition;
+        case Palette::Win95: return kWin95Definition;
+        case Palette::Default: break;
+    }
+    return kLightDefinition;
 }
 
 struct Look {
@@ -418,10 +580,17 @@ inline bool choice_is_light(std::string_view choice, bool osDark) {
     return look_for_choice(choice, osDark).mode == Mode::Light;
 }
 
-// Active token set (mutable, swapped at runtime). Defaults to dark.
+// The active palette, and the app's own beside it. A pane scope swaps the
+// first and leaves the second alone, so furniture drawn while a themed pane is
+// up can still ask for the app theme by name.
 inline Mode g_mode = Mode::Dark;
 inline Palette g_palette = Palette::Default;
 inline Tokens t = kDark;
+inline Tokens g_chrome = kDark;
+inline bool g_in_pane = false;
+
+inline const Tokens& chrome_tokens() { return g_chrome; }
+inline const Tokens& active_tokens() { return t; }
 
 // ---------------------------------------------------------------------------
 // Custom colours — the user's edits to a small set of NAMED tokens, layered
@@ -458,8 +627,8 @@ inline constexpr Swatch kAccentSwatches[] = {
     {"amber", "Amber", {235, 170, 66, 255}, {166, 102, 8, 255}},
 };
 
-// Find highlight: the band behind a find-in-conversation match. Warm by
-// default, and every alternative stays a BAND — the palette's own alpha is
+// Find highlight: the band behind a find-in-conversation match. The
+// theme's violet by default, and every alternative stays a BAND — the palette's own alpha is
 // kept, only the hue is replaced, so a match can never turn into a solid block
 // that hides the text under it.
 inline constexpr Swatch kHighlightSwatches[] = {
@@ -494,37 +663,73 @@ inline const Swatch* highlight_swatch() {
                        g_highlight_choice);
 }
 
-// Replace a token's HUE and keep its own alpha: accent_soft is a 38/255 wash
-// and find_match a 90/255 band, and those alphas are what make them washes
-// rather than slabs.
+// Replace a token's HUE and keep its own alpha: find_match is a band, and its
+// alpha is what makes it one rather than a slab.
 inline void set_hue(Color& dst, Color hue) {
     dst = Color{hue.r, hue.g, hue.b, dst.a};
 }
 
 // Re-layer the custom colours over the freshly-loaded palette. Called by
 // set_mode, so a theme switch never drops someone's accent.
+//
+// A chosen accent replaces one of the eleven and the palette resolves again,
+// rather than a handful of fields taking the new hue while the selected row,
+// the link and the code palette keep the old one. That's the whole point of
+// deriving: there's nothing left behind to forget. The catalogued accent fill
+// goes with it, since it catalogues a fill for an accent this theme no longer
+// has.
+//
+// Resolving runs a few binary searches, and a pane scope can ask for it every
+// frame, so the answers are kept. The key is the whole input — mode, palette
+// and both choice keys — so an entry can't go stale, and a hit allocates
+// nothing.
 inline void apply_custom() {
-    // Start from the palette every time: "default" for the accent or the
-    // highlight means the palette's own hue, not whatever swatch was last
-    // chosen. Without this reset a swatch's tint survived a return to
-    // default until the next mode switch (the theme-token unit caught it).
-    const Tokens& base = tokens_for(g_mode, g_palette);
-    t.accent = base.accent;
-    t.accent_soft = base.accent_soft;
-    t.button_primary = base.button_primary;
-    t.focus_ring = base.focus_ring;
-    t.dot = base.dot;
-    t.find_match = base.find_match;
-    if (const Swatch* a = accent_swatch()) {
-        const Color ac = (g_mode == Mode::Light) ? a->light : a->dark;
-        set_hue(t.accent, ac);
-        set_hue(t.accent_soft, ac);
-        set_hue(t.button_primary, ac);
-        set_hue(t.focus_ring, ac);
-        set_hue(t.dot, ac);
+    const Swatch* accent = accent_swatch();
+    if (accent == nullptr) {
+        t = tokens_for(g_mode, g_palette);
+    } else {
+        struct Entry {
+            Mode mode;
+            Palette palette;
+            std::string accent;
+            std::string find;
+            Tokens tokens;
+        };
+        static std::vector<Entry> cache;
+        const Entry* hit = nullptr;
+        for (const Entry& e : cache)
+            if (e.mode == g_mode && e.palette == g_palette &&
+                e.accent == g_accent_choice && e.find == g_highlight_choice)
+                hit = &e;
+        if (hit != nullptr) {
+            t = hit->tokens;
+            if (!g_in_pane) g_chrome = t;
+            return;
+        }
+        const Rgb chosen = color::from_color(
+            g_mode == Mode::Light ? accent->light : accent->dark);
+        if (g_mode == Mode::Light && g_palette != Palette::Default) {
+            t = detail::retro_tokens(g_palette, true, chosen);
+        } else {
+            ThemeDefinition definition = definition_for(g_mode, g_palette);
+            definition.colors.accent = chosen;
+            definition.accent_fill.reset();
+            t = tokens_from(definition);
+        }
+        if (const Swatch* h = highlight_swatch())
+            set_hue(t.find_match, g_mode == Mode::Light ? h->light : h->dark);
+        // The reference clears its memo outright at 32 entries rather than
+        // evicting one at a time. There are only a few dozen combinations
+        // here, so this is a bound and not a policy anyone will feel.
+        if (cache.size() >= 32) cache.clear();
+        cache.push_back(
+            Entry{g_mode, g_palette, g_accent_choice, g_highlight_choice, t});
+        if (!g_in_pane) g_chrome = t;
+        return;
     }
     if (const Swatch* h = highlight_swatch())
-        set_hue(t.find_match, (g_mode == Mode::Light) ? h->light : h->dark);
+        set_hue(t.find_match, g_mode == Mode::Light ? h->light : h->dark);
+    if (!g_in_pane) g_chrome = t;
 }
 
 inline void set_look(Mode m, Palette p) {
@@ -553,7 +758,9 @@ class PaneScope {
    public:
     PaneScope(Mode m, const std::string& accent)
         : savedMode_(g_mode), savedAccent_(g_accent_choice), savedTokens_(t),
+          savedInPane_(g_in_pane),
           active_(m != g_mode || accent != g_accent_choice) {
+        g_in_pane = true;
         if (!active_) return;
         g_mode = m;
         g_accent_choice = accent;
@@ -561,6 +768,7 @@ class PaneScope {
         apply_custom();
     }
     ~PaneScope() {
+        g_in_pane = savedInPane_;
         if (!active_) return;
         g_mode = savedMode_;
         g_accent_choice = savedAccent_;
@@ -574,6 +782,7 @@ class PaneScope {
     Mode savedMode_;
     std::string savedAccent_;
     Tokens savedTokens_;
+    bool savedInPane_;
     bool active_;
 };
 
@@ -616,6 +825,207 @@ inline Color over(Color fg, Color bg) {
     return Color{mix(fg.r, bg.r), mix(fg.g, bg.g), mix(fg.b, bg.b), 255};
 }
 
+
+// Composite at an exact opacity rather than through an alpha byte. This is
+// the function a flat fill should go through: 6% isn't representable in 8
+// bits, and the difference is a whole channel on the sidebar.
+inline Color over_opacity(Rgb fg, Color ground, double o) {
+    return color::to_color(color::tinted(fg, color::from_color(ground), o));
+}
+inline Color over_opacity(Rgb fg, Rgb ground, double o) {
+    return color::to_color(color::tinted(fg, ground, o));
+}
+inline Color over_opacity(Color fg, Color ground, double o) {
+    return over_opacity(color::from_color(fg), ground, o);
+}
+
+inline bool is_dark() { return t.resolved.dark; }
+inline const ResolvedColors& resolved() { return t.resolved; }
+inline const DeclaredColors& declared() { return t.resolved.declared; }
+inline Color canvas() { return color::to_color(declared().background); }
+inline Color surface() { return color::to_color(declared().surface); }
+inline Color accent_surface() { return color::to_color(declared().accent_surface); }
+inline Color elevated() { return color::to_color(declared().elevated); }
+inline Color highlight() { return color::to_color(declared().highlight); }
+inline Color warning() { return color::to_color(declared().warning); }
+inline Color success() { return color::to_color(declared().success); }
+inline Color danger() { return color::to_color(declared().danger); }
+inline Color muted_declared() { return color::to_color(declared().muted); }
+inline Color text_tertiary() { return t.text_faint; }
+inline Color accent_fill() { return color::to_color(resolved().accent_fill); }
+inline Color danger_fill() { return color::to_color(resolved().danger_fill); }
+inline Color highlight_fill() { return color::to_color(resolved().highlight_fill); }
+inline Color on_accent() { return color::to_color(resolved().on_accent); }
+inline Color switch_off_track() { return color::to_color(resolved().switch_off_track); }
+inline Color switch_off_knob() { return color::to_color(resolved().switch_off_knob); }
+inline Color chip_on_ink() { return color::to_color(resolved().chip_on_ink); }
+inline const GroundOpacities& grounds() { return resolved().grounds; }
+
+// Chrome pins furniture to the app theme; the active palette is the pane's.
+inline ShellColors shell() { return shell_for(declared().background); }
+inline ShellColors chrome_shell() {
+    return shell_for(g_chrome.resolved.declared.background);
+}
+
+// Translucent tokens, composited on the ground a call site actually has.
+// Selection behaves three ways and they're all named here, because flattening
+// them into one is the easy mistake: a row draws accent 25% and hover never
+// stacks on it, a catalog row overlays the button wash so hover does stack,
+// and a catalog plain button has no selected background at all — its wash is
+// max(state wash, 25%) in text colour, or danger for a destructive one.
+inline Color hairline_on(Color ground) {
+    return over_opacity(resolved().text_secondary, ground, opacity::kSeparator);
+}
+inline Color tertiary_on(Color ground) {
+    return over_opacity(declared().muted, ground, resolved().tertiary_alpha);
+}
+inline Color row_hover_on(Color ground) {
+    return over_opacity(declared().text_primary, ground, opacity::kRowHover);
+}
+inline double button_hover_opacity() {
+    return color::luminance(declared().background) <=
+                   color::kDirectionFlipLuminance
+               ? opacity::kButtonHoverDarkPane
+               : opacity::kButtonHoverLightPane;
+}
+inline Color button_hover_on(Color ground) {
+    return over_opacity(declared().text_primary, ground, button_hover_opacity());
+}
+inline Color button_press_on(Color ground) {
+    return over_opacity(declared().text_primary, ground,
+                        button_hover_opacity() * opacity::kPressMultiple);
+}
+inline Color selected_on(Color ground) {
+    return over_opacity(declared().accent, ground, opacity::kSelected);
+}
+inline Color catalog_plain_wash_on(Color ground, double state_wash, bool selected,
+                                   bool destructive_button = false) {
+    return over_opacity(destructive_button ? declared().danger
+                                           : declared().text_primary,
+                        ground,
+                        std::max(state_wash, selected ? opacity::kSelected : 0.0));
+}
+inline Color queued_card_on(Color ground) {
+    return over_opacity(declared().accent, ground, opacity::kQueuedCard);
+}
+inline Color queued_bubble_on(Color ground) {
+    return over_opacity(declared().accent_surface, ground, opacity::kQueuedBubble);
+}
+inline Color scrim_on(Color ground) {
+    return over_opacity(color::kBlack, ground,
+                        is_dark() ? opacity::kScrimDark : opacity::kScrimLight);
+}
+inline Color well_on(Color ground) {
+    return over_opacity(color::kBlack, ground, opacity::kWellFillBlack);
+}
+inline Color field_border_on(Color ground, bool focused = false) {
+    return focused ? color::to_color(declared().accent)
+                   : over_opacity(resolved().text_secondary, ground,
+                                  opacity::kFieldBorder);
+}
+inline Color transcript_row_card_on(Color ground) {
+    return over_opacity(declared().surface, ground, opacity::kTranscriptRowCard);
+}
+inline Color dock_focus_wash_on(Color ground) {
+    return over_opacity(declared().accent, ground,
+                        opacity::kComposerDockFocusWash);
+}
+inline Color segment_selected_on(Color ground) {
+    return over_opacity(declared().accent, ground, opacity::kSegmentSelected);
+}
+inline Color segment_border_on(Color ground) {
+    return over_opacity(declared().accent, ground, opacity::kSegmentBorder);
+}
+inline Color keycap_fill_on(Color ground, Rgb tint) {
+    return over_opacity(tint, ground, opacity::kBanner);
+}
+inline Color keycap_border_on(Color ground, Rgb tint) {
+    return over_opacity(tint, ground, 0.40);
+}
+
+inline Rgb tone_rgb(Tone tone) { return tone_declared(declared(), tone); }
+inline Color tone_color(Tone tone) { return color::to_color(tone_rgb(tone)); }
+inline Color tinted_pill_ink(Tone tone) {
+    return color::to_color(resolved().tones[static_cast<std::size_t>(tone)].tinted_ink);
+}
+// An ink corrected for the surfaces a pill can actually sit on, where the
+// surface alone isn't the honest answer.
+inline Color tinted_pill_ink_on(Tone tone, std::span<const Color> grounds) {
+    std::array<Rgb, 4> surfaces{};
+    const std::size_t n = std::min(grounds.size(), surfaces.size());
+    for (std::size_t i = 0; i < n; ++i) surfaces[i] = color::from_color(grounds[i]);
+    return color::to_color(color::ink_on_tint(
+        tone_rgb(tone), std::span(surfaces).first(n), opacity::kTintedPillOn));
+}
+inline Color filled_pill(Tone tone) {
+    return color::to_color(resolved().tones[static_cast<std::size_t>(tone)].filled);
+}
+inline Color tinted_pill_fill_on(Tone tone, Color ground, bool on = true) {
+    return over_opacity(tone_rgb(tone), ground,
+                        on ? opacity::kTintedPillOn : opacity::kTintedPillOff);
+}
+inline Color tinted_pill_border_on(Tone tone, Color ground, bool on = true) {
+    return over_opacity(tone_rgb(tone), ground,
+                        (on ? opacity::kTintedPillOn : opacity::kTintedPillOff) *
+                            opacity::kTintedPillBorderMultiple);
+}
+inline Color banner_on(Tone tone, Color ground) {
+    return over_opacity(tone_rgb(tone), ground, opacity::kBanner);
+}
+inline Color status_tint_on(Tone tone, Color ground) {
+    return over_opacity(tone_rgb(tone), ground, opacity::kStatusTint);
+}
+inline Color element_container_on(Tone tone, Color ground) {
+    return over_opacity(tone_rgb(tone), ground, opacity::kElementContainerTone);
+}
+
+// Three chip treatments exist and a strip toggle makes a fourth. A catalog
+// chip is solid accent fill when on; the design chip is accent 16% with a
+// corrected ink and no fill when off; a strip toggle fills the whole capsule
+// with the send-disc violet under white.
+inline Color catalog_chip_off_on(Color ground) {
+    return over_opacity(resolved().text_secondary, ground, opacity::kStatusTint);
+}
+inline Color catalog_chip_off_border_on(Color ground) {
+    return over_opacity(resolved().text_secondary, ground,
+                        opacity::kCatalogChipOffBorder);
+}
+inline Color design_chip_on_on(Color ground) {
+    return over_opacity(declared().accent, ground, opacity::kChipFill);
+}
+
+// A filled button keeps its label at full strength while pressed and moves
+// its plate instead: white 10% on hover, black 22% on press. Disabled, the
+// fill is 35% and the label 55%, both translucent.
+inline Color filled_hover(Rgb fill) {
+    return color::to_color(color::tinted(color::kWhite, fill,
+                                         opacity::kFilledHoverWhite));
+}
+inline Color filled_press(Rgb fill) {
+    return color::to_color(color::tinted(color::kBlack, fill,
+                                         opacity::kFilledPressBlack));
+}
+inline Color primary_hover() { return filled_hover(resolved().accent_fill); }
+inline Color primary_press() { return filled_press(resolved().accent_fill); }
+inline Color destructive_hover() { return filled_hover(resolved().danger_fill); }
+inline Color destructive_press() { return filled_press(resolved().danger_fill); }
+inline Color highlight_hover() { return filled_hover(resolved().highlight_fill); }
+inline Color disabled_fill_on(Rgb fill, Color ground) {
+    return over_opacity(fill, ground, opacity::kDisabledFilledFill);
+}
+inline Color disabled_filled_label() {
+    return color::to_color(resolved().on_accent, opacity::kDisabledFilledLabel);
+}
+// The round icon button's disabled circle and glyph, over a known ground.
+inline Color round_icon_disabled_on(Color ground) {
+    return over_opacity(resolved().text_secondary, ground,
+                        opacity::kRoundIconDisabledCircle);
+}
+inline Color round_icon_disabled_glyph_on(Color circle) {
+    return over_opacity(color::kWhite, circle,
+                        opacity::kRoundIconDisabledGlyph);
+}
+
 inline Color window_bg() { return t.window_bg; }
 inline Color sidebar_bg() { return t.sidebar_bg; }
 inline Color panel_bg() { return t.panel_bg; }
@@ -628,19 +1038,15 @@ inline Color text_primary() { return t.text_primary; }
 inline Color text_secondary() { return t.text_secondary; }
 inline Color text_faint() { return t.text_faint; }
 
-inline bool is_dark() {
-    const Color bg = t.window_bg;
-    return (static_cast<int>(bg.r) + bg.g + bg.b) < 384;
-}
 
 inline Color ask_action_fill() { return t.panel_bg_2; }
 
 inline Color ask_action_disabled_fill() {
-    return is_dark() ? t.panel_bg_2 : Color{214, 214, 221, 255};
+    return t.disabled_bg;
 }
 
 inline Color ask_action_disabled_ink() {
-    return is_dark() ? Color{150, 150, 162, 255} : Color{72, 72, 82, 255};
+    return t.disabled_text;
 }
 
 // An enabled unfilled ask action (Decline, Deny, Next) reads as text on the
@@ -670,7 +1076,7 @@ inline Color selected_bg() { return t.selected_bg; }
 // intended subtle lift. Every hoverable surface should use this with the SAME
 // color it fills with normally (sidebar rows → sidebar_bg, digest cards →
 // panel_bg_2, etc.) so the hover reads as a gentle brighten of that surface.
-inline Color hover_over(Color backdrop) { return over(hover_bg(), backdrop); }
+inline Color hover_over(Color backdrop) { return row_hover_on(backdrop); }
 inline Color row_separator() { return t.row_separator; }
 inline Color focus_ring() { return t.focus_ring; }
 inline Color disabled_bg() { return t.disabled_bg; }
@@ -691,6 +1097,9 @@ inline Color syntax_string() { return t.syntax_string; }
 inline Color syntax_comment() { return t.syntax_comment; }
 inline Color syntax_number() { return t.syntax_number; }
 inline Color syntax_punct() { return t.syntax_punct; }
+inline Color syntax_plain() { return t.syntax_plain; }
+inline Color syntax_function() { return t.syntax_function; }
+inline Color syntax_property() { return t.syntax_property; }
 inline Color status_active() { return t.status_active; }
 inline Color status_idle() { return t.status_idle; }
 inline Color status_archived() { return t.status_archived; }
@@ -708,38 +1117,77 @@ inline Color tag_done_bg() { return t.tag_done_bg; }
 // Modal/overlay scrim — the dim wash drawn behind settings/composer sheets.
 // Pre-blend it over the backdrop with over() since the fill can't alpha-blend
 // (gap #13): e.g. with_custom_background(theme::over(theme::scrim(), bg)).
-inline Color scrim() { return Color{0, 0, 0, 140}; }
+inline Color scrim() {
+    return color::to_color(color::kBlack,
+                           is_dark() ? opacity::kScrimDark : opacity::kScrimLight);
+}
 
 }  // namespace theme
 
 // ---------------------------------------------------------------------------
-// Typography — the allowed native point-size ramp. The role values match the
-// product spec; set_point_scale converts them to the selected face's fontstash
-// pixel height without changing layout geometry.
+// Typography: four chrome steps, two weights, and the exceptions.
+//
+// Caption 10, body 12, title 16, large title 20, in regular and semibold.
+// Transcript prose sits outside that ramp at 13 with headings at 20/17/15/13,
+// the composer strip keeps 11pt labels because its fit ladder was measured
+// against them, and glyphs may use 8 and 18 because glyphs aren't type. The
+// point values live in design_tokens.h; what's here is the same ramp converted
+// to the selected face's fontstash pixel height, which is what set_point_scale
+// does and why these aren't constants.
+//
+// The older names below the canonical ones are aliases, and each one lands
+// where its call sites actually sit rather than on the nearest number. SM was
+// 11 and carried most of the app's chrome, so it's chrome body now and the
+// strip's own sites name STRIP_LABEL instead. TITLE named a digest card's
+// title in an 18pt row, which is a row title at 12 and not the 16pt title
+// step. MICRO, NANO, CHIP and LABEL were all captions at four different sizes.
+// A new call site should use a canonical name.
 namespace theme {
 namespace type {
-constexpr float H1_PT = 20.0f;
-constexpr float SPOTLIGHT_PT = 17.0f;
-constexpr float LG_PT = 14.0f;
-constexpr float TITLE_PT = 13.5f;
-constexpr float BODY_PT = 13.0f;
-constexpr float ROW_PT = 12.5f;
-constexpr float LIST_ROW_PT = 13.0f;
-constexpr float MD_PT = 12.0f;
-constexpr float SUBROW_PT = 11.5f;
-constexpr float SM_PT = 11.0f;
-constexpr float LABEL_PT = 10.5f;
-constexpr float XS_PT = 10.0f;
-constexpr float CHIP_PT = 9.5f;
-constexpr float MICRO_PT = 9.0f;
-// The reference's "nano" face (PuffinTheme.Size.nano = 8): capsule words,
-// the resolved value beside a `default` row, footnotes.
-constexpr float NANO_PT = 8.0f;
+constexpr float CAPTION_PT = type_scale::kCaption;
+constexpr float CHROME_BODY_PT = type_scale::kBody;
+constexpr float HEADING_PT = type_scale::kTitle;
+constexpr float LARGE_TITLE_PT = type_scale::kLargeTitle;
+constexpr float INPUT_PT = type_scale::kInput;
+constexpr float CODE_PT = type_scale::transcript::kCodeBlock;
+constexpr float STRIP_LABEL_PT = type_scale::kStripLabel;
+constexpr float DESIGN_BUTTON_PT = type_scale::kDesignButtonLabel;
+constexpr float MINI_TAB_TITLE_PT = type_scale::kMiniTabTitle;
+constexpr float KEYCAP_PT = type_scale::kKeycap;
+constexpr float TABLE_HEADER_PT = type_scale::transcript::kTableHeader;
+constexpr float TABLE_BODY_PT = type_scale::transcript::kTableBody;
+
+constexpr float BODY_PT = type_scale::transcript::kBody;  // prose, not chrome
+constexpr float H1_PT = LARGE_TITLE_PT;
+constexpr float LG_PT = HEADING_PT;
+constexpr float TITLE_PT = CHROME_BODY_PT;
+constexpr float ROW_PT = CHROME_BODY_PT;
+constexpr float LIST_ROW_PT = CHROME_BODY_PT;
+constexpr float MD_PT = CHROME_BODY_PT;
+constexpr float SUBROW_PT = CODE_PT;
+constexpr float SM_PT = CHROME_BODY_PT;
+constexpr float LABEL_PT = CAPTION_PT;
+constexpr float XS_PT = CAPTION_PT;
+constexpr float CHIP_PT = CAPTION_PT;
+constexpr float MICRO_PT = CAPTION_PT;
+constexpr float NANO_PT = CAPTION_PT;
+
+inline float CAPTION = CAPTION_PT;
+inline float CHROME_BODY = CHROME_BODY_PT;
+inline float HEADING = HEADING_PT;
+inline float LARGE_TITLE = LARGE_TITLE_PT;
+inline float INPUT = INPUT_PT;
+inline float CODE = CODE_PT;
+inline float STRIP_LABEL = STRIP_LABEL_PT;
+inline float DESIGN_BUTTON = DESIGN_BUTTON_PT;
+inline float MINI_TAB_TITLE = MINI_TAB_TITLE_PT;
+inline float KEYCAP = KEYCAP_PT;
+inline float TABLE_HEADER = TABLE_HEADER_PT;
+inline float TABLE_BODY = TABLE_BODY_PT;
+inline float BODY = BODY_PT;
 inline float H1 = H1_PT;
-inline float SPOTLIGHT = SPOTLIGHT_PT;
 inline float LG = LG_PT;
 inline float TITLE = TITLE_PT;
-inline float BODY = BODY_PT;
 inline float ROW = ROW_PT;
 inline float LIST_ROW = LIST_ROW_PT;
 inline float MD = MD_PT;
@@ -750,16 +1198,29 @@ inline float XS = XS_PT;
 inline float CHIP = CHIP_PT;
 inline float MICRO = MICRO_PT;
 inline float NANO = NANO_PT;
+
+constexpr auto REGULAR = afterhours::colors::FontWeight::Regular;
 constexpr auto EMPHASIS = afterhours::colors::FontWeight::SemiBold;
 inline float g_point_scale = 1.0f;
 inline float point_scale() { return g_point_scale; }
 inline void set_point_scale(float scale) {
     g_point_scale = scale;
+    CAPTION = CAPTION_PT * scale;
+    CHROME_BODY = CHROME_BODY_PT * scale;
+    HEADING = HEADING_PT * scale;
+    LARGE_TITLE = LARGE_TITLE_PT * scale;
+    INPUT = INPUT_PT * scale;
+    CODE = CODE_PT * scale;
+    STRIP_LABEL = STRIP_LABEL_PT * scale;
+    DESIGN_BUTTON = DESIGN_BUTTON_PT * scale;
+    MINI_TAB_TITLE = MINI_TAB_TITLE_PT * scale;
+    KEYCAP = KEYCAP_PT * scale;
+    TABLE_HEADER = TABLE_HEADER_PT * scale;
+    TABLE_BODY = TABLE_BODY_PT * scale;
+    BODY = BODY_PT * scale;
     H1 = H1_PT * scale;
-    SPOTLIGHT = SPOTLIGHT_PT * scale;
     LG = LG_PT * scale;
     TITLE = TITLE_PT * scale;
-    BODY = BODY_PT * scale;
     ROW = ROW_PT * scale;
     LIST_ROW = LIST_ROW_PT * scale;
     MD = MD_PT * scale;
@@ -771,44 +1232,51 @@ inline void set_point_scale(float scale) {
     MICRO = MICRO_PT * scale;
     NANO = NANO_PT * scale;
 }
+
+// A transcript heading at the current face scale. Levels 5 and 6 aren't
+// headings in hanabi, so this clamps rather than inventing two more steps.
+inline float transcript_heading(int level) {
+    const int held = level < 1 ? 1 : (level > 4 ? 4 : level);
+    return type_scale::transcript::kHeading[static_cast<std::size_t>(held - 1)] *
+           g_point_scale;
+}
 }  // namespace type
 
 namespace chrome {
-constexpr float SPACE_1 = 4.0f;
-constexpr float SPACE_2 = 8.0f;
-constexpr float SPACE_3 = 12.0f;
-constexpr float SPACE_4 = 16.0f;
-constexpr float SPACE_6 = 24.0f;
-constexpr float HIT = 28.0f;
+constexpr float SPACE_0 = space::kXxs;
+constexpr float SPACE_1 = space::kXs;
+constexpr float SPACE_2 = space::kS;
+constexpr float SPACE_3 = space::kM;
+constexpr float SPACE_4 = space::kL;
+constexpr float SPACE_6 = space::kXl;
+constexpr float SPACE_8 = space::kXxl;
+// The comfortable side, which is what the sites reading this actually size.
+// The floor is control_tokens::kHitFloor, and controls already at 28 don't
+// shrink to meet it.
+constexpr float HIT = control_tokens::kHitComfortable;
 constexpr float ROW = 32.0f;
-constexpr float RADIUS = 6.0f;
-constexpr float HAIRLINE = 1.0f;
+constexpr float RADIUS = radius::kElement;
+constexpr float HAIRLINE = stroke::kHairline;
 
-// The window's surfaces, BY ROLE, read from the active palette -- one source
-// of colour, so a theme, a mode switch or a reader's accent reaches the rail,
-// the tab strip and the settings list the same frame it reaches the transcript.
-// These used to be a second, hardcoded ladder (titlebar < sidebar < content <
-// raised in luminance); the reference has no such ladder: its rail (headerBg)
-// is LIGHTER than its window (nightSky) in the dark default, and structure is
-// carried by the hairline and the two named surfaces.
+// The window's surfaces by role, read from the active palette. The reference
+// has no luminance ladder here: its rail is lighter than its window in the
+// dark default, and structure is carried by the hairline and the two named
+// surfaces.
 inline Color titlebar() { return window_bg(); }
 inline Color sidebar() { return sidebar_bg(); }
 inline Color content() { return panel_bg(); }
 inline Color raised() { return panel_bg_2(); }
 inline Color divider() { return theme::divider(); }
+inline Color selected_on(Color backdrop) { return theme::selected_on(backdrop); }
 
-// A selected row: the accent at 25 % over whatever it sits on -- the
-// reference's `HoverHighlight.selectedOpacity`, one number for both themes.
-inline Color selected_on(Color backdrop) {
-    Color tint = accent();
-    tint.a = 64;
-    return over(tint, backdrop);
-}
+// The bed and the stage come from the app theme, whatever pane is up. A tab
+// bar doesn't: pass the selected pane's canvas to theme::shell_for().
+inline Color bed() { return color::to_color(chrome_shell().bed); }
+inline Color stage() { return color::to_color(chrome_shell().stage); }
 
 inline Color attention_fill(Color backdrop) {
-    Color tint = destructive();
-    tint.a = mode() == Mode::Dark ? 28 : 20;
-    return over(tint, backdrop);
+    return over_opacity(declared().danger, backdrop,
+                        mode() == Mode::Dark ? 28.0 / 255.0 : 20.0 / 255.0);
 }
 }  // namespace chrome
 
@@ -819,21 +1287,13 @@ inline Color attention_fill(Color backdrop) {
 // the text, and the status activity dot floated in the gutter left of the
 // count. Falls back to a conservative per-glyph estimate only if the font
 // context isn't ready yet (very first frame / headless before font load).
-// WCAG relative luminance and contrast, the reference's own definitions
-// (PuffinTheme.luminance / contrast): sRGB channels linearised, 0.2126 /
-// 0.7152 / 0.0722, (L1 + 0.05) / (L2 + 0.05).
-inline double srgb_channel(unsigned char v8) {
-    const double v = static_cast<double>(v8) / 255.0;
-    return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
-}
+// WCAG luminance and contrast for an 8-bit colour, over the one
+// implementation in color_math.h.
 inline double relative_luminance(Color c) {
-    return 0.2126 * srgb_channel(c.r) + 0.7152 * srgb_channel(c.g) +
-           0.0722 * srgb_channel(c.b);
+    return color::luminance(color::from_color(c));
 }
 inline double contrast_ratio(Color a, Color b) {
-    const double la = relative_luminance(a);
-    const double lb = relative_luminance(b);
-    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+    return color::contrast(color::from_color(a), color::from_color(b));
 }
 
 // The hairline for a RAISED surface (panel_bg_2: the ask card, Home's cards,
@@ -874,44 +1334,20 @@ inline Color border_raised() {
     return out;
 }
 
-// A colour as a fill under WHITE text: the same hue, dimmed only as far as
-// white needs -- the reference's `deepenedForWhiteText`. Its recipe exactly:
-// leave the colour alone when white already clears 4.5:1 on it; otherwise
-// scale all three channels by one factor (brightness = the peak channel) and
-// binary-search that peak, 24 steps, for the brightest fill on which white
-// reads 4.6:1 (aimed a hair past the bar because the fill is drawn in 8 bits).
-// One function for every filled pill, so a theme whose attention colour is
-// already dark enough is left exactly as declared.
-inline Color deepened_for_white_text(Color color) {
-    constexpr double kReadable = 4.5;
-    const Color white{255, 255, 255, 255};
-    if (contrast_ratio(color, white) >= kReadable) return color;
-    const double aim = kReadable + 0.1;
-    const double peak = static_cast<double>(std::max(color.r, std::max(color.g, color.b)));
-    if (peak <= 0.0) return color;
-    const auto dimmed = [&](double brightness) {
-        const double k = brightness / peak;
-        const auto ch = [k](unsigned char v) {
-            return static_cast<unsigned char>(std::lround(static_cast<double>(v) * k));
-        };
-        return Color{ch(color.r), ch(color.g), ch(color.b), color.a};
-    };
-    double low = 0.0, high = peak;
-    for (int i = 0; i < 24; ++i) {
-        const double mid = (low + high) / 2.0;
-        if (contrast_ratio(dimmed(mid), white) >= aim) low = mid; else high = mid;
-    }
-    return dimmed(low);
+// A colour as a fill under white text, at the 4.5:1 bar a filled pill uses.
+// The search itself is color::deepened().
+inline Color deepened_for_white_text(Color c) {
+    Color out = color::to_color(color::deepened(color::from_color(c), 4.5));
+    out.a = c.a;
+    return out;
 }
 
-// The one colour a COUNT is badged on, whichever shelf row it sits on: the
-// theme's attention colour, deepened for white digits -- the reference's shelf
-// badge exactly (SmartViewSidebar `badgeView` -> `filledPill(Chrome.attention)`
-// -> `deepenedForWhiteText`). Derived, not stored: the dark default's #FC6C05
-// lands on #C35304 (the pinned capture's rail badge, ICC-converted, reads
-// exactly that); the light default's #8A5A00 already clears white and is left
-// as declared.
-inline Color attention_badge() { return deepened_for_white_text(t.role_system); }
+// The one colour a count is badged on, whichever shelf row it sits on: the
+// theme's attention colour as a filled pill. The dark default's #FC6C05 lands
+// on #C35304; the light default's #8A5A00 already clears white and is left as
+// declared. This read the system role while highlight and warning were still
+// one slot, which would have turned every badge violet.
+inline Color attention_badge() { return filled_pill(Tone::Warning); }
 
 // Ink for text sitting ON a filled swatch: white unless the fill is light
 // enough that white would wash out, then the darkest ink. Rec. 709 luma,
@@ -983,7 +1419,7 @@ inline float text_px_mono(const std::string& s, float px) { return text_px_mono(
 // know, and sometimes guessed (one site passed `bodyH + 17.0f`). afterhours
 // takes pixels directly now and resolves against the real rect, so the helper
 // and the guessing are gone.
-constexpr float kChatCorner = 5.0f;   // px -- subtle, modern, NOT a stadium
+constexpr float kChatCorner = radius::kBubble;
 
 }  // namespace theme
 
@@ -1000,7 +1436,7 @@ constexpr float ROUNDNESS_BADGE = 0.6f;
 constexpr float ROUNDNESS_BOX = 0.3f;
 
 // Row sizing.
-constexpr int FILE_ROW_HEIGHT = 24;
+constexpr int FILE_ROW_HEIGHT = 26;
 
 }  // namespace layout
 }  // namespace theme

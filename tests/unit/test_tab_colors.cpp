@@ -3,8 +3,8 @@
 // This is a screenshot's finding turned into arithmetic. The pin used to be
 // drawn in the tab's own title colour, which on the active tab is pure white,
 // and against ref/01_home.png that mark measured 209 above its background where
-// Puffin's measures 71 — every pixel of it a difference on brightness alone.
-// The rule it should follow is in Puffin's source (TabStrip.swift:506 gives
+// the reference's measures 71 — every pixel of it a difference on brightness alone.
+// The rule it should follow is in the reference's source (TabStrip.swift:506 gives
 // `pin.fill` its own foregroundColor and its own .opacity(0.7), overriding the
 // chip's) and the constants it produces are in the frozen reference, and the
 // two agree to two units on both tabs at once.
@@ -98,7 +98,7 @@ static void test_the_pin_does_not_follow_the_title_colour() {
 
 // The close mark, which `ref/02_thread.png` is the only frame that shows.
 //
-// 01's two tabs are both pinned and Puffin draws no × on a pinned chip, so
+// 01's two tabs are both pinned and The reference draws no × on a pinned chip, so
 // every number about this mark comes off 02: its ink is x483..490 y46..53,
 // centred on 486.5, in a chip running x284..504.
 static void test_the_close_mark_lands_where_the_reference_puts_it() {
@@ -132,7 +132,7 @@ static void test_the_close_mark_does_not_follow_the_title_colour() {
     CHECK(within(ink, 139, 155, 165));
 }
 
-// Light mode has no measured reference — there is no light Puffin capture — so
+// Light mode has no measured reference — there is no light reference capture — so
 // the only claim worth making is the structural one: the rule is a rule, not a
 // dark-theme special case, and the mark stays translucent either way.
 static void test_the_rule_survives_a_light_theme() {
@@ -157,15 +157,18 @@ static void test_the_chrome_state_hierarchy_survives_both_themes() {
         const Color inactive = ecs::tab_colors::tab_inactive();
         const Color active = ecs::tab_colors::tab_active();
         const Color hovered = ecs::tab_colors::tab_hover();
-        CHECK(same(ecs::tab_colors::strip_bg(), theme::chrome::titlebar()));
-        CHECK(same(inactive, ecs::tab_colors::strip_bg()));
+        // The bar is shaded in Generic RGB and inactive tabs are translucent
+        // silhouettes over it, so neither equals the window ground any more.
+        CHECK(!same(ecs::tab_colors::strip_bg(), theme::panel_bg()));
+        CHECK(!same(inactive, ecs::tab_colors::strip_bg()));
         CHECK(!same(active, inactive));
         CHECK(!same(hovered, inactive));
         CHECK(!same(ecs::tab_colors::close_hover(active), active));
         CHECK(same(ecs::tab_colors::tab_text_act(), theme::text_primary()));
         // A tab's top corners are the December strip's 10, not chrome's
         // general radius, and its silhouette stays translucent.
-        CHECK(ecs::tab_colors::kTabCorner == 10.0f);
+        CHECK(ecs::tab_colors::kTabCorner == theme::radius::kTab);
+        CHECK(ecs::tab_colors::kTabFootReach == 9.0f);
         CHECK(ecs::tab_colors::tab_silhouette(false).a == 199);
         CHECK(ecs::tab_colors::tab_silhouette(true).a == 230);
     }
@@ -194,6 +197,19 @@ int main() {
     test_the_close_mark_does_not_follow_the_title_colour();
     test_the_rule_survives_a_light_theme();
     test_the_chrome_state_hierarchy_survives_both_themes();
+    // Exact shell bytes, both defaults. Generic RGB blending is the point:
+    // sRGB lands the dark bar on #0A0F15 instead of #070D14.
+    theme::set_mode(theme::Mode::Dark);
+    CHECK(within(ecs::tab_colors::strip_bg(), 0x07, 0x0D, 0x14, 0));
+    CHECK(within(ecs::tab_colors::tab_active(), 0x2C, 0x39, 0x48, 0));
+    CHECK(within(ecs::tab_colors::tab_inactive(), 0x09, 0x0F, 0x16, 0));
+    CHECK(within(theme::chrome::bed(), 0x05, 0x08, 0x0D, 0));
+    theme::set_mode(theme::Mode::Light);
+    CHECK(within(ecs::tab_colors::strip_bg(), 0xE9, 0xEB, 0xEE, 0));
+    CHECK(within(ecs::tab_colors::tab_active(), 0xE6, 0xE7, 0xEA, 0));
+    CHECK(within(ecs::tab_colors::tab_inactive(), 0xEC, 0xEE, 0xF1, 0));
+    CHECK(within(theme::chrome::bed(), 0xDB, 0xDD, 0xE0, 0));
+    theme::set_mode(theme::Mode::Dark);
     if (g_failures != 0) {
         std::printf("FAILED (%d)\n", g_failures);
         return 1;

@@ -12,11 +12,11 @@
 // of what a floor is for.
 //
 // Colour comes through the theme accessors rather than from numbers here, so
-// the token layer can retune every control at once. Hover and press go
-// through control::fill, the same mechanism the rest of the app uses, and
+// the token layer can retune every control at once. Filled plates move while ghosts wash, and
 // keyboard focus gets the reference's 3pt ring standing outside the plate --
 // only while the keyboard is what moved focus, which focus_visible.h decides.
 
+#include <algorithm>
 #include <bitset>
 
 #include "../ui_context.h"
@@ -37,14 +37,14 @@ using afterhours::ui::TextAlignment;
 using afterhours::ui::imm::ComponentConfig;
 using afterhours::ui::pixels;
 
-inline constexpr float kHitFloor = 24.0f;
-inline constexpr float kComfortableHit = 28.0f;
-inline constexpr float kClickFeedbackHeight = 16.0f;
-inline constexpr float kRadius = 6.0f;
-inline constexpr float kLabelSize = 11.0f;
-inline constexpr float kGlyphGap = 4.0f;
-inline constexpr float kFocusRing = 3.0f;
-inline constexpr float kFocusRingOffset = 2.0f;
+inline constexpr float kHitFloor = theme::control_tokens::kHitFloor;
+inline constexpr float kComfortableHit = theme::control_tokens::kHitComfortable;
+inline constexpr float kClickFeedbackHeight =
+    theme::control_tokens::kClickTargetHeight;
+inline constexpr float kRadius = theme::radius::kDesignButton;
+inline constexpr float kGlyphGap = theme::control_tokens::kDesignActionGlyphGap;
+inline constexpr float kFocusRing = theme::stroke::kFocusDesignButtonWidth;
+inline constexpr float kFocusRingOffset = theme::stroke::kFocusDesignButtonGap;
 
 enum class Tone { Primary, Secondary, Destructive };
 enum class Size { Regular, Small };
@@ -56,29 +56,36 @@ struct Metrics {
     float paddingY = 4.0f;
 };
 
-[[nodiscard]] inline Metrics action_metrics(Size size) {
-    return size == Size::Regular ? Metrics{24.0f, 24.0f, 12.0f, 4.0f}
-                                 : Metrics{20.0f, 24.0f, 8.0f, 2.0f};
+[[nodiscard]] inline Metrics metrics_for(theme::control_tokens::Box box) {
+    return {box.height, std::max(box.height, kHitFloor), box.pad_x, box.pad_y};
 }
-[[nodiscard]] inline Metrics chip_metrics() { return {24.0f, 24.0f, 8.0f, 4.0f}; }
-inline constexpr float kIconPlate = 24.0f;
+[[nodiscard]] inline Metrics action_metrics(Size size) {
+    return metrics_for(size == Size::Regular
+                           ? theme::control_tokens::kDesignAction
+                           : theme::control_tokens::kDesignActionSmall);
+}
+[[nodiscard]] inline Metrics chip_metrics() {
+    return metrics_for(theme::control_tokens::kDesignChip);
+}
+inline constexpr float kIconPlate = theme::control_tokens::kDesignIconPlate;
 
 [[nodiscard]] inline theme::Color tone_fill(Tone tone) {
     switch (tone) {
         case Tone::Primary: return theme::button_primary();
         case Tone::Secondary: return theme::button_secondary();
-        case Tone::Destructive: return theme::destructive();
+        case Tone::Destructive: return theme::danger_fill();
     }
     return theme::button_secondary();
 }
 
 namespace detail {
-inline ComponentConfig& finish(ComponentConfig& out, control::State state, theme::Color base,
-                               theme::Color ink) {
-    out.with_custom_background(control::fill(state, base))
-        .with_custom_hover_bg(control::hover_fill(state, base))
-        .with_custom_text_color(state.disabled ? theme::disabled_text() : ink)
-        .with_font_size(pixels(kLabelSize))
+inline ComponentConfig& finish(ComponentConfig& out, control::State state, theme::Color rest,
+                               theme::Color hover, theme::Color ink) {
+    out.with_custom_background(rest)
+        .with_custom_hover_bg(hover)
+        .with_custom_text_color(ink)
+        .with_font_size(theme::type::DESIGN_BUTTON)
+        .with_font_weight(afterhours::colors::FontWeight::Medium)
         .with_alignment(TextAlignment::Center)
         .with_align_items(AlignItems::Center)
         .with_justify_content(JustifyContent::Center)
@@ -104,11 +111,28 @@ inline ComponentConfig action(float width, Tone tone, int layer, control::State 
                               .bottom = pixels(m.paddingY),
                               .right = pixels(m.paddingX)})
         .with_render_layer(layer);
-    detail::finish(out, state, tone_fill(tone),
-                   tone == Tone::Secondary ? theme::text_primary()
-                                           : theme::on_fill(tone_fill(tone)));
+    // Primary and destructive move their plate; secondary is a ghost that
+    // washes. A catalog wash over a filled plate is the wrong rule for both.
+    const theme::Color ground = theme::panel_bg();
+    control::State hovered = state;
+    hovered.hovered = true;
+    const bool filled = tone != Tone::Secondary;
+    const theme::Rgb plate = tone == Tone::Destructive
+                                 ? theme::resolved().danger_fill
+                                 : theme::resolved().accent_fill;
+    const theme::Color rest =
+        filled ? control::filled_fill(state, plate, ground)
+               : control::plain_button_fill(state, ground);
+    detail::finish(out, state, rest,
+                   filled ? control::filled_fill(hovered, plate, ground)
+                          : control::plain_button_fill(hovered, ground),
+                   state.disabled
+                       ? (filled ? theme::disabled_filled_label()
+                                 : theme::disabled_text())
+                       : (filled ? theme::on_accent()
+                                 : control::ink_emphasized(state)));
     if (m.height < m.hitHeight) {
-        const theme::Color fill = control::fill(state, tone_fill(tone));
+        const theme::Color fill = rest;
         const float inset = (m.hitHeight - m.height) * 0.5f;
         const float height = m.height;
         out.with_transparent_bg()
@@ -129,27 +153,37 @@ inline ComponentConfig icon(int layer, control::State state = {},
     ComponentConfig out;
     out.with_size(ComponentSize{pixels(kIconPlate), pixels(kIconPlate)})
         .with_render_layer(layer);
-    return detail::finish(out, state, ground, control::ink(state));
+    control::State hovered = state;
+    hovered.hovered = true;
+    return detail::finish(
+        out, state,
+        state.disabled ? ground
+        : state.pressed ? theme::button_press_on(ground)
+        : state.hovered ? theme::button_hover_on(ground) : ground,
+        state.disabled ? ground : theme::button_hover_on(ground),
+        control::ink(state));
 }
 
 inline ComponentConfig chip(float width, int layer, control::State state = {},
                             theme::Color ground = theme::panel_bg()) {
     const Metrics m = chip_metrics();
     theme::Color base = ground;
-    if (state.selected) {
-        theme::Color tint = theme::accent();
-        tint.a = 41;  // the reference's 16% on-fill
-        base = theme::over(tint, ground);
-    }
+    if (state.selected) base = theme::design_chip_on_on(ground);
     ComponentConfig out;
     out.with_size(ComponentSize{pixels(width), pixels(m.hitHeight)})
         .with_padding(Padding{.top = pixels(m.paddingY),
                               .left = pixels(m.paddingX),
                               .bottom = pixels(m.paddingY),
                               .right = pixels(m.paddingX)})
-        .with_border(theme::border(), pixels(1.0f))
+        .with_border(theme::hairline_on(ground), pixels(theme::stroke::kHairline))
         .with_render_layer(layer);
-    return detail::finish(out, state, base, control::ink(state));
+    ComponentConfig& done = detail::finish(
+        out, state, base,
+        state.disabled ? base : theme::button_hover_on(base),
+        state.disabled ? theme::disabled_text()
+        : state.selected ? theme::chip_on_ink() : control::ink(state));
+    done.with_corner_radius(theme::control_tokens::kDesignChip.radius);
+    return done;
 }
 
 }  // namespace hanabi::design

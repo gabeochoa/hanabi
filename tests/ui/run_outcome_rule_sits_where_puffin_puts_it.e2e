@@ -27,9 +27,9 @@
 #
 # settings: {"window_width":1180,"window_height":949,"open_tabs":["r9"],"active_tab":"r9","pinned_tabs":[],"theme":"dark"}
 
-# Row top 289, 22 tall, so the rule is centred on y=300 in the element's own
-# space and paints the frame's row 299 -- the reference's row.
+# Row top 291 after December's paragraph spacing landed. The frozen capture
+# above predates it, so this now guards drift rather than that old row.
 require_thread r9
 
-assert_ui run_outcome_divider y=289 h=22
+assert_ui run_outcome_divider y=291 h=22
 assert_ui_text "failed" hidden=false

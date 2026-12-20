@@ -19,102 +19,88 @@
 namespace ecs {
 
 namespace tab_colors {
-// Two levels, not three. The review that produced the old ladder was right
-// that a ~15L active/inactive delta is near-invisible, but it solved that by
-// tinting three planes at different values, and the reference does the
-// opposite: everything is one background and the ACTIVE tab is the only thing
-// that is a different colour at all.
+// The strip derives from the selected pane's own canvas, and the caller puts
+// a PaneScope around each run so these read that pane's palette. A light
+// conversation inside a dark window therefore gets a light bar and light tabs,
+// while the bed under it stays the app theme's.
 //
-//              dark          hex        role
-//   strip_bg   window_bg     #171723    the one background
-//   inactive   window_bg     #171723    the same — hairline + text only
-//   active     selected_bg   #2E3A58    the only filled surface in the strip
+// December replaced the flat strip this file used to describe. The bar is the
+// canvas shaded in Generic RGB, the selected tab is the lifted stage colour
+// it shares with the mini window, and inactive tabs are translucent
+// silhouettes rather than the window colour.
 //
-// The ACTIVE tab fills with selected_bg (#2E3A58 on the reference) — the SAME
-// fill the selected sidebar row uses, which is what makes "this is the current
-// thing" read the same in both places. The strip and the INACTIVE tabs are both
-// the window colour, so an inactive tab is invisible except for its hairline
-// and its text: on the reference there is no recessed well behind it. On hover
-// an inactive tab gets a faint additive wash over its own fill (theme::over,
-// gap #13 — a subtle tint, never a solid block).
-inline afterhours::Color strip_bg() { return theme::chrome::titlebar(); }
+// The composited forms are for a strip with no backdrop drawing, which is the
+// only case with a single right answer and the case a probe can check to the
+// byte. Once a backdrop runs through the strip, the shell lane wants
+// tab_inactive_translucent() and no bar fill at all, because flattening the
+// alpha loses the effect it exists for.
+inline theme::ShellColors shell() { return theme::shell(); }
+inline afterhours::Color strip_bg() { return theme::color::to_color(shell().bar); }
 inline afterhours::Color tab_active() {
-    return theme::chrome::selected_on(theme::chrome::titlebar());
+    return theme::color::to_color(shell().stage);
 }
-inline afterhours::Color tab_inactive() { return theme::chrome::titlebar(); }
+inline afterhours::Color tab_inactive() {
+    const theme::ShellColors sh = shell();
+    return theme::over_opacity(sh.inactive.rgb, sh.bar, sh.inactive.a);
+}
+inline afterhours::Color tab_inactive_translucent() {
+    return theme::color::to_color(shell().inactive);
+}
 inline afterhours::Color tab_hover() {
-    return theme::over(theme::hover_bg(), theme::chrome::titlebar());
+    const theme::ShellColors sh = shell();
+    return theme::over_opacity(sh.inactive_hover.rgb, sh.bar,
+                               sh.inactive_hover.a);
+}
+inline afterhours::Color tab_hover_translucent() {
+    return theme::color::to_color(shell().inactive_hover);
+}
+// A 1pt text-8% silhouette around an inactive tab, and a text-14% hairline
+// along the selected tab's top only. No tab carries a theme stripe.
+inline afterhours::Color inactive_border() {
+    return theme::over_opacity(theme::declared().text_primary, tab_inactive(),
+                               theme::opacity::kTabBorder);
+}
+inline afterhours::Color selected_top_hairline() {
+    return theme::over_opacity(theme::declared().text_primary, shell().stage,
+                               theme::opacity::kSelectedTabTopHairline);
 }
 inline afterhours::Color tab_text() { return theme::text_secondary(); }
-// The pin's ink, before it is composited over whichever tab carries it.
-//
-// 70% alpha, which is Puffin's `.opacity(0.7)` on `pin.fill`, over
-// text_secondary standing in for its `mutedText`. hanabi's greys are neutral
-// where Puffin's carry a violet cast -- (142,142,154) against (140,140,166) --
-// so the composite lands within tolerance on red and green and nine short on
-// blue. Nine is inside the comparison's twelve; closing it would mean an
-// eleventh palette token, and the same nine-unit shortfall shows up on every
-// muted mark in the app, so it is a palette observation and not a pin one.
+
+// The pin's ink, before it composites over whichever tab carries it: muted at
+// 70%, the same ink whether or not the tab is current. Reading it off the
+// tab's title colour is the regression this guards, because on a dark theme
+// that makes a white pin on the one tab a reader looks at most.
 inline afterhours::Color pin_ink() {
-    afterhours::Color c = theme::text_secondary();
-    c.a = 179;  // 0.7 * 255
-    return c;
+    return theme::color::to_color(theme::resolved().text_secondary, 0.7);
 }
-// The close mark's ink, which is NOT the tab's title colour — and this is a
-// rule made explicit rather than a bug fixed.
-//
-// Same shape as the pin one function up, and out of the same Swift file:
-// `TabStrip.swift`'s `closeButton` gives its `xmark` its own
-// `.foregroundColor(Chrome.mutedText)`, overriding the chip's
-// `isSelected ? text : mutedText`. So the mark is one colour on every tab,
-// current or not. Full opacity, unlike the pin's 0.7: Puffin dims the pin and
-// not the close.
-//
-// hanabi was already passing `tab_text()` here, which happens to be that same
-// one colour, so nothing on screen moves. What moves is that the × no longer
-// reads its ink from the token named after the INACTIVE TAB'S TITLE: two
-// facts were sharing one constant. Making an inactive title track selection
-// is precisely the edit the pin had to be rescued from, and it would have
-// taken the close mark with it. Measured on `ref/02_thread.png`'s
-// one unpinned tab, over the (46,58,88) fill, by the (pixel − background)
-// ratio: 1.00:0.872:0.807, against mutedText's predicted 1.00:0.872:0.830.
+// The close mark's ink, which is not the tab's title colour either. The
+// reference gives it its own muted foreground at full opacity, so the mark is
+// one colour on every tab; two facts were sharing one constant here, and
+// making an inactive title track selection would have taken the mark with it.
 inline afterhours::Color close_ink() { return theme::text_secondary(); }
-// The reference's active-tab title is pure white on the selected fill, a step
-// brighter than text_primary; light mode keeps its own ink.
-//
-// It is not, and the whole axis is worth 0.2 points -- see FRICTION_LOG.md,
-// `## The tab strip, round four`. Puffin's is `Chrome.text` = lightText
-// (235,235,245); recovered off both references by coverage ratio it lands on
-// (235,235,245) to three decimals, and hanabi's own recovers to (255,255,255)
-// exactly. Swept analytically across the plausible range, lightText scores 8
-// diff pixels BETTER on 01 and 6 WORSE on 02, out of ~1280 and ~1123. It is a
-// string, and a string's colour is not what the metric is measuring here; the
-// rule from REFERENCE.md is move a BLIT to the source's token and leave TEXT
-// wherever it measures. Left at white, deliberately, with the number.
 inline afterhours::Color tab_text_act() { return theme::text_primary(); }
 inline afterhours::Color close_hover(afterhours::Color backdrop) {
-    return theme::hover_over(backdrop);
+    return theme::button_hover_on(backdrop);
 }
-inline afterhours::Color border() { return theme::border(); }
-inline afterhours::Color tab_outline() { return theme::chrome::divider(); }
+inline afterhours::Color border() { return theme::hairline_on(strip_bg()); }
+inline afterhours::Color tab_outline() { return inactive_border(); }
 inline afterhours::Color accent() { return theme::accent(); }
-// An unselected tab keeps a silhouette: its ground at 78%, rising to 90% on
-// hover, with a hairline of text ink at 8%. The selected tab has no full
-// stroke, only a top hairline at 14%. Over the strip these are quiet; over a
-// backdrop they are what lets the backdrop through a tab nobody is reading.
+// An unselected tab keeps its alpha: the derived silhouette at 78%, rising
+// to 90% on hover, so a backdrop can show through it. The selected tab has
+// no full stroke, only a top hairline in text at 14%; an inactive one gets
+// a text-8% silhouette edge.
 inline afterhours::Color tab_silhouette(bool hovered) {
-    afterhours::Color c = hovered ? theme::panel_bg_2() : theme::panel_bg();
-    c.a = hovered ? 230 : 199;
-    return c;
+    return hovered ? tab_hover_translucent() : tab_inactive_translucent();
 }
 inline afterhours::Color tab_hairline(bool selected) {
-    afterhours::Color c = theme::text_primary();
-    c.a = selected ? 36 : 20;
-    return c;
+    return theme::color::to_color(
+        theme::declared().text_primary,
+        selected ? theme::opacity::kSelectedTabTopHairline
+                 : theme::opacity::kTabBorder);
 }
-inline constexpr float kTabCorner = 10.0f;
-inline constexpr float kTabFootReach = 9.0f;
-inline constexpr float kTabBorderPx = 1.0f;
+inline constexpr float kTabCorner = theme::radius::kTab;
+inline constexpr float kTabFootReach = theme::geometry::tabs::kFootReach;
+inline constexpr float kTabBorderPx = theme::stroke::kHairline;
 // The chip's own horizontal padding, and the close mark's box, both read out
 // of `TabStrip.swift`: `TabChip.body` is `.padding(.horizontal, 10)` and its
 // `closeButton` is `.frame(width: 14, height: 14)`. `TabTooltip` restates the
@@ -153,7 +139,7 @@ inline constexpr float kRasterGrow = 1.0f;
 // them. Recoloured to the reference's own ink and re-scored, the order flips
 // and the bias wins, 54 px against 56. The geometry fix is right and it is
 // blocked on the palette, not on itself -- hanabi's greys are neutral and
-// Puffin's carry a violet cast, which is a whole-palette observation and is
+// the reference's carry a violet cast, which is a whole-palette observation and is
 // written up in FRICTION_LOG.md under this branch.
 //
 // Left at zero anyway, because the geometry claim is weaker than it looks:

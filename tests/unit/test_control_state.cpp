@@ -61,7 +61,7 @@ static void check_mode(const char* label) {
     expect(!same(hoverFill, restFill), "hover differs from rest");
     expect(!same(pressFill, hoverFill), "press differs from hover");
     expect(same(disabledFill, theme::disabled_bg()), "disabled fill");
-    expect(same(selectedFill, theme::selected_bg()), "selected fill");
+    expect(same(selectedFill, theme::selected_on(base)), "selected fill");
 
     const double rest = luminance(restFill);
     const double hover = luminance(hoverFill);
@@ -91,9 +91,11 @@ static void check_mode(const char* label) {
 }
 
 int main() {
-    expect(hanabi::control::kMinHitTarget == 28.0f, "hit target is 28");
-    expect(hanabi::control::kMinHitTarget == theme::chrome::HIT,
-           "the shared floor is theme::chrome::HIT");
+    // 24 is the floor and 28 is comfortable. One number used to do both jobs,
+    // so the audit held every control to 28.
+    expect(hanabi::control::kMinHitTarget == 24.0f, "hit floor is 24");
+    expect(hanabi::control::kComfortableHitTarget == 28.0f,
+           "comfortable target is 28");
 
     expect(hanabi::control::meets_hit_target(57.0f, 28.0f), "57x28 passes");
     expect(hanabi::control::meets_hit_target(28.0f, 400.0f), "28x400 passes");
@@ -109,8 +111,8 @@ int main() {
 
     const auto slop = hanabi::control::grow_to_target(100.0f, 50.0f, 14.0f,
                                                       14.0f);
-    expect(slop.width == 28.0f && slop.height == 28.0f, "slop grows to 28");
-    expect(slop.x == 93.0f && slop.y == 43.0f, "slop stays centred");
+    expect(slop.width == 24.0f && slop.height == 24.0f, "slop grows to the floor");
+    expect(slop.x == 95.0f && slop.y == 45.0f, "slop stays centred");
     const auto already =
         hanabi::control::grow_to_target(10.0f, 10.0f, 40.0f, 30.0f);
     expect(already.width == 40.0f && already.height == 30.0f,
@@ -159,7 +161,7 @@ int main() {
            "a design control clears the floor at its own size");
     expect(!hanabi::control::meets_hit_target(24.0f, 20.0f),
            "a small button's drawn height alone does not");
-    expect(hanabi::control::kMinHitTarget == 28.0f,
+    expect(hanabi::control::kComfortableHitTarget == 28.0f,
            "controls that already have the comfortable figure keep it");
 
     if (failures != 0) {

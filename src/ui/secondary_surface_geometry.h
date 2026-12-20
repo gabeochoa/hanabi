@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "design_tokens.h"
+
 namespace hanabi::surface {
 
 inline constexpr float kWindowMargin = 24.0f;
-inline constexpr float kSheetCorner = 10.0f;
-inline constexpr float kMenuCorner = 8.0f;
-inline constexpr float kControlCorner = 7.0f;
+inline constexpr float kSheetCorner = theme::radius::kCardChrome;
+inline constexpr float kMenuCorner = theme::radius::kPopover;
+inline constexpr float kControlCorner = theme::radius::kDesignButton;
 inline constexpr float kSheetPadH = 24.0f;
 inline constexpr float kSheetPadV = 20.0f;
 inline constexpr float kFieldH = 38.0f;

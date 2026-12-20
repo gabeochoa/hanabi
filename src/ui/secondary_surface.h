@@ -22,9 +22,10 @@ using afterhours::ui::imm::ComponentConfig;
 using afterhours::ui::pixels;
 
 inline theme::Color destructive_surface() {
-    theme::Color tint = theme::destructive();
-    tint.a = theme::mode() == theme::Mode::Light ? 34 : 16;
-    return theme::over(tint, theme::panel_bg());
+    // A danger role wash, over the sheet rather than flattened into a hex.
+    return theme::over_opacity(
+        theme::declared().danger, theme::panel_bg(),
+theme::opacity::kStatusTint);
 }
 
 inline ComponentConfig scrim(float width, float height, int layer) {
@@ -32,8 +33,8 @@ inline ComponentConfig scrim(float width, float height, int layer) {
     out.with_size(ComponentSize{pixels(width), pixels(height)})
         .with_absolute_position()
         .with_translate(0.0f, 0.0f)
-        .with_custom_background(theme::over(theme::scrim(), theme::window_bg()))
-        .with_custom_hover_bg(theme::over(theme::scrim(), theme::window_bg()))
+        .with_custom_background(theme::scrim_on(theme::window_bg()))
+        .with_custom_hover_bg(theme::scrim_on(theme::window_bg()))
         .with_click_activation(ClickActivationMode::Press)
         .with_roundness(0.0f)
         .with_render_layer(layer);
@@ -46,7 +47,7 @@ inline ComponentConfig sheet(const Rect& rect, int layer) {
         .with_absolute_position()
         .with_translate(rect.x, rect.y)
         .with_custom_background(theme::panel_bg())
-        .with_border(theme::border(), pixels(1.0f))
+        .with_border(theme::hairline_on(theme::panel_bg()), pixels(theme::stroke::kHairline))
         .with_flex_direction(FlexDirection::Column)
         .with_flex_wrap(FlexWrap::NoWrap)
         .with_padding(Padding{.top = pixels(kSheetPadV),
@@ -62,7 +63,7 @@ inline ComponentConfig menu(float width, float height, int layer) {
     ComponentConfig out;
     out.with_size(ComponentSize{pixels(width), pixels(height)})
         .with_custom_background(theme::panel_bg())
-        .with_border(theme::border(), pixels(1.0f))
+        .with_border(theme::hairline_on(theme::panel_bg()), pixels(theme::stroke::kHairline))
         .with_flex_direction(FlexDirection::Column)
         .with_flex_wrap(FlexWrap::NoWrap)
         .with_padding(Padding{.top = pixels(4.0f),
@@ -70,6 +71,13 @@ inline ComponentConfig menu(float width, float height, int layer) {
                               .bottom = pixels(4.0f),
                               .right = pixels(4.0f)})
         .with_corner_radius(kMenuCorner)
+        // The reference's popover shadow, at its own numbers. Its radius is a
+        // Gaussian blur and afterhours stacks layered rectangles, so this is
+        // the value to tune once against a capture rather than a match.
+        .with_soft_shadow(0.0f, theme::shadow::kPopover.y,
+                          theme::shadow::kPopover.radius,
+                          theme::color::to_color(theme::color::kBlack,
+                                                 theme::shadow::kPopover.alpha))
         .with_render_layer(layer);
     return out;
 }
@@ -123,10 +131,11 @@ inline void edge_fades(ui_imm::UIContextType& ctx,
 inline ComponentConfig field(float width, int layer, float height = kFieldH) {
     ComponentConfig out;
     out.with_size(ComponentSize{pixels(width), pixels(height)})
-        .with_custom_background(theme::panel_bg_2())
-        .with_border(theme::border(), pixels(1.0f))
+        .with_custom_background(theme::well_on(theme::panel_bg()))
+        .with_border(theme::field_border_on(theme::panel_bg()),
+                     pixels(theme::stroke::kHairline))
         .with_custom_text_color(theme::text_primary())
-        .with_font_size(pixels(height * kFieldFontRatio))
+        .with_font_size(theme::type::INPUT)
         .with_alignment(TextAlignment::Left)
         .with_corner_radius(kControlCorner)
         .with_render_layer(layer);
@@ -142,7 +151,7 @@ inline ComponentConfig option_row(float width, float height,
         .with_custom_hover_bg(control::hover_fill(state, base))
         .with_custom_text_color(control::ink(state))
         .with_click_activation(ClickActivationMode::Press)
-        .with_corner_radius(kControlCorner)
+        .with_corner_radius(theme::radius::kCatalogRow)
         .with_render_layer(layer);
     out.disabled = state.disabled;
     return out;
@@ -160,14 +169,23 @@ inline ComponentConfig action_button(float width, bool primary, int layer,
                                      control::State state = {}) {
     const theme::Color base =
         primary ? theme::button_primary() : theme::button_secondary();
+    hanabi::control::State hovered = state;
+    hovered.hovered = true;
     ComponentConfig out;
     out.with_size(ComponentSize{pixels(width), pixels(kButtonH)})
-        .with_custom_background(control::fill(state, base))
-        .with_custom_hover_bg(control::hover_fill(state, base))
-        .with_custom_text_color(state.disabled ? theme::disabled_text()
-                                               : (primary
-                                                      ? theme::window_bg()
-                                                      : theme::text_primary()))
+        .with_custom_background(primary ? control::filled_fill(
+                                               state, theme::resolved().accent_fill,
+                                               theme::panel_bg())
+                                         : control::fill(state, base))
+        .with_custom_hover_bg(primary ? control::filled_fill(
+                                             hovered, theme::resolved().accent_fill,
+                                             theme::panel_bg())
+                                       : control::hover_fill(state, base))
+        .with_custom_text_color(state.disabled
+                                    ? (primary ? theme::disabled_filled_label()
+                                               : theme::disabled_text())
+                                : primary ? theme::on_accent()
+                                          : control::ink_emphasized(state))
         .with_alignment(TextAlignment::Center)
         .with_align_items(AlignItems::Center)
         .with_click_activation(ClickActivationMode::Press)

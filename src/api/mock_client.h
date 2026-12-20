@@ -3027,7 +3027,7 @@ class MockClient : public Client {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
         "HANABI_STRESS_SESSIONS", "HANABI_MD_DEMO",   "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
-        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_DATES_DEMO",
+        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_DATES_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_FOLDER_DEMO",
@@ -4935,6 +4935,76 @@ class MockClient : public Client {
                  hrs_ago(1), ""},
             };
             v.push_back(std::move(s));
+        }
+
+        // TOKEN FIXTURES: one turn that always frames a shell fence, a
+        // table, and a quote, plus a wide-pane thread whose long user message
+        // and tool card make a wrong reading-column slope visible. Dedicated
+        // threads rather than lucky scroll positions, only under
+        // HANABI_TOKEN_FIXTURE_DEMO.
+        if (const char* tf = std::getenv("HANABI_TOKEN_FIXTURE_DEMO");
+            tf && *tf && std::string(tf) != "0") {
+            Session s;
+            s.summary = calm("rtokens", "check the retry budget",
+                             hrs_ago(1), "active", ThreadState::Unknown,
+                             "design token fixture");
+            s.messages = {
+                {"tf1", Role::User,
+                 "Show me the retry budget, how each shard behaved, and the "
+                 "note from the runbook.",
+                 hrs_ago(2), ""},
+                {"tf2", Role::Assistant,
+                 "## Retry budget\n\n"
+                 "The helper caps every attempt, and `inline_code` matches "
+                 "the prose around it.\n\n"
+                 "```bash\n"
+                 "# one shard at a time\n"
+                 "for shard in 1 2 3; do\n"
+                 "  cargo test -p retry -- --shard \"$shard\" --cap 30000\n"
+                 "done\n"
+                 "```\n\n"
+                 "| Shard | Attempts | Result |\n"
+                 "|---|---:|---|\n"
+                 "| one | 3 | settled |\n"
+                 "| two | 5 | settled after a retry |\n"
+                 "| three | 2 | settled |\n\n"
+                 "> Keep the ceiling per request, not per call, or a busy "
+                 "shard spends everybody else's budget.\n",
+                 hrs_ago(1), ""},
+            };
+            v.push_back(std::move(s));
+
+            Session w;
+            w.summary = calm("rwide", "the wide reading column",
+                             hrs_ago(1), "active", ThreadState::Unknown,
+                             "reading width fixture");
+            Message tool{"tw2", Role::Tool, "zig build test -j4",
+                         hrs_ago(1), "bash"};
+            tool.tool_result = "all suites passed";
+            tool.tool_status = "completed";
+            tool.tool_duration_ms = 4200;
+            tool.tool_node = "cli:aspen";
+            w.messages = {
+                {"tw1", Role::User,
+                 "This message is deliberately long enough to fill its lane "
+                 "in a wide pane, because a short one hugs its text and "
+                 "can't tell anybody whether the reading column has the "
+                 "right slope. It keeps going past the point where a "
+                 "comfortable column would have wrapped it twice, and it "
+                 "stops before the cap, which is exactly the range where "
+                 "three quarters of every extra point should go to text "
+                 "while the remaining quarter becomes margin on both sides "
+                 "of the conversation.",
+                 hrs_ago(2), ""},
+                tool,
+                {"tw3", Role::Assistant,
+                 "## Wide pane\n\nThe tool card takes the whole column. "
+                 "The message above takes its lane, so the difference "
+                 "between their edges is the measurement this state exists "
+                 "to make.",
+                 hrs_ago(1), ""},
+            };
+            v.push_back(std::move(w));
         }
 
         // DATE FIXTURE: a thread worked across three calendar days, seeded

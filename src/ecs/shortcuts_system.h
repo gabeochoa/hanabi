@@ -211,7 +211,7 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
                                     pixels(contentW),
                                     pixels(std::max(
                                         hanabi::surface::kTitleH,
-                                        hanabi::control::kMinHitTarget))})
+                                        hanabi::control::kComfortableHitTarget))})
                                 .with_flex_direction(FlexDirection::Row)
                                 .with_flex_wrap(FlexWrap::NoWrap)
                                 .with_align_items(AlignItems::Center)
@@ -246,8 +246,8 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{
-                    pixels(hanabi::control::kMinHitTarget),
-                    pixels(hanabi::control::kMinHitTarget)})
+                    pixels(hanabi::control::kComfortableHitTarget),
+                    pixels(hanabi::control::kComfortableHitTarget)})
                 .with_margin(Margin{.left = pixels(8)})
                 .with_custom_background(theme::panel_bg())
                 .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
@@ -335,7 +335,7 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(label)
                 .with_size(ComponentSize{
                     pixels(kKeyColW),
-                    pixels(hanabi::control::kMinHitTarget)})
+                    pixels(hanabi::control::kComfortableHitTarget)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)

@@ -119,32 +119,19 @@ Preload& Preload::make_singleton() {
 
     // Dark theme setup
     {
-        ui::imm::ThemeDefaults::get()
-            .set_theme_color(ui::Theme::Usage::Primary,
-                             afterhours::Color{0, 122, 204, 255})
-            .set_theme_color(ui::Theme::Usage::Error,
-                             afterhours::Color{220, 76, 71, 255})
-            .set_theme_color(ui::Theme::Usage::Font,
-                             afterhours::Color{204, 204, 204, 255})
-            .set_theme_color(ui::Theme::Usage::DarkFont,
-                             afterhours::Color{30, 30, 30, 255})
-            .set_theme_color(ui::Theme::Usage::Background,
-                             afterhours::Color{30, 30, 30, 255})
-            .set_theme_color(ui::Theme::Usage::Surface,
-                             afterhours::Color{37, 37, 38, 255})
-            .set_theme_color(ui::Theme::Usage::Secondary,
-                             afterhours::Color{58, 58, 58, 255})
-            .set_theme_color(ui::Theme::Usage::Accent,
-                             afterhours::Color{0, 122, 204, 255});
+        // The library's colours come from hanabi's tokens, and
+        // FocusVisibleSystem re-syncs them every frame so a theme change
+        // reaches a focused field's edge (ui/theme_config.h).
+        hanabi::ui::apply_tokens(ui::imm::ThemeDefaults::get().theme);
 
-        // Configure font sizing tiers (values are h720 reference pixels)
-        // Small=10 (badges, hashes, secondary info), Medium=12 (row content),
-        // Large=14 (section headers, toolbar/tabs), XL=17 (menu bar)
+        // The library's four tiers are the reference's four chrome steps.
+        // font_system.cpp restates them at the selected face's point scale
+        // when a family is applied.
         auto& theme = ui::imm::ThemeDefaults::get().theme;
-        theme.font_sizing.small = 10.0f;
-        theme.font_sizing.medium = 12.0f;
-        theme.font_sizing.large = 14.0f;
-        theme.font_sizing.xl = 17.0f;
+        theme.font_sizing.small = ::theme::type_scale::kCaption;
+        theme.font_sizing.medium = ::theme::type_scale::kBody;
+        theme.font_sizing.large = ::theme::type_scale::kTitle;
+        theme.font_sizing.xl = ::theme::type_scale::kLargeTitle;
 
         // Focus ring: ONE hairline, flush with the element. The default draws
         // an outline plus `thickness` concentric rounded-line rects, each with

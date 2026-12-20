@@ -1100,10 +1100,7 @@ inline float Renderer::text_kind(const el::Planned& p, float w, Place at,
     const std::string& t = p.node.type;
     if (t == "std/Heading") {
         const int level = el::prop_int(p.node, "level", 1, 6, 3);
-        const float px = level == 1   ? theme::type::H1
-                         : level == 2 ? theme::type::SPOTLIGHT
-                         : level == 3 ? theme::type::TITLE
-                                      : theme::type::BODY;
+        const float px = theme::type::transcript_heading(level);
         TextStyle s{px, dimmed(theme::text_primary(), ground, dim),
                     level <= 2 ? Weight::Bold : Weight::SemiBold,
                     line_h_for(px)};
@@ -1117,7 +1114,7 @@ inline float Renderer::text_kind(const el::Planned& p, float w, Place at,
         Weight weight = Weight::Regular;
         bool mono = false;
         if (type == "large")
-            px = theme::type::SPOTLIGHT;
+            px = theme::type::HEADING;
         else if (type == "label") {
             px = theme::type::SM;
             ink = theme::text_secondary();

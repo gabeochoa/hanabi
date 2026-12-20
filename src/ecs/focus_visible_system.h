@@ -12,6 +12,7 @@
 #include "../test_hooks.h"
 #include "../ui/focus_visible.h"
 #include "../ui/theme.h"
+#include "../ui/theme_config.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -20,6 +21,10 @@ struct FocusVisibleSystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
         namespace fv = hanabi::ui::focus_visible;
         namespace k = hanabi::keys;
+        // Ahead of every UI system for the same reason the ring is: the
+        // library's theme has to be hanabi's tokens before anything builds
+        // against it, and a theme can change mid-session.
+        hanabi::ui::sync_framework_theme(ctx.theme);
         fv::observe(k::pressed(k::kTab), ctx.mouse.just_pressed);
         // A capture that force-focuses the composer arms the ring too: the
         // rule is "no ring until the keyboard was used", and the hook stands

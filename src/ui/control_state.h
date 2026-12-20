@@ -8,14 +8,17 @@
 
 namespace hanabi::control {
 
-// Twenty-four is the floor a design control has to clear; twenty-eight is
-// the comfortable figure controls that already have it keep. Growing a 24pt
-// design button to 28 would change the December layout it was measured from,
-// and shrinking a 28pt row to 24 would be a different change nobody asked for.
-inline constexpr float kHitFloor = 24.0f;
-inline constexpr float kMinHitTarget = 28.0f;
+// The floor is 24 and 28 stays the comfortable figure, so a control already
+// at 28 doesn't shrink to meet the floor, and a 24pt design button doesn't
+// fail an audit written for rows.
+inline constexpr float kHitFloor = theme::control_tokens::kHitFloor;
+inline constexpr float kMinHitTarget = kHitFloor;
+inline constexpr float kComfortableHitTarget =
+    theme::control_tokens::kHitComfortable;
+inline constexpr float kClickTargetHeight =
+    theme::control_tokens::kClickTargetHeight;
 
-inline constexpr float kPressAlphaScale = 2.5f;
+inline constexpr double kPressAlphaScale = theme::opacity::kPressMultiple;
 
 enum class Phase { Normal, Hover, Press, Disabled };
 
@@ -33,15 +36,28 @@ struct State {
     }
 };
 
+// The button wash, not the row wash: a dark pane washes text at 14% and a
+// press takes that 2.4 times as far. Hanabi washed 9% in both modes and
+// pressed at 2.5x, and neither number is in the reference.
+inline double wash_opacity(State s) {
+    switch (s.phase()) {
+        case Phase::Hover: return theme::button_hover_opacity();
+        case Phase::Press:
+            return theme::button_hover_opacity() * kPressAlphaScale;
+        case Phase::Normal:
+        case Phase::Disabled: return 0.0;
+    }
+    return 0.0;
+}
+
 inline theme::Color press_bg() {
-    theme::Color wash = theme::hover_bg();
-    const float scaled = static_cast<float>(wash.a) * kPressAlphaScale;
-    wash.a = static_cast<unsigned char>(std::min(255.0f, scaled));
-    return wash;
+    return theme::color::to_color(
+        theme::declared().text_primary,
+        theme::button_hover_opacity() * kPressAlphaScale);
 }
 
 inline theme::Color press_over(theme::Color backdrop) {
-    return theme::over(press_bg(), backdrop);
+    return theme::button_press_on(backdrop);
 }
 
 inline theme::Color effective_backdrop(theme::Color own,
@@ -49,17 +65,16 @@ inline theme::Color effective_backdrop(theme::Color own,
     return own.a > 0 ? own : surface;
 }
 
+// A catalog row: accent 25% when selected, and then the button wash over it,
+// so hover and press still show. An ordinary row is the other rule and lives
+// in row_fill() below.
 inline theme::Color fill(State s, theme::Color base) {
-    switch (s.phase()) {
-        case Phase::Disabled: return theme::disabled_bg();
-        case Phase::Press:
-            return press_over(s.selected ? theme::selected_bg() : base);
-        case Phase::Hover:
-            return theme::hover_over(s.selected ? theme::selected_bg() : base);
-        case Phase::Normal:
-            return s.selected ? theme::selected_bg() : base;
-    }
-    return base;
+    if (s.disabled) return theme::disabled_bg();
+    const theme::Color ground = s.selected ? theme::selected_on(base) : base;
+    const double wash = wash_opacity(s);
+    return wash > 0.0 ? theme::over_opacity(theme::declared().text_primary,
+                                             ground, wash)
+                      : ground;
 }
 
 inline theme::Color hover_fill(State s, theme::Color base) {
@@ -69,15 +84,61 @@ inline theme::Color hover_fill(State s, theme::Color base) {
     return fill(hovered, base);
 }
 
+// An ordinary row. Selected draws accent 25% and nothing else, because the
+// reference returns a clear wash for a selected row; a press still shows, or
+// a row you can't feel yourself pressing reads as dead.
+inline theme::Color row_fill(State s, theme::Color base) {
+    if (s.disabled) return base;
+    if (s.selected)
+        return s.pressed ? theme::button_press_on(theme::selected_on(base))
+                         : theme::selected_on(base);
+    if (s.pressed) return theme::button_press_on(base);
+    return s.hovered ? theme::row_hover_on(base) : base;
+}
+
+// A catalog plain button has no selected background at all. Its wash is the
+// larger of the state wash and a 25% floor, in text colour, or danger for a
+// destructive one — so selected and pressed on a dark pane reaches 33.6%.
+inline theme::Color plain_button_fill(State s, theme::Color base,
+                                      bool destructive_button = false) {
+    if (s.disabled) return base;
+    return theme::catalog_plain_wash_on(base, wash_opacity(s), s.selected,
+                                        destructive_button);
+}
+
+// A filled button moves its plate rather than dimming its label.
+inline theme::Color filled_fill(State s, theme::Rgb plate, theme::Color ground) {
+    switch (s.phase()) {
+        case Phase::Disabled: return theme::disabled_fill_on(plate, ground);
+        case Phase::Press: return theme::filled_press(plate);
+        case Phase::Hover: return theme::filled_hover(plate);
+        case Phase::Normal: break;
+    }
+    return theme::color::to_color(plate);
+}
+
+// Unfilled content dims to 70% while pressed and 40% when disabled.
+inline theme::Color unfilled_ink(State s, theme::Color ink) {
+    if (s.disabled)
+        return theme::color::to_color(theme::color::from_color(ink),
+                                      theme::opacity::kDisabledUnfilledContent);
+    if (s.pressed)
+        return theme::color::to_color(theme::color::from_color(ink),
+                                      theme::opacity::kPressedUnfilledContent);
+    return ink;
+}
+
 inline theme::Color ink(State s) {
     if (s.disabled) return theme::disabled_text();
-    if (s.selected || s.hovered || s.pressed) return theme::text_primary();
-    return theme::text_secondary();
+    const theme::Color base = (s.selected || s.hovered || s.pressed)
+                                  ? theme::text_primary()
+                                  : theme::text_secondary();
+    return unfilled_ink(s, base);
 }
 
 inline theme::Color ink_emphasized(State s) {
     if (s.disabled) return theme::disabled_text();
-    return theme::text_primary();
+    return unfilled_ink(s, theme::text_primary());
 }
 
 inline bool meets_hit_target(float w, float h) {

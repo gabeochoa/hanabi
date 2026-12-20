@@ -608,6 +608,19 @@ capture 82_artifact_viewer_open_dark "$ARTIFACT_DARK" HANABI_ARTIFACT_DEMO=open
 STATION_DARK='{"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t1"],"active_tab":"t2","theme":"dark","station_layout":true,"workspaces_json":"{\"active\":0,\"workspaces\":[{\"name\":\"Reviews\",\"sessions\":[\"t2\",\"t6\"]},{\"name\":\"THWWW\",\"sessions\":[\"t1\"]}]}"}'
 capture 83_station_workspace_dark "$STATION_DARK"
 
+# Design-token evidence. 98 guarantees a fence, table, and quote in one turn,
+# with a light pair because code colours derive differently there. Hanabi
+# doesn't draw blockquote furniture yet, so the quote arrives as prose and the
+# state will catch that lane's work when it lands. 100 is the only state wide
+# enough to catch a wrong Fit slope.
+TOKEN_DARK='{"window_width":1100,"window_height":760,"open_tabs":["rtokens"],"active_tab":"rtokens","theme":"dark"}'
+TOKEN_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["rtokens"],"active_tab":"rtokens","theme":"light"}'
+capture 98_transcript_code_table_quote_dark "$TOKEN_DARK" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rtokens
+capture 98_transcript_code_table_quote_light "$TOKEN_LIGHT" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rtokens
+WIDE_DARK='{"window_width":1920,"window_height":1080,"open_tabs":["rwide"],"active_tab":"rwide","theme":"dark"}'
+capture_sized 100_transcript_wide_fit_dark "1920 x 1080" "$WIDE_DARK" \
+    HANABI_WIN_W=1920 HANABI_WIN_H=1080 HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rwide
+
 listing && exit 0
 
 echo

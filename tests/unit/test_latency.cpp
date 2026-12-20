@@ -86,7 +86,9 @@ static void test_every_outcome_uses_its_direction() {
 
     for (const Outcome outcome : gained) {
         CHECK(latency::ink_direction(outcome) == InkDirection::Gained);
-        CHECK(latency::directional_ink(outcome, values) == 71);
+        CHECK(latency::directional_ink(outcome, values) ==
+              (outcome == Outcome::PressHeld || outcome == Outcome::HoverHeld
+                   ? 200 : 71));
         CHECK(latency::expects_present(outcome));
     }
     for (const Outcome outcome : lost) {
@@ -123,6 +125,14 @@ static void test_wrong_direction_never_settles_any_outcome() {
                    : frame({kPermanent, kRemovableGlyph, kNewGlyph}),
             2'000, 50, [](const latency::Watch&) { return true; });
         auto* watch = latency::find("direction");
+        const bool repaint = outcome == Outcome::PressHeld ||
+                             outcome == Outcome::HoverHeld;
+        if (repaint) {
+            // A press repaints ink that was already there, so a change in
+            // either direction is the feedback.
+            CHECK(watch != nullptr && watch->reading.has_value());
+            continue;
+        }
         CHECK(watch != nullptr && !watch->reading.has_value());
         // The right-direction ink is what THIS frame paints, so the frame is
         // written as the paint it makes rather than as a cumulative screen: a
