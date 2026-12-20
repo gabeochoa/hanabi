@@ -576,9 +576,42 @@ struct SessionSummary {
     // the server has archived — and REPLACED, never merged, on every refresh:
     // a row that lost its stamp was unarchived somewhere else.
     int64_t server_archived_at_ms = 0;
+
+    // The company-policy modes this session runs under (`control_modes`),
+    // from a catalog row or an attach greeting. The optional is the point:
+    // an empty set is Standard, said authoritatively, while an absent field
+    // says this row cannot know -- and a client that read absence as
+    // Standard would cache a sensitive transcript the first time a poll
+    // answered without the key. `control_modes_unreadable` is a field that
+    // arrived in a shape this build cannot read; storage refuses it, because
+    // guessing Standard there is the same mistake with better manners.
+    std::optional<std::vector<std::string>> control_modes;
+    bool control_modes_unreadable = false;
+    // `hidden: true` on the catalog row: the session asked not to be listed.
+    // Absence and false read the same, since only an explicit true hides.
+    bool hidden = false;
     std::optional<int64_t> last_event_unix_ms;
     std::optional<int64_t> last_run_complete_unix_ms;
 };
+
+// Whether a row's own modes name the sensitive policy. The latch in
+// disk_cache answers the wider question -- whether this Mac has EVER been
+// told so -- because a later row may carry no set at all.
+inline bool session_is_sensitive(const SessionSummary& s) {
+    if (!s.control_modes) return false;
+    for (const std::string& mode : *s.control_modes)
+        if (mode == "sensitive") return true;
+    return false;
+}
+
+// Whether this row's own answer refuses storage: any non-empty set --
+// sensitive, create-only protected, or a mode this build does not know --
+// and a set it could not read. Standard is the allow list, so the list of
+// refusals never has to be kept current.
+inline bool session_modes_refuse_storage(const SessionSummary& s) {
+    return s.control_modes_unreadable ||
+           (s.control_modes.has_value() && !s.control_modes->empty());
+}
 
 // A sub-agent (child worker) running under a session. The transcript's
 // sub-agent panel renders these in full; the sidebar renders only their COUNT

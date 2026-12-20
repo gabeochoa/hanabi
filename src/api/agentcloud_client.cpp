@@ -336,6 +336,44 @@ void apply_frozen_from(const json& src, SessionSummary& sum) {
     sum.frozen_reason = str_or(frozen, "reason", "");
 }
 
+// `control_modes` from a catalog row or an attach state. Absence teaches
+// nothing and leaves whatever the summary already held; a present array of
+// strings replaces it whole, empty included; anything else present is
+// unreadable, which storage refuses rather than reads as Standard.
+void apply_control_modes_from(const json& src, SessionSummary& sum) {
+    if (!src.is_object() || !src.contains("control_modes")) return;
+    const json& modes = src.at("control_modes");
+    if (!modes.is_array()) {
+        sum.control_modes.reset();
+        sum.control_modes_unreadable = true;
+        return;
+    }
+    std::vector<std::string> out;
+    for (const json& mode : modes) {
+        if (!mode.is_string()) {
+            sum.control_modes.reset();
+            sum.control_modes_unreadable = true;
+            return;
+        }
+        out.push_back(mode.get<std::string>());
+    }
+    sum.control_modes = std::move(out);
+    sum.control_modes_unreadable = false;
+}
+
+// A modes fact as a stream event carries it, or "" when the source said
+// nothing. `key` is `control_modes` on a state and `to` on the change
+// event, whose set is complete and therefore replaces.
+std::string control_modes_payload(const json& src, const char* key) {
+    if (!src.is_object() || !src.contains(key)) return {};
+    SessionSummary probe;
+    json wrapped = json::object();
+    wrapped["control_modes"] = src.at(key);
+    apply_control_modes_from(wrapped, probe);
+    if (probe.control_modes_unreadable) return json{{"unreadable", true}}.dump();
+    return json{{"to", *probe.control_modes}}.dump();
+}
+
 SessionSummary summary_from_row(const json& s) {
     SessionSummary sum;
     sum.id = str_or(s, "session_id", "");
@@ -367,6 +405,8 @@ SessionSummary summary_from_row(const json& s) {
     // (`WireSessionSummary`), which is what lets the list mark them without
     // attaching.
     apply_frozen_from(s, sum);
+    apply_control_modes_from(s, sum);
+    sum.hidden = bool_or(s, "hidden", false);
     sum.server_archived_at_ms = int_or(s, "archived_at_unix_ms", 0);
     sum.last_event_unix_ms = wire_clock::read_event_ms(s);
     sum.last_run_complete_unix_ms = wire_clock::read_run_complete_ms(s);
@@ -411,6 +451,7 @@ void apply_brakes_from_state(const json& state, Session& out) {
         out.halt_contained = false;
     }
     apply_frozen_from(state, out.summary);
+    apply_control_modes_from(state, out.summary);
 }
 
 // hello.state.tokens -> ContextUsage.
@@ -2201,6 +2242,15 @@ bool LiveTurn::feed(const json& msg, const StreamSink& sink) {
             sink.emit_event({StreamEventKind::HaltChanged, "halted"});
         else if (t == "session_resumed")
             sink.emit_event({StreamEventKind::HaltChanged, "resumed"});
+        else if (t == "control_mode_changed") {
+            // No transcript row: the mark is state. It still has to leave
+            // this turn, because a switch the loader never heard about is a
+            // sensitive body in search until the next refetch.
+            const std::string payload =
+                control_modes_payload(obj_at(msg, "event"), "to");
+            if (!payload.empty())
+                sink.emit_event({StreamEventKind::ControlModesChanged, payload});
+        }
     }
 
     const LiveFrame lf = classify_live_frame_parsed(msg, blocks_);
@@ -2932,6 +2982,10 @@ void AgentcloudClient::run_turn(const std::string& session_id,
     agentcloud::LiveTurn turn;
     turn.share_child_causes(&childCauses_);
     turn.set_boundary(int_or(hello, "boundary", 0));
+    if (const std::string payload =
+            control_modes_payload(obj_at(hello, "state"), "control_modes");
+        !payload.empty())
+        sink.emit_event({StreamEventKind::ControlModesChanged, payload});
     turn.seed_asks(obj_at(hello, "state"), sink);
 
     const auto deadline_from_now = [] {

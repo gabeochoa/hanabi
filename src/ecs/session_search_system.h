@@ -367,12 +367,21 @@ struct SessionSearchSystem : afterhours::System<UIContext<InputAction>> {
     static std::vector<hanabi::search::Row> collect_rows(AppComponent& app) {
         std::vector<hanabi::search::Row> rows;
         rows.reserve(app.sessions.size());
+        // The latch as well as the row's own set: a poll can answer without
+        // control_modes for a thread an attach already called sensitive.
+        const auto refused = api::disk_cache::known_sensitive_ids();
         for (const auto& s : app.sessions) {
             hanabi::search::Row r;
             r.id = s.id;
             r.title = s.title;
-            r.preview = s.preview;
             r.updated_at = s.updated_at;
+            r.index_body = !api::session_modes_refuse_storage(s) &&
+                           refused.count(s.id) == 0;
+            if (!r.index_body) {
+                rows.push_back(std::move(r));
+                continue;
+            }
+            r.preview = s.preview;
             if (const api::Session* held = app.transcriptCache.peek(s.id)) {
                 r.held = flatten(*held);
                 r.has_held = true;

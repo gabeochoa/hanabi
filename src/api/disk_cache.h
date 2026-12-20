@@ -15,14 +15,16 @@
 // just durable storage behind a tiny API. Safe to unit-test headlessly.
 //
 // Privacy: the cache lives under the same per-user config dir as settings and
-// is NOT git-tracked. It holds the same session content the app already shows;
-// it never stores tokens or credentials.
+// is NOT git-tracked, and it never stores tokens or credentials. Session
+// content goes through the admission check below first: a sensitive or
+// protected transcript does not reach this directory at all.
 
 #include <cstdint>
 #include <chrono>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "types.h"
@@ -41,6 +43,41 @@ void set_namespace(const std::string& key);
 // Directory that holds the cache files (…/hanabi/cache[/<ns>]). Created on
 // demand. Empty if no HOME/XDG config dir is resolvable (then all ops no-op).
 std::string cache_dir();
+
+// --- Admission: what may reach this cache at all -------------------------
+//
+// One Standard allow-list path for session content. A transcript or a
+// catalog row whose modes are an authoritative empty set is Standard; any
+// non-empty set -- sensitive, create-only protected, a mode this build does
+// not know -- is refused, and so is a set that arrived unreadable. A write
+// with no set at all is structurally unclassified and stays admitted, which
+// is a stated caveat rather than a guess: refusing those would kill the
+// catalog on no evidence. The known-sensitive latch is what stops them when
+// there IS evidence, and it has to outlive the attach that taught it and the
+// launch too, because the next catalog row for that id may carry no set.
+//
+// A refusal is not only a skipped write. It erases the transcript an older
+// build already wrote, drops anything queued for it, and drops the row from
+// a catalog being written, since a title is content. The latch itself holds
+// ids and nothing else.
+//
+// What this does not claim, matching the reference's own admission path:
+// drafts, the send outbox, and fetched artifact bytes are separate stores
+// with their own reasons to exist, and they are not admitted through here.
+enum class Admission { Standard, Unclassified, Refused };
+
+// The verdict for one summary, learning a sensitive set into the latch on
+// the way. An authoritative set that is not sensitive releases the latch,
+// because the server has answered the question again; absence never does.
+Admission session_admission(const SessionSummary& session);
+bool known_sensitive(const std::string& id);
+std::unordered_set<std::string> known_sensitive_ids();
+// Learn what an attach or a live mode change just said, and erase what a
+// refusal finds. Absence (no set, readable) teaches nothing.
+void note_control_modes(const std::string& id,
+                        const std::optional<std::vector<std::string>>& modes,
+                        bool unreadable = false);
+void erase_cached_transcript(const std::string& id);
 
 // --- Session list -------------------------------------------------------
 // Persist / load the session list (the sidebar + Home digest source). Best

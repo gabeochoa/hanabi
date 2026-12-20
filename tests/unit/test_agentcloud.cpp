@@ -3159,6 +3159,52 @@ static void test_a_detached_session_ends_the_connection() {
     CHECK(read(R"({"sub":1})").kind == Kind::Dropped);
 }
 
+static void test_control_modes_keep_absence_away_from_standard() {
+    std::printf("test_control_modes_keep_absence_away_from_standard\n");
+    const auto rows = parse_sessions_reply(R"({"type":"sessions","sessions":[
+      {"session_id":"a","title":"A","last_seq":4},
+      {"session_id":"b","title":"B","last_seq":3,"control_modes":[]},
+      {"session_id":"c","title":"C","last_seq":2,"control_modes":["sensitive"],"hidden":true},
+      {"session_id":"d","title":"D","last_seq":1,"control_modes":"sensitive"}
+    ]})");
+    CHECK(rows.size() == 4);
+    if (rows.size() == 4) {
+        CHECK(!rows[0].control_modes && !rows[0].control_modes_unreadable);
+        CHECK(rows[1].control_modes && rows[1].control_modes->empty());
+        CHECK(api::session_is_sensitive(rows[2]) && rows[2].hidden);
+        CHECK(rows[3].control_modes_unreadable && api::session_modes_refuse_storage(rows[3]));
+    }
+    // An attach greeting is the same fact from the other door, and absence
+    // there leaves what the summary already held.
+    api::Session s;
+    s.summary.control_modes = std::vector<std::string>{"sensitive"};
+    api::agentcloud::parse_session_brakes(R"({"type":"hello","state":{}})", s);
+    CHECK(api::session_is_sensitive(s.summary));
+    api::agentcloud::parse_session_brakes(
+        R"({"type":"hello","state":{"control_modes":["protected"]}})", s);
+    CHECK(s.summary.control_modes && (*s.summary.control_modes)[0] == "protected");
+
+    // A switch during a turn leaves the turn as state, with no row of its
+    // own, and only once it is past the attach boundary.
+    api::agentcloud::LiveTurn turn;
+    turn.set_boundary(5);
+    std::vector<std::string> seen;
+    api::StreamSink sink;
+    sink.on_event = [&](const api::StreamEvent& e) {
+        if (e.kind == api::StreamEventKind::ControlModesChanged) seen.push_back(e.payload);
+    };
+    turn.feed(nlohmann::json::parse(
+                  R"({"type":"frame","frame":"durable","seq":5,"event":{"type":"control_mode_changed","to":["sensitive"]}})",
+                  nullptr, false),
+              sink);
+    CHECK(seen.empty());
+    turn.feed(nlohmann::json::parse(
+                  R"({"type":"frame","frame":"durable","seq":6,"event":{"type":"control_mode_changed","to":["sensitive"]}})",
+                  nullptr, false),
+              sink);
+    CHECK(seen.size() == 1 && seen[0].find("sensitive") != std::string::npos);
+}
+
 int main() {
     test_the_account_compaction_boundary_is_read_from_synced();
     test_a_table_element_row_shows_its_cells();
@@ -3225,6 +3271,7 @@ int main() {
     test_declared_tool_calls_that_did_not_run_are_counted_on_the_run_terminal();
     test_a_delivered_input_is_labelled_by_its_source_kind();
     test_a_detached_session_ends_the_connection();
+    test_control_modes_keep_absence_away_from_standard();
     test_the_parser_keeps_thinking_tags_in_the_stored_text();
     test_a_compaction_round_is_reported_while_it_runs();
     test_retract_and_tool_use_show_nothing();

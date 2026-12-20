@@ -1648,6 +1648,12 @@ struct AppComponent : public afterhours::BaseComponent {
         std::optional<std::string> servingModel;
         bool servingFallback = false;
         std::optional<bool> ownHalted;
+        // The modes this turn's hello or a live mode change reported, when
+        // either did. A switch during the turn has to reach the catalog
+        // before the transcript it produced can be searched or indexed.
+        std::optional<std::vector<std::string>> controlModes;
+        bool controlModesUnreadable = false;
+        bool controlModesSeen = false;
         // Every compaction marker the turn journaled, in order: each lands as
         // its own divider row between the echo and the reply when the drain
         // begins, the same place the server put it, under the server's id.
@@ -2483,6 +2489,39 @@ struct AppComponent : public afterhours::BaseComponent {
     // there is nothing else about a pause to remember.
     std::set<std::string> attachPausedIds;
 
+    // Control modes are sticky for the pause's reason, only more so: a
+    // catalog row may carry no set at all, and a poll that erased what an
+    // attach learned would put a sensitive title back in Spotlight and its
+    // body back in search. A row that DOES carry a set is the server
+    // answering again, so it replaces what is remembered.
+    struct ControlModeFact {
+        std::optional<std::vector<std::string>> modes;
+        bool unreadable = false;
+    };
+    std::map<std::string, ControlModeFact> knownControlModes;
+
+    void apply_control_modes(const std::string& id, ControlModeFact fact) {
+        if (!fact.modes && !fact.unreadable) return;
+        knownControlModes[id] = fact;
+        const auto write = [&](api::SessionSummary& s) {
+            s.control_modes = fact.modes;
+            s.control_modes_unreadable = fact.unreadable;
+        };
+        bool changed = false;
+        for (auto& s : sessions)
+            if (s.id == id) {
+                changed = s.control_modes != fact.modes ||
+                          s.control_modes_unreadable != fact.unreadable;
+                write(s);
+            }
+        for (auto& s : subagentSessions)
+            if (s.id == id) write(s);
+        for (Pane& pane : panes)
+            if (pane.openSession && pane.openSession->summary.id == id)
+                write(pane.openSession->summary);
+        if (changed) mark_session_catalog_changed();
+    }
+
     void remember_attach_brakes(const std::string& id,
                                 const AttachBrakes& brakes) {
         if (brakes.replies_paused) attachPausedIds.insert(id);
@@ -2499,14 +2538,24 @@ struct AppComponent : public afterhours::BaseComponent {
     // closed a seeded freeze would survive the poll that lifted it.
     void seed_attach_brakes_from(
         const std::vector<api::SessionSummary>& rows) {
-        for (const auto& s : rows)
+        for (const auto& s : rows) {
             if (s.replies_paused) attachPausedIds.insert(s.id);
+            if (s.control_modes || s.control_modes_unreadable)
+                knownControlModes[s.id] = {s.control_modes, s.control_modes_unreadable};
+        }
     }
 
-    void overlay_attach_brakes(std::vector<api::SessionSummary>& rows) const {
-        if (attachPausedIds.empty()) return;
-        for (auto& s : rows)
+    void overlay_attach_brakes(std::vector<api::SessionSummary>& rows) {
+        for (auto& s : rows) {
             if (attachPausedIds.count(s.id) != 0) s.replies_paused = true;
+            if (s.control_modes || s.control_modes_unreadable) {
+                knownControlModes[s.id] = {s.control_modes, s.control_modes_unreadable};
+            } else if (const auto known = knownControlModes.find(s.id);
+                       known != knownControlModes.end()) {
+                s.control_modes = known->second.modes;
+                s.control_modes_unreadable = known->second.unreadable;
+            }
+        }
     }
 
     // Write one attached session's brakes through to the catalog row and to

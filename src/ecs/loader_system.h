@@ -158,6 +158,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             brakes.frozen_by = s.summary.frozen_by;
             brakes.frozen_reason = s.summary.frozen_reason;
             app.apply_attach_brakes(s.summary.id, brakes);
+            app.apply_control_modes(
+                s.summary.id, {s.summary.control_modes, s.summary.control_modes_unreadable});
             app.halt_observed(s.summary.id,
                               hanabi::halt::Observation::from_state(
                                   s.summary.id, s.halted, s.halted_by, s.halted_reason));
@@ -2885,6 +2887,26 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                         }
                         if (ev.kind == api::StreamEventKind::HaltChanged)
                             out.ownHalted = ev.payload == "halted";
+                        if (ev.kind == api::StreamEventKind::ControlModesChanged) {
+                            const auto p = nlohmann::json::parse(
+                                ev.payload, nullptr, false);
+                            out.controlModesSeen = true;
+                            out.controlModesUnreadable =
+                                !p.is_object() ||
+                                (p.contains("unreadable") &&
+                                 p["unreadable"].is_boolean() &&
+                                 p["unreadable"].get<bool>());
+                            out.controlModes.reset();
+                            if (p.is_object() && p.contains("to") && p["to"].is_array()) {
+                                std::vector<std::string> modes;
+                                for (const auto& mode : p["to"])
+                                    if (mode.is_string())
+                                        modes.push_back(mode.get<std::string>());
+                                    else
+                                        out.controlModesUnreadable = true;
+                                if (!out.controlModesUnreadable) out.controlModes = modes;
+                            }
+                        }
                         // The summarizer's liveness signal goes straight to
                         // the shared atomics: the frame reads them while this
                         // collect is still open, which is the only time the
@@ -2988,6 +3010,13 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                                       streamPane.openSession->halted_by,
                                       streamPane.openSession->halted_reason),
                                   hanabi::halt::Serializer::Source::Frame);
+            }
+            if (got.controlModesSeen) {
+                app.apply_control_modes(
+                    id, {got.controlModes, got.controlModesUnreadable});
+                if (disk_cache_enabled(app))
+                    api::disk_cache::note_control_modes(
+                        id, got.controlModes, got.controlModesUnreadable);
             }
             const bool restoreDraft =
                 got.failureKind == api::SendFailureKind::Cancelled ||

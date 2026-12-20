@@ -436,6 +436,10 @@ enum class StreamEventKind {
     ModelFallback,  // a refusal handoff; payload = the model now answering
     ModelPinned,    // the session's model pin changed; payload = the pin or ""
     HaltChanged,
+    // The session's control modes, from its hello or a live change
+    // (payload = JSON {"to":[...]} or {"unreadable":true}). State, not a
+    // transcript row, and the fact storage and search have to hear first.
+    ControlModesChanged,
     // A compaction round is in flight (payload = JSON
     // {"started_at_unix_ms":N,"output_tokens":N}; a missing field is one the
     // wire has not carried yet), and the round finished (payload = JSON

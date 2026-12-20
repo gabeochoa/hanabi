@@ -179,7 +179,12 @@ json to_json(const SessionSummary& s) {
                 {"replies_paused", s.replies_paused},
                 {"server_archived_at_ms", s.server_archived_at_ms},
                 {"origin_application", s.origin_application},
+                {"parent_id", s.parent_id},
+                {"hidden", s.hidden},
                 {"title_is_human", s.title_is_human}};
+    // Only a readable set is ever written, and a refused one never reaches
+    // here -- so what lands is Standard's empty set or nothing at all.
+    if (s.control_modes) out["control_modes"] = *s.control_modes;
     if (s.last_event_unix_ms) out["last_event_unix_ms"] = *s.last_event_unix_ms;
     if (s.last_run_complete_unix_ms) out["last_run_complete_unix_ms"] = *s.last_run_complete_unix_ms;
     return out;
@@ -206,6 +211,19 @@ SessionSummary summary_from_json(const json& j) {
     s.server_archived_at_ms = j.value("server_archived_at_ms", (int64_t)0);
     s.origin_application = j.value("origin_application", "");
     s.title_is_human = j.value("title_is_human", false);
+    s.parent_id = j.value("parent_id", "");
+    s.hidden = j.value("hidden", false);
+    if (j.contains("control_modes")) {
+        if (!j["control_modes"].is_array()) {
+            s.control_modes_unreadable = true;
+        } else {
+            std::vector<std::string> modes;
+            for (const auto& mode : j["control_modes"])
+                if (mode.is_string()) modes.push_back(mode.get<std::string>());
+                else s.control_modes_unreadable = true;
+            if (!s.control_modes_unreadable) s.control_modes = std::move(modes);
+        }
+    }
     s.last_event_unix_ms = wire_clock::read_ms(j, "last_event_unix_ms");
     s.last_run_complete_unix_ms = wire_clock::read_ms(j, "last_run_complete_unix_ms");
     return s;
@@ -535,6 +553,166 @@ bool write_file(const std::string& path, const std::string& content) {
     return true;
 }
 
+// ---- admission and the known-sensitive latch (see disk_cache.h) -----------
+void drop_queued_transcript(const std::string& id);
+
+struct SensitiveLatch {
+    std::mutex mu;
+    std::string dir;                     // the cache dir these ids belong to
+    std::vector<std::string> order;      // learn order, oldest first
+    std::unordered_set<std::string> ids;
+    // Refused this launch, protected and unreadable sets included. The
+    // durable latch holds only what the server positively called sensitive,
+    // so this is what stops an unclassified write later in the same launch
+    // from re-creating a protected transcript a refusal just erased.
+    std::unordered_set<std::string> refused;
+};
+SensitiveLatch& sensitive_latch() {
+    static auto* latch = new SensitiveLatch;
+    return *latch;
+}
+constexpr std::size_t kSensitiveLatchCap = 2000;
+
+std::string sensitive_latch_file(const std::string& dir) {
+    return dir.empty() ? "" : (fs::path(dir) / "known_sensitive.json").string();
+}
+
+// The lock is held. A different cache dir is a different backend, so the
+// ids reload with it rather than following the process across namespaces.
+void load_sensitive_latch_locked(SensitiveLatch& latch) {
+    const std::string dir = cache_dir();
+    if (latch.dir == dir && !dir.empty()) return;
+    latch.dir = dir;
+    latch.order.clear();
+    latch.ids.clear();
+    latch.refused.clear();
+    if (dir.empty()) return;
+    std::ifstream in(sensitive_latch_file(dir));
+    if (!in.good()) return;
+    try {
+        json doc;
+        in >> doc;
+        if (!doc.contains("ids") || !doc["ids"].is_array()) return;
+        for (const auto& id : doc["ids"])
+            if (id.is_string() && !id.get<std::string>().empty() &&
+                latch.ids.insert(id.get<std::string>()).second)
+                latch.order.push_back(id.get<std::string>());
+    } catch (...) {
+        latch.order.clear();
+        latch.ids.clear();
+    }
+}
+
+void save_sensitive_latch_locked(const SensitiveLatch& latch) {
+    if (latch.dir.empty() || !ensure_dir(latch.dir)) return;
+    json doc{{"version", 1}, {"ids", latch.order}};
+    write_file(sensitive_latch_file(latch.dir), doc.dump());
+}
+
+// Learn one authoritative answer. Sensitive latches; anything else the
+// server actually said releases the durable latch, because the question
+// was asked again and answered. Absence never reaches here.
+void learn_control_modes_locked(SensitiveLatch& latch, const std::string& id,
+                                bool sensitive) {
+    const bool already = latch.ids.count(id) != 0;
+    if (sensitive == already) return;
+    if (sensitive) {
+        latch.ids.insert(id);
+        latch.order.push_back(id);
+        while (latch.order.size() > kSensitiveLatchCap) {
+            latch.ids.erase(latch.order.front());
+            latch.order.erase(latch.order.begin());
+        }
+    } else {
+        latch.ids.erase(id);
+        latch.order.erase(std::remove(latch.order.begin(), latch.order.end(), id),
+                          latch.order.end());
+    }
+    save_sensitive_latch_locked(latch);
+}
+
+}  // namespace
+
+Admission session_admission(const SessionSummary& session) {
+    if (session.id.empty()) return Admission::Refused;
+    SensitiveLatch& latch = sensitive_latch();
+    std::lock_guard<std::mutex> lk(latch.mu);
+    load_sensitive_latch_locked(latch);
+    if (session.control_modes || session.control_modes_unreadable) {
+        // An unreadable set is not an answer about sensitivity, so it
+        // neither latches nor releases; it only refuses this launch.
+        if (!session.control_modes_unreadable)
+            learn_control_modes_locked(latch, session.id, session_is_sensitive(session));
+        if (session_modes_refuse_storage(session)) {
+            latch.refused.insert(session.id);
+            return Admission::Refused;
+        }
+        latch.refused.erase(session.id);
+        return Admission::Standard;
+    }
+    if (latch.ids.count(session.id) != 0 || latch.refused.count(session.id) != 0)
+        return Admission::Refused;
+    return Admission::Unclassified;
+}
+
+bool known_sensitive(const std::string& id) {
+    SensitiveLatch& latch = sensitive_latch();
+    std::lock_guard<std::mutex> lk(latch.mu);
+    load_sensitive_latch_locked(latch);
+    return latch.ids.count(id) != 0 || latch.refused.count(id) != 0;
+}
+
+std::unordered_set<std::string> known_sensitive_ids() {
+    SensitiveLatch& latch = sensitive_latch();
+    std::lock_guard<std::mutex> lk(latch.mu);
+    load_sensitive_latch_locked(latch);
+    std::unordered_set<std::string> out = latch.ids;
+    out.insert(latch.refused.begin(), latch.refused.end());
+    return out;
+}
+
+void erase_cached_transcript(const std::string& id) {
+    if (id.empty()) return;
+    drop_queued_transcript(id);
+    const std::string path = transcript_file(id);
+    if (!path.empty()) {
+        std::error_code ec;
+        fs::remove(path, ec);
+        ec.clear();
+        fs::remove(path + ".tmp", ec);
+    }
+    invalidate_cache_size_estimate();
+    invalidate_content_index();  // the search memo and corpus must not keep it
+}
+
+void note_control_modes(const std::string& id,
+                        const std::optional<std::vector<std::string>>& modes,
+                        bool unreadable) {
+    if (id.empty() || (!modes && !unreadable)) return;
+    SessionSummary probe;
+    probe.id = id;
+    probe.control_modes = modes;
+    probe.control_modes_unreadable = unreadable;
+    if (session_admission(probe) == Admission::Refused) erase_cached_transcript(id);
+}
+
+namespace {
+// A catalog as this cache may hold it: refused rows leave, and so do the
+// transcripts behind them. Titles are content, which is why the row goes
+// rather than only the body.
+std::vector<SessionSummary> admitted_catalog(
+    std::vector<SessionSummary> sessions) {
+    sessions.erase(
+        std::remove_if(sessions.begin(), sessions.end(),
+                       [](const SessionSummary& s) {
+                           if (session_admission(s) != Admission::Refused)
+                               return false;
+                           erase_cached_transcript(s.id);
+                           return true;
+                       }),
+        sessions.end());
+    return sessions;
+}
 }  // namespace
 
 Result<Attachment> retain_attachment(const Attachment& attachment) {
@@ -623,7 +801,7 @@ SessionsWriter& sessions_writer() {
 void save_sessions(const std::vector<SessionSummary>& sessions) {
     if (!ensure_dir(cache_dir())) return;
     json arr = json::array();
-    for (const auto& s : sessions) arr.push_back(to_json(s));
+    for (const auto& s : admitted_catalog(sessions)) arr.push_back(to_json(s));
     json doc{{"version", 1}, {"sessions", std::move(arr)}};
     write_file(sessions_file(), doc.dump());
 }
@@ -653,6 +831,10 @@ void discard_session_writes() {
 }  // namespace
 
 void save_sessions_async(std::vector<SessionSummary> sessions) {
+    // Admitted before it is queued, not when it is written: load_sessions
+    // answers from the pending snapshot, so a refused row queued whole
+    // would be readable for as long as the writer took to reach it.
+    sessions = admitted_catalog(std::move(sessions));
     SessionsWriter& w = sessions_writer();
     std::lock_guard<std::mutex> lk(w.mu);
     w.pending = std::move(sessions);
@@ -686,8 +868,13 @@ std::optional<std::vector<SessionSummary>> load_sessions() {
         in >> doc;
         if (!doc.contains("sessions") || !doc["sessions"].is_array())
             return std::nullopt;
-        std::vector<SessionSummary> out;
-        for (const auto& e : doc["sessions"]) out.push_back(summary_from_json(e));
+        std::vector<SessionSummary> stored;
+        for (const auto& e : doc["sessions"]) stored.push_back(summary_from_json(e));
+        // A file an older build wrote is purged on the read that finds it,
+        // not left for the next catalog write: a launch that never reaches
+        // the network would otherwise keep painting and keeping it.
+        std::vector<SessionSummary> out = admitted_catalog(stored);
+        if (out.size() != stored.size()) save_sessions(out);
         return out;
     } catch (...) {
         return std::nullopt;
@@ -728,6 +915,10 @@ std::unordered_map<std::string, std::int64_t> load_created_at() {
 // ---- transcripts ---------------------------------------------------------
 void save_transcript(const Session& session) {
     if (session.summary.id.empty()) return;
+    if (session_admission(session.summary) == Admission::Refused) {
+        erase_cached_transcript(session.summary.id);
+        return;
+    }
     if (!ensure_dir(cache_dir())) return;
     json msgs = json::array();
     for (const auto& m : session.messages) msgs.push_back(to_json(m));
@@ -742,6 +933,13 @@ void save_transcript(const Session& session) {
     if (session.plan) doc["plan"] = to_json(*session.plan);
     if (session.goal) doc["goal"] = to_json(*session.goal);
     write_file(transcript_file(session.summary.id), doc.dump());
+    // A mode change can land while this write is in flight. Asking again
+    // after it is what stops a snapshot taken before the change from
+    // re-creating what the refusal erased.
+    if (known_sensitive(session.summary.id)) {
+        erase_cached_transcript(session.summary.id);
+        return;
+    }
     invalidate_content_index();  // the corpus changed under the search memo
 }
 
@@ -833,10 +1031,25 @@ void discard_transcript_writes() {
     w.trimDue = false;
     w.idle.wait(lk, [&] { return !w.busy; });
 }
+
+void drop_queued_transcript(const std::string& id) {
+    TranscriptWriter& w = writer();
+    std::lock_guard<std::mutex> lk(w.mu);
+    if (w.pending.erase(id) != 0) ++w.stats.discarded;
+    w.order.erase(std::remove(w.order.begin(), w.order.end(), id), w.order.end());
+    // An in-flight write cannot be recalled; save_transcript asks the latch
+    // again after it lands and erases what it wrote.
+}
 }  // namespace
 
 void save_transcript_async(Session session, std::uint64_t cap_bytes) {
     if (session.summary.id.empty()) return;
+    // Refused at the door for the same reason the catalog is: the queue is
+    // read through, so a queued sensitive snapshot is already readable.
+    if (session_admission(session.summary) == Admission::Refused) {
+        erase_cached_transcript(session.summary.id);
+        return;
+    }
     TranscriptWriter& w = writer();
     std::lock_guard<std::mutex> lk(w.mu);
     if (!w.started) {
@@ -882,6 +1095,10 @@ void transcript_writer_pause(bool paused) {
 }
 
 bool has_transcript(const std::string& id) {
+    if (known_sensitive(id)) {
+        erase_cached_transcript(id);
+        return false;
+    }
     {
         TranscriptWriter& w = writer();
         std::lock_guard<std::mutex> lk(w.mu);
@@ -895,6 +1112,10 @@ bool has_transcript(const std::string& id) {
 }
 
 std::optional<Session> load_transcript(const std::string& id) {
+    if (known_sensitive(id)) {
+        erase_cached_transcript(id);
+        return std::nullopt;
+    }
     // A snapshot handed to the writer is newer than any file.
     {
         TranscriptWriter& w = writer();
@@ -912,6 +1133,10 @@ std::optional<Session> load_transcript(const std::string& id) {
         if (!doc.contains("summary")) return std::nullopt;
         Session s;
         s.summary = summary_from_json(doc["summary"]);
+        if (session_admission(s.summary) == Admission::Refused) {
+            erase_cached_transcript(id);
+            return std::nullopt;
+        }
         if (doc.contains("messages") && doc["messages"].is_array())
             for (const auto& e : doc["messages"])
                 s.messages.push_back(message_from_json(e));
@@ -981,6 +1206,7 @@ int export_all_markdown(const std::string& dst) {
     fs::create_directories(dst, ec);
     if (ec) return 0;
     int written = 0;
+    std::vector<std::string> refused;
     for (fs::directory_iterator it(src, ec), end; !ec && it != end;
          it.increment(ec)) {
         const std::string name = it->path().filename().string();
@@ -996,6 +1222,12 @@ int export_all_markdown(const std::string& dst) {
             in >> doc;
             if (!doc.contains("summary")) continue;
             s.summary = summary_from_json(doc["summary"]);
+            // Export reads the directory directly, so it asks the same
+            // question the loader does rather than trusting the file.
+            if (session_admission(s.summary) == Admission::Refused) {
+                refused.push_back(s.summary.id);
+                continue;
+            }
             if (doc.contains("messages") && doc["messages"].is_array())
                 for (const auto& e : doc["messages"])
                     s.messages.push_back(message_from_json(e));
@@ -1044,6 +1276,7 @@ int export_all_markdown(const std::string& dst) {
             }
         }
     }
+    for (const auto& id : refused) erase_cached_transcript(id);
     return written;
 }
 
@@ -1113,6 +1346,12 @@ std::uint64_t content_generation() { return g_corpus_gen.load(); }
 
 bool content_matches(const std::string& id, const std::string& lowerQuery) {
     if (lowerQuery.empty()) return false;
+    // Before the memo, so an answer remembered before the refusal cannot
+    // outlive it.
+    if (known_sensitive(id)) {
+        erase_cached_transcript(id);
+        return false;
+    }
 
     const std::uint64_t gen = g_corpus_gen.load();
     if (lowerQuery != g_match_query || gen != g_match_gen) {
@@ -1524,6 +1763,10 @@ std::vector<std::string> outbox_sessions() {
 
 // ---- cache cap / eviction (feature #C) -----------------------------------
 void touch_transcript(const std::string& id) {
+    if (known_sensitive(id)) {
+        erase_cached_transcript(id);
+        return;
+    }
     const std::string path = transcript_file(id);
     if (path.empty()) return;
     std::error_code ec;

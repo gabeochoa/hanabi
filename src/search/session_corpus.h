@@ -70,6 +70,10 @@ struct Row {
     bool has_held = false;        // distinguishes "no copy" from "empty one"
     bool held_is_tail = false;    // that copy is only the end of the thread
     std::int64_t updated_at = 0;  // deepening order: newest thread first
+    // False for a thread storage refuses. It still enters by title, because
+    // the list beside the panel shows that title, but no preview, held body,
+    // or disk body is indexed and the thread never joins the reading queue.
+    bool index_body = true;
 };
 
 // A transcript the loader found on disk, flattened.
@@ -103,6 +107,10 @@ class CorpusBuilder {
             Doc d;
             d.id = r.id;
             d.title = std::move(r.title);
+            if (!r.index_body) {
+                index_.add(std::move(d));
+                continue;
+            }
             d.preview = std::move(r.preview);
             if (r.has_held && !r.held_is_tail) {
                 d.body = std::move(r.held);
