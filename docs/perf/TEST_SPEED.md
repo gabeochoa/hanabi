@@ -245,3 +245,136 @@ that ran before gets skipped, failure controls still fail, and
 scripts still can't see each other's state. A suite that's fast
 because it stopped checking would be worse than the slow one, and
 it would also be hard to notice, which is the dangerous part.
+
+## After
+
+100x wasn't reachable honestly, and the arithmetic in the baseline
+already said why: the UI binary alone spent 164 s of serial work,
+and a GPU doesn't scale the way cores do. What the suite got instead
+is roughly ten times faster at the thing a person waits for, with
+the same scripts deciding it.
+
+Aspen got busier as the day went on, which makes these numbers
+conservative rather than flattering. The baseline ran at load 4 to
+6 with no other checkout compiling. The final runs happened at load
+8 to 18, usually with another checkout's zig and clang in flight
+beside CrashPlan, Defender and the rest of the security stack, and
+waiting didn't produce a quiet window. The table gives the range
+across repeated runs, and the multiplier uses the run closest to
+baseline conditions.
+
+| Phase | Baseline | After | |
+|---|---:|---:|---:|
+| Cold compile and link | 298.09 s | 169–196 s | 1.8x |
+| No-op build check | 20.69 s | 1.87 s | 11x |
+| Unit execution, 201/201 | 40.56 s | 3.38–5.53 s | 12x |
+| Headless UI, 663/663 | 539.26 s | 46–56 s | 12x |
+| Tab fuzz, 60/60 | 13.04 s | 7.87–14.3 s | 1.7x |
+| The other 37 gates | 400.37 s | 211.30 s | 1.9x |
+
+Unit, UI and fuzz together went from 592.9 s to about 57 s on the
+best comparable runs, which is a little over ten times faster. The
+final gate on the finished tree, under the heaviest load of the
+day, was unit 201/201 in 4.91 s of execution, UI 663/663 in 56.10 s
+of wall, and fuzz 60/60 in 13.28 s. The fuzz number shows what load
+does here: the same command ran in 7.87 s earlier, because every
+one of its frames renders on purpose and the GPU is shared.
+
+### What bought it
+
+The depfile filter was the build. Identifying the source from the
+`-c` argument instead of trusting clang's first depfile entry cut
+the depfiles from 251,671 lines to 6,999, and zig's workers stopped
+queueing on an allocator mutex to hash the macOS SDK after every
+compile. That's also why a no-op build went from 20.69 s to 1.87 s,
+helped by fixing the real-backend test that hadn't compiled at all.
+Cold builds didn't improve as much, because once the hashing went
+away the compilers became the work again.
+
+The UI runner was most of the rest. It imports the same supervisor
+and classifier the bash runner spawned six interpreters per script
+to reach, and it overlaps headless scripts across eight jobs.
+Windowed scripts still run one at a time with nothing beside them,
+since they open real windows and post real input. Inside the
+harness, a wait frame now runs its full update and defers only its
+Metal pass into the next rendered frame, which receives the
+accumulated time. A pending or running command, a fresh screenshot,
+a latency pixel probe and the click sweep all still render. A
+typical script renders about 26 of its 114 frames now.
+
+Unit tests overlap their executables, except `test_perf`, which
+asserts CPU ceilings and therefore runs alone. The settings test
+stopped rewriting a growing file 5,000 times while asserting
+nothing about the intermediate writes, and `zig build unit` no
+longer builds the shipping app first. In the broader gates, source
+checkers overlap, screenshot-shaped gates poll every 20 ms instead
+of every second, and the local round-trip shortens a retry window
+it used to sleep out in full. Its five-second close bound stays
+five seconds, because that bound is what the test is for.
+
+### What didn't move
+
+`src/main.cpp` is still the compile's critical path. Clang's time
+trace puts 73 of its 92 seconds in the LLVM backend, most of that
+optimising and inlining one module built from 83,000 lines of app
+systems. A standard-library precompiled header barely moved a
+heavy unit, `-O1` saved about a quarter and would mean testing
+different codegen than the app ships, and Apple clang offers no
+parallel backend for a single unit. Splitting the systems up may
+still be worth doing, but each new unit pays the header-only UI
+layer again, so it isn't the obvious win it looks like
+(afterhours_gaps.md #647).
+
+The UI suite's floor is now work nobody should remove casually. The
+library dispatches one command per frame, so 12,172 commands plus
+settles and retries mean on the order of 87,000 full update passes
+(#645). Per script there's also about 22 ms of exec and dynamic
+linking, graphics device creation that costs 20 ms alone and
+roughly 130 ms when twelve processes ask at once, fonts, and a
+`ps -ax` census that proves cleanup. Raising the pool from eight
+jobs to twelve moved 47.4 s of runner wall to 46.0 s while the
+median script got 43% slower, which is what a shared GPU and
+security-daemon process scanning look like. Reusing processes
+would need a world the library can tear down, and it doesn't have
+one (#646), so the runner keeps one process per script on purpose.
+
+The remaining gates are mostly measurement. The click sweep takes
+37 s because it measures frame cost three times, source checks
+take 39 s largely because the attachment gate runs the local
+round-trip three times including its five-second bound, and the
+bounds gate fell from 49.34 s to 13.80 s once it stopped sleeping
+a second per scene. Fast screenshots went from 13.06 s to 4.41 s
+the same way. The memory-scaling gate segfaulted in one second on
+the final tree where load had killed it after 112 s in the
+baseline, so neither row describes its real cost, and it wants
+its own investigation.
+
+### The checking didn't get weaker
+
+The UI scripts weren't touched at all, which is the strongest form
+of the argument: `git diff` over `tests/ui/` is empty, so the same
+698 scripts, 12,172 commands and roughly 5,389 assertions run,
+with the same 663 selected and the same 35 windowed scripts skipped
+by headless-only policy. The unit suite runs the same 201
+executables, and the one test that changed kept every assertion and
+gained one. The fuzz runs the same 60 seeds and 1,680 moves.
+
+Failure controls still fail. The harness gate now plants a leak as
+well as checking for one: a fixture leaves a kept outbox record on
+disk, the next script in the same suite asserts nothing was restored
+for it, and then the gate runs that reader inside the writer's kept
+home, where it has to fail naming the toast. The runner policy suite
+passed in full, including hung scripts, grandchildren, double forks
+and an unrelated bystander. The attachment gate rejected its
+early-success mutant and recovered on revert, the click sweep went
+red on 37 of 37 planted post-frame controls, the viewport gate
+caught its planted full pass, and the source checkers caught all
+eleven of their planted defects.
+
+Two things were already red and stay red for the same reasons. The
+resize-drive selftest's planted regression passed its gate in the
+baseline and passes it now. Stale screenshots, bounds, allocations,
+source parity and vocabulary, saved-view restart, ask contrast,
+perf text, viewport bound, latency sweep, idle, digest, sidebar
+scan, events and composer chrome all carried findings before any
+of this work, and none of them changed character because of it.
