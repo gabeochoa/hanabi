@@ -168,6 +168,19 @@ a proof patch). `-Dwerror=false` shows a warning instead of stopping on it --
 a compile's stderr is printed either way -- while you work on it; the suite
 does not accept it.
 
+**After a `git pull`, run `git submodule update --init --recursive`.** A pull
+moves hanabi without moving `vendor/afterhours`, and hanabi is written
+against the commit it pins, so a stale vendor is missing whatever the new
+code calls. The build checks the pin before it compiles anything and stops
+with that command if the two disagree, rather than reporting it as a C++
+error in whichever header happens to want the new API first. Working on the
+library on purpose is not blocked: a dirty vendor at the pin builds with a
+warning, a staged pin bump (`git add vendor/afterhours`) is the new pin, and
+`-Dallow-vendor-mismatch=true` (or `HANABI_ALLOW_VENDOR_MISMATCH=1`) builds
+against whatever is checked out. A tarball or export with no git metadata
+has no pin to check and builds as it is. `zig build check-vendor` runs just
+the check.
+
 Options: `-Dtls=false` for an HTTP-only build with no OpenSSL dependency
 (`-Dtls=true` requires it), `-Dopt=0` for an unoptimised app, `-Dapp-name=`
 `-Dbundle-id=` `-Dexecutable-name=` `-Durl-scheme=` for an alternate identity.

@@ -488,6 +488,33 @@ pub fn build(b: *std.Build) void {
         std.process.exit(2);
     }
 
+    // The afterhours pin, checked before anything compiles. `git pull` moves
+    // this repo without moving its submodule, and the first symptom used to
+    // be a C++ error three headers down ("no member named
+    // 'with_focus_ring_thickness'") a minute into src/main.cpp, pointing at
+    // hanabi code that was not wrong. Every compile depends on this one
+    // step, so a stale or uninitialised vendor stops the build in a second
+    // with the command that fixes it; steps that compile nothing (`count`,
+    // `--help`) are not held up by it. The checker itself decides the shapes
+    // that pass -- a tarball with no git metadata, a vendor tree that is not
+    // a checkout, a dirty vendor at the pin, a staged pin bump -- and never
+    // moves a working tree. Deliberate vendor work at another commit says so
+    // once, here or in the environment.
+    const allow_vendor_mismatch = b.option(bool, "allow-vendor-mismatch", "Build against whatever vendor/afterhours is checked out, instead of refusing a commit other than the pin") orelse
+        std.mem.eql(u8, b.graph.environ_map.get("HANABI_ALLOW_VENDOR_MISMATCH") orelse "", "1");
+    {
+        const pin = b.addSystemCommand(&.{ "/usr/bin/python3", "scripts/check_submodule_pin.py" });
+        pin.setName("vendor/afterhours is the pinned commit");
+        pin.setCwd(b.path("."));
+        // It reads the working tree, so a cached pass would be a pass about
+        // some earlier tree. It is a few git reads, and it produces no file,
+        // so depending on it orders the compiles without re-keying them.
+        pin.has_side_effects = true;
+        pin_check = if (allow_vendor_mismatch) null else &pin.step;
+        const step = b.step("check-vendor", "Check vendor/afterhours against the pin, without building anything");
+        step.dependOn(&pin.step);
+    }
+
     // ---- generated headers -------------------------------------------------
     // branding.h + Info.plist, from the config and the template: an output
     // directory of a Run step, so the header is regenerated when either input
@@ -818,6 +845,10 @@ fn appLinkFlags(b: *std.Build, tls: ?[]const u8) []const []const u8 {
 
 const Lang = enum { by_extension, objcpp_arc };
 
+// Set in build() before any target is made: the submodule pin check every
+// compile waits for, or null when this build said -Dallow-vendor-mismatch.
+var pin_check: ?*std.Build.Step = null;
+
 // One object: `clang++ <flags> <includes> -I<branding> -c <src> -o <obj> -MD
 // -MF <dep>`. The source, the branding directory and every header the
 // depfile names are the node's inputs; a change to any of them recompiles
@@ -828,6 +859,7 @@ const Lang = enum { by_extension, objcpp_arc };
 fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath, lang: Lang) std.Build.LazyPath {
     const r = b.addSystemCommand(&.{cxx});
     r.setName(b.fmt("clang++ {s}", .{src}));
+    if (pin_check) |pin| r.step.dependOn(pin);
     if (lang == .objcpp_arc) r.addArgs(&.{ "-ObjC++", "-fobjc-arc" });
     r.addArgs(flags);
     r.addArgs(includes);
