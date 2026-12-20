@@ -223,6 +223,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_real", .kind = .app, .arc = true, .srcs = &.{ "tests/e2e/test_real.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_agentcloud", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_agentcloud.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_menubar", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_menubar.mm", "src/menubar.mm", "src/settings.cpp", "src/afterhours_files.cpp" }, .frameworks = &.{ "AppKit", "Carbon" } },
+    .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_agentcloud_local", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_agentcloud_local.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_native_extras", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_extras.mm", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications" } },
     .{ .name = "test_session_privacy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_session_privacy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
@@ -674,6 +675,8 @@ pub fn build(b: *std.Build) void {
     for (gates) |g| _ = gateStep(b, g);
 
     // The local round-trip, test_real and friends want a test executable.
+    const catalog_bench = b.step("bench-catalog", "Measured-shape catalog walk, head walk, and changed row");
+    catalog_bench.dependOn(&command(b, &.{ "bash", "scripts/bench_catalog.sh" }, installed.get("bench_catalog").?).step);
     const ac_local_recipe = R{ .name = "test-agentcloud-local", .desc = "Round-trip against the local mock orchestrator (test_agentcloud_local)", .cmds = &.{&.{ "bash", "scripts/test_agentcloud_local.sh" }}, .after = installed.get("test_agentcloud_local").? };
     _ = gateStep(b, ac_local_recipe);
     _ = gateStep(b, .{ .name = "latency-gate", .desc = "test_latency, then the latency sweep", .cmds = &.{ &.{"output/tests/test_latency"}, &.{ "bash", "scripts/latency_delay_sweep.sh" } }, .after = installed.get("test_latency").?, .in_test = false });

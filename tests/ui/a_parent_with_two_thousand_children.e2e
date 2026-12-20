@@ -1,0 +1,37 @@
+# One parent with 2,000 finished children and eight still running.
+#
+# This is the measured shape most likely to hang, and ordinary catalog
+# scaling couldn't make it: 2,000 children spread over hundreds of parents
+# tests a different list. The transcript hides finished work in its rollup.
+# Expanding the sidebar deliberately shows the whole family, so that side
+# has to prove the frame still builds one 27-row window at both ends.
+#
+# settings: {"window_width":1180,"window_height":949,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","show_finished_subagents":false}
+# env: HANABI_WIN_W=1180 HANABI_WIN_H=949 HANABI_MOCK_CHILDREN=t2:2000:8 HANABI_ROW_AUDIT=1
+
+wait_frames 40
+expect_text "2008 sub-agents"
+watch_ink child_rollup text "2000 finished hidden"
+click_ui subrollup_head
+wait_frames 10
+expect_latency child_rollup 8
+expect_text "running child 7"
+expect_no_text "finished child 0"
+
+watch_ink child_expand text "finished child 0"
+click_ui row_fold_t2
+wait_frames 12
+expect_latency child_expand 8
+expect_text "sidebar rows 27 of 20 @ 0"
+mouse_move 140 600
+scroll_wheel 0 -10000
+wait_frames 15
+expect_text "finished child 1999"
+expect_text "sidebar rows 27 of 20 @ 2001"
+
+scroll_wheel 0 10000
+wait_frames 60
+click_ui row_fold_open_t2
+wait_frames 12
+expect_no_text "finished child 0"
+expect_text "2008 sub-agents"
