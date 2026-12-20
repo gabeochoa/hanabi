@@ -62,6 +62,7 @@
 #include "ui/link_detect.h"
 #include "ui/theme.h"
 #include "ui/theme_config.h"
+#include "util/click_latch.h"
 #include "util/gfx_resize.h"
 
 #include <afterhours/src/ecs.h>
@@ -891,9 +892,37 @@ static void app_frame_body() {
         std::chrono::duration_cast<std::chrono::microseconds>(
             now.time_since_epoch())
             .count());
+    // A click that began and ended since the last rendered frame is
+    // queued here and presented one transition per rendered frame
+    // below (util/click_latch.h). Without this the UI, which samples
+    // the button's level, never sees a tap at all.
+    static hanabi::ClickLatch clickLatch;
+    const auto latched_buttons = [] {
+        auto& input = afterhours::graphics::metal_detail::input_state();
+        std::array<hanabi::LatchedButton, hanabi::ClickLatch::kButtons> buttons;
+        for (int i = 0; i < hanabi::ClickLatch::kButtons; ++i)
+            buttons[i] = {input.mouse_down[i], input.mouse_pressed[i],
+                          input.mouse_released[i]};
+        return buttons;
+    };
+    const auto write_buttons =
+        [](const std::array<hanabi::LatchedButton,
+                            hanabi::ClickLatch::kButtons>& buttons) {
+            auto& input = afterhours::graphics::metal_detail::input_state();
+            for (int i = 0; i < hanabi::ClickLatch::kButtons; ++i) {
+                input.mouse_down[i] = buttons[i].down;
+                input.mouse_pressed[i] = buttons[i].pressed;
+                input.mouse_released[i] = buttons[i].released;
+            }
+        };
+    {
+        auto buttons = latched_buttons();
+        clickLatch.observe(buttons);
+        write_buttons(buttons);
+    }
     hanabi::FrameSignals frameSignals;
     const unsigned inputActivity = frame_input_activity();
-    frameSignals.pointer_input = (inputActivity & 1u) != 0;
+    frameSignals.pointer_input = (inputActivity & 1u) != 0 || clickLatch.pending();
     frameSignals.key_input = (inputActivity & 2u) != 0;
     const unsigned windowActivity = metal_take_window_activity();
     frameSignals.window_resize = (windowActivity & 1u) != 0;
@@ -931,6 +960,11 @@ static void app_frame_body() {
         framePolicy.decide(nowUs, frameSignals);
     record_idle_diagnostic(frameDecision.render, nowUs);
     if (!frameDecision.render) return;
+    {
+        auto buttons = latched_buttons();
+        clickLatch.present(buttons);
+        write_buttons(buttons);
+    }
 
     float dt = afterhours::graphics::get_frame_time();
     if (framePolicy.started()) {
