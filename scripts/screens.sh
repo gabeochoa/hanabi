@@ -472,7 +472,15 @@ capture 23_skeleton_dark      "$NOTABS_DARK" HANABI_SKELETON_DEMO=1
 capture 24_thread_loading_dark "$TABS_DARK"  HANABI_LOADING_DEMO=1
 capture 25_load_older_dark    "$TABS_DARK"   HANABI_OLDER_DEMO=1
 capture 26_thinking_dark      "$TABS_DARK"   HANABI_THINK_DEMO=1
-capture 27_streaming_dark     "$TABS_DARK"   HANABI_STREAM_DEMO=1
+# 27 holds a rich reply mid-stream, inside its code fence, with the table
+# above it settled and the caret after the last word that arrived. Without
+# the token cap this state photographed a finished reply, footer and all,
+# so it could not catch a streaming regression of any kind. The same pair
+# is the capture knob for a mid-stream rich reply anywhere else:
+#   HANABI_STREAM_DEMO="show the rich stream" HANABI_STREAM_DEMO_MAXTOKENS=46
+# Smaller caps stop inside the bold phrase (4), the link (9), the table
+# separator (20) and a body row (36).
+capture 27_streaming_dark     "$TABS_DARK"   HANABI_STREAM_DEMO="show the rich stream" HANABI_STREAM_DEMO_MAXTOKENS=46
 
 # --- Composer focused (caret + focus ring).
 capture 28_composer_focus_dark "$TABS_DARK" HANABI_TEST_FOCUS_COMPOSER=1
