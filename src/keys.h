@@ -142,8 +142,12 @@ inline bool shortcut_pressed(hanabi::shortcuts::Shortcut shortcut) {
     }
 #endif
     // Modifiers first: a plain E isn't Export's key to poll, and polling it
-    // would make an off triage layer look as though it read the letter.
-    return shortcut.modifiers == shortcut_modifiers() && pressed(shortcut.key);
+    // would make an off triage layer look as though it read the letter. A
+    // chord carrying every modifier this one asks for still polls, so a
+    // near miss like Cmd+Shift+- reads as a miss rather than as silence.
+    const std::uint8_t held = shortcut_modifiers();
+    if ((shortcut.modifiers & held) != shortcut.modifiers) return false;
+    return pressed(shortcut.key) && shortcut.modifiers == held;
 }
 
 inline std::optional<hanabi::shortcuts::Shortcut> capture_shortcut() {
