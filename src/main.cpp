@@ -84,6 +84,7 @@
 #include "ecs/pane_state.h"
 #include "api/knots_runner.h"
 #include "ecs/e2e_unit.h"
+#include "ui/accessibility.h"
 // The systems, by factory rather than by header. This file decides the order
 // they run in and nothing else about them, so it shouldn't have to compile
 // them: ecs/system_units.h says what that cost and why splitting them is safe.
