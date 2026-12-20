@@ -1,0 +1,96 @@
+# 103 recorders share three families, so this tests families, not rows:
+# one global recorder, one command recorder, and a second command row
+# only to prove the binding lands on the row that was armed. The old
+# recorder script heard a conflict and stopped; nobody had recorded a
+# valid chord at all, which means the commit path -- validate, store,
+# redraw the keycaps, offer the reset -- had no coverage in the app.
+# Cmd here is the harness's Cmd, so this also says whether a real Cmd
+# chord records as Cmd rather than as some alias.
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"keyboard"}
+# env: HANABI_TEST_OVERLAY=settings
+wait_frames 16
+expect_text "Start a task from anywhere"
+
+# Global: a plain letter is refused for want of a modifier, the recorder
+# stays armed, and a real Cmd chord then commits. Headless, the system
+# registration is stored rather than refused (the app isn't frontmost),
+# so the store and the keycaps are what's asserted, not Carbon.
+click_ui settings_global_record_global_new_task
+wait_frames 6
+expect_text "Press shortcut..."
+key N
+wait_frames 8
+expect_text "A global shortcut needs Command, Control or Option."
+expect_text "Press shortcut..."
+key CMD+SHIFT+J
+wait_frames 10
+expect_no_text "Press shortcut..."
+assert_ui settings_global_keys_global_new_task_cap0 text="⇧"
+assert_ui settings_global_keys_global_new_task_cap1 text="⌘"
+assert_ui settings_global_keys_global_new_task_cap2 text="J"
+# The other global row kept its own chord.
+assert_ui settings_global_keys_global_palette_cap2 text="K"
+
+# Escape cancels a global recording without touching the chord.
+click_ui settings_global_record_global_new_task
+wait_frames 6
+expect_text "Press shortcut..."
+key ESCAPE
+wait_frames 8
+expect_no_text "Press shortcut..."
+assert_ui settings_global_keys_global_new_task_cap2 text="J"
+
+# Command: scroll the command rows into reach.
+mouse_move 700 500
+scroll_wheel 0 -20
+wait_frames 14
+click_ui settings_chord_record_open_palette
+wait_frames 6
+expect_text "Press shortcut..."
+# A plain letter, a reserved chord, and a taken chord are three
+# different refusals, and none of them disarms the recorder.
+key J
+wait_frames 8
+expect_text "Include Command so normal typing and navigation stay unchanged."
+# Control is not a second Command: the same letter with Ctrl still
+# doesn't make a command chord.
+key CTRL+J
+wait_frames 8
+expect_text "Include Command so normal typing and navigation stay unchanged."
+key CMD+Q
+wait_frames 8
+expect_text "Cmd Q is reserved for Quit."
+key CMD+N
+wait_frames 8
+expect_text "Already used by New Conversation."
+expect_text "Press shortcut..."
+
+# A valid Cmd chord commits to this row and offers its reset.
+key CMD+J
+wait_frames 10
+expect_no_text "Press shortcut..."
+assert_ui settings_chord_keys_open_palette_cap0 text="⌘"
+assert_ui settings_chord_keys_open_palette_cap1 text="J"
+assert_ui settings_chord_reset_open_palette hidden=false
+
+# A second row proves the binding is per row: recording Find leaves the
+# palette on Cmd J.
+click_ui settings_chord_record_find_in_thread
+wait_frames 6
+key CMD+U
+wait_frames 10
+assert_ui settings_chord_keys_find_in_thread_cap1 text="U"
+assert_ui settings_chord_keys_open_palette_cap1 text="J"
+
+# Escape cancels, and the row reset puts the shipped chord back.
+click_ui settings_chord_record_open_palette
+wait_frames 6
+expect_text "Press shortcut..."
+key ESCAPE
+wait_frames 8
+expect_no_text "Press shortcut..."
+assert_ui settings_chord_keys_open_palette_cap1 text="J"
+click_ui settings_chord_reset_open_palette
+wait_frames 10
+assert_ui settings_chord_keys_open_palette_cap0 text="⌘"
+assert_ui settings_chord_keys_open_palette_cap1 text="K"

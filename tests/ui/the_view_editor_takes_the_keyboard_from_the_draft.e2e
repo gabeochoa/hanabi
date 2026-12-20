@@ -1,0 +1,55 @@
+# The view editor is a sheet over a scrim: opening it must focus its name
+# field, typing must never reach the composer behind it, and Enter in the
+# sheet must not send the draft. Red before the routing fix because the
+# editor was absent from overlay_up/autofocus, so focus stayed behind it.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
+require_thread t6
+wait_frames 16
+click_ui composer_reply_input
+type "draft keep"
+wait_frames 6
+expect_input_text composer_reply_input "draft keep"
+click_text "Saved views"
+wait_frames 12
+click_ui saved_menu_save
+wait_frames 16
+expect_text "New view"
+expect_focused view_editor_name
+key CMD+A
+type "Sheet name"
+wait_frames 6
+expect_input_text view_editor_name "Sheet name"
+expect_input_text composer_reply_input "draft keep"
+# Arrows stay in the field; Enter confirms nothing and sends nothing.
+key LEFT
+type "x"
+wait_frames 6
+expect_input_text view_editor_name "Sheet namxe"
+key ENTER
+wait_frames 12
+expect_text "New view"
+expect_input_text composer_reply_input "draft keep"
+expect_backend_no_message t6 draft keep
+# Query field: real click, typing, backspace, paste, selection replace.
+click_ui view_editor_query
+wait_frames 4
+expect_focused view_editor_query
+type "is:runningx"
+key BACKSPACE
+wait_frames 8
+expect_live_input_text view_editor_query "is:running"
+expect_text "matches"
+set_clipboard " within:7d"
+key CMD+V
+wait_frames 8
+expect_live_input_text view_editor_query "is:running within:7d"
+key CMD+A
+type "backfill"
+wait_frames 8
+expect_live_input_text view_editor_query "backfill"
+expect_input_text composer_reply_input "draft keep"
+# Escape discards the sheet and leaves the draft alone.
+key ESCAPE
+wait_frames 10
+expect_no_text "updates live"
+expect_input_text composer_reply_input "draft keep"

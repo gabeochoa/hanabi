@@ -7,13 +7,13 @@ expect_text "Reconcile this cycle's Stars payouts"
 assert_ui composer_reply_input h=29
 assert_ui composer_reply_input_other h=29
 assert_ui sidebar w=200
-key CTRL+=
+key CMD+=
 wait_frames 12
 assert_ui composer_reply_input h=31
 assert_ui composer_reply_input_other h=31
 assert_ui sidebar w=200
 assert_ui tab_active h=36
-key CTRL+0
+key CMD+0
 wait_frames 12
 assert_ui composer_reply_input h=29
 assert_ui composer_reply_input_other h=29

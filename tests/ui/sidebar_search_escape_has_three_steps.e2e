@@ -1,0 +1,25 @@
+# Sidebar search, clicked for real: backspace edits, Escape closes the
+# suggestions first, then clears the query, then blurs. The widget must
+# not blur itself on the first press or steps two and three can't exist.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 20
+click_ui sb_search_text
+wait_frames 4
+expect_focused sb_search_text
+type "is:x"
+key BACKSPACE
+wait_frames 10
+expect_input_text sb_search_text "is:"
+assert_ui sb_search_suggestions hidden=false
+key ESCAPE
+wait_frames 10
+expect_no_ui sb_search_suggestions
+expect_input_text sb_search_text "is:"
+expect_focused sb_search_text
+key ESCAPE
+wait_frames 10
+expect_input_text sb_search_text ""
+expect_focused sb_search_text
+key ESCAPE
+wait_frames 10
+expect_not_focused sb_search_text

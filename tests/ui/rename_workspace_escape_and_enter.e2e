@@ -1,0 +1,27 @@
+# Rename mode: workspace (station layout). Escape cancels, paste and
+# Enter confirm, and an empty name is refused in place.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark","station_layout":true,"workspaces_json":"{\"active\":0,\"workspaces\":[{\"name\":\"Reviews\",\"sessions\":[\"t2\"]},{\"name\":\"THWWW\",\"sessions\":[\"t6\"]}]}"}
+require_thread t2
+wait_frames 24
+click_ui workspace_rename
+wait_frames 8
+expect_text "Rename workspace"
+expect_focused rename_input
+type "Cancelled"
+key ESCAPE
+wait_frames 10
+expect_no_ui rename_input
+expect_text "Reviews"
+click_ui workspace_rename
+wait_frames 8
+key CMD+A
+key BACKSPACE
+key ENTER
+wait_frames 8
+expect_text "Rename workspace"
+set_clipboard Fieldwork
+key CMD+V
+key ENTER
+wait_frames 10
+expect_no_ui rename_input
+expect_text "Fieldwork"

@@ -33,7 +33,7 @@ type "mine"
 wait_frames 12
 expect_input_text composer_reply_input "mine"
 
-key CTRL+F
+key CMD+F
 wait_frames 16
 expect_input_text find_input ""
 
@@ -44,7 +44,7 @@ wait_frames 14
 expect_input_text sb_search_text "abc"
 expect_input_text composer_reply_input "mine"
 
-key CTRL+F
+key CMD+F
 wait_frames 16
 expect_focused find_input
 type "def"

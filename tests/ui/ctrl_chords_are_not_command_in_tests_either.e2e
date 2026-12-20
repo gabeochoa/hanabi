@@ -1,0 +1,21 @@
+# The e2e build used to alias Ctrl onto Command, so Ctrl+K opened the
+# palette in tests even though a Mac sends it to the field. Real Super
+# is available now; Ctrl keeps its own meaning.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+click_ui composer_reply_input
+type "keep drop"
+key CTRL+A
+key ALT+RIGHT
+key CTRL+K
+expect_no_ui palette_input
+expect_input_text composer_reply_input "keep"
+key CTRL+N
+expect_no_ui palette_input
+expect_open t2
+key CMD+K
+wait_frames 10
+assert_ui palette_input hidden=false
+key ESCAPE
+wait_frames 8
+expect_no_ui palette_input

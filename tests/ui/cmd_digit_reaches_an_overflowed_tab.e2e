@@ -11,17 +11,17 @@
 require_thread r11
 wait_frames 25
 
-key CTRL+1
+key CMD+1
 wait_frames 30
 require_thread t1
 
 # Nine tabs in, still by position.
-key CTRL+8
+key CMD+8
 wait_frames 30
 require_thread t8
 
 # And the last slot is the twentieth tab, not the ninth -- the rule is "the
 # last one", which on an overflowing strip is the one furthest out of view.
-key CTRL+9
+key CMD+9
 wait_frames 30
 require_thread r11

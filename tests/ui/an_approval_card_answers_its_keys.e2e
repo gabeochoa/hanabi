@@ -1,0 +1,12 @@
+# An approval has nothing to type: Escape won't decline it, and the
+# keyboard path the card offers approves it for real.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_ASK_DEMO=approval
+require_thread t2
+expect_text "The agent needs approval"
+key ESCAPE
+wait_frames 16
+expect_text "The agent needs approval"
+click_ui ask_submit
+wait_frames 24
+expect_no_text "The agent needs approval"

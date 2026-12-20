@@ -39,7 +39,7 @@ expect_caret_aligned composer_reply_input
 
 # The selection band comes from the same arithmetic, so it's held to both
 # of its edges as well as its own height.
-select_all
+key CMD+A
 wait_frames 8
 expect_caret_aligned composer_reply_input with_selection
 
@@ -48,7 +48,7 @@ expect_caret_aligned composer_reply_input with_selection
 type "café AVAV résumé"
 wait_frames 10
 expect_caret_aligned composer_reply_input
-select_all
+key CMD+A
 wait_frames 4
 type "你好世界 こんにちは 🚀✨ HHH"
 wait_frames 10
@@ -65,12 +65,12 @@ expect_caret_aligned composer_reply_input
 
 # A line long enough to wrap, and a token with nowhere to break but
 # between its characters.
-select_all
+key CMD+A
 wait_frames 4
 type "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog"
 wait_frames 14
 expect_caret_aligned composer_reply_input
-select_all
+key CMD+A
 wait_frames 4
 type "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 wait_frames 14
@@ -78,7 +78,7 @@ expect_caret_aligned composer_reply_input
 
 # A click on the glyph edge before a narrow letter. Out by the text inset,
 # the widget put this caret on byte 7.
-select_all
+key CMD+A
 wait_frames 4
 type "iiiiiiiiiiii"
 wait_frames 10

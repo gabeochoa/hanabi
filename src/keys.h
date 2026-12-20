@@ -18,6 +18,8 @@
 // ---------------------------------------------------------------------------
 
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
 
 #include <afterhours/src/core/key_codes.h>
@@ -83,18 +85,15 @@ inline bool down(int key) { return afterhours::input::is_key_down(key); }
 // The Cmd modifier, either side.
 inline bool cmd_down() { return down(kLeftSuper) || down(kRightSuper); }
 
-// The Ctrl modifier, either side. Reached for only as an ALIAS of Cmd: on
-// macOS Ctrl+Backspace and Ctrl+Arrow mean nothing, and the scripted-UI harness
-// cannot hold Super at all -- its CMD+ prefix turns into Ctrl and its SUPER+
-// prefix is dropped (afterhours_gaps.md #49, #256). So a chord that reads
-// cmd_down() alone is unreachable from every test we can write. The same
-// bargain the key table strikes with its Ctrl twins, made here for the chords
-// that are read off the key state instead of through an action.
+// The Ctrl modifier, either side. Control has its own macOS meaning (the
+// Cocoa emacs set in fields, Ctrl+Tab, Ctrl+P/N in lists); it is not a
+// second Command. The harness holds real Super for CMD+ now, so no test
+// needs the old alias (afterhours_gaps.md #49/#256 are fixed upstream).
 inline bool ctrl_down() {
     return down(ah::LEFT_CONTROL) || down(ah::RIGHT_CONTROL);
 }
 
-// Cmd, or the Ctrl that stands in for it. See ctrl_down.
+// Either chord modifier, for sites that only ask "is this a chord".
 inline bool cmd_or_ctrl_down() { return cmd_down() || ctrl_down(); }
 
 // The Shift modifier, either side. Shift both turns a chord around (Cmd+Shift+G
@@ -110,37 +109,19 @@ inline bool option_down() {
 }
 
 inline std::uint8_t shortcut_modifiers() {
+    // No Ctrl-as-Command alias in the e2e build any more: the harness holds
+    // real Super for CMD+ (vendor key_codes.h parse_key_combo), and the
+    // alias meant Ctrl+K opened the palette in tests while a Mac sends it
+    // to the field. Control keeps its own meaning everywhere.
     std::uint8_t modifiers = 0;
-    const bool command = cmd_down();
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-    const bool commandAlias = !command && ctrl_down();
-#else
-    const bool commandAlias = false;
-#endif
-    if (command || commandAlias)
-        modifiers |= hanabi::shortcuts::CommandModifier;
+    if (cmd_down()) modifiers |= hanabi::shortcuts::CommandModifier;
     if (shift_down()) modifiers |= hanabi::shortcuts::ShiftModifier;
     if (option_down()) modifiers |= hanabi::shortcuts::OptionModifier;
-    if (ctrl_down() && !commandAlias)
-        modifiers |= hanabi::shortcuts::ControlModifier;
+    if (ctrl_down()) modifiers |= hanabi::shortcuts::ControlModifier;
     return modifiers;
 }
 
 inline bool shortcut_pressed(hanabi::shortcuts::Shortcut shortcut) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-    // The e2e Ctrl-as-Cmd alias never applies to Tab: Cmd Tab belongs to
-    // macOS and no command may hold it (shortcuts::validate refuses it), so a
-    // scripted Ctrl Tab can only mean Control Tab -- and must, or the Next Tab
-    // chord could not be driven at all.
-    if (shortcut.key == afterhours::keys::TAB) {
-        std::uint8_t raw = 0;
-        if (cmd_down()) raw |= hanabi::shortcuts::CommandModifier;
-        if (shift_down()) raw |= hanabi::shortcuts::ShiftModifier;
-        if (option_down()) raw |= hanabi::shortcuts::OptionModifier;
-        if (ctrl_down()) raw |= hanabi::shortcuts::ControlModifier;
-        return shortcut.modifiers == raw && pressed(shortcut.key);
-    }
-#endif
     // Modifiers first: a plain E isn't Export's key to poll, and polling it
     // would make an off triage layer look as though it read the letter. A
     // chord carrying every modifier this one asks for still polls, so a

@@ -1,0 +1,32 @@
+# The element table's filter, typed into for the first time: click,
+# typing narrows rows and resets the page, backspace and paste edit it,
+# Escape only blurs.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ELEMENTS_TREE=table HANABI_OPEN=relementtree
+require_thread relementtree
+expect_text "Queue audit"
+click_ui element_table_filter
+wait_frames 4
+expect_focused element_table_filter
+type "lhr"
+wait_frames 12
+expect_input_text element_table_filter "lhr"
+expect_text "lhr"
+expect_no_text "1.2M"
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+wait_frames 10
+expect_text "1.2M"
+set_clipboard sin
+key CMD+V
+wait_frames 12
+expect_input_text element_table_filter "sin"
+expect_no_text "1.2M"
+key ENTER
+wait_frames 8
+expect_input_text element_table_filter "sin"
+key ESCAPE
+wait_frames 8
+expect_not_focused element_table_filter
+expect_text "Queue audit"

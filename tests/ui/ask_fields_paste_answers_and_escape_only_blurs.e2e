@@ -1,0 +1,42 @@
+# People paste answers. Both ask field kinds take paste and editing;
+# Escape while editing only blurs, so it can't cancel the ask, and the
+# typed answer survives to the review page.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_ASK_DEMO=1
+require_thread t2
+expect_text "The agent is asking"
+click_ui composer_reply_input
+type "keep this draft"
+wait_frames 6
+click_ui ask_other_q1
+wait_frames 4
+expect_focused ask_other_q1
+set_clipboard trust the promo ledgerx
+key CMD+V
+key BACKSPACE
+wait_frames 8
+expect_input_text ask_other_q1 "trust the promo ledger"
+key ESCAPE
+wait_frames 10
+expect_text "The agent is asking"
+expect_input_text ask_other_q1 "trust the promo ledger"
+expect_input_text composer_reply_input "keep this draft"
+click_ui ask_tab_q3
+wait_frames 8
+click_ui ask_text_q3
+set_clipboard pasted detail for the agent
+key CMD+V
+wait_frames 8
+expect_input_text ask_text_q3 "pasted detail for the agent"
+key CMD+A
+expect_selected_text ask_text_q3 "pasted detail for the agent"
+key ESCAPE
+wait_frames 10
+expect_text "The agent is asking"
+click_ui ask_tab_submit
+wait_frames 10
+expect_text "pasted detail for the agent"
+click_ui ask_submit
+wait_frames 24
+expect_no_text "The agent is asking"
+expect_input_text composer_reply_input "keep this draft"

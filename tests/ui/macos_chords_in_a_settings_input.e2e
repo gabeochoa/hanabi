@@ -1,0 +1,28 @@
+# The Settings search input obeys the same Mac chords as every other
+# field; this is a tests-only script for that surface.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+click_ui sb_settings
+wait_frames 10
+expect_focused settings_search
+type "theme words"
+key CMD+A
+expect_selected_text settings_search "theme words"
+key CTRL+A
+expect_input_selection settings_search 0 0
+key CTRL+E
+key ALT+BACKSPACE
+expect_input_text settings_search "theme "
+key CTRL+U
+expect_input_text settings_search ""
+set_clipboard quiet
+key CMD+V
+key CTRL+A
+key CTRL+K
+expect_input_text settings_search ""
+key CMD+Z
+expect_input_text settings_search "quiet"
+key CMD+A
+key CMD+X
+expect_clipboard quiet
+key CMD+V
+expect_input_text settings_search "quiet"

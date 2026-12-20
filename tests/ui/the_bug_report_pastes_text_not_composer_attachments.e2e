@@ -1,0 +1,30 @@
+# The bug report is a text area too: pasted text lands in it (its field
+# had no apply_pending caller), Escape keeps the words, and reopening
+# finds them. Autofocus means typing at the sheet is not drained.
+# env: HANABI_PASTE_IMAGE_TEST=tests/fixtures/attachments/sample.png
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+open_bug_report
+wait_frames 12
+expect_focused bug_report_text
+type "Title line"
+key ENTER
+set_clipboard pasted detail words
+key CMD+V
+wait_frames 8
+expect_input_text bug_report_text "Title line\npasted detail words"
+expect_no_text "sample.png"
+key BACKSPACE
+wait_frames 6
+expect_input_text bug_report_text "Title line\npasted detail word"
+key CMD+A
+expect_selected_text bug_report_text "Title line\npasted detail word"
+key RIGHT
+key ESCAPE
+wait_frames 8
+expect_no_ui bug_report_panel
+open_bug_report
+wait_frames 12
+expect_input_text bug_report_text "Title line\npasted detail word"
+key ESCAPE
+wait_frames 8

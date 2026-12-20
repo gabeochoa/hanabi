@@ -16,7 +16,7 @@ assert_ui composer_reply_input h=29
 assert_ui composer_input_wrap h=56
 assert_ui sidebar w=280
 assert_ui tab_active h=36
-key CTRL+=
+key CMD+=
 wait_frames 12
 assert_ui user_bubble h=36
 assert_ui composer_reply_input h=31
@@ -25,7 +25,7 @@ assert_ui composer_input_wrap h=62
 assert_ui user_avatar w=22 h=22
 assert_ui sidebar w=280
 assert_ui tab_active h=36
-key CTRL+=
+key CMD+=
 wait_frames 12
 # Two zoom steps up the question wraps to a second line: the reader's
 # message keeps to the 80% message lane (D122693862), so it wraps one step
@@ -33,7 +33,7 @@ wait_frames 12
 assert_ui user_bubble h=56
 assert_ui composer_reply_input h=33
 assert_ui composer_input_wrap h=67
-key CTRL+=
+key CMD+=
 wait_frames 12
 assert_ui user_bubble h=60
 expect_ui_rel user_bubble inside user_row
@@ -48,25 +48,25 @@ wait_frames 16
 expect_open t2
 assert_ui user_bubble h=60
 expect_ui_rel user_bubble inside user_row
-key CTRL+0
+key CMD+0
 wait_frames 12
 assert_ui user_bubble h=34
 assert_ui composer_reply_input h=29
 assert_ui composer_input_wrap h=56
-key CTRL+SHIFT+=
+key CMD+SHIFT+=
 wait_frames 12
 assert_ui user_bubble h=36
 assert_ui composer_reply_input h=31
 assert_ui composer_input_wrap h=62
-key CTRL+0
+key CMD+0
 wait_frames 12
 assert_ui user_bubble h=34
-key CTRL+SHIFT+-
+key CMD+SHIFT+-
 wait_frames 12
 assert_ui user_bubble h=34
 assert_ui composer_reply_input h=29
 assert_ui composer_input_wrap h=56
-key CTRL+-
+key CMD+-
 wait_frames 12
 assert_ui user_bubble h=32
 assert_ui composer_reply_input h=27
@@ -78,7 +78,7 @@ wait_frames 12
 assert_ui user_bubble h=32
 assert_ui composer_reply_input h=27
 assert_ui composer_input_wrap h=50
-key CTRL+0
+key CMD+0
 wait_frames 12
 assert_ui user_bubble h=34
 assert_ui composer_reply_input h=29

@@ -1,0 +1,47 @@
+# Space settings are a sheet over a scrim: an admin lands in the name
+# field, typing never reaches the composer, and Enter sends nothing.
+# Red before the fix because this sheet was absent from overlay_up too.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
+# env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360
+require_thread t6
+wait_frames 20
+click_ui composer_reply_input
+type "draft keep"
+wait_frames 6
+mouse_move 140 600
+scroll_wheel 0 -30
+wait_frames 12
+right_click_text "SUBS"
+wait_frames 6
+click_ui space_menu_settings
+wait_frames 20
+expect_text "Space settings"
+expect_focused space_settings_name
+key CMD+A
+type "Sheet Space"
+wait_frames 6
+expect_input_text space_settings_name "Sheet Space"
+expect_input_text composer_reply_input "draft keep"
+key ENTER
+wait_frames 12
+expect_text "Space settings"
+expect_input_text composer_reply_input "draft keep"
+expect_backend_no_message t6 draft keep
+# Icon and add-by-name get real clicks, backspace and paste.
+click_ui space_settings_icon
+key CMD+A
+type "ab"
+key BACKSPACE
+wait_frames 6
+expect_input_text space_settings_icon "a"
+click_ui space_settings_add
+wait_frames 4
+expect_focused space_settings_add
+set_clipboard Kim
+key CMD+V
+wait_frames 30
+expect_input_text space_settings_add "Kim"
+key ESCAPE
+wait_frames 10
+expect_no_text "Space settings"
+expect_input_text composer_reply_input "draft keep"

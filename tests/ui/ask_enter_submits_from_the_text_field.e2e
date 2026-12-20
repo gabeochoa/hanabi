@@ -1,0 +1,19 @@
+# Enter while editing an ask text field drives the form (here it can
+# submit, because the typed answer satisfies it) and never sends the
+# composer draft.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_ASK_DEMO=1
+require_thread t2
+click_ui composer_reply_input
+type "keep this draft"
+wait_frames 6
+click_ui ask_tab_q3
+wait_frames 8
+click_ui ask_text_q3
+type "an answer by keyboard"
+wait_frames 6
+key ENTER
+wait_frames 30
+expect_text "The signed approval, if you have it"
+expect_input_text composer_reply_input "keep this draft"
+expect_backend_no_message t2 keep this draft

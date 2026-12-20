@@ -29,6 +29,7 @@ namespace ecs {
 inline void open_view_editor(AppComponent& app, const std::string& id = "") {
     AppComponent::ViewEditor ed;
     ed.open = true;
+    ed.focusFrames = 3;
     ed.id = id;
     if (const auto* v = Settings::get().saved_views().find(id); v != nullptr) {
         ed.name = v->name;
@@ -116,10 +117,14 @@ struct ViewEditorSystem : afterhours::System<UIContext<InputAction>> {
         label(builder.ent(), ed.nameTouched ? "Name" : "Name  auto",
               theme::type::CAPTION, theme::text_faint(), "view_editor_name_label", 16);
         const std::string nameWas = ed.name;
-        hanabi::ui::edged_text_input(
+        auto nameField = hanabi::ui::edged_text_input(
             ctx, mk(builder.ent(), id++), ed.name,
             hanabi::surface::field(builderW - 8.0f, 13), "view_editor_name",
             theme::type::BODY);
+        if (ed.focusFrames > 0) {
+            --ed.focusFrames;
+            ctx.set_focus(focusable_field(nameField.ent()));
+        }
         if (ed.name != nameWas) ed.nameTouched = true;
         label(builder.ent(), "Filters", theme::type::CAPTION, theme::text_faint(),
               "view_editor_filters_label", 20);
@@ -224,10 +229,13 @@ struct ViewEditorSystem : afterhours::System<UIContext<InputAction>> {
                         ed.query, static_cast<std::int64_t>(std::time(nullptr)));
             }
         }
+        // A stable id for the query field: filter rows above it come and go
+        // as you type, and a sequential id handed the field a new identity
+        // (and lost the caret) on the first token.
         label(builder.ent(), "As a search", theme::type::CAPTION,
               theme::text_faint(), "view_editor_search_label", 16);
         hanabi::ui::edged_text_input(
-            ctx, mk(builder.ent(), id++), ed.query,
+            ctx, mk(builder.ent(), 900), ed.query,
             hanabi::surface::field(builderW - 8.0f, 13), "view_editor_query",
             theme::type::SM, "is:unread within:7d");
         if (!ed.nameTouched && !ed.query.empty())

@@ -14,36 +14,36 @@ wait_frames 20
 
 # t2 is PINNED and sits second. Cmd 2 reaches it -- pinning changes how a tab
 # is drawn and what closes it, not where it is counted.
-key CTRL+2
+key CMD+2
 wait_frames 30
 require_thread t2
 
-key CTRL+3
+key CMD+3
 wait_frames 30
 require_thread t3
 
-key CTRL+1
+key CMD+1
 wait_frames 30
 require_thread t1
 
 # Cmd 9 is the LAST tab, on a strip of four as on a strip of nine. This is the
 # half the reference states outright, and the half a naive "slot nine" would
 # get wrong by doing nothing.
-key CTRL+9
+key CMD+9
 wait_frames 30
 require_thread t4
 
 # A slot past the end is not an error and is not a wrap: it does nothing, and
 # the tab that was showing is still showing.
-key CTRL+6
+key CMD+6
 wait_frames 30
 require_thread t4
 
 # The chord is a SELECT, never an open: four tabs went in and four are still
 # here, so nothing above opened a fifth.
-key CTRL+1
+key CMD+1
 wait_frames 30
 require_thread t1
-key CTRL+9
+key CMD+9
 wait_frames 30
 require_thread t4

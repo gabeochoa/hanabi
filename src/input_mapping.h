@@ -51,6 +51,15 @@ enum class InputAction {
     TextWordRight,
     TextDeleteWordBack,
     TextDeleteWordForward,
+    // Named so hanabi binds them explicitly. Left to the library defaults,
+    // Cmd+Backspace/Ctrl+K/Shift+Left were not explicit claims in the action
+    // list, so the bare Backspace/arrow fired beside them: Cmd+Backspace in
+    // a multiline field also ate the newline, and Shift+Left in a
+    // single-line field selected two characters.
+    TextDeleteLineBack,
+    TextDeleteLineForward,
+    TextSelectLeft,
+    TextSelectRight,
     MenuBack,
     // Bound to Ctrl+Tab and handled by nothing. It exists so the library's
     // suppress_permissive_duplicates sees an explicit chord claim the Tab key
@@ -89,14 +98,12 @@ namespace hanabi::input {
 // Cmd+Left "previous word" and leave Option unbound entirely. So the table is
 // written out here instead of taken from the library.
 //
-// WHY THE CTRL TWINS. Every Cmd chord is also bound to Ctrl. Partly that is
-// the ordinary cross-platform courtesy the library extends, but the reason it
-// is load-bearing HERE is the scripted-UI harness: parse_key_combo maps the
-// `CMD+` prefix onto KeyCombo::ctrl and drops `SUPER+` on the floor
-// (afterhours_gaps.md #49, #256). A chord bound to Super alone is unreachable
-// from a test script; the same chord bound to Ctrl as well is reachable, so
-// `key CMD+A` in a .e2e file exercises the real action. The word chords need
-// no twin — the harness holds LEFT_ALT natively.
+// CONTROL IS NOT A SECOND COMMAND. This table used to bind a Ctrl twin for
+// every Cmd chord because the harness couldn't hold Super; it can now
+// (vendor parse_key_combo maps CMD+ onto super and holds LEFT_SUPER, so
+// afterhours_gaps.md #49/#256 are fixed upstream). The twins are what made
+// the app feel like Windows keybinds: Ctrl+A selected all instead of going
+// to the line start. Control carries the Cocoa emacs set instead.
 inline afterhours::input::ProvidesInputMapping::GameMapping key_mapping() {
     namespace keys = afterhours::keys;
     using KeyChord = afterhours::input::KeyChord;
@@ -111,10 +118,17 @@ inline afterhours::input::ProvidesInputMapping::GameMapping key_mapping() {
         m[static_cast<int>(a)] = std::move(v);
     };
 
-    bind(InputAction::TextBackspace, {keys::BACKSPACE});
-    bind(InputAction::TextDelete, {keys::DELETE_KEY});
-    bind(InputAction::WidgetLeft, {keys::LEFT});
-    bind(InputAction::WidgetRight, {keys::RIGHT});
+    bind(InputAction::TextBackspace,
+         {keys::BACKSPACE, KeyChord{keys::H, CTRL}});
+    bind(InputAction::TextDelete, {keys::DELETE_KEY, KeyChord{keys::D, CTRL}});
+    // Ctrl+B/F step a character, as Cocoa does; outside a field they walk
+    // a tray the way the arrows do, which harms nothing.
+    bind(InputAction::WidgetLeft, {keys::LEFT, KeyChord{keys::B, CTRL}});
+    bind(InputAction::WidgetRight, {keys::RIGHT, KeyChord{keys::F, CTRL}});
+    // TextSelectLeft/Right stay UNBOUND on purpose: naming them stops the
+    // library default, and both widgets already extend the selection when
+    // Shift is held during WidgetLeft/Right. Binding them would suppress
+    // the bare arrow in the text area, which never reads the select action.
     bind(InputAction::WidgetPress, {keys::ENTER});
     bind(InputAction::MenuBack, {keys::ESCAPE});
 
@@ -144,19 +158,27 @@ inline afterhours::input::ProvidesInputMapping::GameMapping key_mapping() {
     // to the line end instead of collapsing it — that is where Cmd+Shift+
     // Arrow comes from without a binding of its own.
     bind(InputAction::TextHome, {keys::HOME, KeyChord{keys::LEFT, CMD},
-                                 KeyChord{keys::LEFT, CTRL}});
+                                 KeyChord{keys::A, CTRL}});
     bind(InputAction::TextEnd, {keys::END, KeyChord{keys::RIGHT, CMD},
-                                KeyChord{keys::RIGHT, CTRL}});
+                                KeyChord{keys::E, CTRL}});
 
-    bind(InputAction::TextSelectAll,
-         {KeyChord{keys::A, CMD}, KeyChord{keys::A, CTRL}});
+    // Cmd+A only. Ctrl+A is the line start above.
+    bind(InputAction::TextSelectAll, {KeyChord{keys::A, CMD}});
 
     // Word motion and word delete. Option only: binding these to Cmd as well
     // would collide with the line chords above on the very same keys.
     bind(InputAction::TextWordLeft, {KeyChord{keys::LEFT, ALT}});
     bind(InputAction::TextWordRight, {KeyChord{keys::RIGHT, ALT}});
-    bind(InputAction::TextDeleteWordBack, {KeyChord{keys::BACKSPACE, ALT}});
+    bind(InputAction::TextDeleteWordBack,
+         {KeyChord{keys::BACKSPACE, ALT}, KeyChord{keys::W, CTRL}});
     bind(InputAction::TextDeleteWordForward, {KeyChord{keys::DELETE_KEY, ALT}});
+
+    // Line kills: Cmd+Backspace/Delete, plus Cocoa's Ctrl+U/K. Explicit
+    // claims, so suppress_permissive_duplicates drops the bare key.
+    bind(InputAction::TextDeleteLineBack,
+         {KeyChord{keys::BACKSPACE, CMD}, KeyChord{keys::U, CTRL}});
+    bind(InputAction::TextDeleteLineForward,
+         {KeyChord{keys::DELETE_KEY, CMD}, KeyChord{keys::K, CTRL}});
 
     return m;
 }

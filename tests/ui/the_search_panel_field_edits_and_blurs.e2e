@@ -1,0 +1,29 @@
+# The search panel, reached from a sidebar query: its field takes a real
+# click, typing, backspace and paste, Enter does nothing, Escape blurs
+# without closing the tab.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 20
+click_ui sb_search_text
+type "backfill"
+wait_frames 10
+click_ui sb_open_search_panel
+wait_frames 20
+assert_ui search_panel hidden=false
+click_ui search_panel_input
+wait_frames 4
+expect_focused search_panel_input
+key CMD+A
+set_clipboard decisionx
+key CMD+V
+key BACKSPACE
+wait_frames 14
+expect_input_text search_panel_input "decision"
+expect_text "needs a decision before it can go on"
+key ENTER
+wait_frames 10
+assert_ui search_panel hidden=false
+expect_input_text search_panel_input "decision"
+key ESCAPE
+wait_frames 10
+assert_ui search_panel hidden=false
+expect_not_focused search_panel_input

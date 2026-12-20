@@ -1,0 +1,36 @@
+# Cmd+N, Cmd+W and the palette chord do nothing from inside the rename
+# modal; Escape cancels without renaming or sending the draft.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
+require_thread t6
+wait_frames 16
+click_ui composer_reply_input
+type "draft keep"
+wait_frames 6
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
+right_click_text "SKU backfill" under=sidebar
+wait_frames 6
+click_ui row_menu_rename
+wait_frames 8
+expect_text "Rename session"
+expect_focused rename_input
+key CMD+K
+wait_frames 10
+expect_no_ui palette_input
+expect_text "Rename session"
+key CMD+N
+wait_frames 10
+expect_text "Rename session"
+key CMD+W
+wait_frames 10
+expect_text "Rename session"
+expect_open t6
+type "Cancelled name"
+key ESCAPE
+wait_frames 10
+expect_no_text "Rename session"
+expect_text "SKU backfill"
+expect_no_text "Cancelled name"
+expect_input_text composer_reply_input "draft keep"
+expect_backend_no_message t6 draft keep

@@ -1,0 +1,77 @@
+# Two implementations share the name settings_search: the sidebar's bare
+# field when the window leaves room beside it, and the sheet's own edged
+# field when it doesn't. The cut/paste script only ever ran at 1100, so
+# the narrow one had no typing coverage at all -- and the two hand-roll
+# their focus and pending edits separately, which is exactly how one of
+# them breaks alone. The host is named before each half (the nav that
+# only that host draws), so a resize that didn't switch hosts fails here
+# instead of quietly retesting the wide field.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+click_ui sb_settings
+wait_frames 12
+
+# Wide: the sidebar hosts the field and the pane list.
+assert_ui sb_settings_nav w=280
+expect_no_ui settings_search_label
+click_ui settings_search
+wait_frames 6
+expect_focused settings_search
+type "themeX"
+wait_frames 8
+key BACKSPACE
+wait_frames 6
+expect_input_text settings_search "theme"
+expect_text "Rotate theme"
+expect_caret_aligned settings_search
+# Enter from the field goes to nobody: the results stay up, unrevealed.
+key ENTER
+wait_frames 8
+expect_input_text settings_search "theme"
+assert_ui settings_result_0 hidden=false
+key CMD+A
+wait_frames 4
+expect_selected_text settings_search "theme"
+type "dnd"
+wait_frames 8
+expect_input_text settings_search "dnd"
+expect_text "Quiet hours"
+key ESCAPE
+wait_frames 8
+expect_input_text settings_search ""
+
+# Narrow: no room beside the sidebar, so the sheet draws its own field,
+# with its own label and a 96-wide rail where the sidebar list was.
+resize 600 500
+# Past the retired wide field's 90-frame grace, or its twin makes the
+# shared name ambiguous to every lookup below.
+wait_frames 110
+assert_ui settings_nav w=96
+assert_ui settings_search_label hidden=false
+expect_no_ui sb_settings_nav
+click_ui settings_search
+wait_frames 6
+expect_focused settings_search
+type "themeX"
+wait_frames 8
+key BACKSPACE
+wait_frames 6
+expect_input_text settings_search "theme"
+expect_text "Rotate theme"
+expect_caret_aligned settings_search
+key ENTER
+wait_frames 8
+expect_input_text settings_search "theme"
+assert_ui settings_result_0 hidden=false
+key CMD+A
+wait_frames 4
+expect_selected_text settings_search "theme"
+set_clipboard dnd
+key CMD+V
+wait_frames 8
+expect_input_text settings_search "dnd"
+expect_text "Quiet hours"
+# Escape clears the query first and leaves the tab up.
+key ESCAPE
+wait_frames 10
+expect_input_text settings_search ""
+assert_ui settings_nav w=96

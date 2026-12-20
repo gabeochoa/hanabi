@@ -7,6 +7,12 @@ wait_frames 6
 expect_unread_key S
 wait_frames 10
 expect_starred t7 no
-expect_unread_key E
+# E is read every frame now -- Ctrl+E is the line end in a field, and the
+# chord table has to look at the key to know Control isn't held -- so this
+# can't be an unread assertion any more. What matters is that triage still
+# doesn't archive anything with it.
+key E
+wait_frames 10
+expect_starred t7 no
 wait_frames 10
 expect_text "Home"

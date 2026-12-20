@@ -23,9 +23,9 @@ click_ui companion_close
 wait_frames 6
 expect_no_ui companion_panel
 reset_link_opened
-hold_modifier ctrl
+hold_modifier cmd
 click_link PRJ4471120
 wait_frames 6
-release_modifier ctrl
+release_modifier cmd
 expect_link_opened https://tracker.example.com/PRJ4471120
 expect_no_ui companion_panel

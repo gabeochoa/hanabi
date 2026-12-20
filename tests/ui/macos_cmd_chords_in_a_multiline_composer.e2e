@@ -1,0 +1,34 @@
+# Cmd+Backspace kills the line and only the line (the bare Backspace used
+# to fire beside the library default and eat the newline too).
+# Cmd+Delete and Cmd+Up/Down follow Cocoa.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+click_ui composer_reply_input
+type "first"
+key SHIFT+ENTER
+type "second line"
+expect_input_text composer_reply_input "first\nsecond line"
+key CMD+BACKSPACE
+expect_input_text composer_reply_input "first\n"
+type "second line"
+key CMD+LEFT
+key CMD+DELETE
+expect_input_text composer_reply_input "first\n"
+type "second"
+key CMD+UP
+expect_input_selection composer_reply_input 0 0
+key CMD+DOWN
+expect_input_selection composer_reply_input 12 12
+# Option+Up/Down stay conversation navigation in this app, by design.
+# Clipboard and undo through real Command.
+key CMD+A
+key CMD+C
+expect_clipboard_escaped first\nsecond
+key CMD+X
+expect_input_text composer_reply_input ""
+key CMD+V
+expect_input_text composer_reply_input "first\nsecond"
+key CMD+Z
+expect_input_text composer_reply_input ""
+key CMD+SHIFT+Z
+expect_input_text composer_reply_input "first\nsecond"
