@@ -5166,7 +5166,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool copyIsTarget =
             pane.openSession && (pane.selectedId.empty() ||
                                  pane.openSession->summary.id == pane.selectedId);
-        if (pane.transcriptState == LoadState::Error && !copyIsTarget) {
+        if (pane.transcriptState == LoadState::Error) {
             note(ctx, parent, pane.transcriptError, paneW, pane);
             return;
         }
@@ -5932,18 +5932,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             anchor.bottom = true;
         }
 
-        // Prefetch once the reader has scrolled toward the top of a
-        // thread taller than the pane (ui/transcript_chrome.h). The
-        // generous threshold stays, so older content is usually already
-        // there by the time they reach it; a short or bottom-pinned
-        // thread keeps its resting "Load earlier messages" row instead
-        // of fetching the whole history on open.
+        // Prefetch a thread taller than the pane on open and again as the
+        // reader approaches the top (ui/transcript_chrome.h). The first
+        // arm is what gives Home a real start to land on; a thread that
+        // fits keeps its resting "Load earlier messages" row instead of
+        // fetching the whole history merely because its top is visible.
         if (hanabi::transcript_chrome::should_prefetch(
                 pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder,
                 hanabi::test_hooks::no_older_prefetch() ||
                     !pane.anchorPending.empty(),
                 pinBottom, scrollY, viewH,
-                ledgerOriginY + led.total() + led.slack_below()))
+                ledgerOriginY + led.total() + led.slack_below(),
+                wantOpenBottom))
             pane.requestLoadOlder = true;
 
         // ---- Materialize: exact rows for the viewport, budgeted overscan --

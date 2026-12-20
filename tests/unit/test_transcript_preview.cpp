@@ -120,8 +120,9 @@ int main(){
  CHECK(ch::updated_label(1781514069,1797795030)=="updated 188d ago");
  CHECK(ch::updated_label(1000,1030)=="updated just now");
  CHECK(ch::updated_label(0,1030).empty());
- // Earlier history: one row, one height, and prefetch only once the
- // reader has scrolled toward the top of a thread taller than the pane.
+ // Earlier history: one row, one height. A thread taller than the pane
+ // prefetches on open, so Home has a start, and again near the top; one
+ // that fits leaves the resting row for the reader.
  CHECK(ch::earlier_state(true,false,false)==ch::Earlier::Load);
  CHECK(ch::earlier_state(true,true,false)==ch::Earlier::Paging);
  CHECK(ch::earlier_state(false,false,false)==ch::Earlier::None);
@@ -132,6 +133,8 @@ int main(){
  CHECK(ch::should_prefetch(true,false,false,false,false,0,600,2000));
  CHECK(!ch::should_prefetch(true,false,false,false,false,1300,600,3000));
  CHECK(!ch::should_prefetch(true,true,false,false,false,0,600,2000));
+ CHECK(ch::should_prefetch(true,false,false,false,true,1400,600,2000,true));
+ CHECK(!ch::should_prefetch(true,false,false,false,true,0,600,500,true));
  // The header mark: idle nothing, working the dot, the rest shared.
  using G=ecs::model::StatusGlyph;
  CHECK(ch::header_mark(G::Idle)==ch::HeaderMark::None);

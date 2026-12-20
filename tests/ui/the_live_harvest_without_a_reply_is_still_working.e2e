@@ -9,7 +9,9 @@
 require_thread rmessagelive
 wait_frames 20
 assert_any_ui pane_header_working hidden=false
-expect_text "Working for 1m 20s"
+# The exact 1m 20s arithmetic is unit-tested; this live clock can cross
+# a second boundary while the full suite loads the machine.
+expect_text "Working for 1m 2"
 expect_text "4 steps"
 assert_any_ui tool_chev hidden=false
 assert_any_ui run_chev hidden=false

@@ -5,19 +5,20 @@ right_click 120 400
 wait_frames 8
 
 expect_text "CONVERSATION"
-# 702 tall now (Move to Space and Move to Folder after Snooze, +72; Snooze after Mute, +36; before that 594: Open, Open & Pin, a divider, Open in Split, a divider added
+# 702 tall now (Companion after Open in Split, +36; Move to Space and Move to Folder after Snooze, +72; Snooze after Mute, +36; before that 594: Open, Open & Pin, a divider, Open in Split, a divider added
 # to the 396 of the grouped menu; then Copy Deeplink beside Copy Weblink,
 # two rows always, +36; then Pin before Mute, +36; then Export to Clipboard
 # in its own group, +36 +9) -- taller than the room below a click at
 # y=400 in a 760 window, so the menu is clamped upward and every row's y
 # moves with it; the rows are pinned by x/w/h and order, their y's by the
 # runtime dump once the primary reads them.
-assert_ui row_menu x=120 w=184 h=666
+assert_ui row_menu x=120 w=184 h=702
 assert_ui row_menu_eater w=1100 h=760
 assert_ui row_menu_title h=28
 assert_ui row_menu_open x=124 w=176 h=36
 assert_ui row_menu_open_pin w=176 h=36
 assert_ui row_menu_open_split w=176 h=36
+assert_ui row_menu_companion w=176 h=36
 assert_ui row_menu_rename w=176 h=36
 assert_ui row_menu_fork w=176 h=36
 assert_ui row_menu_copy w=176 h=36

@@ -60,17 +60,20 @@ inline float earlier_h(Earlier state) {
     return state == Earlier::None ? 0.0f : kEarlierRowH + kEarlierGap;
 }
 
-// Prefetching keeps its place, but only once the reader has actually
-// scrolled toward the top of a thread taller than the pane. Firing
-// within two viewports of the top unconditionally meant a short thread
-// fetched its whole history on open and the resting row could never be
-// seen, let alone pressed.
+// Prefetching keeps its place for a thread taller than the pane: on
+// open, because jump-to-start and Home have to have a start to land on,
+// and again once the reader scrolls toward the top. Firing within two
+// viewports of the top unconditionally also caught every short thread,
+// which fetched its whole history on open and left the resting row
+// nothing to be seen on.
 inline bool should_prefetch(bool has_more, bool loading, bool requested,
                             bool blocked, bool pinned_to_bottom,
-                            float scroll_y, float view_h, float content_h) {
-    return has_more && !loading && !requested && !blocked &&
-           !pinned_to_bottom && content_h > view_h &&
-           scroll_y <= view_h * 2.0f;
+                            float scroll_y, float view_h, float content_h,
+                            bool opening = false) {
+    if (!has_more || loading || requested || blocked || content_h <= view_h)
+        return false;
+    if (opening) return true;
+    return !pinned_to_bottom && scroll_y <= view_h * 2.0f;
 }
 
 // The mark beside the pane title. Idle draws nothing, so the title
