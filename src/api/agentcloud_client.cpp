@@ -15,6 +15,7 @@
 #include "wire_envelope.h"
 #include "wire_vocabulary.h"
 #include "live_socket_policy.h"
+#include "../search/message_index.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1929,26 +1930,64 @@ EventsPage events_page_from_reply(const nlohmann::json& reply,
 // and reading the row as the event yields an empty corpus that still
 // records itself as current.
 std::vector<std::string> searchable_lines(const std::vector<nlohmann::json>& rows) {
+    namespace hs = hanabi::search;
     std::vector<std::string> out;
     for (const json& row : rows) {
         const json& event = obj_at(row, "event");
         if (event.empty()) continue;
-        std::string line;
-        const auto add = [&](const std::string& value) {
-            if (value.empty()) return;
-            if (!line.empty()) line += ' ';
-            line += value;
+        const std::string type = str_or(event, "type", "");
+        const std::string seq =
+            row.contains("seq") && row.at("seq").is_number()
+                ? std::to_string(row.at("seq").get<std::int64_t>())
+                : "";
+        const auto add = [&](hs::LineKind kind, const std::string& text) {
+            if (!text.empty()) out.push_back(hs::encode_digest_line(kind, text, seq));
         };
-        for (const char* key :
-             {"text", "title", "subject", "headline", "name", "tool", "input", "output"})
-            add(str_or(event, key, ""));
-        for (const char* key : {"block", "status", "delta", "result"}) {
-            const json& nested = obj_at(event, key);
-            for (const char* inner :
-                 {"text", "subject", "headline", "name", "input", "output"})
-                add(str_or(nested, inner, ""));
+        // Tagged by what the line IS, because find-in-conversation can
+        // paint only user and assistant text. A digest that flattened
+        // tool output into prose promised matches no surface could show;
+        // search/message_index.h holds the rule this tagging serves.
+        if (type == "user_input") {
+            add(str_or(event, "origin", "") == "delivery" ? hs::LineKind::Status
+                                                           : hs::LineKind::You,
+                str_or(event, "text", ""));
+        } else if (type == "block") {
+            const json& block = obj_at(event, "block");
+            const std::string kind = str_or(block, "kind", "");
+            if (kind == "text") add(hs::LineKind::Agent, str_or(block, "text", ""));
+            else if (kind == "thinking")
+                add(hs::LineKind::Thinking, str_or(block, "text", ""));
+            // A tool_use block is the announcement; tool_intent carries
+            // the call itself, and keeping both would index it twice.
+        } else if (type == "tool_intent") {
+            std::string text = str_or(event, "tool", "");
+            const std::string input = str_or(event, "input", "");
+            if (!input.empty()) text += (text.empty() ? "" : " ") + input;
+            add(hs::LineKind::Tool, text);
+        } else if (type == "tool_result") {
+            add(hs::LineKind::Tool,
+                str_or(obj_at(obj_at(event, "outcome"), "content"), "text", ""));
+        } else if (type == "status_reported") {
+            add(hs::LineKind::Status, str_or(event, "headline", ""));
+        } else {
+            // Everything else worth finding -- notices, deliveries,
+            // artifacts, plans -- is status prose, never speech.
+            std::string line;
+            const auto join = [&](const std::string& value) {
+                if (value.empty()) return;
+                if (!line.empty()) line += ' ';
+                line += value;
+            };
+            for (const char* key : {"text", "title", "subject", "headline",
+                                    "name", "body", "message", "prompt"})
+                join(str_or(event, key, ""));
+            for (const char* key : {"status", "delta", "result"}) {
+                const json& nested = obj_at(event, key);
+                for (const char* inner : {"text", "subject", "headline", "name"})
+                    join(str_or(nested, inner, ""));
+            }
+            add(hs::LineKind::Status, line);
         }
-        if (!line.empty()) out.push_back(std::move(line));
     }
     return out;
 }

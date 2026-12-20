@@ -154,7 +154,9 @@ inline const std::vector<SavedView>& built_ins() {
 // archived read the catalog through their own predicate; the catalog shelves
 // exclude archived threads, as the sidebar already does); then attention,
 // then workspace, then the query against the displayed title.
-[[nodiscard]] inline bool keeps(const SavedView& v, const api::SessionSummary& s) {
+[[nodiscard]] inline bool keeps(
+    const SavedView& v, const api::SessionSummary& s,
+    const sidebar_query::Query::Facts& facts, std::int64_t now = 0) {
     switch (v.scope) {
         case Scope::Settings:
         case Scope::Pane: return false;
@@ -180,9 +182,37 @@ inline const std::vector<SavedView>& built_ins() {
     }
     if (!attention_keeps(v.attention, s)) return false;
     if (!v.workspace.empty() && s.folder != v.workspace) return false;
-    const std::string wanted = trimmed(v.query);
-    if (wanted.empty()) return true;
-    return contains_ci(fmtutil::display_title_view(s.title), wanted);
+    if (trimmed(v.query).empty()) return true;
+    // The one grammar, with two view rules: free text is title-only in a
+    // carve even though the live query can search content, and in: is
+    // unanswered because a carve has no sections yet. Operators a reader
+    // saved are real filters now, not words a title had to contain.
+    const std::int64_t at = now > 0 ? now : facts.updatedAt;
+    // Parsed once a query a day, not once a row: a carve asks this about
+    // every session in the catalog.
+    static std::vector<std::pair<std::string, sidebar_query::Query>> cache;
+    const std::string key =
+        v.query + "\x1f" + std::to_string(sidebar_query::local_midnight(at, 0));
+    sidebar_query::Query q;
+    const auto hit = std::find_if(cache.begin(), cache.end(),
+                                  [&](const auto& e) { return e.first == key; });
+    if (hit != cache.end()) q = hit->second;
+    else {
+        q = sidebar_query::parse(v.query, at,
+                                 sidebar_query::Availability::in_this_client());
+        if (cache.size() > 64) cache.clear();
+        cache.emplace_back(key, q);
+    }
+    std::erase_if(q.filters, [](const sidebar_query::Query::Filter& f) {
+        return f.kind == sidebar_query::Query::Kind::In;
+    });
+    if (!q.admitsRow(facts)) return false;
+    return q.text.empty() ||
+           contains_ci(fmtutil::display_title_view(s.title), q.text);
+}
+
+[[nodiscard]] inline bool keeps(const SavedView& v, const api::SessionSummary& s) {
+    return keeps(v, s, ecs::model::search_facts(s));
 }
 
 struct AttentionCounts {

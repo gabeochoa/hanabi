@@ -59,6 +59,9 @@
 #include "../ui/status_mark.h"
 #include <afterhours/src/plugins/ui/text_input/text_input.h>
 #include "sidebar_buckets.h"
+#include "search_hooks.h"
+#include "../search/suggestions.h"
+#include "../ui/settings_catalog.h"
 #include "surface_tabs.h"
 #include "folder_state.h"
 #include "line_draw_state.h"
@@ -125,6 +128,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             app->subagentSidebarSeeded = true;
         }
 
+        drive_search_index(*app);
         hanabi::status_mark::mm3_on() = Settings::get().get_icon_set() == "mm3";
         const auto star_id = !app->requestToggleStar.empty() ? app->requestToggleStar
                                                              : app->requestSetStarId;
@@ -354,8 +358,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         columnTop_ = measure_column(*app, false);
         if (app->bulk.selecting) render_bulk_bar(ctx, panel.ent(), *app, r.width);
         else render_search(ctx, panel.ent(), *app, r.width);
-        render_smart_views(ctx, panel.ent(), *app, folded, r.width);
-        render_multiplexes(ctx, panel.ent(), *app, r.width);
+        // Any non-empty query hides the panels outright: filtering the
+        // shelf by name lost to hiding it, and the results get the room.
+        if (app->searchQuery.find_first_not_of(" \t") == std::string::npos) {
+            render_smart_views(ctx, panel.ent(), *app, folded, r.width);
+            render_multiplexes(ctx, panel.ent(), *app, r.width);
+        }
         render_saved_views_row(ctx, panel.ent(), *app, r.width);
         render_catalog_failure(ctx, panel.ent(), *app, r.width);
         spacer(ctx, panel.ent(), 9, kSbListGap);
@@ -412,7 +420,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // Live search filter: when the query is non-empty, only matching rows
         // render. Track whether ANY row survived so we can show a no-results
         // empty state.
-        const std::string q = lower(app->searchQuery);
+        const std::string q = app->searchQuery;
         int shown = 0;
         rowsRendered_ = 0;
         rowsMatched_ = 0;
@@ -430,8 +438,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             if (userView != nullptr && userView->builtIn) userView = nullptr;
             model::SidebarBuckets::KeepFn keep;
             if (userView != nullptr)
-                keep = [userView](const api::SessionSummary& s) {
-                    return hanabi::views::keeps(*userView, s);
+                keep = [userView](const api::SessionSummary& s,
+                                  const hanabi::sidebar_query::Query::Facts& f) {
+                    return hanabi::views::keeps(
+                        *userView, s, f,
+                        static_cast<std::int64_t>(std::time(nullptr)));
                 };
             std::string keepKey;
             if (userView != nullptr) {
@@ -458,12 +469,25 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             for (const auto& sp : app->spaces) options.spaceKeys.push_back("space:" + sp.id);
             for (const auto& f : app->webFolders.folders)
                 options.folderKeys.push_back("folder:" + f.id);
-            buckets_.rebuild(
-                app->sessionCatalogRevision, app->sessions, q, options,
-                [](const std::string& id, const std::string& needle) {
-                    return api::disk_cache::content_matches(id, needle);
-                },
-                keep, keepKey);
+            options.searchContent = Settings::get().get_search_content();
+            options.includeSubagents =
+                Settings::get().get_search_include_subagents();
+            options.includeArchived =
+                Settings::get().get_search_include_archived();
+            buckets_.rebuild(app->sessionCatalogRevision, app->sessions, q,
+                             options, search_hooks(*app), keep, keepKey,
+                             &app->subagentSessions);
+            // The keyboard order is what is drawn, sections unfolded and
+            // all: a visible row cannot be missing from it.
+            app->searchDrawnIds.clear();
+            if (!q.empty())
+                for (const auto& section : buckets_.sections())
+                    for (const auto* row : section.members)
+                        if (std::find(app->searchDrawnIds.begin(),
+                                      app->searchDrawnIds.end(), row->id) ==
+                            app->searchDrawnIds.end())
+                            app->searchDrawnIds.push_back(row->id);
+            if (!q.empty()) render_search_notes(ctx, scroll.ent(), *app, r.width);
             app->automationCount = buckets_.automation_count();
             if (options.shelf == "pinned")
                 if (const auto note = app->pinSync.note()) {
@@ -606,11 +630,23 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_render_layer(2)
                     .with_debug_name("sb_widget_audit"));
 
-        // No-results empty state (only meaningful with a non-empty query).
-        if (!q.empty() && shown == 0 && !app->subagentSidebarOpen) {
+        if (!q.empty() && !app->subagentSidebarOpen)
+            shown += render_settings_matches(ctx, scroll.ent(), *app, r.width);
+
+        // No-results, in the reference's words, and never while the index
+        // is still reading or the catalog has not answered: pending keeps
+        // its counsel rather than flashing an empty state.
+        if (!q.empty() && shown == 0 && !app->subagentSidebarOpen &&
+            app->liveListSeen) {
+            const bool partial = app->searchIndex.reading() &&
+                                 Settings::get().get_search_content();
+            const std::string copy =
+                partial ? "Nothing matches \xe2\x80\x9c" + app->searchQuery +
+                              "\xe2\x80\x9d in what has been read so far"
+                        : "No sessions match \xe2\x80\x9c" + app->searchQuery + "\xe2\x80\x9d";
             div(ctx, mk(scroll.ent(), 900),
                 ComponentConfig{}
-                    .with_label("No matches for \"" + app->searchQuery + "\"")
+                    .with_label(copy)
                     .with_size(ComponentSize{percent(1.0f), pixels(28)})
                     .with_padding(Padding{.top = pixels(8), .right = pixels(14),
                                           .bottom = pixels(4),
@@ -622,6 +658,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_roundness(0.0f)
                     .with_debug_name("sb_no_results"));
         }
+        if (!q.empty()) render_search_suggestions(ctx, uiRoot, *app, r);
 
         render_footer(ctx, panel.ent(), *app, r);
         render_drop_line(ctx, uiRoot, *app, r, scrollH);
@@ -2064,6 +2101,30 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                  {tick("Oldest first", sort == "oldest"), "sort:oldest"},
                  {tick("Newest created first", sort == "newest"), "sort:newest"}});
         items.push_back(hanabi::surface::MenuItem::divider("list_menu_rule"));
+        // Show only rows rewrite search tokens, so they light the count
+        // pill and can be saved as a view. Choosing and typing are one act.
+        {
+            std::vector<std::pair<std::string, std::string>> leaves;
+            for (const auto& [label, token] :
+                 std::vector<std::pair<const char*, const char*>>{
+                     {"My sessions", "is:mine"}, {"Unread", "is:unread"},
+                     {"Running", "is:running"}, {"Needs me", "is:needs-me"},
+                     {"Pinned", "is:pinned"}})
+                leaves.emplace_back(
+                    tick(label, hanabi::sidebar_query::has_token(app.searchQuery, token)),
+                    std::string("token:") + token);
+            submenu("Show only", "list_menu_show_only", std::move(leaves));
+        }
+        add(tick("Include sub-agents", Settings::get().get_search_include_subagents()),
+            "list_menu_include_subagents", "include_subagents");
+        add(tick("Search content", Settings::get().get_search_content()),
+            "list_menu_search_content", "search_content");
+        add(tick("Include settings", Settings::get().get_search_include_settings()),
+            "list_menu_include_settings", "include_settings");
+        add(tick("Include archived", Settings::get().get_search_include_archived()),
+            "list_menu_include_archived", "include_archived");
+        add(tick("Show hidden sessions", Settings::get().get_show_hidden_sessions()),
+            "list_menu_hidden", "hidden");
         add(tick(app.automationCount == 0
                      ? std::string("Automations \xc2\xb7 none")
                      : "Automations \xc2\xb7 " + std::to_string(app.automationCount),
@@ -2071,8 +2132,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             "list_menu_automations", "automations");
         add(tick("Show sub-agents", app.subagentSidebarOpen), "list_menu_subagents",
             "subagents");
-        add(tick("Show hidden sessions", Settings::get().get_show_hidden_sessions()),
-            "list_menu_hidden", "hidden");
         {
             hanabi::surface::MenuItem head{"Last active", "list_menu_last_active", false, true};
             items.push_back(std::move(head));
@@ -2080,8 +2139,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         add(tick("Any time", active.empty()), "list_menu_any_time", "any");
         add(tick("Today", active == "today"), "list_menu_today", "today");
         add(tick("Yesterday", active == "yesterday"), "list_menu_yesterday", "yesterday");
-        add(tick(isDate ? "On " + active + "\xe2\x80\xa6" : std::string("Choose date\xe2\x80\xa6"), isDate),
+        add(tick("Last 3 days", active == "3d"), "list_menu_last_3", "last:3d");
+        add(tick("Last 7 days", active == "7d"), "list_menu_last_7", "last:7d");
+        add(tick("Last 30 days", active == "30d"), "list_menu_last_30", "last:30d");
+        add(tick(isDate && active.find('d') == std::string::npos
+                     ? "On " + active + "\xe2\x80\xa6"
+                     : std::string("Choose date\xe2\x80\xa6"),
+                 isDate && active.find('d') == std::string::npos),
             "list_menu_choose_date", "date");
+        add("Open search panel", "list_menu_search_panel", "search_panel");
         auto& store = Settings::get().saved_views_mut();
         if (!store.hidden_panels().empty()) {
             items.push_back(hanabi::surface::MenuItem::divider("list_menu_hidden_rule"));
@@ -2112,6 +2178,26 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             Settings::get().set_only_ungrouped(!Settings::get().get_only_ungrouped());
         } else if (a == "needs_first") {
             Settings::get().set_needs_you_first(!Settings::get().get_needs_you_first());
+        } else if (a.rfind("token:", 0) == 0) {
+            app.searchQuery = sq::toggled_token(app.searchQuery, a.substr(6));
+        } else if (a == "include_subagents") {
+            Settings::get().set_search_include_subagents(
+                !Settings::get().get_search_include_subagents());
+            app.requestSubagentRefresh = true;
+        } else if (a == "search_content") {
+            Settings::get().set_search_content(!Settings::get().get_search_content());
+        } else if (a == "include_settings") {
+            Settings::get().set_search_include_settings(
+                !Settings::get().get_search_include_settings());
+        } else if (a == "include_archived") {
+            Settings::get().set_search_include_archived(
+                !Settings::get().get_search_include_archived());
+        } else if (a.rfind("last:", 0) == 0) {
+            app.searchQuery = sq::with_last_active(app.searchQuery, a.substr(5));
+        } else if (a == "search_panel") {
+            app.requestOpenTab =
+                model::surface_tab_id(model::Surface::Search, app.searchQuery);
+            app.requestOpenTabKeep = true;
         } else if (a == "automations") {
             app.showAutomation = !app.showAutomation;
         } else if (a == "subagents") {
@@ -2777,6 +2863,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             line(0.0f, -6.0f, 0.0f, 6.0f, 1.1f); line(-6.5f, 0.0f, 6.5f, 0.0f, 1.1f);
             return;
         }
+        if (name == "external") {
+            line(-6.0f, -2.0f, -6.0f, 6.0f); line(-6.0f, 6.0f, 2.0f, 6.0f);
+            line(-1.0f, 1.0f, 6.0f, -6.0f, 1.4f);
+            line(1.5f, -6.0f, 6.0f, -6.0f, 1.4f); line(6.0f, -6.0f, 6.0f, -1.5f, 1.4f);
+            return;
+        }
         (void)hanabi::icons::draw_at(name, cx, cy, px, c);
     }
 
@@ -2935,8 +3027,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // the ring-at-rest premise only; the Enter collision it causes is ours.)
     static bool right_pressed_in(UIContext<InputAction>& ctx, const AppComponent& app, Entity& e) {
         if (!ctx.mouse.right_just_pressed) return false;
-        if (app.rowMenuOpen || app.messageMenuOpen || app.paletteOpen || app.renameOpen || app.sessionSearchOpen ||
-            app.companion.open || !app.viewerImagePath.empty() || app.showShortcuts || app.showBugReport)
+        if (app.rowMenuOpen || app.messageMenuOpen || app.paletteOpen || app.renameOpen ||             app.companion.open || !app.viewerImagePath.empty() || app.showShortcuts || app.showBugReport)
             return false;
         if (!e.has<afterhours::ui::UIComponent>()) return false;
         const RectangleType r = afterhours::ui::detail::apply_ancestor_transform(
@@ -3916,7 +4007,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const float kSearchSlot = 20.0f;  // per fixed sibling (icon / clear-×)
         float searchInner = fieldW - 8.0f;
         float searchTextW = searchInner;
-        if (hasQuery) searchTextW -= 2.0f * kSearchSlot;
+        if (hasQuery) searchTextW -= 3.0f * kSearchSlot;
         // Clamp so the text field never exceeds the pill's inner box (else the
         // NoWrap search row overflows + churns solve_violations). Prefer 40px,
         // but if the field is genuinely tiny (a sub-usable sidebar width), fall
@@ -3947,10 +4038,20 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("sb_search_text"));
         s_searchInputId = focusable_field(searchRes.ent());
         hanabi::ui::field_chrome::clear_focus_border(s_searchInputId);
-        // The rail's search glyph opened the sidebar to type here.
-        if (focusSearchNext_) {
+        // The rail's search glyph, or Cmd+Y, opened the sidebar to type here.
+        if (focusSearchNext_ || app.requestFocusSidebarSearch) {
             ctx.set_focus(focusable_field(searchRes.ent()));
             focusSearchNext_ = false;
+            app.requestFocusSidebarSearch = false;
+            app.searchFieldFocused = true;
+        } else {
+            app.searchFieldFocused =
+                ctx.focus_id == s_searchInputId ||
+                ctx.focus_id == searchRes.ent().id;
+        }
+        if (app.searchQuery != searchQueryWas_) {
+            searchQueryWas_ = app.searchQuery;
+            app.searchSuggestionIndex = -1;
         }
 
         // Clear affordance (only when a query is present): an ✕ that empties
@@ -3991,6 +4092,25 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("sb_save_view"));
             hanabi::a11y::set_name(save.ent(), "Save as view");
             if (save) open_save_view_prompt(app);
+            auto panel = button(ctx, mk(field.ent(), 6),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(18), pixels(20)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_on_draw_fg([](RectangleType rc) {
+                        draw_sidebar_glyph("external", rc, theme::text_secondary(),
+                                           theme::well_on(theme::chrome::sidebar()), 12.0f);
+                    })
+                    .with_debug_name("sb_open_search_panel"));
+            hanabi::a11y::set_name(panel.ent(), "Open search panel");
+            if (panel) {
+                app.requestOpenTab = model::surface_tab_id(
+                    model::Surface::Search, app.searchQuery);
+                app.requestOpenTabKeep = true;
+            }
         }
 
     }
@@ -4035,6 +4155,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     rail::Hover railHover_;
     double railClock_ = 0.0;
     bool focusSearchNext_ = false;
+    std::string searchQueryWas_;
+    int sectionTotalBefore_ = -1;
+    std::optional<hanabi::search::Snippet> snippet_;
     enum class PeekState { Loading, Found, None };
     std::string railPeekId_;
     std::int64_t railPeekStamp_ = 0;
@@ -4521,24 +4644,21 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // view's attention, and only-ungrouped. Grouping and sorting don't
     // count, because they aren't filters.
     static int filter_count(const AppComponent& app) {
-        int n = 0;
-        const std::string& q = app.searchQuery;
-        std::set<std::string> tokens;
-        std::size_t i = 0;
-        while (i < q.size()) {
-            while (i < q.size() && q[i] == ' ') ++i;
-            std::size_t j = q.find(' ', i);
-            if (j == std::string::npos) j = q.size();
-            if (j > i && q.substr(i, j - i).find(':') != std::string::npos)
-                tokens.insert(q.substr(i, j - i));
-            i = j;
-        }
-        n += static_cast<int>(tokens.size());
+        int n = hanabi::sidebar_query::parse(
+                    app.searchQuery,
+                    static_cast<std::int64_t>(std::time(nullptr)),
+                    hanabi::sidebar_query::Availability::in_this_client())
+                    .filter_count();
         if (Settings::get().get_only_ungrouped()) ++n;
         if (!app.savedViewId.empty())
             if (const auto* v = Settings::get().saved_views().find(app.savedViewId);
-                v != nullptr && v->attention != hanabi::views::Attention::Any)
-                ++n;
+                v != nullptr) {
+                if (v->attention != hanabi::views::Attention::Any) ++n;
+                n += hanabi::sidebar_query::parse(
+                         v->query, static_cast<std::int64_t>(std::time(nullptr)),
+                         hanabi::sidebar_query::Availability::in_this_client())
+                         .filter_count();
+            }
         return n;
     }
 
@@ -4598,11 +4718,17 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         int panels = 0;
         for (const auto& v : Settings::get().saved_views().shelves())
             if (v.builtIn) ++panels;
-        float h = kSbTitlebarH + kSbSearchH + kSbViewsTopPad +
-                  static_cast<float>(panels) * kSbViewRowH;
-        if (!Settings::get().saved_views().hidden_panels().empty()) h += kSbHiddenH;
+        const bool searching =
+            !settingsMode &&
+            app.searchQuery.find_first_not_of(" \t") != std::string::npos;
+        float h = kSbTitlebarH + kSbSearchH;
+        if (!searching) {
+            h += kSbViewsTopPad + static_cast<float>(panels) * kSbViewRowH;
+            if (!Settings::get().saved_views().hidden_panels().empty()) h += kSbHiddenH;
+        }
         if (settingsMode) return h + kSbListGap;
-        h += multiplex_height(app) + kSbSavedH + failure_height(app) + kSbListGap;
+        h += (searching ? 0.0f : multiplex_height(app)) + kSbSavedH +
+             failure_height(app) + kSbListGap;
         return h;
     }
 
@@ -4856,6 +4982,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         (void)catchAll;
         std::vector<const api::SessionSummary*>& members = members_;
         members.assign(collected.begin(), collected.end());
+        sectionTotalBefore_ = section != nullptr ? section->totalBeforeQuery : -1;
         const model::FolderState folderState = model::folder_state(
             members, 0, model::catalog_read(app.liveListSeen, app.listError));
         const int total = static_cast<int>(members.size());
@@ -4892,16 +5019,21 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // The carve already ordered the section. A hand-arranged prefix
         // still wins inside it, and nothing re-sorts (or holds rows
         // against activity) here.
-        if (auto it = app.rowOrder.find(key); it != app.rowOrder.end())
-            model::apply_row_order(members, it->second);
+        if (q.empty())
+            if (auto it = app.rowOrder.find(key); it != app.rowOrder.end())
+                model::apply_row_order(members, it->second);
         const VisibleKey vk{key, buckets_.rebuilds(), app.subagentCatalogRevision,
                             app.expandedRevision, app.rowOrderRevision, limit,
                             total, q, 0, Settings::get().get_sort_order(),
                             app.createdAtRevision};
         VisibleCache& vc = visibleByFolder_[key];
         if (!(vk == vc.key)) {
+            // A child already drawn as a hit is not repeated under its
+            // parent, and unfiltered children never ride a search.
             model::flatten_visible(members, limit, childIndex_,
-                                   app.expandedParents, vc.rows);
+                                   q.empty() ? app.expandedParents
+                                             : std::vector<std::string>{},
+                                   vc.rows);
             vc.key = vk;
         }
         visible_ = &vc.rows;
@@ -5039,8 +5171,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("folder_swatch"));
             used += 14.0f;
         }
-        const std::string label = fmtutil::to_upper(name) + " (" +
-                                  std::to_string(folderState.total) + ")";
+        const std::string label =
+            fmtutil::to_upper(name) + " (" + std::to_string(folderState.total) +
+            (sectionTotalBefore_ >= 0
+                 ? " of " + std::to_string(sectionTotalBefore_)
+                 : "") +
+            ")";
         div(ctx, mk(head.ent(), 4),
             ComponentConfig{}
                 .with_label(label)
@@ -5294,6 +5430,221 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
 
 
+    // ---- search notes, settings hits, suggestions ------------------------
+    // The lines above the results: what was ignored, how much of the
+    // history was actually read, and how many matched. A count without
+    // its coverage is the failure the index exists to avoid.
+    void render_search_notes(UIContext<InputAction>& ctx, Entity& parent,
+                             AppComponent& app, float panelW) {
+        const auto& parsed = buckets_.parsed_query();
+        int at = 910;
+        const auto line = [&](const std::string& text, theme::Color ink,
+                              const char* dbg) {
+            if (text.empty()) return;
+            div(ctx, mk(parent, at++),
+                ComponentConfig{}
+                    .with_label(text)
+                    .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(28)})
+                    .with_margin(Margin{.left = pixels(8)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(ink)
+                    .with_font_size(theme::type::CAPTION)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name(dbg));
+            listContentY_ += 28.0f;
+        };
+        line(parsed.ignored_line(), theme::attention_badge(), "sb_search_ignored");
+        line(!app.searchIndexingLine.empty()
+                 ? app.searchIndexingLine
+                 : app.searchIndex.coverage_line(app.sessions.size()),
+             theme::text_faint(), "sb_search_coverage");
+        if (!buckets_.sections().empty() || !app.searchDrawnIds.empty()) {
+            std::string summary =
+                std::to_string(app.searchDrawnIds.size()) +
+                (app.searchDrawnIds.size() == 1 ? " match" : " matches");
+            if (!parsed.filters.empty()) summary += " \xc2\xb7 Clear filters";
+            line(summary, theme::text_faint(), "sb_search_summary");
+        }
+    }
+
+    // Include settings: up to five live settings under the thread results,
+    // each opening its pane with the row revealed. Gaps don't draw here --
+    // the reader came for a switch.
+    int render_settings_matches(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app, float panelW) {
+        if (!Settings::get().get_search_include_settings()) return 0;
+        const auto& parsed = buckets_.parsed_query();
+        if (parsed.text.empty()) return 0;
+        namespace cat = hanabi::settings_catalog;
+        int shown = 0;
+        for (const cat::Hit& hit : cat::search(parsed.text)) {
+            if (hit.row == nullptr || shown >= 5) continue;
+            const std::string label = std::string(hit.title()) + "  \xc2\xb7  Settings \xe2\x80\xba " +
+                                      cat::pane_info(hit.pane()).label;
+            auto row = button(
+                ctx, mk(parent, 920 + shown),
+                ComponentConfig{}
+                    .with_label(label)
+                    .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(28)})
+                    .with_margin(Margin{.left = pixels(8)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_alignment(TextAlignment::Left)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(6.0f)
+                    .with_debug_name("sb_settings_match_" + std::to_string(shown)));
+            listContentY_ += 28.0f;
+            if (row) {
+                app.settingsPane = cat::pane_info(hit.pane()).slug;
+                Settings::get().set_settings_pane(app.settingsPane);
+                app.settingsRevealRow = hit.id();
+                app.settingsRevealFrames = 90;
+                app.requestOpenTab =
+                    model::surface_tab_id(model::Surface::Settings);
+                app.requestOpenTabKeep = true;
+            }
+            ++shown;
+        }
+        return shown;
+    }
+
+    hanabi::search::SuggestionList current_suggestions(AppComponent& app) {
+        hanabi::search::SuggestionContext ctx;
+        ctx.sections = {"Pinned", "Needs you", "Recents", "Archived", "Personal"};
+        for (const auto& sp : app.spaces)
+            if (!sp.name.empty()) ctx.sections.push_back(sp.name);
+        for (const auto& f : app.webFolders.folders) ctx.sections.push_back(f.name);
+        return hanabi::search::suggestions(app.searchQuery, ctx);
+    }
+
+    // The field's keyboard, resolved where the drawn order is known.
+    // Suggestions own the arrows while they are open; otherwise the id
+    // cursor walks drawn results, clamped, entering at the nearest end.
+    void drive_search_keyboard(UIContext<InputAction>& ctx, AppComponent& app) {
+        if (!app.searchFieldFocused) return;
+        const bool closed = app.searchSuggestionsClosedFor == app.searchQuery;
+        const auto list = closed ? hanabi::search::SuggestionList{}
+                                 : current_suggestions(app);
+        if (app.escape == EscapeIntent::SidebarSearch) {
+            if (!list.rows.empty()) {
+                app.searchSuggestionsClosedFor = app.searchQuery;
+                app.searchSuggestionIndex = -1;
+            } else if (!app.searchQuery.empty()) {
+                app.searchQuery.clear();
+                app.searchCursorId.clear();
+            } else {
+                ctx.set_focus(ctx.ROOT);
+                app.searchFieldFocused = false;
+            }
+            return;
+        }
+        if (app.arrow == ArrowIntent::SidebarSearch) {
+            if (!list.rows.empty()) {
+                const int n = static_cast<int>(list.rows.size());
+                if (app.searchSuggestionIndex < 0)
+                    app.searchSuggestionIndex = app.arrowDelta > 0 ? 0 : n - 1;
+                else
+                    app.searchSuggestionIndex = std::clamp(
+                        app.searchSuggestionIndex + app.arrowDelta, 0, n - 1);
+            } else if (!app.searchDrawnIds.empty()) {
+                const auto it = std::find(app.searchDrawnIds.begin(),
+                                          app.searchDrawnIds.end(),
+                                          app.searchCursorId);
+                if (it == app.searchDrawnIds.end())
+                    app.searchCursorId = app.arrowDelta > 0
+                                             ? app.searchDrawnIds.front()
+                                             : app.searchDrawnIds.back();
+                else {
+                    const long at = std::clamp<long>(
+                        static_cast<long>(it - app.searchDrawnIds.begin()) +
+                            app.arrowDelta,
+                        0, static_cast<long>(app.searchDrawnIds.size()) - 1);
+                    app.searchCursorId = app.searchDrawnIds[static_cast<std::size_t>(at)];
+                }
+            }
+            return;
+        }
+        const bool tab = hanabi::keys::pressed(hanabi::keys::kTab);
+        const bool enter = app.activate == ActivateIntent::SidebarSearch;
+        if (!list.rows.empty() && (tab || (enter && (list.values || app.searchSuggestionIndex >= 0)))) {
+            const int at = std::clamp(app.searchSuggestionIndex, 0,
+                                      static_cast<int>(list.rows.size()) - 1);
+            app.searchQuery = list.rows[static_cast<std::size_t>(at)].query;
+            app.searchSuggestionIndex = -1;
+            app.searchSuggestionsClosedFor.clear();
+            return;
+        }
+        if (enter && !app.searchDrawnIds.empty()) {
+            const std::string id =
+                std::find(app.searchDrawnIds.begin(), app.searchDrawnIds.end(),
+                          app.searchCursorId) != app.searchDrawnIds.end()
+                    ? app.searchCursorId
+                    : app.searchDrawnIds.front();
+            open_search_hit(app, id, buckets_.parsed_query());
+            ctx.set_focus(ctx.ROOT);
+            app.searchFieldFocused = false;
+        }
+    }
+
+    void render_search_suggestions(UIContext<InputAction>& ctx, Entity& uiRoot,
+                                   AppComponent& app,
+                                   const LayoutComponent::Rect& r) {
+        drive_search_keyboard(ctx, app);
+        if (!app.searchFieldFocused || app.bulk.selecting) return;
+        if (app.searchSuggestionsClosedFor == app.searchQuery) return;
+        const auto list = current_suggestions(app);
+        if (list.rows.empty()) return;
+        const float w = std::max(220.0f, r.width - 16.0f);
+        const float h = static_cast<float>(list.rows.size()) * 30.0f + 8.0f;
+        auto panel = div(
+            ctx, mk(uiRoot, 8350),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(h)})
+                .with_absolute_position()
+                .with_translate(r.x + 8.0f, r.y + kSbTitlebarH + kSbSearchH + 2.0f)
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_padding(Padding{.top = pixels(4), .right = pixels(4),
+                                      .bottom = pixels(4), .left = pixels(4)})
+                .with_custom_background(theme::panel_bg())
+                .with_border(theme::hairline_on(theme::panel_bg()), pixels(1.0f))
+                .with_corner_radius(12.0f)
+                .with_render_layer(12)
+                .with_debug_name("sb_search_suggestions"));
+        for (std::size_t i = 0; i < list.rows.size(); ++i) {
+            const bool selected = static_cast<int>(i) == app.searchSuggestionIndex ||
+                                  (list.values && app.searchSuggestionIndex < 0 && i == 0);
+            const std::string label = list.rows[i].detail.empty()
+                                          ? list.rows[i].token
+                                          : list.rows[i].token + "   " + list.rows[i].detail;
+            auto row = button(
+                ctx, mk(panel.ent(), 1 + static_cast<int>(i)),
+                ComponentConfig{}
+                    .with_label(label)
+                    .with_size(ComponentSize{pixels(w - 8.0f), pixels(30)})
+                    .with_custom_background(selected ? theme::hover_over(theme::panel_bg())
+                                                     : theme::Color{0, 0, 0, 0})
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_alignment(TextAlignment::Left)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(6.0f)
+                    .with_render_layer(12)
+                    .with_debug_name("sb_search_suggestion_" + std::to_string(i)));
+            if (row) {
+                app.searchQuery = list.rows[i].query;
+                app.searchSuggestionIndex = -1;
+            }
+        }
+    }
+
     // ---- search snippets -------------------------------------------------
     // The line a matching row matched ON. Preference order is "the sentence
     // the user would recognise": a transcript we are already holding in memory
@@ -5305,25 +5656,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void snippet_for(const api::SessionSummary& s, AppComponent& app,
                      const std::string& q, std::string& out) {
         out.clear();
-        if (q.empty()) return;
-        queryLower_.assign(q);
-        for (char& c : queryLower_) c = fmtutil::lower_ch(c);
-        if (const api::Session* held = app.transcriptCache.peek(s.id)) {
-            for (const auto& m : held->messages) {
-                if (m.role != api::Role::User &&
-                    m.role != api::Role::Assistant)
-                    continue;
-                if (hanabi::snippet_highlight::extract_into(out, m.text,
-                                                            queryLower_))
-                    return;
-            }
-        }
-        if (hanabi::snippet_highlight::extract_into(out, s.preview,
-                                                    queryLower_))
-            return;
-        // A title match has nothing lit in it; the preview is still the most
-        // useful line to put under the title, so it renders plain.
-        out.assign(s.preview);
+        snippet_.reset();
+        if (q.empty() || buckets_.parsed_query().text.empty()) return;
+        // The index quotes the line it matched on, tool lines included and
+        // labelled as such. A title-only hit shows no snippet rather than
+        // an unrelated preview with nothing lit in it.
+        snippet_ = app.searchIndex.index.snippet(s.id, buckets_.parsed_query());
+        if (snippet_) out = snippet_->text;
     }
 
     // The snippet line itself. NO padding: the highlight bands are placed from
@@ -5331,29 +5670,73 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // padded element would put the text somewhere the bands are not. The
     // indent is a margin, which moves the element and its text together.
     void render_snippet(UIContext<InputAction>& ctx, Entity& parent,
-                        const std::string& text, const std::string& q,
+                        const std::string& text, const std::string&,
                         float panelW) {
-        const float indent = kRowLeftInset + kGlyphW + kRowTitlePad;
-        float w = panelW - indent - 12.0f;
+        const float indent = 17.0f;
+        const std::string chip =
+            snippet_ ? std::string(hanabi::search::line_chip(snippet_->kind)) : "";
+        const std::string more = snippet_ ? snippet_->more_line() : "";
+        std::string shown = text;
+        if (!more.empty()) shown += "  \xc2\xb7  " + more;
+        float x = indent;
+        auto line = div(ctx, mk(parent, 4),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), pixels(kSnippetH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("sb_snippet_line"));
+        if (!chip.empty()) {
+            div(ctx, mk(line.ent(), 3),
+                ComponentConfig{}
+                    .with_label(chip)
+                    .with_size(ComponentSize{pixels(46), pixels(14)})
+                    .with_margin(Margin{.left = pixels(indent)})
+                    .with_custom_background(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::CAPTION)
+                    .with_alignment(TextAlignment::Center)
+                    .with_corner_radius(4.0f)
+                    .with_debug_name("sb_snippet_chip"));
+            x += 50.0f;
+        }
+        float w = panelW - x - 12.0f;
         if (w < 40.0f) w = 40.0f;
-        const auto ep = mk(parent, 2);
+        const auto ep = mk(line.ent(), 2);
         auto& sd = ep.first.get().addComponentIfMissing<ecs::LineDrawState>();
-        sd.text = text;
-        sd.query = q;
+        sd.text = shown;
+        sd.query.clear();
+        for (const std::string& term : buckets_.parsed_query().terms) {
+            if (!sd.query.empty()) sd.query += '\x1f';
+            sd.query += term;
+        }
         ecs::LineDrawState* sdp = &sd;
         div(ctx, ep,
             ComponentConfig{}
-                .with_label(text)
+                .with_label(shown)
                 .with_size(ComponentSize{pixels(w), pixels(kSnippetH)})
-                .with_margin(Margin{.left = pixels(indent)})
+                .with_margin(Margin{.left = pixels(chip.empty() ? indent : 4.0f)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
                 .with_on_draw_bg([sdp](RectangleType r) {
-                    hanabi::snippet_highlight::draw(r, sdp->text, sdp->query,
-                                                    theme::type::SM);
+                    std::size_t at = 0;
+                    while (at < sdp->query.size()) {
+                        const std::size_t cut = sdp->query.find('\x1f', at);
+                        hanabi::snippet_highlight::draw(
+                            r, sdp->text,
+                            sdp->query.substr(at, cut == std::string::npos
+                                                      ? cut
+                                                      : cut - at),
+                            theme::type::SM);
+                        if (cut == std::string::npos) break;
+                        at = cut + 1;
+                    }
                 })
                 .with_debug_name("sb_snippet"));
     }
@@ -5388,6 +5771,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         bool selected = false;
         for (const auto& pane : app.panes)
             if (pane.selectedId == s.id) selected = true;
+        if (!app.searchQuery.empty() && app.searchCursorId == s.id) selected = true;
         const theme::Color selectedFill =
             theme::chrome::selected_on(theme::chrome::sidebar());
         auto row = div(ctx, mk(parent, id),
@@ -5597,9 +5981,34 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const std::string_view rowTitle =
             model::display_title_without_hide_prefix(rawTitle);
         {
+            const std::string fitted = fit_to_width(
+                rowTitle, theme::type::LIST_ROW, rowTitleW - kAhTextInset);
+            auto titleEp = mk(row.ent(), 2);
+            auto& td = titleEp.first.get().addComponentIfMissing<ecs::LineDrawState>();
+            td.text = fitted;
+            td.query.clear();
+            if (!app.searchQuery.empty())
+                for (const std::string& term : buckets_.parsed_query().terms) {
+                    if (!td.query.empty()) td.query += '\x1f';
+                    td.query += term;
+                }
+            ecs::LineDrawState* tdp = &td;
             ComponentConfig cfg = ComponentConfig{}
-                .with_label(fit_to_width(rowTitle, theme::type::LIST_ROW,
-                                         rowTitleW - kAhTextInset))
+                .with_label(fitted)
+                .with_on_draw_bg([tdp](RectangleType r) {
+                    std::size_t at = 0;
+                    while (at < tdp->query.size()) {
+                        const std::size_t cut = tdp->query.find('\x1f', at);
+                        hanabi::snippet_highlight::draw(
+                            r, tdp->text,
+                            tdp->query.substr(at, cut == std::string::npos
+                                                      ? cut
+                                                      : cut - at),
+                            theme::type::LIST_ROW);
+                        if (cut == std::string::npos) break;
+                        at = cut + 1;
+                    }
+                })
                 .with_size(ComponentSize{pixels(rowTitleW), pixels(18)})
                 .with_margin(Margin{.left = pixels(6)})
                 .with_transparent_bg()
@@ -5610,7 +6019,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("row_title");
             if (unread > 0)
                 cfg.with_font_weight(afterhours::colors::FontWeight::Bold);
-            div(ctx, mk(row.ent(), 2), cfg);
+            div(ctx, titleEp, cfg);
         }
         bool bellClicked = false;
         if (marksFit && unread > 0)
@@ -5721,6 +6130,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     g == hanabi::bulk::Gesture::Extend ? app.bulkVisibleOrderShown : std::vector<std::string>{});
                 b.selected = next.selected;
                 b.anchor = next.anchor;
+            } else if (!app.searchQuery.empty()) {
+                app.bulk.lastOpened = s.id;
+                open_search_hit(app, s.id, buckets_.parsed_query());
             } else {
                 app.bulk.lastOpened = s.id;
                 app.requestOpenTab = s.id;

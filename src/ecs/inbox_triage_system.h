@@ -36,7 +36,7 @@ struct InboxTriageSystem : afterhours::System<UIContext<InputAction>> {
         const bool listHasTheKeyboard =
             !app->rowMenuOpen && !app->messageMenuOpen &&
             !(strip != nullptr && strip->menuOpen) && !app->paletteOpen &&
-            !app->sessionSearchOpen && !any_text_field_focused() && !app->renameOpen &&
+            !any_text_field_focused() && !app->renameOpen &&
             !app->showShortcuts && !app->showBugReport && !app->markupOpen &&
             !app->companion.open && !app->showSettings && !app->showAuth &&
             app->viewerImagePath.empty() && !app->askFocused &&
@@ -80,9 +80,9 @@ struct InboxTriageSystem : afterhours::System<UIContext<InputAction>> {
                 if (!app->listCursorId.empty()) app->requestToggleStar = app->listCursorId;
                 break;
             case Command::Search:
-                app->sessionSearchOpen = true;
-                app->sessionSearchQuery.clear();
-                app->sessionSearchIndex = 0;
+                app->requestOpenTab =
+                    model::surface_tab_id(model::Surface::Search, app->searchQuery);
+                app->requestOpenTabKeep = true;
                 break;
             case Command::GoHome:
                 app->sidebarPanel = "home";

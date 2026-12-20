@@ -1,0 +1,231 @@
+#pragma once
+
+// ---------------------------------------------------------------------------
+// Feeding the one message index, a bounded slice at a time.
+//
+// Launch order is the reference's: open tabs, then recent activity,
+// sub-agents last. The reads are spread over frames for the reason the old
+// cross-session corpus learned the hard way -- a full parse a transcript,
+// synchronously, on the frame somebody typed, grows with the reader's
+// history forever. Eight a frame is about a millisecond, coverage climbs
+// while the query is still being typed, and the coverage line says how far
+// it has got rather than letting a partial corpus read as an answer.
+//
+// Sources, best first for one session: a transcript this Mac holds whole,
+// then whichever of the backfill digest and a transcript tail reaches
+// further, then the catalog preview alone. A preview is a summary of a
+// line rather than the line, so it never outranks a real one and a doc
+// holding only a preview does not count as content coverage.
+//
+// Sensitive sessions stay out entirely -- no preview, no held copy, no
+// queue entry -- and a session a later catalog refuses is erased, because
+// an answer remembered before the refusal must not outlive it. That is the
+// Phase 0 rule, kept at the one door every line comes through.
+// ---------------------------------------------------------------------------
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "../api/disk_cache.h"
+#include "../api/types.h"
+#include "../search/message_index.h"
+
+namespace ecs::model {
+
+inline std::vector<hanabi::search::IndexLine> index_lines_of(
+    const api::Session& s) {
+    namespace hs = hanabi::search;
+    std::vector<hs::IndexLine> out;
+    out.reserve(s.messages.size());
+    for (const api::Message& m : s.messages) {
+        hs::LineKind kind = hs::LineKind::Status;
+        std::string text = m.text;
+        if (m.kind == api::EventKind::Thinking ||
+            (m.role == api::Role::Assistant && m.subtitle == "thinking"))
+            kind = hs::LineKind::Thinking;
+        else if (m.role == api::Role::Tool || m.kind == api::EventKind::ToolCall) {
+            kind = hs::LineKind::Tool;
+            text = m.subtitle;
+            if (!m.text.empty()) text += (text.empty() ? "" : " ") + m.text;
+            if (!m.tool_result.empty()) text += " " + m.tool_result;
+            if (!m.tool_input.empty()) text += " " + m.tool_input;
+        } else if (m.kind == api::EventKind::Text && m.role == api::Role::User)
+            kind = hs::LineKind::You;
+        else if (m.kind == api::EventKind::Text && m.role == api::Role::Assistant)
+            kind = hs::LineKind::Agent;
+        for (const auto& a : m.attachments)
+            if (!a.name.empty()) text += (text.empty() ? "" : " ") + a.name;
+        if (!text.empty()) out.push_back({kind, std::move(text), m.id});
+    }
+    return out;
+}
+
+struct SearchIndexState {
+    hanabi::search::MessageIndex index;
+    static constexpr std::size_t kReadPerFrame = 8;
+
+    [[nodiscard]] bool reading() const { return cursor_ < queue_.size(); }
+    [[nodiscard]] std::size_t pending() const {
+        return reading() ? queue_.size() - cursor_ : 0;
+    }
+    [[nodiscard]] std::size_t queued() const { return queue_.size(); }
+
+    // The quiet coverage line, or "" when the index is current and the
+    // backfill has nothing to admit (the loader's searchIndexingLine is
+    // the caller's to prefer; this covers the disk read itself).
+    [[nodiscard]] std::string coverage_line(std::size_t catalog) const {
+        if (reading())
+            return "Still reading conversations on this Mac \xe2\x80\x94 " +
+                   std::to_string(cursor_) + " of " +
+                   std::to_string(queue_.size()) + " read";
+        if (index.at_ceiling())
+            return "Messages searched in " +
+                   std::to_string(index.content_docs()) +
+                   " conversations, the index ceiling \xe2\x80\x94 others by title";
+        if (catalog > 0 && index.content_docs() < catalog)
+            return "Messages searched in " +
+                   std::to_string(index.content_docs()) +
+                   " recent conversations \xc2\xb7 others by title";
+        return {};
+    }
+
+    void drive(const std::vector<api::SessionSummary>& sessions,
+               const std::vector<api::SessionSummary>& children,
+               std::uint64_t revision, std::uint64_t child_revision,
+               const std::unordered_set<std::string>& open,
+               const std::vector<const api::Session*>& held) {
+        const std::uint64_t generation = api::disk_cache::content_generation();
+        if (revision != revision_ || child_revision != child_revision_ ||
+            (!reading() && generation != generation_ && synced_))
+            sync(sessions, children, revision, child_revision, open, generation);
+        // Held transcripts are the freshest lines there are; five cached
+        // threads and the open panes are cheap to check every frame, and
+        // a signature keeps the check from becoming a reindex.
+        for (const api::Session* s : held) {
+            if (s == nullptr || s->summary.id.empty()) continue;
+            if (refused_.count(s->summary.id) ||
+                api::session_modes_refuse_storage(s->summary)) {
+                index.erase(s->summary.id);
+                continue;
+            }
+            std::uint64_t sig = s->messages.size() * 1315423911u;
+            if (!s->messages.empty()) {
+                const api::Message& last = s->messages.back();
+                sig ^= std::hash<std::string>{}(last.id + last.text);
+            }
+            if (held_[s->summary.id] == sig && sig != 0) continue;
+            held_[s->summary.id] = sig;
+            auto lines = index_lines_of(*s);
+            const auto* doc = index.doc(s->summary.id);
+            // A tail never replaces a fuller digest.
+            if (doc != nullptr && doc->content && s->has_more_older &&
+                doc->lines.size() > lines.size())
+                continue;
+            if (!lines.empty()) index.put(s->summary.id, std::move(lines));
+        }
+        for (std::size_t n = 0; n < kReadPerFrame && reading(); ++n) {
+            const std::string id = queue_[cursor_].first;
+            loaded_[id] = queue_[cursor_].second;
+            ++cursor_;
+            if (refused_.count(id)) continue;
+            std::vector<hanabi::search::IndexLine> lines;
+            bool whole = false;
+            if (auto disk = api::disk_cache::load_transcript(id)) {
+                lines = index_lines_of(*disk);
+                whole = !disk->has_more_older;
+            }
+            if (!whole)
+                if (auto digest = api::disk_cache::load_search_digest(id)) {
+                    auto decoded = hanabi::search::decode_digest(*digest);
+                    if (decoded.size() > lines.size()) lines = std::move(decoded);
+                }
+            if (!lines.empty()) index.put(id, std::move(lines));
+        }
+    }
+
+   private:
+    void sync(const std::vector<api::SessionSummary>& sessions,
+              const std::vector<api::SessionSummary>& children,
+              std::uint64_t revision, std::uint64_t child_revision,
+              const std::unordered_set<std::string>& open,
+              std::uint64_t generation) {
+        revision_ = revision;
+        child_revision_ = child_revision;
+        generation_ = generation;
+        synced_ = true;
+        refused_ = api::disk_cache::known_sensitive_ids();
+        std::vector<std::string> ids;
+        ids.reserve(sessions.size() + children.size());
+        const auto consider = [&](const api::SessionSummary& s) {
+            if (api::session_modes_refuse_storage(s)) refused_.insert(s.id);
+            if (refused_.count(s.id)) {
+                index.erase(s.id);
+                return;
+            }
+            ids.push_back(s.id);
+            if (s.preview.empty()) return;
+            const auto* doc = index.doc(s.id);
+            const std::uint64_t sig = std::hash<std::string>{}(s.preview);
+            if (doc != nullptr && (doc->content || preview_[s.id] == sig)) return;
+            preview_[s.id] = sig;
+            index.put(s.id, {{hanabi::search::LineKind::Preview, s.preview, ""}});
+        };
+        for (const auto& s : sessions) consider(s);
+        for (const auto& s : children) consider(s);
+
+        const auto marks = api::disk_cache::search_digest_marks();
+        const auto transcripts = api::disk_cache::transcripts_present(ids);
+        struct Candidate {
+            std::string id;
+            std::int64_t at = 0;
+            int band = 1;  // 0 open, 1 roots, 2 children
+            std::int64_t head = 0;
+        };
+        std::vector<Candidate> candidates;
+        const auto queue_row = [&](const api::SessionSummary& s, bool child) {
+            if (refused_.count(s.id)) return;
+            const auto mark = marks.find(s.id);
+            const bool digest = mark != marks.end();
+            if (!digest && !transcripts.count(s.id)) return;
+            const std::int64_t head = digest ? mark->second.head_seq : 0;
+            const auto done = loaded_.find(s.id);
+            if (done != loaded_.end() && done->second >= head &&
+                (digest || done->second >= 0))
+                return;
+            candidates.push_back(
+                {s.id, s.updated_at, open.count(s.id) ? 0 : (child ? 2 : 1), head});
+        };
+        for (const auto& s : sessions) queue_row(s, false);
+        for (const auto& s : children) queue_row(s, true);
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const Candidate& a, const Candidate& b) {
+                      if (a.band != b.band) return a.band < b.band;
+                      if (a.at != b.at) return a.at > b.at;
+                      return a.id < b.id;
+                  });
+        // Unread queue entries from the last sync stay ahead of nothing:
+        // the new queue is the unread set, in launch order.
+        queue_.clear();
+        cursor_ = 0;
+        for (Candidate& c : candidates) queue_.emplace_back(std::move(c.id), c.head);
+    }
+
+    std::vector<std::pair<std::string, std::int64_t>> queue_;
+    std::size_t cursor_ = 0;
+    std::uint64_t revision_ = 0;
+    std::uint64_t child_revision_ = 0;
+    std::uint64_t generation_ = 0;
+    bool synced_ = false;
+    std::unordered_set<std::string> refused_;
+    std::unordered_map<std::string, std::int64_t> loaded_;
+    std::unordered_map<std::string, std::uint64_t> preview_;
+    std::unordered_map<std::string, std::uint64_t> held_;
+};
+
+}  // namespace ecs::model

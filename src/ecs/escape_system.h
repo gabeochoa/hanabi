@@ -44,8 +44,6 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseArtifactViewer;
         else if (app->paletteOpen)
             app->escape = EscapeIntent::ClosePalette;
-        else if (app->sessionSearchOpen)
-            app->escape = EscapeIntent::CloseSessionSearch;
         else if (app->rowMenuOpen || app->messageMenuOpen ||
                  (find_singleton<TabStripComponent>() &&
                   find_singleton<TabStripComponent>()->menuOpen))
@@ -66,6 +64,8 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseCompanion;
         else if (app->showSettings)
             app->escape = EscapeIntent::CloseSettings;
+        else if (app->searchFieldFocused)
+            app->escape = EscapeIntent::SidebarSearch;
         else if (app->any_find_open())
             app->escape = EscapeIntent::CloseFind;
         else if (app->slashMenuOpen)

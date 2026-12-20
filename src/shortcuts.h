@@ -68,6 +68,7 @@ enum class Command : int {
     SplitDown,
     MovePaneLeft,
     MovePaneRight,
+    SearchSessions,
     Count,
 };
 
@@ -197,7 +198,7 @@ inline constexpr std::array<Definition,
          true},
         {Command::SearchThreads,
          "search_threads",
-         "Search conversations",
+         "Open search panel",
          "View",
          {afterhours::keys::F,
           static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},
@@ -421,6 +422,12 @@ inline constexpr std::array<Definition,
          {afterhours::keys::RIGHT,
           static_cast<std::uint8_t>(CommandModifier | ControlModifier | ShiftModifier)},
          false},
+        {Command::SearchSessions,
+         "search_sessions",
+         "Search Sessions\xe2\x80\xa6",
+         "View",
+         {afterhours::keys::Y, CommandModifier},
+         true},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty

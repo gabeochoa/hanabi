@@ -50,6 +50,7 @@
 #include "inbox_sync_driver.h"
 #include "../ui/snooze_custom_flow.h"
 #include "transcript_cache.h"
+#include "search_index_state.h"
 #include "warm_state.h"
 #include "transcript_ledger.h"
 
@@ -88,7 +89,7 @@ enum class EscapeIntent {
     None,
     CloseArtifactViewer,
     ClosePalette,
-    CloseSessionSearch,
+    SidebarSearch,
     CloseContextMenu,
     CloseRename,
     CloseSpaceSettings,
@@ -115,7 +116,7 @@ enum class EscapeIntent {
 enum class ActivateIntent {
     None,
     Palette,
-    SessionSearch,
+    SidebarSearch,
     Settings,
     Ask,
     ListCursor,
@@ -129,7 +130,7 @@ enum class ActivateIntent {
 enum class ArrowIntent {
     None,
     Palette,
-    SessionSearch,
+    SidebarSearch,
     TextField,
     Transcript,
     List,
@@ -1126,6 +1127,8 @@ struct AppComponent : public afterhours::BaseComponent {
     bool paletteOpen = false;
     std::string paletteQuery;
     int paletteIndex = 0;
+    std::string paletteNotice;     // a failed pick, above the field
+    std::string paletteCursorId;   // selection follows identity, not place
 
     std::string viewerImagePath;
     std::string viewerImageName;
@@ -1139,12 +1142,34 @@ struct AppComponent : public afterhours::BaseComponent {
     long long focusBeforeLastPress = -1;
     bool menuOpenAtFrameStart = false;
 
-    // Search across threads (Cmd+Shift+F). Same shape as the palette, over a
-    // different corpus: the sessions' titles and previews plus whatever
-    // transcripts this machine holds (session_search_system.h).
-    bool sessionSearchOpen = false;
-    std::string sessionSearchQuery;
-    int sessionSearchIndex = 0;
+    // The one message index every search surface reads, and the sidebar
+    // field's own keyboard state: an id cursor over drawn result rows, the
+    // suggestion the reader has arrowed to (-1 = none), and the exact text
+    // Escape closed suggestions for.
+    model::SearchIndexState searchIndex;
+    bool searchFieldFocused = false;
+    bool requestFocusSidebarSearch = false;
+    std::string searchCursorId;
+    int searchSuggestionIndex = -1;
+    std::string searchSuggestionsClosedFor;
+    std::vector<std::string> searchDrawnIds;
+    // Search panel tabs, keyed by the tab id that carries the query they
+    // were opened with. Editing changes the draft, never the identity, so
+    // restoring a tab brings its original query back.
+    struct SearchPanel {
+        std::string draft;
+        bool seeded = false;
+        int kind = 0;  // 0 All, 1 Sessions, 2 Messages
+        bool recent = false;
+        bool showAllSessions = false;
+        bool showAllMessages = false;
+        std::set<std::string> expanded;
+        std::vector<std::string> frozenIds;
+        std::string frozenFor;
+        std::uint64_t frozenRevision = 0;
+        bool funnelOpen = false;
+    };
+    std::map<std::string, SearchPanel> searchPanels;
 
     // One-shot: put the caret back in the composer next frame. The find bar
     // owns a text field of its own, so closing it left focus on an element
@@ -2942,7 +2967,7 @@ inline hanabi::ask::KeyOwnership key_ownership(const AppComponent& app,
     hanabi::ask::KeyOwnership own;
     own.modalSheet = overlay_up(app);
     own.recordingShortcut = app.shortcutRecording >= 0;
-    own.transientUi = app.sessionSearchOpen || app.rowMenuOpen || app.messageMenuOpen ||
+    own.transientUi = app.rowMenuOpen || app.messageMenuOpen ||
                       tabMenuOpen ||
                       app.any_find_open() || composer_strip_surface_up(app);
     return own;
@@ -2954,7 +2979,6 @@ inline unsigned keyboard_surfaces_up(const AppComponent& app,
     if (overlay_up(app)) surfaces |= model::kSurfaceModalSheet;
     if (app.shortcutRecording >= 0)
         surfaces |= model::kSurfaceRecordingShortcut;
-    if (app.sessionSearchOpen) surfaces |= model::kSurfaceSessionSearch;
     if (app.rowMenuOpen) surfaces |= model::kSurfaceRowMenu;
     if (tabMenuOpen) surfaces |= model::kSurfaceTabMenu;
     if (app.any_find_open()) surfaces |= model::kSurfaceFind;

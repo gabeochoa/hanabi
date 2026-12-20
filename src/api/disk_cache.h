@@ -204,6 +204,11 @@ std::uint64_t search_digest_cursor(const std::string& id);
 bool record_search_digest(const SessionSummary& session, const std::string& text,
                           std::uint64_t cursor, std::int64_t head_seq);
 std::optional<std::string> load_search_digest(const std::string& id);
+// Which of these ids have a cached transcript, from ONE directory walk.
+// The search index asks on every catalog change, and a stat a row at a
+// 20,000-row catalog is 20,000 syscalls to learn what one readdir says.
+std::unordered_set<std::string> transcripts_present(
+    const std::vector<std::string>& ids);
 void erase_search_digest(const std::string& id);
 
 // --- Introspection / maintenance (for the settings screen) --------------

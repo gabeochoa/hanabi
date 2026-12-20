@@ -36,8 +36,13 @@ struct ArrowSystem : afterhours::System<UIContext<InputAction>> {
         app->arrow = ArrowIntent::None;
         app->arrowDelta = 0;
 
-        const bool up = hanabi::keys::pressed(hanabi::keys::kUp);
-        const bool down = hanabi::keys::pressed(hanabi::keys::kDown);
+        // Ctrl+P/Ctrl+N move a search or palette cursor the way the
+        // arrows do; modified arrows otherwise stay with text editing.
+        const bool ctrl = hanabi::keys::ctrl_down();
+        const bool up = hanabi::keys::pressed(hanabi::keys::kUp) ||
+                        (ctrl && hanabi::keys::pressed(hanabi::keys::kP));
+        const bool down = hanabi::keys::pressed(hanabi::keys::kDown) ||
+                          (ctrl && hanabi::keys::pressed(hanabi::keys::kN));
         // Both at once is a keyboard, not an intent.
         if (up == down) return;
         app->arrowDelta = down ? 1 : -1;
@@ -50,8 +55,8 @@ struct ArrowSystem : afterhours::System<UIContext<InputAction>> {
             app->arrow = ArrowIntent::ContextMenu;
         else if (app->paletteOpen)
             app->arrow = ArrowIntent::Palette;
-        else if (app->sessionSearchOpen)
-            app->arrow = ArrowIntent::SessionSearch;
+        else if (app->searchFieldFocused)
+            app->arrow = ArrowIntent::SidebarSearch;
         else if (any_text_field_focused())
             app->arrow = ArrowIntent::TextField;
         else if (app->renameOpen || app->showShortcuts || app->showBugReport || app->markupOpen ||

@@ -309,6 +309,20 @@ struct Settings {
     void set_hide_sessions_matching(const std::string& pattern);
     bool get_needs_you_first() const;
     void set_needs_you_first(bool on);
+    // Search scope, from the one Filter menu and the search panel. Content
+    // on; sub-agents and settings off; archived on for an existing install
+    // and off for a new one, which is why the member starts false and a
+    // settings file without the key reads true.
+    bool get_search_content() const;
+    void set_search_content(bool on);
+    bool get_search_include_subagents() const;
+    void set_search_include_subagents(bool on);
+    bool get_search_include_settings() const;
+    void set_search_include_settings(bool on);
+    bool get_search_include_archived() const;
+    void set_search_include_archived(bool on);
+    bool get_search_panel_live() const;
+    void set_search_panel_live(bool on);
 
     const hanabi::views::Store& saved_views() const;
     hanabi::views::Store& saved_views_mut();
@@ -734,6 +748,11 @@ struct Settings {
     bool show_hidden_sessions_ = false;
     std::string hide_sessions_matching_ = "^hide-this-session-";
     bool needs_you_first_ = false;
+    bool search_content_ = true;
+    bool search_include_subagents_ = false;
+    bool search_include_settings_ = false;
+    bool search_include_archived_ = false;  // fresh; a file without it reads on
+    bool search_panel_live_ = false;
     hanabi::views::Store saved_views_;
     std::optional<std::string> saved_views_unreadable_;
     std::map<std::string, int64_t> last_read_;

@@ -39,7 +39,7 @@ static std::vector<std::string> keys(const SidebarBuckets& b) {
     for (const auto& s : b.sections()) out.push_back(s.key);
     return out;
 }
-static const auto kNone = [](const std::string&, const std::string&) { return false; };
+static const SearchHooks kNone;
 
 static std::vector<SessionSummary> catalog() {
     std::vector<SessionSummary> v;
@@ -206,6 +206,72 @@ int main() {
     // Badges count what the panels show.
     const auto counts = panel_counts(sessions, VisibilityRules{}, {"snoozed"});
     CHECK(counts.blocked == 2 && counts.review == 1 && counts.home == 3);
+
+    // Search, through the buckets with a NON-DAY operator -- the test whose
+    // absence let "is:needs-me returns zero rows unless last_active: rides
+    // along" survive. Operators alone, operators with words, content hits
+    // ranked inside their bucket, N of M, children, and archived.
+    {
+        namespace hs = hanabi::search;
+        hs::MessageIndex index;
+        index.put("idle", {{hs::LineKind::Agent, "the harbor lights are on", "m1"}});
+        index.put("running", {{hs::LineKind::Tool, "grep lights then harbor", "m2"}});
+        SearchHooks hooks;
+        hooks.content = [&](const std::string& id, const hanabi::sidebar_query::Query& q) {
+            return index.matches(id, q);
+        };
+        hooks.tier = [&](const std::string& id, const std::string& title,
+                         const hanabi::sidebar_query::Query& q) {
+            return index.tier(id, title, q);
+        };
+        o = ListOptions{};
+        o.grouping = Grouping::Status;
+        o.snoozed = {"snoozed"};
+        b.rebuild(7, sessions, "is:needs-me", o, hooks);
+        CHECK(b.total_rows() == 3);  // blocked, failed, review; no day token
+        b.rebuild(7, sessions, "is:running", o, hooks);
+        CHECK(b.total_rows() == 1);
+        b.rebuild(7, sessions, "has:link", o, hooks);
+        CHECK(b.parsed_query().ignored.empty());
+        b.rebuild(7, sessions, "harbor lights", o, hooks);
+        // The body phrase (idle, older) outranks the newer tool hit, and
+        // the section remembers what it held before the query.
+        CHECK(ids(find(b, "recent")) == (std::vector<std::string>{"idle", "running"}));
+        CHECK(find(b, "recent")->totalBeforeQuery == 5);
+        CHECK(find(b, "pinned") != nullptr);  // titled, zero hits, still a header
+        CHECK(find(b, "pinned")->members.empty());
+        // Titles-only mode never asks the index.
+        o.searchContent = false;
+        b.rebuild(7, sessions, "harbor", o, hooks);
+        CHECK(b.total_rows() == 0);
+        o.searchContent = true;
+        // Archived hits are real, and Include archived off drops them.
+        b.rebuild(7, sessions, "is:archived", o, hooks);
+        CHECK(b.total_rows() == 1);
+        o.includeArchived = false;
+        b.rebuild(7, sessions, "is:archived", o, hooks);
+        CHECK(b.total_rows() == 0);
+        o.includeArchived = true;
+        // A plain child request widens the pool past Include sub-agents.
+        std::vector<SessionSummary> kids;
+        kids.push_back(sess("kid", 96));
+        kids.back().parent_id = "idle";
+        kids.back().title = "harbor child";
+        b.rebuild(7, sessions, "is:child harbor", o, hooks, {}, {}, &kids);
+        CHECK(b.total_rows() == 1);
+        b.rebuild(7, sessions, "harbor", o, hooks, {}, {}, &kids);
+        CHECK(b.total_rows() == 2);  // children stay out unasked
+        o.includeSubagents = true;
+        b.rebuild(7, sessions, "harbor", o, hooks, {}, {}, &kids);
+        CHECK(b.total_rows() == 3);
+        // 500 rows under a live query: every hit admitted, no cap here.
+        o = ListOptions{};
+        o.grouping = Grouping::Status;
+        b.rebuild(8, big, "thread", o, hooks);
+        CHECK(b.total_rows() == 500);
+        b.rebuild(8, big, "is:session", o, hooks);
+        CHECK(b.total_rows() == 500);
+    }
 
     std::printf("test_sidebar_buckets: %d failures\n", failures);
     return failures ? 1 : 0;

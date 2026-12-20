@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../api/types.h"
+#include "../ui/sidebar_query.h"
 
 namespace ecs::model {
 
@@ -403,6 +404,49 @@ inline std::vector<std::string> reorder_rows(
                    static_cast<long>(std::min(toIndex, out.size())),
                movedId);
     return out;
+}
+
+
+// What a catalog row can say to the one query grammar, before a caller
+// adds what only it knows (the Space's name, unread, the message index's
+// link facts). One builder, so the sidebar, a saved view and the search
+// panel cannot disagree about what is:running means.
+inline hanabi::sidebar_query::Query::Facts search_facts(
+    const api::SessionSummary& s) {
+    hanabi::sidebar_query::Query::Facts f;
+    f.updatedAt = s.updated_at;
+    f.spaceGroup = s.space_group;
+    f.needsMe = needs_you(s);
+    f.blocked = in_blocked_view(s);
+    f.review = in_review_view(s);
+    f.pinned = s.starred;
+    f.archived = is_archived(s);
+    f.running = s.state == api::ThreadState::Running ||
+                s.state == api::ThreadState::Working;
+    f.child = !s.parent_id.empty();
+    f.done = s.tag == api::ThreadTag::Done ||
+             s.state == api::ThreadState::Ready;
+    f.attention = f.blocked ? "concerned" : f.review ? "review" : "";
+    f.originWire = s.origin_application;
+    f.hasChildren = s.sub_agent_count > 0;
+    f.hasNode = !s.attached_nodes.empty();
+    // state: is open server vocabulary. The row's own word wins when it
+    // is one of the known ones; otherwise the classified state answers,
+    // in the server's spelling rather than this client's enum names.
+    const std::string wire = hanabi::sidebar_query::lowered_str(s.status);
+    if (wire == "working" || wire == "waiting" || wire == "blocked" ||
+        wire == "done" || wire == "failed")
+        f.state = wire;
+    else if (s.tag == api::ThreadTag::Failed) f.state = "failed";
+    else if (f.running) f.state = "working";
+    else if (f.blocked) f.state = "blocked";
+    else if (f.review || s.state == api::ThreadState::Parked) f.state = "waiting";
+    else if (f.done || f.archived) f.state = "done";
+    if (f.pinned) f.sectionLabels.push_back("Pinned");
+    if (f.archived && !f.pinned) f.sectionLabels.push_back("Archived");
+    if (!f.archived && !f.pinned) f.sectionLabels.push_back("Recents");
+    if (f.needsMe) f.sectionLabels.push_back("Needs you");
+    return f;
 }
 
 }  // namespace ecs::model

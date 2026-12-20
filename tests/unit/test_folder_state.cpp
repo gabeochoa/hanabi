@@ -101,7 +101,7 @@ static void test_the_buckets_count_what_the_filter_hid() {
     catalog.back().hidden = true;
     catalog.push_back(row("s2", api::ThreadState::Unknown, api::ThreadTag::None));
     ecs::model::SidebarBuckets buckets;
-    const auto noContent = [](const std::string&, const std::string&) { return false; };
+    const ecs::model::SearchHooks noContent;
     ecs::model::ListOptions o;
     o.grouping = ecs::model::Grouping::Status;
     buckets.rebuild(1, catalog, "", o, noContent);
