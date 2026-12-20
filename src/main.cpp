@@ -1076,7 +1076,8 @@ static void post_frame_work() {
                         !ecs::model::is_archived(s)) {
                         if (ecs::model::in_blocked_view(s)) ++counts.blocked;
                         const auto g = ecs::model::status_glyph(s);
-                        if (g == ecs::model::StatusGlyph::Waiting ||
+                        if (g == ecs::model::StatusGlyph::Asking ||
+                            g == ecs::model::StatusGlyph::Waiting ||
                             g == ecs::model::StatusGlyph::Blocked ||
                             app.asks_for(s.id) != nullptr)
                             ++counts.needsYou;

@@ -4546,7 +4546,7 @@ struct HandleMm3MovingCommand : afterhours::System<afterhours::testing::PendingE
     }
 };
 
-// set_session_state <sid> <running|idle|review|asking|blocked|paused|frozen> [quiet_seconds]
+// set_session_state <sid> <running|idle|review|asking|waiting|blocked|paused|frozen> [quiet_seconds]
 //   The catalog row says so now (and its last event was quiet_seconds ago,
 //   default 0) -- what the next list landing would bring.
 // expect_row_mm3 <sid> <animation|still> <face>
@@ -4569,9 +4569,11 @@ struct HandleRowMm3Commands : afterhours::System<afterhours::testing::PendingE2E
                 s.tag = api::ThreadTag::None;
                 s.frozen = false;
                 s.replies_paused = false;
+                s.asking = false;
                 if (want == "running") s.state = api::ThreadState::Running;
                 else if (want == "review") s.tag = api::ThreadTag::Review;
-                else if (want == "asking") s.tag = api::ThreadTag::Waiting;
+                else if (want == "asking") { s.asking = true; s.state = api::ThreadState::Running; }
+                else if (want == "waiting") s.tag = api::ThreadTag::Waiting;
                 else if (want == "blocked") s.tag = api::ThreadTag::Blocked;
                 else if (want == "paused") s.replies_paused = true;
                 else if (want == "frozen") s.frozen = true;

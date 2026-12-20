@@ -1678,10 +1678,30 @@ struct AppComponent : public afterhours::BaseComponent {
         // missing one the same way, so the card closes either way.
         if (asks.empty()) {
             for (const auto& a : before) askState.note_drop(a.id());
-            if (known != attachAsks.end()) known->second.clear();
+            attachAsks[id].clear();
         } else {
             attachAsks[id] = asks;
         }
+        stamp_asking(id);
+    }
+
+    // Whether a question is parked in this thread, written through to
+    // every row and pane that draws its mark. Without this the sidebar
+    // could only read the run's testimony, so a thread holding a question
+    // wore whatever that happened to say.
+    void stamp_asking(const std::string& id) {
+        const auto it = attachAsks.find(id);
+        if (it == attachAsks.end()) return;
+        const bool asking = !it->second.empty();
+        bool changed = false;
+        for (auto& s : sessions)
+            if (s.id == id) { changed = s.asking != asking; s.asking = asking; }
+        for (auto& s : subagentSessions)
+            if (s.id == id) s.asking = asking;
+        for (Pane& pane : panes)
+            if (pane.openSession && pane.openSession->summary.id == id)
+                pane.openSession->summary.asking = asking;
+        if (changed) mark_session_catalog_changed();
     }
 
     [[nodiscard]] std::string ask_session_of(const std::string& askId) const {
@@ -1705,6 +1725,7 @@ struct AppComponent : public afterhours::BaseComponent {
         // sweep only watches threads it has an entry for.
         it->second = std::move(kept);
         askState.forget(askId);
+        stamp_asking(id);
     }
 
     std::string requestAskSessionId;
@@ -2849,6 +2870,11 @@ struct AppComponent : public afterhours::BaseComponent {
     void overlay_attach_brakes(std::vector<api::SessionSummary>& rows) {
         for (auto& s : rows) {
             if (attachPausedIds.count(s.id) != 0) s.replies_paused = true;
+            // An attach that listed this thread's asks outranks a catalog
+            // row that couldn't know about them, empty list included.
+            if (const auto asks = attachAsks.find(s.id);
+                asks != attachAsks.end())
+                s.asking = !asks->second.empty();
             if (s.control_modes || s.control_modes_unreadable) {
                 knownControlModes[s.id] = {s.control_modes, s.control_modes_unreadable};
             } else if (const auto known = knownControlModes.find(s.id);

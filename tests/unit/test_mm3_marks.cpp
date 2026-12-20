@@ -18,12 +18,16 @@ using G = ecs::model::StatusGlyph;
 int main() {
     // The draft's mapping (D123162830): the rows waiting on you loop angry
     // and keep their own faces still; a failed run is the still angry face.
-    const auto asking = m::mark_for(G::Waiting, false);
+    const auto asking = m::mark_for(G::Asking, false);
     CHECK(asking && asking->moves == m::Animation::Angry && asking->urgent && asking->still == m::Face::Wave);
     const auto blocked = m::mark_for(G::Blocked, false);
     CHECK(blocked && blocked->moves == m::Animation::Angry && blocked->urgent && blocked->still == m::Face::Tired);
     const auto failed = m::mark_for(G::Blocked, true);
     CHECK(failed && !failed->moves && failed->still == m::Face::Angry);
+    // Waiting isn't asking: no question is parked, so the face doesn't
+    // loop angry at a reader who has nothing to answer.
+    const auto waiting = m::mark_for(G::Waiting, false);
+    CHECK(waiting && !waiting->moves && !waiting->urgent && waiting->still == m::Face::Neutral);
     const auto working = m::mark_for(G::Running, false);
     CHECK(working && working->moves == m::Animation::Blink && !working->urgent);
     // As landed (D123167028, D123182666): review winks calmly; paused sleeps
@@ -59,7 +63,8 @@ int main() {
     using P = m::RunPhase;
     CHECK(m::finishes(P{G::Running, true}, P{G::Idle, false}));
     CHECK(m::finishes(P{G::Running, true}, P{G::Done, false}));
-    CHECK(!m::finishes(P{G::Running, true}, P{G::Waiting, false}));  // asking
+    CHECK(!m::finishes(P{G::Running, true}, P{G::Asking, false}));   // asking
+    CHECK(!m::finishes(P{G::Running, true}, P{G::Waiting, false}));  // waiting
     CHECK(!m::finishes(P{G::Running, true}, P{G::Blocked, false}));  // blocked or failed
     CHECK(!m::finishes(P{G::Running, true}, P{G::Done, true}));      // the run is still open
     CHECK(!m::finishes(P{G::Idle, false}, P{G::Done, false}));       // never live
@@ -72,7 +77,7 @@ int main() {
     finish.finishSince = 2.01f;                   // past the wave: the settled face
     CHECK(m::mark_for(G::Done, false, finish)->moves == m::Animation::Wink);
     finish.finishSince = 0.5f;
-    CHECK(m::mark_for(G::Waiting, false, finish)->moves == m::Animation::Angry);  // asking never waves
+    CHECK(m::mark_for(G::Asking, false, finish)->moves == m::Animation::Angry);  // asking never waves
     const m::Anim waveAnim = m::anim(m::Animation::Wave);
     CHECK(m::frame_once(waveAnim, 5.0) == waveAnim.timeline[waveAnim.steps - 1]);  // holds the last frame
     // The shelf: Home and Pinned blink, in their own boxes.

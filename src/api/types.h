@@ -677,6 +677,12 @@ struct SessionSummary {
     std::optional<int> parked_descendants;
     std::string parked_wait;
     std::optional<int64_t> parked_since_unix_ms;
+    // A question is really parked here: pending asks on the attach, or on
+    // a row that carried them. It is its own fact rather than a seventh
+    // ThreadTag, because testimony still says what the run thinks it's
+    // doing -- a thread can be working and asking at once, and folding
+    // that into one tag is how asking disappeared into Waiting.
+    bool asking = false;
 };
 
 // Whether a row's own modes name the sensitive policy. The latch in
