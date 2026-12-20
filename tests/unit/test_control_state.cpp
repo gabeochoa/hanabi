@@ -155,6 +155,13 @@ int main() {
                  theme::panel_bg()),
            "hover_fill lifts a resting control");
 
+    expect(hanabi::control::meets_hit_target(24.0f, 24.0f),
+           "a design control clears the floor at its own size");
+    expect(!hanabi::control::meets_hit_target(24.0f, 20.0f),
+           "a small button's drawn height alone does not");
+    expect(hanabi::control::kMinHitTarget == 28.0f,
+           "controls that already have the comfortable figure keep it");
+
     if (failures != 0) {
         std::printf("control state: %d FAILURES\n", failures);
         return 1;

@@ -332,10 +332,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                        : -1;
         }();
         const bool settingsTab = settingsPane >= 0 && !splitView;
+        // Any reserved pane has nothing to write to, not just Settings.
+        const bool reservedTab = !splitView && app->view == SmartView::Chat &&
+                                 model::is_reserved_tab(app->pane().selectedId);
         app->showSettings = settingsPane >= 0;
         if (settingsPane < 0) app->settingsHostW = 0.0f;
         layout->composerHeight =
-            settingsTab ? 0.0f
+            reservedTab ? 0.0f
                         : app->lastComposerChromeH + ask_card_h(*app);
         // Reply mode iff a real thread is open in Chat; otherwise kickoff (start
         // a new session). Split view still replies to its primary open thread.
@@ -473,7 +476,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 for (int i = 0; i < paneCount; ++i) {
                     // No composer over a surface: there is nothing to write
                     // to, and its pane gives the row's height back.
-                    if (i == settingsPane) continue;
+                    if (i == settingsPane ||
+                        model::is_reserved_tab(app->panes[static_cast<std::size_t>(i)].selectedId))
+                        continue;
                     const RectangleType pr = pane_screen_rect(*app, i);
                     const bool focusedHere = i == app->clamp_pane(app->focusedPane);
                     const float ownH = focusedHere ? cr.height : cr.height - askH;
@@ -481,7 +486,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                     composerKickoff, pr.x,
                                     cr.y + (cr.height - ownH));
                 }
-            } else if (!settingsTab) {
+            } else if (!reservedTab) {
                 render_composer(ctx, uiRoot, *app, app->focusedPane, cr.width,
                                 cr.height, composerKickoff, cr.x, cr.y);
             }
@@ -773,6 +778,63 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_margin(Margin{.top = pixels(10)})
                 .with_roundness(0.0f)
                 .with_debug_name("transcript_loading_caption"));
+    }
+
+    // A pane whose surface this build cannot draw yet, or cannot draw at all.
+    // The words come from the vocabulary (surface_tabs.h) so a layout from a
+    // newer build, a board waiting on the catalog and an empty grid cell stay
+    // three different sentences, and none of them is a blank pane.
+    static void panel_placeholder(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app,
+                                  const std::string& id) {
+        const bool catalogLoaded = app.listState == LoadState::Loaded;
+        const auto said = model::panel_placeholder(id, catalogLoaded);
+        const std::string title =
+            said ? std::string(said->title) : std::string(model::reserved_tab_title(id));
+        const std::string body = said ? std::string(said->body)
+                                      : std::string("This pane isn't built yet. Its place in "
+                                                    "your layout is kept.");
+        auto wrap = div(ctx, mk(parent, 82),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_custom_background(theme::panel_bg())
+                .with_roundness(0.0f)
+                .with_debug_name("panel_placeholder"));
+        div(ctx, mk(wrap.ent(), 1),
+            ComponentConfig{}
+                .with_label(title)
+                .with_size(ComponentSize{percent(1.0f), pixels(24)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::LG)
+                .with_alignment(TextAlignment::Center)
+                .with_roundness(0.0f)
+                .with_debug_name("panel_placeholder_title"));
+        if (!body.empty())
+            div(ctx, mk(wrap.ent(), 2),
+                ComponentConfig{}
+                    .with_label(body)
+                    .with_size(ComponentSize{percent(1.0f), pixels(20)})
+                    .with_margin(Margin{.top = pixels(6)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_faint())
+                    .with_font_size(theme::type::BODY)
+                    .with_alignment(TextAlignment::Center)
+                    .with_roundness(0.0f)
+                    .with_debug_name("panel_placeholder_body"));
+        if (said && !said->action.empty()) {
+            auto action = button(ctx, mk(wrap.ent(), 3),
+                hanabi::surface::action_button(140.0f, false, 3)
+                    .with_label(std::string(said->action))
+                    .with_margin(Margin{.top = pixels(10)})
+                    .with_font_size(theme::type::BODY)
+                    .with_justify_content(JustifyContent::Center)
+                    .with_debug_name("panel_placeholder_action"));
+            if (action) app.requestNewThread = true;
+        }
     }
 
     static void note(UIContext<InputAction>& ctx, Entity& parent,
@@ -4258,6 +4320,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // title here and draw it over a muted age; both are gone for visual
         // parity (the commit message says what that costs a reader).
 
+        if (model::is_reserved_tab(pane.selectedId) && !model::is_settings_tab(pane.selectedId)) {
+            panel_placeholder(ctx, parent, app, pane.selectedId);
+            return;
+        }
         if (pane.transcriptState == LoadState::Error) {
             note(ctx, parent, pane.transcriptError, paneW, pane);
             return;

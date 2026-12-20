@@ -20,18 +20,25 @@ COMMON=(HOME="$HOME_DIR" HANABI_CONFIG="$HOME_DIR/no-such-config.json"
 
 env "${COMMON[@]}" "$EXE" --e2e "$PREPARE"
 
-python3 - "$SETTINGS" <<'PY'
+python3 - "$SETTINGS" "$SETTINGS_DIR/layout-document.json" <<'PY'
 import json
 import sys
 
 with open(sys.argv[1]) as f:
     settings = json.load(f)
-assert settings["open_tabs"] == ["t1", "t4"], settings["open_tabs"]
-assert settings["active_tab"] == "t4", settings["active_tab"]
-assert settings["pinned_tabs"] == ["t1"], settings["pinned_tabs"]
-assert settings["split_open"] is True, settings["split_open"]
-assert settings["split_panes"] == ["t1", "t4"], settings["split_panes"]
-assert settings["split_focused_pane"] == 1, settings["split_focused_pane"]
+with open(sys.argv[2]) as f:
+    document = json.load(f)
+# The document owns the layout, so the flat record is gone rather than kept
+# in step with it.
+assert settings["open_tabs"] == [], settings["open_tabs"]
+assert "tab_layout" not in settings, settings.get("tab_layout")
+root = document["windows"][0]["root"]
+assert root["kind"] == "split" and root["axis"] == "row", root
+assert [c["item"] for c in root["children"][0]["children"]] == ["t1", "t4"], root
+assert document["items"]["t1"]["pinned"] is True, document["items"]
+assert len(document["closed"]) == 1, document["closed"]
+assert document["closed"][0]["node"]["item"] == "t3", document["closed"]
+assert document["closed"][0]["origin"]["splitAxis"] == "column", document["closed"]
 PY
 
 env "${COMMON[@]}" "$EXE" --e2e "$RELAUNCH"
@@ -46,14 +53,15 @@ AMBIG_COMMON=(HOME="$AMBIG_HOME" HANABI_CONFIG="$AMBIG_HOME/no-such-config.json"
               HANABI_TOKEN_FILE="$AMBIG_HOME/token.json" HANABI_BACKEND=mock
               HANABI_MOCK_NOW=1781524800 TZ=UTC)
 env "${AMBIG_COMMON[@]}" "$EXE" --e2e "$AMBIG_SCRIPT"
-python3 - "$AMBIG_SETTINGS" <<'PY'
+python3 - "$(dirname "$AMBIG_SETTINGS")/layout-document.json" <<'PY'
 import json
 import sys
 
 with open(sys.argv[1]) as f:
-    settings = json.load(f)
-assert settings["split_panes"] == ["t2", "t2"], settings["split_panes"]
-assert settings["split_focused_pane"] == 1, settings["split_focused_pane"]
+    document = json.load(f)
+root = document["windows"][0]["root"]
+assert root["kind"] == "tabs", root
+assert [c["item"] for c in root["children"]] == ["t2"], root
 PY
 env "${AMBIG_COMMON[@]}" "$EXE" --e2e "$AMBIG_SCRIPT"
 

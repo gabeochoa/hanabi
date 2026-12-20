@@ -1,0 +1,501 @@
+// The recursive layout document: tree operations, the codec, the migration
+// from the flat model, and the geometry a renderer and a drag share.
+//
+// This is the core evidence for the container, because most of what it can
+// hold -- a column inside a row, a group as a tab, a second window, a kind
+// this build has never heard of -- has nowhere to be drawn yet. What has to
+// hold now is that it saves, restores, splits, merges and drags right.
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "../../src/ecs/layout_geometry.h"
+#include "../../src/ecs/layout_json.h"
+
+static int failures = 0;
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #cond);        \
+            ++failures;                                                        \
+        }                                                                      \
+    } while (0)
+#define CHECK_EQ(got, want)                                                    \
+    do {                                                                       \
+        const auto gotValue = (got);                                           \
+        if (!(gotValue == (want))) {                                           \
+            std::printf("FAIL %s:%d %s is '%s', want '%s'\n", __FILE__,       \
+                        __LINE__, #got, std::string(gotValue).c_str(),         \
+                        std::string(want).c_str());                            \
+            ++failures;                                                        \
+        }                                                                      \
+    } while (0)
+
+namespace M = ecs::model;
+using M::LayoutDirection;
+
+static std::string panes(const M::LayoutDocument& doc) {
+    std::string out;
+    for (const M::LayoutPane& pane : M::layout_panes(*doc.live_window())) {
+        if (!out.empty()) out += "|";
+        for (std::size_t i = 0; i < pane.tabIds.size(); ++i) out += (i ? "," : "") + pane.tabIds[i];
+    }
+    return out;
+}
+static std::string shown(const M::LayoutDocument& doc) {
+    std::string out;
+    for (const M::LayoutPane& pane : M::layout_panes(*doc.live_window()))
+        out += (out.empty() ? "" : ",") + pane.selected;
+    return out;
+}
+static std::string tabs_at(const M::LayoutDocument& doc, std::size_t i) {
+    return M::layout_panes(*doc.live_window())[i].tabs;
+}
+static bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
+
+static M::LayoutDocument chats(std::vector<std::string> ids) {
+    M::LayoutDocument doc = M::empty_layout_document();
+    for (const std::string& id : ids) M::layout_open(doc, id);
+    if (!ids.empty()) M::layout_select(doc, ids.front());
+    return doc;
+}
+
+static void test_one_preview_for_the_whole_document() {
+    M::LayoutDocument doc = chats({"a", "b"});
+    M::LayoutOpen preview;
+    preview.preview = true;
+    CHECK(M::layout_open(doc, "p1", preview));
+    CHECK_EQ(panes(doc), "a,b,p1");
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    // The next plain open takes the preview's place where it sits, in the
+    // other pane, rather than adding a tab to the focused one.
+    CHECK(M::layout_open(doc, "p2", preview));
+    CHECK_EQ(panes(doc), "a,p2|b");
+    CHECK(M::layout_focused_pane(*doc.live_window()) == 0);
+    // The second look keeps it.
+    CHECK(M::layout_open(doc, "p2"));
+    CHECK(!doc.item("p2")->preview);
+    // A surface and a background open never spend the slot.
+    M::LayoutOpen surface = preview;
+    CHECK(M::layout_open(doc, M::surface_tab_id(M::Surface::Nodes), surface));
+    CHECK(!doc.item(M::surface_tab_id(M::Surface::Nodes))->preview);
+    M::LayoutOpen behind = preview;
+    behind.background = true;
+    const std::string before = shown(doc);
+    CHECK(M::layout_open(doc, "z", behind));
+    CHECK(!doc.item("z")->preview);
+    CHECK_EQ(shown(doc), before);
+    // A preview is not somewhere the reader asked to come back to.
+    CHECK(M::layout_open(doc, "p3", preview));
+    CHECK(M::layout_document_for_save(doc).items.count("p3") == 0);
+}
+
+static void test_splits_nest_in_either_axis() {
+    M::LayoutDocument doc = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    CHECK_EQ(panes(doc), "a,c,d|b");
+    CHECK(M::layout_split(doc, "c", LayoutDirection::Down));
+    CHECK_EQ(panes(doc), "a,d|c|b");
+    const M::LayoutNode& root = doc.live_window()->root;
+    CHECK(root.kind == M::LayoutNode::Kind::Split && root.axis == M::LayoutAxis::Row);
+    CHECK(root.children.front().kind == M::LayoutNode::Kind::Split);
+    CHECK(root.children.front().axis == M::LayoutAxis::Column);
+    CHECK(M::layout_depth(root) == 2);
+    // Same axis again is not a nesting anyone could see, so it flattens and
+    // the fractions come across.
+    CHECK(M::layout_split(doc, "d", LayoutDirection::Right));
+    CHECK_EQ(panes(doc), "a|d|c|b");
+    double total = 0.0;
+    for (double share : M::layout_leaf_shares(doc.live_window()->root)) total += share;
+    CHECK(near(total, 1.0));
+    // A lone tab has nowhere to split to, and a refusal changes nothing.
+    const std::string held = panes(doc);
+    CHECK(!M::layout_split(doc, "b", LayoutDirection::Right));
+    CHECK_EQ(panes(doc), held);
+    CHECK(M::layout_merge(doc));
+    CHECK_EQ(panes(doc), "a,d,c,b");
+    CHECK(!M::layout_merge(doc));
+}
+
+static void test_a_refused_operation_keeps_the_old_document() {
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    doc.settings.maxDepth = 1;
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    const auto before = M::layout_document_json(doc);
+    CHECK(!M::layout_split(doc, "c", LayoutDirection::Down));
+    CHECK(M::layout_document_json(doc) == before);
+    CHECK(!M::layout_close(doc, "missing"));
+    CHECK(!M::layout_move_to_tabs(doc, "a", "missing"));
+    CHECK(M::layout_document_json(doc) == before);
+}
+
+static void test_closing_returns_you_and_banks_the_node() {
+    M::LayoutDocument doc = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_select(doc, "a"));
+    CHECK(M::layout_select(doc, "c"));
+    CHECK(M::layout_close(doc, "c"));
+    CHECK_EQ(shown(doc), "a");  // the one you came from
+    CHECK(doc.closed.size() == 1);
+    CHECK(doc.closed.front().origin.index == 2);
+    CHECK(M::layout_reopen(doc));
+    CHECK_EQ(panes(doc), "a,b,c,d");
+    CHECK_EQ(shown(doc), "c");
+    // Unshown close leaves the selection alone.
+    CHECK(M::layout_close(doc, "a"));
+    CHECK_EQ(shown(doc), "c");
+    // The stack is capped, oldest first out.
+    for (int i = 0; i < 60; ++i) {
+        const std::string id = "x" + std::to_string(i);
+        M::layout_open(doc, id);
+        M::layout_close(doc, id);
+    }
+    CHECK(doc.closed.size() == M::kMaxClosedEntries);
+}
+
+static void test_reopen_rebuilds_a_pane_that_went_with_its_tab() {
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Down, 0.25));
+    CHECK_EQ(panes(doc), "a,c|b");
+    CHECK(M::layout_close(doc, "b"));
+    CHECK_EQ(panes(doc), "a,c");
+    CHECK(M::layout_reopen(doc));
+    CHECK_EQ(panes(doc), "a,c|b");
+    const M::LayoutNode& root = doc.live_window()->root;
+    CHECK(root.axis == M::LayoutAxis::Column);
+    CHECK(near(root.sizes[1], 0.25));
+    // A closed mini returns its chat to the strip it was popped from.
+    CHECK(M::layout_close(doc, "c", "mini"));
+    CHECK(doc.closed.back().origin.how == "mini");
+    CHECK(M::layout_reopen(doc));
+    CHECK_EQ(panes(doc), "a,c|b");
+    // Something open again already is shown, not duplicated.
+    CHECK(M::layout_close(doc, "c"));
+    CHECK(M::layout_open(doc, "c"));
+    const std::size_t closedBefore = doc.closed.size();
+    CHECK(M::layout_reopen(doc));
+    CHECK(doc.closed.size() == closedBefore - 1);
+    CHECK_EQ(panes(doc), "a,c|b");
+}
+
+static void test_reopen_uses_the_sibling_in_its_own_split() {
+    // The next pane in reading order belongs to another column. Reopening
+    // beside it would put the pane somewhere the reader never had it.
+    M::LayoutDocument doc = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    CHECK(M::layout_split(doc, "c", LayoutDirection::Down));
+    CHECK(M::layout_close(doc, "c"));
+    CHECK(M::layout_reopen(doc));
+    const M::LayoutNode& root = doc.live_window()->root;
+    CHECK(root.children.front().axis == M::LayoutAxis::Column);
+    CHECK_EQ(panes(doc), "a,d|c|b");
+}
+
+static void test_drag_operations() {
+    M::LayoutDocument doc = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_split(doc, "d", LayoutDirection::Right));
+    // Centre drop: joins the end of that pane's tabs.
+    CHECK(M::layout_move_to_tabs(doc, "a", tabs_at(doc, 1)));
+    CHECK_EQ(panes(doc), "b,c|d,a");
+    // Strip drop, counted after the tab leaves.
+    CHECK(M::layout_move_to_tabs(doc, "a", tabs_at(doc, 0), 1));
+    CHECK_EQ(panes(doc), "b,a,c|d");
+    CHECK(M::layout_reorder(doc, "b", 2));
+    CHECK_EQ(panes(doc), "a,c,b|d");
+    // A side of a pane the tab does not live in.
+    CHECK(M::layout_split_beside(doc, "a", tabs_at(doc, 1), LayoutDirection::Down));
+    CHECK_EQ(panes(doc), "c,b|d|a");
+    // Its own pane, with only itself in it, is not a target.
+    CHECK(!M::layout_split_beside(doc, "a", tabs_at(doc, 2), LayoutDirection::Right));
+    // Panes swap places; the shape they sat in stays.
+    const auto shape = doc.live_window()->root.children.size();
+    CHECK(M::layout_move_pane(doc, tabs_at(doc, 2), -1));
+    CHECK_EQ(panes(doc), "c,b|a|d");
+    CHECK(doc.live_window()->root.children.size() == shape);
+    CHECK(!M::layout_move_pane(doc, tabs_at(doc, 0), -1));
+}
+
+static void test_dividers_and_shares() {
+    M::LayoutDocument doc = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    CHECK(M::layout_split(doc, "c", LayoutDirection::Down));
+    // Panes in a row is all this client draws, so its divider numbers have to
+    // come back into the tree without flattening the column.
+    CHECK(M::layout_adopt_leaf_shares(doc, {0.2, 0.2, 0.6}));
+    const std::vector<double> shares = M::layout_leaf_shares(doc.live_window()->root);
+    CHECK(near(shares[0], 0.2) && near(shares[1], 0.2) && near(shares[2], 0.6));
+    CHECK(doc.live_window()->root.children.front().axis == M::LayoutAxis::Column);
+    // One divider moves its two neighbours and nothing else.
+    M::LayoutDocument row = chats({"a", "b", "c"});
+    CHECK(M::layout_split(row, "b", LayoutDirection::Right));
+    CHECK(M::layout_split(row, "c", LayoutDirection::Right));
+    const std::string split = row.live_window()->root.id;
+    const double third = row.live_window()->root.sizes[2];
+    CHECK(M::layout_resize_split(row, split, 0, 0.1));
+    CHECK(near(row.live_window()->root.sizes[2], third));
+    CHECK(row.live_window()->root.sizes[0] >= 0.1 - 1e-9);
+}
+
+static void test_groups_grids_and_empty_cells() {
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    std::string group;
+    CHECK(M::layout_convert_to_group(doc, "b", "", &group));
+    CHECK(M::is_group_tab(group));
+    CHECK(!M::layout_convert_to_group(doc, group));
+    CHECK(M::layout_open(doc, "d", {.tabs = M::layout_leaves(doc.live_window()->root).front()->id}));
+    CHECK(M::layout_move_to_tabs(
+        doc, "c",
+        M::layout_nodes_of(doc.live_window()->root, M::LayoutNode::Kind::Group).front()->children.front().id));
+    CHECK(M::layout_rename_group(doc, group, "Morning"));
+    // A 2x2 grid with two chats: cells keep their shape and say they are empty.
+    CHECK(M::layout_set_grid(doc, group, 2, 2));
+    const M::LayoutNode* made =
+        M::layout_nodes_of(doc.live_window()->root, M::LayoutNode::Kind::Group).front();
+    CHECK(made->name == "Morning");
+    CHECK(M::layout_leaves(made->children.front()).size() == 4);
+    std::string empty;
+    for (const M::LayoutNode* leaf : M::layout_leaves(made->children.front()))
+        for (const M::LayoutNode& child : leaf->children)
+            if (M::is_empty_cell(child.item)) empty = child.item;
+    CHECK(!empty.empty());
+    CHECK(M::panel_placeholder(empty, true)->title == "Nothing here yet");
+    CHECK(M::layout_replace_tab(doc, empty, "new:1"));
+    // Closing a group banks the group, and reopening gives the group back.
+    CHECK(M::layout_close(doc, group));
+    CHECK(doc.closed.back().node.kind == M::LayoutNode::Kind::Group);
+    CHECK(M::layout_reopen(doc));
+    CHECK(M::layout_place_of(doc, group).found);
+    // Overflow becomes tabs in the last cell.
+    CHECK(M::layout_set_grid(doc, group, 1, 1));
+    const M::LayoutNode* small =
+        M::layout_nodes_of(doc.live_window()->root, M::LayoutNode::Kind::Group).front();
+    CHECK(M::layout_leaves(small->children.front()).front()->children.size() == 3);
+    CHECK(M::layout_ungroup(doc, group));
+    CHECK(M::layout_place_of(doc, "b").found);
+}
+
+static void test_windows_the_client_cannot_draw_yet() {
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    std::string window;
+    CHECK(M::layout_tear_off(doc, "c", &window, M::LayoutFrame{10, 20, 800, 600}));
+    CHECK(doc.windows.size() == 2);
+    // A surface with a window of its own does not tear off.
+    CHECK(M::layout_open(doc, M::surface_tab_id(M::Surface::Companion)));
+    CHECK(!M::layout_tear_off(doc, M::surface_tab_id(M::Surface::Companion)));
+    // Across windows is the same move, and the undrawn window keeps its frame.
+    const std::string otherTabs = M::layout_panes(*doc.window(window)).front().tabs;
+    CHECK(M::layout_move_to_tabs(doc, "b", otherTabs));
+    CHECK(M::layout_panes(*doc.window(window)).front().tabIds.size() == 2);
+    const auto back = M::layout_document_from_json(M::layout_document_json(doc));
+    CHECK(back && back->windows.size() == 2);
+    CHECK(back->window(window)->info.frame->width == 800);
+    // Docking is an outer split at the remembered size.
+    CHECK(M::layout_dock(doc, "a", LayoutDirection::Right, 0.3));
+    CHECK(doc.live_window()->root.kind == M::LayoutNode::Kind::Split);
+    CHECK(M::layout_close_window(doc, window));
+    CHECK(doc.windows.size() == 1);
+    CHECK(M::layout_reopen(doc));
+    CHECK(doc.windows.size() == 2);
+}
+
+static void test_the_codec_keeps_what_it_does_not_know() {
+    M::LayoutDocument doc = chats({"a", "b"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Down));
+    doc.sidebar.collapsed = true;
+    doc.extra["future"] = {{"kept", 1}};
+    doc.live_window()->info.frame = M::LayoutFrame{1, 2, 1100, 760};
+    doc.live_window()->root.extra["zoomedPanel"] = "b";
+    auto json = M::layout_document_json(doc);
+    // A node and an item from a newer build.
+    json["windows"][0]["root"]["children"][0]["children"].push_back(
+        {{"kind", "hologram"}, {"id", "node-holo"}, {"depth", 3}, {"tint", "blue"}});
+    json["items"]["hanabi:surface/hologram"] = {{"kind", "hologram"}, {"pinned", true}};
+    json["windows"][0]["root"]["children"][0]["children"].push_back(
+        {{"kind", "panel"}, {"id", "panel-holo"}, {"item", "hanabi:surface/hologram"}});
+    const auto back = M::layout_document_from_json(json);
+    CHECK(back.has_value());
+    CHECK(back->sidebar.collapsed);
+    CHECK(back->extra["future"]["kept"] == 1);
+    CHECK(back->live_window()->root.extra["zoomedPanel"] == "b");
+    CHECK(back->item("hanabi:surface/hologram")->kind == "hologram");
+    CHECK(back->item("hanabi:surface/hologram")->pinned);
+    const M::LayoutNode* unknown = M::layout_find(back->live_window()->root, std::string_view("node-holo"));
+    CHECK(unknown != nullptr && unknown->kind == M::LayoutNode::Kind::Unknown);
+    CHECK(unknown->raw["tint"] == "blue");
+    CHECK(M::layout_document_json(*back) == json);
+    CHECK(M::panel_placeholder("hanabi:surface/hologram", true)->title == "Needs a newer Hanabi");
+    // Shape, though, is strict.
+    CHECK(!M::layout_document_from_json(nlohmann::json::object()));
+    CHECK(!M::layout_document_from_json({{"windows", nlohmann::json::array()}}));
+    CHECK(!M::layout_document_from_json(
+        nlohmann::json::parse(R"({"windows":[{"root":{"kind":"panel"}}]})")));
+    // A duplicate conversation is placed once.
+    auto dup = M::layout_document_json(chats({"a", "b"}));
+    dup["windows"][0]["root"]["children"].push_back(
+        {{"kind", "panel"}, {"id", "again"}, {"item", "a"}});
+    const auto deduped = M::layout_document_from_json(dup);
+    CHECK(deduped && panes(*deduped) == "a,b");
+}
+
+static void test_a_rejected_file_keeps_its_backup() {
+    const auto dir = std::filesystem::temp_directory_path() / "hanabi-layout-test";
+    std::filesystem::remove_all(dir);
+    const auto path = dir / "layout-document.json";
+    CHECK(M::save_layout_document(path, chats({"a"})));
+    CHECK(M::save_layout_document(path, chats({"a", "b"})));
+    CHECK(M::load_layout_document(path.string() + ".bak").document->items.count("b") == 0);
+    { std::ofstream(path) << "{ not json"; }
+    CHECK(M::load_layout_document(path).rejected);
+    CHECK(M::save_layout_document(path, chats({"c"})));
+    // The corrupt file did not become the backup.
+    CHECK(M::load_layout_document(path.string() + ".bak").document->items.count("a") == 1);
+    CHECK(M::load_layout_document(path).document->items.count("c") == 1);
+    std::filesystem::remove_all(dir);
+}
+
+static void test_migration_from_the_flat_model() {
+    M::LegacyLayout legacy;
+    legacy.openTabs = {"t1", "t2", "t3", "t4"};
+    legacy.pinnedTabs = {"t1"};
+    legacy.activeTab = "t3";
+    legacy.tabLayout = nlohmann::json::parse(
+        R"({"groups":[{"tabs":["t1","t4"],"kept":["t1"],"selected":"t4"},)"
+        R"({"tabs":["t2","t3"],"kept":[],"selected":"t3"}],"active":"t3","axis":"horizontal"})");
+    legacy.splitRatio = 0.65;
+    legacy.sidebarCollapsed = true;
+    M::LayoutDocument doc = M::layout_migrate_legacy(legacy);
+    CHECK_EQ(panes(doc), "t1,t4|t2,t3");
+    CHECK_EQ(shown(doc), "t4,t3");
+    CHECK(M::layout_focused_pane(*doc.live_window()) == 1);
+    CHECK(doc.item("t1")->pinned);
+    CHECK(near(doc.live_window()->root.sizes[0], 0.65));
+    CHECK(doc.sidebar.collapsed);
+    // Round trip through the file shape changes nothing.
+    CHECK_EQ(panes(*M::layout_document_from_json(M::layout_document_json(doc))), "t1,t4|t2,t3");
+
+    // Three panes with shares, and a vertical axis the old renderer ignored.
+    legacy.tabLayout = nlohmann::json::parse(
+        R"({"groups":[{"tabs":["t1"],"selected":"t1"},{"tabs":["t2"],"selected":"t2"},)"
+        R"({"tabs":["t3","t4"],"selected":"t4"}],"active":"t2","axis":"vertical"})");
+    legacy.shares = {0.5, 0.3, 0.2};
+    legacy.activeTab = "t2";
+    doc = M::layout_migrate_legacy(legacy);
+    CHECK(doc.live_window()->root.axis == M::LayoutAxis::Column);
+    CHECK(near(doc.live_window()->root.sizes[1], 0.3));
+
+    // Behind the groups record: the two-pane record, the tab list, the last
+    // session, and an empty home.
+    M::LegacyLayout older;
+    older.openTabs = {"t1", "t2", "t3"};
+    older.splitOpen = true;
+    older.left = "t1";
+    older.right = "t3";
+    older.focusedPane = 1;
+    older.splitRatio = 0.4;
+    CHECK_EQ(panes(M::layout_migrate_legacy(older)), "t1,t2|t3");
+    older.splitOpen = false;
+    older.activeTab = "t2";
+    doc = M::layout_migrate_legacy(older);
+    CHECK_EQ(panes(doc), "t1,t2,t3");
+    CHECK_EQ(shown(doc), "t2");
+    // The focused pane could be another pane than the active tab's.
+    older.splitOpen = true;
+    older.activeTab = "t1";
+    doc = M::layout_migrate_legacy(older);
+    CHECK(M::layout_focused_pane(*doc.live_window()) == 1);
+    M::LegacyLayout last;
+    last.lastSession = "t9";
+    CHECK_EQ(panes(M::layout_migrate_legacy(last)), "t9");
+    CHECK(M::layout_migrate_legacy(M::LegacyLayout{}).windows.size() == 1);
+    // A tab the groups record never placed still opens; a preview it named
+    // does not.
+    legacy.tabLayout = nlohmann::json::parse(
+        R"({"groups":[{"tabs":["t1","ghost"],"selected":"t1"}],"active":"t1"})");
+    legacy.openTabs = {"t1", "t2"};
+    legacy.activeTab = "t1";
+    legacy.shares.clear();
+    CHECK_EQ(panes(M::layout_migrate_legacy(legacy)), "t1,t2");
+}
+
+static void test_geometry_and_drops() {
+    // Floors: the larger of a tenth and 140, and equal shares past that.
+    CHECK(M::layout_child_extents({0.9, 0.1}, 1000)[1] == 140.0);
+    const auto tight = M::layout_child_extents({0.8, 0.1, 0.1}, 300);
+    CHECK(near(tight[0], 100.0) && near(tight[2], 100.0));
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    CHECK(M::layout_split(doc, "c", LayoutDirection::Down));
+    const auto rects = M::layout_rects(doc, *doc.live_window(), {8, 8, 1000, 700});
+    const M::LayoutRect left = rects.at(tabs_at(doc, 0));
+    const M::LayoutRect below = rects.at(tabs_at(doc, 1));
+    const M::LayoutRect right = rects.at(tabs_at(doc, 2));
+    CHECK(near(below.y - (left.y + left.height), M::kLayoutGutter));
+    CHECK(near(right.x - (left.x + left.width), M::kLayoutGutter));
+    CHECK(near(right.height, 700.0));
+
+    const std::vector<M::LayoutStripFrame> strips = {
+        {"w", "tabs-1", {0, 0, 400, 41}, {{"n1", {0, 0, 100, 41}}, {"n2", {100, 0, 100, 41}}, {"n3", {200, 0, 100, 41}}}}};
+    const std::vector<M::LayoutPanelFrame> panels = {
+        {"w", "tabs-1", "n1", {0, 0, 400, 400}},
+        {"w", "tabs-2", "n9", {400, 0, 400, 400}},
+        {"w", "tabs-3", "n8", {450, 100, 100, 100}}};
+    // The strip wins, and the dragged header is not counted.
+    auto drop = M::layout_resolve_drop(260, 20, strips, panels, "n1");
+    CHECK(drop.kind == M::LayoutDrop::Kind::Strip && drop.index == 2);
+    CHECK(!M::layout_resolve_drop(600, 30, strips, panels, "n1").valid());  // dead band
+    drop = M::layout_resolve_drop(430, 200, strips, {}, "n1");
+    CHECK(!drop.valid());
+    drop = M::layout_resolve_drop(760, 200, strips, panels, "n1");
+    CHECK(drop.kind == M::LayoutDrop::Kind::Split && drop.direction == LayoutDirection::Right);
+    CHECK(near(drop.preview.width, 200.0));
+    drop = M::layout_resolve_drop(600, 380, strips, panels, "n1");
+    CHECK(drop.kind == M::LayoutDrop::Kind::Split && drop.direction == LayoutDirection::Down);
+    drop = M::layout_resolve_drop(650, 200, strips, panels, "n1");
+    CHECK(drop.kind == M::LayoutDrop::Kind::Join);
+    // The smallest panel under the pointer is the target, unless it is the
+    // dragged tab's own.
+    drop = M::layout_resolve_drop(500, 180, strips, panels, "n1");
+    CHECK(drop.tabs == "tabs-3");
+    drop = M::layout_resolve_drop(500, 180, strips, panels, "n1", {"tabs-3"});
+    CHECK(drop.tabs == "tabs-2");
+    // A frame on a display that is gone lands where it can be reached.
+    const auto clamped = M::clamp_layout_frame({5000, 5000, 1100, 760}, {{0, 0, 1440, 900}});
+    CHECK(clamped.x == 340.0 && clamped.y == 140.0);
+}
+
+static void test_split_sessions() {
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    CHECK(M::layout_split_sessions(*doc.live_window()) == std::vector<std::string>({"a", "b"}));
+    CHECK(M::layout_show_split_sessions(doc, {"c", "z"}));
+    // Nothing else closed: the rest of the window stays in the first pane.
+    CHECK_EQ(panes(doc), "a,b,c|z");
+    CHECK_EQ(shown(doc), "c,z");
+}
+
+int main() {
+    test_one_preview_for_the_whole_document();
+    test_splits_nest_in_either_axis();
+    test_a_refused_operation_keeps_the_old_document();
+    test_closing_returns_you_and_banks_the_node();
+    test_reopen_rebuilds_a_pane_that_went_with_its_tab();
+    test_reopen_uses_the_sibling_in_its_own_split();
+    test_drag_operations();
+    test_dividers_and_shares();
+    test_groups_grids_and_empty_cells();
+    test_windows_the_client_cannot_draw_yet();
+    test_the_codec_keeps_what_it_does_not_know();
+    test_a_rejected_file_keeps_its_backup();
+    test_migration_from_the_flat_model();
+    test_geometry_and_drops();
+    test_split_sessions();
+    if (failures) {
+        std::printf("%d failure(s)\n", failures);
+        return 1;
+    }
+    std::printf("all passed\n");
+    return 0;
+}

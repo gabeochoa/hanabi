@@ -900,11 +900,11 @@ static void test_tab_overflow_width() {
     const float maxW = ecs::model::kTabMaxWidth;
     const float gap = ecs::model::kTabGap;
 
-    CHECK(maxW == 220.0f);
+    CHECK(maxW == 212.0f && minW == 98.0f && gap == 6.0f);
 
     // A single tab in a wide strip is capped at maxW (doesn't stretch huge).
     CHECK(ecs::model::compute_tab_width(1200.0f, 1, minW, maxW, gap) == maxW);
-    // Two tabs still capped (2*220 + gap < 1200).
+    // Two tabs still capped (2*212 + gap < 1200).
     CHECK(ecs::model::compute_tab_width(1200.0f, 2, minW, maxW, gap) == maxW);
 
     // Enough tabs that the uniform share drops below maxW but stays above minW:

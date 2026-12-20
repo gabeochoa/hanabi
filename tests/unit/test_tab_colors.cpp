@@ -163,7 +163,11 @@ static void test_the_chrome_state_hierarchy_survives_both_themes() {
         CHECK(!same(hovered, inactive));
         CHECK(!same(ecs::tab_colors::close_hover(active), active));
         CHECK(same(ecs::tab_colors::tab_text_act(), theme::text_primary()));
-        CHECK(ecs::tab_colors::kTabCorner == theme::chrome::RADIUS);
+        // A tab's top corners are the December strip's 10, not chrome's
+        // general radius, and its silhouette stays translucent.
+        CHECK(ecs::tab_colors::kTabCorner == 10.0f);
+        CHECK(ecs::tab_colors::tab_silhouette(false).a == 199);
+        CHECK(ecs::tab_colors::tab_silhouette(true).a == 230);
     }
     theme::set_mode(theme::Mode::Dark);
 }

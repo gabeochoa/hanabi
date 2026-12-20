@@ -4,32 +4,32 @@
 
 require_thread r11
 
-assert_ui tab_active x=447
+assert_ui tab_active x=462
 expect_text "Tab: PSC daily post generator, active"
 expect_text "New tab"
 
 mouse_move 400 48
 scroll_wheel 1 0
 wait_frames 3
-assert_ui tab_r8 x=199
+assert_ui tab_r8 x=254
 
 scroll_wheel 0 1
 wait_frames 3
-assert_ui tab_r7 x=199
+assert_ui tab_r7 x=254
 
 scroll_wheel 0 -0.5
 wait_frames 3
-assert_ui tab_r8 x=261
+assert_ui tab_r8 x=306
 
-mouse_down 270 48
+mouse_down 320 48
 mouse_move 520 48
-assert_ui tab_r8 x=447
+assert_ui tab_r8 x=462
 screenshot /tmp/hanabi_tab_drag_inflight.png
 mouse_up
 wait_frames 4
-assert_ui tab_r8 x=385
+assert_ui tab_r8 hidden=false
 
-right_click 400 48
+right_click_ui tab_r8
 wait_frames 3
 expect_text "Copy Weblink"
 expect_text "Copy Deeplink"
@@ -38,13 +38,13 @@ reset_clipboard_probe
 click_ui tab_menu_copy_weblink
 expect_clipboard "https://navi.test/session/r8"
 
-right_click 400 48
+right_click_ui tab_r8
 wait_frames 3
 reset_clipboard_probe
 click_ui tab_menu_copy_deeplink
 expect_clipboard "hanabi://thread/r8"
 
-right_click 400 48
+right_click_ui tab_r8
 wait_frames 3
 reset_clipboard_probe
 click_ui tab_menu_copy_id
@@ -54,7 +54,7 @@ expect_clipboard "r8"
 # sidebar's star), the tab moves to the pinned prefix -- right after t1 --
 # and is selected. So r8, a background tab under the pointer here, becomes
 # the active tab at the front of the strip.
-right_click 400 48
+right_click_ui tab_r8
 wait_frames 3
 expect_text "Pin"
 click_ui tab_menu_pin

@@ -11,7 +11,7 @@ assert_ui user_avatar w=20 h=20
 assert_ui composer_reply_input h=29
 assert_ui composer_input_wrap h=46
 assert_ui sidebar w=280
-assert_ui tab_active h=33
+assert_ui tab_active h=36
 key CTRL+=
 wait_frames 12
 assert_ui user_bubble h=37
@@ -19,7 +19,7 @@ assert_ui composer_reply_input h=31
 assert_ui composer_input_wrap h=48
 assert_ui user_avatar w=20 h=20
 assert_ui sidebar w=280
-assert_ui tab_active h=33
+assert_ui tab_active h=36
 key CTRL+=
 wait_frames 12
 # Two zoom steps up the question wraps to a second line: the reader's
@@ -67,7 +67,7 @@ assert_ui user_bubble h=33
 assert_ui composer_reply_input h=27
 assert_ui composer_input_wrap h=44
 assert_ui sidebar w=280
-assert_ui tab_active h=33
+assert_ui tab_active h=36
 reload_settings
 wait_frames 12
 assert_ui user_bubble h=33

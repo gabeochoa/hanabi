@@ -1,40 +1,15 @@
-# Close others preserves both pinned pane threads, and closing an unrelated tab leaves them distinct.
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t4","t5"],"active_tab":"t4","pinned_tabs":["t1","t2"],"split_open":true,"split_ratio":0.5,"split_panes":["t1","t2"],"split_focused_pane":1,"theme":"dark"}
+# A layout saved by the flat model opens as the tree it already was, then
+# gains a column the flat model could not hold. Closing the only tab in that
+# pane banks its place, and quitting writes the document rather than the
+# flat record.
+# settings: {"window_width":1500,"window_height":760,"open_tabs":["t1","t2","t3","t4"],"active_tab":"t1","pinned_tabs":["t1"],"tab_layout":{"groups":[{"tabs":["t1","t3","t4"],"kept":["t1"],"selected":"t1"},{"tabs":["t2"],"kept":[],"selected":"t2"}],"active":"t1","axis":"horizontal"},"split_ratio":0.5,"theme":"dark"}
 
 require_thread t1
 require_thread t2
-
-# Named targets, not pixels: the strip's geometry has moved since this was
-# written, and a coordinate lands on whichever tab sits there now.
-right_click_ui tab_t4
-wait_frames 3
-click_ui tab_menu_close_others
-wait_frames 20
-# Close Others closes only unpinned tabs and, as the reference does, leaves a
-# surviving active tab where it is: both pinned pane threads are still up.
-expect_tab t5 absent within=30
-require_thread t1
-require_thread t2
-expect_panes t1 t2 1
-
-assert_ui split_divider hidden=false
-assert_ui split_focus_edge x=693
-
-# Close the focused pane's pinned t2. A kept tab refuses an ordinary close
-# (its pin lights instead), so it goes the way the reference closes one on
-# purpose, Close Kept Tab (Cmd Shift W); the pane lands on the next survivor.
-hover_ui tab_active
-wait_frames 4
-hover_ui tab_close
-wait_frames 2
-expect_text "Close tab: needs a decision before it can go on"
-key CMD+SHIFT+W
-wait_frames 8
-require_thread t4
-expect_panes t1 t4 1
-
-assert_ui tab_t1 hidden=false
-assert_ui tab_active hidden=false
-expect_text "Tab: stickers broke — concluded, D113637134 on you, pinned"
-expect_text "Tab: finished, and wants you to read it, active"
-expect_no_text "Tab: needs a decision before it can go on"
+expect_layout "row(tabs(t1,t3,t4),tabs(t2))" 0
+split_tab t3 down
+wait_frames 30
+expect_layout "row(column(tabs(t1,t4),tabs(t3)),tabs(t2))"
+key CMD+W
+wait_frames 30
+expect_layout "row(tabs(t1,t4),tabs(t2))" 1

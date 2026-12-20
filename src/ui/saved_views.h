@@ -38,9 +38,12 @@
 
 namespace hanabi::views {
 
-// Which list a shelf reads from. The reference's fifth scope (a chat surface
-// hanabi does not have) is omitted rather than carried as dead vocabulary.
-enum class Scope { Catalog, Pinned, Archived, Settings };
+// Which list a shelf reads from -- or, for a board, no list at all. A Pane
+// shelf names a reserved surface id (ecs/surface_tabs.h) and opening it opens
+// that pane and leaves the sidebar selection alone, which is the whole
+// difference between a board row and a view row. The rows themselves arrive
+// with the sidebar lane; the scope exists now so their ids are written once.
+enum class Scope { Catalog, Pinned, Archived, Settings, Pane };
 
 // Which threads' attention a shelf keeps. The reference matches on a set of
 // attention kinds; the three sets it ever builds are these.
@@ -55,11 +58,12 @@ struct SavedView {
     std::string workspace;  // "" = any; matched against SessionSummary::folder
     std::string query;      // "" = no text filter
     bool builtIn = false;
+    std::string surface;  // Pane scope only: the reserved id this row opens
 
     bool operator==(const SavedView&) const = default;
 
     // A shelf that shows conversations, as opposed to the Settings surface.
-    [[nodiscard]] bool shows_threads() const { return scope != Scope::Settings; }
+    [[nodiscard]] bool shows_threads() const { return scope != Scope::Settings && scope != Scope::Pane; }
     [[nodiscard]] bool shows_attention_badge() const { return scope == Scope::Catalog; }
 };
 
@@ -76,12 +80,12 @@ inline constexpr std::string_view kArchivedId = "archived";
 
 inline const std::vector<SavedView>& built_ins() {
     static const std::vector<SavedView> defs = {
-        {std::string(kHomeId), "Home", "house", Scope::Catalog, Attention::Any, "", "", true},
-        {std::string(kSettingsId), "Settings", "settings", Scope::Settings, Attention::Any, "", "", true},
-        {std::string(kBlockedId), "Blocked", "hand", Scope::Catalog, Attention::Blocked, "", "", true},
-        {std::string(kReviewId), "Review", "check_circle", Scope::Catalog, Attention::Review, "", "", true},
-        {std::string(kPinnedId), "Pinned", "pin", Scope::Pinned, Attention::Any, "", "", true},
-        {std::string(kArchivedId), "Archived", "archive", Scope::Archived, Attention::Any, "", "", true},
+        {std::string(kHomeId), "Home", "house", Scope::Catalog, Attention::Any, "", "", true, ""},
+        {std::string(kSettingsId), "Settings", "settings", Scope::Settings, Attention::Any, "", "", true, ""},
+        {std::string(kBlockedId), "Blocked", "hand", Scope::Catalog, Attention::Blocked, "", "", true, ""},
+        {std::string(kReviewId), "Review", "check_circle", Scope::Catalog, Attention::Review, "", "", true, ""},
+        {std::string(kPinnedId), "Pinned", "pin", Scope::Pinned, Attention::Any, "", "", true, ""},
+        {std::string(kArchivedId), "Archived", "archive", Scope::Archived, Attention::Any, "", "", true, ""},
     };
     return defs;
 }
@@ -136,7 +140,8 @@ inline const std::vector<SavedView>& built_ins() {
 // then workspace, then the query against the displayed title.
 [[nodiscard]] inline bool keeps(const SavedView& v, const api::SessionSummary& s) {
     switch (v.scope) {
-        case Scope::Settings: return false;
+        case Scope::Settings:
+        case Scope::Pane: return false;
         case Scope::Pinned:
             if (!ecs::model::in_starred_view(s)) return false;
             break;

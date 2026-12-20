@@ -1,0 +1,11 @@
+# A layout from a newer build keeps its place and says so, instead of the
+# pane disappearing or the loader dialing a reserved id as though it named a
+# thread.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","hanabi:surface/hologram"],"active_tab":"hanabi:surface/hologram","theme":"dark"}
+
+wait_frames 30
+expect_text "Needs a newer Hanabi"
+expect_text "This part of your layout uses a newer format."
+assert_ui panel_placeholder hidden=false
+expect_layout "tabs(t1,hanabi:surface/hologram)"

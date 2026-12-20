@@ -1,3 +1,9 @@
+# A third pane still grows the window, but the tree decides the shares: t3
+# split the left pane in half, so the pane t2 already had keeps the half of
+# the window it had instead of every pane resetting to an even third. The
+# two halves sit on the old renderer's 480 floor until the nested renderer
+# replaces it.
+#
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3","t4"],"active_tab":"t1","theme":"dark"}
 
 require_thread t1
@@ -8,4 +14,4 @@ wait_frames 60
 expect_groups "t1,t4|t3|t2" 1 "t1,t3,t2"
 assert_ui split_left w=480
 assert_ui split_right w=480
-assert_ui split_pane_2 w=480
+assert_ui split_pane_2 w=720

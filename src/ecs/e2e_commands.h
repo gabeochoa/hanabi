@@ -432,6 +432,59 @@ struct HandleExpectGroupsCommand
     }
 };
 
+// expect_layout <shape> [closed_count]
+//
+// The tree itself, because the panes on screen cannot tell a column inside a
+// row from three columns while this client still draws panes in a row. A shape
+// reads the way the document does: row(tabs(t1),column(tabs(t2),tabs(t3))).
+struct HandleExpectLayoutCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    static std::string shape(const ecs::model::LayoutNode& node) {
+        namespace M = ecs::model;
+        const auto joined = [&](const char* name) {
+            std::string out = std::string(name) + "(";
+            for (std::size_t i = 0; i < node.children.size(); ++i)
+                out += (i ? "," : "") + shape(node.children[i]);
+            return out + ")";
+        };
+        switch (node.kind) {
+            case M::LayoutNode::Kind::Panel: return node.item;
+            case M::LayoutNode::Kind::Tabs: return joined("tabs");
+            case M::LayoutNode::Kind::Split:
+                return joined(node.axis == M::LayoutAxis::Row ? "row" : "column");
+            case M::LayoutNode::Kind::Group: return joined("group");
+            case M::LayoutNode::Kind::Unknown: return "unknown";
+        }
+        return "?";
+    }
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_layout")) return;
+        if (!cmd.has_args(1)) {
+            cmd.fail("expect_layout requires <shape> [closed_count]");
+            return;
+        }
+        const ecs::AppComponent* app = app_component();
+        const ecs::model::LayoutWindow* window =
+            app != nullptr ? app->layoutDocument.live_window() : nullptr;
+        const std::string have = window != nullptr ? shape(window->root) : "(no window)";
+        const std::size_t closed = app != nullptr ? app->layoutDocument.closed.size() : 0;
+        bool ok = have == cmd.arg(0);
+        if (ok && cmd.has_args(2)) ok = closed == static_cast<std::size_t>(cmd.arg_as<int>(1));
+        if (ok) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("layout mismatch: have '{}' want '{}' closed={}", have, cmd.arg(0),
+                             closed));
+    }
+};
+
 struct HandleResetClipboardCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -3133,14 +3186,14 @@ struct HandleExpectHitTargetsCommand
             }
             cmd.fail(std::format(
                 "expect_hit_targets: {} of {} clickable widgets are under {}pt: {}",
-                undersized.size(), checked, hanabi::control::kMinHitTarget,
+                undersized.size(), checked, hanabi::control::kHitFloor,
                 joined));
             return;
         }
         std::printf(
             "[hit-targets] %d controls all >= %.0fpt, %d text surfaces "
             "classified out\n",
-            checked, hanabi::control::kMinHitTarget, textSurfaces);
+            checked, hanabi::control::kHitFloor, textSurfaces);
         cmd.consume();
     }
 };
@@ -5687,6 +5740,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleSplitTabCommand>());
     sm.register_update_system(std::make_unique<HandleMoveTabCommand>());
     sm.register_update_system(std::make_unique<HandleExpectGroupsCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectLayoutCommand>());
     sm.register_update_system(std::make_unique<HandleResetClipboardCommand>());
     sm.register_update_system(std::make_unique<HandleSetClipboardCommand>());
     sm.register_update_system(std::make_unique<HandleExpectClipboardCommand>());
