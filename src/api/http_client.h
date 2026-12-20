@@ -125,6 +125,16 @@ class HttpClient : public Client {
                                 const OutgoingMessage& message,
                                 const StreamSink& sink) override;
 
+    // Kick off a NEW session from a full OutgoingMessage. The base refuses
+    // any launch tuning, but the kickoff boundary stamps the stored effort
+    // default ("high" out of the box) on every create — a pin nobody chose
+    // per-thread. That default is dropped rather than refused; anything that
+    // remains (a model, a non-default effort, a Sensitive birth, a compaction
+    // boundary) was chosen and still says it isn't supported, and files are
+    // refused like the base (the contract carries no attachments).
+    Result<CreateOutcome> create_with_message(
+        const OutgoingMessage& message, const StreamSink& sink) override;
+
   private:
     // Perform an authenticated GET against base_url + path. Returns the raw
     // body on success. Implemented in http_client.cpp.
