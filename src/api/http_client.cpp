@@ -1292,6 +1292,25 @@ void HttpClient::send_message_streaming(const std::string& session_id,
     sink.emit_done(final);
 }
 
+// The loader's overload: fresh turns stream, interrupts steer synchronously.
+void HttpClient::send_message_streaming(const std::string& session_id,
+                                        const OutgoingMessage& message,
+                                        const StreamSink& sink) {
+    // No attachment support on this transport (docs/SERVER_API.md): refuse
+    // before any network rather than streaming the text stripped of its files.
+    if (!message.attachments.empty()) {
+        sink.emit_error("this backend does not support attachments");
+        return;
+    }
+    // Interrupt-with-text rides the synchronous steer path, exactly as the
+    // base overload does — the SSE stream is for fresh turns only.
+    if (message.interrupt()) {
+        Client::send_message_streaming(session_id, message, sink);
+        return;
+    }
+    send_message_streaming(session_id, message.text, sink);
+}
+
 // --- Device-code auth transport (Phase AUTH) --------------------------------
 // The real HTTP calls behind DeviceCodeFlow. The auth endpoints are SIBLINGS
 // of the API (e.g. /api/cli/auth/* is NOT under base_url's /api/v1 prefix), so

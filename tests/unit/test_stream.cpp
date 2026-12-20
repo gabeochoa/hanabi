@@ -403,6 +403,86 @@ static void test_stream_accepted_input_survives_the_refetch() {
     CHECK(before.size() == landed);
 }
 
+// --- HttpClient streams the loader's overload: an OutgoingMessage rides the
+//     SSE path, not the synchronous fallback. -------------------------------
+// The loader always sends an OutgoingMessage, so without the override the
+// base-class sync fallback runs and an http endpoint never streams. Proved
+// without a network: a client with a stream path but no chat path, pointed
+// at a port nothing listens on, must fail in the SSE transport ("stream
+// request failed"); the sync fallback would fail earlier with "not
+// configured for sending". On the pre-fix bytes this fails — the base
+// overload ran the sync path instead.
+static void test_http_streaming_outgoing_rides_sse() {
+    std::printf("test_http_streaming_outgoing_rides_sse\n");
+    api::Config c;
+    c.base_url = "http://127.0.0.1:9";  // nothing listens: refused, fast.
+    c.chat_path = "";                   // sync send NOT ready.
+    c.stream_path = "/stream";          // SSE streaming ready.
+    api::HttpClient h(c);
+    CHECK(h.supports_stream());
+    CHECK(!h.supports_send());
+    api::Client& viaBase = h;  // the loader's call shape (hides nothing).
+
+    api::OutgoingMessage m;
+    m.text = "hi";
+    std::string err;
+    api::StreamSink sink;
+    sink.on_error = [&](const std::string& e) { err = e; };
+    sink.on_failure = [&](const api::SendFailure& f) { err = f.message; };
+    viaBase.send_message_streaming("s1", m, sink);
+    CHECK(!err.empty());
+    CHECK(err.find("stream request failed") != std::string::npos);
+}
+
+// --- The Outgoing streaming overload refuses files like the contract says.
+//     The HTTP contract carries no attachments, so text is everything it
+//     allows; a message with files is refused before any network, never sent
+//     stripped. (Passes on the pre-fix bytes too — the base refused as well;
+//     it locks the contract, not the dispatch.)
+static void test_http_streaming_outgoing_refuses_attachments() {
+    std::printf("test_http_streaming_outgoing_refuses_attachments\n");
+    api::Config c;
+    c.base_url = "http://127.0.0.1:9";
+    c.stream_path = "/stream";
+    api::HttpClient h(c);
+    api::Client& viaBase = h;  // the loader's call shape (hides nothing).
+
+    api::OutgoingMessage m;
+    m.text = "see attached";
+    m.attachments.push_back(api::Attachment{});
+    std::string err;
+    api::StreamSink sink;
+    sink.on_error = [&](const std::string& e) { err = e; };
+    sink.on_failure = [&](const api::SendFailure& f) { err = f.message; };
+    viaBase.send_message_streaming("s1", m, sink);
+    CHECK(err.find("attachments") != std::string::npos);
+}
+
+// --- An interrupt through the streaming overload rides the synchronous
+//     steer path, exactly as the base overload does (the SSE stream is for
+//     fresh turns only). No steer path here, so steering reports it is
+//     unconfigured — the point is the overload routes to steer, not SSE.
+static void test_http_streaming_outgoing_interrupt_steers() {
+    std::printf("test_http_streaming_outgoing_interrupt_steers\n");
+    api::Config c;
+    c.base_url = "http://127.0.0.1:9";
+    c.chat_path = "";
+    c.stream_path = "/stream";
+    api::HttpClient h(c);
+    CHECK(!h.supports_steer());
+    api::Client& viaBase = h;  // the loader's call shape (hides nothing).
+
+    api::OutgoingMessage m;
+    m.text = "stop that";
+    m.apply = api::Apply::Interrupt;
+    std::string err;
+    api::StreamSink sink;
+    sink.on_error = [&](const std::string& e) { err = e; };
+    sink.on_failure = [&](const api::SendFailure& f) { err = f.message; };
+    viaBase.send_message_streaming("s1", m, sink);
+    CHECK(err.find("steering") != std::string::npos);
+}
+
 int main() {
     std::printf("=== test_stream ===\n");
     test_mock_supports_stream();
@@ -412,6 +492,9 @@ int main() {
     test_stream_is_deterministic();
     test_stream_unknown_session();
     test_stream_accepted_input_survives_the_refetch();
+    test_http_streaming_outgoing_rides_sse();
+    test_http_streaming_outgoing_refuses_attachments();
+    test_http_streaming_outgoing_interrupt_steers();
     test_sse_parser_basic();
     test_sse_parser_split_frame();
     test_sse_parser_events_and_custom_fields();
