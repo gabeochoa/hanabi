@@ -92,6 +92,7 @@
 #include "../ui/inline_math.h"
 #include "../ui/display_math.h"
 #include "../ui/md_spans.h"
+#include "../ui/md_live.h"
 #include "../ui/minimap.h"
 #include "../ui/find_operators.h"
 #include "../ui/reply_quote.h"
@@ -14143,17 +14144,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (!cells.empty() && cells.back().empty()) cells.pop_back();
         return cells;
     }
-    // A separator row: every cell is only dashes/colons/spaces, and there is at
-    // least one dash (so "|---|:--:|" matches but "| a |" does not).
     static bool is_table_separator(const std::string& line) {
-        if (line.find('|') == std::string::npos) return false;
-        bool sawDash = false;
-        for (char c : line) {
-            if (c == '-') sawDash = true;
-            else if (c != '|' && c != ':' && c != ' ' && c != '\t')
-                return false;
-        }
-        return sawDash;
+        return hanabi::md_table_ops::is_separator(line);
     }
     // True if the line at `start` begins a table: a pipe row immediately
     // followed by a separator row. Returns the cell count via out-param.
@@ -14203,10 +14195,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                static_cast<float>(nRows - 1) * kTableRowH + kTableVMargin;
     }
     static std::string table_key(const std::vector<std::vector<std::string>>& rows, int seg) {
-        std::string k = "t" + std::to_string(seg) + ":";
-        if (!rows.empty() && !rows[0].empty()) k += rows[0][0];
-        k += ":" + std::to_string(rows.size());
-        return k;
+        return hanabi::md_table_ops::table_key(rows, seg);
     }
     static int table_rows_drawn(const std::vector<std::vector<std::string>>& rows, bool expanded) {
         const auto cap = hanabi::md_table_ops::cap_rows(static_cast<int>(rows.size()), expanded);
@@ -14691,6 +14680,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // lines and table rows, and the code block's Copy carried it to the
         // clipboard. The row and the caret are drawn as shapes instead.
         (void)phase;
+        if (isLive && rich) r.body = hanabi::md_live::live_body(r.body);
         // Every width-dependent term of the count and the height below goes
         // through count_lines (tables, code blocks and blank lines are flat
         // in the width; see rich_body_h), so the widths this entry holds at
@@ -15310,6 +15300,57 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // culling (build everything). The spacer keeps total height exact so the
     // scrollbar and outer virtualization spacer math stay correct.
 
+    // The streaming caret, drawn after layout on the element that holds the
+    // last glyph. It is a shape and not text, so it cannot terminate a table
+    // row, sit inside a code line's source, or travel to the clipboard --
+    // the three things the old literal " |" did. It blinks on the composer
+    // caret's own half-cycle; a capture pins the animation clock at zero,
+    // which is a visible phase, and Reduce Motion keeps it steady. The
+    // element exists either way, so a script can assert where it landed
+    // without racing the blink.
+    void render_stream_caret(UIContext<InputAction>& ctx, Entity& anchor,
+                             float x, float y, float h) {
+        div(ctx, mk(anchor, 777001),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(2.0f), pixels(h)})
+                .with_absolute_position(std::max(0.0f, x), std::max(0.0f, y))
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_on_draw_fg([](RectangleType r) {
+                    const double t = capture_clock::anim_time(
+                        afterhours::graphics::get_time());
+                    if (!hanabi::status_mark::mm3_motion().reduceMotion &&
+                        std::fmod(t, 1.06) >= 0.53)
+                        return;
+                    afterhours::draw_rectangle(r, theme::accent());
+                })
+                .with_debug_name("stream_caret"));
+    }
+    // Where the last glyph of a styled line landed: how many lines the
+    // renderer's own wrapper made of it, and how wide the last one is, bold
+    // measured as bold.
+    static std::pair<int, float> styled_last_line(const InlineParse& ip,
+                                                  float widthPx) {
+        auto* fm = afterhours::EntityHelper::get_singleton_cmp<
+            afterhours::ui::FontManager>();
+        const std::string face = measure_face();
+        const float px = theme::type::BODY;
+        const auto measure = [&](const std::string& t,
+                                 afterhours::colors::FontWeight w) {
+            const std::string name =
+                fm ? fm->resolve_weighted(face, w) : face;
+            return afterhours::ui::measure_text_line(t, name, px).x;
+        };
+        const auto lines = afterhours::ui::detail::wrap_runs_to_width(
+            ip.spans, text_wrap_width(widthPx), measure, px);
+        if (lines.empty()) return {1, 0.0f};
+        float advance = 0.0f;
+        for (const auto& sp : lines.back())
+            advance += measure(sp.text, sp.weight);
+        return {static_cast<int>(lines.size()), advance};
+    }
+
     // A fenced code block as ONE rounded sunken container (matches the mock's
     // `.block`): a lang-bar header (uppercase language, left) + one mono row per
     // code line, hairline border + vertical margin. Height == code_block_h().
@@ -15319,7 +15360,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void render_table(UIContext<InputAction>& ctx, Entity& parent, int id,
                       const std::vector<std::vector<std::string>>& rows,
                       float textW, const std::vector<hanabi::md_table::Align>& aligns = {},
-                      const std::string& tableKey = {}, bool expanded = true) {
+                      const std::string& tableKey = {}, bool expanded = true,
+                      bool streamCaret = false) {
         if (rows.empty()) return;
         // Column count = the widest row (ragged rows are padded with blanks).
         size_t nCols = 0;
@@ -15332,8 +15374,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const float availW = std::max(40.0f, textW - 10.0f);
         const bool wide = naturalW > availW + 0.5f;
         const float gridW = wide ? naturalW : availW;
-        // Sorting: ascending, descending, then the agent's order again.
-        AppComponent* sortApp = app_singleton();
+        // Sorting: ascending, descending, then the agent's order again. A
+        // table still arriving keeps the agent's order and offers no sort,
+        // the way the reference limits it to settled rows: rows landing
+        // under a sort jump to their sorted places, and the reader loses
+        // the row they were watching arrive.
+        AppComponent* sortApp = liveBody_ ? nullptr : app_singleton();
         std::pair<int,int> sort{-1,0};
         if (sortApp && !tableKey.empty()) {
             const auto it = sortApp->tableSorts.find(tableKey);
@@ -15441,7 +15487,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 cellCfg = in_message_face(cellCfg, header ? theme::type::TABLE_HEADER
                                                           : theme::type::TABLE_BODY);
                 if (!header && cip.visible == label) cellCfg = cellCfg.with_styled_label(cip.spans);
-                if (header && rows.size() > 2 && !tableKey.empty()) {
+                Entity* cellEnt = nullptr;
+                if (header && rows.size() > 2 && !tableKey.empty() && sortApp) {
                     cellCfg = cellCfg.with_cursor(afterhours::ui::CursorType::Pointer)
                                      .with_click_activation(ClickActivationMode::Press);
                     if (button(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg) && sortApp) {
@@ -15450,7 +15497,26 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         else sortApp->tableSorts.erase(tableKey);
                     }
                 } else {
-                    div(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg);
+                    cellEnt = &div(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg).ent();
+                }
+                // The caret sits after the last words that arrived, which in
+                // a table is the last cell with anything in it.
+                if (streamCaret && cellEnt != nullptr && slot == nRows - 1) {
+                    std::size_t lastCol = 0;
+                    for (std::size_t c = 0; c < nCols; ++c)
+                        if (c < rows[ri].size() && !rows[ri][c].empty())
+                            lastCol = c;
+                    if (ci == lastCol) {
+                        const std::string drawn =
+                            fmtutil::ellipsize(label, budget + 2);
+                        const float advance = theme::text_px(
+                            drawn, header ? theme::type::TABLE_HEADER
+                                          : theme::type::TABLE_BODY);
+                        render_stream_caret(
+                            ctx, *cellEnt,
+                            std::min(colW - 3.0f, 8.0f + advance + 2.0f),
+                            (rowH - 14.0f) * 0.5f, 14.0f);
+                    }
                 }
                 (void)aligns;
             }
@@ -15982,7 +16048,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                            const std::vector<std::string>& lines,
                            float blockW = 0.0f,
                            const std::vector<unsigned char>* starts = nullptr,
-                           const std::vector<hanabi::unified_diff::Kind>* tints = nullptr) {
+                           const std::vector<hanabi::unified_diff::Kind>* tints = nullptr,
+                           bool streamCaret = false) {
         const int n = lines.empty() ? 1 : static_cast<int>(lines.size());
         const bool diffCard = tints != nullptr;
         auto block = div(ctx, mk(parent, id),
@@ -16291,6 +16358,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             });
             auto lineEl = div(ctx, ep, cfg);
             selectable_text(ctx, lineEl.ent(), shown, code_font_px());
+            if (streamCaret && lastLine)
+                render_stream_caret(
+                    ctx, lineEl.ent(),
+                    std::min(std::max(0.0f, blockW - 33.0f),
+                             theme::text_px_mono(cl, code_font_px()) + 2.0f),
+                    1.0f,
+                    std::max(10.0f, code_line_pitch() - 2.0f));
             ++li;
         }
         // Test-only (HANABI_SYNTAX_AUDIT=1): what was actually coloured, in the
@@ -16478,7 +16552,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void render_heading(UIContext<InputAction>& ctx, Entity& parent, int seg,
                         int level, const std::string& text, float blockH,
                         const std::string& findQuery, int messageIndex,
-                        std::size_t findLine) {
+                        std::size_t findLine, float textW = 0.0f,
+                        bool streamCaret = false) {
         div(ctx, mk(parent, 20000 + seg),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f),
@@ -16522,6 +16597,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         });
         auto el = div(ctx, ep, cfg);
         selectable_text(ctx, el.ent(), text, fontPx);
+        if (streamCaret && textW > 0.0f) {
+            const auto lines = wrapped_lines(text, textW, fontPx);
+            const float lineH = heading_line_h(level);
+            const float advance =
+                lines.empty() ? 0.0f : line_advance(lines.back(), fontPx);
+            render_stream_caret(
+                ctx, el.ent(),
+                std::min(textW - 3.0f,
+                         hanabi::find_highlight::kTextMarginX + advance + 2.0f),
+                static_cast<float>(lines.empty() ? 0 : lines.size() - 1) * lineH +
+                    2.0f,
+                std::max(12.0f, lineH - 4.0f));
+        }
     }
 
     // The picture (a file on this Mac) or the chip that stands in for it --
@@ -16626,6 +16714,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             pending = 0.0f;
         };
         const float probeStartY = bodyStartY;
+        // Whether a segment ends the reply: the caret belongs to that one,
+        // laid out, rather than to the source text.
+        const auto ends_reply = [&](std::size_t from) {
+            return liveBody_ && (from >= shown.size() ||
+                                 shown.find_first_not_of(" \t\n", from) ==
+                                     std::string::npos);
+        };
         bool prevProse = false;
         Seg prevSeg = Seg::None;
         int tableSeg = 0;
@@ -16657,7 +16752,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     flush(9000 + seg);
                     {
                         const hanabi::prof::Scope _t("render.block.table");
-                        render_table(ctx, parent, 100 + seg, rows, textW, aligns, tkey, expanded);
+                        render_table(ctx, parent, 100 + seg, rows, textW, aligns, tkey, expanded, ends_reply(p));
                     }
                 }
                 prevSeg = Seg::Table;
@@ -16788,10 +16883,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         render_chart_reason(ctx, parent, 30000 + seg, chartReason, textW);
                     if (diffParse)
                         render_code_block(ctx, parent, 100 + seg, cardTitle, codeLines,
-                                          textW, &codeStarts, &diffTints);
+                                          textW, &codeStarts, &diffTints,
+                                          ends_reply(p));
                     else
                         render_code_block(ctx, parent, 100 + seg, lang, codeLines,
-                                          textW, &codeStarts);
+                                          textW, &codeStarts, nullptr,
+                                          ends_reply(p));
                 }
                 prevSeg = Seg::Code;
                 ++seg;
@@ -16832,7 +16929,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     flush(9000 + seg);
                     render_heading(ctx, parent, seg, level,
                                    md_heading_text(line), blockH, findQuery,
-                                   messageIndex, findLine);
+                                   messageIndex, findLine, textW,
+                                   ends_reply(nl == std::string::npos
+                                                  ? shown.size()
+                                                  : nl + 1));
                 }
                 prevSeg = Seg::Heading;
                 ++seg;
@@ -17040,6 +17140,29 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                 theme::type::BODY, ld.lead);
                 link_hotspot(ctx, lineEl.ent(), ip.visible, lnks,
                              theme::type::BODY, ld.lead);
+                if (ends_reply(nl == std::string::npos ? shown.size()
+                                                       : nl + 1)) {
+                    const float width = block_text_w(block, textW);
+                    const auto [lines, advance] =
+                        styled_last_line(ip, width);
+                    const float pitch = line_pitch();
+                    // One label centres its packed lines in the box; a spaced
+                    // block starts at the top and keeps its gaps between them.
+                    const float top =
+                        spacedSeg
+                            ? static_cast<float>(lines - 1) *
+                                  (pitch + line_gap())
+                            : std::max(0.0f,
+                                       (segH - pitch * static_cast<float>(lines)) *
+                                           0.5f) +
+                                  static_cast<float>(lines - 1) * pitch;
+                    render_stream_caret(
+                        ctx, lineEl.ent(),
+                        std::min(width - 3.0f,
+                                 hanabi::find_highlight::kTextMarginX +
+                                     advance + 2.0f),
+                        top + 1.0f, std::max(11.0f, pitch - 2.0f));
+                }
             }
             ++seg;
             if (nl == std::string::npos) break;

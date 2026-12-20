@@ -1,0 +1,23 @@
+# Twenty deltas land mid-separator, at "| --- ". The header used to stand as a row of raw pipes, and then "|--" was enough to pop a grid in under it. Neither may show: the prose above stays, and the table appears once it has earned its grid.
+#
+# The cap holds the drain of the mock's rich reply ("show the rich stream")
+# at exactly that prefix, which is a state every real stream of this reply
+# passes through. Releasing it has to settle the whole reply, caret and all.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_STREAM_DEMO_MAXTOKENS=20
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 30
+expect_text "names every row"
+expect_no_ui md_table
+expect_no_text "Count"
+expect_no_text "---"
+expect_no_text "Nothing else needs you"
+release_stream_demo
+wait_frames 80
+expect_text "Nothing else needs you"
+expect_no_ui stream_caret

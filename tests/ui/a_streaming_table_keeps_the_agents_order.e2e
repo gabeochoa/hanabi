@@ -1,0 +1,27 @@
+# Thirty-six deltas land inside the second body row. The grid stands, the caret sits in the last cell that arrived, and the header offers no sort while the table is still coming in -- the reference limits sorting to settled rows, because a row landing under a sort jumps away from the reader watching it.
+#
+# The cap holds the drain of the mock's rich reply ("show the rich stream")
+# at exactly that prefix, which is a state every real stream of this reply
+# passes through. Releasing it has to settle the whole reply, caret and all.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_STREAM_DEMO_MAXTOKENS=36
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 30
+assert_ui md_table hidden=false
+expect_text "call sites"
+expect_text "retries"
+assert_ui stream_caret hidden=false
+expect_ui_rel stream_caret inside md_table
+click_text "Check"
+wait_frames 8
+expect_no_text "↑"
+expect_no_text "Nothing else needs you"
+release_stream_demo
+wait_frames 80
+expect_text "Nothing else needs you"
+expect_no_ui stream_caret

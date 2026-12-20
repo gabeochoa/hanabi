@@ -36,6 +36,27 @@ int main() {
         CHECK(mt::sorted_rows(r,1,false) == std::vector<std::size_t>({1,2,3}));
         CHECK(mt::sorted_rows(r,0,true) == std::vector<std::size_t>({2,1,3}));
     }
+    {
+        // The key carried the row count, so a table renamed itself with
+        // every row that arrived and the reader's sort went with the name.
+        const mt::Rows two{{"Check", "Count"}, {"a", "1"}};
+        const mt::Rows three{{"Check", "Count"}, {"a", "1"}, {"b", "2"}};
+        CHECK(mt::table_key(two, 0) == mt::table_key(three, 0));
+        CHECK(mt::table_key(two, 0) != mt::table_key(two, 1));
+        const mt::Rows other{{"Check", "Status"}, {"a", "1"}};
+        CHECK(mt::table_key(two, 0) != mt::table_key(other, 0));
+    }
+    {
+        // Every cell has to be a separator cell. The old reading took any
+        // line of pipes, dashes and colons with a dash in it.
+        CHECK(mt::is_separator("| --- | :---: | ---: |"));
+        CHECK(mt::is_separator("|-|-|"));
+        CHECK(!mt::is_separator("|||-"));
+        CHECK(!mt::is_separator("| - | : |"));
+        CHECK(!mt::is_separator("| -x | - |"));
+        CHECK(!mt::is_separator("| Check | Count |"));
+        CHECK(!mt::is_separator("---"));
+    }
     if (failures == 0) {
         std::printf("OK\n");
         return 0;
