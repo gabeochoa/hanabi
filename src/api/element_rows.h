@@ -13,7 +13,6 @@
 namespace api::elements {
 
 inline constexpr std::string_view kRowIdPrefix = "element:";
-inline constexpr std::size_t kInstanceMaxBytes = 120;
 inline constexpr std::size_t kProjectionMaxBytes = 16 * 1024;
 
 inline std::string row_id(std::string_view instance) {
@@ -24,10 +23,12 @@ inline bool is_element_row(const Message& m) {
     return m.kind == EventKind::Element;
 }
 
+// What a row needs to exist at all. Size is not readability: the parser
+// truncates an oversized projection and leaves an oversized tree off the
+// row, and an instance id is the server's coordinate, kept whole however
+// long it is -- half a card reads better than an unsupported-event line.
 inline bool facts_are_readable(const ElementFacts& f) {
-    return !f.instance.empty() && f.instance.size() <= kInstanceMaxBytes &&
-           f.revision >= 1 && !f.placement.empty() &&
-           f.projection.size() <= kProjectionMaxBytes;
+    return !f.instance.empty() && f.revision >= 1 && !f.placement.empty();
 }
 
 inline std::string heading(const ElementFacts& f) {

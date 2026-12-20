@@ -47,11 +47,16 @@ int main() {
     CHECK(el::table_text_from_props("std/Table", json{{"rows", {{"x", json::object()}}}}).empty());
     CHECK(el::table_text_from_props("std/Table", json{{"rows", json::array()}}).empty());
     // The emit's own maxRows holds rows back, and says how many.
-    json held = {{"cols", {"n"}}, {"rows", {{1}, {2}, {3}}}, {"maxRows", 2}};
+    json held = {{"cols", {"n"}}, {"rows", {{1}, {2}, {3}}}, {"maxRows", 2.0}};
+    // A link cell keeps the table; one row is a row, so a nested table
+    // still finds its summary line.
+    json linked = {{"cols", {"Diff", "CI"}}, {"rows", {{{{"text", "D1"}, {"href", "https://www.internalfb.com/diff/D1"}}, json::array({1, 2})}}}};
+    CHECK(el::table_text_from_props("std/Table", linked) == "Diff | CI\nD1 | [1, 2]");
+    CHECK(el::table_summary(json{{"cols", json::array({"A"})}, {"rows", json::array({json::array({1})})}}) == "Table: 1 row (A)");
     CHECK(el::table_text_from_props("std/Table", held) == "n\n1\n2\n(+1 more rows)");
     // The caps: rows past kRowCap end in an ellipsis; a long cell is cut.
     json big = {{"rows", json::array()}};
-    for (int i = 0; i < 205; ++i) big["rows"].push_back({i});
+    for (int i = 0; i < 505; ++i) big["rows"].push_back({i});
     const std::string t = el::table_text_from_props("std/Table", big);
     CHECK(t.size() > 3 && t.substr(t.size() - 3) == "\xe2\x80\xa6");
     json longCell = {{"rows", {{std::string(3000, 'c')}}}};

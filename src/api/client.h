@@ -18,6 +18,7 @@
 //
 // Selection is by env var HANABI_BACKEND ("mock" default, or "http").
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -920,6 +921,24 @@ class Client {
         int status = 0;
         std::string body;
     };
+    // One press on an element card. The payload rides as JSON text so this
+    // interface stays free of a JSON type; the adapter puts it in the input
+    // command's metadata, waits for the durable echo, and answers sent, a
+    // refusal, or unconfirmed -- never a guess dressed as success.
+    struct ElementEventRequest {
+        std::string instance;
+        std::string event;
+        std::string payload_json = "{}";
+        std::uint64_t revision_seen = 0;
+        std::string idempotency_key;
+    };
+    virtual bool supports_element_events() const { return false; }
+    virtual Result<std::string> send_element_event(const std::string& session_id,
+                                                    const ElementEventRequest& request) {
+        (void)session_id;
+        (void)request;
+        return Result<std::string>::failure("this backend cannot answer element cards");
+    }
     virtual bool supports_web_routes() const { return false; }
     virtual Result<WebReply> web_call(const std::string& method, const std::string& path,
                                       const std::string& body) {

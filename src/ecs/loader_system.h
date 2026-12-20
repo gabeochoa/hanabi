@@ -221,6 +221,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         mine.access = fresh.access;
         mine.can_halt = fresh.can_halt;
         mine.elements_advertised = fresh.elements_advertised;
+        mine.element_sends = std::move(fresh.element_sends);
         mine.halted_by = std::move(fresh.halted_by);
         mine.halted_reason = std::move(fresh.halted_reason);
         switch (out.kind) {

@@ -285,7 +285,9 @@ json element_to_json(const ElementFacts& f) {
                 {"anchor_seq", f.anchor_seq},
                 {"table_text", f.table_text},
                 {"chart_source", f.chart_source},
-                {"native_tone", f.native_tone}};
+                {"native_tone", f.native_tone},
+                {"tree_json", f.tree_json},
+                {"artifact_url", f.artifact_url}};
 }
 
 ElementFacts element_from_json(const json& j) {
@@ -302,6 +304,8 @@ ElementFacts element_from_json(const json& j) {
     f.table_text = j.value("table_text", "");
     f.chart_source = j.value("chart_source", "");
     f.native_tone = j.value("native_tone", "");
+    f.tree_json = j.value("tree_json", "");
+    f.artifact_url = j.value("artifact_url", "");
     f.anchor_seq = j.value("anchor_seq", (uint64_t)0);
     return f;
 }

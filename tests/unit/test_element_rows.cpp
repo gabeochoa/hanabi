@@ -154,14 +154,16 @@ static void test_e6_the_reader_rejects_malformed_and_accepts_sparse() {
     CHECK(!el::facts_are_readable(nameless));
     ElementFacts long_name = table(1, "x");
     long_name.instance.assign(121, 'a');
-    CHECK(!el::facts_are_readable(long_name));
+    // A long name and an oversized projection are the parser's to truncate,
+    // not a reason to drop the card for an unsupported-event line.
+    CHECK(el::facts_are_readable(long_name));
     long_name.instance.assign(120, 'a');
     CHECK(el::facts_are_readable(long_name));
     ElementFacts unplaced = table(1, "x");
     unplaced.placement.clear();
     CHECK(!el::facts_are_readable(unplaced));
     ElementFacts huge = table(1, std::string(16 * 1024 + 1, 'p'));
-    CHECK(!el::facts_are_readable(huge));
+    CHECK(el::facts_are_readable(huge));
     ElementFacts sparse = table(1, "", "");
     CHECK(el::facts_are_readable(sparse));
     CHECK(el::row_text(sparse) == "std/Table");
