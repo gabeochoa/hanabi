@@ -102,6 +102,9 @@ class TokenCache {
     void invalidate();
 
     void seed(Token token);
+    // What is cached right now, minting nothing. A worker thread seeds
+    // itself from this, so subscribing never mints on the caller's thread.
+    Token cached() const;
 
     [[nodiscard]] const AuthConfig& config() const { return cfg_; }
 

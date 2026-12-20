@@ -10,11 +10,14 @@
 // The adapter implements catalog, transcript, turn, rename, and native fork
 // control commands. Unsupported lifecycle operations stay on Client defaults.
 //
-// WHY A SOCKET PER CALL. `list` is a pre-attach control command on a short-
-// lived connection that the reference client closes immediately, and the
-// server rejects subscription fan-out today — one attached session per socket.
-// A synchronous list is therefore honest: connect, ask, read one reply, close.
-// The long-lived socket arrives with attach, in the slice that needs it.
+// THREE SOCKET LIFETIMES. A catalog poll dials, walks its pages and hangs
+// up, the way the reference's poll does. One control connection stays open
+// for the catalog's pushes while the app is active. And one held socket per
+// admitted open session takes that session's live frames, redialling inside
+// a bounded budget. Commands still dial their own short-lived connection:
+// the server allows one attached session a socket, and routing every verb
+// down the held one is a correlation rewrite this lane does not pretend to
+// have done (docs/perf/CATALOG.md says exactly where the line sits).
 
 #include <map>
 #include <memory>
@@ -34,6 +37,7 @@
 #include "elicitation.h"
 #include "agentcloud_auth.h"
 #include "inbox_state_wire.h"
+#include "fleet_catalog.h"
 
 namespace api {
 
@@ -132,6 +136,46 @@ class AgentcloudClient : public Client {
                           const std::string& prompt) override;
     Result<Message> steer(const std::string& session_id,
                           const OutgoingMessage& message) override;
+
+    // Liveness. The session socket feeds the loader's subscription pool --
+    // the pool, its shown debounce and its hidden catch-up already existed
+    // for the other backend, and nothing fed them here, so a thread someone
+    // else was driving simply did not move. The catalog feed is the second
+    // channel, never a replacement for the poll: a silent feed and a fleet
+    // that has not changed are the same bytes.
+    bool supports_events() const override { return ready(); }
+    std::unique_ptr<EventSubscription> subscribe_events(
+        const std::string& session_id, EventSink sink) override;
+    bool supports_catalog_feed() const override { return ready(); }
+    std::unique_ptr<EventSubscription> subscribe_catalog(
+        CatalogSink sink) override;
+    double catalog_poll_seconds() const override {
+        return ready() ? fleet::kPollSecs : 0;
+    }
+    double catalog_reconcile_seconds() const override {
+        return ready() ? fleet::kReconcileSecs : 0;
+    }
+    void note_app_active(bool active) override;
+
+    bool supports_transcript_reads() const override { return ready(); }
+    Result<TranscriptTail> read_transcript_tail(const std::string& id,
+                                                int limit) override;
+    Result<SearchHarvest> read_search_text(const std::string& id,
+                                           std::uint64_t after,
+                                           int max_events) override;
+    void refresh_credential() override { auth_.invalidate(); }
+
+    // What the last catalog walk cost, for tests and the perf probe: pages,
+    // rows on the wire, rows actually decoded, and how the read covered it.
+    struct CatalogCost {
+        std::size_t pages = 0;
+        std::size_t wire_rows = 0;
+        std::size_t decoded = 0;
+        std::size_t held = 0;
+        fleet::Coverage coverage = fleet::Coverage::Partial;
+        bool list_fallback = false;
+    };
+    CatalogCost catalog_cost() const;
 
     std::string backend_label() const override;
 
@@ -235,6 +279,50 @@ class AgentcloudClient : public Client {
                                 std::string* error, bool* refused = nullptr,
                                 std::uint64_t since_seq = 0);
 
+    // The decoded catalog this client holds, roots and children together,
+    // because the two asks that used to fetch it twice now share one walk.
+    // Shared, since the feed's thread folds pushes into it while a poll
+    // walks, and a subscription may outlive a stop by a moment.
+    struct Catalog {
+        struct Row {
+            SessionSummary summary;
+            fleet::HeldMark mark;
+            std::uint64_t written = 0;  // catalog revision of this copy
+        };
+        mutable std::mutex mu;
+        std::unordered_map<std::string, Row> rows;
+        std::vector<std::string> order;  // the server's recency order
+        std::unordered_map<std::string, std::pair<int, int>> child_tally;  // parent -> total, running
+        std::optional<double> whole_at;
+        double whole_presence = 0;
+        fleet::Presence presence;
+        fleet::AskBreaker breaker;
+        bool feed_live = false;
+        bool has_read = false;
+        double last_read = 0;
+        CatalogCost cost;
+        std::uint64_t revision = 0;
+        // Ids a push removed, by revision: a walk that began before the
+        // removal must not resurrect the row it had already read.
+        std::unordered_map<std::string, std::uint64_t> removed_at;
+    };
+    std::shared_ptr<Catalog> catalog_ = std::make_shared<Catalog>();
+    std::mutex catalog_read_mu_;  // one walk at a time, whoever asked
+    Result<bool> refresh_catalog();
+    static SessionSummary catalog_summary(const Catalog& c, const Catalog::Row& row);
+    static void rebuild_child_tally(Catalog& c);
+    // One batch of pushes folded into the held catalog, answering what the
+    // loader must redraw. A snapshot replaces; a delta never reads absence.
+    static CatalogUpdate fold_catalog_delta(Catalog& c, fleet::DeltaBatch batch,
+                                            bool snapshot);
+    // One paged control ask on a fresh socket, pages and all. `fleet`
+    // closes its window on the first page; the list fallback never sends
+    // one, because a cursor ask never streams either way.
+    Result<fleet::Walk> walk_control(
+        const char* cmd, const char* expect,
+        const std::unordered_map<std::string, fleet::HeldMark>* held,
+        bool by_recency);
+
     agentcloud::TokenCache auth_;
     agentcloud::TokenCache web_auth_;
 };
@@ -252,6 +340,18 @@ namespace agentcloud {
 std::vector<SessionSummary> parse_sessions_reply(const std::string& msg_json);
 std::vector<SessionSummary> parse_subagents_reply(const std::string& msg_json,
                                                   std::size_t limit);
+// One fleet/list row -> a summary, and the events route's own shapes.
+// Exposed because these are the halves a test can drive with no socket.
+SessionSummary summary_from_wire_row(const nlohmann::json& row);
+std::string events_path(const std::string& id, std::uint64_t cursor, int limit);
+struct EventsPage {
+    std::vector<nlohmann::json> events;
+    std::uint64_t next_cursor = 0;
+    bool has_more = false;
+};
+EventsPage events_page_from_reply(const nlohmann::json& reply,
+                                  std::uint64_t cursor, int limit);
+std::vector<std::string> searchable_lines(const std::vector<nlohmann::json>& rows);
 std::string fork_command_json(const std::string& source_session_id);
 std::string fork_with_prompt_command_json(const std::string& source_session_id,
                                           const std::string& prompt,

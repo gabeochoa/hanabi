@@ -602,6 +602,15 @@ struct SessionSummary {
     bool hidden = false;
     std::optional<int64_t> last_event_unix_ms;
     std::optional<int64_t> last_run_complete_unix_ms;
+    // The server's own tree facts (`tree` on a fleet row), when it sent a
+    // readable set: how many descendants are working, how many of those
+    // are parked (`tree.descendants.parked` -- one level down, where a
+    // reader of the top level never finds it), and what the newest parked
+    // one is waiting on. Absent is unknown, never zero.
+    std::optional<int> working_descendants;
+    std::optional<int> parked_descendants;
+    std::string parked_wait;
+    std::optional<int64_t> parked_since_unix_ms;
 };
 
 // Whether a row's own modes name the sensitive policy. The latch in

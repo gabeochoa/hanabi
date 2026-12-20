@@ -109,6 +109,49 @@ std::vector<std::pair<std::uint64_t, int>> probe_pages(const std::string& host) 
     return reply.requests;
 }
 
+struct CatalogReply {
+    std::atomic<bool> got{false};
+    std::mutex mu;
+    nlohmann::json msg;
+};
+void catalog_text(void* user, const char* text, size_t len) {
+    auto* r = static_cast<CatalogReply*>(user);
+    const auto env = nlohmann::json::parse(std::string(text, len), nullptr, false);
+    if (env.is_discarded() || !env.is_object()) return;
+    const auto msg = env.value("msg", nlohmann::json::object());
+    if (!msg.is_object() || msg.value("type", std::string()) != "probe_catalog")
+        return;
+    std::lock_guard<std::mutex> lk(r->mu);
+    r->msg = msg;
+    r->got.store(true);
+}
+// What catalog asks the harness saw, drained; or one mutation of its rows.
+nlohmann::json probe_catalog(const std::string& host,
+                             const char* cmd = "probe_catalog") {
+    CatalogReply reply;
+    const std::string url = "ws://" + host + "/ws/chat?v=1";
+    ws_config wc{};
+    wc.url = url.c_str();
+    wc.proxy_host = "";
+    wc.proxy_port = 0;
+    wc.on_text = catalog_text;
+    wc.on_close = sentinel_close;
+    wc.user = &reply;
+    ws_conn* conn = ws_open(&wc);
+    if (conn == nullptr) return {};
+    const std::string wire =
+        nlohmann::json{{"sub", 0}, {"payload", {{"cmd", cmd}}}}.dump();
+    if (!ws_send_text(conn, wire.data(), wire.size())) {
+        ws_close(conn);
+        return {};
+    }
+    for (int i = 0; i < 400 && !reply.got.load(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    ws_close(conn);
+    std::lock_guard<std::mutex> lk(reply.mu);
+    return reply.msg;
+}
+
 // How many times the harness has been attached to for `session`. A child probe
 // is one attach on its own connection, so this is the only honest answer to
 // "did the client probe the child this time" -- childProbeFailed_ says what the
@@ -157,7 +200,8 @@ int close_waits_for_a_running_callback(const std::string& host,
 
     ws_conn* conn = ws_open_owned(&wc, ownedHolder);
     if (conn == nullptr) return -1;
-    const std::string wire = R"({"sub":0,"payload":{"cmd":"list"}})";
+    const std::string wire =
+        R"({"sub":0,"payload":{"cmd":"probe_pages"}})";
     if (!ws_send_text(conn, wire.data(), wire.size())) {
         ws_close(conn);
         return -1;
@@ -809,6 +853,157 @@ int main() {
         if (pages.size() != 1) {
             std::fprintf(stderr, "a cursorless resume paged %zu times\n",
                          pages.size());
+            return 1;
+        }
+    }
+
+    // --- The catalog walks pages, then only its head -----------------------
+    {
+        client.note_app_active(true);  // present: fingerprints, not clocks
+        // The sub-agent arm above already walked the whole catalog once,
+        // two rows a page, so nothing since has asked for the whole set.
+        const auto asks = probe_catalog(host);
+        if (!asks.is_object() || asks["fleet"].size() != 2 ||
+            !asks["list"].empty()) {
+            std::fprintf(stderr, "the first catalog read was not one paged "
+                                 "fleet walk: %s\n", asks.dump().c_str());
+            return 1;
+        }
+        const auto roots = client.list_sessions();
+        const auto cost = client.catalog_cost();
+        if (!roots.ok || roots.value.size() != 3 ||
+            roots.value[0].sub_agent_count != 1 ||
+            roots.value[0].parked_descendants != 1 ||
+            cost.coverage != api::fleet::Coverage::Head || cost.pages != 1 ||
+            cost.decoded != 0) {
+            std::fprintf(stderr,
+                         "an unchanged catalog was not a one-page head: "
+                         "roots=%zu pages=%zu decoded=%zu\n",
+                         roots.value.size(), cost.pages, cost.decoded);
+            return 1;
+        }
+        (void)probe_catalog(host, "mutate_fleet");
+        const auto renamed = client.list_sessions();
+        const auto second = client.catalog_cost();
+        if (!renamed.ok || renamed.value[0].title != "renamed" ||
+            second.decoded != 1 || second.pages != 2) {
+            std::fprintf(stderr,
+                         "one changed row decoded %zu rows over %zu pages\n",
+                         second.decoded, second.pages);
+            return 1;
+        }
+        // The children came with the roots: no second ask of any kind.
+        (void)probe_catalog(host);
+        const auto kids = client.list_subagents(2000);
+        const auto quiet = probe_catalog(host);
+        if (!kids.ok || kids.value.size() != 1 || !quiet["fleet"].empty() ||
+            !quiet["list"].empty()) {
+            std::fprintf(stderr, "the children cost another catalog ask\n");
+            return 1;
+        }
+    }
+
+    // --- One held socket a session, and a redeploy redials at once ---------
+    {
+        std::atomic<int> frames{0};
+        std::atomic<bool> reconnected{false};
+        api::EventSink sink;
+        sink.on_activity = [&](const std::string& kind) {
+            if (kind == "reconnected") reconnected.store(true);
+            else frames.fetch_add(1);
+        };
+        const auto began = std::chrono::steady_clock::now();
+        auto sub = client.subscribe_events("live-local", sink);
+        while (frames.load() < 2 &&
+               std::chrono::steady_clock::now() - began < std::chrono::seconds(10))
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now() - began)
+                              .count();
+        sub->stop();
+        if (frames.load() < 2 || !reconnected.load()) {
+            std::fprintf(stderr,
+                         "the held socket did not take a frame, get drained "
+                         "and come back: frames=%d reconnected=%d\n",
+                         frames.load(), reconnected.load() ? 1 : 0);
+            return 1;
+        }
+        if (took > 4000) {
+            std::fprintf(stderr, "a redeploy redial waited %lldms\n",
+                         static_cast<long long>(took));
+            return 1;
+        }
+        if (probe_count(host, "live-local") != 2) {
+            std::fprintf(stderr, "the session was not attached exactly twice\n");
+            return 1;
+        }
+    }
+
+    // --- The catalog feed folds a push between polls -----------------------
+    {
+        std::mutex mu;
+        std::vector<api::CatalogUpdate> updates;
+        std::atomic<bool> live{false};
+        api::CatalogSink sink;
+        sink.on_update = [&](api::CatalogUpdate update) {
+            std::lock_guard<std::mutex> lock(mu);
+            updates.push_back(std::move(update));
+        };
+        sink.on_live = [&](bool on) { live.store(on); };
+        auto sub = client.subscribe_catalog(sink);
+        const auto began = std::chrono::steady_clock::now();
+        bool pushed = false;
+        while (std::chrono::steady_clock::now() - began < std::chrono::seconds(10)) {
+            {
+                std::lock_guard<std::mutex> lock(mu);
+                for (const auto& u : updates)
+                    for (const auto& r : u.roots)
+                        if (r.id == "pushed-local") pushed = true;
+            }
+            if (pushed) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        const bool was_live = live.load();
+        sub->stop();
+        std::lock_guard<std::mutex> lock(mu);
+        bool removed = false;
+        for (const auto& u : updates)
+            for (const auto& id : u.removed)
+                if (id == "old-local") removed = true;
+        if (!pushed || !removed || !was_live) {
+            std::fprintf(stderr,
+                         "the feed did not deliver its push: pushed=%d "
+                         "removed=%d live=%d updates=%zu\n",
+                         pushed ? 1 : 0, removed ? 1 : 0, was_live ? 1 : 0,
+                         updates.size());
+            return 1;
+        }
+    }
+
+    // --- Speculative reads never attach ------------------------------------
+    {
+        const int before = probe_count(host, "quiet-local");
+        const auto tail = client.read_transcript_tail("quiet-local", 3);
+        if (!tail.ok || tail.value.session.messages.size() != 3 ||
+            tail.value.complete ||
+            tail.value.session.messages.back().id != "50") {
+            std::fprintf(stderr, "the warm tail was not the newest three: "
+                                 "ok=%d n=%zu %s\n",
+                         tail.ok ? 1 : 0, tail.value.session.messages.size(),
+                         tail.error.c_str());
+            return 1;
+        }
+        const auto harvest = client.read_search_text("quiet-local", 0, 4000);
+        if (!harvest.ok || harvest.value.cursor != 50 ||
+            harvest.value.text.find("journal row 10") == std::string::npos ||
+            harvest.value.text.find("answer 40") == std::string::npos) {
+            std::fprintf(stderr, "the sweep did not page the journal: %s\n",
+                         harvest.error.c_str());
+            return 1;
+        }
+        if (probe_count(host, "quiet-local") != before) {
+            std::fprintf(stderr, "a speculative read attached and activated "
+                                 "the session\n");
             return 1;
         }
     }

@@ -14,6 +14,7 @@
 #include "tool_kinds.h"
 #include "wire_envelope.h"
 #include "wire_vocabulary.h"
+#include "live_socket_policy.h"
 
 #include <algorithm>
 #include <cctype>
@@ -35,6 +36,9 @@
 #include <cstdlib>
 #include <string_view>
 #include <cstdio>
+#include <random>
+#include <thread>
+#include <unordered_set>
 
 #ifdef HANABI_ENABLE_TLS
 #define CPPHTTPLIB_OPENSSL_SUPPORT
@@ -133,6 +137,13 @@ struct FrameQueue {
     // Nothing deliverable is a discarded json, which the callers tell apart
     // from a close by asking is_closed().
     json take_locked() {
+        // A held socket lives for hours; the strings it already handed
+        // over must not. Compaction only when the cursor has caught up,
+        // so a burst still being read keeps its indices.
+        if (next_ >= 1024 && next_ == frames.size()) {
+            frames.clear();
+            next_ = 0;
+        }
         while (next_ < frames.size()) {
             wire_envelope::Envelope env = wire_envelope::read(frames[next_++]);
             switch (env.kind) {
@@ -236,6 +247,31 @@ ws_conn* open_chat_socket(const agentcloud::AuthConfig& cfg,
     wc.on_close = fq_close_cb;
     wc.user = q.get();
     return ws_open_owned(&wc, q);  // the seam copies the headers
+}
+
+double steady_secs() {
+    return std::chrono::duration<double>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+// Jitter in [lo, hi], from one process-wide source. A dropped orchestrator
+// wakes every client at once; the jitter is what keeps their redials from
+// arriving as one herd.
+double jitter_between(double lo, double hi) {
+    static std::mutex mu;
+    static std::mt19937 rng{std::random_device{}()};
+    std::lock_guard<std::mutex> lock(mu);
+    return std::uniform_real_distribution<double>(lo, hi)(rng);
+}
+
+bool send_envelope(ws_conn* conn, int sub, json payload) {
+    const std::string wire = json{{"sub", sub}, {"payload", std::move(payload)}}.dump();
+    return ws_send_text(conn, wire.data(), wire.size());
+}
+
+json cat_auth(const std::string& token) {
+    return json{{"cat", {{"payload", token}}}};
 }
 
 // A tool's `input` is a JSON STRING of the tool's own argument object. Showing
@@ -413,6 +449,43 @@ SessionSummary summary_from_row(const json& s) {
     sum.server_archived_at_ms = int_or(s, "archived_at_unix_ms", 0);
     sum.last_event_unix_ms = wire_clock::read_event_ms(s);
     sum.last_run_complete_unix_ms = wire_clock::read_run_complete_ms(s);
+    // A fleet row carries a real clock, which is the whole reason the
+    // reference prefers it over `list`: `last_seq` is a per-session journal
+    // position, so a chatty old session outranks a quiet new one.
+    if (sum.last_event_unix_ms) sum.updated_at = *sum.last_event_unix_ms / 1000;
+    // `tree`, when the server sent a readable set. The parked count rides
+    // one level down in `descendants.parked`; a top-level reading finds
+    // nothing there, which is exactly how the reference lost it first.
+    // Counts must be whole, non-negative and consistent, or the set is
+    // unknown rather than half-believed.
+    {
+        const auto count = [](const json& j, const char* key) -> std::optional<int> {
+            if (!j.is_object() || !j.contains(key)) return std::nullopt;
+            const json& v = j.at(key);
+            if (v.is_number_unsigned() && v.get<std::uint64_t>() <= 100000000)
+                return static_cast<int>(v.get<std::uint64_t>());
+            if (v.is_number_integer() && v.get<std::int64_t>() >= 0 &&
+                v.get<std::int64_t>() <= 100000000)
+                return static_cast<int>(v.get<std::int64_t>());
+            return std::nullopt;
+        };
+        const json& tree = obj_at(s, "tree");
+        const auto working = count(tree, "working_descendants");
+        const auto total = count(tree, "tree_working");
+        if (!str_or(tree, "root", "").empty() && working && total &&
+            *working <= *total) {
+            sum.working_descendants = working;
+            auto parked = count(obj_at(tree, "descendants"), "parked");
+            if (!parked) parked = count(tree, "parked_descendants");
+            if (parked && *parked <= *working) sum.parked_descendants = parked;
+            sum.parked_wait = str_or(tree, "parked_wait", "");
+            if (sum.parked_wait.find_first_not_of(" \t\r\n") ==
+                std::string::npos)
+                sum.parked_wait.clear();
+            sum.parked_since_unix_ms =
+                wire_clock::read_ms(tree, "parked_since_unix_ms");
+        }
+    }
     apply_state(s, sum);
     return sum;
 }
@@ -881,6 +954,10 @@ std::string AgentcloudClient::round_trip(const std::string& payload_json,
 
 namespace agentcloud {
 
+SessionSummary summary_from_wire_row(const nlohmann::json& row) {
+    return summary_from_row(row);
+}
+
 std::vector<SessionSummary> parse_sessions_reply(const std::string& msg_json) {
     json msg = json::parse(msg_json, nullptr, false);
     if (msg.is_discarded() || !msg.contains("sessions") ||
@@ -1085,29 +1162,972 @@ void parse_session_brakes(const std::string& hello_json, Session& out) {
 
 }  // namespace agentcloud
 
-Result<std::vector<SessionSummary>> AgentcloudClient::list_sessions() {
-    std::string error;
-    const std::string msg_json =
-        round_trip(R"({"cmd":"list"})", "sessions", &error);
-    if (msg_json.empty())
-        return Result<std::vector<SessionSummary>>::failure(error);
+// --- The catalog: one walk, held -------------------------------------------
+//
+// `list_sessions` and `list_subagents` are two readings of one decoded
+// catalog, not two asks. A read walks `fleet` a page at a time -- the head
+// of it when a recent whole walk vouches for the rest, the whole of it
+// when none does -- and decodes only the rows whose fingerprint moved.
+// When `fleet` does not answer, the paged `list` fallback runs on a fresh
+// socket, because a server still writing a timed-out reply would queue
+// the fallback behind it; the whole-set list ask is never sent again,
+// since the server refuses it past its own cap and a page cursor reaches
+// the same rows inside stated bounds.
 
-    auto rows = agentcloud::parse_sessions_reply(msg_json);
-    if (rows.empty())
+Result<fleet::Walk> AgentcloudClient::walk_control(
+    const char* cmd, const char* expect,
+    const std::unordered_map<std::string, fleet::HeldMark>* held,
+    bool by_recency) {
+    const auto& cfg = auth_.config();
+    std::string auth_err;
+    const auto token = auth_.get(&auth_err);
+    if (token.empty()) return Result<fleet::Walk>::failure(auth_err);
+    const auto qOwned = std::make_shared<FrameQueue>();
+    FrameQueue& q = *qOwned;
+    const std::string url = ws_chat_url(cfg);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
+    if (conn == nullptr)
+        return Result<fleet::Walk>::failure("could not parse " + url);
+    struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
+    const bool is_fleet = std::string(cmd) == "fleet";
+    return fleet::walk_pages(
+        [&](const std::optional<json>& cursor) -> Result<fleet::Page> {
+            json payload = {{"cmd", cmd},
+                            {"auth", cat_auth(token.value)},
+                            {"page", fleet::page_ask(fleet::kPageLimit, cursor,
+                                                     is_fleet)}};
+            if (!send_envelope(conn, 0, std::move(payload)))
+                return Result<fleet::Page>::failure(
+                    "socket closed before the catalog ask was sent");
+            const json msg = q.wait_for_type(expect, fleet::kReplyTimeoutSecs);
+            if (msg.is_discarded()) {
+                if (q.is_closed()) {
+                    auth_.invalidate();
+                    return Result<fleet::Page>::failure("connection closed: " +
+                                                         q.why_closed());
+                }
+                return Result<fleet::Page>::failure(
+                    "timed out after " +
+                    std::to_string(fleet::kReplyTimeoutSecs) +
+                    "s waiting for '" + expect + "'");
+            }
+            if (str_or(msg, "type", "") == "error") {
+                auth_.invalidate();
+                return Result<fleet::Page>::failure(
+                    "server error: " + str_or(msg, "message", "(no message)"));
+            }
+            auto page = fleet::page_from_reply(msg);
+            if (!page)
+                return Result<fleet::Page>::failure(
+                    "catalog reply carried no sessions page");
+            return Result<fleet::Page>::success(std::move(*page));
+        },
+        held, by_recency);
+}
+
+SessionSummary AgentcloudClient::catalog_summary(const Catalog& c,
+                                                 const Catalog::Row& row) {
+    SessionSummary out = row.summary;
+    if (auto it = c.child_tally.find(out.id); it != c.child_tally.end()) {
+        out.sub_agent_count = it->second.first;
+        out.sub_agent_running_count = it->second.second;
+    }
+    return out;
+}
+
+void AgentcloudClient::rebuild_child_tally(Catalog& c) {
+    c.child_tally.clear();
+    for (const auto& [id, row] : c.rows) {
+        (void)id;
+        if (row.summary.parent_id.empty()) continue;
+        auto& tally = c.child_tally[row.summary.parent_id];
+        ++tally.first;
+        if (row.summary.state == ThreadState::Running) ++tally.second;
+    }
+}
+
+Result<bool> AgentcloudClient::refresh_catalog() {
+    std::lock_guard<std::mutex> read_lock(catalog_read_mu_);
+    Catalog& c = *catalog_;
+    const double now = steady_secs();
+    std::unordered_map<std::string, fleet::HeldMark> marks;
+    bool by_recency = false;
+    bool head_vouched = false;
+    bool asks_fleet = true;
+    std::uint64_t started_at = 0;
+    {
+        std::lock_guard<std::mutex> lock(c.mu);
+        started_at = c.revision;
+        asks_fleet = c.breaker.asks(now);
+        by_recency = c.feed_live || !c.presence.is_present();
+        head_vouched =
+            c.has_read && c.whole_at &&
+            fleet::whole_walk_vouches(now - *c.whole_at,
+                                      c.presence.seconds(now) - c.whole_presence,
+                                      c.feed_live);
+        // Fingerprints are useful on every walk. Only an early stop needs
+        // a recent whole walk to vouch for the rows beyond the head.
+        marks.reserve(c.rows.size());
+        for (const auto& [id, row] : c.rows) marks.emplace(id, row.mark);
+    }
+    std::optional<fleet::Walk> walk;
+    fleet::Coverage coverage = fleet::Coverage::Partial;
+    bool fallback = false;
+    std::string fleet_error;
+    if (asks_fleet) {
+        auto read = walk_control("fleet", "fleet",
+                                 head_vouched ? &marks : nullptr, by_recency);
+        if (read.ok) {
+            walk = std::move(read.value);
+            coverage = walk->coverage();
+            std::lock_guard<std::mutex> lock(c.mu);
+            c.breaker.note_answered();
+        } else {
+            fleet_error = read.error;
+            if (fleet::no_reply(read.error)) {
+                std::lock_guard<std::mutex> lock(c.mu);
+                c.breaker.note_no_reply(now);
+            }
+        }
+    }
+    if (!walk) {
+        fallback = true;
+        // `list` may answer short and says nothing about completeness, so
+        // its read stays partial however cleanly the cursor closed.
+        auto read = walk_control("list", "sessions", nullptr, false);
+        if (!read.ok)
+            return Result<bool>::failure(fleet_error.empty() ? read.error
+                                                             : fleet_error +
+                                                                   "; list fallback: " +
+                                                                   read.error);
+        walk = std::move(read.value);
+        coverage = fleet::Coverage::Partial;
+    }
+    const std::size_t pages = walk->pages.size();
+    const std::size_t wire_rows = walk->received;
+    fleet::Folded folded = fleet::fold_pages(std::move(walk->pages));
+
+    // Decode outside the lock, and only what moved. An unchanged row keeps
+    // the summary already held, which is most of a catalog on most polls.
+    struct ReadRow {
+        std::string id;
+        std::optional<Catalog::Row> decoded;  // absent: held unchanged
+    };
+    std::vector<ReadRow> read;
+    read.reserve(folded.rows.size());
+    std::size_t decoded = 0;
+    for (const json& wire : folded.rows) {
+        const std::string id = fleet::row_id(wire);
+        if (id.empty()) continue;
+        const fleet::RowDigest digest = fleet::row_digest(wire);
+        if (auto it = marks.find(id);
+            it != marks.end() && it->second.digest == digest) {
+            read.push_back({id, std::nullopt});
+            continue;
+        }
+        SessionSummary summary = summary_from_row(wire);
+        if (summary.id.empty()) continue;
+        ++decoded;
+        read.push_back({id, Catalog::Row{std::move(summary),
+                                         fleet::HeldMark{digest, fleet::recency_ms(wire)},
+                                         0}});
+    }
+
+    std::lock_guard<std::mutex> lock(c.mu);
+    ++c.revision;
+    const std::uint64_t revision = c.revision;
+    std::unordered_set<std::string> read_ids;
+    read_ids.reserve(read.size());
+    for (const ReadRow& r : read) read_ids.insert(r.id);
+    std::vector<std::string> order;
+    order.reserve(read.size() + (coverage != fleet::Coverage::Whole ? c.order.size() : 0));
+    std::unordered_set<std::string> placed;
+    placed.reserve(order.capacity());
+    // A push that landed while this walk ran is newer than the page that
+    // named its row, so the held copy -- or its removal -- wins. Rows the
+    // walk never saw but a push did go first: they just moved.
+    std::unordered_map<std::string, Catalog::Row> next;
+    // A partial read doesn't prove an omitted row left. Only a whole walk
+    // may replace the held set.
+    const bool head = coverage != fleet::Coverage::Whole;
+    if (!head) next.reserve(read.size());
+    for (const std::string& id : c.order) {
+        const auto it = c.rows.find(id);
+        if (it != c.rows.end() && it->second.written > started_at &&
+            read_ids.count(id) == 0) {
+            order.push_back(id);
+            placed.insert(id);
+            if (!head) next[id] = it->second;
+        }
+    }
+    for (ReadRow& r : read) {
+        if (auto gone = c.removed_at.find(r.id);
+            gone != c.removed_at.end() && gone->second > started_at) {
+            if (head) c.rows.erase(r.id);
+            continue;
+        }
+        if (!placed.insert(r.id).second) continue;
+        order.push_back(r.id);
+        const auto held = c.rows.find(r.id);
+        if (held != c.rows.end() && held->second.written > started_at) {
+            if (!head) next[r.id] = held->second;
+        } else if (r.decoded) {
+            r.decoded->written = revision;
+            (head ? c.rows : next)[r.id] = std::move(*r.decoded);
+        } else if (held != c.rows.end() && !head) {
+            next[r.id] = held->second;
+        }
+    }
+    if (head) {
+        for (const std::string& id : c.order)
+            if (placed.count(id) == 0 && c.rows.count(id) != 0)
+                order.push_back(id);
+    } else {
+        c.rows = std::move(next);
+    }
+    c.order = std::move(order);
+    rebuild_child_tally(c);
+    c.has_read = true;
+    c.last_read = now;
+    if (coverage == fleet::Coverage::Whole) {
+        c.whole_at = now;
+        c.whole_presence = c.presence.seconds(now);
+        // Removals older than a whole walk have nothing left to guard.
+        std::erase_if(c.removed_at, [&](const auto& e) {
+            return e.second <= started_at;
+        });
+    }
+    c.cost = CatalogCost{pages, wire_rows, decoded, c.rows.size(), coverage,
+                         fallback};
+    return Result<bool>::success(true);
+}
+
+AgentcloudClient::CatalogCost AgentcloudClient::catalog_cost() const {
+    std::lock_guard<std::mutex> lock(catalog_->mu);
+    return catalog_->cost;
+}
+
+void AgentcloudClient::note_app_active(bool active) {
+    std::lock_guard<std::mutex> lock(catalog_->mu);
+    catalog_->presence.note(active, steady_secs());
+}
+
+CatalogUpdate AgentcloudClient::fold_catalog_delta(Catalog& c,
+                                                   fleet::DeltaBatch batch,
+                                                   bool snapshot) {
+    // Decode before the lock; the lock is for the fold, not the JSON.
+    std::vector<std::pair<Catalog::Row, bool>> decoded;  // row, carried tree
+    decoded.reserve(batch.upserts.size());
+    for (const json& wire : batch.upserts) {
+        SessionSummary summary = summary_from_row(wire);
+        if (summary.id.empty()) continue;
+        decoded.emplace_back(Catalog::Row{
+            std::move(summary),
+            fleet::HeldMark{fleet::row_digest(wire), fleet::recency_ms(wire)}, 0},
+            wire.contains("tree"));
+    }
+    std::lock_guard<std::mutex> lock(c.mu);
+    ++c.revision;
+    const std::uint64_t revision = c.revision;
+    CatalogUpdate out;
+    out.snapshot = snapshot;
+    if (snapshot) {
+        c.rows.clear();
+        c.order.clear();
+        c.removed_at.clear();
+        for (auto& [row, carried_tree] : decoded) {
+            (void)carried_tree;
+            row.written = revision;
+            if (c.rows.emplace(row.summary.id, row).second)
+                c.order.push_back(row.summary.id);
+        }
+        rebuild_child_tally(c);
+        c.has_read = true;
+        c.last_read = steady_secs();
+        c.whole_at = c.last_read;
+        c.whole_presence = c.presence.seconds(c.last_read);
+        for (const std::string& id : c.order) {
+            const Catalog::Row& row = c.rows.at(id);
+            (row.summary.parent_id.empty() ? out.roots : out.children)
+                .push_back(catalog_summary(c, row));
+        }
+        return out;
+    }
+    std::vector<std::string> affected_roots;
+    const auto note_root = [&](const std::string& id) {
+        if (!id.empty() &&
+            std::find(affected_roots.begin(), affected_roots.end(), id) ==
+                affected_roots.end())
+            affected_roots.push_back(id);
+    };
+    std::vector<std::string> changed;
+    for (const std::string& id : batch.removed) {
+        if (auto it = c.rows.find(id); it != c.rows.end()) {
+            note_root(it->second.summary.parent_id);
+            c.rows.erase(it);
+        }
+        c.removed_at[id] = revision;
+        out.removed.push_back(id);
+    }
+    for (auto& [row, carried_tree] : decoded) {
+        if (auto it = c.rows.find(row.summary.id); it != c.rows.end()) {
+            note_root(it->second.summary.parent_id);
+            // The push omitted the tree, so the held copy stands.
+            if (!carried_tree) {
+                row.summary.working_descendants = it->second.summary.working_descendants;
+                row.summary.parked_descendants = it->second.summary.parked_descendants;
+                row.summary.parked_wait = it->second.summary.parked_wait;
+                row.summary.parked_since_unix_ms = it->second.summary.parked_since_unix_ms;
+            }
+        }
+        row.written = revision;
+        changed.push_back(row.summary.id);
+        if (row.summary.parent_id.empty()) note_root(row.summary.id);
+        else note_root(row.summary.parent_id);
+        c.rows[row.summary.id] = std::move(row);
+        c.removed_at.erase(changed.back());
+    }
+    // Changed rows first, in the batch's own order; the rest keep theirs.
+    std::unordered_set<std::string> placed(changed.begin(), changed.end());
+    std::vector<std::string> order = changed;
+    order.reserve(c.order.size() + changed.size());
+    for (const std::string& id : c.order)
+        if (placed.count(id) == 0 && c.rows.count(id) != 0) order.push_back(id);
+    c.order = std::move(order);
+    rebuild_child_tally(c);
+    for (const std::string& id : changed) {
+        const Catalog::Row& row = c.rows.at(id);
+        if (!row.summary.parent_id.empty())
+            out.children.push_back(catalog_summary(c, row));
+    }
+    for (const std::string& id : affected_roots)
+        if (auto it = c.rows.find(id);
+            it != c.rows.end() && it->second.summary.parent_id.empty())
+            out.roots.push_back(catalog_summary(c, it->second));
+    return out;
+}
+
+
+Result<std::vector<SessionSummary>> AgentcloudClient::list_sessions() {
+    auto refreshed = refresh_catalog();
+    if (!refreshed.ok)
+        return Result<std::vector<SessionSummary>>::failure(refreshed.error);
+    std::lock_guard<std::mutex> lock(catalog_->mu);
+    std::vector<SessionSummary> out;
+    out.reserve(catalog_->order.size());
+    for (const std::string& id : catalog_->order) {
+        const auto it = catalog_->rows.find(id);
+        if (it != catalog_->rows.end() && it->second.summary.parent_id.empty())
+            out.push_back(catalog_summary(*catalog_, it->second));
+    }
+    if (out.empty())
         return Result<std::vector<SessionSummary>>::failure(
-            "sessions reply had no readable sessions");
-    return Result<std::vector<SessionSummary>>::success(std::move(rows));
+            "catalog walk had no readable sessions");
+    return Result<std::vector<SessionSummary>>::success(std::move(out));
 }
 
 Result<std::vector<SessionSummary>> AgentcloudClient::list_subagents(
     std::size_t limit) {
-    std::string error;
-    const std::string msg_json =
-        round_trip(R"({"cmd":"list"})", "sessions", &error);
-    if (msg_json.empty())
-        return Result<std::vector<SessionSummary>>::failure(error);
-    return Result<std::vector<SessionSummary>>::success(
-        agentcloud::parse_subagents_reply(msg_json, limit));
+    // The children arrived with the roots. A fresh catalog answers this
+    // with no wire at all; a stale one takes the same paged walk the roots
+    // would, never a second whole ask of its own.
+    bool fresh = false;
+    {
+        std::lock_guard<std::mutex> lock(catalog_->mu);
+        fresh = catalog_->has_read &&
+                steady_secs() - catalog_->last_read < fleet::kPollSecs;
+    }
+    if (!fresh) {
+        auto refreshed = refresh_catalog();
+        if (!refreshed.ok)
+            return Result<std::vector<SessionSummary>>::failure(refreshed.error);
+    }
+    std::lock_guard<std::mutex> lock(catalog_->mu);
+    std::vector<SessionSummary> out;
+    out.reserve(std::min(limit, catalog_->order.size()));
+    for (const std::string& id : catalog_->order) {
+        if (out.size() == limit) break;
+        const auto it = catalog_->rows.find(id);
+        if (it != catalog_->rows.end() && !it->second.summary.parent_id.empty())
+            out.push_back(catalog_summary(*catalog_, it->second));
+    }
+    return Result<std::vector<SessionSummary>>::success(std::move(out));
+}
+
+// --- Held sockets ----------------------------------------------------------
+//
+// One per admitted open session, and one for the catalog. Both run on their
+// own thread with their own credential cache, because a subscription may be
+// stopped from a detached thread while the client that made it is already
+// gone. Stopping is a flag every wait polls, never a close from another
+// thread: the worker owns its socket, so there is no second handshake to
+// refuse and no dropped socket nobody released.
+
+namespace {
+
+struct ThreadSubscription : EventSubscription {
+    std::shared_ptr<std::atomic<bool>> stopped =
+        std::make_shared<std::atomic<bool>>(false);
+    std::thread worker;
+    std::mutex stop_mu;
+    void stop() override {
+        stopped->store(true);
+        std::lock_guard<std::mutex> lock(stop_mu);
+        if (worker.joinable() && worker.get_id() != std::this_thread::get_id())
+            worker.join();
+    }
+    ~ThreadSubscription() override { stop(); }
+};
+
+bool sleep_unless_stopped(double secs, const std::atomic<bool>& stopped) {
+    const auto until = std::chrono::steady_clock::now() +
+                       std::chrono::duration<double>(secs);
+    while (!stopped.load() && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    return !stopped.load();
+}
+
+// The next message, waking often enough that a stop is prompt. A discarded
+// json means "nothing yet"; the queue itself says whether it closed.
+json next_message(FrameQueue& q) {
+    return q.wait_for_next(std::chrono::steady_clock::now() +
+                           std::chrono::milliseconds(100));
+}
+
+std::mutex& pacer_mu() {
+    static std::mutex mu;
+    return mu;
+}
+live::RedialPacer& redial_pacer() {
+    static live::RedialPacer pacer;
+    return pacer;
+}
+
+}  // namespace
+
+std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_events(
+    const std::string& session_id, EventSink sink) {
+    auto sub = std::make_unique<ThreadSubscription>();
+    const auto stopped = sub->stopped;
+    const agentcloud::AuthConfig cfg = auth_.config();
+    const agentcloud::Token seed = auth_.cached();
+    sub->worker = std::thread([cfg, seed, session_id, sink, stopped] {
+        agentcloud::TokenCache auth(cfg);  // minted here, never on the caller's thread
+        if (!seed.empty()) auth.seed(seed);
+        live::ReconnectGovernor governor;
+        int attempt = 0;
+        bool connected_once = false;
+        while (!stopped->load()) {
+            std::string code;
+            std::string message;
+            bool immediate = false;
+            {
+                std::string auth_err;
+                const auto token = auth.get(&auth_err);
+                const auto qOwned = std::make_shared<FrameQueue>();
+                FrameQueue& q = *qOwned;
+                ws_conn* conn = token.empty()
+                                    ? nullptr
+                                    : open_chat_socket(cfg, ws_chat_url(cfg), qOwned);
+                struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
+                bool attached = false;
+                if (conn == nullptr) {
+                    message = auth_err.empty() ? "could not dial the chat socket"
+                                               : auth_err;
+                } else if (!send_envelope(
+                               conn, 1,
+                               json{{"cmd", "attach"},
+                                    {"session_id", session_id},
+                                    {"auth", cat_auth(token.value)}})) {
+                    message = "socket closed before attach was sent";
+                } else {
+                    // One reader for the connection's whole life: the hello,
+                    // then the frames. Nothing else can dial this session
+                    // beside it, because this loop is the session's socket.
+                    const double hello_by = steady_secs() + kReplyTimeoutSecs;
+                    while (!stopped->load()) {
+                        if (!attached && steady_secs() > hello_by) {
+                            message = "timed out waiting for 'hello'";
+                            break;
+                        }
+                        const json msg = next_message(q);
+                        if (msg.is_discarded()) {
+                            if (!q.is_closed()) continue;
+                            message = q.why_closed();
+                            // A detach the envelope reader turned into a close
+                            // keeps its reason in the words: "detached:
+                            // host_draining" for the coded three arrives as
+                            // an error first, and the rest are bare closes.
+                            if (message.find("detached:") != std::string::npos)
+                                code = message.substr(message.find(':') + 2);
+                            break;
+                        }
+                        const std::string type = str_or(msg, "type", "");
+                        if (type == "error") {
+                            code = str_or(msg, "code", "");
+                            message = str_or(msg, "message", "(no message)");
+                            // A move the server asked for says nothing
+                            // about the credential; dropping it would put
+                            // a mint in front of every redeploy redial.
+                            if (!live::planned_move_code(code)) auth.invalidate();
+                            break;
+                        }
+                        if (type == "hello" && !attached) {
+                            attached = true;
+                            attempt = 0;
+                            // A reconnect catches the pane up at once; the
+                            // first hello does not, because the load that
+                            // opened the tab is already fetching it.
+                            if (connected_once) sink.emit_activity("reconnected");
+                            connected_once = true;
+                            continue;
+                        }
+                        if (type != "frame" || !attached) continue;
+                        // Durable frames only. Ephemeral deltas are the
+                        // tokens of a block still being written, and the
+                        // catch-up reads durable rows, so waking it for
+                        // tokens would page a transcript that has not
+                        // gained a row yet.
+                        if (str_or(msg, "frame", "") == "durable")
+                            sink.emit_activity(
+                                str_or(obj_at(msg, "event"), "type", "frame"));
+                    }
+                }
+            }
+            if (stopped->load()) return;
+            if (live::terminal_refusal(code, message)) {
+                sink.emit_error(message);
+                return;
+            }
+            const bool planned = live::planned_move_code(code);
+            immediate = planned;
+            const auto decision = governor.admit(
+                planned ? live::ReconnectGovernor::Cause::PlannedMove
+                        : live::ReconnectGovernor::Cause::Fault,
+                immediate, attempt + 1, steady_secs());
+            if (decision.charged) ++attempt;
+            if (decision.give_up || attempt > live::kMaxAttempts) {
+                sink.emit_error(decision.give_up
+                                    ? decision.reason
+                                    : "gave up after " +
+                                          std::to_string(live::kMaxAttempts) +
+                                          " attempts: " + message);
+                return;
+            }
+            double delay = decision.wait_secs > 0
+                               ? decision.wait_secs * jitter_between(0.7, 1.3)
+                               : 0;
+            if (delay == 0) {
+                std::lock_guard<std::mutex> lock(pacer_mu());
+                delay = redial_pacer().slot(steady_secs(), jitter_between(0, 1));
+            }
+            if (!sleep_unless_stopped(delay, *stopped)) return;
+            // A closed tab is never redialled: the stop flag is the tab
+            // closing, and it was just checked after the wait as well.
+        }
+    });
+    return sub;
+}
+
+std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_catalog(
+    CatalogSink sink) {
+    auto sub = std::make_unique<ThreadSubscription>();
+    const auto stopped = sub->stopped;
+    const agentcloud::AuthConfig cfg = auth_.config();
+    const auto catalog = catalog_;
+    const agentcloud::Token seed = auth_.cached();
+    sub->worker = std::thread([cfg, seed, sink, stopped, catalog] {
+        agentcloud::TokenCache auth(cfg);
+        if (!seed.empty()) auth.seed(seed);
+        const auto set_live = [&](bool on) {
+            {
+                std::lock_guard<std::mutex> lock(catalog->mu);
+                if (catalog->feed_live == on) return;
+                catalog->feed_live = on;
+            }
+            if (sink.on_live) sink.on_live(on);
+        };
+        int failures = 0;
+        while (!stopped->load()) {
+            bool subscribed = false;
+            bool short_lived = false;
+            {
+                bool asks = true;
+                {
+                    std::lock_guard<std::mutex> lock(catalog->mu);
+                    asks = catalog->breaker.asks(steady_secs());
+                }
+                std::string auth_err;
+                const auto token = asks ? auth.get(&auth_err)
+                                        : agentcloud::Token{};
+                const auto qOwned = std::make_shared<FrameQueue>();
+                FrameQueue& q = *qOwned;
+                ws_conn* conn = token.empty()
+                                    ? nullptr
+                                    : open_chat_socket(cfg, ws_chat_url(cfg), qOwned);
+                struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
+                if (conn != nullptr &&
+                    send_envelope(conn, 0,
+                                  json{{"cmd", "fleet"},
+                                       {"auth", cat_auth(token.value)},
+                                       {"page", fleet::page_ask(
+                                                    fleet::kFeedOpeningLimit,
+                                                    std::nullopt, true)}})) {
+                    fleet::DeltaCoalescer pending;
+                    std::optional<double> flush_at;
+                    double subscribed_at = 0;
+                    const double reply_by = steady_secs() + fleet::kReplyTimeoutSecs;
+                    const auto deliver = [&] {
+                        flush_at.reset();
+                        if (pending.empty()) return;
+                        CatalogUpdate update = AgentcloudClient::fold_catalog_delta(
+                            *catalog, pending.take(), false);
+                        if (sink.on_update) sink.on_update(std::move(update));
+                    };
+                    while (!stopped->load()) {
+                        if (!subscribed && steady_secs() > reply_by) {
+                            std::lock_guard<std::mutex> lock(catalog->mu);
+                            catalog->breaker.note_no_reply(steady_secs());
+                            break;
+                        }
+                        if (flush_at && steady_secs() >= *flush_at) deliver();
+                        const json msg = next_message(q);
+                        if (msg.is_discarded()) {
+                            if (q.is_closed()) break;
+                            continue;
+                        }
+                        const std::string type = str_or(msg, "type", "");
+                        if (type == "error") {
+                            auth.invalidate();
+                            if (!subscribed) break;
+                            continue;  // a push-time error is not the feed dying
+                        }
+                        if (type == "fleet") {
+                            auto page = fleet::page_from_reply(msg);
+                            if (!page) continue;
+                            if (!subscribed) {
+                                subscribed = true;
+                                subscribed_at = steady_secs();
+                                failures = 0;
+                                std::lock_guard<std::mutex> lock(catalog->mu);
+                                catalog->breaker.note_answered();
+                            }
+                            if (page->whole_snapshot()) {
+                                // Too old to page. The snapshot replaces,
+                                // pending pushes it supersedes go, and the
+                                // feed is not live: nothing says deltas
+                                // follow a legacy serve.
+                                pending = fleet::DeltaCoalescer{};
+                                flush_at.reset();
+                                fleet::DeltaBatch batch;
+                                batch.upserts = std::move(page->sessions);
+                                CatalogUpdate update =
+                                    AgentcloudClient::fold_catalog_delta(
+                                        *catalog, std::move(batch), true);
+                                if (sink.on_update)
+                                    sink.on_update(std::move(update));
+                            } else {
+                                set_live(true);
+                                pending.add(std::move(page->sessions), {});
+                                if (!flush_at)
+                                    flush_at = steady_secs() + fleet::kFeedCoalesceSecs;
+                            }
+                        } else if (type == "fleet_delta") {
+                            std::vector<json> upserts;
+                            std::vector<std::string> removed;
+                            if (msg.contains("upserts") && msg.at("upserts").is_array())
+                                upserts.assign(msg.at("upserts").begin(),
+                                               msg.at("upserts").end());
+                            if (msg.contains("removed") && msg.at("removed").is_array())
+                                for (const json& id : msg.at("removed"))
+                                    if (id.is_string())
+                                        removed.push_back(id.get<std::string>());
+                            pending.add(std::move(upserts), std::move(removed));
+                            if (!flush_at)
+                                flush_at = steady_secs() + fleet::kFeedCoalesceSecs;
+                        }
+                    }
+                    if (subscribed) {
+                        deliver();
+                        short_lived =
+                            steady_secs() - subscribed_at < fleet::kFeedShortLivedSecs;
+                    }
+                }
+            }
+            set_live(false);
+            if (stopped->load()) return;
+            if (subscribed && !short_lived) {
+                failures = 0;
+                continue;  // it ran, then dropped: redial at once
+            }
+            // A connection that drops inside half a minute counts too, or
+            // a proxy that hangs up on every subscribe gets redialled at
+            // the rate it answers, one opening page each time.
+            if (++failures >= fleet::kFeedMaxFailures) return;
+            if (!sleep_unless_stopped(fleet::feed_backoff_base(failures) *
+                                          jitter_between(0.7, 1.3),
+                                      *stopped))
+                return;
+        }
+    });
+    return sub;
+}
+
+// --- The non-activating events route ---------------------------------------
+//
+// `GET /sessions/{id}/events` claims no residency, takes no lease and
+// rebinds no harness, which is the only reason speculative reads may use
+// it. The socket's `page` verb is post-attach, and attaching activates:
+// one activation a session, hundreds of times, to warm a cache or build a
+// search corpus is exactly the cost these reads must not pay.
+//
+// The route parses strictly. The cursor is `cursor`, never `after`; a
+// limit outside 1...500 is refused rather than clamped, so it is clamped
+// here; the reply's cursor is `next_cursor`; and `has_more`, not an empty
+// page, says whether more follows, because a filtered page can be empty
+// while its cursor advances. The credential rides `crypto_auth_tokens`,
+// the one header the route reads.
+
+namespace agentcloud {
+
+std::string events_path(const std::string& id, std::uint64_t cursor, int limit) {
+    return "/sessions/" + percent_encode(id) +
+           "/events?cursor=" + std::to_string(cursor) +
+           "&limit=" + std::to_string(std::clamp(limit, 1, 500));
+}
+
+EventsPage events_page_from_reply(const nlohmann::json& reply,
+                                  std::uint64_t cursor, int limit) {
+    EventsPage out;
+    out.next_cursor = cursor;
+    if (!reply.is_object()) return out;
+    if (reply.contains("events") && reply.at("events").is_array())
+        out.events.assign(reply.at("events").begin(), reply.at("events").end());
+    if (reply.contains("next_cursor") && reply.at("next_cursor").is_number_integer() &&
+        reply.at("next_cursor").get<std::int64_t>() >= 0)
+        out.next_cursor =
+            static_cast<std::uint64_t>(reply.at("next_cursor").get<std::int64_t>());
+    else if (reply.contains("next_cursor") &&
+             reply.at("next_cursor").is_number_unsigned())
+        out.next_cursor = reply.at("next_cursor").get<std::uint64_t>();
+    else
+        for (const json& row : out.events)
+            if (row.is_object() && row.contains("seq") &&
+                row.at("seq").is_number_integer() &&
+                row.at("seq").get<std::int64_t>() > 0)
+                out.next_cursor = std::max(
+                    out.next_cursor,
+                    static_cast<std::uint64_t>(row.at("seq").get<std::int64_t>()));
+    out.has_more = reply.contains("has_more") && reply.at("has_more").is_boolean()
+                       ? reply.at("has_more").get<bool>()
+                       : static_cast<int>(out.events.size()) >= limit;
+    return out;
+}
+
+// The searchable words one page of journal rows contributes. A row is not
+// an event: every string worth keeping lives one level in, under `event`,
+// and reading the row as the event yields an empty corpus that still
+// records itself as current.
+std::vector<std::string> searchable_lines(const std::vector<nlohmann::json>& rows) {
+    std::vector<std::string> out;
+    for (const json& row : rows) {
+        const json& event = obj_at(row, "event");
+        if (event.empty()) continue;
+        std::string line;
+        const auto add = [&](const std::string& value) {
+            if (value.empty()) return;
+            if (!line.empty()) line += ' ';
+            line += value;
+        };
+        for (const char* key :
+             {"text", "title", "subject", "headline", "name", "tool", "input", "output"})
+            add(str_or(event, key, ""));
+        for (const char* key : {"block", "status", "delta", "result"}) {
+            const json& nested = obj_at(event, key);
+            for (const char* inner :
+                 {"text", "subject", "headline", "name", "input", "output"})
+                add(str_or(nested, inner, ""));
+        }
+        if (!line.empty()) out.push_back(std::move(line));
+    }
+    return out;
+}
+
+}  // namespace agentcloud
+
+namespace {
+
+struct EventsFailure {
+    std::string message;
+    int status = 0;
+    bool auth = false;
+    bool barren = false;
+};
+
+// One page, or the typed reason there is none. A 404 and a coded refusal
+// are the route's own answer about that session; everything else may be
+// the route, and a sweep counts only the second kind toward its cutoff.
+Result<agentcloud::EventsPage> read_events_page(agentcloud::TokenCache& auth,
+                                                const std::string& id,
+                                                std::uint64_t cursor, int limit,
+                                                EventsFailure* failure) {
+    const auto fail = [&](EventsFailure f) {
+        if (failure != nullptr) *failure = f;
+        return Result<agentcloud::EventsPage>::failure(f.message);
+    };
+    const auto& cfg = auth.config();
+    std::string auth_err;
+    const auto token = auth.get(&auth_err);
+    if (token.empty())
+        return fail({"could not mint a credential: " + auth_err, 0, false, false});
+    httplib::Client client(("http://" + cfg.host).c_str());
+    if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
+        client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
+    client.set_connection_timeout(5, 0);
+    client.set_read_timeout(30, 0);
+    const httplib::Headers headers{{"crypto_auth_tokens", token.value},
+                                   {"User-Agent", agentcloud::user_agent()}};
+    auto res = client.Get(agentcloud::events_path(id, cursor, limit).c_str(), headers);
+    if (!res) return fail({"could not reach the events route", 0, false, false});
+    if (res->status != 200) {
+        const std::string code = res->get_header_value("x-agentcloud-error-code");
+        EventsFailure f;
+        f.status = res->status;
+        f.auth = code.empty() && (res->status == 401 || res->status == 403);
+        f.barren = !code.empty() || res->status == 404;
+        f.message = res->status == 404
+                        ? "the server has no record of that conversation"
+                        : "the events route refused the request (HTTP " +
+                              std::to_string(res->status) +
+                              (code.empty() ? ")" : ", " + code + ")");
+        return fail(f);
+    }
+    const json reply = json::parse(res->body, nullptr, false);
+    if (reply.is_discarded() || !reply.is_object())
+        return fail({"the events route sent a reply this build could not read",
+                     200, false, false});
+    return Result<agentcloud::EventsPage>::success(
+        agentcloud::events_page_from_reply(reply, cursor, std::clamp(limit, 1, 500)));
+}
+
+}  // namespace
+
+Result<TranscriptTail> AgentcloudClient::read_transcript_tail(const std::string& id,
+                                                              int limit) {
+    // Forward from the journal start, keeping the last `limit` rows. A seq
+    // is not an event count -- 656 durable events can spread over 264,653
+    // seqs -- so starting `limit` below the head returns almost nothing
+    // and calls it the newest. Every early exit refuses, because a window
+    // missing rows off the new end cannot be described honestly.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        std::uint64_t cursor = 0;
+        std::vector<json> window;
+        bool dropped = false;
+        EventsFailure failure;
+        bool failed = false;
+        for (int pages = 0; pages < 40; ++pages) {
+            auto page = read_events_page(auth_, id, cursor, 500, &failure);
+            if (!page.ok) { failed = true; break; }
+            for (json& row : page.value.events) window.push_back(std::move(row));
+            if (static_cast<int>(window.size()) > limit) {
+                window.erase(window.begin(),
+                             window.end() - std::max(limit, 0));
+                dropped = true;
+            }
+            if (!page.value.has_more) { cursor = page.value.next_cursor; break; }
+            if (page.value.next_cursor <= cursor) {
+                failure = {"the events route stopped sending that conversation "
+                           "partway through", 200, false, false};
+                failed = true;
+                break;
+            }
+            cursor = page.value.next_cursor;
+            if (pages == 39) {
+                failure = {"that conversation is too long for a bounded warm",
+                           200, false, false};
+                failed = true;
+            }
+        }
+        if (failed) {
+            // One auth retry with a fresh credential, the contract the
+            // export path keeps: a token that expired while the app sat
+            // idle is the likeliest failure and the recoverable one.
+            if (failure.auth && attempt == 0) { auth_.invalidate(); continue; }
+            auto out = Result<TranscriptTail>::failure(failure.message);
+            out.value.http_status = failure.status;
+            out.value.auth_failure = failure.auth;
+            out.value.barren = failure.barren;
+            return out;
+        }
+        TranscriptTail tail;
+        tail.complete = !dropped;
+        tail.session.summary.id = id;
+        json frames = json::array();
+        for (const json& row : window) {
+            const json& event = obj_at(row, "event");
+            if (event.empty()) continue;
+            // A mode change in the window is positive evidence; no frame
+            // at all is not Standard, because no hello seeded this read.
+            if (str_or(event, "type", "") == "control_mode_changed" &&
+                event.contains("to")) {
+                json wrapped = {{"control_modes", event.at("to")}};
+                apply_control_modes_from(wrapped, tail.session.summary);
+            }
+            json frame = {{"frame", "durable"}, {"event", event}};
+            if (row.contains("seq")) frame["seq"] = row.at("seq");
+            if (row.contains("created_at_unix_ms"))
+                frame["created_at_unix_ms"] = row.at("created_at_unix_ms");
+            frames.push_back(std::move(frame));
+        }
+        agentcloud::install_paged_transcript(
+            json{{"type", "page"}, {"frames", std::move(frames)}}.dump(),
+            tail.session);
+        tail.session.has_more_older = dropped;
+        return Result<TranscriptTail>::success(std::move(tail));
+    }
+    return Result<TranscriptTail>::failure("the events route did not answer");
+}
+
+Result<SearchHarvest> AgentcloudClient::read_search_text(const std::string& id,
+                                                         std::uint64_t after,
+                                                         int max_events) {
+    std::uint64_t cursor = after;
+    std::vector<std::string> lines;
+    int read = 0;
+    bool complete = false;
+    while (read < max_events) {
+        EventsFailure failure;
+        auto page = read_events_page(auth_, id, cursor, 500, &failure);
+        if (!page.ok) {
+            // A failure after something was collected still returns what
+            // it has; the cursor resumes from where it stopped. A failure
+            // with nothing is typed, never an empty session in disguise.
+            if (read == 0 && cursor <= after) {
+                auto out = Result<SearchHarvest>::failure(failure.message);
+                out.value.http_status = failure.status;
+                out.value.auth_failure = failure.auth;
+                out.value.barren = failure.barren;
+                return out;
+            }
+            break;
+        }
+        read += static_cast<int>(page.value.events.size());
+        for (std::string& line : agentcloud::searchable_lines(page.value.events))
+            lines.push_back(std::move(line));
+        const bool advanced = page.value.next_cursor > cursor;
+        cursor = std::max(cursor, page.value.next_cursor);
+        complete = !page.value.has_more;
+        if (!page.value.has_more || !advanced) break;
+    }
+    SearchHarvest out;
+    out.cursor = cursor;
+    out.answered = read > 0 || cursor > after;
+    out.complete = complete;
+    for (const std::string& line : lines) {
+        if (!out.text.empty()) out.text += '\n';
+        out.text += line;
+    }
+    return Result<SearchHarvest>::success(std::move(out));
 }
 
 Result<CreateOutcome> AgentcloudClient::create_with_message(

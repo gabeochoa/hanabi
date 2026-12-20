@@ -3,6 +3,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import threading
 import traceback
 
@@ -46,6 +47,113 @@ attach_counts = {}
 # seq 1..100, paged newest-first the way the real server pages.
 page_requests = []
 RESUME_TOP = 100
+# The catalog, paged two rows at a time whatever limit the client asks for,
+# the way a server that caps its pages does. The first row's title is
+# mutable so a test can watch a head walk notice exactly one change.
+fleet_title = ["source"]
+fleet_asks = []
+list_asks = []
+live_attaches = [0]
+
+
+_scale_rows = None
+
+
+def scale_rows():
+    """The measured account, scrubbed to counts: 499 roots active in a day,
+    2,900 archived roots, and one parent with 2,008 children. Rows carry the
+    fields the decoder reads at roughly real widths; no real title or id is
+    involved. The ~1,100 pin-overlay entries aren't catalog rows, so this
+    wire fixture doesn't pretend to include them."""
+    global _scale_rows
+    if _scale_rows is not None:
+        _scale_rows[0]["title"] = fleet_title[0]
+        return _scale_rows
+    rows = []
+    clock = 1700000000000
+    for i in range(499):
+        rows.append({
+            "session_id": f"active-{i:04d}-0000-4000-8000-000000000000",
+            "title": fleet_title[0] if i == 0 else f"active conversation {i} with a title of ordinary length",
+            "title_is_human": i % 3 == 0, "last_seq": 1000 + i,
+            "last_activity_unix_ms": clock - i * 1000,
+            "last_event_unix_ms": clock - i * 1000,
+            "last_run_complete_unix_ms": clock - i * 1000 - 500,
+            "control_modes": [], "running": i < 12, "hidden": False,
+            "workspace": "/work/example/project", "origin_application": "web",
+            "attached_nodes": ["devvm-example"] if i % 4 == 0 else [],
+            "status": {"subject": f"subject {i}", "headline": "working through the next bounded step"},
+            "tree": {"root": f"active-{i:04d}-0000-4000-8000-000000000000",
+                     "working_descendants": 8 if i == 0 else 0,
+                     "tree_working": 9 if i == 0 else 1,
+                     "descendants": {"parked": 2 if i == 0 else 0}},
+        })
+    parent = rows[0]["session_id"]
+    for i in range(2008):
+        rows.append({
+            "session_id": f"child-{i:04d}-0000-4000-8000-000000000000",
+            "parent": parent, "title": f"bounded child job {i}",
+            "last_seq": 200 + i % 800,
+            "last_activity_unix_ms": clock - 500000 - i * 1000,
+            "last_event_unix_ms": clock - 500000 - i * 1000,
+            "control_modes": [], "running": i < 8,
+            "workspace": "/work/example/project", "attached_nodes": [],
+            "status": {"subject": "child job", "headline": "reported its bounded result"},
+        })
+    for i in range(2900):
+        at = clock - 30000000 - i * 60000
+        rows.append({
+            "session_id": f"archived-{i:04d}-0000-4000-8000-000000000000",
+            "title": f"archived conversation {i} with a title of ordinary length",
+            "last_seq": 100 + i % 900, "last_activity_unix_ms": at,
+            "last_event_unix_ms": at, "archived_at_unix_ms": at + 1000,
+            "control_modes": [], "running": False,
+            "workspace": "/work/example/project", "attached_nodes": [],
+            "status": {"subject": f"old subject {i}", "headline": "finished and filed"},
+        })
+    _scale_rows = rows
+    return rows
+
+
+def fleet_rows():
+    if os.environ.get("HANABI_LOCAL_CATALOG") == "real":
+        return scale_rows()
+    return [
+        {"session_id": "source-local", "title": fleet_title[0], "last_seq": 2,
+         "last_activity_unix_ms": 1700000003000,
+         "control_modes": [],
+         "tree": {"root": "source-local", "working_descendants": 1,
+                  "tree_working": 2, "descendants": {"parked": 1}}},
+        {"session_id": "child-local", "parent": "source-local", "last_seq": 1,
+         "running": True, "last_activity_unix_ms": 1700000002000,
+         "control_modes": []},
+        {"session_id": "quiet-local", "title": "quiet", "last_seq": 5,
+         "last_activity_unix_ms": 1700000001000, "control_modes": []},
+        {"session_id": "old-local", "title": "old", "last_seq": 4,
+         "last_activity_unix_ms": 1700000000000, "control_modes": []},
+    ]
+
+
+def catalog_page(command, kind):
+    page = command.get("page")
+    require(isinstance(page, dict), command)
+    require(page.get("limit") in (200, 5000), page)
+    cursor = page.get("cursor")
+    if cursor is None:
+        if kind == "fleet":
+            require(page.get("window") == page.get("limit"), page)
+        start = 0
+    else:
+        require("window" not in page, page)
+        start = int(cursor["after"])
+    rows = fleet_rows()
+    page_size = 500 if os.environ.get("HANABI_LOCAL_CATALOG") == "real" else 2
+    chunk = rows[start:start + page_size]
+    msg = {"type": "fleet" if kind == "fleet" else "sessions",
+           "sessions": chunk, "total": len(rows)}
+    if start + page_size < len(rows):
+        msg["cursor"] = {"after": start + page_size}
+    return msg
 
 
 def resume_page(command):
@@ -156,8 +264,10 @@ def send_frame(conn, value):
     payload = json.dumps(value, separators=(",", ":")).encode()
     if len(payload) < 126:
         header = bytes([0x81, len(payload)])
-    else:
+    elif len(payload) <= 65535:
         header = bytes([0x81, 126]) + struct.pack("!H", len(payload))
+    else:
+        header = bytes([0x81, 127]) + struct.pack("!Q", len(payload))
     conn.sendall(header + payload)
 
 
@@ -186,6 +296,39 @@ def _serve(conn):
             if ":" in line:
                 key, value = line.split(":", 1)
                 headers[key.lower()] = value.strip()
+        if method == "GET" and target.startswith("/sessions/"):
+            require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+            from urllib.parse import urlparse, parse_qs
+            parsed = urlparse(target)
+            require(parsed.path == "/sessions/quiet-local/events", target)
+            query = parse_qs(parsed.query)
+            require(set(query) == {"cursor", "limit"}, query)
+            cursor = int(query["cursor"][0])
+            limit = int(query["limit"][0])
+            require(1 <= limit <= 500, limit)
+            events = []
+            for seq in (10, 20, 30, 40, 50):
+                if seq <= cursor:
+                    continue
+                events.append({"seq": seq,
+                               "created_at_unix_ms": 1700000000000 + seq,
+                               "event": {"type": "user_input",
+                                         "text": f"journal row {seq}"}
+                               if seq % 20 else
+                               {"type": "block",
+                                "block": {"kind": "text",
+                                          "text": f"answer {seq}"}}})
+                if len(events) == 2:
+                    break
+            body = json.dumps({
+                "events": events,
+                "next_cursor": events[-1]["seq"] if events else cursor,
+                "has_more": bool(events) and events[-1]["seq"] < 50,
+            }, separators=(",", ":")).encode()
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                         + f"Content-Length: {len(body)}\r\n".encode()
+                         + b"Connection: close\r\n\r\n" + body)
+            return
         if method == "POST":
             global attachment_payload
             length = int(headers.get("content-length", "0"))
@@ -490,20 +633,48 @@ def _serve(conn):
                     count = attach_counts.get(command.get("session"), 0)
                 msg = {"type": "probe_count",
                        "session": command.get("session"), "count": count}
-            elif kind == "list":
-                # An unsolicited frame ahead of the reply. round_trip used to
-                # latch the FIRST message off the socket, so this frame WAS
-                # the answer to list -- and both forks failed the same way.
-                send_frame(conn, {"sub": 1, "msg": {
-                    "type": "frame", "frame": "delta", "seq": 1,
-                    "event": {"type": "model_call_started", "call": 1}}})
-                msg = {"type": "sessions", "sessions": [
-                    {"session_id": "source-local", "last_seq": 2},
-                    {"session_id": "child-local", "parent": "source-local", "last_seq": 1, "running": True},
-                ]}
+            elif kind in ("fleet", "list"):
+                with _probe_lock:
+                    (fleet_asks if kind == "fleet" else list_asks).append(
+                        dict(command.get("page") or {}))
+                if kind == "list":
+                    send_frame(conn, {"sub": 1, "msg": {
+                        "type": "frame", "frame": "delta", "seq": 1,
+                        "event": {"type": "model_call_started", "call": 1}}})
+                msg = catalog_page(command, kind)
+            elif kind == "probe_catalog":
+                with _probe_lock:
+                    msg = {"type": "probe_catalog",
+                           "fleet": list(fleet_asks), "list": list(list_asks)}
+                    fleet_asks.clear()
+                    list_asks.clear()
+            elif kind == "mutate_fleet":
+                fleet_title[0] = command.get("title", "renamed")
+                msg = {"type": "probe_catalog", "fleet": [], "list": []}
             else:
                 msg = {"type": "error", "message": f"unexpected {kind}"}
             send_frame(conn, {"sub": sub, "msg": msg})
+            if kind == "fleet" and (command.get("page") or {}).get("limit") == 200:
+                # The feed's opening page, then a push on the same held
+                # connection: a new root, and a row that left.
+                send_frame(conn, {"sub": 0, "msg": {
+                    "type": "fleet_delta",
+                    "upserts": [{"session_id": "pushed-local", "title": "pushed",
+                                 "last_seq": 1,
+                                 "last_activity_unix_ms": 1700000004000,
+                                 "control_modes": []}],
+                    "removed": ["old-local"]}})
+            if kind == "attach" and command.get("session_id") == "live-local":
+                with _probe_lock:
+                    live_attaches[0] += 1
+                    nth = live_attaches[0]
+                send_frame(conn, {"sub": sub, "msg": {
+                    "type": "frame", "frame": "durable", "seq": 10 * nth,
+                    "event": {"type": "user_input", "text": "moved elsewhere"}}})
+                if nth == 1:
+                    # A redeploy: the session ends by code, not by weather.
+                    send_frame(conn, {"sub": sub, "msg": {
+                        "type": "detached", "reason": "host_draining"}})
             if kind == "attach" and command.get("session_id") == "attachment-local":
                 require(attachment_received.wait(timeout=10),
                         "attachment HTTP route was never called")
