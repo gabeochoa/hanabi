@@ -269,6 +269,7 @@ int main() {
     cfg.mint_host = "local";
     cfg.verifier = "local";
     cfg.host = std::string("127.0.0.1:") + port;
+    cfg.app_id = "424242";
     api::agentcloud::Token token;
     token.value = "local-test-token";
     token.expires_at = static_cast<int64_t>(std::time(nullptr)) + 3600;

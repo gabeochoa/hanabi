@@ -46,6 +46,7 @@ struct Envelope {
     json msg;                    // Message, and Detached when it carries a coded error
     std::string closed_reason;   // Detached: why, in the close's own words
     std::vector<std::string> capabilities;  // ConnectionHello
+    std::string app_id_state;               // ConnectionHello: what the dial carried
 };
 
 inline std::string string_at(const json& j, const char* key) {
@@ -98,6 +99,7 @@ inline Envelope read(const std::string& text) {
         if (out.msg.contains("capabilities") && out.msg.at("capabilities").is_array())
             for (const json& c : out.msg.at("capabilities"))
                 if (c.is_string()) out.capabilities.push_back(c.get<std::string>());
+        out.app_id_state = string_at(out.msg, "app_id_state");
         out.msg = json();
         return out;
     }
@@ -114,6 +116,30 @@ inline Envelope read(const std::string& text) {
     }
     out.kind = Kind::Message;
     return out;
+}
+
+// The server uses one refusal for an absent, unregistered and
+// unallowlisted app id, and its sentence says the call "has none" in all
+// three cases. The connection hello already told us whether the dial
+// carried a well-formed id, so use that fact rather than sending the
+// reader hunting for an export that was there all along.
+inline json explain_error(json msg, const std::string& app_id_state) {
+    if (string_at(msg, "type") != "error" ||
+        string_at(msg, "code") != "app_id_not_grandfathered")
+        return msg;
+    const bool sent = app_id_state == "present" ||
+                      app_id_state == "registered" ||
+                      app_id_state == "unregistered" ||
+                      app_id_state == "unverified";
+    msg["message"] =
+        sent ? "this backend does not accept Hanabi's app id for its "
+               "internal socket (app_id_not_grandfathered). The server "
+               "saw the id on the dial, so its registration or allowlist "
+               "is the blocker, not your sign-in or a missing export"
+             : "this backend does not accept this call to its internal "
+               "socket (app_id_not_grandfathered). No well-formed app id "
+               "reached it on the dial, or the deployment did not say";
+    return msg;
 }
 
 }  // namespace api::wire_envelope

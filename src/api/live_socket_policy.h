@@ -123,7 +123,10 @@ inline bool planned_move_code(const std::string& code) {
            code == "fenced";
 }
 inline bool terminal_refusal(const std::string& code, const std::string& message) {
-    if (code == "access_revoked" || code == "insufficient_access") return true;
+    if (code == "access_revoked" || code == "insufficient_access" ||
+        code == "app_id_not_grandfathered" || code == "app_id_required" ||
+        code == "app_id_ill_formed")
+        return true;
     std::string lower = message;
     for (char& c : lower)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');

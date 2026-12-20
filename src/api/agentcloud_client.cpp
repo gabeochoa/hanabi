@@ -131,6 +131,7 @@ struct FrameQueue {
     // treated as permission for a verb this client does not send.
     std::vector<std::string> connection_capabilities;
     bool connection_hello_seen = false;
+    std::string app_id_state;
 
     // One deliverable message off the queue, with the lock held. The
     // connection hello is recorded and skipped, and a `detached` on the
@@ -151,6 +152,7 @@ struct FrameQueue {
             switch (env.kind) {
                 case wire_envelope::Kind::ConnectionHello:
                     connection_capabilities = std::move(env.capabilities);
+                    app_id_state = std::move(env.app_id_state);
                     connection_hello_seen = true;
                     wire::note_connection_capabilities(connection_capabilities);
                     continue;
@@ -162,7 +164,8 @@ struct FrameQueue {
                     if (env.msg.is_object()) return env.msg;
                     return json(json::value_t::discarded);
                 case wire_envelope::Kind::Message:
-                    return env.msg;
+                    return wire_envelope::explain_error(std::move(env.msg),
+                                                        app_id_state);
                 case wire_envelope::Kind::Dropped:
                     continue;
             }
@@ -274,6 +277,16 @@ bool send_envelope(ws_conn* conn, int sub, json payload) {
 
 json cat_auth(const std::string& token) {
     return json{{"cat", {{"payload", token}}}};
+}
+
+// Every HTTP call to the socket host or its web companion carries the same
+// app identity the dial does, the way the reference sends it. One helper,
+// because a few routes had it and the events, message, artifact, inbox
+// read and memory routes did not.
+void add_app_id_header(httplib::Headers& headers,
+                       const agentcloud::AuthConfig& cfg) {
+    if (agentcloud::is_app_id(cfg.app_id))
+        headers.emplace(agentcloud::kAppIdHeader, cfg.app_id);
 }
 
 // A tool's `input` is a JSON STRING of the tool's own argument object. Showing
@@ -615,9 +628,10 @@ Result<InboxStateRead> AgentcloudClient::read_inbox_state() {
     client.set_follow_location(false);
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(20, 0);
-    const httplib::Headers headers{
+    httplib::Headers headers{
         {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
         {"Accept", "application/json"}};
+    add_app_id_header(headers, cfg);
     auto res = client.Get(inbox_state::kRoutePath, headers);
     if (!res) return Result<InboxStateRead>::failure("inbox state unreachable: " + httplib::to_string(res.error()));
     InboxStateRead out;
@@ -674,7 +688,7 @@ Result<InboxStateWrite> AgentcloudClient::post_inbox_patch(const std::string& se
         {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
         {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
         {"Accept", "application/json"}};
-    if (agentcloud::is_app_id(cfg.app_id)) headers.emplace(agentcloud::kAppIdHeader, cfg.app_id);
+    add_app_id_header(headers, cfg);
     auto res = client.Post(inbox_state::kRoutePath, headers, *body, "application/json");
     if (!res) return Result<InboxStateWrite>::failure("inbox state unreachable: " + httplib::to_string(res.error()));
     InboxStateWrite out;
@@ -709,6 +723,7 @@ bool AgentcloudClient::memory_post(const std::string& body, const char* field,
     httplib::Headers headers{
         {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
         {"Accept", "application/json"}};
+    add_app_id_header(headers, cfg);
     auto res = client.Post(memory::kRoute, headers, body, "application/json");
     if (!res) {
         *error = "memory unreachable: " + httplib::to_string(res.error());
@@ -725,6 +740,7 @@ bool AgentcloudClient::memory_post(const std::string& body, const char* field,
         if (!fresh.empty() && fresh.value != token.value) {
             headers = {{"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + fresh.value},
                        {"Accept", "application/json"}};
+            add_app_id_header(headers, cfg);
             res = client.Post(memory::kRoute, headers, body, "application/json");
             if (!res) {
                 *error = "memory unreachable: " + httplib::to_string(res.error());
@@ -2025,8 +2041,9 @@ Result<agentcloud::EventsPage> read_events_page(agentcloud::TokenCache& auth,
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(30, 0);
-    const httplib::Headers headers{{"crypto_auth_tokens", token.value},
-                                   {"User-Agent", agentcloud::user_agent()}};
+    httplib::Headers headers{{"crypto_auth_tokens", token.value},
+                             {"User-Agent", agentcloud::user_agent()}};
+    add_app_id_header(headers, cfg);
     auto res = client.Get(agentcloud::events_path(id, cursor, limit).c_str(), headers);
     if (!res) return fail({"could not reach the events route", 0, false, false});
     if (res->status != 200) {
@@ -4132,7 +4149,8 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
         client.set_connection_timeout(5, 0);
         client.set_read_timeout(120, 0);
         client.set_write_timeout(120, 0);
-        const httplib::Headers headers{{"crypto_auth_tokens", token.value}};
+        httplib::Headers headers{{"crypto_auth_tokens", token.value}};
+        add_app_id_header(headers, cfg);
         const std::string path = "/sessions/" + agentcloud::percent_encode(session_id) +
                                  "/messages";
         std::size_t uploadedBytes = 0;
@@ -4445,14 +4463,7 @@ Result<std::string> AgentcloudClient::send_element_event(const std::string& sess
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
     const json attach_env = {
@@ -4523,7 +4534,7 @@ Result<Client::WebReply> AgentcloudClient::web_call(const std::string& method,
         {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
         {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
         {"Accept", "application/json"}};
-    if (agentcloud::is_app_id(cfg.app_id)) headers.emplace(agentcloud::kAppIdHeader, cfg.app_id);
+    add_app_id_header(headers, cfg);
     httplib::Result res;
     if (method == "GET") res = client.Get(path, headers);
     else if (method == "POST") res = client.Post(path, headers, body, "application/json");
@@ -4551,7 +4562,7 @@ Result<Client::WebReply> AgentcloudClient::fetch_web_image(const std::string& pa
     httplib::Headers headers{{"Cookie", std::string(inbox_state::kAuthCookieName)+"="+token.value},
         {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
         {"Accept","image/png,image/jpeg,image/gif,image/webp"}};
-    if (agentcloud::is_app_id(cfg.app_id)) headers.emplace(agentcloud::kAppIdHeader,cfg.app_id);
+    add_app_id_header(headers, cfg);
     auto res = client.Get(path,headers);
     if (!res) return Result<WebReply>::failure("the picture was unreachable");
     if (res->status==401||res->status==403) web_auth_.invalidate();
@@ -4584,7 +4595,7 @@ Result<bool> AgentcloudClient::set_pinned(const std::string& session_id, bool pi
         {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
         {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
         {"Accept", "application/json"}};
-    if (agentcloud::is_app_id(cfg.app_id)) headers.emplace(agentcloud::kAppIdHeader, cfg.app_id);
+    add_app_id_header(headers, cfg);
     const std::string body = nlohmann::json{{"sessionId", session_id}, {"isPinned", pinned}}.dump();
     auto res = client.Post("/api/session-overlay", headers, body, "application/json");
     if (!res) return Result<bool>::failure("the web app was unreachable: " + httplib::to_string(res.error()));
@@ -5281,7 +5292,8 @@ Result<ArtifactContent> AgentcloudClient::fetch_artifact_with(
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(60, 0);
-    const httplib::Headers headers{{"crypto_auth_tokens", tokenValue}};
+    httplib::Headers headers{{"crypto_auth_tokens", tokenValue}};
+    add_app_id_header(headers, cfg);
     std::string path = "/artifacts/" + agentcloud::percent_encode(ref.id) +
                        "/content?session=" +
                        agentcloud::percent_encode(session_id);

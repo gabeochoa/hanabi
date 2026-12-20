@@ -298,6 +298,7 @@ def _serve(conn):
                 headers[key.lower()] = value.strip()
         if method == "GET" and target.startswith("/sessions/"):
             require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+            require(headers.get("x-agentcloud-app-id") == "424242", headers)
             from urllib.parse import urlparse, parse_qs
             parsed = urlparse(target)
             require(parsed.path == "/sessions/quiet-local/events", target)
@@ -335,6 +336,7 @@ def _serve(conn):
             while len(body) < length:
                 body += conn.recv(length - len(body))
             require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+            require(headers.get("x-agentcloud-app-id") == "424242", headers)
             attachment_payload = json.loads(body[:length].decode())
             messages = attachment_payload.get("messages", [])
             require(len(messages) == 1, attachment_payload)
@@ -395,6 +397,9 @@ def _serve(conn):
             if target == "/sessions/attachment-local/messages":
                 attachment_received.set()
             return
+        if "mux=1" in target:
+            require("app_id=424242" in target, target)
+            require(headers.get("user-agent", "").startswith("Hanabi/"), headers)
         accept = base64.b64encode(
             hashlib.sha1((headers["sec-websocket-key"] +
                           "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()

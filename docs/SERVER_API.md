@@ -531,8 +531,8 @@ escaped so a `+` can't arrive as a space. The app identity rides along only
 when one is configured and it's all digits; the key itself never goes on the
 wire.
 
-One verb, the element press, dials without that header today, so don't
-require it. The socket is the operating system's WebSocket, with a 64 MiB maximum
+Every dial uses the same helper, so no verb gets a plainer upgrade than
+another. The socket is the operating system's WebSocket, with a 64 MiB maximum
 message size and a receive always pending, so server pings are answered
 without the client having to think about them. Send text frames. Binary
 frames and non-UTF-8 text are dropped rather than guessed at.
