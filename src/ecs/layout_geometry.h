@@ -107,7 +107,12 @@ inline void rects_into(const LayoutNode& node, LayoutRect rect, double minFracti
     const double gap = kLayoutGutter;
     const double extent = row ? rect.width : rect.height;
     const double usable = std::max(0.0, extent - gap * static_cast<double>(node.children.size() - 1));
-    const std::vector<double> extents = layout_child_extents(node.sizes, usable, minFraction);
+    // Normalised first: extents are indexed by child below, and a sizes
+    // vector that disagrees with the children -- a hand-edited document,
+    // a shape a newer build wrote -- must not be a read past the end.
+    const std::vector<double> extents = layout_child_extents(
+        layout_normalized_sizes(node.sizes, node.children.size(), 0.0), usable,
+        minFraction);
     double at = row ? rect.x : rect.y;
     for (std::size_t i = 0; i < node.children.size(); ++i) {
         const LayoutRect child = row ? LayoutRect{at, rect.y, extents[i], rect.height}

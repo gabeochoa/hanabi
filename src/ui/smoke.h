@@ -35,8 +35,12 @@ struct Palette {
 namespace detail {
 
 inline double hash2(int x, int y, int s) {
-    std::uint32_t n = static_cast<std::uint32_t>(x * 374761393 + y * 668265263 +
-                                                  s * 2246822519u);
+    // Unsigned throughout: the wrap is the hash, and in signed arithmetic
+    // it was undefined behaviour on the first cell past x=5 -- UBSan's first
+    // catch when the sanitized build landed. The bits are the same.
+    std::uint32_t n = static_cast<std::uint32_t>(x) * 374761393u +
+                      static_cast<std::uint32_t>(y) * 668265263u +
+                      static_cast<std::uint32_t>(s) * 2246822519u;
     n = (n ^ (n >> 13)) * 1274126177u;
     return static_cast<double>((n ^ (n >> 16)) & 0xffffu) / 65535.0;
 }

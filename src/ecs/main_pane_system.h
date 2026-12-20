@@ -291,6 +291,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The composer row is one height for both split panes: the taller of
         // the two attachment strips, so neither pane's chips are clipped.
         const int paneCount = static_cast<int>(app->active_pane_count());
+        grow_composer_memory(app->panes.size());
         const int settingsPane = [&]() -> int {
             if (app->view != SmartView::Chat) return -1;
             for (int i = 0; i < paneCount && i < static_cast<int>(app->panes.size()); ++i)
@@ -426,8 +427,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             yieldIn.focusIdAtStart = static_cast<long long>(ctx.focus_id);
             yieldIn.composerOwnsInput = model::composer_holds_keyboard(app->keyboardClaim);
             yieldIn.paneCount = static_cast<int>(app->panes.size());
-            for (int i = 0; i < yieldIn.paneCount; ++i)
-                yieldIn.ids[static_cast<size_t>(i)] = composerIdsLast_[static_cast<size_t>(i)];
+            yieldIn.ids = composerIdsLast_;
             composerYield_.reconcile(yieldIn);
             if (chat) {
                 for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
@@ -525,14 +525,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // spellings sit next to each other, one line apart, instead of at two
     // ends of an 8,800-line file where they can drift.
     static const std::string& scroll_name(int paneIndex) {
-        static const std::array<std::string, model::kMaxPanes> kNames = [] {
-            std::array<std::string, model::kMaxPanes> names;
-            names[0] = "transcript_scroll";
-            for (int i = 1; i < model::kMaxPanes; ++i)
-                names[static_cast<std::size_t>(i)] = "transcript_scroll_" + std::to_string(i + 1);
-            return names;
-        }();
-        return kNames[static_cast<std::size_t>(std::clamp(paneIndex, 0, model::kMaxPanes - 1))];
+        // Grown on demand and never shrunk. A fixed table clamped
+        // pane 32 and everything past it onto one name, which is the
+        // collision this function exists to prevent.
+        static std::vector<std::string> names{"transcript_scroll"};
+        const std::size_t at = static_cast<std::size_t>(std::max(0, paneIndex));
+        while (names.size() <= at)
+            names.push_back("transcript_scroll_" +
+                            std::to_string(names.size() + 1));
+        return names[at];
     }
 
     static Pane* painting_pane() {
@@ -1785,11 +1786,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Last frame's wrapped row count of each pane's field, for next frame's
     // box; one per pane, because two composers with one count grew each
     // other's field.
-    std::array<size_t, model::kMaxPanes> composerRows_ = [] {
-        std::array<size_t, model::kMaxPanes> rows;
-        rows.fill(1);
-        return rows;
-    }();
+    // Per-pane composer memory, grown with the panes. Nothing caps the
+    // document at 32 panes -- splitting a long strip down a few dozen
+    // times gets past it, and so does restoring a layout somebody else
+    // split -- so the fixed arrays these used to be were reads and writes
+    // past the end on a window a person can actually make.
+    std::vector<size_t> composerRows_;
+    void grow_composer_memory(std::size_t panes) {
+        if (composerRows_.size() < panes) composerRows_.resize(panes, 1);
+        if (composerFocusedLast_.size() < panes)
+            composerFocusedLast_.resize(panes, false);
+        if (composerIdsLast_.size() < panes) composerIdsLast_.resize(panes);
+    }
     double lastTextZoom_ = 1.0;
     bool liveBody_ = false;
     std::string renderSessionId_;
@@ -1797,8 +1805,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     int lastLineSpacing_ = hanabi::line_spacing::kDefault;
     // Whether each pane's field had the caret last frame (the caret-follow
     // rule acts on the rising edge).
-    std::array<bool, model::kMaxPanes> composerFocusedLast_ = {};
-    std::array<model::ComposerIds, model::kMaxPanes> composerIdsLast_ = {};
+    std::vector<bool> composerFocusedLast_;
+    std::vector<model::ComposerIds> composerIdsLast_;
     float listY_ = 0.0f;
     float listCursorY_ = -1.0f;
     float listCursorH_ = 0.0f;
@@ -9425,6 +9433,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // the next frame and "composer_reply_input" is always the field with
         // the caret's pane.
         paneIndex = app.clamp_pane(paneIndex);
+        grow_composer_memory(app.panes.size());
         Pane& ownPane = app.panes[static_cast<std::size_t>(paneIndex)];
         // Which composer is THE composer, for naming and for the widgets
         // that only one pane may own. Normally the focused pane's -- but a
@@ -11099,7 +11108,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (restoreFieldAfterSubmit) set_field(*restoreFieldAfterSubmit);
         // The queue hold follows what this composer has open (a thread switch
         // swaps the composer state, and with it the hold).
-        app.queuedEditing[static_cast<std::size_t>(app.clamp_pane(paneIndex))] =
+        app.queued_editing(app.clamp_pane(paneIndex)) =
             targetKickoff ? 0 : history.editingQueued;
 
         // Dismissing clears the slot AT ITS SOURCE. Clearing the rendered copy

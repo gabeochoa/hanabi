@@ -91,8 +91,9 @@ struct Walk {
             const double usable = std::max(
                 0.0, extent - kLayoutGutter *
                                   static_cast<double>(n.children.size() - 1));
-            const std::vector<double> extents =
-                layout_child_extents(n.sizes, usable, min_fraction);
+            const std::vector<double> extents = layout_child_extents(
+                layout_normalized_sizes(n.sizes, n.children.size(), 0.0), usable,
+                min_fraction);
             double at = row ? rect.x : rect.y;
             for (std::size_t i = 0; i < n.children.size(); ++i) {
                 const LayoutRect child =

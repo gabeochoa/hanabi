@@ -1637,7 +1637,7 @@ static void apply_shell_demo(ecs::AppComponent* app) {
                     return m;
                 }());
             if (!app->pendingSendQueue.empty())
-                app->queuedEditing[0] = app->pendingSendQueue.front().qid;
+                app->queued_editing(0) = app->pendingSendQueue.front().qid;
         }
     }
     const char* demo = std::getenv("HANABI_SHELL_DEMO");

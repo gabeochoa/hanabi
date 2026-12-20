@@ -484,9 +484,15 @@ struct AppComponent : public afterhours::BaseComponent {
     // drag clamps as it writes and the restore clamps as it reads, and two
     // copies of a limit drift.
 
-    Pane& pane() { return panes[static_cast<size_t>(focusedPane)]; }
+    // Clamped, because focusedPane is written by clicks against a shell
+    // frame and the panes are rebuilt from the document: the two agree
+    // after TabFlowSystem's repair, and a reader that runs before it must
+    // not be able to turn a stale index into a read past the deque. The
+    // tab fuzz checks the raw index, so the clamp cannot hide the bug it
+    // protects against.
+    Pane& pane() { return panes[static_cast<size_t>(clamp_pane(focusedPane))]; }
     const Pane& pane() const {
-        return panes[static_cast<size_t>(focusedPane)];
+        return panes[static_cast<size_t>(clamp_pane(focusedPane))];
     }
     [[nodiscard]] int clamp_pane(int index) const {
         return std::clamp(index, 0, static_cast<int>(panes.size()) - 1);
@@ -1834,7 +1840,16 @@ struct AppComponent : public afterhours::BaseComponent {
     // edit, 0.8.4, and D122768095: it is not consumed mid-edit). Mirrored each
     // frame from each pane's composer state; while a qid is here, that
     // thread's queue holds -- the message, and everything behind it, waits.
-    std::array<std::uint64_t, model::kMaxPanes> queuedEditing{};
+    // A vector, grown on demand: nothing caps the document at the 32
+    // panes a fixed array here used to assume. Splitting a long strip
+    // down a few dozen times, or restoring one somebody else split, gets
+    // there without any exotic input.
+    std::vector<std::uint64_t> queuedEditing;
+    std::uint64_t& queued_editing(int paneIndex) {
+        const std::size_t at = static_cast<std::size_t>(std::max(0, paneIndex));
+        if (queuedEditing.size() <= at) queuedEditing.resize(at + 1, 0);
+        return queuedEditing[at];
+    }
     std::set<std::string> expandedTables;
     std::vector<std::vector<std::string>> menuTableRows;
     std::string requestReadWrite;

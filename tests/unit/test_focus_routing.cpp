@@ -395,12 +395,12 @@ static void test_a_yielded_caret_returns_to_the_pane_that_yielded_it() {
         const auto split = [&](long long focus, int settingsPane = -1, bool owns = false) {
             In in; in.splitView = true; in.settingsPane = settingsPane; in.settingsTab = false;
             in.focusedPane = 1; in.focusIdAtStart = focus; in.composerOwnsInput = owns;
-            in.ids[0] = pane0; in.ids[1] = pane1; return in;
+            in.ids = {pane0, pane1}; return in;
         };
         const auto single = [&](long long focus, int focusedPane, bool settingsTab) {
             In in; in.splitView = false; in.settingsPane = settingsTab ? focusedPane : -1;
             in.settingsTab = settingsTab; in.focusedPane = focusedPane; in.focusIdAtStart = focus;
-            in.ids[0] = pane0; in.ids[1] = pane1; return in;
+            in.ids = {pane0, pane1}; return in;
         };
         CaretYield y;
         y.yield(1);
@@ -464,7 +464,7 @@ static void test_a_yielded_caret_returns_to_the_pane_that_yielded_it() {
             In in; in.splitView = true; in.paneCount = panes; in.settingsPane = settingsPane;
             in.focusedPane = 0; in.focusIdAtStart = focus;
             for (int i = 0; i < panes; ++i)
-                in.ids[static_cast<std::size_t>(i)] = ecs::model::ComposerIds{200 + i, 300 + i};
+                in.ids.push_back(ecs::model::ComposerIds{200 + i, 300 + i});
             return in;
         };
         CaretYield y;
@@ -481,6 +481,11 @@ static void test_a_yielded_caret_returns_to_the_pane_that_yielded_it() {
         y.yield(2);
         y.reconcile(tiled(-2, 3, 2));
         CHECK(!y.yielded());
+        // Nothing caps a window at 32 panes, and the ids used to be a
+        // fixed array the caller filled past its end.
+        y.yield(35);
+        y.reconcile(tiled(335, 36));
+        CHECK(y.yielded() && y.pane == 35);
     }
     {
         ecs::model::KeyboardClaim claim;
