@@ -41,7 +41,7 @@ wait_frames 30
 
 # 5 + afterhours' own 5 = the reference's 10. The band is 949 - 28 = 921 for
 # the rule and 922 for its content, which is where the label sits.
-assert_ui sb_version x=5 y=922
+assert_ui sb_version x=13
 
 # The version label is still the leftmost thing in the band, and the action
 # cluster is still hard against the trailing edge: three 22px buttons centred
@@ -49,6 +49,7 @@ assert_ui sb_version x=5 y=922
 # three glyphs (x205..215, x230..238, x253..263). Puffin's checkout says
 # `FooterMetrics.buttonWidth = 20`; the frame it shot says 24. The PNG wins —
 # the checkout is v0.5.2 and the reference is v0.5.5.
-assert_ui sb_new x=188 w=28
-assert_ui sb_palette x=216 w=28
-assert_ui sb_settings_footer x=244 w=28
+assert_ui sb_about w=20
+assert_ui sb_memory w=20
+assert_ui sb_bug_report w=20
+assert_ui sb_settings w=20

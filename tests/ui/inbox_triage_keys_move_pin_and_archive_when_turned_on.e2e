@@ -15,7 +15,7 @@ key G
 wait_frames 4
 key S
 wait_frames 10
-expect_text "Pinned"
+expect_text "PINNED"
 key G
 wait_frames 4
 key I
@@ -24,4 +24,4 @@ key J
 wait_frames 6
 key E
 wait_frames 12
-expect_overlay_write archive t1 true
+expect_overlay_write archive r1 true

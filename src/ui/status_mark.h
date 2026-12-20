@@ -240,6 +240,19 @@ inline void draw(RectangleType rect, Glyph glyph,
             return;
         }
     }
+    // A failed run is an X in danger, not the blocked bang: it stopped
+    // rather than asking a question.
+    if (failed && glyph == Glyph::Blocked) {
+        const float u = hanabi::viewport::px(1.0f);
+        const theme::Color danger = theme::danger();
+        afterhours::draw_line_ex(afterhours::vec2{cx - 4.0f * u, cy - 4.0f * u},
+                                 afterhours::vec2{cx + 4.0f * u, cy + 4.0f * u},
+                                 1.7f * u, danger);
+        afterhours::draw_line_ex(afterhours::vec2{cx + 4.0f * u, cy - 4.0f * u},
+                                 afterhours::vec2{cx - 4.0f * u, cy + 4.0f * u},
+                                 1.7f * u, danger);
+        return;
+    }
     switch (glyph) {
         case Glyph::Running: {
             // The gap is at the TOP, and this is the one thing in the
@@ -271,7 +284,16 @@ inline void draw(RectangleType rect, Glyph glyph,
                                           360.0f, 28, c);
             break;
         }
-        case Glyph::Waiting:
+        case Glyph::Waiting: {
+            const float u = hanabi::viewport::px(1.0f);
+            afterhours::draw_line_ex(afterhours::vec2{cx - 4.0f * u, cy},
+                                     afterhours::vec2{cx - 1.0f * u, cy + 3.0f * u},
+                                     kCheckT * u, c);
+            afterhours::draw_line_ex(afterhours::vec2{cx - 1.0f * u, cy + 3.0f * u},
+                                     afterhours::vec2{cx + 5.0f * u, cy - 4.0f * u},
+                                     kCheckT * u, c);
+            break;
+        }
         case Glyph::Blocked: {
             // The most common mark in the list -- six of the eighteen
             // visible rows -- and it was carrying twice the reference's

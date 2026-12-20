@@ -27,7 +27,7 @@ mouse_move 140 600
 scroll_wheel 0 -10000
 wait_frames 15
 expect_text "finished child 1999"
-expect_text "sidebar rows 27 of 20 @ 2001"
+expect_text "sidebar rows 21 of 20 @ 2007"
 
 scroll_wheel 0 10000
 wait_frames 60

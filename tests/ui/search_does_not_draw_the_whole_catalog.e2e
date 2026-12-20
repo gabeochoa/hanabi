@@ -37,7 +37,7 @@ expect_text "sidebar rows 27 of 320 @ 0"
 # "profiling", "migrating", "sweeping", "reindexing", "draining",
 # "backfilling", "reconciling", "compacting"), so this is the widest useful
 # query — the shape of a first keystroke.
-click 140 283
+click_ui sb_search
 wait_frames 4
 type "e"
 wait_frames 10
@@ -50,4 +50,4 @@ expect_no_text "No matches"
 # And here is the fix: still 38 drawn, now against 299 matched. Before it, a
 # live query set the limit to the total and all 299 were built -- the label
 # would have read "sidebar rows 299 of 299".
-expect_text "sidebar rows 34 of 299 @ 0"
+expect_text "sidebar rows 33 of 299 @ 0"

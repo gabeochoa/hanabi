@@ -275,7 +275,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 80> kRows{{
+inline constexpr std::array<Row, 82> kRows{{
     // General is down to what belongs to the app itself. The eleven rows
     // that used to sit here are filed under the pane a reader would look in.
     {"compress_runs", Pane::General, "Fold unattended work into one line",
@@ -380,6 +380,12 @@ inline constexpr std::array<Row, 80> kRows{{
     {"thread_colours", Pane::Sidebar, "Thread colours",
      "thread colour color sidebar mark accent per-thread theme row",
      Origin::Device, "List"},
+    {"needs_you_first", Pane::Sidebar, "Needs you first",
+     "needs you first attention blocked review section order sidebar",
+     Origin::Device, "List"},
+    {"show_hidden", Pane::Search, "Show hidden sessions",
+     "hidden sessions hide this session regex sidebar inbox tabs search",
+     Origin::Device, "Hidden sessions"},
     {"auto_archive", Pane::Sidebar, "Auto-archive",
      "archive age days old automatic tidy", Origin::Device, "List"},
 
@@ -534,7 +540,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 34> kGaps{{
+inline constexpr std::array<Gap, 32> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log",
      "There is no Smart log surface to enable yet.", "smart log nodes", Badge::NotBuilt},
     {"gap_login", Pane::General, "Open Hanabi at login",
@@ -577,15 +583,9 @@ inline constexpr std::array<Gap, 34> kGaps{{
      "The marks a row carries cannot be quieted one at a time yet.",
      "row marks pin machines knots harness badge tag dots muted bell archive last updated",
      Badge::NotBuilt},
-    {"gap_pinned_section", Pane::Sidebar, "Pins in their own section",
-     "Pinned threads keep the place the list gives them.",
-     "pins own section pinned", Badge::NotBuilt},
     {"gap_views_editor", Pane::CustomViews, "Custom view editor",
      "Views are saved from the list itself; there is no editor here.",
      "custom view editor spaces agent tree pinned", Badge::NotBuilt},
-    {"gap_hidden_sessions", Pane::Search, "Hide sessions matching",
-     "There is no hidden-session rule for the list, alerts or Spotlight to consult.",
-     "hidden sessions regex pattern show hidden", Badge::NotBuilt},
     {"gap_message_index", Pane::Search, "Message index",
      "Search reads what this Mac already holds; it does not backfill an index.",
      "index memory maximum size sub-agents archived chats", Badge::NotBuilt},

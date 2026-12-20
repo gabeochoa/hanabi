@@ -16,7 +16,7 @@ expect_no_text #0:
 # the bottom padding is finally reachable and the bottom-pinned view rests 22
 # px further down. The rows themselves did not move: the first turn after HOME
 # is still at y=147, and a wheel notch still moves the view by the same pixels.
-assert_ui transcript_bottom_pad y=624
+assert_ui transcript_bottom_pad y=616
 
 # Focus the composer and type, then press Home: the caret moves, the thread
 # stays where it was.
@@ -36,5 +36,5 @@ key HOME
 wait_frames 12
 expect_input_selection composer_reply_input 0 0
 expect_no_text #0:
-assert_ui transcript_bottom_pad y=624
+assert_ui transcript_bottom_pad y=616
 expect_text "still at the bottom"

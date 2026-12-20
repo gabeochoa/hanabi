@@ -53,10 +53,13 @@ static api::SessionSummary thread(const std::string& id, const std::string& titl
 // ── seeding ───────────────────────────────────────────────────────────────
 static void test_seeding() {
     std::printf("test_seeding\n");
-    // Nothing stored: the six built-ins in definition order.
+    // Nothing stored: the panels a fresh install shows, in registry order.
+    // Settings, Review and Pinned exist and start hidden.
     Store fresh;
-    CHECK((ids(fresh.shelves()) == std::vector<std::string>{"home", "settings", "blocked",
-                                                            "review", "pinned", "archived"}));
+    CHECK((ids(fresh.shelves()) == std::vector<std::string>{
+                                       "home", "blocked", "archived", "snoozed",
+                                       "automations", "spaces"}));
+    CHECK(fresh.hidden_panels().size() == 3);
     CHECK(!fresh.has_deleted_built_ins());
 
     // Stored order wins; a stored built-in comes back as the DEFINITION (a
@@ -69,8 +72,8 @@ static void test_seeding() {
     SavedView impostor = user_view("ghost", "Ghost");
     impostor.builtIn = true;
     Store s({user_view("v1", "Mine"), drifted, impostor}, {"archived"});
-    CHECK((ids(s.shelves()) == std::vector<std::string>{"v1", "blocked", "home", "settings",
-                                                        "review", "pinned"}));
+    CHECK((ids(s.shelves()) == std::vector<std::string>{"v1", "blocked", "home", "snoozed",
+                                                        "automations", "spaces"}));
     CHECK(s.find("blocked")->name == "Blocked");
     CHECK(s.find("blocked")->query.empty());
     CHECK(s.find("ghost") == nullptr);
@@ -141,28 +144,27 @@ static void test_delete_restore() {
     Store s;
     CHECK(s.add(user_view("v1", "Mine")));
 
-    // Delete is offered on a built-in; it is remembered as removed.
-    CHECK(s.remove("review"));
-    CHECK(s.find("review") == nullptr);
+    // Hiding a default panel is remembered, so seeding doesn't undo it.
+    CHECK(s.remove("archived"));
+    CHECK(s.find("archived") == nullptr);
     CHECK(s.has_deleted_built_ins());
-    CHECK(s.removed_built_ins() == std::vector<std::string>{"review"});
-    CHECK(!s.remove("review"));  // gone already
-
-    // Seeding from what this store would persist keeps it away.
+    CHECK(s.removed_built_ins() == std::vector<std::string>{"archived"});
     Store again(s.all(), s.removed_built_ins());
-    CHECK(again.find("review") == nullptr);
-
-    // Restore puts it back at its definition rank -- after blocked, before
-    // pinned -- wherever the reader's own shelves sit.
-    CHECK(s.move(s.shelves().size() - 1, 0));  // "Mine" to the front
+    CHECK(again.find("archived") == nullptr);
+    CHECK(s.move(s.shelves().size() - 1, 0));
     CHECK(s.shelves().front().id == "v1");
-    CHECK(s.restore_built_in("review"));
-    CHECK((ids(s.shelves()) == std::vector<std::string>{"v1", "home", "settings", "blocked",
-                                                        "review", "pinned", "archived"}));
+    // Showing a hidden panel puts it at its registry rank.
+    CHECK(s.show_panel("review"));
+    CHECK(s.restore_built_in("archived"));
+    CHECK((ids(s.shelves()) == std::vector<std::string>{
+                                   "v1", "home", "blocked", "review", "archived",
+                                   "snoozed", "automations", "spaces"}));
     CHECK(!s.has_deleted_built_ins());
-    CHECK(s.removed_built_ins().empty());
-    CHECK(!s.restore_built_in("review"));  // present already
-    CHECK(!s.restore_built_in("v1"));      // not a built-in
+    CHECK(!s.restore_built_in("v1"));
+    // Panels reorder among themselves; the custom view keeps its slot.
+    CHECK(s.move_panel("spaces", -1));
+    CHECK(s.shelves().front().id == "v1");
+    CHECK(s.move_panel("spaces", 1));
 
     // Restore Default Views: only what is missing, counted.
     CHECK(s.remove("home"));
@@ -171,8 +173,9 @@ static void test_delete_restore() {
     CHECK((s.removed_built_ins() == std::vector<std::string>{"archived", "home"}));
     CHECK(s.restore_defaults() == 2);
     CHECK(s.restore_defaults() == 0);
-    CHECK((ids(s.shelves()) == std::vector<std::string>{"home", "settings", "blocked", "review",
-                                                        "pinned", "archived"}));
+    CHECK((ids(s.shelves()) == std::vector<std::string>{
+                                   "home", "blocked", "review", "archived", "snoozed",
+                                   "automations", "spaces"}));
     CHECK(s.find("v1") == nullptr);
 
     // Deleting the selected shelf: the UI falls back to resolve(nullopt) = Home,
@@ -180,8 +183,8 @@ static void test_delete_restore() {
     CHECK(s.resolve(std::nullopt).id == "home");
     CHECK(s.resolve(std::string_view("nope")).id == "home");
     CHECK(s.remove("home"));
-    CHECK(s.resolve(std::nullopt).id == "settings");
-    Store empty({}, {"home", "settings", "blocked", "review", "pinned", "archived"});
+    CHECK(s.resolve(std::nullopt).id == "blocked");
+    Store empty({}, {"home", "blocked", "archived", "snoozed", "automations", "spaces"});
     CHECK(empty.shelves().empty());
     CHECK(empty.resolve(std::nullopt).id == "home");  // the definition, so the UI has a shelf
 
@@ -237,9 +240,9 @@ static void test_keeps() {
     CHECK(keeps(home, blocked) && keeps(home, ready) && keeps(home, running));
     CHECK(!keeps(home, archived));
     // Attention shelves reuse the sidebar's own predicates.
-    CHECK(keeps(blk, blocked) && keeps(blk, waiting) && keeps(blk, failed));
+    CHECK(keeps(blk, blocked) && !keeps(blk, waiting) && keeps(blk, failed));  // waiting is review
     CHECK(!keeps(blk, ready) && !keeps(blk, running));
-    CHECK(keeps(rev, ready) && !keeps(rev, blocked));
+    CHECK(keeps(rev, ready) && keeps(rev, waiting) && !keeps(rev, blocked));
     // Pinned / Archived read their own lists.
     CHECK(keeps(pin, running) && !keeps(pin, blocked));
     CHECK(keeps(arc, archived) && !keeps(arc, running));
@@ -254,7 +257,7 @@ static void test_keeps() {
     SavedView saved = make_from(blk, "team-a", " LEDGER ", "Ledger stuck", "v1");
     CHECK(keeps(saved, blocked));
     CHECK(!keeps(saved, waiting));  // no folder
-    SavedView anyWorkspace = make_from(blk, "", "you", "Waiting", "v2");
+    SavedView anyWorkspace = make_from(rev, "", "you", "Waiting", "v2");
     CHECK(keeps(anyWorkspace, waiting));
     CHECK(!keeps(anyWorkspace, blocked));  // query misses
     SavedView bare = make_from(home, "team-b", "", "Team B", "v3");
@@ -263,8 +266,8 @@ static void test_keeps() {
     // Counts: what the badges show; archived threads do not count.
     const AttentionCounts c =
         attention_counts({blocked, waiting, failed, ready, running, archived});
-    CHECK(c.blocked == 3);
-    CHECK(c.review == 1);
+    CHECK(c.blocked == 2);
+    CHECK(c.review == 2);
     CHECK(c.home == 4);
 }
 
@@ -273,14 +276,14 @@ static void test_codec() {
     std::printf("test_codec\n");
     Store s;
     CHECK(s.add(make_from(*s.find("blocked"), "team-a", "ledger", "Ledger stuck", "v1")));
-    CHECK(s.remove("review"));
+    CHECK(s.remove("archived"));
 
     nlohmann::json settings = nlohmann::json::object();
     settings["theme"] = "dark";  // an unrelated key survives untouched
     save(settings, s, std::nullopt);
     CHECK(settings["theme"] == "dark");
     CHECK(settings.contains(std::string(kSavedViewsKey)));
-    CHECK(settings[std::string(kRemovedBuiltInsKey)] == nlohmann::json::array({"review"}));
+    CHECK(settings[std::string(kRemovedBuiltInsKey)] == nlohmann::json::array({"archived"}));
     CHECK(!settings.contains(std::string(kUnreadableKey)));
 
     // Round trip: same shelves, same order, same removed list.
@@ -330,7 +333,7 @@ static void test_codec() {
     // Missing keys: a fresh install.
     Loaded none = load(nlohmann::json::object());
     CHECK(!none.unreadable.has_value());
-    CHECK(none.store.shelves().size() == built_ins().size());
+    CHECK(none.store.shelves().size() == 6);
 }
 
 int main() {

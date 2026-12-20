@@ -193,23 +193,42 @@ inline bool sub_agents_live(const api::SessionSummary& s) {
 // ---- Smart-view membership predicates ----
 // Home is a digest (not a simple filter) so it has no single predicate; the
 // three filterable smart views do:
+// The one attention classification the panels, the badges and Needs you
+// all read, so a badge can never count a row its list doesn't show. The
+// reference maps testimony "waiting" to review rather than blocked, and a
+// thread that is still working counts only when it is flagged for review:
+// a live run that once said "blocked" is not waiting on anyone now.
+enum class AttentionKind { None, Blocked, Failed, Review };
+
+inline AttentionKind attention_kind(const api::SessionSummary& s) {
+    const bool working = s.state == api::ThreadState::Running ||
+                         s.state == api::ThreadState::Working;
+    if (working)
+        return (s.tag == api::ThreadTag::Review ||
+                s.state == api::ThreadState::Ready)
+                   ? AttentionKind::Review
+                   : AttentionKind::None;
+    if (s.tag == api::ThreadTag::Failed) return AttentionKind::Failed;
+    if (s.tag == api::ThreadTag::Blocked) return AttentionKind::Blocked;
+    if (s.tag == api::ThreadTag::Waiting || s.tag == api::ThreadTag::Review ||
+        s.state == api::ThreadState::Ready)
+        return AttentionKind::Review;
+    if (s.state == api::ThreadState::Attention) return AttentionKind::Blocked;
+    return AttentionKind::None;
+}
+
+inline bool needs_you(const api::SessionSummary& s) {
+    return attention_kind(s) != AttentionKind::None;
+}
+
 inline bool in_blocked_view(const api::SessionSummary& s) {
-    // A failed thread rides with Blocked rather than getting a shelf of its
-    // own: it is still a thread that stopped and wants a person. Puffin's
-    // shelf carves the same way — `case .blocked: return live.filter { kind
-    // == .blocked || kind == .failed }` in `HomeSessionList.swift` — and the
-    // reference's Blocked badge counts six, which is only true if the two
-    // failed rows are in it.
-    //
-    // Waiting rides here too, and it MUST: before the mark told the two
-    // apart, a `waiting` thread was tagged Blocked and counted here. Splitting
-    // the tag without this line would quietly drop those threads out of the
-    // only view that collects the ones needing an answer.
-    return s.tag == api::ThreadTag::Blocked ||
-           s.tag == api::ThreadTag::Waiting || s.tag == api::ThreadTag::Failed;
+    // A failed thread rides with Blocked: it stopped and wants a person,
+    // even though what it wants isn't a decision.
+    const AttentionKind k = attention_kind(s);
+    return k == AttentionKind::Blocked || k == AttentionKind::Failed;
 }
 inline bool in_review_view(const api::SessionSummary& s) {
-    return s.state == api::ThreadState::Ready;  // agent-verified
+    return attention_kind(s) == AttentionKind::Review;
 }
 inline bool in_starred_view(const api::SessionSummary& s) {
     return s.starred;
@@ -289,11 +308,15 @@ inline bool sidebar_oldest_before(const api::SessionSummary* a,
 
 inline bool sidebar_newest_created_before(const api::SessionSummary* a,
                                           const api::SessionSummary* b) {
+    // The reference reverses the whole oldest-first order rather than
+    // re-sorting more cleanly, which puts missing creation stamps first
+    // and reverses id ties. Pins are re-lifted by the carve after sorting,
+    // so the pin inside the oldest comparator must not reverse with it.
     if (a->starred != b->starred) return a->starred;
     const bool ak = a->created_at > 0, bk = b->created_at > 0;
-    if (ak != bk) return ak;
+    if (ak != bk) return bk;
     if (ak && a->created_at != b->created_at) return a->created_at > b->created_at;
-    return a->id < b->id;
+    return a->id > b->id;
 }
 
 using SidebarOrder = bool (*)(const api::SessionSummary*, const api::SessionSummary*);

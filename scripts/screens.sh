@@ -649,6 +649,28 @@ capture 127_composer_queue_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_QUEUE_DEMO=1
 capture 128_slash_menu_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash
 capture 129_slash_menu_light "$TABS_LIGHT" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash
 
+# Sidebar evidence: the carved list at the preview's geometry. Status is
+# explicit because a hand-written settings file is an existing install;
+# the pinned and archived rows make Pinned and the paged Archived section
+# real in the same frame as Needs you and Recents.
+SB_STATUS_DARK='{"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","session_grouping":"status","starred":["t9"],"archived":{"t3":true},"background":"off"}'
+SB_STATUS_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"light","session_grouping":"status","starred":["t9"],"archived":{"t3":true},"background":"off"}'
+SB_DARK='{"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","session_grouping":"status","starred":["t9"],"archived":{"t3":true}}'
+SB_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"light","session_grouping":"status","starred":["t9"],"archived":{"t3":true}}'
+capture 130_sidebar_status_dark "$SB_STATUS_DARK" HANABI_OPEN=t2
+capture 131_sidebar_status_light "$SB_STATUS_LIGHT" HANABI_OPEN=t2
+capture 132_sidebar_home_dark "$SB_DARK" HANABI_OPEN=t2
+capture 133_sidebar_home_light "$SB_LIGHT" HANABI_OPEN=t2
+capture 134_sidebar_blocked_dark "$SB_DARK" HANABI_VIEW=blocked
+capture 135_sidebar_archived_dark "$SB_DARK" HANABI_VIEW=archived
+capture 136_sidebar_snoozed_dark "$SB_DARK" HANABI_VIEW=snoozed HANABI_MOCK_SNOOZES=t6:1781528400:1781524740,t7:1781528400:1781524740
+capture 137_sidebar_automations_dark "$SB_DARK" HANABI_VIEW=automations HANABI_MOCK_AUTOMATION=r9,t5
+capture 138_sidebar_spaces_dark "$SB_DARK" HANABI_VIEW=spaces HANABI_MOCK_SPACE_FILING=t9:1593993452358360,t5:2200000000000001
+capture 139_sidebar_rail_dark '{"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","sidebar_collapsed":true}' HANABI_OPEN=t2
+capture 140_sidebar_rail_light '{"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"light","sidebar_collapsed":true}' HANABI_OPEN=t2
+capture 141_sidebar_multiplex_dark "$SB_DARK" HANABI_OPEN=t2 HANABI_SHELL_DEMO=multiplex
+capture 142_sidebar_search_dark "$SB_DARK" HANABI_OPEN=t2 HANABI_TEST_SEARCH=ledger
+
 listing && exit 0
 
 echo

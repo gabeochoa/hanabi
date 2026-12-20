@@ -1,6 +1,8 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","subagent_sidebar_open":false}
 
-click_ui sb_subagents_toggle
+click_ui sb_search_filter
+wait_frames 10
+click_ui list_menu_subagents
 wait_frames 30
 expect_text "SUB-AGENTS"
 expect_text "active 3  ·  completed 5  ·  failed 1  ·  blocked 1"

@@ -43,7 +43,7 @@ namespace hanabi::views {
 // that pane and leaves the sidebar selection alone, which is the whole
 // difference between a board row and a view row. The rows themselves arrive
 // with the sidebar lane; the scope exists now so their ids are written once.
-enum class Scope { Catalog, Pinned, Archived, Settings, Pane };
+enum class Scope { Catalog, Pinned, Archived, Snoozed, Automations, Spaces, Settings, Pane };
 
 // Which threads' attention a shelf keeps. The reference matches on a set of
 // attention kinds; the three sets it ever builds are these.
@@ -59,12 +59,16 @@ struct SavedView {
     std::string query;      // "" = no text filter
     bool builtIn = false;
     std::string surface;  // Pane scope only: the reserved id this row opens
+    // A built-in a fresh install shows. Settings, Review and Pinned exist
+    // in the registry and start hidden, which is what the "N hidden" line
+    // counts; a stored record for one of them is never taken away.
+    bool defaultPanel = false;
 
     bool operator==(const SavedView&) const = default;
 
     // A shelf that shows conversations, as opposed to the Settings surface.
     [[nodiscard]] bool shows_threads() const { return scope != Scope::Settings && scope != Scope::Pane; }
-    [[nodiscard]] bool shows_attention_badge() const { return scope == Scope::Catalog; }
+    [[nodiscard]] bool shows_attention_badge() const { return scope == Scope::Catalog && (id=="home"||id=="blocked"||id=="review"); }
 };
 
 // ── Built-ins ─────────────────────────────────────────────────────────────
@@ -77,15 +81,27 @@ inline constexpr std::string_view kBlockedId = "blocked";
 inline constexpr std::string_view kReviewId = "review";
 inline constexpr std::string_view kPinnedId = "pinned";
 inline constexpr std::string_view kArchivedId = "archived";
+inline constexpr std::string_view kSnoozedId = "snoozed";
+inline constexpr std::string_view kAutomationsId = "automations";
+inline constexpr std::string_view kSpacesId = "spaces";
 
+// The panel registry, in the reference's declaration order, limited to the
+// surfaces this client actually has. Artifacts, Calendar, Birdwatch and
+// chat aren't rows here: there's no pane behind them yet, and a row that
+// opens a placeholder lies about what the app can do. Automations and
+// Spaces do have the data, so their panels carve the list (automation-born
+// roots, and the Space grouping) until panes exist for them.
 inline const std::vector<SavedView>& built_ins() {
     static const std::vector<SavedView> defs = {
-        {std::string(kHomeId), "Home", "house", Scope::Catalog, Attention::Any, "", "", true, ""},
-        {std::string(kSettingsId), "Settings", "settings", Scope::Settings, Attention::Any, "", "", true, ""},
-        {std::string(kBlockedId), "Blocked", "hand", Scope::Catalog, Attention::Blocked, "", "", true, ""},
-        {std::string(kReviewId), "Review", "check_circle", Scope::Catalog, Attention::Review, "", "", true, ""},
-        {std::string(kPinnedId), "Pinned", "pin", Scope::Pinned, Attention::Any, "", "", true, ""},
-        {std::string(kArchivedId), "Archived", "archive", Scope::Archived, Attention::Any, "", "", true, ""},
+        {std::string(kHomeId), "Home", "house", Scope::Catalog, Attention::Any, "", "", true, "", true},
+        {std::string(kSettingsId), "Settings", "settings", Scope::Settings, Attention::Any, "", "", true, "", false},
+        {std::string(kBlockedId), "Blocked", "hand", Scope::Catalog, Attention::Blocked, "", "", true, "", true},
+        {std::string(kReviewId), "Review", "check_circle", Scope::Catalog, Attention::Review, "", "", true, "", false},
+        {std::string(kPinnedId), "Pinned", "pin", Scope::Pinned, Attention::Any, "", "", true, "", false},
+        {std::string(kArchivedId), "Archived", "archive", Scope::Archived, Attention::Any, "", "", true, "", true},
+        {std::string(kSnoozedId), "Snoozed", "moon", Scope::Snoozed, Attention::Any, "", "", true, "", true},
+        {std::string(kAutomationsId), "Automations", "gears", Scope::Automations, Attention::Any, "", "", true, "", true},
+        {std::string(kSpacesId), "Spaces", "people", Scope::Spaces, Attention::Any, "", "", true, "", true},
     };
     return defs;
 }
@@ -148,8 +164,18 @@ inline const std::vector<SavedView>& built_ins() {
         case Scope::Archived:
             if (!ecs::model::in_archived_view(s)) return false;
             break;
-        case Scope::Catalog:
+        case Scope::Snoozed:
+            // Snooze membership lives in the inbox store, not on the row;
+            // the carve partitions it and this predicate only refuses the
+            // archived rows the panel never shows.
             if (ecs::model::is_archived(s)) return false;
+            break;
+        case Scope::Automations:
+            if (ecs::model::is_archived(s) || !api::is_automation_born(s)) return false;
+            break;
+        case Scope::Spaces:
+        case Scope::Catalog:
+            if (v.scope == Scope::Catalog && ecs::model::is_archived(s)) return false;
             break;
     }
     if (!attention_keeps(v.attention, s)) return false;
@@ -262,7 +288,8 @@ class Store {
             }
         }
         for (const auto& def : built_ins())
-            if (find(def.id) == nullptr && !is_removed(def.id)) views_.push_back(def);
+            if (def.defaultPanel && find(def.id) == nullptr && !is_removed(def.id))
+                views_.push_back(def);
     }
 
     [[nodiscard]] const std::vector<SavedView>& shelves() const { return views_; }
@@ -363,18 +390,57 @@ class Store {
         return true;
     }
 
-    // How many came back. Offered by the UI only while has_deleted_built_ins().
+    // How many came back. Defaults only: restoring them doesn't bring
+    // back Settings or Review, which a fresh install never showed.
     int restore_defaults() {
         int restored = 0;
         for (const auto& def : built_ins())
-            if (find(def.id) == nullptr && restore_built_in(def.id)) ++restored;
+            if (def.defaultPanel && find(def.id) == nullptr && restore_built_in(def.id))
+                ++restored;
         return restored;
     }
 
     [[nodiscard]] bool has_deleted_built_ins() const {
         for (const auto& def : built_ins())
-            if (find(def.id) == nullptr) return true;
+            if (def.defaultPanel && find(def.id) == nullptr) return true;
         return false;
+    }
+
+    // The panels not on screen, in registry order: what the "N hidden"
+    // line counts and what its Manage menu can bring back.
+    [[nodiscard]] std::vector<const SavedView*> hidden_panels() const {
+        std::vector<const SavedView*> out;
+        for (const auto& def : built_ins())
+            if (find(def.id) == nullptr) out.push_back(&def);
+        return out;
+    }
+
+    // Show a hidden panel again, at its registry rank among the built-ins.
+    bool show_panel(std::string_view id) { return restore_built_in(id); }
+
+    // Hide a panel. The record goes and the id joins the removed list, so
+    // seeding doesn't bring a default straight back.
+    bool hide_panel(std::string_view id) { return remove(id); }
+
+    // Reorder built-in panels among themselves. Custom views keep their
+    // stored slots, because they aren't panels and don't draw here.
+    bool move_panel(std::string_view id, int delta) {
+        std::vector<std::size_t> slots;
+        for (std::size_t i = 0; i < views_.size(); ++i)
+            if (views_[i].builtIn) slots.push_back(i);
+        std::size_t at = slots.size();
+        for (std::size_t i = 0; i < slots.size(); ++i)
+            if (views_[slots[i]].id == id) at = i;
+        if (at == slots.size()) return false;
+        const long to = static_cast<long>(at) + delta;
+        if (to < 0 || to >= static_cast<long>(slots.size())) return false;
+        std::vector<SavedView> panels;
+        for (std::size_t i : slots) panels.push_back(views_[i]);
+        SavedView moved = std::move(panels[at]);
+        panels.erase(panels.begin() + static_cast<std::ptrdiff_t>(at));
+        panels.insert(panels.begin() + to, std::move(moved));
+        for (std::size_t i = 0; i < slots.size(); ++i) views_[slots[i]] = std::move(panels[i]);
+        return true;
     }
 
    private:

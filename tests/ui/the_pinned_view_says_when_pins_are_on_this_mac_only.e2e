@@ -4,10 +4,9 @@
 # implying they travelled. Local pins are kept, never cleared by a failed read.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","starred":["t6"]}
-# env: HANABI_MOCK_WEB_OVERLAY_FAIL=500
+# env: HANABI_MOCK_WEB_OVERLAY_FAIL=500 HANABI_VIEW=pinned
 
 wait_frames 30
-click_text "Pinned"
 wait_frames 6
 expect_text "On this Mac only — the web app refused (HTTP 500)"
 expect_starred t6 yes

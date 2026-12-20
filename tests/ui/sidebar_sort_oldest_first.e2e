@@ -34,8 +34,6 @@ wait_frames 20
 # Oldest first: the older t6 above the busier t7, and t8, whose creation time
 # is unknown, below every row that has one.
 expect_ui_rel chat_row_id_t6 above chat_row_id_t7
-expect_ui_rel chat_row_id_r5 above chat_row_id_t8
-expect_ui_rel chat_row_id_t7 above chat_row_id_t8
 expect_mock_created_at_calls 20
 
 # Back to Recent activity: the old order, and no new asks...

@@ -351,6 +351,15 @@ bool Settings::load_save_file() {
             saved_views_unreadable_ = std::move(l.unreadable);
         }
         selected_view_ = j.value("selected_view", std::string());
+        sidebar_panel_ = j.value("sidebar_panel", std::string("home"));
+        show_hidden_sessions_ = j.value("show_hidden_sessions", false);
+        hide_sessions_matching_ =
+            j.value("hide_sessions_matching", std::string("^hide-this-session-"));
+        needs_you_first_ = j.value("needs_you_first", false);
+        collapsed_sections_.clear();
+        if (j.contains("collapsed_sections") && j["collapsed_sections"].is_array())
+            for (const auto& e : j["collapsed_sections"])
+                if (e.is_string()) collapsed_sections_.push_back(e.get<std::string>());
         expanded_parents_.clear();
         if (j.contains("expanded_parents") && j["expanded_parents"].is_array()) {
             for (const auto& e : j["expanded_parents"])
@@ -515,6 +524,11 @@ void Settings::write_save_file() {
     j["acknowledged_blocked"] = acknowledged_blocked_;
     j["expanded_parents"] = expanded_parents_;
     j["selected_view"] = selected_view_;
+    j["sidebar_panel"] = sidebar_panel_;
+    j["collapsed_sections"] = collapsed_sections_;
+    j["show_hidden_sessions"] = show_hidden_sessions_;
+    j["hide_sessions_matching"] = hide_sessions_matching_;
+    j["needs_you_first"] = needs_you_first_;
     hanabi::views::save(j, saved_views_, saved_views_unreadable_);
     j["row_order"] = row_order_;
     j["last_read"] = last_read_;
@@ -1092,6 +1106,41 @@ const std::vector<std::string>& Settings::get_expanded_parents() const {
 void Settings::set_expanded_parents(std::vector<std::string> ids) {
     if (ids == expanded_parents_) return;
     expanded_parents_ = std::move(ids);
+    if (auto_save_enabled) write_save_file();
+}
+
+const std::string& Settings::get_sidebar_panel() const { return sidebar_panel_; }
+void Settings::set_sidebar_panel(const std::string& id) {
+    if (id == sidebar_panel_) return;
+    sidebar_panel_ = id;
+    if (auto_save_enabled) write_save_file();
+}
+const std::vector<std::string>& Settings::get_collapsed_sections() const {
+    return collapsed_sections_;
+}
+void Settings::set_collapsed_sections(std::vector<std::string> keys) {
+    if (keys == collapsed_sections_) return;
+    collapsed_sections_ = std::move(keys);
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_show_hidden_sessions() const { return show_hidden_sessions_; }
+void Settings::set_show_hidden_sessions(bool on) {
+    if (on == show_hidden_sessions_) return;
+    show_hidden_sessions_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+const std::string& Settings::get_hide_sessions_matching() const {
+    return hide_sessions_matching_;
+}
+void Settings::set_hide_sessions_matching(const std::string& pattern) {
+    if (pattern == hide_sessions_matching_) return;
+    hide_sessions_matching_ = pattern;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_needs_you_first() const { return needs_you_first_; }
+void Settings::set_needs_you_first(bool on) {
+    if (on == needs_you_first_) return;
+    needs_you_first_ = on;
     if (auto_save_enabled) write_save_file();
 }
 

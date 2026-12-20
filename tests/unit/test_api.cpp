@@ -175,7 +175,7 @@ static void test_attention_state_field() {
     auto blocked = derive(R"({"attentionState":"needs_user"})", "just a title");
     CHECK(blocked.state == api::ThreadState::Attention);
     CHECK(blocked.tag == api::ThreadTag::Waiting);
-    CHECK(ecs::model::in_blocked_view(blocked));
+    CHECK(ecs::model::in_review_view(blocked));  // waiting is review, not blocked
 
     // running is trusted outright — even when the title screams "waiting".
     auto running = derive(R"({"attentionState":"running"})", "waiting on you");
@@ -196,7 +196,7 @@ static void test_attention_state_field() {
 
     // The title heuristic tells the two asks apart the same way the agentcloud
     // adapter does: a run that STOPPED is Blocked, an answer awaited is
-    // Waiting, and both still ride the Blocked view.
+    // Waiting; the two land in different panels.
     auto stopped = derive(R"({})", "blocked on the migration");
     CHECK(stopped.state == api::ThreadState::Attention);
     CHECK(stopped.tag == api::ThreadTag::Blocked);
@@ -204,7 +204,7 @@ static void test_attention_state_field() {
     CHECK(asked.state == api::ThreadState::Attention);
     CHECK(asked.tag == api::ThreadTag::Waiting);
     CHECK(ecs::model::in_blocked_view(stopped));
-    CHECK(ecs::model::in_blocked_view(asked));
+    CHECK(ecs::model::in_review_view(asked));
 
     // An unrecognised value is treated like an absent one (forward-compatible).
     auto future = derive(R"({"attentionState":"needs_robot"})", "shipped it");

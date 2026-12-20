@@ -7,7 +7,7 @@
 # env: HANABI_MOCK_ARCHIVE_HOLD=1
 
 wait_frames 20
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 6
 click_ui row_menu_archive
 wait_frames 4

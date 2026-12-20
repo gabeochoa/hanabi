@@ -294,6 +294,22 @@ struct Settings {
     const std::string& get_selected_view() const;
     void set_selected_view(const std::string& id);
 
+    // Which built-in panel carves the sidebar list ("home" unless the
+    // reader picked another). The panel is sidebar state, not a main-pane
+    // destination, so it persists separately from the open tabs.
+    const std::string& get_sidebar_panel() const;
+    void set_sidebar_panel(const std::string& id);
+    // Section folds by section key, so a relaunch doesn't collapse (or
+    // unfold) everything the reader arranged.
+    const std::vector<std::string>& get_collapsed_sections() const;
+    void set_collapsed_sections(std::vector<std::string> keys);
+    bool get_show_hidden_sessions() const;
+    void set_show_hidden_sessions(bool on);
+    const std::string& get_hide_sessions_matching() const;
+    void set_hide_sessions_matching(const std::string& pattern);
+    bool get_needs_you_first() const;
+    void set_needs_you_first(bool on);
+
     const hanabi::views::Store& saved_views() const;
     hanabi::views::Store& saved_views_mut();
     void save_views();
@@ -713,6 +729,11 @@ struct Settings {
     std::vector<std::string> acknowledged_blocked_;
     std::vector<std::string> expanded_parents_;
     std::string selected_view_;
+    std::string sidebar_panel_ = "home";
+    std::vector<std::string> collapsed_sections_;
+    bool show_hidden_sessions_ = false;
+    std::string hide_sessions_matching_ = "^hide-this-session-";
+    bool needs_you_first_ = false;
     hanabi::views::Store saved_views_;
     std::optional<std::string> saved_views_unreadable_;
     std::map<std::string, int64_t> last_read_;
@@ -737,7 +758,7 @@ struct Settings {
     int account_autocompact_ = 0;
     bool capture_hotkey_enabled_ = false;
     bool native_diffs_ = false;
-    std::string session_grouping_ = "space";
+    std::string session_grouping_ = "status";  // fresh; an existing file without the key reads "space"
     std::string icon_set_ = "normal";
     bool only_ungrouped_ = false;
     std::vector<hanabi::templates::Template> templates_;

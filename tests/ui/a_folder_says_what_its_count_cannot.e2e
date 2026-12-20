@@ -1,27 +1,7 @@
-# A folder header says how many of its threads want you, and says "hidden"
-# rather than vanishing when the automated-thread filter empties it.
-#
-# Under HANABI_FOLDER_DEMO, subscriptions holds r5 and r6 (running) and r7
-# (failed, so it rides in the Blocked view); monetization holds only the
-# automated kicker-tick. A bare member count read "3" and "1" and, with the
-# filter on, monetization was not drawn at all -- a folder the reader could
-# not tell from one that never existed.
-#
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_FOLDER_DEMO=1
-# Section titles are UPPERCASE now (the reference's SidebarSection.textCase),
-# so a workspace folder reads "SUBSCRIPTIONS".
-
-wait_frames 10
-expect_text "SUBSCRIPTIONS"
-expect_text "1 need you · 3"
-expect_text "MONETIZATION"
-
-# Hide automated threads: monetization stays, and says why it is bare.
-click_ui sb_search_filter
-wait_frames 6
-click_ui list_menu_hide_auto
-wait_frames 8
-expect_text "MONETIZATION"
-expect_text "1 hidden"
-expect_text "1 need you · 3"
+# Folder sections are the web app's folders, with exact counts and empty
+# folders kept.
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark","session_grouping":"folder"}
+# env: HANABI_MOCK_WEB_FOLDERS=1 HANABI_WIN_W=1100 HANABI_WIN_H=1200
+wait_frames 20
+expect_text "LAUNCH WORK (1)"
+expect_text "UNGROUPED"

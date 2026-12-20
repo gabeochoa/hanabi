@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <set>
 #include <vector>
 
 #include "../api/types.h"
@@ -50,15 +51,20 @@ inline constexpr float kCardArrowRestY = 18.0f;
 inline constexpr int kCardTitleLines = 2;
 inline constexpr int kCardMessageLines = 4;
 
+inline bool shows(const api::SessionSummary& s, const model::VisibilityRules& rules,
+                  const std::set<std::string>& snoozed);
 // The threads Home lists, the rail's dots: the same cut the sidebar's own
 // buckets make (SidebarBuckets::rebuild), with no search and no saved view.
-inline bool shows(const api::SessionSummary& s, bool showAutomation,
-                  bool hideAutomatedTitles = false) {
+inline bool shows(const api::SessionSummary& s, bool showAutomation) {
+    model::VisibilityRules rules;
+    rules.showAutomation = showAutomation;
+    return shows(s, rules, {});
+}
+inline bool shows(const api::SessionSummary& s, const model::VisibilityRules& rules,
+                  const std::set<std::string>& snoozed) {
     if (!s.parent_id.empty()) return false;
-    if (model::is_archived(s)) return false;
-    if (!s.starred && !showAutomation && api::is_automation_born(s)) return false;
-    if (hideAutomatedTitles && model::is_automated_title(s.title)) return false;
-    return true;
+    if (model::is_archived(s) || snoozed.count(s.id) > 0) return false;
+    return model::sidebar_visible(s, rules);
 }
 
 // Which part of the dot column is on screen, in the column's own coordinates.

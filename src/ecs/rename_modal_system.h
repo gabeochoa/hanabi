@@ -323,10 +323,13 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
             // second time by the same words. A refused name (empty, or a
             // duplicate id) keeps the prompt up with a reason.
             auto& store = Settings::get().saved_views_mut();
+            // The panel the reader is actually on, not Home by default:
+            // saving from Blocked used to capture Home and lose the carve.
+            const hanabi::views::SavedView* lit =
+                app.savedViewId.empty() ? store.find(app.sidebarPanel)
+                                        : store.find(app.savedViewId);
             const hanabi::views::SavedView& current =
-                store.resolve(app.savedViewId.empty()
-                                  ? std::optional<std::string>{}
-                                  : std::optional<std::string>{app.savedViewId});
+                lit != nullptr ? *lit : store.resolve(std::nullopt);
             hanabi::views::SavedView made = hanabi::views::make_from(
                 current, app.currentWorkspace, app.searchQuery, app.renameDraft);
             if (!store.add(made)) {

@@ -10,21 +10,18 @@
 
 wait_frames 40
 expect_text "sidebar rows 27 of 500 @ 0"
-expect_text "500 sessions"
 
 mouse_move 140 600
 scroll_wheel 0 -30
 wait_frames 6
 scroll_wheel 0 -30
 wait_frames 10
-click_ui sb_show_more
-wait_frames 10
 scroll_wheel 0 -3000
 wait_frames 12
 
-# The frame builds 27 rows at the far end, not all 500. The index matters:
-# a window that stopped following the scroll would still build 27.
-expect_text "sidebar rows 27 of 500 @ 473"
+# Ordinary sections are uncapped now; the frame still builds one window
+# at the far end, with empty Space sections below the last rows.
+expect_text "sidebar rows 22 of 500 @ 478"
 watch_ink last_catalog_row ui tab_active
 click_ui chat_row_id_s479
 wait_frames 20

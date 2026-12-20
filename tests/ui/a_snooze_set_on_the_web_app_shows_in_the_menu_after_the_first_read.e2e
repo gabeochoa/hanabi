@@ -11,17 +11,19 @@
 # command (runner.h dispatches every tick) and retry for MAX_FRAMES=30
 # (pending_command.h) before they fail, so the menu is held open for 32
 # frames after each one before the Escape that would close what it reads.
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MOCK_SNOOZES=t6:1781528400:1781524740,t7:1781524740:1781520000
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_SNOOZES=t6:1781528400:1781524740,t7:1781524740:1781520000 HANABI_WIN_W=1100 HANABI_WIN_H=1200
 wait_frames 20
-expect_text "SKU backfill — my name for it"
-expect_text "coordinating 3 shard workers"
+click_text "Snoozed" under=sidebar
+wait_frames 8
 right_click_ui chat_row_id_t6
 wait_frames 8
 expect_text "Snoozed until 1:00 PM"
 wait_frames 32
 key ESCAPE
 wait_frames 4
+click_text "Home" under=sidebar
+wait_frames 8
 right_click_ui chat_row_id_t7
 wait_frames 8
 expect_text "Snooze"

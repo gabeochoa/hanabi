@@ -1,67 +1,53 @@
 #pragma once
 
-#include <ctime>
-
 // ---------------------------------------------------------------------------
-// The sidebar's member lists: one pass over the catalog, and not even that
-// once the catalog stops moving.
+// The sidebar list, carved: one pass over the catalog decides which panel a
+// thread belongs to, which section of that panel holds it, and in what order
+// the section reads. The renderer draws the sections it is handed and makes
+// no membership decision of its own, so a panel click, a badge and a row can
+// never disagree about where a thread lives.
 //
-// `render_folder` used to collect its own members, so the panel walked
-// `app.sessions` end to end once per folder, once for the Recent catch-all,
-// and once more to discover which folders exist -- (F+2) full traversals a
-// frame to draw the ~29 rows a viewport holds. Measured on boulder-KF74T3NW36
-// at a 2020-session catalog with the two-folder fixture: 8,080 session visits
-// a frame, and both folders are COLLAPSED by default, so two of those
-// traversals existed to produce a number for a header.
+// The shapes, from the reference:
 //
-// The disk-cache probe was NOT one of the costs: `content_matches` sat behind
-// `match &&`, so a session was probed in its own group's pass and nowhere
-// else -- once a frame then, once a frame now. This claimed otherwise until
-// the review of this change read the removed lines.
+//   * A built-in panel CARVES the list under it. Blocked doesn't open a
+//     digest somewhere else while the sidebar goes on showing Home.
+//   * Home under Status is Pinned, Needs you, Recents, Archived. Needs you
+//     lifts unhandled attention rows out of every bucket except Pinned and
+//     Archived, and they leave the sections they came from. Archived is a
+//     real section that pages fifty at a time; pinned archived rows stay in
+//     Pinned and don't count there.
+//   * Away from Home, Status means Waiting on you, Working, Finished, with
+//     the waiting rows longest-waiting first.
+//   * Hidden threads have three layers (explicit metadata, a title pattern,
+//     automation birth) and one predicate answers for the list, the rail,
+//     the badges and the alerts, so a thread the sidebar hides doesn't
+//     chime either.
+//   * Ordinary sections aren't capped by count. The window in the renderer
+//     bounds what a frame builds; a cap here would hide rows the reader
+//     asked for behind a button that costs a row to save rows.
 //
-// The traversals are identical -- same catalog, same predicates, same order --
-// and differ only in which bucket a session lands in. So this walks once and
-// files each session where it belongs.
+// AND THEN IT KEEPS THE ANSWER. With no query the carve is a pure function
+// of the catalog revision and the options, and the catalog already
+// publishes a revision that every mutation bumps, which is also what makes
+// the cached SessionSummary* safe. A query always rebuilds, because the
+// disk cache behind content matches publishes no revision of its own.
 //
-// AND THEN IT KEEPS THE ANSWER. With no query the buckets are a pure function
-// of the catalog, and the catalog already publishes a revision:
-// `AppComponent::sessionCatalogRevision`, bumped by the only methods that can
-// mutate `sessions` (replace_sessions, apply_renamed_title, apply_starred,
-// apply_archived, apply_muted). That is not a new invariant to maintain --
-// SubagentParentIndex has depended on exactly this counter since
-// perf/subagent-index, and it is also what makes the cached `SessionSummary*`
-// safe: a reallocation can only come from a mutation, and a mutation bumps the
-// revision, so a stale pointer is never reachable.
-//
-// A QUERY ALWAYS REBUILDS, deliberately. With a query the answer also depends
-// on `disk_cache::content_matches`, and the disk cache publishes no revision,
-// so a memo keyed on the catalog would go on answering after a transcript
-// landed. Searching still gets the one-pass win: one traversal instead of
-// F+2.
-//
-// Two invariants the per-folder scan had and this keeps. Discovery is NOT
-// filtered: a folder is listed if it holds any non-archived session whatever
-// the query says, and a folder whose members all fail the filter renders
-// nothing because its bucket is empty -- which is what the old empty-list
-// early return did. Members keep catalog order, so the partial_sort that
-// follows sees the sequence it saw before; the caller sorts a copy, because a
-// kept answer that got sorted in place would be re-sorted from the wrong
-// starting order on the next frame.
-//
-// tests/unit/test_sidebar_buckets.cpp holds this against a restatement of the
-// old per-folder scan over a corpus of catalogs, queries and flags; the two
-// must agree pointer for pointer, and it drives the revision contract
-// (including the stale-answer bug the query rule exists to prevent).
+// tests/unit/test_sidebar_buckets.cpp holds the carve section by section.
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstdint>
+#include <ctime>
 #include <functional>
+#include <map>
+#include <regex>
+#include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "../api/types.h"
@@ -72,19 +58,10 @@
 
 namespace ecs::model {
 
-// A folder is "named" -- rendered as its own section, excluded from the Recent
-// catch-all -- iff it is a real, non-empty folder value from the API.
-// Unfoldered sessions (folder == "") fall through to the catch-all, and so do
-// sessions filed under the catch-all's own key: "recent" is that key, not a
-// folder anybody filed a thread into.
 inline bool is_named_folder(const std::string& folder) {
     return !folder.empty() && folder != "recent";
 }
 
-// How the sidebar sections threads (the reference's Group by, 0.6.x
-// grouping controls): by Metamate Space (else workspace folder -- the
-// default), by folder only, by Status (no named sections: Pinned and
-// Recents), or Flat (one list).
 enum class Grouping { Space, Folder, Status, Flat, Origin, Node };
 
 inline Grouping grouping_from(std::string_view s) {
@@ -106,308 +83,597 @@ inline const char* grouping_name(Grouping g) {
     }
     return "space";
 }
-// Whether a grouping has a no-group bucket for "only ungrouped" to keep:
-// under Status every thread has a status, and a flat list groups nothing.
+// Only-ungrouped has something to keep under Folder, Space and Node. A flat
+// list groups nothing, every thread has a status, and the origin facet is
+// total, so those three keep a disabled menu item that explains itself.
 inline bool grouping_has_ungrouped(Grouping g) {
-    return g == Grouping::Space || g == Grouping::Folder;
+    return g == Grouping::Space || g == Grouping::Folder || g == Grouping::Node;
 }
 
-// The sidebar section a thread belongs to under a grouping: its Metamate
-// Space when it is filed in one this viewer can see, else its workspace
-// folder (else none) by default; the folder alone under Folder; none under
-// Status and Flat.
-// Group by Origin (the reference's SessionGrouping.origin): one section per
-// origin TERM (api/session_origin.h), keyed "origin:<term>". The facet is
-// total, so every thread lands in exactly one section and nothing falls to
-// Recents. Interned: section_of hands back a reference, and the node-based
-// map keeps each key's address for the life of the process.
 inline bool is_origin_section(const std::string& key) { return key.rfind("origin:", 0) == 0; }
 inline bool is_node_section(const std::string& key) { return key.rfind("node:", 0) == 0; }
-inline const std::string& node_section_of(const api::SessionSummary& s) {
-    static std::unordered_map<std::string, std::string> keys;
-    const std::string& node = s.attached_nodes.empty() ? std::string() : s.attached_nodes.front();
-    auto it = keys.find(node);
-    if (it == keys.end()) it = keys.emplace(node, "node:" + node).first;
-    return it->second;
-}
-inline const std::string& origin_section_of(const api::SessionSummary& s) {
-    static std::unordered_map<std::string, std::string> keys;
-    auto it = keys.find(s.origin_application);
-    if (it == keys.end())
-        it = keys.emplace(s.origin_application, "origin:" + api::origin::term_of(s.origin_application)).first;
-    return it->second;
-}
-
-inline const std::string& section_of(const api::SessionSummary& s,
-                                     Grouping g = Grouping::Space) {
-    static const std::string kNone;
-    switch (g) {
-        // Folder: the viewer's web-app folders (the reference's "Folder (web
-        // app)"); workspace folders still section under Space as before.
-        case Grouping::Folder: return s.web_folder;
-        case Grouping::Status:
-        case Grouping::Flat: return kNone;
-        case Grouping::Origin: return origin_section_of(s);
-        case Grouping::Node: return node_section_of(s);
-        case Grouping::Space: break;
-    }
-    return s.space_group.empty() ? s.folder : s.space_group;
-}
-
 inline bool is_space_section(const std::string& key) { return key.rfind("space:", 0) == 0; }
 inline bool is_web_folder_section(const std::string& key) { return key.rfind("folder:", 0) == 0; }
 
-// Kept deliberately small and conservative so it cannot over-match a real
-// conversation title: a session is "automated" if its title starts with
-// "Schedule:" OR ends with "-tick". Structural naming conventions of scheduled
-// jobs, not content words. No company/endpoint/product strings. If this ever
-// over-matches, tighten it rather than broadening it.
-inline bool is_automated_title(const std::string& title) {
-    if (title.rfind("Schedule:", 0) == 0) return true;
-    const std::string suf = "-tick";
-    return title.size() >= suf.size() &&
-           title.compare(title.size() - suf.size(), suf.size(), suf) == 0;
+// The single section a thread belongs to where the grouping has one. Node
+// is deliberately absent: a thread attached to several machines appears
+// under each of them, so it has no single answer and the carve below files
+// it once per attachment. Space no longer falls back to a workspace folder;
+// Personal holds everything unfiled, which is what the reference draws.
+inline const std::string& section_of(const api::SessionSummary& s,
+                                     Grouping g = Grouping::Space) {
+    static const std::string kNone;
+    static std::unordered_map<std::string, std::string> origins;
+    switch (g) {
+        case Grouping::Folder: return s.web_folder;
+        case Grouping::Status:
+        case Grouping::Flat:
+        case Grouping::Node: return kNone;
+        case Grouping::Origin: {
+            auto it = origins.find(s.origin_application);
+            if (it == origins.end())
+                it = origins.emplace(
+                         s.origin_application,
+                         "origin:" + api::origin::term_of(s.origin_application))
+                         .first;
+            return it->second;
+        }
+        case Grouping::Space: break;
+    }
+    return s.space_group;
+}
+
+// --- The hidden layers ------------------------------------------------------
+//
+// Explicit hidden metadata first, and a pin doesn't rescue it. Then the
+// reader's title pattern, whose default is a prefix rather than a real
+// regex walk over every row; an invalid pattern hides nothing, because a
+// typo in Settings shouldn't empty the sidebar. Role-hidden workers arrive
+// carrying the explicit flag, so they need no layer of their own here.
+inline constexpr std::string_view kDefaultHidePattern = "^hide-this-session-";
+inline constexpr std::string_view kHideTitlePrefix = "hide-this-session-";
+
+inline bool title_is_hidden(std::string_view title, std::string_view pattern) {
+    if (pattern.empty()) return false;
+    if (pattern == kDefaultHidePattern)
+        return title.substr(0, kHideTitlePrefix.size()) == kHideTitlePrefix;
+    try {
+        return std::regex_search(std::string(title),
+                                 std::regex(std::string(pattern)));
+    } catch (const std::regex_error&) {
+        return false;
+    }
+}
+
+// A hidden thread that's shown anyway doesn't wear the machinery in its
+// title.
+inline std::string_view display_title_without_hide_prefix(std::string_view title) {
+    if (title.substr(0, kHideTitlePrefix.size()) == kHideTitlePrefix)
+        return title.substr(kHideTitlePrefix.size());
+    return title;
+}
+
+struct VisibilityRules {
+    bool showHidden = false;
+    std::string hidePattern = std::string(kDefaultHidePattern);
+    bool showAutomation = false;
+};
+
+inline bool is_hidden_session(const api::SessionSummary& s,
+                              const VisibilityRules& rules) {
+    if (rules.showHidden) return false;
+    return s.hidden || title_is_hidden(s.title, rules.hidePattern);
+}
+
+// Searching for the machinery by name lifts the automation layer. The
+// query arrives lowercased, so these are spelled the way it reads.
+inline bool query_asks_for_automations(std::string_view q) {
+    return q.find("origin:metamate") != std::string_view::npos ||
+           q.find("medi_mission_") != std::string_view::npos ||
+           q.find("automation taskattempt") != std::string_view::npos;
+}
+
+// The shared predicate. The list asks it per row, the rail asks it for its
+// dots, and the alert path asks it about a thread's root before posting,
+// chiming or badging anything. Archived and snoozed aren't hidden in this
+// sense — they have panels of their own — so callers that care say so.
+inline bool sidebar_visible(const api::SessionSummary& s,
+                            const VisibilityRules& rules,
+                            bool queryLiftsAutomations = false) {
+    if (is_hidden_session(s, rules)) return false;
+    if (!s.starred && !rules.showAutomation && !queryLiftsAutomations &&
+        api::is_automation_born(s))
+        return false;
+    return true;
 }
 
 inline bool title_matches(const std::string& title, const std::string& q) {
-    if (q.empty()) return true;
-    return fmtutil::contains_lower(title, q);
+    return q.empty() || fmtutil::contains_lower(title, q);
 }
+
+// --- The carve's inputs and outputs -----------------------------------------
+
+struct ListOptions {
+    // home, blocked, review, pinned, archived, snoozed, automations,
+    // spaces, or custom (a saved view's keep function decides membership).
+    std::string shelf = "home";
+    Grouping grouping = Grouping::Space;
+    bool onlyUngrouped = false;
+    VisibilityRules visibility;
+    std::string sortOrder = "activity";
+    bool needsYouFirst = false;
+    // Threads parked by a snooze that hasn't woken. Membership lives here
+    // rather than in the summary because the inbox store owns it.
+    std::set<std::string> snoozed;
+    // Every visible Space and web folder, in the order their lists already
+    // carry, so an empty Space still gets its section and a folder the
+    // reader made doesn't vanish for being empty.
+    std::vector<std::string> spaceKeys;
+    std::vector<std::string> folderKeys;
+
+    bool operator==(const ListOptions& o) const {
+        return shelf == o.shelf && grouping == o.grouping &&
+               onlyUngrouped == o.onlyUngrouped &&
+               visibility.showHidden == o.visibility.showHidden &&
+               visibility.hidePattern == o.visibility.hidePattern &&
+               visibility.showAutomation == o.visibility.showAutomation &&
+               sortOrder == o.sortOrder && needsYouFirst == o.needsYouFirst &&
+               snoozed == o.snoozed && spaceKeys == o.spaceKeys &&
+               folderKeys == o.folderKeys;
+    }
+};
+
+struct ListSection {
+    ListSection() = default;
+    ListSection(std::string k, std::string t) : key(std::move(k)), title(std::move(t)) {}
+    std::string key;
+    // Empty when the renderer resolves the name (a Space, a folder, a node).
+    std::string title;
+    std::vector<const api::SessionSummary*> members;
+    bool archived = false;
+    bool headerless = false;
+    // Zero draws the whole section through the renderer's window. A
+    // positive page is the reference's own paging, and Archived's fifty is
+    // the only one an ordinary list has.
+    int page = 0;
+    // The sentence this section shows when it's open and empty. Empty means
+    // the section simply doesn't draw while it holds nothing.
+    std::string emptyNote;
+};
+
+inline constexpr int kArchivedPage = 50;
 
 class SidebarBuckets {
    public:
-    // `contentMatch(id, q)` is the disk-cache content search, injected so this
-    // stays graphics- and IO-free for the unit test. It is consulted only when
-    // there is a query and the title did not match, which is the order the
-    // per-folder scan used. Returns true when it walked the catalog.
-    // `keep`, when set, is a SAVED VIEW's filter over the catalog: a thread
-    // it refuses is not a member of any bucket. `keepKey` names the view so
-    // a change of view invalidates the kept answer the way a query does.
     using KeepFn = std::function<bool(const api::SessionSummary&)>;
+
     template <class ContentMatch>
     bool rebuild(std::uint64_t catalogRevision,
                  const std::vector<api::SessionSummary>& sessions,
-                 const std::string& q, bool hideAutomated,
+                 const std::string& q, const ListOptions& options,
                  ContentMatch&& contentMatch, const KeepFn& keep = {},
                  const std::string& keepKey = {}) {
-        if (valid_ && !groupingChanged_ && q.empty() && query_.empty() &&
-            revision_ == catalogRevision && hideAutomated_ == hideAutomated &&
+        if (valid_ && q.empty() && query_.empty() &&
+            revision_ == catalogRevision && options == options_ &&
             keepKey_ == keepKey) {
             hanabi::prof::tick("sidebar.scan_reuse");
             return false;
         }
         hanabi::prof::Scope _pcollect("sidebar.collect");
         hanabi::prof::tick("sidebar.scan_rebuild");
-        if (std::getenv("HANABI_DUMP") && grouping_ == Grouping::Node) {
-            std::size_t withNodes = 0, kept = 0;
-            for (const api::SessionSummary& s : sessions) {
-                if (!s.attached_nodes.empty()) ++withNodes;
-                if (!keep || keep(s)) ++kept;
-            }
-            std::fprintf(stderr,
-                         "buckets rebuild(node): sessions=%zu withNodes=%zu kept=%zu onlyUngrouped=%d "
-                         "hideAutomated=%d showAutomation=%d q='%s' keepKey='%s'\n",
-                         sessions.size(), withNodes, kept, onlyUngrouped_ ? 1 : 0,
-                         hideAutomated ? 1 : 0, showAutomation_ ? 1 : 0, q.c_str(), keepKey.c_str());
-        }
         hanabi::prof::tick("sidebar.scan_visits", sessions.size());
-        // Visits made with a LIVE QUERY, which is the only kind that pays the
-        // per-title filter. The count above cannot say that: an empty query
-        // still rebuilds whenever the revision or the automated flag moves,
-        // so a gate flooring `scan_visits` would pass over a search field
-        // that had stopped being typed into. alloc_gate's search2000 arm
-        // floors on this one.
-        //
-        // The label is kept under 22 characters on purpose. prof::tick indexes
-        // an unordered_map<std::string, Entry> with a const char*, so a longer
-        // label builds a heap-allocated key on EVERY tick -- an instrument
-        // that moves the allocation count it exists to guard. At 25 characters
-        // this arm read 1381.0 instead of 1380.1.
-        if (!q.empty())
-            hanabi::prof::tick("sidebar.query_visits", sessions.size());
+        if (!q.empty()) hanabi::prof::tick("sidebar.query_visits", sessions.size());
         hanabi::prof::gauge("sidebar.catalog", sessions.size());
         revision_ = catalogRevision;
         query_ = q;
-        hideAutomated_ = hideAutomated;
+        options_ = options;
         keepKey_ = keepKey;
         valid_ = true;
-        groupingChanged_ = false;
-        folders_.clear();
-        recent_.clear();
+        sections_.clear();
         automationCount_ = 0;
-        for (Bucket& b : buckets_) {
-            b.members.clear();
-            b.hidden = 0;
-        }
-        // `last_active:` (ui/sidebar_query.h) narrows by the day of a thread's
-        // last activity; the words left over match as before.
+        hiddenCount_ = 0;
+
         const hanabi::sidebar_query::Query parsed = hanabi::sidebar_query::parse(
             q, static_cast<std::int64_t>(std::time(nullptr)));
-        const std::string& words = parsed.hasDay ? parsed.text : q;
+        std::string words = parsed.hasDay ? parsed.text : q;
+        // origin:metamate is a filter, not words to find in a title. The
+        // full grammar is a later lane; this one token has to work here
+        // because it's how a reader asks for the automation layer back.
+        const bool originMetamate = words.find("origin:metamate") != std::string::npos;
+        if (originMetamate) {
+            const std::size_t at = words.find("origin:metamate");
+            words.erase(at, std::string("origin:metamate").size());
+            while (!words.empty() && words.front() == ' ') words.erase(words.begin());
+            while (!words.empty() && words.back() == ' ') words.pop_back();
+        }
+        const bool lifts = query_asks_for_automations(q);
+        const std::string& shelf = options.shelf;
 
+        std::vector<const api::SessionSummary*> rows;
+        rows.reserve(sessions.size());
         for (const api::SessionSummary& s : sessions) {
-            if (keep && !keep(s)) continue;
-            const bool archived = is_archived(s);
-            const std::string& section = section_of(s, grouping_);
-            const bool named = is_named_folder(section);
-            // "Only ungrouped": a grouped thread is not listed at all, and
-            // its section is not discovered either.
-            if (onlyUngrouped_ && named) continue;
-            // Discovery runs BEFORE both filters and is resolved to an index
-            // here, so a folder whose every member is filtered out is still
-            // listed -- and so the push below never re-enters slot() while
-            // holding a reference into the vector slot() can grow.
-            std::size_t idx = 0;
-            if (!archived && named) idx = slot(section);
-            if (archived) continue;
-            // The reference's default cut (AutomationOrigin): a thread an
-            // automation started -- a reserved machine-run name, or the
-            // metamate origin with no human-set title -- is not listed unless
-            // it is pinned or the reader asked to see automations. A pin is a
-            // recorded choice; this is the list's guess. Counted either way so
-            // the switch can say what it governs before the click.
-            if (!s.starred && api::is_automation_born(s)) {
+            // The automation count is what the switch governs, counted
+            // before any panel narrows the list, so the menu can say it
+            // honestly from wherever the reader stands.
+            const bool automation = api::is_automation_born(s);
+            if (automation && !s.starred && !is_archived(s) &&
+                !is_hidden_session(s, options.visibility))
                 ++automationCount_;
-                if (!showAutomation_) {
-                    if (named) ++buckets_[idx].hidden;
-                    continue;
-                }
-            }
-            if (hideAutomated && is_automated_title(s.title)) {
-                if (named) ++buckets_[idx].hidden;
+            if (is_hidden_session(s, options.visibility)) {
+                ++hiddenCount_;
                 continue;
             }
+            const bool archived = is_archived(s);
+            const bool snoozed = options.snoozed.count(s.id) > 0;
+            if (shelf == "snoozed") {
+                if (!snoozed || archived) continue;
+            } else if (snoozed && !archived) {
+                // Snoozed threads park out of every live list, including
+                // while they're working. The Snoozed panel is where they live.
+                continue;
+            }
+            if (shelf == "automations") {
+                if (!automation || archived) continue;
+            } else if (!sidebar_visible(s, options.visibility, lifts)) {
+                continue;
+            }
+            if (shelf == "blocked" && (archived || !in_blocked_view(s))) continue;
+            if (shelf == "review" && (archived || !in_review_view(s))) continue;
+            if (shelf == "pinned" && !s.starred) continue;
+            // The Archived panel excludes pinned rows: they're in Pinned.
+            if (shelf == "archived" && (!archived || s.starred)) continue;
+            if (originMetamate && api::origin::term_of(s.origin_application) != "metamate" &&
+                !api::is_automation_born(s))
+                continue;
+            if (keep && !keep(s)) continue;
             if (!parsed.admits(s.updated_at)) continue;
             {
-                // The reference's typed filters over the facts a list row
-                // carries (ui/sidebar_query.h, kt-lpat). `has:files` has no
-                // fact on a row, so it stays unknown and refuses nothing.
                 hanabi::sidebar_query::Query::Facts facts;
                 facts.updatedAt = s.updated_at;
                 facts.spaceGroup = s.space_group;
-                facts.needsMe = s.tag == api::ThreadTag::Blocked ||
-                                s.tag == api::ThreadTag::Waiting ||
-                                s.tag == api::ThreadTag::Failed ||
-                                s.tag == api::ThreadTag::Review ||
-                                s.state == api::ThreadState::Ready;
+                facts.needsMe = needs_you(s);
                 if (!parsed.admitsRow(facts)) continue;
             }
             if (!(title_matches(s.title, words) ||
                   (!words.empty() && contentMatch(s.id, words))))
                 continue;
-            if (named)
-                buckets_[idx].members.push_back(&s);
-            else
-                recent_.push_back(&s);
+            rows.push_back(&s);
         }
-        prune();
-        hanabi::prof::gauge("sidebar.folders", folders_.size());
-        hanabi::prof::gauge("sidebar.buckets", buckets_.size());
+
+        carve(rows, options, q.empty());
+        hanabi::prof::gauge("sidebar.folders", sections_.size());
         ++rebuilds_;
         return true;
     }
 
-    const std::vector<std::string>& folders() const { return folders_; }
-
-    // The grouping and the "only ungrouped" filter; a change rebuilds on the
-    // next call. Only ungrouped has no meaning under Status or Flat.
-    void set_grouping(Grouping g, bool onlyUngrouped) {
-        onlyUngrouped = onlyUngrouped && grouping_has_ungrouped(g);
-        if (g == grouping_ && onlyUngrouped == onlyUngrouped_) return;
-        grouping_ = g;
-        onlyUngrouped_ = onlyUngrouped;
-        groupingChanged_ = true;
-    }
-    Grouping grouping() const { return grouping_; }
-
-    // Whether automation-born threads are listed (the reference's
-    // Automations switch). Off is the default and is not persisted: it
-    // answers "what am I looking at right now", not a fact about the reader.
-    void set_show_automation(bool on) {
-        if (on == showAutomation_) return;
-        showAutomation_ = on;
-        groupingChanged_ = true;
-    }
-    bool show_automation() const { return showAutomation_; }
-    // Unpinned, unarchived automation-born threads the switch governs.
+    const std::vector<ListSection>& sections() const { return sections_; }
     int automation_count() const { return automationCount_; }
-
-    const std::vector<const api::SessionSummary*>& members(
-        const std::string& key) const {
-        for (const Bucket& b : buckets_)
-            if (b.key == key) return b.members;
-        return empty_;
-    }
-
-    const std::vector<const api::SessionSummary*>& recent() const {
-        return recent_;
-    }
-
-    // Members of a folder the automated-thread filter kept out of `members`,
-    // so a header can say "3 hidden" rather than the false "empty".
-    int hidden(const std::string& key) const {
-        for (const Bucket& b : buckets_)
-            if (b.key == key) return b.hidden;
-        return 0;
-    }
-
+    int hidden_count() const { return hiddenCount_; }
     std::size_t rebuilds() const { return rebuilds_; }
+    const ListOptions& options() const { return options_; }
+
+    std::size_t total_rows() const {
+        std::size_t n = 0;
+        for (const auto& s : sections_) n += s.members.size();
+        return n;
+    }
 
    private:
-    struct Bucket {
-        std::string key;
-        std::vector<const api::SessionSummary*> members;
-        int hidden = 0;
-    };
+    static void sort_rows(std::vector<const api::SessionSummary*>& rows,
+                          const ListOptions& o, bool longestWaiting = false) {
+        if (o.sortOrder == "oldest" || o.sortOrder == "newest") {
+            std::sort(rows.begin(), rows.end(), sidebar_order_for(o.sortOrder));
+            return;
+        }
+        if (longestWaiting) {
+            std::sort(rows.begin(), rows.end(),
+                      [](const api::SessionSummary* a, const api::SessionSummary* b) {
+                          if (a->updated_at != b->updated_at)
+                              return a->updated_at < b->updated_at;
+                          return a->id < b->id;
+                      });
+            return;
+        }
+        std::sort(rows.begin(), rows.end(), sidebar_before);
+    }
 
-    // Buckets outlive the frame so their vectors keep the capacity the catalog
-    // earned; a folder that disappears stops being listed and its cleared
-    // bucket costs one string compare.
-    std::size_t slot(const std::string& key) {
-        for (std::size_t i = 0; i < buckets_.size(); ++i)
-            if (buckets_[i].key == key) {
-                if (!listed(key)) folders_.push_back(key);
-                return i;
+    // "Needs you first" isn't the Needs you section: inside each bucket,
+    // after the pinned head, attention rows move before the rest and keep
+    // their relative order.
+    static void lift_attention(std::vector<const api::SessionSummary*>& rows,
+                               const ListOptions& o) {
+        if (!o.needsYouFirst) return;
+        auto head = std::find_if(rows.begin(), rows.end(),
+                                 [](const api::SessionSummary* s) { return !s->starred; });
+        std::stable_partition(head, rows.end(),
+                              [](const api::SessionSummary* s) { return needs_you(*s); });
+    }
+
+    ListSection& add(std::string key, std::string title = {}) {
+        sections_.push_back(ListSection{std::move(key), std::move(title)});
+        return sections_.back();
+    }
+
+    void finish(ListSection& s, const ListOptions& o, bool longestWaiting = false) {
+        sort_rows(s.members, o, longestWaiting);
+        lift_attention(s.members, o);
+    }
+
+    // The grouped buckets for a set of live rows, in the order the grouping
+    // reads. Returns sections that may still be empty where the reference
+    // keeps an empty one (Spaces, folders the reader made).
+    std::vector<ListSection> grouped(
+        const std::vector<const api::SessionSummary*>& rows,
+        const ListOptions& o, Grouping g, bool noQuery, bool home) {
+        std::vector<ListSection> out;
+        const auto bucket = [&](const std::string& key, const std::string& title = {}) -> ListSection& {
+            for (auto& s : out)
+                if (s.key == key) return s;
+            out.push_back(ListSection{key, title});
+            return out.back();
+        };
+        switch (g) {
+            case Grouping::Flat: {
+                ListSection s{"threads", "Threads"};
+                s.headerless = home;
+                s.members = rows;
+                out.push_back(std::move(s));
+                break;
             }
-        buckets_.push_back(Bucket{key, {}});
-        folders_.push_back(key);
-        return buckets_.size() - 1;
+            case Grouping::Status: {
+                // Home's Status has already lifted Pinned and Needs you, so
+                // what's left is one Recents run. Away from Home the three
+                // bands are real sections.
+                if (home) {
+                    ListSection s{"recent", "Recents"};
+                    s.members = rows;
+                    out.push_back(std::move(s));
+                    break;
+                }
+                ListSection waiting{"status:waiting", "Waiting on you"};
+                ListSection working{"status:working", "Working"};
+                ListSection finished{"status:finished", "Finished"};
+                for (const auto* s : rows) {
+                    if (needs_you(*s))
+                        waiting.members.push_back(s);
+                    else if (s->state == api::ThreadState::Running ||
+                             s->state == api::ThreadState::Working)
+                        working.members.push_back(s);
+                    else
+                        finished.members.push_back(s);
+                }
+                sort_rows(waiting.members, o, /*longestWaiting=*/true);
+                out.push_back(std::move(waiting));
+                out.push_back(std::move(working));
+                out.push_back(std::move(finished));
+                // The sort below would undo the waiting order, so the
+                // caller skips sections it has already ordered. Marking
+                // that with the page field would be a lie; instead this
+                // arm sorts all three itself and returns early.
+                sort_rows(out[1].members, o);
+                sort_rows(out[2].members, o);
+                for (auto& s : out) lift_attention(s.members, o);
+                return out;
+            }
+            case Grouping::Space: {
+                ListSection personal{"personal", "Personal"};
+                personal.emptyNote = "No chats here yet";
+                out.push_back(std::move(personal));
+                if (noQuery && !o.onlyUngrouped)
+                    for (const auto& key : o.spaceKeys) {
+                        ListSection& s = bucket(key);
+                        s.emptyNote = "No chats in this Space yet";
+                    }
+                for (const auto* s : rows) {
+                    const std::string& key = section_of(*s, g);
+                    if (o.onlyUngrouped && is_named_folder(key)) continue;
+                    if (is_named_folder(key))
+                        bucket(key).members.push_back(s);
+                    else
+                        out.front().members.push_back(s);
+                }
+                break;
+            }
+            case Grouping::Folder: {
+                if (noQuery && !o.onlyUngrouped)
+                    for (const auto& key : o.folderKeys) bucket(key);
+                ListSection ungrouped{"ungrouped", "Ungrouped"};
+                for (const auto* s : rows) {
+                    const std::string& key = section_of(*s, g);
+                    if (o.onlyUngrouped && is_named_folder(key)) continue;
+                    if (is_named_folder(key))
+                        bucket(key).members.push_back(s);
+                    else
+                        ungrouped.members.push_back(s);
+                }
+                // Folders the reader didn't order keep discovery order
+                // behind the ordered ones; Ungrouped reads last either way.
+                out.push_back(std::move(ungrouped));
+                break;
+            }
+            case Grouping::Origin: {
+                std::map<std::string, std::vector<const api::SessionSummary*>> by;
+                for (const auto* s : rows) by[section_of(*s, g)].push_back(s);
+                for (auto& [key, members] : by) {
+                    ListSection s{key, ""};
+                    s.members = std::move(members);
+                    out.push_back(std::move(s));
+                }
+                break;
+            }
+            case Grouping::Node: {
+                std::map<std::string, std::vector<const api::SessionSummary*>,
+                         std::less<>>
+                    by;
+                std::vector<const api::SessionSummary*> none;
+                for (const auto* s : rows) {
+                    if (s->attached_nodes.empty()) {
+                        none.push_back(s);
+                        continue;
+                    }
+                    if (o.onlyUngrouped) continue;
+                    // Total over attachments: each machine lists the thread.
+                    std::set<std::string> seen;
+                    for (const auto& node : s->attached_nodes)
+                        if (seen.insert(node).second) by[node].push_back(s);
+                }
+                for (auto& [node, members] : by) {
+                    ListSection s{"node:" + node, ""};
+                    s.members = std::move(members);
+                    out.push_back(std::move(s));
+                }
+                ListSection noNode{"node:", "No node"};
+                noNode.members = std::move(none);
+                out.push_back(std::move(noNode));
+                break;
+            }
+        }
+        for (auto& s : out) {
+            sort_rows(s.members, o);
+            lift_attention(s.members, o);
+        }
+        return out;
     }
 
-    // Drop the buckets for folders that no longer exist. Without this the
-    // list is append-only and `slot()` -- a linear scan of it, run once per
-    // named session -- grows with every folder key the process has ever seen.
-    // A backend that files a thread under its workspace path (see
-    // api/agentcloud_client.cpp) churns those keys on every refresh.
-    void prune() {
-        buckets_.erase(std::remove_if(buckets_.begin(), buckets_.end(),
-                                      [this](const Bucket& b) {
-                                          return !listed(b.key);
-                                      }),
-                       buckets_.end());
+    void carve(std::vector<const api::SessionSummary*>& rows,
+               const ListOptions& o, bool noQuery) {
+        const std::string& shelf = o.shelf;
+        const bool home = shelf == "home" || shelf == "spaces";
+        const Grouping g = shelf == "spaces" ? Grouping::Space : o.grouping;
+
+        // The special panels are one list each. Archived pages; the others
+        // are whole, and an empty one says its own sentence rather than
+        // leaving blank space where an answer belongs.
+        if (shelf == "archived" || shelf == "snoozed" ||
+            shelf == "automations" || shelf == "pinned") {
+            ListSection& s = add(shelf,
+                                 shelf == "archived"    ? "Archived"
+                                 : shelf == "snoozed"   ? "Snoozed"
+                                 : shelf == "pinned"    ? "Pinned"
+                                                        : "Automations");
+            s.members = rows;
+            s.archived = shelf == "archived";
+            if (shelf == "archived") {
+                s.page = kArchivedPage;
+                s.emptyNote = "Nothing archived. Archive a thread from its right-click menu.";
+            } else if (shelf == "snoozed") {
+                s.emptyNote =
+                    "Nothing snoozed. Snooze a thread from its right-click menu to hide it "
+                    "while it keeps working.";
+            } else if (shelf == "automations") {
+                s.emptyNote = "No threads an automation started.";
+            }
+            finish(s, o);
+            return;
+        }
+
+        std::vector<const api::SessionSummary*> live, archivedRows, pinned;
+        for (const auto* s : rows) {
+            if (home && s->starred) {
+                // Pinned lifts above the whole Home carve, archived pins
+                // included, so a pin never leaves a thread in two places.
+                pinned.push_back(s);
+            } else if (is_archived(*s)) {
+                archivedRows.push_back(s);
+            } else {
+                live.push_back(s);
+            }
+        }
+
+        if (!pinned.empty()) {
+            ListSection& s = add("pinned", "Pinned");
+            s.members = pinned;
+            finish(s, o);
+        }
+
+        // Needs you draws only on Home with Space or Status grouping, no
+        // search, and only-ungrouped off. Its rows leave their buckets.
+        const bool liftNeeds = home && noQuery && !o.onlyUngrouped &&
+                               (g == Grouping::Space || g == Grouping::Status);
+        if (liftNeeds) {
+            std::vector<const api::SessionSummary*> needs, rest;
+            for (const auto* s : live)
+                (needs_you(*s) ? needs : rest).push_back(s);
+            if (!needs.empty()) {
+                ListSection& s = add("needs_you", "Needs you");
+                s.members = needs;
+                // Last event descending, missing as zero, id ascending on
+                // ties — and not the sidebar's sort choice, because this
+                // section answers "what moved most recently into my lap".
+                std::sort(s.members.begin(), s.members.end(),
+                          [](const api::SessionSummary* a, const api::SessionSummary* b) {
+                              if (a->updated_at != b->updated_at)
+                                  return a->updated_at > b->updated_at;
+                              return a->id < b->id;
+                          });
+            }
+            live = std::move(rest);
+        }
+
+        for (auto& s : grouped(live, o, g, noQuery, home)) {
+            // Empty non-Space sections vanish; a Space the reader can see
+            // keeps its section, and so does Personal when Spaces stand
+            // beside it. A lone empty Personal is just blank space.
+            const bool keepEmpty =
+                noQuery && ((g == Grouping::Space && !s.emptyNote.empty() &&
+                             (is_space_section(s.key) || !o.spaceKeys.empty())) ||
+                            (g == Grouping::Folder && is_web_folder_section(s.key)));
+            if (s.members.empty() && !keepEmpty) continue;
+            sections_.push_back(std::move(s));
+        }
+
+        if (!archivedRows.empty() && (home || shelf == "custom")) {
+            ListSection& s = add("archived", "Archived");
+            s.members = archivedRows;
+            s.archived = true;
+            s.page = kArchivedPage;
+            finish(s, o);
+        }
+        // Home with nothing in it still has something to say.
+        if (sections_.empty() && shelf == "home" && noQuery) {
+            ListSection& s = add("recent", "Recents");
+            s.emptyNote = "No conversations yet. Start one with New Conversation "
+                          "(\xe2\x8c\x98"
+                          "N).";
+        }
     }
 
-    bool listed(const std::string& key) const {
-        for (const std::string& f : folders_)
-            if (f == key) return true;
-        return false;
-    }
-
-    std::vector<Bucket> buckets_;
-    std::vector<std::string> folders_;
-    Grouping grouping_ = Grouping::Space;
-    bool showAutomation_ = false;
-    int automationCount_ = 0;
-    bool onlyUngrouped_ = false;
-    bool groupingChanged_ = false;
-    std::vector<const api::SessionSummary*> recent_;
-    std::vector<const api::SessionSummary*> empty_;
+    std::vector<ListSection> sections_;
+    ListOptions options_;
     std::string query_;
     std::uint64_t revision_ = 0;
     std::size_t rebuilds_ = 0;
-    bool hideAutomated_ = false;
+    int automationCount_ = 0;
+    int hiddenCount_ = 0;
     std::string keepKey_;
     bool valid_ = false;
 };
+
+// Badge counts from the same rules the carve uses. Only catalog-scope
+// panels badge: Home counts blocked, failed and review over live rows,
+// Blocked counts its own two, and zero draws nothing in the renderer.
+struct PanelCounts {
+    int home = 0;
+    int blocked = 0;
+    int review = 0;
+};
+
+inline PanelCounts panel_counts(const std::vector<api::SessionSummary>& sessions,
+                                const VisibilityRules& rules,
+                                const std::set<std::string>& snoozed) {
+    PanelCounts c;
+    for (const auto& s : sessions) {
+        if (is_archived(s) || snoozed.count(s.id) > 0) continue;
+        if (!sidebar_visible(s, rules)) continue;
+        switch (attention_kind(s)) {
+            case AttentionKind::Blocked:
+            case AttentionKind::Failed: ++c.blocked; break;
+            case AttentionKind::Review: ++c.review; break;
+            case AttentionKind::None: break;
+        }
+    }
+    c.home = c.blocked + c.review;
+    return c;
+}
 
 }  // namespace ecs::model

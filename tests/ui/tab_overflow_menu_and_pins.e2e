@@ -4,26 +4,26 @@
 
 require_thread r11
 
-assert_ui tab_active x=462
+assert_ui tab_active x=454
 expect_text "Tab: PSC daily post generator, active"
 expect_text "New tab"
 
 mouse_move 400 48
 scroll_wheel 1 0
 wait_frames 3
-assert_ui tab_r8 x=254
+assert_ui tab_r8 x=246
 
 scroll_wheel 0 1
 wait_frames 3
-assert_ui tab_r7 x=254
+assert_ui tab_r7 x=246
 
 scroll_wheel 0 -0.5
 wait_frames 3
-assert_ui tab_r8 x=306
+assert_ui tab_r8 x=298
 
 mouse_down 320 48
 mouse_move 520 48
-assert_ui tab_r8 x=462
+assert_ui tab_r8 x=454
 screenshot /tmp/hanabi_tab_drag_inflight.png
 mouse_up
 wait_frames 4

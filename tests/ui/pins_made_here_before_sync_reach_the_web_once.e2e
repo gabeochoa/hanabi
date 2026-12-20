@@ -5,10 +5,9 @@
 # the Pinned view says nothing about where pins live.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","starred":["t6","t3","t7"]}
-# env: HANABI_MOCK_WEB_PINS=t7
+# env: HANABI_MOCK_WEB_PINS=t7 HANABI_VIEW=pinned
 
 wait_frames 30
-click_text "Pinned"
 wait_frames 6
 expect_overlay_write pin t6 true
 expect_overlay_write pin t3 true

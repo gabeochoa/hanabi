@@ -17,7 +17,9 @@ expect_no_ui palette_row_0
 key ESCAPE
 wait_frames 8
 
-click_ui sb_subagents_toggle
+click_ui sb_search_filter
+wait_frames 10
+click_ui list_menu_subagents
 wait_frames 30
 expect_text "SUB-AGENTS"
 key CMD+K

@@ -11,20 +11,20 @@ type "half a reply"
 wait_frames 6
 expect_input_text composer_reply_input "half a reply"
 expect_reply_draft t2 0 "half a reply"
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 key ESCAPE
 wait_frames 8
 expect_no_text "CONVERSATION"
 expect_tab t6 absent
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 click 900 40
 wait_frames 8
 expect_no_text "CONVERSATION"
 expect_tab t6 absent
 # Keyboard: Down to Open & Pin, Enter.
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 arrow down
 wait_frames 4

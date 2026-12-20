@@ -1,6 +1,6 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 wait_frames 20
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 expect_text "Theme"
 click_ui row_menu_theme
@@ -16,7 +16,7 @@ click_ui row_menu_theme_light
 wait_frames 8
 expect_theme t6 light
 expect_no_ui thread_colour_t6
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 click_ui row_menu_theme
 wait_frames 6
@@ -25,7 +25,7 @@ wait_frames 8
 expect_theme t6 light+amber
 assert_ui thread_colour_t6 hidden=false
 expect_theme dark
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 click_ui row_menu_theme
 wait_frames 6

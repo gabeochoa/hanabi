@@ -2,11 +2,11 @@
 # would overwrite the reader's web arrangement with a guess. The pin itself
 # still goes.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MOCK_WEB_PINS=t3,t7 HANABI_MOCK_WEB_PIN_ORDER=t7,t3 HANABI_MOCK_WEB_PREFS_FAIL=1
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_WEB_PINS=t3,t7 HANABI_MOCK_WEB_PIN_ORDER=t7,t3 HANABI_MOCK_WEB_PREFS_FAIL=1 HANABI_WIN_W=1100 HANABI_WIN_H=1200
 
 wait_frames 30
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 6
 click_ui row_menu_pin
 wait_frames 20
