@@ -206,6 +206,12 @@ struct Settings {
     void set_changed_file_rows(bool on);
     bool get_send_chords() const;
     void set_send_chords(bool on);
+    // The standing boundary for a message sent during a run
+    // (ui/send_chords.h): "after_tool_round" (the default), "end_of_turn",
+    // or "interrupt". The first two follow the account; interrupt has no
+    // account spelling and stays here.
+    const std::string& get_apply_mode() const;
+    void set_apply_mode(const std::string& mode);
     // The experiment registry's stored choices (ui/experiments.h), by case
     // key. Absent is "never chose", which is not the same as the default:
     // a lane that changes a default should move readers who never picked,
@@ -561,6 +567,11 @@ struct Settings {
     std::string add_template(std::string_view rawName, std::string_view text,
                              const std::vector<std::string_view>& builtins);
     void remove_template(std::string_view name);
+    // Slash usage for ranking: name -> {score, updated unix}. Capped at
+    // 100 entries, decayed where it's read (ui/slash_rank.h).
+    struct SlashUsage { double score = 0.0; std::int64_t updated = 0; };
+    const std::map<std::string, SlashUsage>& get_slash_usage() const;
+    void note_slash_use(const std::string& name, std::int64_t now, double decayed_score);
 
     // Appearance · Context: the context meter's caption carries the full
     // accounting (lifetime totals, cache split, last call, last compaction,
@@ -705,6 +716,7 @@ struct Settings {
     bool escape_stops_ = false;
     bool inbox_triage_ = false;
     bool send_chords_ = false;
+    std::string apply_mode_ = "after_tool_round";
     std::map<std::string, bool> experiments_;
     bool changed_file_rows_ = true;
     bool diff_cards_ = true;
@@ -787,6 +799,7 @@ struct Settings {
     std::string icon_set_ = "normal";
     bool only_ungrouped_ = false;
     std::vector<hanabi::templates::Template> templates_;
+    std::map<std::string, SlashUsage> slash_usage_;
     bool context_detail_ = false;
     bool disclosure_chips_open_ = false;
     std::string transcript_width_ = "fit";

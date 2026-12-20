@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -316,6 +317,26 @@ struct LaunchTuning {
     bool operator==(const LaunchTuning&) const = default;
 };
 
+// The server's three boundaries for an input. "Steer" is the first one:
+// the run reads the message after its current tool round and keeps going.
+// Interrupt is a different act, and naming both with one boolean is how
+// Hanabi ended up stopping work every time somebody meant to steer it.
+enum class Apply { AfterToolRound, EndOfTurn, Interrupt };
+
+inline const char* apply_wire(Apply a) {
+    switch (a) {
+        case Apply::AfterToolRound: return "after_tool_round";
+        case Apply::EndOfTurn: return "end_of_turn";
+        case Apply::Interrupt: return "interrupt";
+    }
+    return "after_tool_round";
+}
+inline Apply apply_from_wire(std::string_view v) {
+    if (v == "end_of_turn") return Apply::EndOfTurn;
+    if (v == "interrupt") return Apply::Interrupt;
+    return Apply::AfterToolRound;
+}
+
 struct OutgoingMessage {
     std::string local_id;
     std::string text;
@@ -338,7 +359,11 @@ struct OutgoingMessage {
     // that boundary behaves as a fresh install does.
     bool auto_name_threads = true;
     bool auto_retry = true;
-    bool interrupt = false;
+    // When the server should take this up. The standing choice is stamped
+    // at the composer, so a retry or a held upload cannot quietly change
+    // its boundary because a setting moved while it waited.
+    Apply apply = Apply::AfterToolRound;
+    [[nodiscard]] bool interrupt() const { return apply == Apply::Interrupt; }
     bool attachment_delivery_started = false;
     OutgoingTarget target;
 };
@@ -1051,6 +1076,53 @@ struct SessionOptionsEcho {
     int autocompact_pct = 0;  // 0 = no boundary pinned on the session
 };
 
+// One message the server is holding. The snapshot carries only an 80
+// character preview, so `full_text` says whether the journal row supplied
+// the words themselves. An edit needs those words; seeding one from a
+// preview and saving it back would truncate somebody's message.
+struct QueuedInput {
+    std::uint64_t input = 0;       // the user_input's seq, and the ops' handle
+    std::string text;              // full words when known, else the preview
+    bool full_text = false;
+    Apply apply = Apply::AfterToolRound;
+    std::string principal;         // FBID:<id> / USER:<name>, as served
+    std::string author_id;
+    std::string author_name;
+    bool machine_staged = false;
+    std::vector<Attachment> files;
+    bool operator==(const QueuedInput&) const = default;
+};
+
+// A queued message pulled off the server while somebody edits it. The
+// original words and boundary ride along because Escape owes the queue
+// exactly what editing took from it, and a relaunch owes the reader the
+// edit they were in the middle of.
+struct HeldQueuedEdit {
+    std::string session_id;
+    std::uint64_t input = 0;
+    std::string original;
+    Apply apply = Apply::AfterToolRound;
+    std::string stashed_draft;
+    // The run had already read it when the removal landed, so Return
+    // sends a changed edit as one new message and an unchanged one as
+    // nothing at all.
+    bool already_read = false;
+    bool operator==(const HeldQueuedEdit&) const = default;
+};
+
+enum class QueueOpKind { Deliver, Remove, Edit };
+
+// One person-invocable skill or workspace command, as the session's own
+// catalog serves it. No body and no provenance: choosing a row sends the
+// slash words as ordinary input and the server does the invoking.
+struct SkillCatalogEntry {
+    std::string kind;  // "skill" or "command"
+    std::string name;
+    std::string description;
+    std::string argument_hint;
+    bool operator==(const SkillCatalogEntry&) const = default;
+};
+
 struct Session {
     SessionSummary summary;
     std::vector<Message> messages;
@@ -1133,6 +1205,20 @@ struct Session {
 
     // Node ids in this session's attached set, as the attach reported them.
     std::vector<std::string> attached_nodes;
+
+    // The server's queue, from the attach snapshot. `queue_known` separates
+    // "the server holds nothing" from a backend or an old cache that never
+    // said; only the first may retire a row the pane is showing.
+    std::vector<QueuedInput> queue;
+    bool queue_known = false;
+    // The journal seq this snapshot stands at. Concurrent fetches land in
+    // whatever order the network chooses, and an older one must not put a
+    // delivered queue row back.
+    std::uint64_t snapshot_seq = 0;
+    // Inputs the journal dropped in the pages just read. A refetch needs
+    // these ids, not just their absence, because its window is not proof
+    // that an older row was retracted.
+    std::vector<std::uint64_t> dropped_inputs;
 
     // --- Halt, which only an attach can see -------------------------------
     // `halted` is this session's OWN journal-folded flag. `halted_by` is a

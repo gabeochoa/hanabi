@@ -1399,6 +1399,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                    "settings_bare_replies", Settings::get().get_bare_replies(),
                                    [](bool v) { Settings::get().set_bare_replies(v); });
         else if (id == "escape_stops") render_escape_stops_row(ctx, parent, app);
+        else if (id == "apply_mode") render_apply_mode_row(ctx, parent, app);
         else if (id == "inbox_triage") render_inbox_triage_row(ctx, parent, app);
         else if (id == "sort_order") render_sort_order_row(ctx, parent, app);
         else if (id == "group_by") render_group_by_row(ctx, parent, app);
@@ -3484,7 +3485,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             std::string verb = "/" + std::string(c.name);
             if (!c.arg.empty()) verb += " " + std::string(c.arg);
             std::string line = verb + "  \xc2\xb7  " + std::string(c.blurb);
-            if (!c.runnable) line += "  \xc2\xb7  not yet: " + c.unwired;
             auto row = div(ctx, mk(parent, 541 + static_cast<int>(i)),
                 ComponentConfig{}
                     .with_label(line)
@@ -3492,8 +3492,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         pixels(content_w()),
                         pixels(hanabi::control::kComfortableHitTarget)})
                     .with_transparent_bg()
-                    .with_custom_text_color(c.runnable ? theme::text_secondary()
-                                                       : theme::text_faint())
+                    .with_custom_text_color(theme::text_secondary())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
@@ -3501,7 +3500,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("settings_slash_" + std::string(c.name)));
             if (i == 0) anchor_control(row.ent());
         }
-        div(ctx, mk(parent, 560),
+        div(ctx, mk(parent, 565),
             ComponentConfig{}
                 .with_label("Type a slash at the start of the composer to see "
                             "this list there.")
@@ -3963,11 +3962,29 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         const bool on = Settings::get().get_send_chords();
         row_name_with(ctx, parent, 778, "Send chords (experiment)",
-                      on ? std::string("   \xc2\xb7   \xe2\x8c\x98\xe2\x8c\xa5\xe2\x86\xa9 queues this one message")
+                      on ? std::string("   \xc2\xb7   hover Send to see them")
                          : std::string(),
                       "settings_send_chords_label");
         real_switch(ctx, parent, 779, on, "settings_send_chords",
                     [](bool v) { Settings::get().set_send_chords(v); });
+    }
+
+    // The standing boundary. Steer is the default because it doesn't stop
+    // the work in progress; Interrupt now keeps the old feel for anyone
+    // who wants it, and stays on this Mac.
+    void render_apply_mode_row(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 784, "Apply my next message", "settings_apply_mode_label");
+        const std::string mode = Settings::get().get_apply_mode();
+        real_segmented(ctx, parent, 785,
+                       {"After tool round", "End of turn", "Interrupt now (This Mac only)"},
+                       mode == "end_of_turn" ? 1 : mode == "interrupt" ? 2 : 0,
+                       "settings_apply_mode", [](int i) {
+                           Settings::get().set_apply_mode(
+                               i == 1 ? "end_of_turn" : i == 2 ? "interrupt"
+                                                               : "after_tool_round");
+                       });
     }
 
     void render_find_newest_row(UIContext<InputAction>& ctx, Entity& parent,

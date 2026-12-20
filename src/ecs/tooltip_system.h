@@ -121,15 +121,16 @@ struct TooltipSystem : afterhours::System<UIContext<InputAction>> {
 
    private:
     static constexpr float kHintRowH = 22.0f;
-    static constexpr float kHintW = 300.0f;
-    static constexpr float kHintChordW = 120.0f;
+    static constexpr float kHintW = 230.0f;
+    static constexpr float kHintChordW = 132.0f;
 
     static void draw_send_hint_card(UIContext<InputAction>& ctx,
                                     const hanabi::surface::Rect& anchor,
                                     const std::string& control) {
         auto* app = find_singleton<AppComponent>();
         const bool running = app != nullptr && app->should_steer_open();
-        const auto rows = hanabi::send_chords::hint_rows(running);
+        const auto rows = hanabi::send_chords::hint_rows(
+            running, hanabi::send_chords::mode_from_key(Settings::get().get_apply_mode()));
         const float h = kHintRowH * static_cast<float>(rows.size()) + 8.0f;
         const auto at = hanabi::surface::place_tooltip(anchor, kHintW, h, ctx.screen_width,
                                                        ctx.screen_height);
@@ -160,7 +161,7 @@ struct TooltipSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("send_hint_row"));
             auto chordCol = hanabi::ui::div(ctx, mk(line.ent(), 1),
                 ComponentConfig{}
-                    .with_size(ComponentSize{pixels(kHintChordW), pixels(keycap_row::kCapH)})
+                    .with_size(ComponentSize{pixels(r.chord.empty() ? 0.0f : kHintChordW), pixels(keycap_row::kCapH)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -174,7 +175,7 @@ struct TooltipSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::ui::div(ctx, mk(line.ent(), 2),
                 ComponentConfig{}
                     .with_label(r.meaning)
-                    .with_size(ComponentSize{pixels(kHintW - kHintChordW - 20.0f),
+                    .with_size(ComponentSize{pixels(r.chord.empty() ? kHintW - 16.0f : kHintW - kHintChordW - 20.0f),
                                              pixels(kHintRowH)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_primary())

@@ -40,6 +40,8 @@
 #include "../search/find_memo.h"
 #include "../native_menu.h"
 #include "../ui/bulk_select.h"
+#include "../ui/composer_queue.h"
+#include "../ui/send_chords.h"
 #include "../ui/menu_keys.h"
 #include "ask_card.h"
 #include "composer_escape.h"
@@ -1373,7 +1375,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // it would decide with whatever was true on the frame it was attached.
     // It parks the text here and the composer, which recomputes the mode every
     // frame, routes it exactly as the Send button does.
-    enum class SendChord { None, QueueThisOne };
+    using SendChord = hanabi::send_chords::Chord;
     struct ComposerSubmission {
         api::OutgoingMessage message;
         bool withCmd = false;
@@ -1419,6 +1421,8 @@ struct AppComponent : public afterhours::BaseComponent {
     // locals because Esc has exactly one owner, and that owner has to rank
     // this menu against every other dismissable thing (escape_system.h).
     bool slashMenuOpen = false;
+    // A paste landed in a composer this frame (text_edit_chords_system.h).
+    bool composerPastePending = false;
     // The menu over the composer is offering THREAD MENTIONS (ui/thread_mention.h),
     // in this pane: Enter picks the highlighted thread instead of sending.
     bool mentionMenuOpen = false;
@@ -1816,7 +1820,11 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string sessionId;
         std::string prompt;
         api::OutgoingMessage message;
-        std::uint64_t qid = 0;  // stable, for an edit of this queued message
+        std::uint64_t qid = 0;  // this Mac's handle while it travels
+        // True while the message is on its way to the server's queue.
+        // It leaves this list when the server confirms it, because from
+        // then on the snapshot is the one place that knows it exists.
+        bool outgoing = false;
     };
     std::vector<PendingSend> pendingSendQueue;
     std::uint64_t nextQueuedId = 1;
@@ -1825,6 +1833,66 @@ struct AppComponent : public afterhours::BaseComponent {
     // frame from each pane's composer state; while a qid is here, that
     // thread's queue holds -- the message, and everything behind it, waits.
     std::array<std::uint64_t, model::kMaxPanes> queuedEditing{};
+    // The server queue's local companions: the edit held off it, the
+    // rows a reader expanded, and the work that changes it. Jobs run one
+    // at a time, because editing is a removal and then a send, and those
+    // two must not race each other or a delete pressed beside them.
+    std::map<std::string, api::HeldQueuedEdit> heldEdits;
+    std::set<std::string> heldEditsLoaded;
+    std::set<std::uint64_t> expandedQueued;
+    struct QueueJob {
+        enum class Kind { SendInput, Op, ExecClear, SwitchSensitive } kind = Kind::Op;
+        std::string sessionId;
+        int pane = 0;
+        api::OutgoingMessage message;
+        api::QueueOpKind op = api::QueueOpKind::Remove;
+        std::uint64_t input = 0;
+        std::uint64_t local = 0;  // the outgoing row this send confirms
+        std::string text;
+        // What settling this job means beyond the wire: an edit opening,
+        // or a held edit finally let go.
+        bool opensEdit = false;
+        bool closesEdit = false;
+    };
+    std::deque<QueueJob> queueJobs;
+    std::optional<QueueJob> queueJobInFlight;
+    std::future<api::Result<std::string>> queueJobFuture;
+    // Sessions whose snapshot this Mac owes itself after a queue change.
+    // A set, because a refetch already in flight when the change landed
+    // can't be the answer to it.
+    std::set<std::string> queueRefreshOwed;
+    std::map<std::string, std::future<api::Result<api::Session>>> queueRefreshes;
+    // /clear, per session: first the confirming strip, then armed until
+    // the next message seeds the new life.
+    std::set<std::string> clearConfirming;
+    std::set<std::string> clearArmed;
+    // Each session's own skill catalog. Pending and failed both offer
+    // nothing; only a ready snapshot puts rows in the menu, and it
+    // replaces the legacy rows whole.
+    struct SkillCatalog {
+        enum class State { Unknown, Pending, Ready, Failed, Absent } state = State::Unknown;
+        std::vector<api::SkillCatalogEntry> rows;
+        std::future<api::Result<std::vector<api::SkillCatalogEntry>>> future;
+    };
+    std::map<std::string, SkillCatalog> skillCatalogs;
+    // A title set on New Chat by /title, with the message that followed it.
+    std::string slashTitle;
+
+    const api::HeldQueuedEdit* held_edit(const std::string& id) const {
+        const auto it = heldEdits.find(id);
+        return it == heldEdits.end() ? nullptr : &it->second;
+    }
+    // What the queue cards draw for one pane's session.
+    std::vector<hanabi::composer_queue::Row> queue_rows(const std::string& id,
+                                                         const api::Session* session) const {
+        std::vector<hanabi::composer_queue::Outgoing> outgoing;
+        for (const auto& q : pendingSendQueue)
+            if (q.sessionId == id) outgoing.push_back({q.qid, q.message});
+        static const std::vector<api::QueuedInput> kNone;
+        return hanabi::composer_queue::rows(
+            session != nullptr && session->summary.id == id ? session->queue : kNone,
+            outgoing, held_edit(id));
+    }
     std::set<std::string> expandedTables;
     std::vector<std::vector<std::string>> menuTableRows;
     std::string requestReadWrite;
@@ -1882,6 +1950,24 @@ struct AppComponent : public afterhours::BaseComponent {
         const std::string prompt = message.text;
         pendingSendQueue.push_back(
             PendingSend{id, prompt, std::move(message), nextQueuedId++});
+    }
+
+    // A message for the server's queue: drawn as outgoing until the
+    // server confirms it, then the snapshot owns it.
+    void send_to_queue(api::OutgoingMessage message, bool closesEdit = false) {
+        const std::string id = message.target.session_id;
+        api::disk_cache::outbox_add(id, message);
+        const std::uint64_t local = nextQueuedId++;
+        pendingSendQueue.push_back(
+            PendingSend{id, message.text, message, local, true});
+        QueueJob job;
+        job.kind = QueueJob::Kind::SendInput;
+        job.sessionId = id;
+        job.pane = clamp_pane(message.target.pane_index);
+        job.message = std::move(message);
+        job.local = local;
+        job.closesEdit = closesEdit;
+        queueJobs.push_back(std::move(job));
     }
 
     void enqueue_send(const std::string& id, const std::string& prompt) {

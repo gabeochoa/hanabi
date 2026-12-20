@@ -269,7 +269,7 @@ json to_json(const OutgoingMessage& message) {
                 {"text", message.text},
                 {"attachments", std::move(files)},
                 {"auto_retry", message.auto_retry},
-                {"interrupt", message.interrupt},
+                {"apply", apply_wire(message.apply)},
                 {"attachment_delivery_started",
                  message.attachment_delivery_started},
                 {"target",
@@ -284,7 +284,10 @@ OutgoingMessage outgoing_from_json(const json& value) {
     message.local_id = value.value("local_id", "");
     message.text = value.value("text", "");
     message.auto_retry = value.value("auto_retry", true);
-    message.interrupt = value.value("interrupt", false);
+    message.apply = value.contains("apply")
+                        ? apply_from_wire(value.value("apply", ""))
+                        : value.value("interrupt", false) ? Apply::Interrupt
+                                                          : Apply::AfterToolRound;
     message.attachment_delivery_started =
         value.value("attachment_delivery_started", false);
     if (value.contains("target") && value["target"].is_object()) {
@@ -1807,7 +1810,8 @@ void update_draft_entry(const std::string& key, Fn&& mutate) {
     const bool hasOutbox = entry.contains("outbox") &&
                            entry["outbox"].is_array() &&
                            !entry["outbox"].empty();
-    if (!hasText && !hasQueue && !hasAttachments && !hasOutbox)
+    const bool hasHeld = entry.contains("held_edit") && entry["held_edit"].is_object();
+    if (!hasText && !hasQueue && !hasAttachments && !hasOutbox && !hasHeld)
         doc["drafts"].erase(key);
     doc["version"] = 1;
     write_file(drafts_file(), doc.dump());
@@ -1861,6 +1865,38 @@ void save_queue(const std::string& key,
         for (const auto& p : prompts) arr.push_back(p);
         e["queue"] = std::move(arr);
     });
+}
+
+void save_held_edit(const HeldQueuedEdit& edit) {
+    if (edit.session_id.empty()) return;
+    update_draft_entry(edit.session_id, [&](json& e) {
+        e["held_edit"] = {{"input", edit.input},
+                          {"original", edit.original},
+                          {"apply", apply_wire(edit.apply)},
+                          {"stashed_draft", edit.stashed_draft},
+                          {"already_read", edit.already_read}};
+    });
+}
+std::optional<HeldQueuedEdit> load_held_edit(const std::string& session_id) {
+    const json doc = load_drafts_doc();
+    if (!doc.contains("drafts") || !doc["drafts"].is_object()) return std::nullopt;
+    const auto& drafts = doc["drafts"];
+    if (!drafts.contains(session_id) || !drafts[session_id].is_object()) return std::nullopt;
+    const auto& e = drafts[session_id];
+    if (!e.contains("held_edit") || !e["held_edit"].is_object()) return std::nullopt;
+    const auto& h = e["held_edit"];
+    HeldQueuedEdit out;
+    out.session_id = session_id;
+    out.input = h.value("input", std::uint64_t{0});
+    out.original = h.value("original", "");
+    out.apply = apply_from_wire(h.value("apply", ""));
+    out.stashed_draft = h.value("stashed_draft", "");
+    out.already_read = h.value("already_read", false);
+    if (out.input == 0) return std::nullopt;
+    return out;
+}
+void clear_held_edit(const std::string& session_id) {
+    update_draft_entry(session_id, [](json& e) { e.erase("held_edit"); });
 }
 
 std::vector<std::string> load_queue(const std::string& key) {

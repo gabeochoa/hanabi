@@ -208,8 +208,48 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             return false;
         }
         api::Session& mine = *pane.openSession;
+        if (fresh.snapshot_seq != 0 && mine.snapshot_seq != 0 &&
+            fresh.snapshot_seq < mine.snapshot_seq)
+            return true;  // an older snapshot landing late
+        // A queued or dropped input leaves the transcript even when this
+        // pane drew it as a bubble before the queue knew better. Full
+        // words move onto the queue row first: a resume window may carry
+        // only the snapshot's preview.
+        for (auto& row : fresh.queue)
+            if (!row.full_text)
+                for (const auto& m : mine.messages)
+                    if (m.role == api::Role::User && m.id == std::to_string(row.input)) {
+                        row.text = m.text;
+                        row.full_text = true;
+                        break;
+                    }
+        if (fresh.queue_known || !fresh.dropped_inputs.empty()) {
+            const std::size_t before = mine.messages.size();
+            std::erase_if(mine.messages, [&](const api::Message& m) {
+                if (m.role != api::Role::User) return false;
+                for (const auto& row : fresh.queue)
+                    if (m.id == std::to_string(row.input)) return true;
+                for (const auto id : fresh.dropped_inputs)
+                    if (m.id == std::to_string(id)) return true;
+                return false;
+            });
+            if (mine.messages.size() != before) pane.note_transcript_reset();
+        }
         const model::ReconcileOutcome out =
             model::reconcile_transcript(mine.messages, std::move(fresh.messages));
+        if (fresh.queue_known) mine.queue = std::move(fresh.queue);
+        mine.queue_known = mine.queue_known || fresh.queue_known;
+        mine.dropped_inputs = std::move(fresh.dropped_inputs);
+        mine.snapshot_seq = std::max(mine.snapshot_seq, fresh.snapshot_seq);
+        if (!fresh.capabilities.empty() || fresh.capabilities_advertised) {
+            mine.capabilities = std::move(fresh.capabilities);
+            mine.capabilities_advertised = fresh.capabilities_advertised;
+            mine.connection_capabilities = std::move(fresh.connection_capabilities);
+            mine.model = std::move(fresh.model);
+            mine.pending_compaction = std::move(fresh.pending_compaction);
+            mine.compact_keys = std::move(fresh.compact_keys);
+            mine.attached_nodes = std::move(fresh.attached_nodes);
+        }
         mine.summary = std::move(fresh.summary);
         mine.context = fresh.context;
         mine.pending_asks = std::move(fresh.pending_asks);
@@ -947,8 +987,15 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 !app.sending_for(request->target.session_id))
                 return;
             const std::string id = request->target.session_id;
-            api::disk_cache::outbox_add(id, *request);
-            app.enqueue_send(id, std::move(*request));
+            // A backend that holds its own queue gets the message now, at
+            // the boundary the composer stamped. Only a backend with no
+            // queue keeps the old local list.
+            if (app.client && app.client->supports_server_queue()) {
+                app.send_to_queue(std::move(*request));
+            } else {
+                api::disk_cache::outbox_add(id, *request);
+                app.enqueue_send(id, std::move(*request));
+            }
             request.reset();
         };
         queue_if_busy(app.requestStream);
@@ -1193,8 +1240,13 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             const std::string id = message.target.session_id;
             app.requestStream.reset();
             app.requestSend.reset();
-            message.interrupt = true;
-            if (app.client->supports_stream()) {
+            // The composer already stamped the boundary; running is not
+            // a reason to interrupt any more. A backend with its own
+            // queue takes the message there, where it draws as a card
+            // until the run reads it -- not as a bubble it hasn't earned.
+            if (app.client->supports_server_queue()) {
+                app.send_to_queue(std::move(message));
+            } else if (app.client->supports_stream()) {
                 app.requestStream = std::move(message);
             } else {
                 app.steerPending = true;
@@ -1431,6 +1483,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 app.slashNoticePane = app.interruptPane;
             } else {
                 app.requestListRefresh = true;
+                app.queueRefreshOwed.insert(app.interruptSettlingId);
             }
         }
 
@@ -1951,6 +2004,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         sync_subscriptions(app);
         drive_live_events(app);
         drive_ask_refresh(app, dt);
+        drive_queue_jobs(app);
         drive_send_queue(app);
         drive_outbox(app);
         drive_settings(app);
@@ -2373,6 +2427,151 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             app.requestSend = std::move(message);
     }
 
+    // The server queue's work, one job at a time. A send confirms its
+    // outgoing row away, an op waits for its durable echo, and every
+    // settlement owes the pane a fresh snapshot -- the snapshot, not this
+    // client, says what the queue holds now.
+    void drive_queue_jobs(AppComponent& app) {
+        if (!app.client) return;
+        if (!app.queueJobInFlight && !app.queueJobs.empty()) {
+            app.queueJobInFlight = std::move(app.queueJobs.front());
+            app.queueJobs.pop_front();
+            const auto job = *app.queueJobInFlight;
+            std::shared_ptr<api::Client> c = app.client;
+            app.queueJobFuture = std::async(std::launch::async, [c, job] {
+                using Kind = AppComponent::QueueJob::Kind;
+                if (job.kind == Kind::SendInput) {
+                    auto r = c->send_input(job.sessionId, job.message);
+                    if (!r.ok)
+                        return r.refused ? api::Result<std::string>::refusal(r.error)
+                                         : api::Result<std::string>::failure(r.error);
+                    return api::Result<std::string>::success(std::to_string(r.value));
+                }
+                if (job.kind == Kind::ExecClear) return c->exec_clear(job.sessionId, job.message);
+                if (job.kind == Kind::SwitchSensitive) return c->switch_to_sensitive(job.sessionId);
+                return c->queue_op(job.sessionId, job.op, job.input, job.text);
+            });
+        }
+        if (app.queueJobInFlight && app.queueJobFuture.valid() &&
+            app.queueJobFuture.wait_for(std::chrono::seconds(0)) ==
+                std::future_status::ready) {
+            const auto job = *app.queueJobInFlight;
+            app.queueJobInFlight.reset();
+            auto r = app.queueJobFuture.get();
+            using Kind = AppComponent::QueueJob::Kind;
+            if (job.kind == Kind::SendInput && r.ok) {
+                std::erase_if(app.pendingSendQueue,
+                              [&](const AppComponent::PendingSend& q) {
+                                  return q.qid == job.local;
+                              });
+                api::disk_cache::outbox_remove_message(job.sessionId,
+                                                       job.message.local_id);
+                app.outboxRetry.confirmed(job.sessionId, job.message);
+            }
+            if (job.opensEdit) {
+                // "gone" means the run read it before the removal landed.
+                // The edit still opens, but Return now knows a changed
+                // edit is a new message rather than a re-queue.
+                if (auto it = app.heldEdits.find(job.sessionId);
+                    it != app.heldEdits.end() && r.ok && r.value == "gone") {
+                    it->second.already_read = true;
+                    api::disk_cache::save_held_edit(it->second);
+                }
+            }
+            if (job.closesEdit && r.ok) {
+                app.heldEdits.erase(job.sessionId);
+                api::disk_cache::clear_held_edit(job.sessionId);
+            }
+            if (!r.ok) {
+                // The outgoing row stays, and the outbox keeps the words:
+                // a failed queue send is not a lost message. It retries
+                // through the ordinary outbox path on its own clock.
+                app.slashNotice = r.error;
+                app.slashNoticePane = job.pane;
+                if (job.kind == Kind::SendInput) {
+                    std::erase_if(app.pendingSendQueue,
+                                  [&](const AppComponent::PendingSend& q) {
+                                      return q.qid == job.local;
+                                  });
+                    app.outboxRetry.adopt(job.sessionId, job.message, 1);
+                }
+                if (job.kind == Kind::ExecClear) {
+                    // A refused clear keeps both halves: the words go back
+                    // in the box and the clear stays armed for them.
+                    app.clearArmed.insert(job.sessionId);
+                    restore_to_composer(job.pane, job.message.target.draft_key,
+                                        job.message, r.error);
+                    app.composerRestore.target = job.message.target;
+                    app.composerRestore.notice = r.error;
+                    app.composerRestore.pending = true;
+                    app.composerRestore.adopted = false;
+                }
+                if (job.opensEdit) {
+                    app.heldEdits.erase(job.sessionId);
+                    api::disk_cache::clear_held_edit(job.sessionId);
+                }
+            } else if (job.kind == Kind::SwitchSensitive) {
+                app.slashNotice = "This session is sensitive now.";
+                app.slashNoticePane = job.pane;
+            }
+            app.queueRefreshOwed.insert(job.sessionId);
+        }
+
+        // Skill catalogs a composer asked for.
+        for (auto& [id, catalog] : app.skillCatalogs) {
+            if (catalog.state == AppComponent::SkillCatalog::State::Pending &&
+                !catalog.future.valid()) {
+                std::shared_ptr<api::Client> c = app.client;
+                catalog.future = std::async(
+                    std::launch::async, [c, id] { return c->skill_catalog(id); });
+            } else if (catalog.future.valid() &&
+                       catalog.future.wait_for(std::chrono::seconds(0)) ==
+                           std::future_status::ready) {
+                auto r = catalog.future.get();
+                using State = AppComponent::SkillCatalog::State;
+                if (r.ok) {
+                    catalog.state = State::Ready;
+                    catalog.rows = std::move(r.value);
+                } else {
+                    catalog.state = r.refused ? State::Absent : State::Failed;
+                    catalog.rows.clear();
+                }
+            }
+        }
+
+        for (const std::string& id : app.queueRefreshOwed) {
+            if (app.queueRefreshes.count(id) != 0) continue;
+            std::shared_ptr<api::Client> c = app.client;
+            app.queueRefreshes[id] = std::async(
+                std::launch::async, [c, id] { return c->get_session(id, kMessagesWindow); });
+        }
+        app.queueRefreshOwed.clear();
+        for (auto it = app.queueRefreshes.begin(); it != app.queueRefreshes.end();) {
+            if (it->second.wait_for(std::chrono::seconds(0)) !=
+                std::future_status::ready) {
+                ++it;
+                continue;
+            }
+            auto r = it->second.get();
+            const std::string id = it->first;
+            it = app.queueRefreshes.erase(it);
+            if (!r.ok) continue;
+            for (std::size_t i = 0; i < app.active_pane_count(); ++i) {
+                Pane& pane = app.panes[i];
+                if (pane.selectedId != id || !pane.openSession ||
+                    pane.openSession->summary.id != id)
+                    continue;
+                api::Session fresh = r.value;
+                reconcile_optimistic(pane, fresh);
+                // The optimistic carry must not resurrect a queued row as
+                // a bubble; land_refetch prunes by queue id.
+                apply_local_overlay(fresh.summary);
+                land_refetch(pane, std::move(fresh));
+                app.transcriptCache.put(*pane.openSession);
+            }
+        }
+    }
+
     void drive_send_queue(AppComponent& app) {
         if (app.pendingSendQueue.empty() || !app.client || std::getenv("HANABI_QUEUE_DEMO")) return;
         // Find the FIRST queued send whose session is free AND not already
@@ -2380,6 +2579,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         // still unconsumed). Preserve per-session FIFO by scanning front-first.
         for (auto it = app.pendingSendQueue.begin();
              it != app.pendingSendQueue.end(); ++it) {
+            if (it->outgoing) continue;  // the server's, once it lands
             const std::string& id = it->sessionId;
             if (app.sending_for(id)) continue;
             // A queued message open for editing holds its thread's queue: it
@@ -3746,6 +3946,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             sync_stream_message(app, ownerIndex, app.streamMsgIndex);
             app.transcriptCache.put(*streamPane.openSession);
             app.streamPhase = AppComponent::StreamPhase::Done;
+            app.queueRefreshOwed.insert(app.streamSessionId);
             reset_stream(app, /*keepPhase=*/true);
         } else {
             streamPane.note_transcript_update(app.streamMsgIndex);

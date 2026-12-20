@@ -74,6 +74,17 @@ class AgentcloudClient : public Client {
     hanabi::halt::Outcome set_halt_state(const std::string& session_id,
                                          hanabi::halt::Intent intent) override;
     Result<std::string> interrupt_session(const std::string& session_id) override;
+    bool supports_server_queue() const override { return ready(); }
+    Result<std::uint64_t> send_input(const std::string& session_id,
+                                     const OutgoingMessage& message) override;
+    Result<std::string> queue_op(const std::string& session_id, QueueOpKind op,
+                                 std::uint64_t input,
+                                 const std::string& text = "") override;
+    Result<std::vector<SkillCatalogEntry>> skill_catalog(
+        const std::string& session_id) override;
+    Result<std::string> switch_to_sensitive(const std::string& session_id) override;
+    Result<std::string> exec_clear(const std::string& session_id,
+                                   const OutgoingMessage& message) override;
     Result<std::string> rename_session(const std::string& session_id,
                                        const std::string& title) override;
 
@@ -390,6 +401,10 @@ bool hello_has_capability(const std::string& hello_json,
 // transcript down with it.
 std::vector<Message> parse_page_frames(const std::string& msg_json);
 void install_paged_transcript(const std::string& page_json, Session& out);
+void parse_queue(const std::string& hello_json, Session& out);
+std::vector<SkillCatalogEntry> parse_skill_catalog(const std::string& msg_json);
+std::string queue_op_command_json(QueueOpKind op, std::uint64_t input,
+                                  const std::string& text = "");
 std::string artifact_size_label(std::uint64_t bytes);
 std::string artifact_row_text(const ArtifactRef& ref);
 

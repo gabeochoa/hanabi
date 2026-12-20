@@ -1481,24 +1481,36 @@ static void request_test_opens(ecs::AppComponent* app) {
 
 // HANABI_SHELL_DEMO=nested|multiplex builds that tree from the open tabs
 // through the document's own operations, so a capture photographs the real
-// renderer. HANABI_QUEUE_DEMO=1 lines two sends up behind the focused pane.
+// renderer. HANABI_QUEUE_DEMO=1 seeds the server queue and a send in flight.
 static void apply_shell_demo(ecs::AppComponent* app) {
     if (app == nullptr) return;
     namespace M = ecs::model;
     auto* strip = ecs::find_singleton<ecs::TabStripComponent>();
     if (strip == nullptr) return;
     if (const char* q = std::getenv("HANABI_QUEUE_DEMO"); q && *q && std::string(q) != "0") {
-        const std::string id = app->pane().selectedId;
-        if (!id.empty() && app->pending_send_count(id) == 0) {
-            for (const char* text : {"can you look into storage usage and fix it",
-                                     "yes, install it"})
-                app->enqueue_send(id, [&] {
-                    api::OutgoingMessage m;
-                    m.text = text;
-                    return m;
-                }());
-            if (!app->pendingSendQueue.empty())
-                app->queuedEditing[0] = app->pendingSendQueue.front().qid;
+        // Two rows the server holds, then one send still in flight below
+        // them. That's the state that proves "Deliver now": it stands in
+        // the last server row, not on the send that hasn't arrived.
+        static bool queued = false;
+        auto& pane = app->pane();
+        if (!queued && pane.openSession && pane.openSession->queue.empty()) {
+            queued = true;
+            const std::string id = pane.openSession->summary.id;
+            api::QueuedInput first;
+            first.input = 910002;
+            first.text = "can you look into storage usage and fix it";
+            first.full_text = true;
+            api::QueuedInput second;
+            second.input = 910004;
+            second.text = "yes, install it";
+            second.full_text = true;
+            second.apply = api::Apply::EndOfTurn;
+            pane.openSession->queue = {first, second};
+            pane.openSession->queue_known = true;
+            api::OutgoingMessage m;
+            m.text = "and tell me what it freed";
+            m.target = app->composer_target_for(app->focusedPane);
+            app->enqueue_send(id, m);
         }
     }
     const char* demo = std::getenv("HANABI_SHELL_DEMO");
@@ -1653,9 +1665,13 @@ static void apply_test_knobs(ecs::AppComponent* app) {
             const std::string id = app->pane().openSession
                                        ? app->pane().openSession->summary.id
                                        : std::string("__kickoff__");
-            ecs::model::pane_states()
-                .touch(ecs::model::pane_key(app->focusedPane, id))
-                .replyDraft = "/";
+            auto& state = ecs::model::pane_states().touch(
+                ecs::model::pane_key(app->focusedPane, id));
+            if (const char* d = std::getenv("HANABI_SLASH_DEMO"); d && *d)
+                state.replyDraft = d;
+            else
+                state.replyDraft = "/";
+            state.slashArmed = true;  // the capture stands in for typing it
         }
         else if (os == "toast")
             app->raise_toast("Conversation archived", "t2",

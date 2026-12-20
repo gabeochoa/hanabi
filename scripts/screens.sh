@@ -650,6 +650,10 @@ capture 126_shell_flat_light "$FLAT_LIGHT" HANABI_OPEN=t2 HANABI_SPLIT=t6
 capture 127_composer_queue_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_QUEUE_DEMO=1
 capture 128_slash_menu_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash
 capture 129_slash_menu_light "$TABS_LIGHT" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash
+capture 151_composer_queue_light "$TABS_LIGHT" HANABI_OPEN=t2 HANABI_QUEUE_DEMO=1
+capture 152_slash_fast_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash HANABI_SLASH_DEMO=/fa
+capture 153_slash_fast_light "$TABS_LIGHT" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash HANABI_SLASH_DEMO=/fa
+capture 154_slash_skill_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash HANABI_SLASH_DEMO=/code
 
 # Sidebar evidence: the carved list at the preview's geometry. Status is
 # explicit because a hand-written settings file is an existing install;
