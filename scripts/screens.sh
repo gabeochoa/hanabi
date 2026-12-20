@@ -729,19 +729,22 @@ capture_sized 166_companion_task_split_1440_dark "1440 x 900" '{"window_width":1
 # The message fixture (api/message_fixture.h) at a 720pt pane, tall enough
 # for the whole transcript: flat ground for shape, the backdrop for the
 # metadata halo, and runs uncompressed so the collapsed thinking and tool
-# rows are in frame.
-MSG_FLAT_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
-MSG_FLAT_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
-MSG_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","visual_migration":1,"fold_long_messages":false}'
-MSG_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","visual_migration":1,"fold_long_messages":false}'
-MSG_WORK_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
-MSG_WORK_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
-capture_sized 167_messages_flat_dark "1024 x 1750" "$MSG_FLAT_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 168_messages_flat_light "1024 x 1750" "$MSG_FLAT_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 169_messages_backdrop_dark "1024 x 1750" "$MSG_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 170_messages_backdrop_light "1024 x 1750" "$MSG_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 171_messages_work_dark "1024 x 1750" "$MSG_WORK_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 172_messages_work_light "1024 x 1750" "$MSG_WORK_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+# rows are in frame. A 1024 window leaves the pane 720 wide (the 280 sidebar
+# and three 8pt insets take the rest), and 2417 leaves it 2250 tall below
+# the drag band, the tab strip and the composer -- the size the reference
+# filmed the same content at, so the two can be laid side by side.
+MSG_FLAT_DARK='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_FLAT_LIGHT='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_DARK='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","visual_migration":1,"fold_long_messages":false}'
+MSG_LIGHT='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","visual_migration":1,"fold_long_messages":false}'
+MSG_WORK_DARK='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_WORK_LIGHT='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
+capture_sized 167_messages_flat_dark "1024 x 2417" "$MSG_FLAT_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 168_messages_flat_light "1024 x 2417" "$MSG_FLAT_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 169_messages_backdrop_dark "1024 x 2417" "$MSG_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 170_messages_backdrop_light "1024 x 2417" "$MSG_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 171_messages_work_dark "1024 x 2417" "$MSG_WORK_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 172_messages_work_light "1024 x 2417" "$MSG_WORK_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
 
 # Marks carry shapes: element badges and icons, and a durable screenshot
 # that shows itself in the bubble beside a PDF that wears its page.

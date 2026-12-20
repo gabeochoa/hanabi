@@ -2091,8 +2091,51 @@ static void apply_shell_demo(ecs::AppComponent* app) {
 // — the 26_thinking_dark screenshot has been photographing a thread with no
 // indicator in it. Re-applying after the settle is what makes the knob honest,
 // so it must be safe to call twice.
+static bool stream_demo_wanted() {
+    return std::getenv("HANABI_THINK_DEMO") != nullptr ||
+           std::getenv("HANABI_MESSAGE_LIVE_DEMO") != nullptr;
+}
+
 static void apply_stream_demo(ecs::AppComponent* app) {
     if (app == nullptr || !app->pane().openSession) return;
+    // The message fixture's live run (api/message_fixture.h). The mock seeds
+    // the rows; the reader's side of the state lives here, because neither
+    // half is a fact about the data. The run stands open, the way it does
+    // for somebody who opened it -- untouched, the rows a comparison wants
+    // are behind a folded header. And the reply, when there is one, is
+    // pointed at by the real stream state under the same hold the thinking
+    // demo uses, so the half-written markdown and the caret are the ones a
+    // live turn draws rather than a settled likeness of them.
+    if (const char* lv = std::getenv("HANABI_MESSAGE_LIVE_DEMO");
+        lv && (std::string(lv) == "reply" || std::string(lv) == "work") &&
+        app->pane().openSession->summary.id == "rmessagelive") {
+        auto& msgs = app->pane().openSession->messages;
+        for (const auto& m : msgs)
+            if (m.kind == api::EventKind::Thinking ||
+                m.role == api::Role::Tool) {
+                if (app->expandedStretches.insert(m.id).second)
+                    ++app->stretchEpoch;
+                break;
+            }
+        if (std::string(lv) == "reply" && !msgs.empty() &&
+            msgs.back().role == api::Role::Assistant) {
+            app->streamActive = true;
+            app->streamSessionId = app->pane().openSession->summary.id;
+            app->streamPaneIndex = app->focusedPane;
+            app->streamMsgIndex = msgs.size() - 1;
+            app->streamLiveId = msgs.back().id;
+            app->streamBuffer = msgs.back().text;
+            app->streamHasText = true;
+            app->streamActivity.clear();
+            app->pane().selectedId = app->pane().openSession->summary.id;
+            app->streamPhase = ecs::AppComponent::StreamPhase::Streaming;
+            app->streamDemoHold = true;
+            // The run started seven seconds after the reader asked.
+            app->streamStartedAt = msgs.front().created_at + 7;
+        }
+        app->view = ecs::SmartView::Chat;
+        return;
+    }
     const char* th = std::getenv("HANABI_THINK_DEMO");
     if (!(th && *th && std::string(th) != "0")) return;
 
@@ -3199,7 +3242,7 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
             graphics::end_frame();
         }
         apply_stream_demo(appForWait);
-        if (std::getenv("HANABI_THINK_DEMO")) {
+        if (stream_demo_wanted()) {
             for (int p = 0; p < 4; ++p) {
                 const hanabi::AutoreleaseFrame framePool;
                 hanabi::gfx::begin_frame();
@@ -3539,7 +3582,7 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
             // session, so anything injected before them is gone by now. Put it
             // back and give it frames to lay out.
             apply_stream_demo(&app);
-            if (std::getenv("HANABI_THINK_DEMO")) {
+            if (stream_demo_wanted()) {
                 for (int p = 0; p < 6; ++p) {
                     const hanabi::AutoreleaseFrame framePool;
                     hanabi::gfx::begin_frame();
@@ -3973,7 +4016,7 @@ static int run_e2e(const std::string& path, int w, int h) {
         // The loader owns openSession and replaces it whenever a fetch lands,
         // which takes any injected demo state with it. A demo state has to be
         // re-asserted, not set once — this is a no-op unless its knob is set.
-        if (std::getenv("HANABI_THINK_DEMO")) {
+        if (stream_demo_wanted()) {
             auto q = EntityQuery({.force_merge = true})
                          .whereHasComponent<ecs::AppComponent>()
                          .gen();

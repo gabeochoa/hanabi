@@ -9,143 +9,145 @@ its `# env:` line, and the app honours them when launched by hand too.
 
 | Variable | Read at | Fixtures | Meaning |
 |---|---|---|---|
-| `HANABI_ARTIFACT_DEMO` | `src/api/mock_client.h:3335` | 17 |  |
-| `HANABI_ARTIFACT_DEMO_AUDIO_TYPE` | `src/api/mock_client.h:3336` | 1 |  |
-| `HANABI_ASK_DEMO` | `src/api/mock_client.h:1404` | 57 |  |
-| `HANABI_ASK_FAIL` | `src/api/mock_client.h:584` | 11 |  |
-| `HANABI_ASK_FILE_LIMITS` | `src/api/mock_client.h:3333` | 2 |  |
-| `HANABI_ASK_GONE` | `src/api/mock_client.h:582` | 3 |  |
-| `HANABI_ASK_NO_RESOLVE` | `src/api/mock_client.h:562` | 0 |  |
-| `HANABI_ASK_RAISED_GAP` | `src/api/mock_client.h:716` | 1 |  |
-| `HANABI_ASK_VANISH_AFTER` | `src/api/mock_client.h:705` | 1 |  |
-| `HANABI_BIG_EVENTS` | `src/api/mock_client.h:3330` | 0 |  |
-| `HANABI_BIG_TABLE_DEMO` | `src/api/mock_client.h:3328` | 1 |  |
-| `HANABI_BIG_TRANSCRIPT` | `src/api/mock_client.h:3329` | 14 |  |
-| `HANABI_BIG_TURNS` | `src/api/mock_client.h:3329` | 0 |  |
-| `HANABI_BRAKES_DEMO` | `src/api/mock_client.h:3332` | 7 |  |
-| `HANABI_CHANGES_DEMO` | `src/api/mock_client.h:3336` | 3 |  |
-| `HANABI_CHART_DEMO` | `src/api/mock_client.h:3324` | 1 |  |
-| `HANABI_CODE_DEMO` | `src/api/mock_client.h:3327` | 1 |  |
-| `HANABI_CODE_WRAP_DEMO` | `src/api/mock_client.h:3324` | 2 |  |
-| `HANABI_COMPACT_DEMO` | `src/api/mock_client.h:3334` | 1 |  |
-| `HANABI_DATES_DEMO` | `src/api/mock_client.h:3327` | 2 |  |
-| `HANABI_DIFF_DEMO` | `src/api/mock_client.h:3328` | 3 |  |
-| `HANABI_DRAFTS_DEMO` | `src/api/mock_client.h:343` | 0 |  |
-| `HANABI_ELEMENTS_CARD_TABLE` | `src/api/mock_client.h:3324` | 1 |  |
-| `HANABI_ELEMENTS_CHART` | `src/api/mock_client.h:3337` | 1 |  |
-| `HANABI_ELEMENTS_DEMO` | `src/api/mock_client.h:3337` | 7 |  |
-| `HANABI_ELEMENTS_KINDS` | `src/api/mock_client.h:3337` | 3 |  |
-| `HANABI_ELEMENTS_TABLE` | `src/api/mock_client.h:3324` | 1 |  |
-| `HANABI_ELEMENTS_TREE` | `src/api/mock_client.h:3337` | 5 |  |
-| `HANABI_FOLDER_DEMO` | `src/api/mock_client.h:3330` | 4 |  |
-| `HANABI_FOLD_DEMO` | `src/api/mock_client.h:3327` | 4 |  |
-| `HANABI_LINK_PREVIEW_DEMO` | `src/api/mock_client.h:1971` | 4 |  |
-| `HANABI_LONGMSG_DEMO` | `src/api/mock_client.h:3329` | 3 |  |
-| `HANABI_LONGMSG_LINES` | `src/api/mock_client.h:3329` | 0 |  |
-| `HANABI_MATH_DEMO` | `src/api/mock_client.h:3324` | 1 |  |
-| `HANABI_MD_DEMO` | `src/api/mock_client.h:3325` | 4 |  |
-| `HANABI_MD_IMAGE_DEMO` | `src/api/mock_client.h:3324` | 2 |  |
-| `HANABI_MESSAGE_FIXTURE_DEMO` | `src/api/mock_client.h:3327` | 0 |  |
-| `HANABI_MODEL_DEMO` | `src/api/mock_client.h:3334` | 1 |  |
-| `HANABI_PLAN_DEMO` | `src/api/mock_client.h:3332` | 6 |  |
-| `HANABI_READ_SEQ_DEMO` | `src/api/mock_client.h:3328` | 3 |  |
-| `HANABI_STOPPED_DEMO` | `src/api/mock_client.h:3326` | 1 |  |
-| `HANABI_STRESS_ARCHIVED_COUNT` | `src/api/mock_client.h:3331` | 0 |  |
-| `HANABI_STRESS_SESSIONS` | `src/api/mock_client.h:3325` | 12 |  |
-| `HANABI_THINKING_DEMO` | `src/api/mock_client.h:3325` | 4 |  |
-| `HANABI_TOKEN_FIXTURE_DEMO` | `src/api/mock_client.h:3327` | 0 |  |
-| `HANABI_TOOLS_DEMO` | `src/api/mock_client.h:3333` | 4 |  |
+| `HANABI_ARTIFACT_DEMO` | `src/api/mock_client.h:3418` | 17 |  |
+| `HANABI_ARTIFACT_DEMO_AUDIO_TYPE` | `src/api/mock_client.h:3419` | 1 |  |
+| `HANABI_ASK_DEMO` | `src/api/mock_client.h:1433` | 57 |  |
+| `HANABI_ASK_FAIL` | `src/api/mock_client.h:585` | 11 |  |
+| `HANABI_ASK_FILE_LIMITS` | `src/api/mock_client.h:3416` | 2 |  |
+| `HANABI_ASK_GONE` | `src/api/mock_client.h:583` | 3 |  |
+| `HANABI_ASK_NO_RESOLVE` | `src/api/mock_client.h:563` | 0 |  |
+| `HANABI_ASK_RAISED_GAP` | `src/api/mock_client.h:717` | 1 |  |
+| `HANABI_ASK_VANISH_AFTER` | `src/api/mock_client.h:706` | 1 |  |
+| `HANABI_BIG_EVENTS` | `src/api/mock_client.h:3413` | 0 |  |
+| `HANABI_BIG_TABLE_DEMO` | `src/api/mock_client.h:3411` | 1 |  |
+| `HANABI_BIG_TRANSCRIPT` | `src/api/mock_client.h:3412` | 20 |  |
+| `HANABI_BIG_TURNS` | `src/api/mock_client.h:3412` | 0 |  |
+| `HANABI_BRAKES_DEMO` | `src/api/mock_client.h:3415` | 7 |  |
+| `HANABI_CHANGES_DEMO` | `src/api/mock_client.h:3419` | 3 |  |
+| `HANABI_CHART_DEMO` | `src/api/mock_client.h:3407` | 1 |  |
+| `HANABI_CODE_DEMO` | `src/api/mock_client.h:3410` | 1 |  |
+| `HANABI_CODE_WRAP_DEMO` | `src/api/mock_client.h:3407` | 2 |  |
+| `HANABI_COMPACT_DEMO` | `src/api/mock_client.h:3417` | 1 |  |
+| `HANABI_DATES_DEMO` | `src/api/mock_client.h:3410` | 2 |  |
+| `HANABI_DIFF_DEMO` | `src/api/mock_client.h:3411` | 3 |  |
+| `HANABI_DRAFTS_DEMO` | `src/api/mock_client.h:344` | 0 |  |
+| `HANABI_ELEMENTS_CARD_TABLE` | `src/api/mock_client.h:3407` | 1 |  |
+| `HANABI_ELEMENTS_CHART` | `src/api/mock_client.h:3420` | 1 |  |
+| `HANABI_ELEMENTS_DEMO` | `src/api/mock_client.h:3420` | 7 |  |
+| `HANABI_ELEMENTS_KINDS` | `src/api/mock_client.h:3420` | 3 |  |
+| `HANABI_ELEMENTS_TABLE` | `src/api/mock_client.h:3407` | 1 |  |
+| `HANABI_ELEMENTS_TREE` | `src/api/mock_client.h:3420` | 6 |  |
+| `HANABI_FOLDER_DEMO` | `src/api/mock_client.h:3413` | 4 |  |
+| `HANABI_FOLD_DEMO` | `src/api/mock_client.h:3410` | 4 |  |
+| `HANABI_LINK_PREVIEW_DEMO` | `src/api/mock_client.h:2017` | 4 |  |
+| `HANABI_LONGMSG_DEMO` | `src/api/mock_client.h:3412` | 3 |  |
+| `HANABI_LONGMSG_LINES` | `src/api/mock_client.h:3412` | 0 |  |
+| `HANABI_MATH_DEMO` | `src/api/mock_client.h:3407` | 1 |  |
+| `HANABI_MD_DEMO` | `src/api/mock_client.h:3408` | 4 |  |
+| `HANABI_MD_IMAGE_DEMO` | `src/api/mock_client.h:3407` | 2 |  |
+| `HANABI_MESSAGE_FIXTURE_DEMO` | `src/api/mock_client.h:3410` | 2 | 1: the synthetic harvest in api/message_fixture.h, settled -- attachments, a notice, folded work, a long reply, an element card and an unknown element in rmessages, plus the short first exchange in rmessageshort |
+| `HANABI_MESSAGE_LIVE_DEMO` | `src/api/mock_client.h:3410` | 2 | reply or work: the same harvest with a run in flight in rmessagelive, its rows offset before the mock's now -- thinking, a finished, a failed and a running tool with partial output, and (reply) a streaming answer stopped inside its fence; the headless paths also open the run and hold the real stream state on the reply |
+| `HANABI_MODEL_DEMO` | `src/api/mock_client.h:3417` | 1 |  |
+| `HANABI_PLAN_DEMO` | `src/api/mock_client.h:3415` | 6 |  |
+| `HANABI_READ_SEQ_DEMO` | `src/api/mock_client.h:3411` | 3 |  |
+| `HANABI_STOPPED_DEMO` | `src/api/mock_client.h:3409` | 1 |  |
+| `HANABI_STRESS_ARCHIVED_COUNT` | `src/api/mock_client.h:3414` | 0 |  |
+| `HANABI_STRESS_SESSIONS` | `src/api/mock_client.h:3408` | 14 |  |
+| `HANABI_THINKING_DEMO` | `src/api/mock_client.h:3408` | 5 |  |
+| `HANABI_TOKEN_FIXTURE_DEMO` | `src/api/mock_client.h:3410` | 1 |  |
+| `HANABI_TOOLS_DEMO` | `src/api/mock_client.h:3416` | 4 |  |
 
 ## Failure and refusal injection
 
 | Variable | Read at | Fixtures | Meaning |
 |---|---|---|---|
-| `HANABI_MOCK_ARTIFACT_DOWNLOAD_FAIL` | `src/api/mock_client.h:2658` | 0 |  |
-| `HANABI_MOCK_ARTIFACT_FAIL_ONCE` | `src/api/mock_client.h:2630` | 1 |  |
-| `HANABI_MOCK_BULK_FAIL` | `src/api/mock_client.h:2481` | 1 |  |
-| `HANABI_MOCK_COMPACT_CLOSE` | `src/api/mock_client.h:1700` | 1 |  |
-| `HANABI_MOCK_COMPACT_DROP` | `src/api/mock_client.h:1722` | 1 |  |
-| `HANABI_MOCK_COMPACT_REFUSE` | `src/api/mock_client.h:1720` | 1 |  |
-| `HANABI_MOCK_COMPANION_COMMENTS_FAIL` | `src/api/mock_client.h:2114` | 1 |  |
-| `HANABI_MOCK_COMPANION_RELATED_FAIL` | `src/api/mock_client.h:2172` | 1 |  |
-| `HANABI_MOCK_CREATE_FAIL` | `src/api/mock_client.h:971` | 4 |  |
-| `HANABI_MOCK_DRAFTS_FAIL` | `src/api/mock_client.h:340` | 0 |  |
-| `HANABI_MOCK_HALT_REFUSE` | `src/api/mock_client.h:1885` | 1 |  |
-| `HANABI_MOCK_LINK_PREVIEW_FAIL` | `src/api/mock_client.h:1978` | 1 |  |
-| `HANABI_MOCK_LIST_FAIL_FROM` | `src/api/mock_client.h:477` | 2 |  |
-| `HANABI_MOCK_LIST_FAIL_TIMES` | `src/api/mock_client.h:486` | 1 |  |
-| `HANABI_MOCK_MEMORY_FAIL` | `src/api/mock_client.h:1956` | 1 |  |
-| `HANABI_MOCK_MEMORY_WRITE_FAIL` | `src/api/mock_client.h:2394` | 1 |  |
+| `HANABI_MOCK_ARTIFACT_DOWNLOAD_FAIL` | `src/api/mock_client.h:2704` | 0 |  |
+| `HANABI_MOCK_ARTIFACT_FAIL_ONCE` | `src/api/mock_client.h:2676` | 1 |  |
+| `HANABI_MOCK_BULK_FAIL` | `src/api/mock_client.h:2527` | 1 |  |
+| `HANABI_MOCK_COMPACT_CLOSE` | `src/api/mock_client.h:1746` | 1 |  |
+| `HANABI_MOCK_COMPACT_DROP` | `src/api/mock_client.h:1768` | 1 |  |
+| `HANABI_MOCK_COMPACT_REFUSE` | `src/api/mock_client.h:1766` | 1 |  |
+| `HANABI_MOCK_COMPANION_COMMENTS_FAIL` | `src/api/mock_client.h:2160` | 1 |  |
+| `HANABI_MOCK_COMPANION_RELATED_FAIL` | `src/api/mock_client.h:2218` | 1 |  |
+| `HANABI_MOCK_CREATE_FAIL` | `src/api/mock_client.h:972` | 4 |  |
+| `HANABI_MOCK_DRAFTS_FAIL` | `src/api/mock_client.h:341` | 0 |  |
+| `HANABI_MOCK_HALT_REFUSE` | `src/api/mock_client.h:1931` | 1 |  |
+| `HANABI_MOCK_LINK_PREVIEW_FAIL` | `src/api/mock_client.h:2024` | 1 |  |
+| `HANABI_MOCK_LIST_FAIL_FROM` | `src/api/mock_client.h:478` | 2 |  |
+| `HANABI_MOCK_LIST_FAIL_TIMES` | `src/api/mock_client.h:487` | 1 |  |
+| `HANABI_MOCK_MEMORY_FAIL` | `src/api/mock_client.h:2002` | 1 |  |
+| `HANABI_MOCK_MEMORY_WRITE_FAIL` | `src/api/mock_client.h:2440` | 1 |  |
 | `HANABI_MOCK_OPEN_FAIL_ONCE` | `src/api/mock_faults.h:12` | 1 | <session id>[:<reason>]: the first open of that session fails (a transport failure, not a refusal) with the reason; the next open succeeds |
-| `HANABI_MOCK_OVERLAY_FAIL` | `src/api/mock_client.h:139` | 4 |  |
-| `HANABI_MOCK_PHOTO_FAIL` | `src/api/mock_client.h:2349` | 1 |  |
-| `HANABI_MOCK_QUEUE_FAIL` | `src/api/mock_client.h:2718` | 0 |  |
-| `HANABI_MOCK_REFUSE` | `src/api/mock_client.h:605` | 4 |  |
-| `HANABI_MOCK_REFUSE_AFTER_FIRST` | `src/api/mock_client.h:608` | 1 |  |
-| `HANABI_MOCK_REFUSE_ONCE` | `src/api/mock_client.h:614` | 1 |  |
-| `HANABI_MOCK_REFUSE_OPTIONS` | `src/api/mock_client.h:1791` | 1 |  |
-| `HANABI_MOCK_SEND_FAIL` | `src/api/mock_client.h:1282` | 3 |  |
-| `HANABI_MOCK_SKILLS_FAIL` | `src/api/mock_client.h:2769` | 0 |  |
-| `HANABI_MOCK_SPACE_DENY` | `src/api/mock_client.h:2283` | 1 |  |
-| `HANABI_MOCK_WEB_OVERLAY_FAIL` | `src/api/mock_client.h:322` | 1 |  |
-| `HANABI_MOCK_WEB_PREFS_FAIL` | `src/api/mock_client.h:367` | 1 |  |
+| `HANABI_MOCK_OVERLAY_FAIL` | `src/api/mock_client.h:140` | 4 |  |
+| `HANABI_MOCK_PHOTO_FAIL` | `src/api/mock_client.h:2395` | 1 |  |
+| `HANABI_MOCK_QUEUE_FAIL` | `src/api/mock_client.h:2764` | 0 |  |
+| `HANABI_MOCK_REFUSE` | `src/api/mock_client.h:606` | 4 |  |
+| `HANABI_MOCK_REFUSE_AFTER_FIRST` | `src/api/mock_client.h:609` | 1 |  |
+| `HANABI_MOCK_REFUSE_ONCE` | `src/api/mock_client.h:615` | 1 |  |
+| `HANABI_MOCK_REFUSE_OPTIONS` | `src/api/mock_client.h:1837` | 1 |  |
+| `HANABI_MOCK_SEND_FAIL` | `src/api/mock_client.h:1310` | 3 |  |
+| `HANABI_MOCK_SKILLS_FAIL` | `src/api/mock_client.h:2815` | 0 |  |
+| `HANABI_MOCK_SPACE_DENY` | `src/api/mock_client.h:2329` | 1 |  |
+| `HANABI_MOCK_WEB_OVERLAY_FAIL` | `src/api/mock_client.h:323` | 1 |  |
+| `HANABI_MOCK_WEB_PREFS_FAIL` | `src/api/mock_client.h:368` | 1 |  |
 
 ## Holds, delays and clocks
 
 | Variable | Read at | Fixtures | Meaning |
 |---|---|---|---|
-| `HANABI_MOCK_ARCHIVE_HOLD` | `src/api/mock_client.h:196` | 1 |  |
-| `HANABI_MOCK_COMPACT_HOLD_MS` | `src/api/mock_client.h:3012` | 1 |  |
-| `HANABI_MOCK_COMPACT_SEND_HOLD` | `src/api/mock_client.h:2894` | 1 |  |
-| `HANABI_MOCK_LIVE` | `src/api/mock_client.h:752` | 2 |  |
-| `HANABI_MOCK_NOW` | `src/api/mock_client.h:85` | 7 |  |
+| `HANABI_MOCK_ARCHIVE_HOLD` | `src/api/mock_client.h:197` | 1 |  |
+| `HANABI_MOCK_COMPACT_HOLD_MS` | `src/api/mock_client.h:3081` | 1 |  |
+| `HANABI_MOCK_COMPACT_SEND_HOLD` | `src/api/mock_client.h:2940` | 1 |  |
+| `HANABI_MOCK_LIVE` | `src/api/mock_client.h:753` | 2 |  |
+| `HANABI_MOCK_NOW` | `src/api/mock_client.h:86` | 10 |  |
 | `HANABI_MOCK_OPEN_DELAY_MS` | `src/api/mock_faults.h:21` | 0 | every transcript read (a full open or a since-delta) sleeps this long first: a round trip's worth of latency for the perf probes |
 | `HANABI_MOCK_PAGE_DELAY_MS` | `src/api/mock_faults.h:11` | 0 | sleep this long before answering a windowed or resumed transcript read, so a load-earlier state can be photographed |
-| `HANABI_MOCK_ROW_CLOCKS` | `src/api/mock_client.h:463` | 4 |  |
-| `HANABI_MOCK_STREAM_HOLD` | `src/api/mock_client.h:1505` | 7 |  |
+| `HANABI_MOCK_ROW_CLOCKS` | `src/api/mock_client.h:464` | 4 |  |
+| `HANABI_MOCK_STREAM_HOLD` | `src/api/mock_client.h:1552` | 10 |  |
+| `HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS` | `src/api/mock_client.h:1511` | 2 |  |
 
 ## Capability toggles
 
 | Variable | Read at | Fixtures | Meaning |
 |---|---|---|---|
-| `HANABI_MOCK_HALT_NO_ECHO` | `src/api/mock_client.h:1892` | 1 |  |
-| `HANABI_MOCK_NO_ATTACHMENTS` | `src/api/mock_client.h:1224` | 1 |  |
-| `HANABI_MOCK_NO_COMPACT` | `src/api/mock_client.h:1681` | 1 |  |
-| `HANABI_MOCK_NO_FORK` | `src/api/mock_client.h:1046` | 3 |  |
-| `HANABI_MOCK_NO_HALT` | `src/api/mock_client.h:1845` | 1 |  |
-| `HANABI_MOCK_NO_HALT_ADVERT` | `src/api/mock_client.h:3343` | 1 |  |
-| `HANABI_MOCK_NO_MODEL_MENU` | `src/api/mock_client.h:1744` | 1 |  |
-| `HANABI_MOCK_NO_NODES` | `src/api/mock_client.h:1050` | 0 |  |
-| `HANABI_MOCK_NO_RENAME` | `src/api/mock_client.h:638` | 7 |  |
-| `HANABI_MOCK_NO_SESSION_OPTIONS` | `src/api/mock_client.h:1662` | 0 |  |
-| `HANABI_MOCK_NO_SKILLS` | `src/api/mock_client.h:2767` | 0 |  |
+| `HANABI_MOCK_HALT_NO_ECHO` | `src/api/mock_client.h:1938` | 1 |  |
+| `HANABI_MOCK_NO_ATTACHMENTS` | `src/api/mock_client.h:1225` | 1 |  |
+| `HANABI_MOCK_NO_COMPACT` | `src/api/mock_client.h:1727` | 1 |  |
+| `HANABI_MOCK_NO_FORK` | `src/api/mock_client.h:1047` | 3 |  |
+| `HANABI_MOCK_NO_HALT` | `src/api/mock_client.h:1891` | 1 |  |
+| `HANABI_MOCK_NO_HALT_ADVERT` | `src/api/mock_client.h:3426` | 1 |  |
+| `HANABI_MOCK_NO_MODEL_MENU` | `src/api/mock_client.h:1790` | 1 |  |
+| `HANABI_MOCK_NO_NODES` | `src/api/mock_client.h:1051` | 0 |  |
+| `HANABI_MOCK_NO_RENAME` | `src/api/mock_client.h:639` | 7 |  |
+| `HANABI_MOCK_NO_SESSION_OPTIONS` | `src/api/mock_client.h:1708` | 0 |  |
+| `HANABI_MOCK_NO_SKILLS` | `src/api/mock_client.h:2813` | 0 |  |
 
 ## Other mock state
 
 | Variable | Read at | Fixtures | Meaning |
 |---|---|---|---|
-| `HANABI_MOCK_ACCESS` | `src/api/mock_client.h:3341` | 5 |  |
-| `HANABI_MOCK_AUTOCOMPACT` | `src/api/mock_client.h:260` | 2 |  |
-| `HANABI_MOCK_AUTOMATION` | `src/api/mock_client.h:510` | 3 |  |
-| `HANABI_MOCK_CHILDREN` | `src/api/mock_client.h:3325` | 1 |  |
-| `HANABI_MOCK_CREATED_AT_UNKNOWN` | `src/api/mock_client.h:1154` | 2 |  |
-| `HANABI_MOCK_HALT_OBSERVE_LATCH` | `src/api/mock_client.h:1894` | 2 |  |
-| `HANABI_MOCK_INBOX_GET` | `src/api/mock_client.h:2423` | 2 |  |
-| `HANABI_MOCK_INBOX_POST` | `src/api/mock_client.h:2491` | 1 |  |
+| `HANABI_MOCK_ACCESS` | `src/api/mock_client.h:3424` | 5 |  |
+| `HANABI_MOCK_AUTOCOMPACT` | `src/api/mock_client.h:261` | 2 |  |
+| `HANABI_MOCK_AUTOMATION` | `src/api/mock_client.h:511` | 3 |  |
+| `HANABI_MOCK_CHILDREN` | `src/api/mock_client.h:3408` | 1 |  |
+| `HANABI_MOCK_CREATED_AT_UNKNOWN` | `src/api/mock_client.h:1155` | 2 |  |
+| `HANABI_MOCK_HALT_OBSERVE_LATCH` | `src/api/mock_client.h:1940` | 2 |  |
+| `HANABI_MOCK_INBOX_GET` | `src/api/mock_client.h:2469` | 2 |  |
+| `HANABI_MOCK_INBOX_POST` | `src/api/mock_client.h:2537` | 1 |  |
 | `HANABI_MOCK_JOURNAL` | `src/api/mock_journal.h:15` | 4 | path of a JSONL file; every send the mock accepts appends one line {session_id, kind, text, attachments, at_unix_ms, local_id?}; every transcript read appends kind 'attach' with text 'full' or 'since N'; the e2e verb clear_mock_journal truncates it |
-| `HANABI_MOCK_MODELS` | `src/api/mock_client.h:1769` | 3 |  |
+| `HANABI_MOCK_MODELS` | `src/api/mock_client.h:1815` | 3 |  |
 | `HANABI_MOCK_OPEN_ROW_US` | `src/api/mock_faults.h:22` | 0 | and this much more per message the read returns, so a full window costs more than a one-row delta |
 | `HANABI_MOCK_SCALE` | `src/api/mock_scale.h:21` | 2 | <n> (1..1000, default 1): every seeded session gains n-1 clones (<id>x<copy>), each carrying the base transcript n times over with numeric seq ids 1..N, last_seq=N, stepped timestamps; sessions, messages per thread, tool rows and attachments all scale by n, deterministically; the base rows are untouched, so every fixture that names them still holds |
-| `HANABI_MOCK_SENSITIVE` | `src/api/mock_client.h:2066` | 3 |  |
-| `HANABI_MOCK_SHORTCODES` | `src/api/mock_client.h:2021` | 1 |  |
-| `HANABI_MOCK_SNOOZES` | `src/api/mock_client.h:2537` | 5 |  |
-| `HANABI_MOCK_SPACES` | `src/api/mock_client.h:2242` | 1 |  |
-| `HANABI_MOCK_SPACE_ADMIN` | `src/api/mock_client.h:2212` | 1 |  |
-| `HANABI_MOCK_SPACE_FILING` | `src/api/mock_client.h:2041` | 9 |  |
-| `HANABI_MOCK_SPACE_SENSITIVE` | `src/api/mock_client.h:2214` | 1 |  |
-| `HANABI_MOCK_SYNCED_QR` | `src/api/mock_client.h:272` | 1 |  |
-| `HANABI_MOCK_SYNCED_SORT` | `src/api/mock_client.h:270` | 1 |  |
-| `HANABI_MOCK_SYNCED_SOUND` | `src/api/mock_client.h:262` | 1 |  |
-| `HANABI_MOCK_SYNCED_TURN` | `src/api/mock_client.h:263` | 1 |  |
-| `HANABI_MOCK_WEB_FOLDERS` | `src/api/mock_client.h:247` | 5 |  |
-| `HANABI_MOCK_WITHOUT_CAPS` | `src/api/mock_client.h:640` | 1 |  |
+| `HANABI_MOCK_SENSITIVE` | `src/api/mock_client.h:2112` | 3 |  |
+| `HANABI_MOCK_SHORTCODES` | `src/api/mock_client.h:2067` | 1 |  |
+| `HANABI_MOCK_SNOOZES` | `src/api/mock_client.h:2583` | 5 |  |
+| `HANABI_MOCK_SPACES` | `src/api/mock_client.h:2288` | 1 |  |
+| `HANABI_MOCK_SPACE_ADMIN` | `src/api/mock_client.h:2258` | 1 |  |
+| `HANABI_MOCK_SPACE_FILING` | `src/api/mock_client.h:2087` | 9 |  |
+| `HANABI_MOCK_SPACE_SENSITIVE` | `src/api/mock_client.h:2260` | 1 |  |
+| `HANABI_MOCK_SYNCED_QR` | `src/api/mock_client.h:273` | 1 |  |
+| `HANABI_MOCK_SYNCED_SORT` | `src/api/mock_client.h:271` | 1 |  |
+| `HANABI_MOCK_SYNCED_SOUND` | `src/api/mock_client.h:263` | 1 |  |
+| `HANABI_MOCK_SYNCED_TURN` | `src/api/mock_client.h:264` | 1 |  |
+| `HANABI_MOCK_WEB_FOLDERS` | `src/api/mock_client.h:248` | 5 |  |
+| `HANABI_MOCK_WITHOUT_CAPS` | `src/api/mock_client.h:641` | 1 |  |

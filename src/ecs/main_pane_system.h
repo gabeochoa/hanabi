@@ -18506,8 +18506,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             : (m.tool_status == "running" || !m.tool_result.empty() ? m.created_at * 1000 : 0);
         t.dispatched_ms = m.tool_dispatched_ms;
         t.detached_ms = m.tool_detached_ms;
+        // Output alone doesn't settle a call. A running tool that has
+        // already said something used to lose its clock entirely here,
+        // because the partial result stood in for a settled stamp.
         t.settled_ms = m.tool_settled_ms ? m.tool_settled_ms
-            : (!m.tool_result.empty() ? m.created_at * 1000 : 0);
+            : (m.tool_status != "running" && !m.tool_result.empty()
+                   ? m.created_at * 1000
+                   : 0);
         t.timeout_ms = m.tool_timeout_ms;
         t.background = m.tool_background;
         t.session_running = session_running_now();

@@ -1,0 +1,34 @@
+# The message fixture's live run, open the way a reader left it: thinking
+# with its newest words showing, a finished and a failed tool, one still
+# running with the output that had arrived, and a reply stopped inside its
+# fence. The reply rides the real stream state, so its half-written table
+# and its caret are the live ones rather than a settled likeness; the
+# running tool keeps its clock even though it has already said something.
+#
+# The runner's pinned fixture clock is opted out on purpose: a working run
+# ages against the wall clock, and a run seeded in the pinned past would
+# read as taking a while for half a year.
+#
+# settings: {"window_width":1024,"window_height":947,"open_tabs":["rmessagelive"],"active_tab":"rmessagelive","theme":"dark","background":"off","visual_migration":1}
+# env: HANABI_MESSAGE_LIVE_DEMO=reply HANABI_OPEN=rmessagelive HANABI_MOCK_NOW=0
+
+require_thread rmessagelive
+wait_frames 20
+assert_any_ui pane_header_working hidden=false
+expect_text "4 steps"
+expect_text "1 error"
+assert_any_ui thinking_tail hidden=false
+expect_text "before I say anything about the total"
+assert_any_ui tool_name text="read"
+assert_any_ui tool_name text="edit"
+assert_any_ui tool_name text="bash"
+assert_any_ui tool_outcome_completed hidden=false
+assert_any_ui tool_outcome_failed hidden=false
+assert_any_ui tool_outcome_running hidden=false
+assert_any_ui tool_streaming_dot hidden=false
+expect_text "taking a while"
+expect_text "The recount is landing where the ledger said it would"
+assert_any_ui md_table_cell text="Before noon"
+expect_text "late rows: 21 and count"
+assert_ui stream_caret hidden=false
+expect_ui_rel stream_caret inside code_block
