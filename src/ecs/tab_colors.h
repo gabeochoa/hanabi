@@ -37,18 +37,23 @@ namespace tab_colors {
 inline theme::ShellColors shell() { return theme::shell(); }
 inline afterhours::Color strip_bg() { return theme::color::to_color(shell().bar); }
 inline afterhours::Color tab_active() {
+    return theme::color::to_color(theme::roles().tab);
+}
+// A Multiplex tab continues into its lifted stage, so that one tab wears
+// the stage rather than the filed tab.
+inline afterhours::Color tab_stage() {
     return theme::color::to_color(shell().stage);
 }
 inline afterhours::Color tab_inactive() {
     const theme::ShellColors sh = shell();
-    return theme::over_opacity(sh.inactive.rgb, sh.bar, sh.inactive.a);
+    return theme::color::to_color(sh.rail);
 }
 inline afterhours::Color tab_inactive_translucent() {
     return theme::color::to_color(shell().inactive);
 }
 inline afterhours::Color tab_hover() {
     const theme::ShellColors sh = shell();
-    return theme::over_opacity(sh.inactive_hover.rgb, sh.bar,
+    return theme::over_opacity(sh.inactive_hover.rgb, sh.rail,
                                sh.inactive_hover.a);
 }
 inline afterhours::Color tab_hover_translucent() {
@@ -57,27 +62,28 @@ inline afterhours::Color tab_hover_translucent() {
 // A 1pt text-8% silhouette around an inactive tab, and a text-14% hairline
 // along the selected tab's top only. No tab carries a theme stripe.
 inline afterhours::Color inactive_border() {
-    return theme::over_opacity(theme::declared().text_primary, tab_inactive(),
+    return theme::over_opacity(theme::roles().tab_ink, tab_inactive(),
                                theme::opacity::kTabBorder);
 }
 inline afterhours::Color selected_top_hairline() {
-    return theme::over_opacity(theme::declared().text_primary, shell().stage,
+    return theme::over_opacity(theme::roles().tab_ink, theme::roles().tab,
                                theme::opacity::kSelectedTabTopHairline);
 }
-inline afterhours::Color tab_text() { return theme::text_secondary(); }
+inline afterhours::Color tab_text() { return theme::color::to_color(theme::roles().inactive); }
+inline afterhours::Color tab_separator() { return theme::hairline_on(strip_bg()); }
 
 // The pin's ink, before it composites over whichever tab carries it: muted at
 // 70%, the same ink whether or not the tab is current. Reading it off the
 // tab's title colour is the regression this guards, because on a dark theme
 // that makes a white pin on the one tab a reader looks at most.
 inline afterhours::Color pin_ink() {
-    return theme::color::to_color(theme::resolved().text_secondary, 0.7);
+    return theme::color::to_color(theme::roles().close, 1.0);
 }
 // The close mark's ink, which is not the tab's title colour either. The
 // reference gives it its own muted foreground at full opacity, so the mark is
 // one colour on every tab; two facts were sharing one constant here, and
 // making an inactive title track selection would have taken the mark with it.
-inline afterhours::Color close_ink() { return theme::text_secondary(); }
+inline afterhours::Color close_ink() { return theme::color::to_color(theme::roles().close); }
 inline afterhours::Color tab_text_act() { return theme::text_primary(); }
 inline afterhours::Color close_hover(afterhours::Color backdrop) {
     return theme::button_hover_on(backdrop);
@@ -94,7 +100,7 @@ inline afterhours::Color tab_silhouette(bool hovered) {
 }
 inline afterhours::Color tab_hairline(bool selected) {
     return theme::color::to_color(
-        theme::declared().text_primary,
+        theme::roles().tab_ink,
         selected ? theme::opacity::kSelectedTabTopHairline
                  : theme::opacity::kTabBorder);
 }

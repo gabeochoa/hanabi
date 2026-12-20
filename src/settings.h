@@ -659,7 +659,7 @@ struct Settings {
     double user_text_scale_ = 1.0;
     double assistant_text_scale_ = 1.0;
     std::string accent_choice_ = "default";
-    std::string background_ = "off";
+    std::string background_ = "smoke";
     std::string background_dim_ = "balanced";
     std::string background_color_ = "midnight";
     std::string background_photo_;

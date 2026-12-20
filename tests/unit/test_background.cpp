@@ -60,7 +60,7 @@ static bool same(const bg::Scene& a, const bg::Scene& b) {
 
 int main() {
     std::printf("=== test_background ===\n");
-    CHECK(bg::kPresetCount == 8);
+    CHECK(bg::kPresetCount == 9);
     for (const auto& e : bg::kPresets) {
         CHECK(bg::preset_from_key(e.key) == e.preset);
         CHECK(std::string(bg::key_of(e.preset)) == e.key);
@@ -79,7 +79,7 @@ int main() {
 
     CHECK(bg::scene_for(bg::Preset::Off, sample(3.0f)).empty());
     for (const auto& e : bg::kPresets) {
-        if (e.preset == bg::Preset::Off) continue;
+        if (e.preset == bg::Preset::Off || e.preset == bg::Preset::Smoke) continue; // smoke is a texture, not a scene
         for (float t : {0.0f, 7.5f, 1000.0f}) {
             const bg::Scene s = bg::scene_for(e.preset, sample(t));
             CHECK(!s.empty());

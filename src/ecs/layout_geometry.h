@@ -4,16 +4,15 @@
 //
 // Both are pure, and both are here rather than in a renderer because the
 // renderer that draws nested splits and the drag session that previews a drop
-// have to agree to the point. The measurements are the reference's: a 14pt
+// have to agree to the point. The measurements are the reference's: an 8pt
 // gutter between ordinary split halves with the backdrop showing through it,
 // every child keeping the larger of a tenth and 140pt where that fits and
 // sharing equally where it does not, and a drop resolver whose strip wins
 // first, whose panel has a 64pt dead band at the top, and whose quarters
 // split before its centre joins.
 //
-// This client still draws panes in one row, so nothing on screen reads these
-// rects yet. They are the container's half of that work, tested without a
-// window, and they are what makes the row a projection rather than a model.
+// shell_layout.h builds the drawn frame on these rules, adding the strips
+// this file doesn't know about.
 
 #include <algorithm>
 #include <cmath>
@@ -27,8 +26,8 @@
 
 namespace ecs::model {
 
-inline constexpr double kLayoutGutter = 14.0;
-inline constexpr double kLayoutTileSeam = 2.0;
+inline constexpr double kLayoutGutter = 8.0;
+inline constexpr double kLayoutTileSeam = 8.0;
 inline constexpr double kLayoutMinPane = 140.0;
 inline constexpr double kLayoutDropDeadBand = 64.0;
 inline constexpr double kLayoutCardInset = 8.0;
