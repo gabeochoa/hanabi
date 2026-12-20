@@ -4601,6 +4601,34 @@ class MockClient : public Client {
                 };
                 v.push_back(std::move(m));
             }
+            // LINKS FIXTURE: a reply carrying markdown links in prose, a
+            // list, a table cell, a bare address and a query URL, plus one
+            // fake bearer credential. Seeded only under HANABI_MD_DEMO=links
+            // so the ordinary mock list is unchanged.
+            if (std::string(md) == "links") {
+                Session l;
+                l.summary = calm("rlinks", "collected links with long addresses", hrs_ago(1), "active",
+                                 ThreadState::Unknown, "links fixture");
+                l.messages = {
+                    {"ml1", Role::User, "collect the links", hrs_ago(1), ""},
+                    {"ml2", Role::Assistant,
+                     "See [#689](https://github.com/example-org/example-repo/pull/689) for the fix.\n"
+                     "\n"
+                     "- [the install guide](https://example.com/getting-started/installation-guide)\n"
+                     "\n"
+                     "Bare address for the road: https://example.com/getting-started/installation-guide\n"
+                     "\n"
+                     "Query form: https://example.com/getting-started/installation-guide?q=hello+world&page=2\n"
+                     "\n"
+                     "| Check | Link | Status |\n"
+                     "|:---|:---|:---|\n"
+                     "| fix | [#689](https://github.com/example-org/example-repo/pull/689) | open |\n"
+                     "\n"
+                     "Auth note: Authorization: Bearer abcdef0123456789abcdef0123456789 stays masked.",
+                     hrs_ago(1), ""},
+                };
+                v.push_back(std::move(l));
+            }
         }
 
         // THINKING FIXTURE: a reply whose reasoning arrives as its own block,
