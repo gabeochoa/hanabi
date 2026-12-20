@@ -68,7 +68,12 @@ def validate(path):
         return None, "the file is not valid JSON"
     if not isinstance(root, dict):
         return None, "the top level must be an object"
-    if set(root) - {"default_endpoint", "endpoints", "layout_file"}:
+    # Appearance keys pass through unjudged: the app drops a bad one on
+    # its own and says so, so refusing a launch over a theme name here
+    # would be stricter than the program this is a preflight for.
+    if set(root) - {"default_endpoint", "endpoints", "layout_file", "theme",
+                    "background_kind", "shader_preset", "text_scale",
+                    "icon_theme", "per_thread_themes"}:
         return None, "the top level has an unknown key"
     if not isinstance(root.get("layout_file", ""), str):
         return None, '"layout_file" must be a string path, or empty'

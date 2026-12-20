@@ -32,6 +32,7 @@
 #include "color_math.h"
 #include "design_tokens.h"
 #include "font_system.h"
+#include "theme_presets.h"
 #include <afterhours/src/drawing_helpers.h>
 
 #include <array>
@@ -481,176 +482,87 @@ inline Tokens tokens_from(const ThemeDefinition& definition) {
 }
 
 namespace detail {
-inline Rgb hex(int r, int g, int b) {
-    return color::from_color(Color{static_cast<unsigned char>(r),
-                                   static_cast<unsigned char>(g),
-                                   static_cast<unsigned char>(b), 255});
+inline Rgb hex32(std::uint32_t v) {
+    return Rgb{((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0,
+               (v & 255) / 255.0};
+}
+inline std::optional<Rgb> optional_hex(std::uint32_t v) {
+    return v == 0 ? std::nullopt : std::optional<Rgb>(hex32(v));
+}
+inline ThemeDefinition definition_of(const hanabi::theme_presets::Preset& p) {
+    const auto slot = [&](std::size_t i) {
+        return Rgb{p.slots[i][0], p.slots[i][1], p.slots[i][2]};
+    };
+    const auto role = [&](std::size_t i) { return hex32(p.roles[i]); };
+    return ThemeDefinition{
+        p.key,
+        {slot(0), slot(1), slot(2), slot(3), slot(4), slot(5), slot(6),
+         slot(7), slot(8), slot(9), slot(10)},
+        ThemeRoles{role(0), role(1), role(2), role(3), role(4), role(5),
+                   role(6), role(7), role(8), role(9), role(10), role(11),
+                   role(12), role(13), role(14), role(15), role(16), role(17),
+                   role(18), role(19), role(20), role(21), role(22), role(23),
+                   role(24), role(25)},
+        optional_hex(p.accent_fill), optional_hex(p.danger_fill),
+        optional_hex(p.on_accent)};
+}
+inline const std::vector<ThemeDefinition>& definitions() {
+    static const std::vector<ThemeDefinition> all = [] {
+        std::vector<ThemeDefinition> out;
+        for (const auto& p : hanabi::theme_presets::kPresets)
+            out.push_back(definition_of(p));
+        return out;
+    }();
+    return all;
 }
 }  // namespace detail
 
-// The two defaults, eleven colours each. The dark one catalogues its accent
-// and danger fills rather than taking the deepening; everything else about
-// both is derived, including the light default's text secondary and both code
-// palettes.
-inline const ThemeDefinition kDarkDefinition{
-    "dark",
-    {detail::hex(0x0D, 0x14, 0x1D), detail::hex(0x17, 0x1F, 0x2A),
-     detail::hex(0x16, 0x32, 0x3F), detail::hex(0x1E, 0x27, 0x33),
-     detail::hex(0x3B, 0x9E, 0xDB), detail::hex(0xB4, 0x8C, 0xF0),
-     detail::hex(0x3F, 0xBF, 0x7F), detail::hex(0xFC, 0x6C, 0x05),
-     detail::hex(0xF1, 0x4E, 0x53), detail::hex(0xF7, 0xF9, 0xFC),
-     detail::hex(0x8B, 0x9B, 0xA5)},
-    ThemeRoles{detail::hex(0x11, 0x19, 0x23), detail::hex(0x11, 0x18, 0x21), detail::hex(0x20, 0x2D, 0x3A), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0x69, 0xB8, 0xE6), detail::hex(0x20, 0x2D, 0x3A), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0x1A, 0x26, 0x31), detail::hex(0x20, 0x3C, 0x4A), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0x1B, 0x27, 0x33), detail::hex(0x13, 0x1C, 0x26), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0xB9, 0x9A, 0xEB), detail::hex(0x10, 0x14, 0x1C), detail::hex(0x6F, 0x7A, 0x87), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0x20, 0x2D, 0x3A)},
-    detail::hex(0x1F, 0x6F, 0xA8),
-    detail::hex(0xCF, 0x43, 0x47),
-    std::nullopt};
+inline const ThemeDefinition& definition_for(std::string_view preset) {
+    for (const ThemeDefinition& d : detail::definitions())
+        if (preset == d.name) return d;
+    return detail::definitions().front();
+}
+inline bool preset_is_dark(std::string_view preset) {
+    return color::is_dark(definition_for(preset).colors.background);
+}
+inline const Tokens& tokens_for(std::string_view preset) {
+    // Resolving runs binary searches, and a pane can ask every frame.
+    // The preset name inside each entry is the whole key, so nothing
+    // here can go stale.
+    static std::vector<Tokens> cache;
+    const ThemeDefinition& d = definition_for(preset);
+    for (const Tokens& t : cache)
+        if (t.name == d.name) return t;
+    cache.push_back(tokens_from(d));
+    return cache.back();
+}
 
-inline const ThemeDefinition kLightDefinition{
-    "light",
-    {detail::hex(0xF7, 0xF9, 0xFC), detail::hex(0xFF, 0xFF, 0xFF),
-     detail::hex(0xDC, 0xEE, 0xF8), detail::hex(0xEC, 0xEF, 0xF3),
-     detail::hex(0x0B, 0x5C, 0x8A), detail::hex(0x6B, 0x3F, 0xA0),
-     detail::hex(0x1E, 0x7A, 0x4C), detail::hex(0x8A, 0x5A, 0x00),
-     detail::hex(0xC1, 0x27, 0x2D), detail::hex(0x12, 0x14, 0x17),
-     detail::hex(0x5C, 0x6B, 0x73)},
-    ThemeRoles{detail::hex(0xF5, 0xF8, 0xFA), detail::hex(0xE3, 0xE6, 0xE9), detail::hex(0xE6, 0xEF, 0xF3), detail::hex(0x20, 0x21, 0x26), detail::hex(0x5A, 0x63, 0x72), detail::hex(0x59, 0x62, 0x71), detail::hex(0x27, 0x6A, 0x8B), detail::hex(0xE6, 0xEF, 0xF3), detail::hex(0x20, 0x21, 0x26), detail::hex(0x5A, 0x63, 0x72), detail::hex(0xEC, 0xF2, 0xF6), detail::hex(0xD8, 0xEB, 0xF3), detail::hex(0x20, 0x21, 0x26), detail::hex(0x20, 0x21, 0x26), detail::hex(0x5A, 0x63, 0x72), detail::hex(0xEB, 0xF2, 0xF5), detail::hex(0xFB, 0xFC, 0xFD), detail::hex(0x20, 0x21, 0x26), detail::hex(0x5A, 0x63, 0x72), detail::hex(0x5A, 0x63, 0x72), detail::hex(0x5A, 0x63, 0x72), detail::hex(0x6D, 0x52, 0x8A), detail::hex(0xFF, 0xFF, 0xFC), detail::hex(0x89, 0x92, 0x9C), detail::hex(0x20, 0x21, 0x26), detail::hex(0xE6, 0xEF, 0xF3)},
-    std::nullopt,
-    std::nullopt,
-    std::nullopt};
-
+inline const ThemeDefinition& kDarkDefinition = definition_for("dark");
+inline const ThemeDefinition& kLightDefinition = definition_for("light");
 namespace detail {
 inline Rgb syntax_reference_accent(bool dark) {
     return dark ? kDarkDefinition.colors.accent : kLightDefinition.colors.accent;
 }
 }  // namespace detail
-
-inline const Tokens kDark = tokens_from(kDarkDefinition);
-inline const Tokens kLight = tokens_from(kLightDefinition);
-
-enum class Palette { Default, Classic, Win95 };
-
-// Classic and Win95 are colours only in hanabi, and not the reference's
-// tables either: their chrome is a layout system of its own and belongs to
-// that lane. They still resolve from eleven colours here, so a derived token
-// can't quietly stay the light default's, and the overrides below keep the
-// look that shipped — a black hairline and a grey selection aren't things a
-// contrast derivation would ever produce.
-inline const ThemeDefinition kClassicDefinition{
-    "classic",
-    {detail::hex(255, 255, 255), detail::hex(204, 204, 204),
-     detail::hex(238, 238, 238), detail::hex(238, 238, 238),
-     detail::hex(0, 0, 0), kLightDefinition.colors.highlight,
-     kLightDefinition.colors.success, kLightDefinition.colors.warning,
-     kLightDefinition.colors.danger, detail::hex(0, 0, 0),
-     detail::hex(68, 68, 68)},
-    std::nullopt, std::nullopt, std::nullopt, std::nullopt};
-
-inline const ThemeDefinition kWin95Definition{
-    "win95",
-    {detail::hex(255, 255, 255), detail::hex(192, 192, 192),
-     detail::hex(223, 223, 223), detail::hex(223, 223, 223),
-     detail::hex(0, 0, 128), kLightDefinition.colors.highlight,
-     kLightDefinition.colors.success, kLightDefinition.colors.warning,
-     kLightDefinition.colors.danger, detail::hex(0, 0, 0),
-     detail::hex(64, 64, 64)},
-    std::nullopt, std::nullopt, std::nullopt, std::nullopt};
-
-namespace detail {
-inline void finish_retro(Tokens& c, Palette p, bool custom_accent) {
-    if (p == Palette::Classic) {
-        c.window_bg = {221, 221, 221, 255};
-        c.panel_bg_2 = {238, 238, 238, 255};
-        c.border = {0, 0, 0, 255};
-        c.border_soft = {0, 0, 0, 60};
-        c.divider = {0, 0, 0, 255};
-        c.text_faint = {102, 102, 102, 255};
-        c.find_match = {255, 204, 0, 150};
-        c.selection_bg = {153, 153, 255, 110};
-        c.hover_bg = {0, 0, 0, 20};
-        c.selected_bg = {170, 170, 170, 255};
-        c.row_separator = {153, 153, 153, 255};
-        c.disabled_text = {136, 136, 136, 255};
-        c.bubble_assistant_bg = {255, 255, 255, 255};
-        c.bubble_other_bg = {246, 246, 246, 255};
-        c.code_bg = {238, 238, 238, 255};
-        if (!custom_accent) c.link = {0, 0, 204, 255};
-    } else if (p == Palette::Win95) {
-        c.window_bg = {0, 128, 128, 255};
-        c.panel_bg_2 = {192, 192, 192, 255};
-        c.border = {128, 128, 128, 255};
-        c.border_soft = {128, 128, 128, 120};
-        c.divider = {128, 128, 128, 255};
-        c.text_faint = {96, 96, 96, 255};
-        c.find_match = {255, 255, 0, 160};
-        c.selection_bg = {0, 0, 128, 90};
-        c.hover_bg = {0, 0, 0, 24};
-        c.selected_bg = {0, 0, 128, 70};
-        c.row_separator = {128, 128, 128, 255};
-        c.disabled_bg = {192, 192, 192, 255};
-        c.disabled_text = {128, 128, 128, 255};
-        c.button_secondary = {192, 192, 192, 255};
-        c.bubble_user_bg = {0, 0, 128, 28};
-        c.bubble_assistant_bg = {255, 255, 255, 255};
-        c.code_bg = {223, 223, 223, 255};
-        if (!custom_accent) c.link = {0, 0, 255, 255};
-    }
-}
-
-inline Tokens retro_tokens(Palette p, bool custom_accent = false,
-                           std::optional<Rgb> accent = std::nullopt) {
-    ThemeDefinition definition =
-        p == Palette::Classic ? kClassicDefinition : kWin95Definition;
-    if (accent.has_value()) definition.colors.accent = *accent;
-    Tokens out = tokens_from(definition);
-    finish_retro(out, p, custom_accent);
-    return out;
-}
-}  // namespace detail
-
-inline const Tokens kClassic = detail::retro_tokens(Palette::Classic);
-inline const Tokens kWin95 = detail::retro_tokens(Palette::Win95);
-
-inline const Tokens& tokens_for(Mode m, Palette p) {
-    if (m == Mode::Dark) return kDark;
-    switch (p) {
-        case Palette::Classic: return kClassic;
-        case Palette::Win95: return kWin95;
-        case Palette::Default: break;
-    }
-    return kLight;
-}
-
-inline const ThemeDefinition& definition_for(Mode m, Palette p) {
-    if (m == Mode::Dark) return kDarkDefinition;
-    switch (p) {
-        case Palette::Classic: return kClassicDefinition;
-        case Palette::Win95: return kWin95Definition;
-        case Palette::Default: break;
-    }
-    return kLightDefinition;
-}
+inline const Tokens kDark = tokens_for("dark");
+inline const Tokens kLight = tokens_for("light");
+inline const Tokens kClassic = tokens_for("classic");
+inline const Tokens kWin95 = tokens_for("win95");
 
 struct Look {
     Mode mode = Mode::Dark;
-    Palette palette = Palette::Default;
+    std::string preset = "dark";
     bool operator==(const Look&) const = default;
 };
+inline Look look_for_preset(std::string_view preset) {
+    const ThemeDefinition& d = definition_for(preset);
+    return {preset_is_dark(d.name) ? Mode::Dark : Mode::Light, d.name};
+}
 inline Look look_for_choice(std::string_view choice, bool osDark) {
-    if (choice == "classic") return {Mode::Light, Palette::Classic};
-    if (choice == "win95") return {Mode::Light, Palette::Win95};
-    if (choice == "light") return {Mode::Light, Palette::Default};
-    if (choice == "system") return {osDark ? Mode::Dark : Mode::Light, Palette::Default};
-    return {Mode::Dark, Palette::Default};
+    if (choice == "system") return look_for_preset(osDark ? "dark" : "light");
+    return look_for_preset(choice);
 }
-inline const char* choice_for_look(Look l) {
-    if (l.mode == Mode::Dark) return "dark";
-    switch (l.palette) {
-        case Palette::Classic: return "classic";
-        case Palette::Win95: return "win95";
-        case Palette::Default: break;
-    }
-    return "light";
-}
+inline std::string choice_for_look(const Look& l) { return l.preset; }
 inline bool choice_is_light(std::string_view choice, bool osDark) {
     return look_for_choice(choice, osDark).mode == Mode::Light;
 }
@@ -659,7 +571,9 @@ inline bool choice_is_light(std::string_view choice, bool osDark) {
 // first and leaves the second alone, so furniture drawn while a themed pane is
 // up can still ask for the app theme by name.
 inline Mode g_mode = Mode::Dark;
-inline Palette g_palette = Palette::Default;
+inline std::string g_preset = "dark";
+inline std::string g_last_dark = "dark";
+inline std::string g_last_light = "light";
 inline Tokens t = kDark;
 inline Tokens g_chrome = kDark;
 inline bool g_in_pane = false;
@@ -761,11 +675,10 @@ inline void set_hue(Color& dst, Color hue) {
 inline void apply_custom() {
     const Swatch* accent = accent_swatch();
     if (accent == nullptr) {
-        t = tokens_for(g_mode, g_palette);
+        t = tokens_for(g_preset);
     } else {
         struct Entry {
-            Mode mode;
-            Palette palette;
+            std::string preset;
             std::string accent;
             std::string find;
             Tokens tokens;
@@ -773,7 +686,7 @@ inline void apply_custom() {
         static std::vector<Entry> cache;
         const Entry* hit = nullptr;
         for (const Entry& e : cache)
-            if (e.mode == g_mode && e.palette == g_palette &&
+            if (e.preset == g_preset &&
                 e.accent == g_accent_choice && e.find == g_highlight_choice)
                 hit = &e;
         if (hit != nullptr) {
@@ -783,12 +696,11 @@ inline void apply_custom() {
         }
         const Rgb chosen = color::from_color(
             g_mode == Mode::Light ? accent->light : accent->dark);
-        if (g_mode == Mode::Light && g_palette != Palette::Default) {
-            t = detail::retro_tokens(g_palette, true, chosen);
-        } else {
-            ThemeDefinition definition = definition_for(g_mode, g_palette);
+        {
+            ThemeDefinition definition = definition_for(g_preset);
             definition.colors.accent = chosen;
             definition.accent_fill.reset();
+            definition.on_accent.reset();
             definition.roles.reset();  // a custom accent derives its roles
             t = tokens_from(definition);
         }
@@ -799,7 +711,7 @@ inline void apply_custom() {
         // here, so this is a bound and not a policy anyone will feel.
         if (cache.size() >= 32) cache.clear();
         cache.push_back(
-            Entry{g_mode, g_palette, g_accent_choice, g_highlight_choice, t});
+            Entry{g_preset, g_accent_choice, g_highlight_choice, t});
         if (!g_in_pane) g_chrome = t;
         return;
     }
@@ -808,17 +720,25 @@ inline void apply_custom() {
     if (!g_in_pane) g_chrome = t;
 }
 
-inline void set_look(Mode m, Palette p) {
-    g_mode = m;
-    g_palette = p;
-    t = tokens_for(m, p);
+inline void set_look(const Look& wanted) {
+    const Look settled = look_for_preset(wanted.preset);
+    g_mode = settled.mode;
+    g_preset = settled.preset;
+    (g_mode == Mode::Dark ? g_last_dark : g_last_light) = g_preset;
+    t = tokens_for(g_preset);
     apply_custom();
-    hanabi::appearance::publish(m == Mode::Light ? hanabi::appearance::Scheme::Light
-                                                 : hanabi::appearance::Scheme::Dark);
+    hanabi::appearance::publish(g_mode == Mode::Light ? hanabi::appearance::Scheme::Light
+                                                       : hanabi::appearance::Scheme::Dark);
 }
-inline void set_mode(Mode m) { set_look(m, g_palette); }
-inline Palette palette() { return g_palette; }
-inline Look look() { return {g_mode, g_palette}; }
+inline void set_look(std::string_view preset) { set_look(look_for_preset(preset)); }
+// Flipping the mode returns to the last preset worn on that side, so
+// rotation from Dracula goes to Day and back to Dracula rather than
+// quietly resetting somebody to the defaults.
+inline void set_mode(Mode m) {
+    set_look(m == Mode::Dark ? g_last_dark : g_last_light);
+}
+inline const std::string& preset() { return g_preset; }
+inline Look look() { return {g_mode, g_preset}; }
 
 inline void set_accent_choice(const std::string& key) {
     g_accent_choice = key;
@@ -834,27 +754,29 @@ class PaneScope {
    public:
     PaneScope(Mode m, const std::string& accent,
               const std::string& palette = "")
-        : savedMode_(g_mode), savedPalette_(g_palette),
+        : savedMode_(g_mode), savedPalette_(g_preset),
           savedAccent_(g_accent_choice), savedTokens_(t),
           savedInPane_(g_in_pane),
-          wantedPalette_(palette == "win95"     ? Palette::Win95
-                         : palette == "classic" ? Palette::Classic
-                         : g_palette),
-          active_(m != g_mode || accent != g_accent_choice ||
-                  wantedPalette_ != g_palette) {
+          wantedPalette_(!palette.empty() && hanabi::theme_presets::find(palette)
+                             ? palette
+                             : m == g_mode ? g_preset
+                                           : std::string(m == Mode::Dark ? "dark" : "light")),
+          active_(look_for_preset(wantedPalette_).mode != g_mode ||
+                  accent != g_accent_choice || wantedPalette_ != g_preset) {
         g_in_pane = true;
         if (!active_) return;
-        g_mode = m;
-        g_palette = wantedPalette_;
+        (void)m;
+        g_mode = look_for_preset(wantedPalette_).mode;
+        g_preset = wantedPalette_;
         g_accent_choice = accent;
-        t = tokens_for(m, g_palette);
+        t = tokens_for(g_preset);
         apply_custom();
     }
     ~PaneScope() {
         g_in_pane = savedInPane_;
         if (!active_) return;
         g_mode = savedMode_;
-        g_palette = savedPalette_;
+        g_preset = savedPalette_;
         g_accent_choice = savedAccent_;
         t = savedTokens_;
     }
@@ -864,11 +786,11 @@ class PaneScope {
 
    private:
     Mode savedMode_;
-    Palette savedPalette_;
+    std::string savedPalette_;
     std::string savedAccent_;
     Tokens savedTokens_;
     bool savedInPane_;
-    Palette wantedPalette_;
+    std::string wantedPalette_;
     bool active_;
 };
 

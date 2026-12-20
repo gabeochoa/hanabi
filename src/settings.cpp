@@ -350,6 +350,11 @@ bool Settings::load_save_file() {
                 if (!ids.empty()) starred_turns_[k] = std::move(ids);
             }
         }
+        appearance_file_applied_.clear();
+        if (j.contains("appearance_file_applied") &&
+            j["appearance_file_applied"].is_object())
+            for (const auto& [k, v] : j["appearance_file_applied"].items())
+                if (v.is_string()) appearance_file_applied_[k] = v.get<std::string>();
         session_theme_.clear();
         if (j.contains("session_theme") && j["session_theme"].is_object()) {
             for (const auto& [k, v] : j["session_theme"].items())
@@ -632,6 +637,7 @@ void Settings::write_save_file() {
     j["tool_fold"] = tool_fold_;
     j["sound_override"] = sound_override_;
     j["session_theme"] = session_theme_;
+    j["appearance_file_applied"] = appearance_file_applied_;
     j["thread_colours"] = thread_colours_;
     j["starred_turns"] = starred_turns_;
     std::ofstream out(get_settings_path());
@@ -2029,3 +2035,137 @@ void Settings::set_default_effort(const std::string& effort) {
 bool Settings::is_settings_dirty() const { return settings_dirty_; }
 void Settings::mark_settings_dirty() { settings_dirty_ = true; }
 void Settings::clear_settings_dirty() { settings_dirty_ = false; }
+
+// --- Appearance from outside this store ------------------------------------
+//
+// One rule for both sources: a value applies when the record doesn't hold
+// it, and the record then holds it. Everything else follows. A first
+// launch takes the file whole, a relaunch with the same file changes
+// nothing whatever the reader did in Settings meanwhile, and an edit to
+// one key applies that key alone.
+
+namespace {
+
+// Exact enough that 0.9 and 0.9000000001 aren't the same edit, and stable
+// across a round trip through JSON.
+std::string scale_record(double value) {
+    char out[32];
+    std::snprintf(out, sizeof(out), "%.17g", value);
+    return out;
+}
+
+}  // namespace
+
+bool Settings::apply_appearance_file(
+    const hanabi::appearance_file::Overrides& file) {
+    // What the file says now, as record entries. A key it no longer names
+    // simply isn't here, which is what forgets it below.
+    std::map<std::string, std::string> said;
+    if (file.theme) said["theme"] = *file.theme;
+    if (file.background_kind) said["background_kind"] = *file.background_kind;
+    if (file.shader_preset) said["shader_preset"] = *file.shader_preset;
+    if (file.text_scale) said["text_scale"] = scale_record(*file.text_scale);
+    if (file.icon_theme) said["icon_theme"] = *file.icon_theme;
+    if (file.per_thread_themes)
+        for (const auto& [id, choice] : *file.per_thread_themes)
+            said["thread:" + id] = choice;
+
+    const auto changed = [&](const std::string& key) {
+        const auto now = said.find(key);
+        if (now == said.end()) return false;
+        const auto seen = appearance_file_applied_.find(key);
+        return seen == appearance_file_applied_.end() ||
+               seen->second != now->second;
+    };
+
+    bool moved = false;
+    if (changed("theme")) {
+        theme_ = *file.theme;
+        moved = true;
+    }
+    if (changed("text_scale")) {
+        text_scale_ = hanabi::text_zoom::sanitize(*file.text_scale);
+        moved = true;
+    }
+    if (changed("icon_theme")) {
+        icon_set_ = *file.icon_theme;
+        moved = true;
+    }
+    // The kind and the preset share one stored background, so whichever
+    // of them somebody edited last is the one that shows. Both moving at
+    // once is a whole new backdrop, and the kind says what it is.
+    const bool kind_moved = changed("background_kind");
+    const bool preset_moved = changed("shader_preset");
+    if (kind_moved || preset_moved) {
+        background_ =
+            preset_moved && !kind_moved
+                ? *file.shader_preset
+                : hanabi::appearance_file::background_for(
+                      background_, file.background_kind, file.shader_preset);
+        moved = true;
+    }
+    if (file.per_thread_themes)
+        for (const auto& [id, choice] : *file.per_thread_themes) {
+            if (!changed("thread:" + id)) continue;
+            if (choice.empty()) session_theme_.erase(id);
+            else session_theme_[id] = choice;
+            moved = true;
+        }
+
+    // This file owns every record entry except an imported layout's, so
+    // a key deleted from it leaves the record too.
+    for (auto it = appearance_file_applied_.begin();
+         it != appearance_file_applied_.end();) {
+        if (it->first.rfind("layout:", 0) != 0 && !said.count(it->first)) {
+            it = appearance_file_applied_.erase(it);
+            moved = true;
+        } else {
+            ++it;
+        }
+    }
+    for (const auto& [key, value] : said)
+        if (appearance_file_applied_[key] != value) {
+            appearance_file_applied_[key] = value;
+            moved = true;
+        }
+    if (moved) write_save_file();
+    return moved;
+}
+
+bool Settings::apply_imported_thread_themes(
+    const std::map<std::string, std::string>& stored,
+    const hanabi::appearance_file::Overrides& file) {
+    bool moved = false;
+    for (const auto& [id, choice] : stored) {
+        // The settings file is the reader writing this client's own
+        // vocabulary on purpose; a layout is somebody else's document.
+        // Where both name a thread, the file decides and the layout's
+        // name isn't recorded either, so removing the file's entry lets
+        // the layout have its say on a later launch.
+        if (file.per_thread_themes && file.per_thread_themes->count(id)) {
+            moved = appearance_file_applied_.erase("layout:" + id) != 0 || moved;
+            continue;
+        }
+        const std::string key = "layout:" + id;
+        const auto seen = appearance_file_applied_.find(key);
+        if (seen != appearance_file_applied_.end() && seen->second == choice)
+            continue;
+        session_theme_[id] = choice;
+        appearance_file_applied_[key] = choice;
+        moved = true;
+    }
+    // An import that stopped naming a thread's theme forgets it, the way
+    // a deleted key does.
+    for (auto it = appearance_file_applied_.begin();
+         it != appearance_file_applied_.end();) {
+        const bool layout = it->first.rfind("layout:", 0) == 0;
+        if (layout && !stored.count(it->first.substr(7))) {
+            it = appearance_file_applied_.erase(it);
+            moved = true;
+        } else {
+            ++it;
+        }
+    }
+    if (moved) write_save_file();
+    return moved;
+}

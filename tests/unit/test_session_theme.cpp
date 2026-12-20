@@ -49,6 +49,16 @@ int main() {
     CHECK(st::resolve(st::parse("win95"), false, "violet").light);
     CHECK(st::apply_pick(st::parse("win95+light"), "dark") == st::parse("dark"));
     CHECK(st::label(st::parse("win95"), "") == "Theme: Windows 95");
+    for (const auto& p : hanabi::theme_presets::kPresets) {
+        const auto c = st::apply_pick(none, p.key);
+        CHECK(st::parse(st::serialize(c)) == c);
+        CHECK(st::resolve(c, true, "").palette ==
+              (std::string(p.key) == "dark" || std::string(p.key) == "light"
+                   ? std::string(p.key) : std::string(p.key)));
+    }
+    CHECK(st::serialize(st::apply_pick(none, "dracula")) == "dracula+dark");
+    CHECK(!st::resolve(st::parse("dracula+dark"), true, "").light);
+    CHECK(st::label(st::parse("tokyo-night+dark"), "") == "Theme: Tokyo Night");
     CHECK(st::label(none, "") == "Theme: Default");
     CHECK(st::label(st::parse("dark"), "") == "Theme: Dark");
     CHECK(st::label(st::parse("amber"), "Amber") == "Theme: Amber");

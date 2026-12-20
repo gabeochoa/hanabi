@@ -49,9 +49,8 @@ expect_focused settings_background_dim_row
 shift_tab
 wait_frames 8
 # One focus stop for the Background catalog row, anchored on its last
-# drawn row. Nine presets at four a row make rows 0-2 (smoke joined the
-# eight), so the anchor moved from row_1 to row_2.
-expect_focused settings_background_row_2
+# drawn row: eighteen presets at four a row make rows 0-4.
+expect_focused settings_background_row_4
 shift_tab
 wait_frames 8
 expect_focused settings_highlight_row

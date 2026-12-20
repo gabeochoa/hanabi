@@ -9,7 +9,11 @@
 
 namespace hanabi::background {
 
-enum class Preset : int { Off = 0, Gradient, Glow, Aurora, Lava, Embers, Solid, Photo, Smoke };
+enum class Preset : int {
+    Off = 0, Gradient, Glow, Aurora, Lava, Embers, Solid, Photo, Smoke,
+    Flock, Beach, Orbit, Northlight, DeepCurrent, Fogline, TidalReef,
+    SilkLoom, TestCard
+};
 
 struct Entry {
     Preset preset;
@@ -25,6 +29,15 @@ inline constexpr Entry kPresets[] = {
     {Preset::Aurora, "aurora", "Aurora Veil"},
     {Preset::Lava, "lava", "Lava Lamp"},
     {Preset::Embers, "embers", "Ember Motes"},
+    {Preset::Flock, "flock", "Flock"},
+    {Preset::Beach, "beach", "Beach day"},
+    {Preset::Orbit, "orbit", "Earth Orbit"},
+    {Preset::Northlight, "northlight", "Northlight"},
+    {Preset::DeepCurrent, "deep-current", "Deep current"},
+    {Preset::Fogline, "fogline", "Fogline"},
+    {Preset::TidalReef, "tidal-reef", "Tidal Reef"},
+    {Preset::SilkLoom, "silk-loom", "Silk Loom"},
+    {Preset::TestCard, "test-card", "Diagnostic test card"},
     {Preset::Solid, "solid", "Solid Colour"},
     {Preset::Photo, "photo", "Photo"},
 };
@@ -134,6 +147,7 @@ struct Uniforms {
     Rgba background;
     Rgba foreground;
     Rgba accent;
+    Rgba highlight, success, bubble;
     bool light = false;
     std::uint32_t thread_hash = 0;
     float glow = 0.0f;              // 0..1, the pane's attention pulse
@@ -154,7 +168,13 @@ struct Scene {
     std::vector<Blob> blobs;
     bool additive = false;
     std::string photo;  // Preset::Photo: drawn (fitted, centred) under the scrim
-    [[nodiscard]] bool empty() const { return quads.empty() && blobs.empty() && photo.empty(); }
+    // A per-pixel field (background_fields.h), with the uniforms it was
+    // built from. Off means the scene is primitives alone.
+    Preset field = Preset::Off;
+    Uniforms field_uniforms;
+    [[nodiscard]] bool empty() const {
+        return quads.empty() && blobs.empty() && photo.empty() && field == Preset::Off;
+    }
 };
 
 inline std::uint32_t hash_id(std::string_view id) {
@@ -288,6 +308,10 @@ inline void embers(const Uniforms& u, Scene& out) {
     out.additive = !u.light;
 }
 
+}  // namespace hanabi::background
+#include "background_fields.h"
+namespace hanabi::background {
+
 inline Scene scene_for(Preset p, const Uniforms& u) {
     Scene out;
     if (u.resolution[0] <= 0.0f || u.resolution[1] <= 0.0f) return out;
@@ -304,11 +328,25 @@ inline Scene scene_for(Preset p, const Uniforms& u) {
             break;
         case Preset::Photo: out.photo = u.photo; break;
         case Preset::Smoke: break;  // the shell draws it (shell_chrome.h)
+        case Preset::Flock:
+        case Preset::Beach:
+        case Preset::Orbit:
+        case Preset::Northlight:
+        case Preset::DeepCurrent:
+        case Preset::Fogline:
+        case Preset::TidalReef:
+        case Preset::SilkLoom:
+        case Preset::TestCard:
+            out.field = p;
+            out.field_uniforms = u;
+            break;
     }
     return out;
 }
 
-inline std::size_t primitive_count(const Scene& s) { return s.quads.size() + s.blobs.size(); }
+inline std::size_t primitive_count(const Scene& s) {
+    return s.quads.size() + s.blobs.size() + (s.field == Preset::Off ? 0 : 1);
+}
 
 // One scene pixel, evaluated on the CPU. The shell caches these into the
 // same window-sized texture the smoke uses, so a preset runs unbroken
@@ -348,6 +386,45 @@ inline Rgba sample_scene(const Scene& scene, float x, float y, Rgba base,
         Rgba src = detail::mix(b.outer, b.inner, t);
         src.a = b.inner.a * t * t * (3.0f - 2.0f * t);
         blend(src);
+    }
+    if (scene.field != Preset::Off) {
+        const Uniforms& u = scene.field_uniforms;
+        fields::Inputs in;
+        in.width = u.resolution[0];
+        in.height = u.resolution[1];
+        in.time = detail::clock(u);
+        in.mouse_x = u.mouse[0];
+        in.mouse_y = u.mouse[1];
+        in.mouse_inside = u.mouse_inside;
+        in.scroll = u.scroll;
+        in.stream_rate = u.stream_rate;
+        in.reduced_motion = u.reduced_motion;
+        in.light = u.light;
+        in.foreground = u.foreground;
+        in.accent = u.accent;
+        in.highlight = u.highlight;
+        in.success = u.success;
+        in.bubble = u.bubble;
+        // Palette scenes lay ink over the canvas; the pictured ones
+        // replace most of it, and the test card replaces all of it
+        // because announcing opaque surfaces is its whole job.
+        const auto over = [&](Rgba ink) {
+            c.r = detail::clamp01(c.r + ink.r);
+            c.g = detail::clamp01(c.g + ink.g);
+            c.b = detail::clamp01(c.b + ink.b);
+        };
+        switch (scene.field) {
+            case Preset::Northlight: over(fields::northlight(in, x, y)); break;
+            case Preset::DeepCurrent: over(fields::deep_current(in, x, y)); break;
+            case Preset::Fogline: over(fields::fogline(in, x, y)); break;
+            case Preset::TidalReef: over(fields::tidal(in, x, y)); break;
+            case Preset::SilkLoom: over(fields::silk(in, x, y)); break;
+            case Preset::Flock: c = fields::flock(in, x, y, base); break;
+            case Preset::Beach: c = fields::mix(base, fields::beach(in, x, y), 0.88f); break;
+            case Preset::Orbit: c = fields::orbit(in, x, y, base); break;
+            case Preset::TestCard: return fields::test_card(in, x, y);
+            default: break;
+        }
     }
     const float a = detail::clamp01(scrim_alpha);
     c.r += (base.r - c.r) * a;

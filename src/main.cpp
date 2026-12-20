@@ -296,6 +296,14 @@ static void setup_app_state() {
 
     Settings::get().auto_save_enabled = false;
     Settings::get().load_save_file();
+    // Appearance from the local settings file, folded into this store
+    // before anything reads a theme, a backdrop or a text size. The file
+    // is the same one that names the endpoints and the layout, because a
+    // setup is one thing and shouldn't need three files to describe.
+    const std::string appearanceError = backend_settings_once().appearance_error;
+    if (!appearanceError.empty())
+        std::fprintf(stderr, "[settings] %s\n", appearanceError.c_str());
+    Settings::get().apply_appearance_file(backend_settings_once().appearance);
     api::MockClient::seed_rss_reader() = hanabi::soak::rss_kb;
 
     // Apply persisted theme. "system" resolves against the live OS appearance
@@ -309,7 +317,7 @@ static void setup_app_state() {
         theme::set_highlight_choice(Settings::get().get_highlight_choice());
         const theme::Look look =
             theme::look_for_choice(Settings::get().get_theme(), hanabi::os_is_dark_mode());
-        theme::set_look(look.mode, look.palette);
+        theme::set_look(look);
     }
 
     {
@@ -341,6 +349,13 @@ static void setup_app_state() {
     // App singleton: build the client from the environment (mock by default).
     auto& appEntity = EntityHelper::createEntity();
     auto& app = appEntity.addComponent<ecs::AppComponent>();
+    // The choice as stored, not the look it resolved to: "system" has to
+    // still say System in Settings after a relaunch on a light Mac.
+    app.themeChoice = Settings::get().get_theme();
+    if (!appearanceError.empty())
+        app.raise_toast("Some of the appearance in .settings.json didn't "
+                        "apply: " + appearanceError,
+                        "", ecs::AppComponent::ToastUndo::None);
     api::Config cfg = api::Config::from_env();
 
     // Phase AUTH: a previously-authed user is silently logged in. If a token is
@@ -549,6 +564,13 @@ static void setup_app_state() {
             if (!imported.result.sidebarWidthStated && loaded.document)
                 app.layoutDocument.sidebar.width = loaded.document->sidebar.width;
             Settings::get().set_sidebar_collapsed(app.layoutDocument.sidebar.collapsed);
+            // The themes the document stored on its conversations, where
+            // this client files that look. The rest of the appearance
+            // isn't in a layout at all, which is what the settings file
+            // keys are for.
+            Settings::get().apply_imported_thread_themes(
+                M::imported_thread_themes(app.layoutDocument),
+                backend_settings_once().appearance);
         } else if (loaded.document && restoring) {
             app.layoutDocument = *loaded.document;
         } else {

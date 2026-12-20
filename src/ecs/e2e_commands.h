@@ -3381,7 +3381,28 @@ struct HandleExpectBackgroundCommand
     void for_each_with(afterhours::Entity&,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
-        if (cmd.is_consumed() || !cmd.is("expect_background")) return;
+        if (cmd.is_consumed()) return;
+        // The two appearance values a sheet shows only in colour or in a
+        // stepper a script would have to scroll to: text size and icons.
+        if (cmd.is("expect_text_scale") || cmd.is("expect_icon_set")) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("expect_text_scale / expect_icon_set require one value");
+                return;
+            }
+            if (cmd.is("expect_icon_set")) {
+                if (Settings::get().get_icon_set() != cmd.arg(0))
+                    cmd.fail(std::format("expect_icon_set: icons are '{}', wanted '{}'",
+                                         Settings::get().get_icon_set(), cmd.arg(0)));
+            } else {
+                const double want = std::atof(cmd.arg(0).c_str());
+                if (std::fabs(Settings::get().get_text_scale() - want) > 1e-9)
+                    cmd.fail(std::format("expect_text_scale: scale is {}, wanted {}",
+                                         Settings::get().get_text_scale(), want));
+            }
+            cmd.consume();
+            return;
+        }
+        if (!cmd.is("expect_background")) return;
         if (!cmd.has_args(1)) {
             cmd.fail("expect_background requires a preset key (and an optional strength key)");
             return;

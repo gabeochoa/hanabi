@@ -1058,6 +1058,96 @@ static void test_appearance_context_and_chip_defaults_round_trip() {
     CHECK(s.get_tool_fold("t-chose") == 0);
 }
 
+// The settings file applies once per value. This is the whole precedence
+// rule, so it's driven the way a reader lives it: first launch, a change
+// in the app, a relaunch with the same file, then an edit to one key.
+static void test_an_unchanged_settings_file_cannot_undo_the_app() {
+    std::printf("test_an_unchanged_settings_file_cannot_undo_the_app\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    s.set_theme("light");
+    s.set_background("smoke");
+    s.set_text_scale(1.0);
+    s.set_icon_set("normal");
+    s.set_session_theme("t-file", "dark");
+    s.set_session_theme("t-other", "dark");
+
+    hanabi::appearance_file::Overrides file;
+    file.theme = "dark";
+    file.background_kind = "shader";
+    file.shader_preset = "lava";
+    file.text_scale = 0.9;
+    file.icon_theme = "mm3";
+    file.per_thread_themes = {{"t-file", "light"}, {"t-win", "win95+light"}};
+    CHECK(s.apply_appearance_file(file));
+    CHECK(s.get_theme() == "dark" && s.get_background() == "lava");
+    CHECK(std::fabs(s.get_text_scale() - 0.9) < 1e-9);
+    CHECK(s.get_icon_set() == "mm3");
+    CHECK(s.get_session_theme("t-file") == "light");
+    CHECK(s.get_session_theme("t-win") == "win95+light");
+    CHECK(s.get_session_theme("t-other") == "dark");
+
+    // The reader changes their mind in the app, then relaunches twice:
+    // once through the store on disk, once with the unchanged file.
+    s.set_theme("light");
+    s.set_background("solid");
+    s.set_text_scale(1.1);
+    s.set_icon_set("normal");
+    s.set_session_theme("t-file", "");
+    s.set_session_theme("t-win", "dark");
+    s.load_save_file();
+    CHECK(!s.apply_appearance_file(file));
+    CHECK(s.get_theme() == "light" && s.get_background() == "solid");
+    CHECK(std::fabs(s.get_text_scale() - 1.1) < 1e-9);
+    CHECK(s.get_icon_set() == "normal");
+    CHECK(s.get_session_theme("t-file").empty());
+    CHECK(s.get_session_theme("t-win") == "dark");
+
+    // Editing one thread applies that thread alone, and editing the
+    // preset alone shows the preset even though the backdrop was solid.
+    file.per_thread_themes->at("t-file") = "classic+light";
+    file.shader_preset = "aurora";
+    CHECK(s.apply_appearance_file(file));
+    CHECK(s.get_session_theme("t-file") == "classic+light");
+    CHECK(s.get_session_theme("t-win") == "dark");
+    CHECK(s.get_theme() == "light" && s.get_background() == "aurora");
+
+    // A kind edit wins over the preset it arrived with, and going back
+    // to the shader finds the preset the file still names.
+    file.background_kind = "photo";
+    CHECK(s.apply_appearance_file(file));
+    CHECK(s.get_background() == "photo");
+    file.background_kind = "shader";
+    CHECK(s.apply_appearance_file(file));
+    CHECK(s.get_background() == "aurora");
+
+    // Removing a key undoes nothing, and putting it back applies it
+    // again, because the record forgot it in between.
+    file.theme.reset();
+    CHECK(s.apply_appearance_file(file));
+    CHECK(s.get_theme() == "light");
+    file.theme = "dark";
+    CHECK(s.apply_appearance_file(file));
+    CHECK(s.get_theme() == "dark");
+
+    // "inherit" is an instruction, not an absence.
+    file.per_thread_themes->at("t-file") = "";
+    CHECK(s.apply_appearance_file(file));
+    CHECK(s.get_session_theme("t-file").empty());
+
+    // An imported layout's stored themes follow the same rule, except
+    // where the settings file names the thread: that one is the file's.
+    const std::map<std::string, std::string> stored{
+        {"t-file", "win95+light"}, {"t-layout", "win95+light"}};
+    CHECK(s.apply_imported_thread_themes(stored, file));
+    CHECK(s.get_session_theme("t-file").empty());
+    CHECK(s.get_session_theme("t-layout") == "win95+light");
+    s.set_session_theme("t-layout", "");
+    s.load_save_file();
+    CHECK(!s.apply_imported_thread_themes(stored, file));
+    CHECK(s.get_session_theme("t-layout").empty());
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1069,6 +1159,7 @@ int main() {
     test_visual_migration_moves_old_defaults_once();
     test_confirm_quit_round_trips();
     test_text_scale_round_trips();
+    test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();
     test_effort_round_trips();
     test_send_key_round_trips();

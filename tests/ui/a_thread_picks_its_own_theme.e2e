@@ -11,8 +11,8 @@ expect_text "Theme"
 click_ui row_menu_theme
 wait_frames 6
 expect_text "Default"
-expect_text "Light"
-expect_text "Dark"
+expect_text "Day"
+expect_text "Night"
 expect_text "App accent"
 expect_text "Violet"
 expect_text "Green"

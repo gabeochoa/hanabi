@@ -1,0 +1,52 @@
+# The look in .settings.json is the look the window opens in, over a store
+# that said the opposite in every key, and Settings > Appearance shows
+# those same values rather than a second copy of them. Changing one there
+# is an ordinary change: the unit test holds the relaunch half, where an
+# unchanged file may not undo it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"light","background":"smoke","visual_migration":1,"text_scale":1.0,"icon_set":"normal","session_theme":{"t2":"dark"},"split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/appearance/look.settings.json
+
+wait_frames 40
+expect_theme dark
+expect_theme t2 light
+expect_theme t6 dracula+dark
+expect_background lava balanced painted
+expect_text_scale 0.9
+expect_icon_set mm3
+
+click_ui sb_settings
+wait_frames 10
+expect_focused settings_search
+type "text size"
+wait_frames 8
+expect_text "Text size"
+click_ui settings_result_0
+wait_frames 8
+expect_text "90%"
+assert_ui settings_text_size_value hidden=false
+click_ui settings_text_size_up
+wait_frames 4
+expect_text "100%"
+expect_text_scale 1.0
+click_ui settings_text_size_down
+wait_frames 4
+expect_text "90%"
+expect_text_scale 0.9
+click_ui settings_search
+wait_frames 4
+type "background"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 8
+expect_text "Background   ·   Lava Lamp"
+expect_text "Icon set"
+expect_text "Window transparency"
+# The sheet can move what the file set, starting from the file's value.
+click_ui settings_background_aurora
+wait_frames 8
+expect_text "Background   ·   Aurora Veil"
+expect_background aurora balanced
+click_ui settings_icon_set_0
+wait_frames 8
+expect_icon_set normal

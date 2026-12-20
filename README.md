@@ -135,8 +135,11 @@ zero-config default has to launch something.
 
 The same `.settings.json` can name a `"layout_file"` to open at startup —
 another client's windows, splits and tabs, read-only, with everything Hanabi
-saves going to its own store. [`docs/layout-import.md`](docs/layout-import.md)
-has the path rules and what's approximate.
+saves going to its own store. A layout carries no appearance, so the same
+file also takes the look -- theme, backdrop and shader preset, text scale,
+icons, and a theme per thread -- and an unchanged file can't undo a change
+you later make in Settings. [`docs/layout-import.md`](docs/layout-import.md)
+has the path rules, the keys, and what's approximate.
 
 **Scripted-UI launch policy.** `scripts/run_ui_tests.sh` decides once, before
 any fixture is read, what it may launch, from `HANABI_UI_POLICY`:

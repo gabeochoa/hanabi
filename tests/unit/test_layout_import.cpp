@@ -433,6 +433,27 @@ static void test_paths_read_the_way_a_reader_wrote_them() {
     fs::remove_all(root);
 }
 
+static void test_stored_themes_draw_their_filed_preset() {
+    json doc = measured_document();
+    doc["items"]["s2"]["theme"] = "Windows 95";
+    doc["items"]["s3"]["theme"] = "Day";
+    // A similar name is a different theme, not a spelling of this one.
+    doc["items"]["s4"]["theme"] = "Tokyo Night";
+    doc["items"]["other:settings"] = {{"kind", "settings"}, {"theme", "Day"}};
+    const M::LayoutImport imported = M::layout_import_from_json(doc);
+    CHECK(imported.document.has_value());
+    if (!imported.document) return;
+    const auto themes = M::imported_thread_themes(*imported.document);
+    CHECK(themes.size() == 4);
+    CHECK(themes.count("s2") && themes.at("s2") == "win95+light");
+    CHECK(themes.count("s3") && themes.at("s3") == "light");
+    CHECK(themes.at("s1") == "dracula+dark");
+    CHECK(themes.at("s4") == "tokyo-night+dark");
+    // Stored names stay on their items too.
+    CHECK(imported.document->item("s1")->extra.value("theme", "") == "Dracula");
+    CHECK(imported.document->item("s4")->extra.value("theme", "") == "Tokyo Night");
+}
+
 int main() {
     test_the_measured_layout_opens_as_it_was();
     test_a_bare_document_does_not_invent_a_sidebar();
@@ -442,6 +463,7 @@ int main() {
     test_what_is_not_a_layout_says_so();
     test_the_source_file_is_never_written();
     test_paths_read_the_way_a_reader_wrote_them();
+    test_stored_themes_draw_their_filed_preset();
     std::printf("%s\n", failures == 0 ? "OK" : "FAILED");
     return failures == 0 ? 0 : 1;
 }

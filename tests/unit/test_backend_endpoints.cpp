@@ -100,6 +100,83 @@ int main() {
           layout_bad_endpoint.layout_file == "~/layouts/main.json");
     CHECK(good.layout_file.empty());
 
+
+    // Appearance in the same file. Aliases land on this store's spelling,
+    // a bad key is dropped without costing the backend or the other keys,
+    // and no sentence repeats what the reader wrote.
+    const auto look = parse_backend_settings(
+        R"({"theme":"night","background_kind":"shader","shader_preset":"lavaLamp",)"
+        R"("text_scale":0.9,"icon_theme":"mm3",)"
+        R"("per_thread_themes":{"t1":"day","t2":"win95","t3":"inherit"},)"
+        R"("endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://127.0.0.1:1"}]})",
+        "p");
+    CHECK(look.error.empty() && look.appearance_error.empty());
+    CHECK(look.appearance.theme && *look.appearance.theme == "dark");
+    CHECK(look.appearance.background_kind &&
+          *look.appearance.background_kind == "shader");
+    CHECK(look.appearance.shader_preset &&
+          *look.appearance.shader_preset == "lava");
+    CHECK(look.appearance.text_scale && *look.appearance.text_scale == 0.9);
+    CHECK(look.appearance.icon_theme && *look.appearance.icon_theme == "mm3");
+    CHECK(look.appearance.per_thread_themes &&
+          look.appearance.per_thread_themes->at("t1") == "light" &&
+          look.appearance.per_thread_themes->at("t2") == "win95+light" &&
+          look.appearance.per_thread_themes->at("t3").empty());
+
+    const auto look_bad = parse_backend_settings(
+        R"({"theme":"secret-theme","text_scale":90,"icon_theme":"mm3",)"
+        R"("per_thread_themes":{"t1":"day","t2":"secret-theme"},)"
+        R"("layout_file":"~/layouts/main.json",)"
+        R"("endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://127.0.0.1:1"}]})",
+        "p");
+    CHECK(look_bad.error.empty() && look_bad.endpoints.size() == 1);
+    CHECK(look_bad.layout_file == "~/layouts/main.json");
+    CHECK(!look_bad.appearance_error.empty() &&
+          look_bad.appearance_error.find("secret") == std::string::npos);
+    CHECK(!look_bad.appearance.theme && !look_bad.appearance.text_scale);
+    CHECK(look_bad.appearance.icon_theme &&
+          *look_bad.appearance.icon_theme == "mm3");
+    CHECK(look_bad.appearance.per_thread_themes &&
+          look_bad.appearance.per_thread_themes->size() == 1 &&
+          look_bad.appearance.per_thread_themes->at("t1") == "light");
+    // A percent is the likely typo, and the sentence says which number
+    // the reader meant rather than clamping their text to double size.
+    const auto look_percent = parse_backend_settings(
+        R"({"text_scale":90,"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
+        "p");
+    CHECK(look_percent.appearance_error.find("0.9") != std::string::npos);
+    for (const auto& preset : hanabi::theme_presets::kPresets) {
+        const auto one = parse_backend_settings(
+            std::string("{\"theme\":\"") + preset.key +
+                "\",\"per_thread_themes\":{\"t\":\"" + preset.key +
+                "\"},\"endpoints\":[{\"id\":\"a\",\"name\":\"A\",\"type\":\"http\",\"base_url\":\"http://x.example\"}]}",
+            "p");
+        CHECK(one.appearance_error.empty() && one.appearance.theme &&
+              *one.appearance.theme == preset.key &&
+              one.appearance.per_thread_themes->count("t"));
+    }
+    for (const char* shader : {"flock", "beachDay", "starChart", "northlight",
+                               "deepCurrent", "fogline", "tidalReef", "silkLoom",
+                               "testCard"}) {
+        const auto one = parse_backend_settings(
+            std::string("{\"shader_preset\":\"") + shader +
+                "\",\"endpoints\":[{\"id\":\"a\",\"name\":\"A\",\"type\":\"http\",\"base_url\":\"http://x.example\"}]}",
+            "p");
+        CHECK(one.appearance_error.empty() && one.appearance.shader_preset);
+    }
+    // Transparency isn't a key, because nothing here could draw it. An
+    // unknown top-level key is refused the way every other one is.
+    CHECK(!parse_backend_settings(
+               R"({"window_transparency":80,"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
+               "p")
+               .error.empty());
+    // Appearance survives a refused endpoint, the way the layout does.
+    const auto look_bad_endpoint = parse_backend_settings(
+        R"({"theme":"day","endpoints":[{"id":"a","name":"A","host":"https://secret.example/x","mint_host":"m.example","verifier":"v"}]})",
+        "p");
+    CHECK(!look_bad_endpoint.error.empty() && look_bad_endpoint.appearance.theme &&
+          *look_bad_endpoint.appearance.theme == "light");
+
     // Every malformed shape says what's wrong, and none repeats a value
     // that could be a host, an id or a token.
     const char* bad_files[] = {
