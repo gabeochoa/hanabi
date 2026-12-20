@@ -47,6 +47,7 @@ static id g_hanabi_window_activity_observer = nil;
 @end
 
 static std::atomic<bool> g_hanabi_in_frame{false};
+static std::atomic<unsigned> g_hanabi_nested_frames_refused{0};
 static std::atomic<unsigned> g_hanabi_sync_draws{0};
 
 // The same-step live-resize draw used to live here. The library installs
@@ -123,8 +124,37 @@ extern "C" void metal_live_resize_frame_end(void) {
     [CATransaction commit];
 }
 
-extern "C" void metal_mark_frame_begin(void) { g_hanabi_in_frame.store(true); }
+// A frame cannot run inside a frame, whoever asked for the draw.
+//
+// Only metal_drive_one_frame() below used to read the mark, and it isn't the
+// caller that crashed the app. A double-click on the drag band called
+// [NSWindow zoom:] from inside the systems, with the swapchain pass open;
+// AppKit animates a zoom by pumping a nested run loop, so its display link
+// stepped the window, windowDidResize fired, and the library's resize draw
+// called [MTKView draw] -- straight back into the frame callback, which
+// opened a second pass and tripped Sokol's (!_sg.cur_pass.valid). The
+// library's own guard only stops that draw re-entering itself; it doesn't
+// know a display-link frame is mid-pass. vendor/afterhours is read-only, so
+// the choke point the app owns is the callback: refusing here covers the
+// library's draw, an AppKit display, and any later synchronous draw alike.
+// Nothing is lost by refusing. The outer frame finishes the pass it opened,
+// the resize activity stays recorded for the next callback, and that frame
+// draws the size the window actually has.
+//
+// The count is for the windowed smoke gate and for the next person reading a
+// log: a refusal is a real nested draw that would have been a crash, not a
+// guess that one might have happened.
+extern "C" bool metal_mark_frame_begin(void) {
+    if (g_hanabi_in_frame.exchange(true)) {
+        g_hanabi_nested_frames_refused.fetch_add(1);
+        return false;
+    }
+    return true;
+}
 extern "C" void metal_mark_frame_end(void) { g_hanabi_in_frame.store(false); }
+extern "C" unsigned metal_nested_frames_refused(void) {
+    return g_hanabi_nested_frames_refused.load();
+}
 extern "C" int metal_live_resize_draw_count(void);
 extern "C" unsigned metal_sync_draw_count(void) {
     return g_hanabi_sync_draws.load() +
@@ -503,10 +533,22 @@ extern "C" void metal_window_drag(int phase) {
     }
 }
 
+// Queue a zoom; never run one here.
+//
+// The only caller is a tab-strip system, which runs inside the systems with
+// the swapchain pass open, and [NSWindow zoom:] animates by pumping a nested
+// run loop (see metal_mark_frame_begin above for the crash that proved it).
+// The frame guard keeps that from aborting, but it would still leave the
+// outer frame presenting a drawable and half a layout from before the zoom.
+// The main queue runs after the current draw has returned, so the pass is
+// closed, the nested animation's resize draws are ordinary top-level frames,
+// and each animated size gets painted the way a live drag's sizes do.
 extern "C" void metal_window_zoom(void) {
-    @autoreleasepool {
-        NSWindow* window = [NSApp mainWindow];
-        if (!window) window = [NSApp keyWindow];
-        if (window) [window zoom:nil];
-    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        @autoreleasepool {
+            NSWindow* window = [NSApp mainWindow];
+            if (!window) window = [NSApp keyWindow];
+            if (window) [window zoom:nil];
+        }
+    });
 }

@@ -1217,8 +1217,8 @@ that became a no-op keeps the counter and fails on the size.
 
 ### A LIVE resize, through AppKit's own tracking loop — gated
 
-`scripts/resize_drive_gate.sh` (`zig build resize-drive-gate`, in `test`) is
-the one gate that drives a real window: `HANABI_RESIZE_DRIVE` posts NSEvents
+`scripts/resize_drive_gate.sh` (`zig build resize-drive-gate`, in `test`)
+drives a real window: `HANABI_RESIZE_DRIVE` posts NSEvents
 at the resize corner and AppKit's `_resizeWithEvent:` loop does the rest,
 step by step, with the display link ticking underneath. It asserts by count
 that the live resize started and ended, that every applied size was painted
@@ -1227,6 +1227,25 @@ here and `--selftest` requires that), that the last frame is the settled
 window, and that the natural-width rule's audit found no disagreement. The
 measurements, the driver's limits and the two library gaps it surfaced (#594,
 #595) are in `docs/perf/RESIZE.md`.
+
+### The windowed smoke gate
+
+`zig build windowed-smoke-gate` (in `test`, and runnable on its own as
+`scripts/windowed_smoke_gate.sh` once the harness is built) is the cheap gate
+a lane should reach for after touching the frame loop, the backdrop, or
+anything that talks to AppKit. One real window runs with lava moving for
+several seconds. It zooms and unzooms three times on a real double-click over
+the tabs, folds the sidebar both ways, and takes a live corner drag out and
+back. The gate requires all eight resizes to have moved the window, counts
+presented Metal drawables and backdrop installs over the stretch, and fails on
+any assertion in the log.
+
+It exists because v0.2.0+1915 crashed on that double-click with every
+headless gate green. The zoom ran inside the systems with the swapchain pass
+open, AppKit pumped a nested run loop to animate it, and the resize draw
+re-entered the frame callback and opened a second Sokol pass. A headless run
+has no swapchain pass, no resize notification, and no zoom animation, so it
+couldn't have seen any part of that.
 
 ### Anything only the windowed app does — with one instrument now, and no gate
 

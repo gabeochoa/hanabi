@@ -1,0 +1,84 @@
+# The real window, running the way a person's does: lava moving, a
+# double-click on the drag band zooming and unzooming three times, the
+# sidebar folding both ways, and a corner drag through AppKit's tracking
+# loop. Presented drawables and backdrop installs are counted over the whole
+# stretch, so a window that froze or painted a still field can't pass.
+#
+# This is the script that would have caught v0.2.0+1915. A double-click zoom
+# called [NSWindow zoom:] from inside the systems, AppKit pumped a nested run
+# loop to animate it, the resize draw re-entered the frame callback, and the
+# nested frame opened a second Sokol pass inside the first -- an immediate
+# (!_sg.cur_pass.valid) abort. No headless test runs a swapchain pass, a
+# resize notification or a zoom animation, so the whole headless suite was
+# green over it. Run it with `zig build windowed-smoke-gate`; the default
+# headless policy skips it here, by design, and never runs it headless in its
+# place.
+#
+# Sizes are noted and then required to have moved, never named: a zoom lands
+# wherever the screen says, and a script that hardcoded one display would
+# fail on every other.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark","background":"lava","visual_migration":1}
+# env: HANABI_E2E_WINDOWED=1 HANABI_PROF=1
+require_thread t2
+wait_frames 30
+expect_background lava balanced painted
+assert_ui sidebar w=280
+native_mode on
+windowed_smoke_begin
+note_content_size start
+wait_wall 1
+
+# Three zooms, each one a real double-click on the 20pt band over the tabs.
+native_click 600 10
+native_click 600 10
+wait_wall 0.8
+expect_content_size_changed start 80
+note_content_size zoomed1
+native_click 600 10
+native_click 600 10
+wait_wall 0.8
+expect_content_size_changed zoomed1 80
+
+native_click 600 10
+native_click 600 10
+wait_wall 0.8
+expect_content_size_changed start 80
+note_content_size zoomed2
+native_click 600 10
+native_click 600 10
+wait_wall 0.8
+expect_content_size_changed zoomed2 80
+
+native_click 600 10
+native_click 600 10
+wait_wall 0.8
+expect_content_size_changed start 80
+note_content_size zoomed3
+native_click 600 10
+native_click 600 10
+wait_wall 0.8
+expect_content_size_changed zoomed3 80
+expect_background lava balanced painted
+
+# The fold, both ways, over the moving field.
+native_key 11 b cmd
+wait_wall 0.7
+assert_ui sidebar w=34
+native_key 11 b cmd
+wait_wall 0.7
+assert_ui sidebar w=280
+
+# And a live corner drag, out and back.
+note_content_size before_drag
+native_drag_resize 140 40 24
+wait_wall 0.7
+expect_content_size_changed before_drag 80
+note_content_size dragged
+native_drag_resize -140 -40 24
+wait_wall 0.7
+expect_content_size_changed dragged 80
+
+expect_open t2
+expect_background lava balanced painted
+windowed_smoke_expect 6 100 30
