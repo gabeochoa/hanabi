@@ -854,12 +854,21 @@ inline CloseOutcome request_close(TabStripComponent& strip, AppComponent& app,
                      opt->has<ActiveTab>() ? 1 : 0, strip.tabOrder.size());
     hanabi::tab_keep_flash::store().forget(sessionId);
     app.findStates.forget(sessionId);
+    // The neighbour a stray pane falls back to: a pane the tree does not
+    // hold can still be showing this tab in hand-built state, and it should
+    // not keep pointing at a conversation that closed.
+    std::string fallback;
+    if (strip.tabOrder.size() > 1) {
+        const std::size_t at = index + 1 < strip.tabOrder.size() ? index + 1 : index - 1;
+        fallback = tab_id_of(strip.tabOrder[at]);
+    }
     sync_layout_from_ui(strip, app);
     // The document banks the node and where it came from, picks what the strip
     // shows next, and collapses a pane that emptied. One close rule now, where
     // the flat model had one for a split and another for a single pane.
     if (!layout_close(app.layoutDocument, sessionId)) return CloseOutcome::Absent;
     materialize_layout(strip, app);
+    reconcile_panes_with_tabs(strip, app, fallback);
     return CloseOutcome::Closed;
 }
 
@@ -928,6 +937,7 @@ inline void close_bulk(TabStripComponent& strip, AppComponent& app,
     }
     if (!landing.empty()) layout_select(app.layoutDocument, landing);
     materialize_layout(strip, app);
+    reconcile_panes_with_tabs(strip, app, keepId);
 }
 
 inline void close_to_right(TabStripComponent& strip, AppComponent& app,
