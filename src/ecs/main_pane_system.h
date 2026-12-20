@@ -1937,13 +1937,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static void keep_place(Entity& scrollEnt, hanabi::ui::ScrollMemory& memory, int key) {
         keep_scroll_place(scrollEnt, memory, key);
     }
-    // The files-changed fold for the session the strip shows, kept until a
-    // tool row it reads changes (changes_for).
+    // The files-changed fold for each session a strip shows, kept until a
+    // tool row it reads changes (changes_for). One slot was the sluggishness
+    // with three panes open: every pane evicted the previous pane's fold, so
+    // every frame re-parsed every edit's JSON and re-diffed its lines for
+    // every pane -- 50ms of a 56ms frame on the edit-bearing fixture, and
+    // the reason a scroll arrived in steps rather than gliding. Bounded, and
+    // the bound only has to cover the panes a window can show.
     struct ChangesMemo {
         std::string sessionId;
         std::size_t signature = 0;
         std::vector<api::changes::File> files;
-    } changesMemo_;
+    };
+    std::vector<ChangesMemo> changesMemos_;
+    // The strip's other whole-transcript facts, on the same terms: the
+    // distinct skills and the token estimate each walked every message,
+    // three walks a pane a frame, to answer questions that only move when
+    // the transcript does. Keyed by the pane's mutation revision, so a
+    // streamed token or a settled tool row re-derives them and a scroll
+    // never does.
+    struct StripFacts {
+        std::string sessionId;
+        std::uint64_t revision = 0;
+        std::size_t messages = 0;
+        std::size_t skills = 0;
+        int64_t tokens = 0;
+    };
+    std::vector<StripFacts> stripFacts_;
     struct AskRowId {
         const std::string* question;
         const std::string* option;
@@ -5739,13 +5759,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // Every row that intersects the viewport is measured before it is
         // built; the overscan (half a viewport each side) is measured until
         // the budget runs out; beyond the window a row's estimate positions
-        // it and nothing else. Nothing estimated is ever built or hit.
+        // it and nothing else. Nothing estimated is ever built or hit. A
+        // pending-glide overscan was tried here and bought a tenth of the
+        // built rows for a wheel that could no longer reach the top of a
+        // thread, because anchor_at searches forward for an exact row.
+        const float overscanPx = viewH * 0.5f;
         model::LedgerWindow win;
         {
             hanabi::prof::Scope _p("transcript.materialize");
             constexpr std::size_t kOverscanBudget = 64;
             if (n > 0)
-                win = led.materialize(anchor, viewH, viewH * 0.5f,
+                win = led.materialize(anchor, viewH, overscanPx,
                                       kOverscanBudget, measure);
             // The frames that indexed the thread (an open, a load-older)
             // also proportion its unvisited rows by what the visited ones
@@ -5831,8 +5855,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                                led.geom(r).after);
         // Paragraph windowing inside a bubble reads these: where the viewport
         // is, with a margin, in content coordinates.
-        const float visTop = scrollY - viewH * 0.5f;
-        const float visBot = scrollY + viewH * 1.5f;
+        const float visTop = scrollY - overscanPx;
+        const float visBot = scrollY + viewH + overscanPx;
 
         // ---- Pass 2: one spacer, the window's rows, one spacer. -----------
         auto spacer = [&](int tag, float h) {
@@ -8934,26 +8958,54 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // changed: the signature walks the rows (no allocation) and the parse runs
     // when it moves.
     const std::vector<api::changes::File>& changes_for(const api::Session& session) {
-        std::size_t sig = session.messages.size();
+        // Only the rows the fold reads: counting every message meant a
+        // live prose row landing re-parsed and re-diffed every edit in the
+        // thread, in the frame that showed it.
+        std::size_t sig = 0;
         for (std::size_t i = 0; i < session.messages.size(); ++i) {
             const api::Message& m = session.messages[i];
             if (m.tool_input.empty()) continue;
             sig = sig * 1000003u + i * 31u + m.tool_input.size() * 7u +
                   m.tool_status.size();
         }
-        if (changesMemo_.sessionId != session.summary.id ||
-            changesMemo_.signature != sig) {
+        ChangesMemo* memo = nullptr;
+        for (ChangesMemo& m : changesMemos_)
+            if (m.sessionId == session.summary.id) memo = &m;
+        if (memo == nullptr) {
+            if (changesMemos_.size() >= 8) changesMemos_.erase(changesMemos_.begin());
+            changesMemos_.push_back(ChangesMemo{session.summary.id, 0, {}});
+            memo = &changesMemos_.back();
+            memo->signature = sig + 1;  // fold below, whatever sig is
+        }
+        if (memo->signature != sig) {
+            hanabi::prof::Scope _p("composer.changes_fold");
+            hanabi::prof::tick("composer.changes_folds");
             std::vector<api::changes::Call> calls;
             for (const api::Message& m : session.messages) {
                 if (m.tool_input.empty()) continue;
                 calls.push_back({m.subtitle, m.tool_input, m.tool_status == "completed",
                                  m.tool_node});
             }
-            changesMemo_.files = api::changes::fold(calls);
-            changesMemo_.sessionId = session.summary.id;
-            changesMemo_.signature = sig;
+            memo->files = api::changes::fold(calls);
+            memo->signature = sig;
         }
-        return changesMemo_.files;
+        return memo->files;
+    }
+
+    const StripFacts& strip_facts(const api::Session& session, std::uint64_t revision) {
+        for (StripFacts& f : stripFacts_)
+            if (f.sessionId == session.summary.id && f.revision == revision &&
+                f.messages == session.messages.size())
+                return f;
+        if (stripFacts_.size() >= 8) stripFacts_.erase(stripFacts_.begin());
+        StripFacts f;
+        f.sessionId = session.summary.id;
+        f.revision = revision;
+        f.messages = session.messages.size();
+        f.skills = ecs::model::distinct_skills_loaded(session);
+        f.tokens = estimated_tokens(session);
+        stripFacts_.push_back(std::move(f));
+        return stripFacts_.back();
     }
 
     // The files-changed panel: the list (name, folder, +adds -dels), and one
@@ -10483,6 +10535,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool toolbarStop = steerMode && !brake.refuses_input && hasContent &&
                                  !targetKickoff && app.client &&
                                  app.client->supports_interrupt();
+        // The stop control's SLOT stands whether or not a draft does. It
+        // appears on the first character of a running thread, so pricing it
+        // only once it drew let that character drop a rung or stack the
+        // dock -- the same jump the send-key hint made, through the actions.
+        const bool toolbarStopSlot = steerMode && !brake.refuses_input &&
+                                     !targetKickoff && app.client &&
+                                     app.client->supports_interrupt();
 
         // THE TOOLBAR BUDGET. Price the chips and actions that will
         // actually draw, choose the richest faces that fit, and stack only
@@ -10519,7 +10578,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const api::ContextUsage& usage = tbSession->context;
             tbContextCounted = usage.counted();
             tbContextTok = tbContextCounted ? usage.used_tokens
-                                            : estimated_tokens(*tbSession);
+                                            : strip_facts(*tbSession, ownPane.transcriptMutation.revision).tokens;
             tbContextBudget = usage.has_denominator()
                                   ? usage.budget_tokens
                                   : app.configuredContextBudget;
@@ -10547,14 +10606,52 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
              !composerState.outboxNoticeDismissed) ||
             (app.slashNoticePane == paneIndex && !app.slashNotice.empty()) ||
             !composerState.attachmentNotice.empty();
+        const bool tbEscapeArmed = app.composerEscape.armed_for_now(
+            composerStateKey, tbEscape.identity(), tbEscape.now_ms);
+        // A caption the reader needs, as opposed to the send-key hint. The
+        // hint is deliberately NOT in this list, and that is the whole fix
+        // for the composer jump: it exists only while a draft does, so
+        // pricing it meant the first character could tip a narrow strip
+        // into stacking and grow the dock 60pt under the transcript, which
+        // then followed a frame later because the dock height still held
+        // last frame's extra. The reference has no such caption -- its
+        // strip is meter and pills (docs/composer-parity.md) -- so hanabi's
+        // hint rides only in room the settled strip already left, below.
         const bool tbCaption =
-            app.composerEscape.armed_for_now(composerStateKey,
-                                             tbEscape.identity(),
-                                             tbEscape.now_ms) ||
-            brake.engaged || tbNotice || !canSend ||
+            tbEscapeArmed || brake.engaged || tbNotice || !canSend ||
             (app.transfer && app.transfer->phase.load() >= 0 &&
              (app.kickoffPending || app.streamCollecting || app.forkPending)) ||
-            history.editingQueued != 0 || sending || queued > 0 || hasText;
+            history.editingQueued != 0 || sending || queued > 0;
+        // What that caption will say, where the sentence is long enough to
+        // be worth measuring. A flat 48pt minimum let the ladder keep a
+        // notice on the toolbar line and ellipsise it there -- "1 message
+        // remains in the outb..." sat truncated in a pane that had a whole
+        // row to give it. Measured, the ladder sheds chip words first and
+        // stacks only when the sentence still won't fit.
+        const std::string tbCaptionText = [&] {
+            if (tbEscapeArmed) return std::string(model::armed_hint_for(tbEscape));
+            if (brake.engaged) return brake.caption;
+            if (tbNotice) {
+                model::ComposerNotices priced;
+                priced.send = tbRestore ? app.composerRestore.notice : std::string();
+                if (!targetKickoff && !composerState.outboxNoticeDismissed)
+                    priced.outbox = model::outbox_notice(
+                        app.outboxRetry.count_for(openId),
+                        app.outboxRetry.attempts_for(openId, app.sendingMessage));
+                priced.command =
+                    app.slashNoticePane == paneIndex ? app.slashNotice : std::string();
+                priced.attachment = composerState.attachmentNotice;
+                return priced.visible();
+            }
+            if (!canSend)
+                return std::string("read-only — this backend doesn't support replies");
+            return std::string();
+        }();
+        const std::string tbHint =
+            std::string(Settings::get().get_send_key() == hanabi::kSendKeyCmdReturn
+                            ? "Cmd+Return"
+                            : "Enter") +
+            (steerMode ? " to steer" : " to send");
         // Dismiss and Retry ride with the caption, so its minimum carries
         // them too -- otherwise the sentence shrinks to pay for its own
         // controls at exactly the width where the ladder said it fit.
@@ -10628,8 +10725,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                       theme::type::STRIP_LABEL) +
                        15.0f;
             });
-        if (tbSession && distinct_skills_loaded(*tbSession) > 0) {
-            const std::size_t skills = distinct_skills_loaded(*tbSession);
+        const std::size_t tbSkills =
+            tbSession ? strip_facts(*tbSession, ownPane.transcriptMutation.revision).skills : 0;
+        if (tbSession && tbSkills > 0) {
+            const std::size_t skills = tbSkills;
             tbChip([&](int rung) {
                 return skills_chip_label(skills, model::strip_fit_for_rung(rung));
             });
@@ -10670,11 +10769,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         std::vector<float> tbActions = {24.0f};  // attach
         if (uploadCancelable) tbActions.push_back(24.0f);
-        if (toolbarStop) tbActions.push_back(24.0f);
+        if (toolbarStopSlot) tbActions.push_back(24.0f);
         tbActions.push_back(24.0f);  // Send, always
         const model::StripPlan stripPlan = model::settle_strip(
             paneW, tbChips, tbActions,
-            tbCaption ? model::kStripCaptionMin + tbCaptionControls : 0.0f,
+            tbCaption ? std::max(model::kStripCaptionMin,
+                                 std::min(std::max(0.0f, paneW - 28.0f),
+                                          theme::text_px(tbCaptionText,
+                                                         theme::type::STRIP_LABEL) +
+                                              afterhours::ui::kTextInset)) +
+                            tbCaptionControls
+                      : 0.0f,
             toolbarRung_[static_cast<std::size_t>(paneIndex)]);
         toolbarRung_[static_cast<std::size_t>(paneIndex)] = stripPlan.rung;
         toolbarExtra_[static_cast<std::size_t>(paneIndex)] = stripPlan.extra_h;
@@ -10698,12 +10803,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                    static_cast<float>(rows - 1) *
                                        model::kStripRowGap;
         };
-        const float tbCaptionW =
-            stripPlan.stacked
-                ? stripPlan.room
-                : tbCaption ? std::max(0.0f, stripPlan.room - stripPlan.chips_w -
-                                                 stripPlan.actions_w - 6.0f)
-                            : 0.0f;
+        // The hint takes the room the settled strip left, whole or not at
+        // all: a truncated "Enter to st..." teaches nothing, and a row of
+        // its own is the jump. Stacked, there is no leftover line for it.
+        const float tbLeftover = std::max(
+            0.0f, stripPlan.room - stripPlan.chips_w - stripPlan.actions_w - 6.0f);
+        const bool tbHintFits =
+            !tbCaption && hasText && !stripPlan.stacked &&
+            tbLeftover >= theme::text_px(tbHint, theme::type::STRIP_LABEL) +
+                              afterhours::ui::kTextInset + 10.0f;
+        const float tbCaptionW = stripPlan.stacked
+                                     ? (tbCaption ? stripPlan.room : 0.0f)
+                                     : (tbCaption || tbHintFits) ? tbLeftover : 0.0f;
         auto meta = div(ctx, mk(toolbarBand.ent(), 3),
             ComponentConfig{}
                 .with_size(ComponentSize{
@@ -11088,11 +11199,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // someone who moved the setting to Cmd+Return that Enter sends is
             // worse than saying nothing, because they will believe it.
             // (canSend is provably true here — the !canSend arm returned above.)
-            const char* key = Settings::get().get_send_key() ==
-                                      hanabi::kSendKeyCmdReturn
-                                  ? "Cmd+Return"
-                                  : "Enter";
-            caption = std::string(key) + (steerMode ? " to steer" : " to send");
+            // Priced as a passenger above: it draws only where the settled
+            // strip left it a whole line, so it can never be the reason the
+            // dock is taller than it was before the character landed.
+            if (tbHintFits) caption = tbHint;
         }
         // Conversation size against the budget that will compact it. The
         // numerator is the provider's own count when the backend reports one
@@ -11354,7 +11464,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // plan -- the reference's order. Created here, after the caption, so they
         // follow it in the row.
         if (stripSession) {
-            const std::size_t skills = distinct_skills_loaded(*stripSession);
+            const std::size_t skills = tbSkills;
             if (skills > 0) {
                 const std::string label = skills_chip_label(skills, fit);
                 auto skillChip = button(ctx, mk(leftMeta.ent(), 23),
@@ -12997,6 +13107,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             app.requestInterruptPane = paneIndex;
             app.escape = EscapeIntent::None;
         }
+        if (toolbarStopSlot && !stopBeside)
+            div(ctx, mk(rightMeta.ent(), 30),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(sendW), pixels(sendH)})
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name(cname("composer_stop_slot")));
         const bool sendPressable = sendEnabled || (showsStop && !stopping);
         // Send's disc is the highlight fill, not the accent: it deepens to
         // 4.5:1 where a primary button goes to 5:1, which is why it's the
@@ -18538,6 +18657,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_faint())
                     .with_font_size(theme::type::MICRO)
+                    .with_text_overflow(TextOverflow::Ellipsis)
                     .with_alignment(TextAlignment::Right)
                     .with_roundness(0.0f)
                     .with_debug_name("tool_dur"));
@@ -18630,21 +18750,28 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // subject muted after a dot, then the node as a capsule.
             const std::string name = api::tool_kinds::display_name(msg->subtitle);
             const std::string shownName = name.empty() ? std::string("tool") : name;
-            const float nameW = theme::text_px_mono(shownName, caption_px(12.0f)) + 8.0f;
+            // The name is capped to the row and the chip and subject take
+            // only what it left. Uncapped, a long tool name beside a node
+            // capsule ran the subject's 24pt floor past the status cluster
+            // and the pane edge clipped the line mid-word.
+            const float nameW = std::min(commandW,
+                theme::text_px_mono(shownName, caption_px(12.0f)) + 8.0f);
             const std::string node = tool_node(*msg);
-            const float chipW = node.empty() ? 0.0f : theme::text_px_mono(node, caption_px()) + 14.0f;
+            const float chipWanted = node.empty() ? 0.0f : theme::text_px_mono(node, caption_px()) + 14.0f;
+            const float chipW = chipWanted <= commandW - nameW - 6.0f ? chipWanted : 0.0f;
             std::string subject = tool_command(*msg);
             if (subject == shownName) subject.clear();
-            const float subjectW = std::max(24.0f, std::min(commandW - nameW - chipW - 6.0f,
+            const float subjectW = std::max(0.0f, std::min(commandW - nameW - chipW - 6.0f,
                 subject.empty() ? 0.0f : theme::text_px(" \xc2\xb7 " + subject, caption_px(12.0f)) + 10.0f));
             div(ctx, mk(head.ent(), 3), ComponentConfig{}.with_label(shownName)
                 .with_size(ComponentSize{pixels(nameW), pixels(15)})
                 .with_text_inset(0.0f,0.0f).with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
                 .with_font("mono", caption_px(12.0f)).with_font_weight(theme::type::EMPHASIS)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_alignment(TextAlignment::Left).with_roundness(0.0f)
                 .with_debug_name("tool_name"));
-            if (!subject.empty())
+            if (!subject.empty() && subjectW >= 24.0f)
                 div(ctx, mk(head.ent(), 4), ComponentConfig{}.with_label("\xc2\xb7 " + subject)
                     .with_size(ComponentSize{pixels(subjectW), pixels(15)})
                     .with_margin(Margin{.right=pixels(6)})
@@ -18654,7 +18781,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_alignment(TextAlignment::Left).with_roundness(0.0f)
                     .with_debug_name("tool_cmd"));
-            if (!node.empty())
+            if (!node.empty() && chipW > 0.0f)
                 div(ctx, mk(head.ent(), 5), ComponentConfig{}.with_label(node)
                     .with_size(ComponentSize{pixels(chipW), pixels(15)})
                     .with_text_inset(0.0f,0.0f)
@@ -19352,6 +19479,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Left)
+                // The 110-character cap in event_spans is a character count,
+                // not a width: in a narrow pane the line ran past the box and
+                // the clip cut it mid-word with nothing saying so.
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
                 .with_debug_name("event_row")));
     }

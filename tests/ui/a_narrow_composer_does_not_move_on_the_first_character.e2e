@@ -1,0 +1,89 @@
+# Typing the first character into a narrow pane does not move anything.
+#
+# WHAT SHIPPED. The send-key hint ("Enter to steer") existed only while a
+# draft did, and the toolbar budget priced it like a notice: at a width
+# where the chips and actions just fit one row, the hint's 48pt minimum was
+# the thing that tipped the ladder into stacking, so the dock grew a caption
+# row and an actions row -- 60pt, measured on this fixture as a 98 dock
+# becoming 158 -- and the transcript jumped up by exactly that. Clearing
+# the draft shrank it back. Worse, the two halves disagreed for a frame:
+# the toolbar band took its new height in the frame the budget settled it,
+# while the dock height the transcript was carved from still held last
+# frame's extra, so the hint painted below the toolbar and the transcript
+# followed a frame later. On a slow frame that frame is a third of a second
+# of the composer and the transcript disagreeing.
+#
+# The reference has no such caption at all (docs/composer-parity.md: its
+# strip is meter and pills, and the key lives in the placeholder), so the
+# hint is hanabi's own discoverability aid and it does not get to decide
+# the dock's height. It now rides only in room the settled strip already
+# left, whole or not at all; a real notice still earns its row.
+#
+# WHY mark_ui. assert_ui retries until a rect matches, so it can only ever
+# see the settled state, and the settled state after a clear was always
+# correct. mark_ui records the rects once and expect_ui_mark reads them
+# back immediately, which is what lets this script say "nothing moved"
+# rather than "everything eventually came back". trace_ui_gap holds the
+# other half: when the dock legitimately grows for a multi-line draft, the
+# transcript's bottom pad and the composer keep the same gap on EVERY
+# frame of the growth, not merely at the end of it.
+#
+# The fixture is three long transcripts at 1300 wide, which puts the focused
+# middle pane at about 353pt -- narrow enough that the mock's chips sit at
+# the tipping point the reference-sized chips reach at about 430.
+# settings: {"window_width":1300,"window_height":900,"open_tabs":["rbig","rbigx1","rbigx2"],"active_tab":"rbigx1","tab_layout":{"groups":[{"tabs":["rbig"],"kept":[],"selected":"rbig"},{"tabs":["rbigx1"],"kept":[],"selected":"rbigx1"},{"tabs":["rbigx2"],"kept":[],"selected":"rbigx2"}],"active":"rbigx1","axis":"horizontal"},"theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_BIG_EVENTS=1 HANABI_BIG_TURNS=30 HANABI_MOCK_SCALE=3 HANABI_WIN_W=1300 HANABI_WIN_H=900
+
+require_thread rbigx1
+wait_frames 30
+expect_groups "rbig|rbigx1|rbigx2" 1 "rbig,rbigx1,rbigx2"
+# At rest the dock is its ordinary 98, and the pane really is narrow.
+assert_ui composer_bar h=98
+
+click_ui composer_reply_input
+wait_frames 6
+mark_ui rest composer_bar composer_field transcript_scroll_2 transcript_bottom_pad#2
+
+# One character. The dock, the field inside it, the transcript viewport and
+# the pad at the transcript's foot all stay exactly where they were.
+type "a"
+wait_frames 6
+expect_ui_mark rest same
+
+# And clearing it is equally still, rather than a second jump back.
+key BACKSPACE
+wait_frames 6
+expect_ui_mark rest same
+
+# A draft that really does grow the field: three lines past the two-line
+# floor. The gap between the transcript's foot and the composer is held on
+# every frame while it grows, and the dock ends taller by about a line.
+type "one"
+key SHIFT+ENTER
+type "two"
+key SHIFT+ENTER
+trace_ui_gap 20 transcript_bottom_pad#2 composer_bar
+type "three"
+trace_ui_gap 20 transcript_bottom_pad#2 composer_bar
+expect_ui_mark rest composer_bar h 12 30
+expect_ui_mark rest composer_bar y -30 -12
+
+# Back to empty, back to the resting geometry to the point.
+# Backspaced rather than Escaped: Escape's armed sentence is a real
+# caption, and a real caption may earn the row this script says a hint
+# may not.
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+wait_frames 16
+expect_ui_mark rest same

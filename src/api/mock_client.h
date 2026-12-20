@@ -3327,7 +3327,7 @@ class MockClient : public Client {
         "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_DATES_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
-        "HANABI_BIG_EVENTS",       "HANABI_FOLDER_DEMO",
+        "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_FOLDER_DEMO",
         "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_STRESS_ARCHIVED_COUNT", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
         "HANABI_BRAKES_DEMO",      "HANABI_PLAN_DEMO",
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
@@ -5583,6 +5583,18 @@ class MockClient : public Client {
                 const char* e = std::getenv("HANABI_BIG_EVENTS");
                 return e != nullptr && *e != '\0' && std::string(e) != "0";
             }();
+            // HANABI_BIG_EDITS=1 gives every turn an applied edit with a
+            // real argument object, and its shell row a result. Without it
+            // no perf fixture in the tree carries tool_input at scale, so
+            // the files-changed fold -- a JSON parse and a line diff per
+            // edit -- and the search index's tool lines both measured as
+            // free in every gate, in the one shape a coding session never
+            // has. Off by default for the reason HANABI_BIG_EVENTS is: the
+            // slope and allocation ceilings were set against the old turn.
+            const bool bigEdits = [] {
+                const char* e = std::getenv("HANABI_BIG_EDITS");
+                return e != nullptr && *e != '\0' && std::string(e) != "0";
+            }();
             for (int k = 0; k < turns; ++k) {
                 Message u;
                 u.id = "b_u" + std::to_string(k);
@@ -5640,6 +5652,13 @@ class MockClient : public Client {
                 t1.text = "grep -rn \"parser_cache\" src/ \xe2\x86\x92 " +
                           std::to_string(3 + k % 9) + " hits";
                 t1.created_at = base + k * 4000 + 1500;
+                if (bigEdits) {
+                    t1.tool_status = "completed";
+                    for (int j = 0; j < 24; ++j)
+                        t1.tool_result += "src/worker/queue_" + std::to_string(j % 6) +
+                                          ".rs:" + std::to_string(40 + j * 7 + k) +
+                                          ":    let entry = parser_cache.entries.get(&key);\n";
+                }
                 s.messages.push_back(std::move(t1));
 
                 Message t2;
@@ -5651,6 +5670,39 @@ class MockClient : public Client {
                 t2.created_at = base + k * 4000 + 2000;
                 s.messages.push_back(std::move(t2));
 
+                if (bigEdits) {
+                    // One applied edit a turn, to a file the thread keeps
+                    // coming back to, at the size an agent's edits run to:
+                    // a few dozen lines either side, most of them shared.
+                    std::string oldText, newText;
+                    for (int j = 0; j < 48; ++j) {
+                        const std::string line =
+                            "    let value_" + std::to_string(j) +
+                            " = cache.lookup(key_" + std::to_string(j % 9) + ", " +
+                            std::to_string(k) + ");\n";
+                        oldText += line;
+                        newText += j % 4 == 2
+                                       ? "    let value_" + std::to_string(j) +
+                                             " = cache.lookup_hashed(key_" +
+                                             std::to_string(j % 9) + ");\n"
+                                       : line;
+                    }
+                    Message ed;
+                    ed.id = "b_e" + std::to_string(k);
+                    ed.role = Role::Tool;
+                    ed.kind = EventKind::ToolCall;
+                    ed.subtitle = "edit";
+                    ed.text = "src/worker/queue_" + std::to_string(k % 6) + ".rs";
+                    ed.tool_status = "completed";
+                    ed.tool_input =
+                        nlohmann::json{{"file_path", ed.text},
+                                       {"old_string", oldText},
+                                       {"new_string", newText}}
+                            .dump();
+                    ed.tool_result = "The file has been updated.";
+                    ed.created_at = base + k * 4000 + 2200;
+                    s.messages.push_back(std::move(ed));
+                }
                 if (!bigEvents) continue;
 
                 // Two more tool rows. The observed session ran 4.25 tool
