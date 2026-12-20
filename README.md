@@ -85,6 +85,11 @@ zero-config mock implementation and a config-driven http one. This keeps the app
 useful out of the box and lets you point it at whatever backend you like without
 touching the code.
 
+[`docs/SERVER_API.md`](docs/SERVER_API.md) is the contract for building that
+backend: the smallest server that boots the app, the generic HTTP adapter,
+the full journal protocol behind the socket backend, and a conformance
+checklist. No particular service is named there either.
+
 ## Build
 
 Requires [Zig](https://ziglang.org) 0.16 (`brew install zig`) as the build
