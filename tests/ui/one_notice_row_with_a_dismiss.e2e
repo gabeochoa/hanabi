@@ -17,13 +17,16 @@ wait_frames 16
 # allowlist and the sentence names the whole accepted set.
 expect_text "Choose a PNG, JPEG, GIF, WebP, PDF, Markdown, or plain-text file."
 
-# COMMAND slot outranks it: a slash answer is a reply to a keystroke.
+# COMMAND slot outranks it: a slash answer is a reply to a keystroke. The
+# answer is now the capability gate's own sentence -- /compact on a
+# conversation that does not exist yet -- rather than a client that has
+# no compact call at all.
 click_ui composer_reply_input
 type "/compact"
 wait_frames 8
 key ENTER
 wait_frames 12
-expect_text "has no compact call yet"
+expect_text "Open a session first."
 expect_no_text "Choose a PNG"
 
 # DISMISS clears EXACTLY the slot showing, so the attachment complaint
@@ -31,7 +34,7 @@ expect_no_text "Choose a PNG"
 # assertion one shared notice string cannot pass.
 click_ui composer_notice_dismiss
 wait_frames 12
-expect_no_text "has no compact call yet"
+expect_no_text "Open a session first."
 expect_text "Choose a PNG, JPEG, GIF, WebP, PDF, Markdown, or plain-text file."
 
 # SEND slot outranks both. The slash router puts the verb BACK in the field so

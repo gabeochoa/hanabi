@@ -774,6 +774,7 @@ struct HandleSubmitThenFocusCommand
             ecs::model::pane_key(target.pane_index, target.draft_key));
         const std::string text = joined_args(cmd, 1);
         state.replyDraft = text;
+        state.slashArmed = true;  // the command stands in for typing it
         ecs::AppComponent::ComposerSubmission submitted;
         submitted.message = ecs::model::snapshot_outgoing(
             state, text, target,
@@ -804,6 +805,7 @@ struct HandleSubmitThenRetargetCommand
             ecs::model::pane_key(target.pane_index, target.draft_key));
         const std::string text = joined_args(cmd, 1);
         state.replyDraft = text;
+        state.slashArmed = true;  // the command stands in for typing it
         ecs::AppComponent::ComposerSubmission submitted;
         submitted.message = ecs::model::snapshot_outgoing(
             state, text, target, app->client->supports_attachments());

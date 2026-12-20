@@ -4,9 +4,12 @@
 # env: HANABI_STRESS_SESSIONS=500 HANABI_TEST_OVERLAY=palette
 
 wait_frames 30
-# 674 = the 673 this fixture pinned at d84935c8 plus Search Sessions,
-# the one live-menu command 09cfd415 added. Nine visible is sheet 06's cap.
-expect_text "9 of 674"
+# 676 = the 673 this fixture pinned at d84935c8, plus Search Sessions
+# (09cfd415), plus the two settings rows the queue and the companion
+# brought with them -- apply_mode and open_items_in, which the palette
+# indexes out of settings_catalog::kRows like every other row. Nine
+# visible is sheet 06's cap.
+expect_text "9 of 676"
 expect_text "New conversation"
 assert_ui palette_row_8 hidden=false
 expect_no_ui palette_row_9

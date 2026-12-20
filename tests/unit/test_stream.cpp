@@ -371,6 +371,38 @@ static void test_sse_parser_tolerates_garbage() {
     CHECK(seen == "ok");
 }
 
+// --- The accepted input names the user row, so the refetch a finished
+//     stream owes finds the bubble on screen instead of appending the
+//     server's copy under it. The mock used to accept a made-up count
+//     beside a "t2-u4" row; every sent message stood twice. --------------
+static void test_stream_accepted_input_survives_the_refetch() {
+    std::printf("test_stream_accepted_input_survives_the_refetch\n");
+    api::MockClient m;
+    const std::string id = m.create_session("refetch the turn").value;
+    auto before = m.get_session(id).value.messages;
+    std::uint64_t accepted = 0;
+    api::Message finalMsg;
+    api::StreamSink sink;
+    sink.on_accepted = [&](std::uint64_t input) { accepted = input; };
+    sink.on_done = [&](const api::Message& mm) { finalMsg = mm; };
+    api::OutgoingMessage message;
+    message.text = "review the image and report";
+    m.send_message_streaming(id, message, sink);
+    CHECK(accepted != 0);
+    // What the loader lands: the echo under the accepted id, then the reply.
+    api::Message echo;
+    echo.id = std::to_string(accepted);
+    echo.role = api::Role::User;
+    echo.text = message.text;
+    before.push_back(echo);
+    before.push_back(finalMsg);
+    const std::size_t landed = before.size();
+    const auto out = ecs::model::reconcile_transcript(
+        before, m.get_session(id).value.messages);
+    CHECK(out.kind != ecs::model::ReconcileOutcome::Kind::Appended);
+    CHECK(before.size() == landed);
+}
+
 int main() {
     std::printf("=== test_stream ===\n");
     test_mock_supports_stream();
@@ -379,6 +411,7 @@ int main() {
     test_stream_compaction_round_precedes_the_reply();
     test_stream_is_deterministic();
     test_stream_unknown_session();
+    test_stream_accepted_input_survives_the_refetch();
     test_sse_parser_basic();
     test_sse_parser_split_frame();
     test_sse_parser_events_and_custom_fields();

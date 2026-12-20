@@ -1342,8 +1342,15 @@ class MockClient : public Client {
         const int64_t now = mock_now();
         const int turn = static_cast<int>(target->messages.size());
 
+        // Durable numeric ids, the reply one past the input: the accepted
+        // input the loader hears has to NAME this row, the way a real
+        // backend's seq does. It used to hear a made-up count beside a
+        // "t2-u4" row, which nothing noticed until a finished stream
+        // started owing a refetch -- then reconcile couldn't find the
+        // bubble on screen and appended the server's copy under it.
+        const std::uint64_t input = next_input() += 2;
         Message user;
-        user.id = session_id + "-u" + std::to_string(turn + 1);
+        user.id = std::to_string(input);
         user.role = Role::User;
         user.text = prompt;
         user.created_at = now;
@@ -1360,7 +1367,7 @@ class MockClient : public Client {
         }
 
         Message reply;
-        reply.id = session_id + "-a" + std::to_string(turn + 2);
+        reply.id = std::to_string(input + 1);
         reply.role = Role::Assistant;
         reply.text = synth_reply(prompt);
         reply.created_at = now + 1;
@@ -1503,6 +1510,7 @@ class MockClient : public Client {
             auto result = steer(session_id, message);
             if (!result.ok) sink.emit_error(result.error);
             else {
+                sink.emit_accepted(std::stoull(result.value.id) - 1);
                 sink.emit_delta(result.value.text);
                 sink.emit_done(result.value);
             }
@@ -1511,13 +1519,16 @@ class MockClient : public Client {
         StreamSink adapted = sink;
         adapted.on_done = [this, session_id, message, sink](const Message& final) {
             Session* target = find_mutable(session_id);
-            if (target != nullptr && target->messages.size() >= 2)
-                target->messages[target->messages.size() - 2].attachments =
-                    message.attachments;
-            sink.emit_accepted(target != nullptr && target->messages.size() >= 2
-                                   ? static_cast<std::uint64_t>(
-                                         target->messages.size() - 1)
-                                   : 1);
+            // The reply stands one past its input (prepare_stream), and a
+            // compaction marker can sit between them, so the input is
+            // found by id rather than by counting back from the tail.
+            const std::uint64_t input =
+                final.id.empty() ? 1 : std::stoull(final.id) - 1;
+            if (target != nullptr)
+                for (auto& m : target->messages)
+                    if (m.id == std::to_string(input))
+                        m.attachments = message.attachments;
+            sink.emit_accepted(input);
             drain_queue(session_id);
             sink.emit_done(final);
         };
@@ -1594,11 +1605,12 @@ class MockClient : public Client {
             return Result<Message>::failure("no such session: " + session_id);
 
         const int64_t now = mock_now();
-        const int turn = static_cast<int>(target->messages.size());
 
-        // 1) the user's steering message.
+        // 1) the user's steering message, under a durable id like any
+        // other input (prepare_stream says why).
+        const std::uint64_t input = next_input() += 2;
         Message user;
-        user.id = session_id + "-su" + std::to_string(turn + 1);
+        user.id = std::to_string(input);
         user.role = Role::User;
         user.text = prompt;
         user.created_at = now;
@@ -1607,7 +1619,7 @@ class MockClient : public Client {
         // 2) a small steering acknowledgement (distinct from a normal reply so
         //    the offline demo reads as an interrupt/redirect, not a fresh turn).
         Message ack;
-        ack.id = session_id + "-sa" + std::to_string(turn + 2);
+        ack.id = std::to_string(input + 1);
         ack.role = Role::Assistant;
         ack.text = "(steering) " + (prompt.empty() ? std::string("acknowledged")
                                                     : prompt);

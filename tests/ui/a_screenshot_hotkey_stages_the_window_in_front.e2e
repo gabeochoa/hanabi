@@ -10,5 +10,7 @@
 require_thread t2
 wait_frames 6
 press_capture_hotkey Google Chrome
-wait_frames 20
-expect_text "google-chrome-window.png"
+# The capture runs off the frame, so this waits on the chip itself within
+# a budget: a fixed frame count outlasts a thread only while frames are
+# slow, and the click sweep made them faster.
+expect_text_drawn "google-chrome-window.png" within=600
