@@ -84,6 +84,7 @@
 #include "ecs/arrow_system.h"
 #include "ecs/bulk_select_system.h"
 #include "ecs/inbox_triage_system.h"
+#include "ecs/snooze_wake.h"
 #include "ecs/attachment_intake_system.h"
 #include "ecs/escape_system.h"
 #include "ecs/activate_system.h"
@@ -995,33 +996,122 @@ static void post_frame_work() {
             ecs::model::VisibilityRules alertRules;
             alertRules.showHidden = Settings::get().get_show_hidden_sessions();
             alertRules.hidePattern = Settings::get().get_hide_sessions_matching();
+            // Threads a snooze still parks, under the wake rules the row menu
+            // reads. The store is small, so this runs per frame and the counts
+            // key below notices a wake without waiting for a catalog poll.
+            const auto parked_snoozes = [&] {
+                std::set<std::string> out;
+                const std::int64_t inboxNow = capture_clock::inbox_now();
+                for (const auto& [id, entry] : app.inbox.store.entries()) {
+                    const api::SessionSummary* sum = app.find_summary(id);
+                    if (hanabi::snooze_wake::due_at(
+                            entry.snoozed_until, entry.snoozed_at, inboxNow,
+                            sum != nullptr ? sum->last_run_complete_unix_ms : std::nullopt,
+                            sum != nullptr ? sum->last_event_unix_ms : std::nullopt))
+                        out.insert(id);
+                }
+                return out;
+            };
+            const std::set<std::string> snoozedNow = parked_snoozes();
+            // A question parking mid-run doesn't move the catalog row, so the
+            // asks carry their own signature into every key below. Open
+            // threads only, which keeps this cheap.
+            std::string askSignature;
+            for (const auto& [id, asks] : app.attachAsks) {
+                askSignature += id;
+                askSignature += ':';
+                for (const auto& ask : asks) askSignature += ask.id() + ',';
+                askSignature += ';';
+            }
             struct CatalogCounts {
                 std::uint64_t revision = 0;
+                std::uint64_t childRevision = 0;
                 bool showHidden = false;
+                bool subagents = false;
                 std::string hidePattern;
-                int blocked = 0, needsYou = 0, working = 0;
+                std::string asks;
+                std::set<std::string> snoozed;
+                int blocked = 0, needsYou = 0, working = 0, badge = 0;
             };
             static CatalogCounts counts;
             if (counts.revision != app.sessionCatalogRevision ||
+                counts.childRevision != app.subagentCatalogRevision ||
                 counts.showHidden != alertRules.showHidden ||
-                counts.hidePattern != alertRules.hidePattern) {
+                counts.subagents != Settings::get().get_notify_subagents() ||
+                counts.hidePattern != alertRules.hidePattern ||
+                counts.asks != askSignature || counts.snoozed != snoozedNow) {
                 hanabi::prof::tick("catalog.counts_rebuild");
-                counts = {app.sessionCatalogRevision, alertRules.showHidden,
-                          alertRules.hidePattern, 0, 0, 0};
-                for (const auto& s : app.sessions) {
-                    if (!ecs::model::sidebar_visible(s, alertRules) ||
-                        ecs::model::is_archived(s))
-                        continue;
-                    if (ecs::model::in_blocked_view(s)) ++counts.blocked;
-                    const auto g = ecs::model::status_glyph(s);
-                    if (g == ecs::model::StatusGlyph::Waiting || g == ecs::model::StatusGlyph::Blocked) ++counts.needsYou;
-                    if (g == ecs::model::StatusGlyph::Running) ++counts.working;
-                }
+                counts = {};
+                counts.revision = app.sessionCatalogRevision;
+                counts.childRevision = app.subagentCatalogRevision;
+                counts.showHidden = alertRules.showHidden;
+                counts.subagents = Settings::get().get_notify_subagents();
+                counts.hidePattern = alertRules.hidePattern;
+                counts.asks = askSignature;
+                counts.snoozed = snoozedNow;
+                // Hidden for alerts is hidden, whatever the list is showing:
+                // "show hidden sessions" is a way to look at the machinery,
+                // not a request to be interrupted by it.
+                ecs::model::VisibilityRules hiddenRules = alertRules;
+                hiddenRules.showHidden = false;
+                const auto sensitiveIds = api::disk_cache::known_sensitive_ids();
+                std::vector<hanabi::notify::BadgeRow> badgeRows;
+                std::set<std::string> counted;
+                const auto count_row = [&](const api::SessionSummary& s, bool childRow) {
+                    if (s.id.empty() || !counted.insert(s.id).second) return;
+                    const bool child = childRow || !s.parent_id.empty();
+                    if (!child && ecs::model::sidebar_visible(s, alertRules) &&
+                        !ecs::model::is_archived(s)) {
+                        if (ecs::model::in_blocked_view(s)) ++counts.blocked;
+                        const auto g = ecs::model::status_glyph(s);
+                        if (g == ecs::model::StatusGlyph::Waiting ||
+                            g == ecs::model::StatusGlyph::Blocked ||
+                            app.asks_for(s.id) != nullptr)
+                            ++counts.needsYou;
+                        if (g == ecs::model::StatusGlyph::Running) ++counts.working;
+                    }
+                    hanabi::notify::BadgeRow row;
+                    row.attention = ecs::model::needs_you(s) || app.asks_for(s.id) != nullptr;
+                    row.muted = s.muted;
+                    row.silent = ecs::model::is_hidden_session(s, hiddenRules) ||
+                                 ecs::model::is_archived(s) || snoozedNow.count(s.id) != 0;
+                    row.sensitive = api::session_is_sensitive(s) ||
+                                    sensitiveIds.count(s.id) != 0;
+                    row.child = child;
+                    badgeRows.push_back(row);
+                };
+                for (const auto& s : app.sessions) count_row(s, false);
+                for (const auto& s : app.subagentSessions) count_row(s, true);
+                // Chat unread joins this count in the reference. This client
+                // has no chat surface yet, so there is nothing honest to add.
+                counts.badge = hanabi::notify::badge_count(badgeRows, counts.subagents);
             }
             const int blocked = counts.blocked;
             const int needsYou = counts.needsYou;
             const int working = counts.working;
             menubar_set_blocked(blocked);
+            // The badge repaints on its switch rather than at the next poll:
+            // the call is per frame and change-guarded on the native side.
+            native_set_dock_badge(Settings::get().get_dock_badge() ? counts.badge : 0);
+            if (Settings::get().get_menu_bar_counts()) {
+                const std::string chip = hanabi::notify::menu_bar_chip(working, needsYou);
+                menubar_set_chip(chip.c_str());
+            } else {
+                menubar_set_chip(nullptr);
+            }
+            // Music while a run works: the focused thread only, foreground only.
+            {
+                bool runWorks = false;
+                if (app.view == ecs::SmartView::Chat && app.pane().openSession) {
+                    const api::SessionSummary* sum =
+                        app.find_summary(app.pane().openSession->summary.id);
+                    const api::SessionSummary& row =
+                        sum != nullptr ? *sum : app.pane().openSession->summary;
+                    runWorks = row.state == api::ThreadState::Running;
+                }
+                native_set_run_music(Settings::get().get_run_music() && runWorks &&
+                                     hanabi::os_app_active());
+            }
             // The MM3 face says what the catalog adds up to (ui/mm3_menubar.h);
             // an unreadable catalog outranks its rows.
             menubar_set_mm3_mood(needsYou, working,
@@ -1071,25 +1161,18 @@ static void post_frame_work() {
                 }
             }
 
-            // Phase G extra: post a native notification when a thread's state
-            // CHANGES to something worth interrupting for — it blocked on you,
-            // or it finished. Per-thread, not per-count: the old count rule
-            // stayed silent when one thread unblocked as another blocked, which
-            // is exactly the busy afternoon you most want telling about.
+            // Post native notifications when threads' states CHANGE to
+            // something worth interrupting for. The rules live in
+            // util/notify_events.h, batching included; this gathers the facts
+            // and hands every banner over. There is no rate limit any more --
+            // it dropped banners while the snapshot advanced, so the busiest
+            // afternoon was the quietest one.
             //
-            // A thread seen for the first time never notifies, so launching
-            // into a blocked inbox is silent and a list refresh that returns a
-            // week-old thread does not read as news. Rate-limited to one banner
-            // per kNotifyMinGapSecs; blocked outranks finished when both happen
-            // in the same refresh. Windowed path only — run_headless_screenshot
-            // never reaches app_frame, so a --screenshot run never posts one.
-            //
-            // Quiet hours suppress the BANNER but not the tracking: the
-            // snapshot still advances, so the morning does not open with a
-            // notification about something that happened at 3am.
+            // Quiet hours suppress the BANNERS but not the tracking: the
+            // snapshot still advances and finish watches still spend, so the
+            // morning does not open with news from 3am. Windowed path only.
             static hanabi::notify::Snapshot lastSeen;
-            static double lastNotifyAt = -1.0;
-            constexpr double kNotifyMinGapSecs = 30.0;
+            static std::set<std::string> knownAskThreads;
 
             if (const int pick = app.requestTonePreview; pick != 0) {
                 app.requestTonePreview = 0;
@@ -1103,91 +1186,165 @@ static void post_frame_work() {
                                   Settings::get().get_notification_sound());
             }
 
-            // Transitions exist only when the catalog moved. An unchanged
-            // catalog cannot produce one whatever the switches say, because
-            // lastSeen already holds these exact activities, so skipping the
-            // gather on a resize frame loses no banner and no chime. The
-            // tone preview and update banner above stay per-frame: they are
-            // requests, not catalog work.
+            // Transitions exist only when something that feeds them moved:
+            // either catalog, the pending asks, or a snooze waking. An
+            // unchanged world cannot produce one whatever the switches say,
+            // so a resize frame still skips the gather entirely.
             static std::uint64_t notifiedRevision = 0;
-            if (notifiedRevision != app.sessionCatalogRevision) {
+            static std::uint64_t notifiedChildRevision = 0;
+            static std::string notifiedAsks;
+            static std::set<std::string> notifiedSnoozed;
+            if (notifiedRevision != app.sessionCatalogRevision ||
+                notifiedChildRevision != app.subagentCatalogRevision ||
+                notifiedAsks != askSignature || notifiedSnoozed != snoozedNow) {
                 notifiedRevision = app.sessionCatalogRevision;
+                notifiedChildRevision = app.subagentCatalogRevision;
+                notifiedAsks = askSignature;
+                notifiedSnoozed = snoozedNow;
                 hanabi::prof::tick("catalog.notify_rebuild");
+                // The first look at a thread's asks is a baseline, not news:
+                // opening a thread that was already waiting must not banner
+                // the wait. From then on a pending ask makes the thread
+                // Waiting here, which is how a question parking mid-run
+                // alerts even though its catalog row never moved.
+                for (const auto& [id, asks] : app.attachAsks) {
+                    if (!knownAskThreads.insert(id).second) continue;
+                    if (!asks.empty())
+                        if (const auto seen = lastSeen.find(id); seen != lastSeen.end())
+                            seen->second = hanabi::notify::Activity::Waiting;
+                }
+                ecs::model::VisibilityRules hiddenRules = alertRules;
+                hiddenRules.showHidden = false;
+                const auto sensitiveIds = api::disk_cache::known_sensitive_ids();
+                std::set<std::string> onScreen;
+                if (hanabi::os_app_active() && app.view == ecs::SmartView::Chat)
+                    for (std::size_t i = 0; i < app.active_pane_count(); ++i)
+                        if (app.panes[i].openSession)
+                            onScreen.insert(app.panes[i].openSession->summary.id);
                 std::vector<std::pair<std::string, hanabi::notify::Activity>> now;
-                std::map<std::string, std::string> titles;
-                // Muted threads are still gathered and still snapshotted below —
-                // they are dropped inside transitions(), so silence now cannot
-                // become a stale banner the moment the thread is unmuted.
-                std::set<std::string> muted;
-                hanabi::notify::Children children;
-                std::set<std::string> automations;  // finished runs stay quiet
-                now.reserve(app.sessions.size());
-                for (const auto& s : app.sessions) {
-                    if (s.id.empty()) continue;
+                hanabi::notify::FactsById facts;
+                std::set<std::string> gathered;
+                now.reserve(app.sessions.size() + app.subagentSessions.size());
+                const auto gather_row = [&](const api::SessionSummary& s, bool childRow) {
+                    if (s.id.empty() || !gathered.insert(s.id).second) return;
+                    const auto* asks = knownAskThreads.count(s.id) ? app.asks_for(s.id)
+                                                                   : nullptr;
                     auto activity = hanabi::notify::Activity::Other;
-                    if (s.tag == api::ThreadTag::Blocked)
+                    if (asks != nullptr)
+                        activity = hanabi::notify::Activity::Waiting;
+                    else if (s.tag == api::ThreadTag::Blocked)
                         activity = hanabi::notify::Activity::Blocked;
+                    else if (s.tag == api::ThreadTag::Failed)
+                        activity = hanabi::notify::Activity::Failed;
                     else if (s.tag == api::ThreadTag::Waiting)
                         activity = hanabi::notify::Activity::Waiting;
                     else if (s.tag == api::ThreadTag::Done)
                         activity = hanabi::notify::Activity::Finished;
+                    else if (s.state == api::ThreadState::Running)
+                        activity = hanabi::notify::Activity::Running;
                     now.emplace_back(s.id, activity);
-                    // transitions() reads a title, a mute, a parent and the
-                    // visibility answer only for a thread whose activity
-                    // moved, so only those threads pay for the maps and sets.
-                    // Gathering all of them copied 9,000 titles into a map to
-                    // report the handful that changed.
+                    // The gate reads facts only for a thread that moved, so
+                    // only those threads pay for them.
                     const auto seen = lastSeen.find(s.id);
-                    if (seen == lastSeen.end() || seen->second == activity)
-                        continue;
-                    titles[s.id] = s.title;
-                    if (s.muted) muted.insert(s.id);
-                    if (!s.parent_id.empty()) children.insert(s.id);
-                    // One visibility predicate for the list and the alerts: a
-                    // hidden, automation-born or archived thread doesn't post,
-                    // chime or badge. A pin outranks the automation guess.
-                    if (!ecs::model::sidebar_visible(s, alertRules) ||
-                        ecs::model::is_archived(s))
-                        automations.insert(s.id);
-                }
+                    if (seen == lastSeen.end() || seen->second == activity) return;
+                    hanabi::notify::Facts f;
+                    f.title = s.title;
+                    f.muted = s.muted;
+                    f.child = childRow || !s.parent_id.empty();
+                    // Hidden, archived and snoozed are one silence here. A
+                    // routine automation is its own fact, because only its
+                    // finish is quiet -- the old code folded all of these
+                    // together, which let a hidden thread banner the moment
+                    // it blocked.
+                    f.silent = ecs::model::is_hidden_session(s, hiddenRules) ||
+                               ecs::model::is_archived(s) || snoozedNow.count(s.id) != 0;
+                    f.sensitive = api::session_is_sensitive(s) || sensitiveIds.count(s.id) != 0;
+                    f.routine_automation = !s.starred && api::is_automation_born(s);
+                    f.focused = onScreen.count(s.id) != 0;
+                    f.approval = asks != nullptr &&
+                                 std::any_of(asks->begin(), asks->end(), [](const api::PendingAsk& a) {
+                                     return a.kind == api::AskKind::Approval;
+                                 });
+                    facts[s.id] = std::move(f);
+                };
+                for (const auto& s : app.sessions) gather_row(s, false);
+                for (const auto& s : app.subagentSessions) gather_row(s, true);
 
                 hanabi::notify::Wants wants;
                 wants.subagents = Settings::get().get_notify_subagents();
                 wants.finished = Settings::get().get_notify_finished();
                 wants.blocked = Settings::get().get_notify_blocked();
                 wants.waiting = Settings::get().get_notify_waiting();
-                const auto event = hanabi::notify::native_event(
-                    lastSeen, now, titles, muted, children, wants, automations);
+                hanabi::notify::SpeechWants speech;
+                speech.master = Settings::get().get_spoken_alerts();
+                speech.blocked = Settings::get().get_spoken_blocked();
+                speech.waiting = Settings::get().get_spoken_waiting();
+                speech.finished = Settings::get().get_spoken_finished();
+                // One gather for both voices: a kind either of them wants is
+                // gathered, then banners and speech each take their own cut.
+                hanabi::notify::Wants gatheredWants = wants;
+                if (speech.master) {
+                    gatheredWants.blocked = gatheredWants.blocked || speech.blocked;
+                    gatheredWants.waiting = gatheredWants.waiting || speech.waiting;
+                    gatheredWants.finished = gatheredWants.finished || speech.finished;
+                }
+                const auto result = hanabi::notify::gather(
+                    lastSeen, now, facts, gatheredWants, Settings::get().finish_watches());
+                for (const auto& id : result.spent_watches)
+                    Settings::get().set_finish_watch(id, false);
                 const bool quiet = in_quiet_hours_now();
-                // Its own event, because the chime is not under the banner
-                // switches and a finished run beside a blocked one still lands.
                 const auto finished = hanabi::notify::finished_event(
-                    lastSeen, now, titles, muted, children, wants.subagents,
-                    automations);
+                    lastSeen, now, facts, wants.subagents);
                 const std::optional<hanabi::session_sound::Tone> tone =
                     finished.has_value() ? Settings::get().chime_for(finished->id)
                                          : std::nullopt;
-                const auto cue = hanabi::notify::cue_for(
-                    quiet ? std::nullopt : finished, tone.has_value());
-                if (cue.chime && tone) play_tone(*tone);
-                if (event.has_value() && !quiet &&
-                    Settings::get().get_notifications_enabled()) {
-                    const double nowSec =
-                        static_cast<double>(now_epoch_seconds());
-                    if (lastNotifyAt < 0.0 ||
-                        nowSec - lastNotifyAt >= kNotifyMinGapSecs) {
-                        const char* title =
-                            event->kind == hanabi::notify::Event::Kind::Blocked    ? "A thread needs you"
-                            : event->kind == hanabi::notify::Event::Kind::Waiting ? "A thread is waiting on you"
-                                                                                   : "A run finished";
-                        // Carry the thread's id so CLICKING the notification opens
-                        // it (native_extras routes it through the same open-thread
-                        // slot the deep-link uses).
-                        native_notify(
-                            title,
-                            event->title.c_str(), event->id.c_str(),
-                            Settings::get().sound_for(event->id));
-                        lastNotifyAt = nowSec;
+                if (hanabi::notify::cue_for(quiet ? std::nullopt : finished,
+                                            tone.has_value()).chime && tone)
+                    play_tone(*tone);
+                if (!quiet) {
+                    std::vector<hanabi::notify::Event> audible;
+                    for (const auto& e : result.events)
+                        if (e.one_shot || hanabi::notify::kind_wanted(e.kind, wants))
+                            audible.push_back(e);
+                    if (Settings::get().get_notifications_enabled())
+                        for (const auto& banner : hanabi::notify::banners(audible)) {
+                            // A one-shot finish pops up silently, unless that
+                            // chat has a tone of its own -- and then the tone
+                            // itself plays, not the system's sound beside it.
+                            bool sound = false;
+                            if (banner.one_shot) {
+                                const auto own = hanabi::session_sound::from_int(
+                                    Settings::get().get_sound_override(banner.ids.front()));
+                                if (own != hanabi::session_sound::Tone::Inherit &&
+                                    own != hanabi::session_sound::Tone::Silent)
+                                    play_tone(own);
+                            } else {
+                                sound = std::any_of(banner.ids.begin(), banner.ids.end(),
+                                                    [](const std::string& id) {
+                                                        return Settings::get().sound_for(id);
+                                                    });
+                            }
+                            std::vector<const char*> ids;
+                            for (const auto& id : banner.ids) ids.push_back(id.c_str());
+                            NativeBanner native{banner.title.c_str(), banner.subtitle.c_str(),
+                                                banner.category.c_str(), ids.data(),
+                                                static_cast<int>(ids.size()), sound};
+                            native_notify_banner(&native);
+                        }
+                    // Speech has no chat Do-not-disturb to honour yet --
+                    // this client has no chat presence store -- so the gate
+                    // gets Focus and quiet hours from here, and the banner
+                    // gate already honoured mute, hidden and attending.
+                    const int focus = native_focus_state();
+                    const auto focusState = focus == 1 ? hanabi::notify::Focus::On
+                                            : focus == 0 ? hanabi::notify::Focus::Off
+                                                         : hanabi::notify::Focus::Unknowable;
+                    for (const auto& banner : hanabi::notify::banners(result.events)) {
+                        const hanabi::notify::Event representative{
+                            banner.kind, banner.ids.front(), "", banner.child, false,
+                            banner.one_shot};
+                        if (hanabi::notify::speaks(representative, speech, focusState))
+                            native_speak_alert(hanabi::notify::utterance(banner).c_str());
                     }
                 }
                 hanabi::notify::advance_snapshot(lastSeen, now);
@@ -1347,8 +1504,34 @@ static void app_frame_body() {
                          .whereHasComponent<ecs::AppComponent>()
                          .gen();
             if (!q.empty()) {
-                q[0].get().get<ecs::AppComponent>().requestOpenTab = openId;
+                auto& a = q[0].get().get<ecs::AppComponent>();
+                a.requestOpenTab = openId;
+                a.requestOpenTabKeep = true;
                 metal_activate_app();
+            }
+        }
+        // A reply typed into a banner sends through the ordinary send path,
+        // one a frame, and never brings the app forward. It waits in the
+        // native queue while another send request stands, rather than
+        // replacing a message the reader typed here.
+        {
+            auto q = afterhours::EntityQuery({.force_merge = true})
+                         .whereHasComponent<ecs::AppComponent>()
+                         .gen();
+            if (!q.empty()) {
+                auto& a = q[0].get().get<ecs::AppComponent>();
+                char replyId[256] = {};
+                char replyText[8192] = {};
+                if (!a.requestSend && !a.requestStream &&
+                    native_take_notification_reply(replyId, sizeof(replyId), replyText,
+                                                   sizeof(replyText))) {
+                    nativeWake = true;
+                    api::OutgoingTarget target;
+                    target.pane_index = a.clamp_pane(a.focusedPane);
+                    target.session_id = replyId;
+                    target.draft_key = replyId;
+                    a.requestSend = api::attachments::outgoing(replyText, {}, target);
+                }
             }
         }
     }
@@ -3802,10 +3985,10 @@ int main(int argc, char* argv[]) {
         wants.finished = Settings::get().get_notify_finished();
         wants.blocked = Settings::get().get_notify_blocked();
         wants.waiting = Settings::get().get_notify_waiting();
-        const auto event = hanabi::notify::native_event(
+        const auto events = hanabi::notify::transitions(
             prev, now, {{"parent", "parent"}, {"child", "child"}}, {},
             children, wants);
-        printf("%s\n", event.has_value() ? event->id.c_str() : "none");
+        printf("%s\n", events.empty() ? "none" : events[0].id.c_str());
         return 0;
     }
     if (std::string spec = cmdl("chime-probe").str(); !spec.empty()) {

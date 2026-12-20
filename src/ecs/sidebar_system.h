@@ -1519,6 +1519,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             };
             leaf(target->muted ? "Unmute" : "Mute", "row_menu_mute",
                  target->muted ? "unmute" : "mute", false);
+            // The one-shot finish watch, in the direction it would move, so a
+            // pick made under an old snapshot is refused rather than inverted.
+            leaf(Settings::get().finish_watch(target->id)
+                     ? "Don't notify me when finished"
+                     : "Notify me when finished",
+                 "row_menu_finish_watch",
+                 Settings::get().finish_watch(target->id) ? "finish_watch_off"
+                                                          : "finish_watch_on",
+                 false);
             m.children.push_back(hanabi::surface::MenuLeaf::divider("row_menu_sound_divider"));
             for (const hanabi::session_sound::Tone t : hanabi::session_sound::kMenuOrder) {
                 hanabi::surface::MenuLeaf l;
@@ -1788,7 +1797,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     }
                     break;
                 case Action::Sound:
-                    if (pickedAction == "mute" || pickedAction == "unmute") {
+                    if (pickedAction == "finish_watch_on" ||
+                        pickedAction == "finish_watch_off") {
+                        Settings::get().set_finish_watch(
+                            targetId, pickedAction == "finish_watch_on");
+                    } else if (pickedAction == "mute" || pickedAction == "unmute") {
                         app.requestToggleMute = targetId;
                     } else if (pickedAction.rfind("sound:", 0) == 0) {
                         if (const auto t = hanabi::session_sound::parse(pickedAction.substr(6))) {

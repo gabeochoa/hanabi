@@ -148,12 +148,12 @@ inline bool shortcut_pressed(hanabi::shortcuts::Shortcut shortcut) {
 
 inline std::optional<hanabi::shortcuts::Shortcut> capture_shortcut() {
     using namespace afterhours::keys;
-    static constexpr std::array<int, 58> supported{{
+    static constexpr std::array<int, 62> supported{{
         A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W,
         X, Y, Z, ZERO, ONE, TWO, THREE, FOUR, FIVE, SIX, SEVEN, EIGHT, NINE,
         APOSTROPHE, COMMA, MINUS, PERIOD, SLASH, SEMICOLON, EQUAL, LEFT_BRACKET,
         BACKSLASH, RIGHT_BRACKET, GRAVE, SPACE, TAB, ENTER, BACKSPACE, DELETE_KEY,
-        LEFT, RIGHT, UP, DOWN, F1, F2,
+        LEFT, RIGHT, UP, DOWN, HOME, END, PAGE_UP, PAGE_DOWN, F1, F2,
     }};
     for (const int key : supported)
         if (pressed(key))
@@ -162,6 +162,25 @@ inline std::optional<hanabi::shortcuts::Shortcut> capture_shortcut() {
         if (pressed(key))
             return hanabi::shortcuts::Shortcut{key, shortcut_modifiers()};
     return std::nullopt;
+}
+
+// One key as triage spells it, or nothing. Return, digits and punctuation
+// are keys here, not just letters: the shipped table binds Return and "/",
+// and a recorder that couldn't read them couldn't put them back. A modified
+// chord takes shortcuts.h's own spelling, so a collision with a menu chord
+// is a string comparison. Escape never appears -- it cancels a recording and
+// clears a cursor, and no command may take it.
+inline std::string triage_token_pressed() {
+    const auto candidate = capture_shortcut();
+    if (!candidate) return {};
+    if (candidate->modifiers != 0) return hanabi::shortcuts::serialize(*candidate);
+    std::string name = hanabi::shortcuts::key_name(candidate->key);
+    for (char& c : name)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    if (name == "forward delete") name = "forward-delete";
+    if (name == "page up") name = "page-up";
+    if (name == "page down") name = "page-down";
+    return name == "unknown" ? std::string() : name;
 }
 
 }  // namespace hanabi::keys

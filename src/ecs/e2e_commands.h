@@ -4746,18 +4746,45 @@ struct HandleExpectNotifyKindCommand
     void for_each_with(afterhours::Entity& e,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
-        if (cmd.is_consumed() || !cmd.is("expect_notify_kind")) return;
+        if (cmd.is_consumed()) return;
+        if (cmd.is("expect_finish_watch")) {
+            if (!cmd.has_args(2)) { cmd.fail("expect_finish_watch requires <id> <on|off>"); return; }
+            if (Settings::get().finish_watch(cmd.arg(0)) == (cmd.arg(1) == "on")) cmd.consume();
+            else cmd.fail(std::format("expect_finish_watch {}: wanted {}", cmd.arg(0), cmd.arg(1)));
+            return;
+        }
+        if (cmd.is("expect_triage")) {
+            if (!cmd.has_args(2)) { cmd.fail("expect_triage requires <key> <on|off> [binding]"); return; }
+            const bool on = Settings::get().get_triage_enabled(cmd.arg(0));
+            const std::string binding = Settings::get().get_triage_binding(cmd.arg(0));
+            if (on != (cmd.arg(1) == "on") ||
+                (cmd.has_args(3) && binding != cmd.arg(2)))
+                cmd.fail(std::format("expect_triage {}: {} '{}', wanted {} {}", cmd.arg(0),
+                                     on ? "on" : "off", binding, cmd.arg(1),
+                                     cmd.has_args(3) ? cmd.arg(2) : std::string()));
+            else cmd.consume();
+            return;
+        }
+        if (!cmd.is("expect_notify_kind")) return;
         if (!cmd.has_args(2) || (cmd.arg(1) != "on" && cmd.arg(1) != "off")) {
             cmd.fail("expect_notify_kind requires <finished|blocked|waiting> <on|off>");
             return;
         }
         const std::string& kind = cmd.arg(0);
         const Settings& s = Settings::get();
-        const bool on = kind == "finished" ? s.get_notify_finished()
-                        : kind == "blocked" ? s.get_notify_blocked()
-                        : kind == "waiting" ? s.get_notify_waiting()
-                                            : false;
-        if (kind != "finished" && kind != "blocked" && kind != "waiting") {
+        const std::map<std::string, bool> values{
+            {"finished", s.get_notify_finished()}, {"blocked", s.get_notify_blocked()},
+            {"waiting", s.get_notify_waiting()}, {"updates", s.get_notify_updates()},
+            {"show", s.get_notifications_enabled()}, {"chime", s.get_run_chime()},
+            {"subagents", s.get_notify_subagents()}, {"quiet", s.notifications_are_quiet()},
+            {"undo", s.can_undo_quiet()}, {"spoken", s.get_spoken_alerts()},
+            {"spoken_blocked", s.get_spoken_blocked()},
+            {"spoken_waiting", s.get_spoken_waiting()},
+            {"spoken_finished", s.get_spoken_finished()},
+            {"run_music", s.get_run_music()}, {"dock_badge", s.get_dock_badge()},
+            {"menu_bar", s.get_menu_bar_counts()}};
+        const bool on = values.count(kind) ? values.at(kind) : false;
+        if (!values.count(kind)) {
             cmd.fail(std::format("expect_notify_kind: unknown kind '{}'", kind));
             return;
         }

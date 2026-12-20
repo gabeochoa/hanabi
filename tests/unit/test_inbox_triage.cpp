@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "../../src/ui/inbox_triage.h"
 
@@ -17,9 +18,11 @@ static int failures = 0;
 
 int main() {
     std::printf("=== test_inbox_triage ===\n");
-    CHECK(tr::kDefinitions.size() == 9);
+    CHECK(tr::kDefinitions.size() == 12);
     CHECK(tr::find("archive") != nullptr && tr::find("archive")->command == tr::Command::Archive);
-    CHECK(tr::find("select") == nullptr);
+    CHECK(tr::find("select") != nullptr && tr::find("snooze") != nullptr &&
+          tr::find("go_snoozed") != nullptr);
+    CHECK(!tr::legacy(tr::Command::Select) && tr::legacy(tr::Command::Next));
     CHECK((tr::parse_binding("j") == tr::Binding{"j", ""}));
     CHECK((tr::parse_binding("g i") == tr::Binding{"g", "i"}));
     CHECK((tr::parse_binding("  g   e ") == tr::Binding{"g", "e"}));
@@ -64,6 +67,19 @@ int main() {
     CHECK(tr::display(tr::Binding{"return", ""}) == "Return");
     CHECK(tr::display(tr::Binding{"/", ""}) == "/");
     CHECK(tr::display(tr::Binding{}) == "Unassigned");
+    r = tr::resolve("b", "g", shipped);
+    CHECK(r.matched() && r.command == tr::Command::GoSnoozed);
+    r = tr::resolve("x", "", shipped);
+    CHECK(r.matched() && r.command == tr::Command::Select);
+    // Collisions in the menu's own spelling, and prefix collisions both ways.
+    const std::vector<tr::Held> held{{"cmd+shift+f", "Search Sessions"}};
+    CHECK(!tr::validate(tr::Command::Next, tr::Binding{"cmd+shift+f", ""}, shipped, held).ok);
+    CHECK(!tr::validate(tr::Command::Next, tr::Binding{"k", ""}, shipped, held).ok);
+    CHECK(!tr::validate(tr::Command::Next, tr::Binding{"g", ""}, shipped, held).ok);
+    CHECK(!tr::validate(tr::Command::GoHome, tr::Binding{"j", "i"}, shipped, held).ok);
+    CHECK(tr::validate(tr::Command::Next, tr::Binding{"1", ""}, shipped, held).ok);
+    CHECK(tr::validate(tr::Command::Next, tr::Binding{"return", ""}, shipped, held).ok == false);
+    CHECK(tr::display(tr::Binding{"cmd+shift+1", ""}) == "Cmd Shift 1");
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

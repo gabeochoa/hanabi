@@ -114,6 +114,10 @@ bool Settings::load_save_file() {
         if (j.contains("triage_bindings") && j["triage_bindings"].is_object())
             for (const auto& [k, v] : j["triage_bindings"].items())
                 if (v.is_string()) triage_bindings_[k] = v.get<std::string>();
+        triage_enabled_.clear();
+        if (j.contains("triage_enabled") && j["triage_enabled"].is_object())
+            for (const auto& [k, v] : j["triage_enabled"].items())
+                if (v.is_boolean()) triage_enabled_[k] = v.get<bool>();
         text_scale_ = hanabi::text_zoom::sanitize(j.value("text_scale", text_scale_));
         user_text_scale_ =
             hanabi::text_zoom::sanitize(j.value("user_text_scale", user_text_scale_));
@@ -130,6 +134,7 @@ bool Settings::load_save_file() {
         // name keep the on they always had here; only a reader with no file
         // at all gets the fresh-install default (settings.h).
         notify_finished_ = notify_blocked_ = notify_waiting_ = notify_updates_ = true;
+        kinds_on_by_default_ = true;
         notifications_enabled_ =
             j.value("notifications_enabled", notifications_enabled_);
         run_chime_ = j.value("run_chime", run_chime_);
@@ -138,6 +143,28 @@ bool Settings::load_save_file() {
         notify_blocked_ = j.value("notify_blocked", notify_blocked_);
         notify_waiting_ = j.value("notify_waiting", notify_waiting_);
         notify_updates_ = j.value("notify_updates", notify_updates_);
+        spoken_alerts_ = j.value("spoken_alerts", spoken_alerts_);
+        spoken_blocked_ = j.value("spoken_blocked", spoken_blocked_);
+        spoken_waiting_ = j.value("spoken_waiting", spoken_waiting_);
+        spoken_finished_ = j.value("spoken_finished", spoken_finished_);
+        run_music_ = j.value("run_music", run_music_);
+        dock_badge_ = j.value("dock_badge", dock_badge_);
+        menu_bar_counts_ = j.value("menu_bar_counts", menu_bar_counts_);
+        before_quiet_.reset();
+        if (j.contains("notifications_before_quiet") &&
+            j["notifications_before_quiet"].is_object()) {
+            const auto& q = j["notifications_before_quiet"];
+            before_quiet_ = hanabi::notification_prefs::Prefs{
+                q.value("show", true), q.value("blocked", false),
+                q.value("waiting", false), q.value("finished", false),
+                q.value("updates", false), q.value("chime", false),
+                q.value("spoken", false)};
+        }
+        finish_watches_.clear();
+        if (j.contains("finish_watches") && j["finish_watches"].is_array())
+            for (const auto& v : j["finish_watches"])
+                if (v.is_string() && !v.get<std::string>().empty())
+                    finish_watches_.insert(v.get<std::string>());
         send_usage_data_ = j.value("send_usage_data", send_usage_data_);
         export_dir_ = j.value("export_dir", export_dir_);
         sidebar_collapsed_ = j.value("sidebar_collapsed", sidebar_collapsed_);
@@ -470,6 +497,7 @@ void Settings::write_save_file() {
     j["changed_file_rows"] = changed_file_rows_;
     j["diff_cards"] = diff_cards_;
     j["triage_bindings"] = triage_bindings_;
+    j["triage_enabled"] = triage_enabled_;
     j["text_scale"] = text_scale_;
     j["user_text_scale"] = user_text_scale_;
     j["assistant_text_scale"] = assistant_text_scale_;
@@ -486,6 +514,21 @@ void Settings::write_save_file() {
     j["notify_blocked"] = notify_blocked_;
     j["notify_waiting"] = notify_waiting_;
     j["notify_updates"] = notify_updates_;
+    j["spoken_alerts"] = spoken_alerts_;
+    j["spoken_blocked"] = spoken_blocked_;
+    j["spoken_waiting"] = spoken_waiting_;
+    j["spoken_finished"] = spoken_finished_;
+    j["run_music"] = run_music_;
+    j["dock_badge"] = dock_badge_;
+    j["menu_bar_counts"] = menu_bar_counts_;
+    if (before_quiet_)
+        j["notifications_before_quiet"] = {
+            {"show", before_quiet_->show}, {"blocked", before_quiet_->blocked},
+            {"waiting", before_quiet_->waiting},
+            {"finished", before_quiet_->finished},
+            {"updates", before_quiet_->updates}, {"chime", before_quiet_->chime},
+            {"spoken", before_quiet_->spoken}};
+    j["finish_watches"] = finish_watches_;
     j["send_usage_data"] = send_usage_data_;
     j["export_dir"] = export_dir_;
     j["sidebar_collapsed"] = sidebar_collapsed_;
@@ -906,10 +949,31 @@ void Settings::set_experiment_choice(const std::string& key, bool on) {
     experiments_[key] = on;
     if (auto_save_enabled) write_save_file();
 }
-bool Settings::get_inbox_triage() const { return inbox_triage_; }
+bool Settings::get_inbox_triage() const {
+    for (const auto& d : hanabi::triage::kDefinitions)
+        if (get_triage_enabled(std::string(d.key))) return true;
+    return false;
+}
 void Settings::set_inbox_triage(bool on) {
-    if (on == inbox_triage_) return;
     inbox_triage_ = on;
+    for (const auto& d : hanabi::triage::kDefinitions)
+        if (hanabi::triage::legacy(d.command)) triage_enabled_[std::string(d.key)] = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_triage_enabled(const std::string& key) const {
+    if (const auto at = triage_enabled_.find(key); at != triage_enabled_.end())
+        return at->second;
+    // No per-command choice yet. An install that had the old master on keeps
+    // the commands that master covered; everything else ships off, one by
+    // one, because a plain letter doing something nobody asked for is why
+    // they ship off at all.
+    const auto* d = hanabi::triage::find(key);
+    return d != nullptr && inbox_triage_ && hanabi::triage::legacy(d->command);
+}
+void Settings::set_triage_enabled(const std::string& key, bool on) {
+    if (hanabi::triage::find(key) == nullptr) return;
+    if (get_triage_enabled(key) == on && triage_enabled_.count(key)) return;
+    triage_enabled_[key] = on;
     if (auto_save_enabled) write_save_file();
 }
 std::string Settings::get_triage_binding(const std::string& key) const {
@@ -984,6 +1048,7 @@ bool Settings::get_run_chime() const { return run_chime_; }
 void Settings::set_run_chime(bool on) {
     if (on == run_chime_) return;
     run_chime_ = on;
+    forget_quiet_snapshot();
     if (auto_save_enabled) write_save_file();
 }
 
@@ -991,24 +1056,28 @@ bool Settings::get_notify_finished() const { return notify_finished_; }
 void Settings::set_notify_finished(bool on) {
     if (on == notify_finished_) return;
     notify_finished_ = on;
+    forget_quiet_snapshot();
     if (auto_save_enabled) write_save_file();
 }
 bool Settings::get_notify_blocked() const { return notify_blocked_; }
 void Settings::set_notify_blocked(bool on) {
     if (on == notify_blocked_) return;
     notify_blocked_ = on;
+    forget_quiet_snapshot();
     if (auto_save_enabled) write_save_file();
 }
 bool Settings::get_notify_waiting() const { return notify_waiting_; }
 void Settings::set_notify_waiting(bool on) {
     if (on == notify_waiting_) return;
     notify_waiting_ = on;
+    forget_quiet_snapshot();
     if (auto_save_enabled) write_save_file();
 }
 bool Settings::get_notify_updates() const { return notify_updates_; }
 void Settings::set_notify_updates(bool on) {
     if (on == notify_updates_) return;
     notify_updates_ = on;
+    forget_quiet_snapshot();
     if (auto_save_enabled) write_save_file();
 }
 bool Settings::get_notify_subagents() const { return notify_subagents_; }
@@ -1017,6 +1086,104 @@ void Settings::set_notify_subagents(bool on) {
     notify_subagents_ = on;
     if (auto_save_enabled) write_save_file();
 }
+
+hanabi::notification_prefs::Prefs Settings::notification_prefs() const {
+    return {notifications_enabled_, notify_blocked_, notify_waiting_,
+            notify_finished_, notify_updates_, run_chime_, spoken_alerts_};
+}
+void Settings::store_notification_prefs(const hanabi::notification_prefs::Prefs& p) {
+    notifications_enabled_ = p.show;
+    notify_blocked_ = p.blocked;
+    notify_waiting_ = p.waiting;
+    notify_finished_ = p.finished;
+    notify_updates_ = p.updates;
+    run_chime_ = p.chime;
+    spoken_alerts_ = p.spoken;
+}
+bool Settings::notifications_are_quiet() const {
+    return notification_prefs() == hanabi::notification_prefs::quiet();
+}
+bool Settings::can_undo_quiet() const {
+    return before_quiet_.has_value() && notifications_are_quiet();
+}
+void Settings::apply_quiet_notifications() {
+    hanabi::notification_prefs::Preset p{notification_prefs(), before_quiet_};
+    p.apply_quiet();
+    if (p.prefs == notification_prefs() && p.before_quiet == before_quiet_) return;
+    store_notification_prefs(p.prefs);
+    before_quiet_ = p.before_quiet;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::undo_quiet_notifications() {
+    hanabi::notification_prefs::Preset p{notification_prefs(), before_quiet_};
+    if (!p.undo_quiet()) return false;
+    store_notification_prefs(p.prefs);
+    before_quiet_ = p.before_quiet;
+    if (auto_save_enabled) write_save_file();
+    return true;
+}
+void Settings::apply_default_notifications() {
+    hanabi::notification_prefs::Preset p{notification_prefs(), before_quiet_};
+    p.apply_defaults(kinds_on_by_default_);
+    store_notification_prefs(p.prefs);
+    before_quiet_.reset();
+    notify_subagents_ = true;
+    notification_sound_ = true;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_spoken_alerts() const { return spoken_alerts_; }
+void Settings::set_spoken_alerts(bool on) {
+    if (on == spoken_alerts_) return;
+    spoken_alerts_ = on;
+    forget_quiet_snapshot();
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_spoken_blocked() const { return spoken_blocked_; }
+void Settings::set_spoken_blocked(bool on) {
+    if (on == spoken_blocked_) return;
+    spoken_blocked_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_spoken_waiting() const { return spoken_waiting_; }
+void Settings::set_spoken_waiting(bool on) {
+    if (on == spoken_waiting_) return;
+    spoken_waiting_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_spoken_finished() const { return spoken_finished_; }
+void Settings::set_spoken_finished(bool on) {
+    if (on == spoken_finished_) return;
+    spoken_finished_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_run_music() const { return run_music_; }
+void Settings::set_run_music(bool on) {
+    if (on == run_music_) return;
+    run_music_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_dock_badge() const { return dock_badge_; }
+void Settings::set_dock_badge(bool on) {
+    if (on == dock_badge_) return;
+    dock_badge_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_menu_bar_counts() const { return menu_bar_counts_; }
+void Settings::set_menu_bar_counts(bool on) {
+    if (on == menu_bar_counts_) return;
+    menu_bar_counts_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::finish_watch(const std::string& id) const {
+    return finish_watches_.count(id) != 0;
+}
+void Settings::set_finish_watch(const std::string& id, bool on) {
+    if (id.empty() || finish_watch(id) == on) return;
+    if (on) finish_watches_.insert(id);
+    else finish_watches_.erase(id);
+    if (auto_save_enabled) write_save_file();
+}
+std::set<std::string> Settings::finish_watches() const { return finish_watches_; }
 
 bool Settings::get_send_usage_data() const { return send_usage_data_; }
 void Settings::set_send_usage_data(bool on) {
@@ -1056,6 +1223,7 @@ bool Settings::get_notifications_enabled() const {
 void Settings::set_notifications_enabled(bool on) {
     if (on == notifications_enabled_) return;
     notifications_enabled_ = on;
+    forget_quiet_snapshot();
     if (auto_save_enabled) write_save_file();
 }
 

@@ -1,0 +1,40 @@
+# The new notification switches take real clicks and persist. Speech kinds
+# are on when unset under an off master; the menu-bar chip ships off.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"notifications"}
+# env: HANABI_TEST_OVERLAY=settings HANABI_TEST_FOCUS=unknowable
+wait_frames 10
+expect_notify_kind spoken off
+expect_notify_kind spoken_blocked on
+expect_notify_kind menu_bar off
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -20
+wait_frames 8
+click_ui settings_run_music
+wait_frames 8
+expect_notify_kind run_music on
+scroll_wheel 0 -8
+wait_frames 8
+click_ui settings_spoken_alerts
+wait_frames 8
+expect_notify_kind spoken on
+scroll_wheel 0 -6
+wait_frames 8
+click_ui settings_spoken_finished
+wait_frames 8
+expect_notify_kind spoken_finished off
+scroll_wheel 0 -12
+wait_frames 8
+click_ui settings_dock_badge
+wait_frames 8
+expect_notify_kind dock_badge off
+scroll_wheel 0 -8
+wait_frames 8
+click_ui settings_menu_bar_counts
+wait_frames 8
+expect_notify_kind menu_bar on
+reload_settings
+wait_frames 8
+expect_notify_kind spoken on
+expect_notify_kind menu_bar on
+expect_notify_kind dock_badge off

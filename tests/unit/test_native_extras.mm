@@ -189,6 +189,26 @@ int main() {
     CHECK(std::strcmp(thread, "space/id one") == 0);
     native_simulate_open_url("https://example.invalid/thread/nope");
     CHECK(!native_take_open_thread(thread, sizeof(thread)));
+    // A batched tap queues three behind the first, in opening order, and the
+    // fifth chat isn't a tab. A banner reply keeps its own queue and order.
+    const char* batch[] = {"a", "b", "c", "d", "e"};
+    native_simulate_notification_tap(batch, 5);
+    for (const char* want : {"b", "c", "d", "a"}) {
+        CHECK(native_take_open_thread(thread, sizeof(thread)));
+        CHECK(std::strcmp(thread, want) == 0);
+    }
+    CHECK(!native_take_open_thread(thread, sizeof(thread)));
+    char reply_id[64] = {}, reply_text[128] = {};
+    CHECK(!native_take_notification_reply(reply_id, sizeof(reply_id), reply_text,
+                                          sizeof(reply_text)));
+    native_simulate_notification_reply("a", "on it");
+    native_simulate_notification_reply("b", "second");
+    CHECK(native_take_notification_reply(reply_id, sizeof(reply_id), reply_text,
+                                         sizeof(reply_text)));
+    CHECK(std::strcmp(reply_id, "a") == 0 && std::strcmp(reply_text, "on it") == 0);
+    CHECK(native_take_notification_reply(reply_id, sizeof(reply_id), reply_text,
+                                         sizeof(reply_text)));
+    CHECK(std::strcmp(reply_id, "b") == 0);
 
     char dropped[256] = {};
     CHECK(!native_dropped_image_pending());

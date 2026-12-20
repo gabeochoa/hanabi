@@ -6,7 +6,13 @@ expect_text "Show notifications"
 expect_text "Play a sound"
 expect_text "Chime when a run finishes"
 expect_text "Notify me about sub-agents"
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -14
+wait_frames 8
 expect_text "Quiet hours"
+scroll_wheel 0 600
+wait_frames 8
 
 # One switch: a click toggles it off, a second click toggles it back on.
 click_ui settings_notify_show

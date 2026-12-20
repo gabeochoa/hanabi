@@ -128,10 +128,14 @@ int native_permission_notifications(void);
 int native_permission_screen_recording(void);
 void native_open_notifications_settings(void);
 
-// Queues a modern macOS notification. A first notification waits for the
-// authorization answer instead of being dropped. `sound` controls whether this
-// request carries UNNotificationSound.defaultSound. Clicking it routes
-// `thread_id` through native_take_open_thread().
+// Queues one banner, already batched by util/notify_events.h. Banners that
+// arrive before the authorization answer wait in a queue, in order, instead
+// of the last one replacing the rest. `category` is the kind's own category
+// (children apart), every session category carries a Reply text field that
+// does not bring the app forward, and a tap queues the first thread plus up
+// to three behind it through native_take_open_thread(). HANABI_NOTIFY_LOG
+// names a file banners append to instead, which is how a probe proves the
+// decision with no notification centre.
 // A sound with no banner: the run-finished cue. Separate from native_notify's
 // `sound` flag because that one rides a notification, and this one exists
 // precisely for the reader who has banners switched off.
@@ -143,6 +147,33 @@ void native_play_tone(const char* name, const double* hz, const double* seconds,
 
 void native_notify(const char* title, const char* body, const char* thread_id,
                    bool sound);
+struct NativeBanner {
+    const char* title = nullptr;
+    const char* subtitle = nullptr;
+    const char* category = nullptr;
+    const char* const* ids = nullptr;
+    int id_count = 0;
+    bool sound = false;
+};
+void native_notify_banner(const NativeBanner* banner);
+// A reply typed into a banner, in the order readers sent them. The frame
+// loop sends it through the ordinary send path; nothing here activates the
+// app, which is the point of answering from the banner.
+bool native_take_notification_reply(char* id, int id_cap, char* text, int text_cap);
+
+// Spoken alerts through the Mac's own voice, and the Focus answer behind
+// them: 0 off, 1 a Focus is on, 2 unknowable (never asked, refused, or a
+// copy that cannot hold the grant). Turning speech on is what asks.
+// HANABI_SPEECH_LOG captures utterances instead of speaking them.
+void native_speak_alert(const char* text);
+int native_focus_state(void);
+void native_request_focus_permission(void);
+// The Dock badge, repainted whenever the caller says so rather than at the
+// next poll: a count, or 0 and below for no badge.
+void native_set_dock_badge(int count);
+// A synthesised loop while a run works. Idempotent both ways; the caller
+// decides foreground and focused, this only makes the sound.
+void native_set_run_music(bool on);
 
 // ---- 3. Spotlight ----------------------------------------------------------
 
@@ -174,6 +205,8 @@ void native_integration_status(char* out, int cap);
 // Test-only process-local seam for the notification click route. It performs no
 // AppKit, notification, network, or filesystem work.
 void native_simulate_notification_click(const char* thread_id);
+void native_simulate_notification_tap(const char* const* ids, int count);
+void native_simulate_notification_reply(const char* thread_id, const char* text);
 void native_simulate_open_url(const char* url);
 
 // ---- 4. Spotlight deep-link (open a thread from a tapped result) -----------

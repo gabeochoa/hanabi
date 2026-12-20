@@ -35,6 +35,8 @@
     <string>public.app-category.developer-tools</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
+    <key>NSFocusStatusUsageDescription</key>
+    <string>Spoken alerts stay quiet while a Focus is on.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>

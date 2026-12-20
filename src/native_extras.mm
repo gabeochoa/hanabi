@@ -19,6 +19,7 @@
 #import <CoreSpotlight/CoreSpotlight.h>          // CSSearchableIndex/Item (bundled Spotlight)
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>  // UTTypeText
 #import <UserNotifications/UserNotifications.h>
+#import <Intents/Intents.h>
 #include <branding.h>
 #include <algorithm>
 #include <cmath>
@@ -33,12 +34,15 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <deque>
+#include <utility>
 
 #include "api/attachments.h"
 #include "ui/image_markup.h"
 #include "native_e2e_guard.h"
 #include "native_extras.h"
 #include "paste_image.h"
+#include "util/notify_events.h"
 
 // Debug-only native logging. The hotkey register/unregister fires on EVERY
 // focus change (app activate/resign), which floods the console (Gabe: "you can
@@ -542,6 +546,8 @@ bool native_palette_hotkey_take_triggered(void) {
 // ===========================================================================
 
 static void set_pending_open_thread(const std::string& id);
+static void queue_pending_open_threads(const std::vector<std::string>& ids);
+static void queue_notification_reply(const std::string& id, const std::string& text);
 
 enum class NotificationState {
     NotStarted,
@@ -557,8 +563,10 @@ static const char* notification_state_text(NotificationState state);
 
 struct NotificationPayload {
     std::string title;
+    std::string subtitle;
     std::string body;
-    std::string thread_id;
+    std::string category;
+    std::vector<std::string> ids;
     bool sound = true;
 };
 
@@ -566,8 +574,10 @@ static std::atomic<NotificationState> g_notification_state{
     NotificationState::NotStarted};
 static std::atomic<bool> g_notification_started{false};
 static std::mutex g_notification_mu;
-static bool g_notification_pending = false;
-static NotificationPayload g_pending_notification;
+// A queue, not a slot. The slot meant banners raised before the reader
+// answered the authorization prompt replaced each other, which is the same
+// silent loss the batching in util/notify_events.h exists to end.
+static std::deque<NotificationPayload> g_pending_notifications;
 
 static bool hanabi_is_bundled(void) {
     NSString* identifier = [[NSBundle mainBundle] bundleIdentifier];
@@ -595,16 +605,28 @@ static NotificationState notification_state(UNAuthorizationStatus status) {
     return NotificationState::Error;
 }
 
+static NSString* category_identifier(const std::string& category) {
+    return [NSString stringWithUTF8String:
+        (std::string(product_branding::kNotificationPrefix) + category).c_str()];
+}
+
 static void deliver_notification(const NotificationPayload& payload) {
     UNMutableNotificationContent* content =
         [[[UNMutableNotificationContent alloc] init] autorelease];
     content.title = [NSString stringWithUTF8String:payload.title.c_str()];
+    if (!payload.subtitle.empty())
+        content.subtitle = [NSString stringWithUTF8String:payload.subtitle.c_str()];
     if (!payload.body.empty())
         content.body = [NSString stringWithUTF8String:payload.body.c_str()];
-    if (!payload.thread_id.empty()) {
-        NSString* thread = [NSString stringWithUTF8String:payload.thread_id.c_str()];
-        content.threadIdentifier = thread;
-        content.userInfo = @{ @"thread_id" : thread };
+    if (!payload.category.empty())
+        content.categoryIdentifier = category_identifier(payload.category);
+    if (!payload.ids.empty()) {
+        NSMutableArray<NSString*>* ids = [NSMutableArray array];
+        for (const auto& id : payload.ids)
+            [ids addObject:[NSString stringWithUTF8String:id.c_str()]];
+        // The first thread also threads the banner in Notification Centre.
+        content.threadIdentifier = ids.firstObject;
+        content.userInfo = @{@"thread_ids" : ids, @"thread_id" : ids.firstObject};
     }
     if (payload.sound) content.sound = [UNNotificationSound defaultSound];
     NSString* prefix = [NSString
@@ -629,14 +651,40 @@ static void deliver_notification(const NotificationPayload& payload) {
 }
 
 static void deliver_pending_notification(void) {
-    NotificationPayload payload;
+    std::deque<NotificationPayload> queued;
     {
         std::lock_guard<std::mutex> lock(g_notification_mu);
-        if (!g_notification_pending) return;
-        payload = g_pending_notification;
-        g_notification_pending = false;
+        queued.swap(g_pending_notifications);
     }
-    deliver_notification(payload);
+    for (const auto& payload : queued) deliver_notification(payload);
+}
+
+// Every kind under its own category, twice over for children, and a Reply
+// field on each. The reply action carries no foreground option, so answering
+// from a banner never pulls the reader out of whatever they were doing.
+static void register_notification_categories(UNUserNotificationCenter* center) {
+    UNTextInputNotificationAction* reply = [UNTextInputNotificationAction
+        actionWithIdentifier:@"hanabi.reply"
+                       title:@"Reply"
+                     options:UNNotificationActionOptionNone
+        textInputButtonTitle:@"Send"
+        textInputPlaceholder:@"Reply"];
+    NSMutableSet<UNNotificationCategory*>* categories = [NSMutableSet set];
+    using Kind = hanabi::notify::Event::Kind;
+    for (const Kind kind : {Kind::Blocked, Kind::Waiting, Kind::Approval, Kind::Finished})
+        for (const bool child : {false, true})
+            [categories addObject:[UNNotificationCategory
+                categoryWithIdentifier:category_identifier(
+                                           hanabi::notify::category_of(kind, child))
+                               actions:@[ reply ]
+                     intentIdentifiers:@[]
+                               options:UNNotificationCategoryOptionNone]];
+    [categories addObject:[UNNotificationCategory
+        categoryWithIdentifier:category_identifier("update")
+                       actions:@[]
+             intentIdentifiers:@[]
+                       options:UNNotificationCategoryOptionNone]];
+    [center setNotificationCategories:categories];
 }
 
 @interface HanabiNotifDelegate : NSObject <UNUserNotificationCenterDelegate>
@@ -657,10 +705,30 @@ static void deliver_pending_notification(void) {
  didReceiveNotificationResponse:(UNNotificationResponse*)response
          withCompletionHandler:(void (^)(void))completionHandler {
     (void)center;
-    id thread = response.notification.request.content.userInfo[@"thread_id"];
-    if ([thread isKindOfClass:[NSString class]] && [thread length] > 0) {
-        const char* value = [thread UTF8String];
-        if (value != nullptr) set_pending_open_thread(std::string(value));
+    NSDictionary* info = response.notification.request.content.userInfo;
+    std::vector<std::string> ids;
+    if ([info[@"thread_ids"] isKindOfClass:[NSArray class]]) {
+        for (id value in (NSArray*)info[@"thread_ids"])
+            if ([value isKindOfClass:[NSString class]] && [value length] > 0)
+                ids.emplace_back([value UTF8String]);
+    } else if ([info[@"thread_id"] isKindOfClass:[NSString class]] &&
+               [info[@"thread_id"] length] > 0) {
+        ids.emplace_back([info[@"thread_id"] UTF8String]);
+    }
+    if ([response isKindOfClass:[UNTextInputNotificationResponse class]]) {
+        NSString* text = ((UNTextInputNotificationResponse*)response).userText;
+        const std::string target = hanabi::notify::reply_target(ids);
+        if (!target.empty() && text != nil && [text length] > 0)
+            queue_notification_reply(target, [text UTF8String]);
+        // No activation. Answering from the banner is the whole feature, and
+        // bringing the app forward over the reader's work would undo it.
+    } else if ([response.actionIdentifier
+                   isEqualToString:UNNotificationDefaultActionIdentifier] &&
+               !ids.empty()) {
+        const auto route = hanabi::notify::route_tap(ids);
+        std::vector<std::string> opening = route.behind;
+        if (!route.focus.empty()) opening.push_back(route.focus);
+        queue_pending_open_threads(opening);
         dispatch_async(dispatch_get_main_queue(), ^{
             [NSApp activateIgnoringOtherApps:YES];
         });
@@ -701,6 +769,7 @@ void native_notifications_start(void) {
         [UNUserNotificationCenter currentNotificationCenter];
     g_notif_delegate = [[HanabiNotifDelegate alloc] init];
     center.delegate = g_notif_delegate;
+    register_notification_categories(center);
     [center getNotificationSettingsWithCompletionHandler:^(
         UNNotificationSettings* settings) {
         const NotificationState state =
@@ -806,18 +875,27 @@ void native_play_chime(void) {
     native_play_tone("two-tone", hz, secs, 2);
 }
 
-void native_notify(const char* title, const char* body, const char* thread_id,
-                   bool sound) {
-    if (title == nullptr || title[0] == '\0') return;
+static bool log_banner(const NotificationPayload& payload) {
+    const char* log = std::getenv("HANABI_NOTIFY_LOG");
+    if (log == nullptr || *log == 0) return false;
+    if (FILE* f = std::fopen(log, "a")) {
+        std::fprintf(f, "banner category=%s title=%s subtitle=%s sound=%d ids=",
+                     payload.category.c_str(), payload.title.c_str(),
+                     payload.subtitle.c_str(), payload.sound ? 1 : 0);
+        for (std::size_t i = 0; i < payload.ids.size(); ++i)
+            std::fprintf(f, "%s%s", i ? "," : "", payload.ids[i].c_str());
+        std::fprintf(f, "\n");
+        std::fclose(f);
+    }
+    return true;
+}
+
+static void post_notification(NotificationPayload payload) {
+    if (payload.title.empty() || log_banner(payload)) return;
     if (!hanabi_is_bundled()) {
         g_notification_state.store(NotificationState::NonBundled);
         return;
     }
-    NotificationPayload payload;
-    payload.title = title;
-    if (body != nullptr) payload.body = body;
-    if (thread_id != nullptr) payload.thread_id = thread_id;
-    payload.sound = sound;
     const NotificationState state = g_notification_state.load();
     if (notification_allowed(state)) {
         deliver_notification(payload);
@@ -827,10 +905,172 @@ void native_notify(const char* title, const char* body, const char* thread_id,
         return;
     {
         std::lock_guard<std::mutex> lock(g_notification_mu);
-        g_pending_notification = std::move(payload);
-        g_notification_pending = true;
+        g_pending_notifications.push_back(std::move(payload));
     }
     native_notifications_start();
+}
+
+void native_notify_banner(const NativeBanner* banner) {
+    if (banner == nullptr || banner->title == nullptr) return;
+    NotificationPayload payload;
+    payload.title = banner->title;
+    if (banner->subtitle != nullptr) payload.subtitle = banner->subtitle;
+    if (banner->category != nullptr) payload.category = banner->category;
+    for (int i = 0; i < banner->id_count; ++i)
+        if (banner->ids != nullptr && banner->ids[i] != nullptr && *banner->ids[i])
+            payload.ids.emplace_back(banner->ids[i]);
+    payload.sound = banner->sound;
+    post_notification(std::move(payload));
+}
+
+void native_notify(const char* title, const char* body, const char* thread_id,
+                   bool sound) {
+    if (title == nullptr) return;
+    NotificationPayload payload;
+    payload.title = title;
+    if (body != nullptr) payload.body = body;
+    payload.category = thread_id != nullptr && *thread_id ? "session.blocked" : "update";
+    if (thread_id != nullptr && *thread_id) payload.ids.emplace_back(thread_id);
+    payload.sound = sound;
+    post_notification(std::move(payload));
+}
+
+// ---- Spoken alerts, Focus, the Dock badge and run music -------------------
+
+void native_speak_alert(const char* text) {
+    if (text == nullptr || *text == 0) return;
+    if (const char* log = std::getenv("HANABI_SPEECH_LOG"); log != nullptr && *log) {
+        if (FILE* f = std::fopen(log, "a")) {
+            std::fprintf(f, "speak %s\n", text);
+            std::fclose(f);
+        }
+        return;
+    }
+    static AVSpeechSynthesizer* voice = nil;
+    if (voice == nil) voice = [[AVSpeechSynthesizer alloc] init];
+    AVSpeechUtterance* utterance = [AVSpeechUtterance
+        speechUtteranceWithString:[NSString stringWithUTF8String:text]];
+    // The Mac's own voice at its own rate. Settings has no speech pane yet,
+    // and inventing a rate here would be a choice nobody can undo.
+    [voice speakUtterance:utterance];
+}
+
+int native_focus_state(void) {
+    if (const char* t = std::getenv("HANABI_TEST_FOCUS"); t != nullptr) {
+        if (std::string(t) == "on") return 1;
+        if (std::string(t) == "off") return 0;
+        return 2;
+    }
+    if (!hanabi_is_bundled()) return 2;
+    INFocusStatusCenter* center = [INFocusStatusCenter defaultCenter];
+    if (center.authorizationStatus != INFocusStatusAuthorizationStatusAuthorized)
+        return 2;  // unknowable, which is not off
+    NSNumber* focused = center.focusStatus.isFocused;
+    if (focused == nil) return 2;
+    return focused.boolValue ? 1 : 0;
+}
+
+void native_request_focus_permission(void) {
+    if (std::getenv("HANABI_TEST_FOCUS") != nullptr || !hanabi_is_bundled()) return;
+    [[INFocusStatusCenter defaultCenter]
+        requestAuthorizationWithCompletionHandler:^(INFocusStatusAuthorizationStatus){}];
+}
+
+void native_set_dock_badge(int count) {
+    static int shown = -2;
+    if (count == shown) return;
+    shown = count;
+    if (const char* log = std::getenv("HANABI_BADGE_LOG"); log != nullptr && *log) {
+        if (FILE* f = std::fopen(log, "a")) {
+            std::fprintf(f, "badge %d\n", count);
+            std::fclose(f);
+        }
+        return;
+    }
+    if (NSApp == nil) return;
+    [NSApp dockTile].badgeLabel =
+        count > 0 ? [NSString stringWithFormat:@"%d", count] : nil;
+}
+
+// A quiet synthesised loop, made here rather than shipped as a file: a slow
+// arpeggio over a held root, low enough to sit under work. One buffer looped
+// by the player node, so starting and stopping never allocates per frame.
+void native_set_run_music(bool on) {
+    static AVAudioEngine* engine = nil;
+    static AVAudioPlayerNode* node = nil;
+    static bool playing = false;
+    if (on == playing) return;
+    if (const char* log = std::getenv("HANABI_MUSIC_LOG"); log != nullptr && *log) {
+        playing = on;
+        if (FILE* f = std::fopen(log, "a")) {
+            std::fprintf(f, "music %s\n", on ? "on" : "off");
+            std::fclose(f);
+        }
+        return;
+    }
+    if (!on) {
+        playing = false;
+        [node stop];
+        [engine stop];
+        return;
+    }
+    const double rate = 44100.0;
+    const double seconds = 8.0;
+    AVAudioFormat* format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:1];
+    if (engine == nil) {
+        engine = [[AVAudioEngine alloc] init];
+        node = [[AVAudioPlayerNode alloc] init];
+        [engine attachNode:node];
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+        if (@available(macOS 27.0, *)) {
+            NSError* e = nil;
+            if (![engine connect:node to:engine.mainMixerNode format:format error:&e]) return;
+        } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            [engine connect:node to:engine.mainMixerNode format:format];
+#pragma clang diagnostic pop
+        }
+#else
+        [engine connect:node to:engine.mainMixerNode format:format];
+#endif
+    }
+    const AVAudioFrameCount frames = static_cast<AVAudioFrameCount>(seconds * rate);
+    AVAudioPCMBuffer* buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:frames];
+    if (buffer == nil) return;
+    buffer.frameLength = frames;
+    float* out = buffer.floatChannelData[0];
+    static constexpr double kNotes[] = {220.0, 261.63, 329.63, 392.0,
+                                        329.63, 261.63, 246.94, 196.0};
+    for (AVAudioFrameCount i = 0; i < frames; ++i) {
+        const double t = static_cast<double>(i) / rate;
+        const int step = static_cast<int>(t) % 8;
+        const double in_step = t - std::floor(t);
+        const double env = std::sin(M_PI * in_step);  // no click at a seam
+        out[i] = static_cast<float>(
+            0.045 * env * std::sin(2.0 * M_PI * kNotes[step] * t) +
+            0.018 * std::sin(2.0 * M_PI * 110.0 * t));
+    }
+    NSError* err = nil;
+    if (!engine.isRunning && ![engine startAndReturnError:&err]) return;
+    [node scheduleBuffer:buffer
+                  atTime:nil
+                 options:AVAudioPlayerNodeBufferLoops
+       completionHandler:nil];
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+    if (@available(macOS 27.0, *)) {
+        NSError* e = nil;
+        if (![node playAndReturnError:&e]) return;
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        [node play];
+#pragma clang diagnostic pop
+    }
+#else
+    [node play];
+#endif
+    playing = true;
 }
 
 // ===========================================================================
@@ -1139,15 +1379,52 @@ void native_simulate_notification_click(const char* thread_id) {
 // never fires) for the bare dev binary since nothing registers the scheme.
 
 static std::mutex g_open_thread_mu;
-static std::string g_pending_open_thread;   // guarded by g_open_thread_mu
+static std::deque<std::string> g_pending_open_threads;
+static std::deque<std::pair<std::string, std::string>> g_pending_replies;
 
-// Shared setter: both the hanabi:// URL handler and the notification-click
-// delegate feed this one slot; the frame loop drains it. Last write wins (a
-// user can only look at one thread at a time; the most recent intent is right).
-static void set_pending_open_thread(const std::string& id) {
-    if (id.empty()) return;
+// A queue, because a batched banner opens several tabs and the frame loop
+// takes one a frame. The old single slot kept the last intent, which was
+// right for a URL and would have thrown a tap's other chats away.
+static void queue_pending_open_threads(const std::vector<std::string>& ids) {
     std::lock_guard<std::mutex> lk(g_open_thread_mu);
-    g_pending_open_thread = id;
+    for (const auto& id : ids)
+        if (!id.empty()) g_pending_open_threads.push_back(id);
+}
+static void set_pending_open_thread(const std::string& id) {
+    queue_pending_open_threads({id});
+}
+static void queue_notification_reply(const std::string& id, const std::string& text) {
+    if (id.empty() || text.empty()) return;
+    std::lock_guard<std::mutex> lk(g_open_thread_mu);
+    g_pending_replies.emplace_back(id, text);
+}
+bool native_take_notification_reply(char* id, int id_cap, char* text, int text_cap) {
+    if (id == nullptr || text == nullptr || id_cap <= 0 || text_cap <= 0) return false;
+    std::pair<std::string, std::string> reply;
+    {
+        std::lock_guard<std::mutex> lk(g_open_thread_mu);
+        if (g_pending_replies.empty()) return false;
+        reply = std::move(g_pending_replies.front());
+        g_pending_replies.pop_front();
+    }
+    std::strncpy(id, reply.first.c_str(), static_cast<size_t>(id_cap - 1));
+    id[id_cap - 1] = '\0';
+    std::strncpy(text, reply.second.c_str(), static_cast<size_t>(text_cap - 1));
+    text[text_cap - 1] = '\0';
+    return true;
+}
+void native_simulate_notification_tap(const char* const* ids, int count) {
+    std::vector<std::string> all;
+    for (int i = 0; i < count; ++i)
+        if (ids != nullptr && ids[i] != nullptr) all.emplace_back(ids[i]);
+    const auto route = hanabi::notify::route_tap(all);
+    std::vector<std::string> opening = route.behind;
+    if (!route.focus.empty()) opening.push_back(route.focus);
+    queue_pending_open_threads(opening);
+}
+void native_simulate_notification_reply(const char* thread_id, const char* text) {
+    if (thread_id != nullptr && text != nullptr)
+        queue_notification_reply(thread_id, text);
 }
 
 // Parse the thread id from hanabi://thread/<id> (also tolerates
@@ -1271,8 +1548,9 @@ bool native_take_open_thread(char* out, int cap) {
     std::string id;
     {
         std::lock_guard<std::mutex> lk(g_open_thread_mu);
-        if (g_pending_open_thread.empty()) return false;
-        id.swap(g_pending_open_thread);
+        if (g_pending_open_threads.empty()) return false;
+        id = std::move(g_pending_open_threads.front());
+        g_pending_open_threads.pop_front();
     }
     std::strncpy(out, id.c_str(), static_cast<size_t>(cap - 1));
     out[cap - 1] = '\0';

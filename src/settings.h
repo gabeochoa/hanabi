@@ -5,12 +5,14 @@
 #include "shortcuts.h"
 #include "global_hotkeys.h"
 #include "ui/session_sound.h"
+#include "util/notification_prefs.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -225,8 +227,14 @@ struct Settings {
     // does not need this one.
     std::optional<bool> experiment_choice(const std::string& key) const;
     void set_experiment_choice(const std::string& key, bool on);
-    bool get_inbox_triage() const;
-    void set_inbox_triage(bool on);
+    // Triage ships with every command off (ui/inbox_triage.h). The master
+    // switch an older install may carry only says how to read that install:
+    // the nine commands it had come back on, and the three it never had stay
+    // off until the reader asks for them.
+    bool get_inbox_triage() const;  // any command on
+    void set_inbox_triage(bool on);  // the older nine together; rows use the pair below
+    bool get_triage_enabled(const std::string& key) const;
+    void set_triage_enabled(const std::string& key, bool on);
     std::string get_triage_binding(const std::string& key) const;
     void set_triage_binding(const std::string& key, const std::string& binding);
     double get_text_scale() const;
@@ -256,6 +264,35 @@ struct Settings {
     void set_notify_waiting(bool on);
     bool get_notify_updates() const;
     void set_notify_updates(bool on);
+    // The Quiet preset (util/notification_prefs.h). The switches themselves
+    // stay the fields above, because account sync and every other reader
+    // already speak them; Settings only carries the snapshot Undo needs.
+    bool notifications_are_quiet() const;
+    bool can_undo_quiet() const;
+    void apply_quiet_notifications();
+    bool undo_quiet_notifications();
+    void apply_default_notifications();
+    // Spoken alerts, run music, the Dock badge and the menu-bar chip. Speech
+    // kinds are on when unset under an off master, the reference's shape.
+    bool get_spoken_alerts() const;
+    void set_spoken_alerts(bool on);
+    bool get_spoken_blocked() const;
+    void set_spoken_blocked(bool on);
+    bool get_spoken_waiting() const;
+    void set_spoken_waiting(bool on);
+    bool get_spoken_finished() const;
+    void set_spoken_finished(bool on);
+    bool get_run_music() const;
+    void set_run_music(bool on);
+    bool get_dock_badge() const;
+    void set_dock_badge(bool on);
+    bool get_menu_bar_counts() const;
+    void set_menu_bar_counts(bool on);
+    // "Notify me when finished", by thread. Durable, because a run can
+    // outlive the launch that armed it; spent the first time that run ends.
+    bool finish_watch(const std::string& id) const;
+    void set_finish_watch(const std::string& id, bool on);
+    std::set<std::string> finish_watches() const;
     bool get_send_usage_data() const;
     void set_send_usage_data(bool on);  // auto-persists
     // ── Export destination (Settings -> Data -> Export) ─────────────────
@@ -737,6 +774,7 @@ struct Settings {
     bool changed_file_rows_ = true;
     bool diff_cards_ = true;
     std::map<std::string, std::string> triage_bindings_;
+    std::map<std::string, bool> triage_enabled_;
     double text_scale_ = 1.0;
     int line_spacing_ = 100;
     bool jump_to_latest_ = true;
@@ -754,6 +792,19 @@ struct Settings {
     bool notify_blocked_ = false;
     bool notify_waiting_ = false;
     bool notify_updates_ = false;
+    bool kinds_on_by_default_ = false;  // a settings file existed at load
+    std::optional<hanabi::notification_prefs::Prefs> before_quiet_;
+    bool spoken_alerts_ = false;
+    bool spoken_blocked_ = true;
+    bool spoken_waiting_ = true;
+    bool spoken_finished_ = true;
+    bool run_music_ = false;
+    bool dock_badge_ = true;
+    bool menu_bar_counts_ = false;  // the preview's row, off
+    std::set<std::string> finish_watches_;
+    hanabi::notification_prefs::Prefs notification_prefs() const;
+    void store_notification_prefs(const hanabi::notification_prefs::Prefs& p);
+    void forget_quiet_snapshot() { before_quiet_.reset(); }
     bool send_usage_data_ = true;
     std::string export_dir_;  // empty = the built-in default
     bool sidebar_collapsed_ = false;

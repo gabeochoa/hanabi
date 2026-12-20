@@ -276,7 +276,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 85> kRows{{
+inline constexpr std::array<Row, 93> kRows{{
     // General is down to what belongs to the app itself. The eleven rows
     // that used to sit here are filed under the pane a reader would look in.
     {"compress_runs", Pane::General, "Fold unattended work into one line",
@@ -410,6 +410,9 @@ inline constexpr std::array<Row, 85> kRows{{
     {"export", Pane::Storage, "Export conversations",
      "export markdown copy save backup folder own", Origin::Device, "Your copies"},
 
+    {"quiet_preset", Pane::Notifications, "Quiet",
+     "quiet preset undo default notifications silence session banners one tap",
+     Origin::Device, "Quiet"},
     {"notify_show", Pane::Notifications, "Show notifications",
      "notification notify alert banner interrupt post", Origin::Device, "This device"},
     {"notify_sound", Pane::Notifications, "Play a sound",
@@ -430,6 +433,25 @@ inline constexpr std::array<Row, 85> kRows{{
      Origin::Account, "Sound"},
     {"quiet_hours", Pane::Notifications, "Quiet hours",
      "quiet silence night dnd disturb window hours", Origin::Device, "Sound"},
+    {"run_music", Pane::Notifications, "Music while a run works",
+     "music loop sound run working foreground synthesised", Origin::Device, "Sound"},
+    {"spoken_alerts", Pane::Notifications, "Speak notifications aloud",
+     "speak spoken aloud voice alerts focus do not disturb", Origin::Device,
+     "Spoken alerts"},
+    {"spoken_blocked", Pane::Notifications, "Speak blocked runs",
+     "speak spoken aloud blocked failed voice", Origin::Device, "Spoken alerts"},
+    {"spoken_waiting", Pane::Notifications, "Speak runs waiting on you",
+     "speak spoken aloud waiting question approval voice", Origin::Device,
+     "Spoken alerts"},
+    {"spoken_finished", Pane::Notifications, "Speak finished runs",
+     "speak spoken aloud finished done voice", Origin::Device, "Spoken alerts"},
+    {"dock_badge", Pane::Notifications, "Dock badge",
+     "dock badge count attention blocked waiting failed unread", Origin::Device,
+     "Dock"},
+    {"menu_bar_counts", Pane::Notifications,
+     "Show working, needs-you and your next meeting",
+     "menu bar chip working needs you meeting time counts status", Origin::Device,
+     "Menu bar"},
 
     {"usage_data", Pane::Permissions, "Send settings to your account",
      "sync push account share settings choices server web",
@@ -549,7 +571,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 30> kGaps{{
+inline constexpr std::array<Gap, 28> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log",
      "There is no Smart log surface to enable yet.", "smart log nodes", Badge::NotBuilt},
     {"gap_login", Pane::General, "Open Hanabi at login",
@@ -598,15 +620,11 @@ inline constexpr std::array<Gap, 30> kGaps{{
     {"gap_memory_budgets", Pane::Storage, "Memory budgets",
      "The transcript cache is a fixed handful of threads rather than a size you set.",
      "memory budget keep at most per conversation total retained", Badge::NotBuilt},
-    {"gap_quiet_preset", Pane::Notifications, "Quiet preset",
-     "Quiet hours are here. The one-tap preset that keeps only direct messages is not.",
-     "quiet preset dms mentions replies undo", Badge::NotBuilt},
-    {"gap_notification_categories", Pane::Notifications, "Reply from a notification",
-     "Banners open the conversation; they do not carry a reply field.",
-     "reply notification categories batch approvals", Badge::NotBuilt},
-    {"gap_spoken_alerts", Pane::Notifications, "Spoken alerts and run music",
-     "Nothing speaks or plays while a run works.",
-     "speak aloud spoken alerts music dock badge", Badge::NotBuilt},
+    {"gap_chat_notifications", Pane::Notifications, "Chat notifications",
+     "There is no chat here yet, so there are no direct messages to keep, no "
+     "chat unread in the badge, and no chat Do-not-disturb for speech to honour.",
+     "chat direct messages mentions replies unread do not disturb companion",
+     Badge::NotBuilt},
     {"gap_usage_data", Pane::Permissions, "Send usage data",
      "Hanabi sends no usage data, so there is no switch to turn off.",
      "usage telemetry analytics privacy dataset", Badge::Unavailable},

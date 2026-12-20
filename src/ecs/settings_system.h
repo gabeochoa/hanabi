@@ -1102,6 +1102,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name("settings_pane_title"));
 
+        if (pane == cat::Pane::Notifications)
+            render_notification_blocking(ctx, p, inner);
         render_origin_legend(ctx, p, pane, inner);
 
         // One card per section, the section's title outside and above it.
@@ -1456,7 +1458,40 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "changed_file_rows") render_changed_file_rows_row(ctx, parent, app);
         else if (id == "diff_cards") render_diff_cards_row(ctx, parent, app);
         else if (id == "minimap") render_minimap_row(ctx, parent, app);
+        else if (id == "quiet_preset") render_quiet_preset_row(ctx, parent, app);
         else if (id == "notify_show") render_notify_show_row(ctx, parent, app);
+        else if (id == "spoken_alerts")
+            render_notify_kind_row(ctx, parent, 21, "Speak notifications aloud",
+                                   "settings_spoken_alerts", Settings::get().get_spoken_alerts(),
+                                   [](bool v) {
+                                       Settings::get().set_spoken_alerts(v);
+                                       if (v) native_request_focus_permission();
+                                   });
+        else if (id == "spoken_blocked")
+            render_notify_kind_row(ctx, parent, 22, "Speak blocked runs",
+                                   "settings_spoken_blocked", Settings::get().get_spoken_blocked(),
+                                   [](bool v) { Settings::get().set_spoken_blocked(v); });
+        else if (id == "spoken_waiting")
+            render_notify_kind_row(ctx, parent, 23, "Speak runs waiting on you",
+                                   "settings_spoken_waiting", Settings::get().get_spoken_waiting(),
+                                   [](bool v) { Settings::get().set_spoken_waiting(v); });
+        else if (id == "spoken_finished")
+            render_notify_kind_row(ctx, parent, 24, "Speak finished runs",
+                                   "settings_spoken_finished", Settings::get().get_spoken_finished(),
+                                   [](bool v) { Settings::get().set_spoken_finished(v); });
+        else if (id == "run_music")
+            render_notify_kind_row(ctx, parent, 25, "Music while a run works",
+                                   "settings_run_music", Settings::get().get_run_music(),
+                                   [](bool v) { Settings::get().set_run_music(v); });
+        else if (id == "dock_badge")
+            render_notify_kind_row(ctx, parent, 26, "Dock badge",
+                                   "settings_dock_badge", Settings::get().get_dock_badge(),
+                                   [](bool v) { Settings::get().set_dock_badge(v); });
+        else if (id == "menu_bar_counts")
+            render_notify_kind_row(ctx, parent, 27,
+                                   "Show working, needs-you and your next meeting",
+                                   "settings_menu_bar_counts", Settings::get().get_menu_bar_counts(),
+                                   [](bool v) { Settings::get().set_menu_bar_counts(v); });
         else if (id == "notify_sound") render_notification_row(ctx, parent, app);
         else if (id == "quiet_hours") render_quiet_hours_row(ctx, parent, app);
         else if (id == "run_chime") render_run_chime_row(ctx, parent, app);
@@ -1529,7 +1564,26 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "notify_sound")
             help = "One chat can differ: right-click it and choose Sound to give it "
                    "its own tone, or Silent to keep its banners without the sound. "
-                   "A chat with no pick follows the switches on this page.";
+                   "A chat with no pick follows the switches on this page. "
+                   "\"Notify me when finished\", in the same menu, pops up once "
+                   "when its current run ends -- silently, unless that chat has "
+                   "a tone -- even with the finished switch below turned off.";
+        else if (id == "spoken_alerts")
+            help = "The Mac's voice says the kind and the thread's name, never a "
+                   "reply. A Focus silences it, turning this on is what asks "
+                   "for Focus permission, and a Sensitive thread contributes "
+                   "its kind alone.";
+        else if (id == "run_music")
+            help = "A quiet synthesised loop for the conversation in front of "
+                   "you, only while this app is.";
+        else if (id == "dock_badge")
+            help = "Attention and nothing else: blocked, waiting and failed. "
+                   "Muted, hidden, archived, snoozed and Sensitive threads "
+                   "never count.";
+        else if (id == "menu_bar_counts")
+            help = "Working and needs-you beside the menu-bar glyph. This "
+                   "client has no calendar yet, so no meeting time joins them; "
+                   "when one does it will be a time alone, never a name.";
         else if (id == "run_chime")
             help = "The tone your account carries, so a sound you picked on the web "
                    "is the one this Mac plays. Quiet hours still silence it.";
@@ -4638,6 +4692,104 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         real_segmented(ctx, parent, 159, {"Hidden", "Shown"}, on ? 1 : 0,
                        "settings_minimap",
                        [](int i) { Settings::get().set_show_minimap(i == 1); });
+    }
+
+    // Why macOS is blocking notifications, at the top of the pane that
+    // promises them. Never-asked, refused and a checkout build that cannot
+    // hold a grant are three different problems with three different fixes,
+    // and only one of them is in System Settings.
+    void render_notification_blocking(UIContext<InputAction>& ctx, Entity& parent,
+                                      float inner) {
+        const int state = native_permission_notifications();
+        if (state == 1) return;
+        const char* words =
+            state == 2   ? "macOS isn't allowing notifications from this app, so "
+                           "nothing below can post a banner. The chime still works."
+            : state == 3 ? "macOS hasn't been asked about notifications yet. The "
+                           "first banner this app tries to post is what asks."
+            : state == 4 ? "This copy runs from a checkout and can't hold a "
+                           "notification grant, so banners stay silent however "
+                           "the switches below stand. The chime is the cue it has."
+                         : "This Mac couldn't say whether notifications are allowed.";
+        auto card = div(ctx, mk(parent, 4),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(inner), children()})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_padding(Padding{.top = pixels(10), .right = pixels(16),
+                                      .bottom = pixels(10), .left = pixels(16)})
+                .with_margin(Margin{.top = pixels(10)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(12.0f)
+                .with_debug_name("settings_notification_blocking"));
+        const float held = active_col_w_;
+        active_col_w_ = inner - 32.0f;
+        help_line(ctx, card.ent(), 1, words, "settings_notification_blocking_words");
+        if (state == 2 &&
+            action_button(ctx, card.ent(), 2, "Open System Settings",
+                          "settings_notification_blocking_open"))
+            native_open_notifications_settings();
+        active_col_w_ = held;
+    }
+
+    // One press off, one press back. Undo appears only while the snapshot
+    // still stands, because a hand-edited pane isn't Quiet and there is no
+    // honest set to undo into.
+    void render_quiet_preset_row(UIContext<InputAction>& ctx, Entity& parent,
+                                 AppComponent& app) {
+        (void)app;
+        const bool quiet = Settings::get().notifications_are_quiet();
+        auto row = div(ctx, mk(parent, 120),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("settings_quiet_preset_row"));
+        int at = 1;
+        const auto press = [&](const char* label, const char* dbg, bool enabled) {
+            const float w =
+                std::ceil(theme::text_px(label, theme::type::SM)) + 24.0f;
+            auto btn = button(ctx, mk(row.ent(), at++),
+                ComponentConfig{}
+                    .with_label(label)
+                    .with_size(ComponentSize{pixels(w), pixels(24)})
+                    .with_margin(Margin{.right = pixels(8)})
+                    .with_custom_background(theme::button_secondary())
+                    .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
+                    .with_border(theme::border(), pixels(1.0f))
+                    .with_custom_text_color(enabled ? theme::text_primary()
+                                                    : theme::text_faint())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Center)
+                    .with_justify_content(JustifyContent::Center)
+                    .with_align_items(AlignItems::Center)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_disabled(!enabled)
+                    .with_corner_radius(6.0f)
+                    .with_debug_name(dbg));
+            anchor_control(btn.ent());
+            return enabled && static_cast<bool>(btn);
+        };
+        if (press("Quiet: session banners off", "settings_quiet_apply", !quiet))
+            Settings::get().apply_quiet_notifications();
+        if (Settings::get().can_undo_quiet() &&
+            press("Undo Quiet", "settings_quiet_undo", true))
+            Settings::get().undo_quiet_notifications();
+        if (press("Default notifications", "settings_quiet_defaults", true))
+            Settings::get().apply_default_notifications();
+        help_line(ctx, parent, 121,
+                  quiet ? "Applied. Session banners, the chime and spoken alerts "
+                          "are off; the Dock badge still counts. Moving any of "
+                          "those switches by hand ends Quiet, and Undo goes with it."
+                        : "One press turns the session kinds, the chime and spoken "
+                          "alerts off, and remembers the exact set it replaced. "
+                          "There is no chat here yet, so Quiet keeps nothing back.",
+                  "settings_quiet_help");
     }
 
     void render_notify_show_row(UIContext<InputAction>& ctx, Entity& parent,

@@ -1,0 +1,24 @@
+# "Notify me when finished" lives in the thread's own Notifications menu,
+# beside its tone, and the menu then offers the way back.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 20
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
+right_click_text "SKU backfill" under=sidebar
+wait_frames 8
+click_ui row_menu_notifications
+wait_frames 6
+expect_text "Notify me when finished"
+click_ui row_menu_finish_watch
+wait_frames 8
+expect_finish_watch t6 on
+right_click_text "SKU backfill" under=sidebar
+wait_frames 8
+click_ui row_menu_notifications
+wait_frames 6
+expect_text "Don't notify me when finished"
+click_ui row_menu_finish_watch
+wait_frames 8
+expect_finish_watch t6 off
+key ESCAPE

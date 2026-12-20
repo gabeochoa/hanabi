@@ -1856,9 +1856,9 @@ static void test_child_session_enters_bounded_hot_set_and_stays_muted() {
     const auto before = hanabi::notify::snapshot({{childId, Activity::Other}});
     const std::map<std::string, std::string> titles{
         {childId, children.value.front().title}};
-    CHECK(!hanabi::notify::native_event(before, {{childId, Activity::Blocked}},
-                                        titles, {childId})
-               .has_value());
+    CHECK(hanabi::notify::transitions(before, {{childId, Activity::Blocked}},
+                                      titles, {childId})
+              .empty());
 }
 
 static void test_session_overlays_reach_both_panes() {

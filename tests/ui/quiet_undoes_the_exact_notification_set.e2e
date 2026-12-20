@@ -1,0 +1,41 @@
+# Quiet in one press, Undo Quiet back to the exact set, and a hand edit
+# ending Quiet. The checkout-build notice stands at the top, because this
+# copy cannot hold a notification grant and the pane should say so.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"notifications","run_chime":true}
+# env: HANABI_TEST_OVERLAY=settings
+wait_frames 10
+expect_text "can't hold a notification grant"
+expect_notify_kind blocked on
+expect_notify_kind chime on
+click_ui settings_quiet_apply
+wait_frames 8
+expect_notify_kind quiet on
+expect_notify_kind blocked off
+expect_notify_kind waiting off
+expect_notify_kind finished off
+expect_notify_kind updates off
+expect_notify_kind chime off
+expect_notify_kind show on
+expect_notify_kind undo on
+click_ui settings_quiet_undo
+wait_frames 8
+expect_notify_kind quiet off
+expect_notify_kind blocked on
+expect_notify_kind chime on
+click_ui settings_quiet_apply
+wait_frames 8
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -4
+wait_frames 8
+click_ui settings_notify_blocked
+wait_frames 8
+expect_notify_kind blocked on
+expect_notify_kind undo off
+scroll_wheel 0 600
+wait_frames 8
+click_ui settings_quiet_defaults
+wait_frames 8
+expect_notify_kind blocked on
+expect_notify_kind chime off
+expect_notify_kind subagents on

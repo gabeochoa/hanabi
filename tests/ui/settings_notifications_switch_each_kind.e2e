@@ -11,6 +11,10 @@ expect_text "An app update is ready"
 expect_notify_kind finished on
 expect_notify_kind blocked on
 expect_notify_kind waiting on
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -4
+wait_frames 8
 click_ui settings_notify_finished
 wait_frames 8
 expect_notify_kind finished off

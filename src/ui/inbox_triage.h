@@ -1,5 +1,16 @@
 #pragma once
 
+// Inbox triage: twelve commands, each off by itself and each remappable,
+// sequences included. A master switch threw away the reason they ship off --
+// a plain letter that does something nobody asked for -- so the switches are
+// per command, and this file owns the table, the binding spelling, and what
+// a recorder must refuse.
+//
+// Collisions are checked in one spelling. A menu chord arrives here already
+// serialized the way shortcuts.h writes it ("cmd+shift+f"), a triage token
+// uses the same words when it carries modifiers, and the comparison is then a
+// string comparison rather than two tables hoping they agree.
+
 #include <array>
 #include <cstddef>
 #include <string>
@@ -8,7 +19,21 @@
 
 namespace hanabi::triage {
 
-enum class Command { Next, Previous, Open, Archive, Pin, Search, GoHome, GoPinned, GoArchived, Count };
+enum class Command {
+    Next,
+    Previous,
+    Open,
+    Archive,
+    Pin,
+    Select,
+    Search,
+    Snooze,
+    GoHome,
+    GoPinned,
+    GoArchived,
+    GoSnoozed,
+    Count
+};
 
 struct Definition {
     Command command;
@@ -22,13 +47,27 @@ inline constexpr std::array<Definition, static_cast<std::size_t>(Command::Count)
     {Command::Next, "next", "Next thread", "Moves the cursor down the thread list", "j"},
     {Command::Previous, "previous", "Previous thread", "Moves the cursor up the thread list", "k"},
     {Command::Open, "open", "Open thread", "Opens the thread under the cursor", "return"},
-    {Command::Archive, "archive", "Archive thread", "Archives the thread under the cursor", "e"},
+    {Command::Archive, "archive", "Archive thread",
+     "Archives the checked selection, or the thread under the cursor", "e"},
     {Command::Pin, "pin", "Pin or unpin thread", "Pins or unpins the thread under the cursor", "s"},
-    {Command::Search, "search", "Search threads", "Opens the thread search", "/"},
+    {Command::Select, "select", "Select thread",
+     "Starts selecting and checks or unchecks the thread under the cursor", "x"},
+    {Command::Search, "search", "Search threads", "Puts the keyboard in the sidebar search", "/"},
+    {Command::Snooze, "snooze", "Snooze thread",
+     "Snoozes the thread under the cursor until tomorrow morning", "b"},
     {Command::GoHome, "go_home", "Go to Home", "Shows the Home shelf", "g i"},
     {Command::GoPinned, "go_pinned", "Go to Pinned", "Shows the Pinned shelf", "g s"},
     {Command::GoArchived, "go_archived", "Go to Archived", "Shows the Archived shelf", "g e"},
+    {Command::GoSnoozed, "go_snoozed", "Go to Snoozed", "Shows the Snoozed shelf", "g b"},
 }};
+
+// The nine an older install's master switch covered. Select, snooze and
+// go-to-snoozed arrived with the per-command rows, so a reader who turned the
+// old master on doesn't silently gain three new letters.
+inline constexpr bool legacy(Command c) {
+    return c != Command::Select && c != Command::Snooze && c != Command::GoSnoozed &&
+           c != Command::Count;
+}
 
 inline const Definition& definition(Command c) {
     return kDefinitions[static_cast<std::size_t>(c)];
@@ -75,6 +114,10 @@ struct Resolved {
     bool matched() const { return command != Command::Count; }
 };
 
+// Only switched-on commands take part, which the caller says by handing back
+// an empty binding for the rest. A sequence's opening key waits and claims
+// the next key whatever it is, so "g e" can never archive and a mistyped
+// second key does nothing at all rather than falling through to a letter.
 template <typename BindingOf>
 Resolved resolve(std::string_view key, std::string_view pending, BindingOf binding_of) {
     Resolved out;
@@ -101,15 +144,79 @@ Resolved resolve(std::string_view key, std::string_view pending, BindingOf bindi
     return out;
 }
 
-inline std::string display(const Binding& b) {
-    if (b.empty()) return "Unassigned";
-    const auto word = [](const std::string& k) -> std::string {
-        if (k == "return") return "Return";
-        if (k == "/") return "/";
-        if (k.size() == 1 && k[0] >= 'a' && k[0] <= 'z') return std::string(1, static_cast<char>(k[0] - 'a' + 'A'));
-        return k;
-    };
-    return b.chorded() ? word(b.first) + " then " + word(b.second) : word(b.first);
+inline std::string display_token(std::string_view k) {
+    if (k == "return") return "Return";
+    if (k == "space") return "Space";
+    if (k == "tab") return "Tab";
+    if (k == "delete") return "Delete";
+    if (k.size() == 1 && k[0] >= 'a' && k[0] <= 'z')
+        return std::string(1, static_cast<char>(k[0] - 'a' + 'A'));
+    if (k.find('+') == std::string_view::npos) return std::string(k);
+    // A modified chord keeps the spelling the menu uses, made readable:
+    // "cmd+shift+f" reads as the chord a reader would say out loud.
+    std::string out;
+    std::size_t from = 0;
+    while (from <= k.size()) {
+        const std::size_t at = k.find('+', from);
+        const std::string_view part =
+            k.substr(from, at == std::string_view::npos ? k.size() - from : at - from);
+        if (!out.empty()) out += " ";
+        if (part == "cmd") out += "Cmd";
+        else if (part == "ctrl") out += "Ctrl";
+        else if (part == "opt") out += "Opt";
+        else if (part == "shift") out += "Shift";
+        else out += display_token(part);
+        if (at == std::string_view::npos) break;
+        from = at + 1;
+    }
+    return out;
 }
 
+inline std::string display(const Binding& b) {
+    if (b.empty()) return "Unassigned";
+    return b.chorded() ? display_token(b.first) + " then " + display_token(b.second)
+                       : display_token(b.first);
 }
+
+// A chord something else already answers, in this file's spelling.
+struct Held {
+    std::string chord;
+    std::string label;
+};
+
+struct Validation {
+    bool ok = false;
+    std::string explanation;
+};
+
+// What the recorder refuses, with the sentence the row shows. A held menu
+// chord wins over triage whatever triage says, so binding one would draw a
+// row that never fires; a plain key can't also open a sequence, because the
+// sequence claims the next key and the plain command would never be reached.
+template <typename BindingOf>
+Validation validate(Command command, const Binding& candidate, BindingOf binding_of,
+                    const std::vector<Held>& held) {
+    if (candidate.empty() || candidate.first == "escape" || candidate.second == "escape")
+        return {false, "Press a key, or two keys for a sequence. Escape cancels."};
+    for (const Held& h : held)
+        if (!h.chord.empty() && h.chord == candidate.first)
+            return {false, "That chord belongs to " + h.label +
+                                ", and a menu chord always answers first."};
+    for (const Definition& d : kDefinitions) {
+        if (d.command == command) continue;
+        const Binding other = binding_of(d.command);
+        if (other.empty()) continue;
+        if (other == candidate)
+            return {false, "Already used by " + std::string(d.label) + "."};
+        if (other.first == candidate.first && other.chorded() != candidate.chorded())
+            return {false, std::string(d.label) +
+                                (other.chorded()
+                                     ? " opens a sequence with that key, so it can't "
+                                       "also stand alone."
+                                     : " holds that key on its own, so it can't open "
+                                       "a sequence.")};
+    }
+    return {true, ""};
+}
+
+}  // namespace hanabi::triage

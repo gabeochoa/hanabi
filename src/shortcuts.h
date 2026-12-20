@@ -582,6 +582,14 @@ inline std::string key_name(int key) {
             return "Up";
         case DOWN:
             return "Down";
+        case HOME:
+            return "Home";
+        case END:
+            return "End";
+        case PAGE_UP:
+            return "Page Up";
+        case PAGE_DOWN:
+            return "Page Down";
         default:
             break;
     }
@@ -633,6 +641,10 @@ inline int key_from_token(std::string token) {
     if (token == "right") return afterhours::keys::RIGHT;
     if (token == "up") return afterhours::keys::UP;
     if (token == "down") return afterhours::keys::DOWN;
+    if (token == "home") return afterhours::keys::HOME;
+    if (token == "end") return afterhours::keys::END;
+    if (token == "page-up" || token == "page up") return afterhours::keys::PAGE_UP;
+    if (token == "page-down" || token == "page down") return afterhours::keys::PAGE_DOWN;
     if (token.size() >= 2 && token[0] == 'f') {
         const int n = std::atoi(token.c_str() + 1);
         if (n >= 1 && n <= 12) return afterhours::keys::F1 + n - 1;
@@ -671,6 +683,8 @@ inline std::string serialize(Shortcut shortcut) {
         return static_cast<char>(std::tolower(c));
     });
     if (key == "forward delete") key = "forward-delete";
+    if (key == "page up") key = "page-up";
+    if (key == "page down") key = "page-down";
     add(key);
     return out;
 }

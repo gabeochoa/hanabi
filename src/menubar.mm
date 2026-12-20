@@ -44,6 +44,8 @@ static std::atomic<unsigned char> g_recorded_modifiers{0};
 static NSStatusItem* g_status_item = nil;
 static NSMenuItem* g_status_row = nil;   // the live "N blocked on you" row
 static int g_last_blocked = -1;          // change-guard for menubar_set_blocked
+static std::string g_chip;
+static bool g_chip_shown = false;
 static NSMenu* g_main_menu = nil;
 static std::array<NSMenuItem*, hanabi::shortcuts::kDefinitions.size()>
     g_command_items{};
@@ -396,6 +398,35 @@ static NSString* title_for_blocked(int n) {
     return kGlyph;
 }
 
+static int g_mm3_state_forward = -1;
+static void refresh_status_title() {
+    if (g_status_item == nil) return;
+    const int n = g_last_blocked < 0 ? 0 : g_last_blocked;
+    if (g_chip_shown) {
+        // The chip replaces the bare blocked count rather than standing
+        // beside it: two numbers for overlapping sets is a puzzle.
+        NSString* chip = [NSString stringWithUTF8String:g_chip.c_str()];
+        g_status_item.button.title =
+            g_mm3_state_forward == 1
+                ? ([chip length] ? [NSString stringWithFormat:@" %@", chip] : @"")
+                : ([chip length] ? [NSString stringWithFormat:@"%@ %@", kGlyph, chip]
+                                 : kGlyph);
+        return;
+    }
+    g_status_item.button.title =
+        g_mm3_state_forward == 1
+            ? (n > 0 ? [NSString stringWithFormat:@" %d", n] : @"")
+            : title_for_blocked(n);
+}
+void menubar_set_chip(const char* text) {
+    const bool shown = text != nullptr;
+    const std::string next = shown ? text : "";
+    if (shown == g_chip_shown && next == g_chip) return;
+    g_chip_shown = shown;
+    g_chip = next;
+    @autoreleasepool { refresh_status_title(); }
+}
+
 // Compose the live status-row label.
 static NSString* status_for_blocked(int n) {
     if (n > 0) return [NSString stringWithFormat:@"%d blocked on you", n];
@@ -658,18 +689,18 @@ void menubar_set_mm3(bool on) {
     @autoreleasepool {
         if (g_status_item == nil) return;
         g_mm3_state = on ? 1 : 0;
+        g_mm3_state_forward = g_mm3_state;
         g_mm3.active = on;
         if (!on) {
             mm3_restart();  // stops the timer
             g_status_item.button.image = nil;
-            g_status_item.button.title = title_for_blocked(g_last_blocked < 0 ? 0 : g_last_blocked);
+            refresh_status_title();
             return;
         }
         mm3_observe_once();
         g_mm3.appActive = [NSApp isActive];
         g_status_item.button.imagePosition = NSImageLeft;
-        const int n = g_last_blocked < 0 ? 0 : g_last_blocked;
-        g_status_item.button.title = n > 0 ? [NSString stringWithFormat:@" %d", n] : @"";
+        refresh_status_title();
         mm3_restart();
         if (native_log())
             NSLog(@"menubar: mm3 face %.1fx%.1f template=%d", g_status_item.button.image.size.width,
@@ -692,8 +723,7 @@ void menubar_set_blocked(int n) {
     @autoreleasepool {
         if (g_status_item == nil) return;
         g_last_blocked = n;
-        g_status_item.button.title = g_mm3_state == 1 ? (n > 0 ? [NSString stringWithFormat:@" %d", n] : @"")
-                                                      : title_for_blocked(n);
+        refresh_status_title();
         if (g_status_row != nil) g_status_row.title = status_for_blocked(n);
         // Chatty (fires on every blocked-count change) — silent unless
         // HANABI_NATIVE_LOG=1 (Gabe: turn off the working-as-expected logging).

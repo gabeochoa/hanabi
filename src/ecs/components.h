@@ -1159,6 +1159,20 @@ struct AppComponent : public afterhours::BaseComponent {
     int globalRecording = -1;
     std::string globalMessage;
     std::string shortcutMessage;
+    std::string shortcutsFilter;
+    int triageRecording = -1;
+    std::string triageRecordingFirst;
+    float triageRecordingWait = 0.0f;
+    std::string triageMessage;
+    // A pane resize a chord asked for, serviced where the shell frame and
+    // its dividers are computed. Axis and direction in points.
+    struct PaneNudge { bool row = true; float points = 0.0f; };
+    std::optional<PaneNudge> requestPaneNudge;
+    // The per-pane journey Back and Forward walk, and the day jump a chord
+    // asked the transcript for.
+    std::map<int, std::vector<std::string>> paneJourney;
+    std::map<int, int> paneJourneyAt;
+    int requestDayStep = 0;
 
     // The command palette (Cmd+K): a query and a cursor over the rows it
     // ranks. Its state lives here rather than in the system's own locals
@@ -3160,7 +3174,8 @@ inline hanabi::ask::KeyOwnership key_ownership(const AppComponent& app,
                                                bool tabMenuOpen) {
     hanabi::ask::KeyOwnership own;
     own.modalSheet = overlay_up(app);
-    own.recordingShortcut = app.shortcutRecording >= 0;
+    own.recordingShortcut = app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
+                           app.globalRecording >= 0;
     own.transientUi = app.rowMenuOpen || app.messageMenuOpen ||
                       tabMenuOpen ||
                       app.any_find_open() || composer_strip_surface_up(app);
@@ -3171,7 +3186,8 @@ inline unsigned keyboard_surfaces_up(const AppComponent& app,
                                      bool tabMenuOpen) {
     unsigned surfaces = 0;
     if (overlay_up(app)) surfaces |= model::kSurfaceModalSheet;
-    if (app.shortcutRecording >= 0)
+    if (app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
+        app.globalRecording >= 0)
         surfaces |= model::kSurfaceRecordingShortcut;
     if (app.rowMenuOpen) surfaces |= model::kSurfaceRowMenu;
     if (tabMenuOpen) surfaces |= model::kSurfaceTabMenu;

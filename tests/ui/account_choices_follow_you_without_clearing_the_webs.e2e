@@ -13,6 +13,10 @@ expect_text "On your MM3 account"
 
 # Moving the chime here writes it back with everything else intact. The
 # level stays "open" rather than flattening to a default.
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -10
+wait_frames 8
 click_ui settings_run_chime
 wait_frames 20
 expect_overlay_write preferences {notifications:{inAppWaiting:false,meetingReminderLead:10,sound:off,turnComplete:open}}
