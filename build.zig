@@ -702,7 +702,11 @@ pub fn build(b: *std.Build) void {
         r.setCwd(b.path("."));
         r.has_side_effects = true;
         for (run_by_default) |n| r.step.dependOn(installed.get(n).?);
-        r.step.dependOn(b.getInstallStep());
+        // Deliberately NOT the app install. No unit test reads
+        // output/hanabi.exe -- they link the sources they test and read
+        // resources/ from the tree -- so depending on it made a cold
+        // `zig build unit` compile main.cpp, which is the single longest
+        // object in the project, before running a test that never opens it.
         unit.dependOn(&r.step);
     }
 
