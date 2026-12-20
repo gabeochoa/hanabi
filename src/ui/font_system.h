@@ -15,6 +15,11 @@ struct FontManager;
 
 namespace hanabi::fonts {
 
+// The bundled mono face's own point-to-pixel scale (its hhea ascender less
+// descender, over the em). Code used to borrow the chrome face's scale,
+// which made a 12pt block's size depend on which face the sidebar wore.
+inline constexpr float kMonoPointScale = 1.32f;
+
 struct Choice {
     std::string key;
     std::string label;

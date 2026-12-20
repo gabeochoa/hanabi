@@ -33,6 +33,7 @@ enum class Tok {
     String,    // quoted runs, including their quotes
     Comment,   // to end of line, or a whole block comment
     Number,    // numeric literals
+    Property,   // a shell variable, quoted or bare
     Punct,     // brackets and operators
 };
 
@@ -280,7 +281,33 @@ inline std::vector<Run> scan(Lang lang, const std::string& line, State& st) {
                 }
                 ++j;
             }
-            out.push_back(Run{i, j - i, Tok::String});
+            // A shell variable inside double quotes is the moving part of
+            // the command, and the reference paints it as a property rather
+            // than letting it hide in the string. Single quotes don't
+            // expand anything, so they keep the string whole.
+            if (lang == Lang::Shell && c == '"') {
+                size_t at = i;
+                for (size_t k = i + 1; k < j;) {
+                    if (line[k] == '$' && k + 1 < j &&
+                        (detail::word_char(line[k + 1]) || line[k + 1] == '{')) {
+                        size_t e = k + 1;
+                        if (line[e] == '{') {
+                            while (e < j && line[e] != '}') ++e;
+                            if (e < j) ++e;
+                        } else {
+                            while (e < j && detail::word_char(line[e])) ++e;
+                        }
+                        if (k > at) out.push_back(Run{at, k - at, Tok::String});
+                        out.push_back(Run{k, e - k, Tok::Property});
+                        at = k = e;
+                    } else {
+                        ++k;
+                    }
+                }
+                if (j > at) out.push_back(Run{at, j - at, Tok::String});
+            } else {
+                out.push_back(Run{i, j - i, Tok::String});
+            }
             i = j;
             continue;
         }
@@ -302,6 +329,8 @@ inline std::vector<Run> scan(Lang lang, const std::string& line, State& st) {
             while (j < n && detail::word_char(line[j])) ++j;
             const std::string_view w(line.data() + i, j - i);
             Tok tok = Tok::Plain;
+            if (lang == Lang::Shell && w.size() > 1 && w.front() == '$')
+                tok = Tok::Property;
             switch (lang) {
                 case Lang::C:
                     if (detail::in_list(w, detail::c_keywords()))
@@ -328,8 +357,10 @@ inline std::vector<Run> scan(Lang lang, const std::string& line, State& st) {
                     break;
                 }
                 case Lang::Json:
+                    // true, false and null are the language's own words,
+                    // not type names somebody declared.
                     if (detail::in_list(w, detail::json_types()))
-                        tok = Tok::Type;
+                        tok = Tok::Keyword;
                     break;
                 case Lang::Yaml:
                     // A YAML key is whatever sits before the colon at this

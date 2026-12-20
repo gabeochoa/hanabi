@@ -81,6 +81,16 @@ inline std::string to_tsv(const Rows& rows) {
     return out;
 }
 
+// One row's height from the most lines any cell in it takes. The header
+// pads 6 either side of a 15pt line and a body row 4 either side of 16,
+// which is the reference's 27 and 24 when nothing wraps -- and a header
+// that wraps grows instead of truncating its column's name away.
+inline float row_height(int lines, bool header) {
+    if (lines < 1) lines = 1;
+    return header ? 12.0f + 15.0f * static_cast<float>(lines)
+                  : 8.0f + 16.0f * static_cast<float>(lines);
+}
+
 inline float natural_width(const Rows& rows, float charPx, float cellPad) {
     std::size_t cols = 0;
     for (const auto& r : rows) cols = r.size() > cols ? r.size() : cols;

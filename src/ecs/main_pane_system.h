@@ -14205,8 +14205,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // 10 in from the block.
     static constexpr float kCodeChrome = 10.0f + 2.0f * 10.0f;
     static float code_font_px() {
-        return 12.0f * (message_face_ref().empty() ? theme::type::point_scale()
-                                                   : chrome_scale_ref());
+        // Twelve points in the mono face's own scale, at the window's zoom.
+        // Code doesn't take a side's prose size, and it shouldn't take the
+        // chrome face's scale either: both made the block's size depend on
+        // choices that weren't about code.
+        return 12.0f * hanabi::fonts::kMonoPointScale *
+               static_cast<float>(text_zoom());
     }
     static bool shell_lang(const std::string& lang) {
         return lang == "BASH" || lang == "SH" || lang == "SHELL" ||
@@ -14353,7 +14357,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // text (Gabe: "lets render markdown as table here"). Detection + geometry
     // are shared by render + measure so the virtualization mirror stays exact.
     static constexpr float kTableRowH = 24.0f;    // a body row: 16 line + 4 either side
-    static constexpr float kTableHeaderH = 28.0f;
+    static constexpr float kTableHeaderH = 27.0f;  // 15 line + 6 either side
     static constexpr float kTableVMargin = 0.0f;  // the block gap carries the air
 
     // Split a "| a | b | c |" row into trimmed cells (drops the leading/trailing
@@ -14427,8 +14431,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         return p;
     }
-    // Height of a table with `nRows` rendered rows (header counts as a row).
-    // +1px for the hairline divider drawn under the header (when there's a body).
     static float table_h(int nRows) {
         if (nRows < 1) nRows = 1;
         return kTableVMargin + kTableHeaderH +
@@ -14440,6 +14442,112 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static int table_rows_drawn(const std::vector<std::vector<std::string>>& rows, bool expanded) {
         const auto cap = hanabi::md_table_ops::cap_rows(static_cast<int>(rows.size()), expanded);
         return cap.shown + (cap.hidden > 0 ? 1 : 0);
+    }
+    // The order body rows draw in, asked by the measure as well as the
+    // draw: a capped table that sorts shows a different set of rows, and
+    // rows aren't all the same height any more.
+    static std::vector<std::size_t> table_order(
+        const std::vector<std::vector<std::string>>& rows,
+        const std::string& tableKey, bool live,
+        std::pair<int, int>* sort_out = nullptr) {
+        std::pair<int, int> sort{-1, 0};
+        if (AppComponent* app = live ? nullptr : app_singleton();
+            app != nullptr && !tableKey.empty()) {
+            const auto it = app->tableSorts.find(tableKey);
+            if (it != app->tableSorts.end()) sort = it->second;
+        }
+        if (sort_out) *sort_out = sort;
+        if (sort.first >= 0 && sort.second != 0)
+            return hanabi::md_table_ops::sorted_rows(
+                rows, static_cast<std::size_t>(sort.first), sort.second > 0);
+        std::vector<std::size_t> order;
+        for (std::size_t i = 1; i < rows.size(); ++i) order.push_back(i);
+        return order;
+    }
+    // A table's real geometry at a width. Cells wrap when the table fits
+    // its lane, so a narrow pane grows the header instead of truncating a
+    // column's name to "Before n..." -- the one place the review found
+    // Hanabi destroying information rather than restyling it. A table too
+    // wide for its lane still scrolls sideways at its natural width, and
+    // there a cell keeps one line. One function for measure and draw, or
+    // every spacer below a wrapped table would be placed from a guess.
+    struct TableLayout {
+        float avail_w = 0.0f;
+        float grid_w = 0.0f;
+        float col_w = 0.0f;
+        bool wide = false;
+        std::vector<float> row_h;  // by original row, header first
+        float total = 0.0f;
+    };
+    static TableLayout table_layout(
+        const std::vector<std::vector<std::string>>& rows, float textW,
+        bool expanded, const std::vector<std::size_t>& order) {
+        TableLayout out;
+        if (rows.empty()) return out;
+        std::size_t nCols = 0;
+        for (const auto& r : rows) nCols = std::max(nCols, r.size());
+        if (nCols == 0) nCols = 1;
+        const float naturalW =
+            hanabi::md_table_ops::natural_width(rows, 6.1f, 16.0f);
+        out.avail_w = std::max(40.0f, textW - 10.0f);
+        out.wide = naturalW > out.avail_w + 0.5f;
+        out.grid_w = out.wide ? naturalW : out.avail_w;
+        out.col_w = out.grid_w / static_cast<float>(nCols);
+        out.row_h.assign(rows.size(), kTableRowH);
+        for (std::size_t ri = 0; ri < rows.size(); ++ri) {
+            const bool header = ri == 0;
+            int lines = 1;
+            if (!out.wide) {
+                for (const std::string& cell : rows[ri]) {
+                    const std::string visible = md_visible(cell);
+                    if (visible.empty()) continue;
+                    // count_lines takes two 5pt insets off what it's
+                    // given; a cell pads 8 either side, so it gets the
+                    // column less the 6 that leaves.
+                    lines = std::max(lines, count_lines(
+                        visible, out.col_w - 6.0f,
+                        header ? theme::type::TABLE_HEADER
+                               : theme::type::TABLE_BODY));
+                }
+            }
+            out.row_h[ri] = hanabi::md_table_ops::row_height(lines, header);
+        }
+        const auto cap = hanabi::md_table_ops::cap_rows(
+            static_cast<int>(rows.size()), expanded);
+        out.total = out.row_h[0];
+        for (int slot = 1; slot < cap.shown; ++slot) {
+            const std::size_t ri =
+                order[static_cast<std::size_t>(slot - 1)];
+            out.total += out.row_h[ri];
+        }
+        if (cap.hidden > 0) out.total += kTableRowH;
+        return out;
+    }
+    static float table_h(const std::vector<std::vector<std::string>>& rows,
+                         float textW, bool expanded,
+                         const std::string& tableKey, bool live) {
+        return table_layout(rows, textW, expanded,
+                            table_order(rows, tableKey, live))
+            .total;
+    }
+    // The width at which a table's cells all hold one line and the table
+    // stops scrolling, in the wrap units the render cache reasons in.
+    static float table_natural_advance(
+        const std::vector<std::vector<std::string>>& rows) {
+        if (rows.empty()) return 0.0f;
+        std::size_t nCols = 0;
+        for (const auto& r : rows) nCols = std::max(nCols, r.size());
+        if (nCols == 0) return 0.0f;
+        float widest = 0.0f;
+        for (std::size_t ri = 0; ri < rows.size(); ++ri)
+            for (const std::string& cell : rows[ri])
+                widest = std::max(widest, line_advance(
+                    md_visible(cell), ri == 0 ? theme::type::TABLE_HEADER
+                                              : theme::type::TABLE_BODY));
+        const float grid = std::max(
+            static_cast<float>(nCols) * (widest + 16.0f),
+            hanabi::md_table_ops::natural_width(rows, 6.1f, 16.0f));
+        return grid + 10.0f - 2.0f * afterhours::ui::kTextInset;
     }
 
     // ---- Markdown headings (H1-H4) --------------------------------------
@@ -14551,8 +14659,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     // The same for a RICH body: one segment walk, mirroring rich_body_h's --
     // a heading line is measured at its heading font, a paragraph line as
-    // md_visible() at the body font, and tables and code blocks contribute
-    // nothing because their heights do not depend on the width. Any line
+    // md_visible() at the body font, and a table contributes the width at
+    // which its cells stop wrapping. Any line
     // this over-measures (a trailing space, say) only makes the rule fire
     // later; it cannot make it fire wrongly, because the counter's own probe
     // on that line measures a prefix of what is measured here.
@@ -14577,6 +14685,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (is_table_start(body, start)) {
                 std::vector<std::vector<std::string>> rows;
                 start = scan_table(body, start, &rows);
+                // A table wraps its cells now, so it has a width below
+                // which it grows. Without this the cache would serve a
+                // narrow height at every wider width.
+                widest = std::max(widest, table_natural_advance(rows));
                 continue;
             }
             if (!is_code_fence(line)) {
@@ -14682,7 +14794,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return std::max(40.0f, w);
     }
 
-    static float rich_body_h(const std::string& bodyIn, float textW) {
+    static float rich_body_h(const std::string& bodyIn, float textW,
+                             bool live = false) {
         hanabi::prof::Scope _p("text.rich_body_h");
         // A paragraph under a list gets a paragraph's gap (ui/md_list_gap.h);
         // render_rich_body applies the same rule, so measure and draw agree.
@@ -14705,9 +14818,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (is_table_start(body, start)) {
                 std::vector<std::vector<std::string>> rows;
                 size_t p = scan_table(body, start, &rows);
+                const std::string tkey = table_key(rows, tableSeg);
                 const bool expanded = app_singleton() != nullptr &&
-                                      app_singleton()->expandedTables.count(table_key(rows, tableSeg)) != 0;
-                h += table_h(table_rows_drawn(rows, expanded));
+                                      app_singleton()->expandedTables.count(tkey) != 0;
+                h += table_h(rows, textW, expanded, tkey, live);
+                // A table's height moves with the width now, and the
+                // cells counted at their columns can't say where the
+                // body's own answer stops holding. Hold this width
+                // exactly, the way a styled line does.
+                if (hanabi::text::FitInterval* sink = fit_interval_sink()) {
+                    const float w = text_wrap_width(textW);
+                    sink->merge(hanabi::text::FitInterval{
+                        w, std::nextafter(w, std::numeric_limits<float>::infinity())});
+                }
                 prevSeg = Seg::Table;
                 ++tableSeg;
                 start = p;
@@ -14934,7 +15057,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ScopedFitSink sink(&holds);
             r.line_count = count_lines(r.body, textW);  // logical lines (for fold)
             r.wrap_w = textW;
-            r.height = rich ? rich_body_h(r.body, textW)
+            r.height = rich ? rich_body_h(r.body, textW, isLive)
                             : flat_body_h(r.body, textW);
         }
         if (isLive && r.body.empty()) {
@@ -15708,11 +15831,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (nCols == 0) nCols = 1;
         const auto cap = hanabi::md_table_ops::cap_rows(static_cast<int>(rows.size()), expanded);
         const int nRows = cap.shown;
-        const int drawnRows = table_rows_drawn(rows, expanded);
-        const float naturalW = hanabi::md_table_ops::natural_width(rows, 6.1f, 16.0f);
-        const float availW = std::max(40.0f, textW - 10.0f);
-        const bool wide = naturalW > availW + 0.5f;
-        const float gridW = wide ? naturalW : availW;
         // Sorting: ascending, descending, then the agent's order again. A
         // table still arriving keeps the agent's order and offers no sort,
         // the way the reference limits it to settled rows: rows landing
@@ -15720,20 +15838,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // the row they were watching arrive.
         AppComponent* sortApp = liveBody_ ? nullptr : app_singleton();
         std::pair<int,int> sort{-1,0};
-        if (sortApp && !tableKey.empty()) {
-            const auto it = sortApp->tableSorts.find(tableKey);
-            if (it != sortApp->tableSorts.end()) sort = it->second;
-        }
-        std::vector<std::size_t> order;
-        if (sort.first >= 0 && sort.second != 0)
-            order = hanabi::md_table_ops::sorted_rows(rows, static_cast<std::size_t>(sort.first), sort.second > 0);
-        else for (std::size_t i=1;i<rows.size();++i) order.push_back(i);
-        const float colW = gridW / static_cast<float>(nCols);
+        const std::vector<std::size_t> order =
+            table_order(rows, tableKey, liveBody_, &sort);
+        const TableLayout layout = table_layout(rows, textW, expanded, order);
+        const float availW = layout.avail_w;
+        const bool wide = layout.wide;
+        const float gridW = layout.grid_w;
+        const float colW = layout.col_w;
 
         auto frame = div(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(availW),
-                                         pixels(table_h(drawnRows) -
+                                         pixels(layout.total -
                                                 2.0f * kTableVMargin)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
@@ -15746,7 +15862,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto grid = div(ctx, mk(frame.ent(), 1),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(gridW),
-                                         pixels(table_h(drawnRows) -
+                                         pixels(layout.total -
                                                 2.0f * kTableVMargin)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
@@ -15783,10 +15899,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         for (int slot = 0; slot < nRows; ++slot) {
             const int ri = slot == 0 ? 0 : static_cast<int>(order[static_cast<std::size_t>(slot-1)]);
             const bool header = (slot == 0);
-            const float rowH = header ? kTableHeaderH : kTableRowH;
-            auto rowDiv = div(ctx, mk(grid.ent(), 1 + slot * 2),
-                ComponentConfig{}
-                    .with_size(ComponentSize{percent(1.0f), pixels(kTableRowH)})
+            const float rowH = layout.row_h[static_cast<std::size_t>(ri)];
+            // The grid's own corners don't clip its children, so the outer
+            // rows carry them. Without this the header fill started at
+            // full width and the table's top was dead square while its
+            // bottom rounded. The row box also takes the row's real
+            // height: it used to take a body row's whatever it held, and
+            // the header's extra points landed as padding under the last
+            // row instead.
+            const bool last = slot == nRows - 1 && cap.hidden <= 0;
+            auto rowCfg = ComponentConfig{}
+                    .with_size(ComponentSize{percent(1.0f), pixels(rowH)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -15799,8 +15922,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             ? theme::over_opacity(theme::color::kWhite,
                                   theme::over_opacity(theme::color::kBlack, theme::roles().bot, 0.15), 0.03)
                             : theme::over_opacity(theme::color::kBlack, theme::roles().bot, 0.15)))
-                    .with_roundness(0.0f)
-                    .with_debug_name("md_table_row"));
+                    .with_corner_radius(header || last ? 8.0f : 0.0f)
+                    .with_rounded_corners(std::bitset<4>(
+                        (header ? 0b1100 : 0) | (last ? 0b0011 : 0)))
+                    .with_debug_name("md_table_row");
+            auto rowDiv = div(ctx, mk(grid.ent(), 1 + slot * 2), rowCfg);
             for (size_t ci = 0; ci < nCols; ++ci) {
                 std::string cell =
                     ci < rows[ri].size() ? rows[ri][ci] : std::string();
@@ -15811,9 +15937,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 std::string label = cip.visible;
                 if (header && sort.first == static_cast<int>(ci) && sort.second != 0)
                     label += sort.second > 0 ? " \xe2\x86\x91" : " \xe2\x86\x93";
+                const std::string drawn =
+                    wide ? fmtutil::ellipsize(label, budget + 2) : label;
                 auto cellCfg = ComponentConfig{}
-                        .with_label(fmtutil::ellipsize(label, budget + 2))
+                        .with_label(drawn)
                         .with_size(ComponentSize{pixels(colW), pixels(rowH)})
+                        .with_line_height(pixels(header ? 15.0f : 16.0f))
+                        .with_text_overflow(wide ? TextOverflow::Ellipsis
+                                                 : TextOverflow::Wrap)
                         .with_text_inset(8.0f, 0.0f)
                         .with_transparent_bg()
                         .with_custom_text_color(header ? theme::highlight()
@@ -15825,7 +15956,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_debug_name("md_table_cell");
                 cellCfg = in_message_face(cellCfg, header ? theme::type::TABLE_HEADER
                                                           : theme::type::TABLE_BODY);
-                if (!header && cip.visible == label) cellCfg = cellCfg.with_styled_label(cip.spans);
+                if (!header && drawn == label) cellCfg = cellCfg.with_styled_label(cip.spans);
                 Entity* cellEnt = nullptr;
                 if (header && rows.size() > 2 && !tableKey.empty() && sortApp) {
                     cellCfg = cellCfg.with_cursor(afterhours::ui::CursorType::Pointer)
@@ -15834,6 +15965,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         if (sort.first != static_cast<int>(ci)) sortApp->tableSorts[tableKey] = {static_cast<int>(ci), 1};
                         else if (sort.second > 0) sortApp->tableSorts[tableKey] = {static_cast<int>(ci), -1};
                         else sortApp->tableSorts.erase(tableKey);
+                        model::transcript_ledgers().mark_all_dirty();
                     }
                 } else {
                     cellEnt = &div(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg).ent();
@@ -15872,6 +16004,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             case hanabi::syntax::Tok::String: return theme::syntax_string();
             case hanabi::syntax::Tok::Comment: return theme::syntax_comment();
             case hanabi::syntax::Tok::Number: return theme::syntax_number();
+            case hanabi::syntax::Tok::Property: return theme::syntax_property();
             case hanabi::syntax::Tok::Punct: return theme::syntax_punct();
             case hanabi::syntax::Tok::Plain: break;
         }
@@ -16453,7 +16586,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(diffCard ? 260 : 120), pixels(14)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::MICRO)
+                .with_font_size(caption_px())
                 .with_font_weight(theme::type::EMPHASIS)
                 .with_text_inset(0.0f, 0.0f)
                 .with_text_overflow(TextOverflow::Ellipsis)
@@ -16505,7 +16638,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_transparent_bg()
                         .with_custom_hover_bg(theme::hover_over(theme::code_bg()))
                         .with_custom_text_color(theme::text_secondary())
-                        .with_font_size(theme::type::MICRO)
+                        .with_font_size(caption_px())
                         .with_font_weight(theme::type::EMPHASIS)
                         .with_text_inset(0.0f, 0.0f)
                         .with_alignment(TextAlignment::Right)
@@ -16631,6 +16764,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{
                         percent(1.0f),
                         pixels(code_line_pitch())})
+                    // The mono face's pixel height is taller than the
+                    // pitch, and a label drops a line that doesn't fit
+                    // its box rather than clipping it. Naming the line
+                    // height is what keeps the code on screen.
+                    .with_line_height(pixels(code_line_pitch()))
                     .with_transparent_bg()
                     .with_custom_text_color(lineInk)
                     .with_text_inset(0.0f, 0.0f)
@@ -17079,7 +17217,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 const std::string tkey = table_key(rows, tableSeg++);
                 const bool expanded = app_singleton() != nullptr &&
                                       app_singleton()->expandedTables.count(tkey) != 0;
-                const float blockH = table_h(table_rows_drawn(rows, expanded));
+                const float blockH = table_h(rows, textW, expanded, tkey, liveBody_);
                 const float segTop = y;
                 const float segBot = y + blockH;
                 y = segBot;
@@ -17413,7 +17551,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_debug_name("md_marker");
                     if (kind == hanabi::md::BlockKind::Ordered) {
                         mark = in_message_face(mark.with_label(block.marker), theme::type::BODY)
-                            .with_text_inset(prose_inset_x(), 0.0f)
+                            .with_text_inset(prose_inset_x() + 14.0f * static_cast<float>(level), 0.0f)
                             .with_line_height(pixels(line_pitch()))
                             .with_custom_text_color(theme::text_primary())
                             .with_alignment(TextAlignment::Left);
@@ -17426,8 +17564,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                                         theme::roles().bot, 0.55));
                             } else {
                                 (void)level;
+                                // Six points right of where it was, and a
+                                // little larger: at two points across with
+                                // no antialiasing a disc reads as a square,
+                                // and it sat far enough from its words to
+                                // look detached from them.
                                 afterhours::draw_circle_v(
-                                    {r.x + r.width - 11.5f, r.y + line_pitch() * 0.5f + 1.0f},
+                                    {r.x + r.width - 5.5f, r.y + line_pitch() * 0.5f + 1.0f},
                                     2.0f, theme::text_secondary());
                             }
                         });
@@ -17514,7 +17657,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // not the probe is on. `compare` returning early was doing nothing
         // for the price of the work it was handed.
         if (hanabi::mprobe::on())
-            hanabi::mprobe::compare("richbody", rich_body_h(shown, textW),
+            hanabi::mprobe::compare("richbody", rich_body_h(shown, textW, liveBody_),
                                     y - probeStartY);
     }
 
@@ -19239,10 +19382,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const std::string c = fmtutil::clock_time_12(at);
             if (!c.empty()) line += " \xe2\x80\x94 " + c;
         }
-        theme::Color ink = metadata_ink(theme::roles().stamp);
-        if (!backdrop_drawing()) ink.a = static_cast<unsigned char>(std::lround(0.40*255));
-        // Wake sentences stay full stamp even on flat canvas.
-        if (text.rfind("Woke up",0)==0) ink = stamp_ink();
+        // Full stamp, held over a backdrop. The reference keeps a work
+        // sentence at 40% on the flat canvas, and that composite sits near
+        // 2.5:1 -- well under the bar its own secondary ink is held to, and
+        // in the comparison the header describing the most active thing in
+        // the thread was the faintest thing on screen, with the chevron
+        // beside it brighter than the words. This is one place not to match
+        // a film pixel: the stamp is already the quiet ink, and dimming it
+        // again only spends legibility.
+        const theme::Color ink = stamp_ink();
         div(ctx, mk(head.ent(),2), haloed(ComponentConfig{}.with_label(line)
             .with_size(ComponentSize{pixels(std::max(40.0f,rowW-28.0f)),pixels(13)})
             .with_transparent_bg().with_custom_text_color(ink)
