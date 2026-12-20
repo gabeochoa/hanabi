@@ -632,9 +632,16 @@ inline void materialize_layout(TabStripComponent& strip, AppComponent& app, bool
     for (std::size_t i = 0; i < panes.size(); ++i) {
         Pane& pane = app.panes[i];
         if (panes[i].selected.empty()) reset_pane_to(pane, "");
-        else if (pane.selectedId != panes[i].selected || !pane.openSession)
+        else if (pane.selectedId != panes[i].selected)
             retarget_split_pane(pane, panes[i].selected);
-        else if (refresh) pane.requestOpenId = panes[i].selected;
+        else if (!pane.openSession && pane.requestOpenId.empty() &&
+                 pane.transcriptLoadingId.empty())
+            retarget_split_pane(pane, panes[i].selected);
+        // Only the warm-opened cached thread needs its background refresh; a
+        // pane that loaded normally in these frames does not need reloading
+        // under the reader.
+        else if (refresh && pane.openSession && panes[i].selected == app.restoreActiveId)
+            pane.requestOpenId = panes[i].selected;
     }
     for (std::size_t i = panes.size(); i < app.panes.size(); ++i) release_pane(app.panes[i]);
 

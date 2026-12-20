@@ -401,6 +401,11 @@ static void test_migration_from_the_flat_model() {
     doc = M::layout_migrate_legacy(older);
     CHECK_EQ(panes(doc), "t1,t2,t3");
     CHECK_EQ(shown(doc), "t2");
+    // The focused pane could be another pane than the active tab's.
+    older.splitOpen = true;
+    older.activeTab = "t1";
+    doc = M::layout_migrate_legacy(older);
+    CHECK(M::layout_focused_pane(*doc.live_window()) == 1);
     M::LegacyLayout last;
     last.lastSession = "t9";
     CHECK_EQ(panes(M::layout_migrate_legacy(last)), "t9");
