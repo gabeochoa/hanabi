@@ -214,8 +214,16 @@ class Interrupted:
 
 PS_TIMEOUT = 10.0
 
+# The tick only bounds how long the supervisor can take to notice a
+# timeout, an interrupt, or a leader that died while a descendant still
+# holds the pipe. An ordinary exit doesn't wait for it at all: the pipe
+# hits EOF and select returns at once. Each tick costs a `ps -p` spawn,
+# though, and with several scripts running at once those spawns were a
+# measurable share of the suite's system time, so the tick is sized for
+# the hung cases it's actually for rather than for the fast path.
 
-def supervise(cmd, wall, grace, log_fd, ops, tick=0.1, interrupted=None, ps_timeout=PS_TIMEOUT,
+
+def supervise(cmd, wall, grace, log_fd, ops, tick=0.25, interrupted=None, ps_timeout=PS_TIMEOUT,
               token=""):
     interrupted = interrupted or Interrupted()
     rec = {
