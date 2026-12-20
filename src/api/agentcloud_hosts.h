@@ -13,6 +13,11 @@ inline constexpr const char* kRcOrchestratorHost =
     "agentcloud-orchestrator-rc.playground.x2p.facebook.net";
 inline constexpr const char* kVipDomain = "mm.internalmeta.com";
 inline constexpr const char* kWebOrigin = "agentcloud.internalmeta.com";
+// The web app's second host. Readers accept it for the shapes they already
+// check, because the server is moving its links there; nothing is written,
+// fetched, or credentialed against it, and it serves more than this app, so
+// a shape this client does not already recognize stays ordinary prose.
+inline constexpr const char* kAlternateWebOrigin = "metamate.internalmeta.com";
 
 inline std::string canonical_host(std::string_view host) {
     std::string out;

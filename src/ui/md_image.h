@@ -18,6 +18,8 @@
 #include <string>
 #include <string_view>
 
+#include "../api/agentcloud_hosts.h"
+
 namespace hanabi::md_image {
 
 struct Image {
@@ -110,6 +112,21 @@ inline std::string web_place(std::string_view where, std::string_view webBase) {
     const std::string host = host_of(where);
     if (host == "pxl.cl" || host.find("pixelcloud") != std::string::npos) return "Pixelcloud";
     if (webBase.empty() || host.empty() || host == host_of(webBase)) return "the web app";
+    // An attachment address under the web app's second host is still the
+    // web app, but only in the /api/ shape this reader already knows: that
+    // host serves other products, and their pages belong in the browser.
+    const std::size_t scheme = where.find("://");
+    const std::string_view rest =
+        scheme == std::string_view::npos ? where : where.substr(scheme + 3);
+    const std::size_t slash = rest.find('/');
+    const std::string_view path =
+        slash == std::string_view::npos ? std::string_view() : rest.substr(slash);
+    if ((host == api::agentcloud_hosts::kWebOrigin ||
+         host == api::agentcloud_hosts::kAlternateWebOrigin) &&
+        starts(path, "/api/") &&
+        (host_of(webBase) == api::agentcloud_hosts::kWebOrigin ||
+         host_of(webBase) == api::agentcloud_hosts::kAlternateWebOrigin))
+        return "the web app";
     return "the browser";
 }
 

@@ -36,6 +36,15 @@ int main() {
     CHECK(r && r->members[0].fbid.empty() && r->members[2].fbid.empty() && r->members[1].fbid == "200");
     CHECK(!sm::parse_roster(json{{"xfb_metamate_project", nullptr}}));
     CHECK(vars_of(sm::roster_body("1593993452358360"))["spaceId"] == "1593993452358360");
+    // The read goes through the Space-scoped root, aliased to the key the
+    // parser has always read. The generic root must not come back as a
+    // field of its own: the server refuses it on a cache miss.
+    {
+        const std::string doc = sm::kRosterDoc;
+        CHECK(doc.find("xfb_metamate_project: xfb_metamate_space_by_id(input: { space_id: $spaceId })") !=
+              std::string::npos);
+        CHECK(doc.find("xfb_metamate_project(id:") == std::string::npos);
+    }
 
     // Viewer fbid, validated.
     CHECK(sm::parse_viewer({{"viewer_intern_user", {{"intern_user", {{"unencoded_id", "1015795541"}}}}}}) ==

@@ -47,6 +47,11 @@ int main() {
     CHECK(mi::web_place("https://agentcloud.example.com/api/x", web) == "the web app");
     CHECK(mi::web_place("https://x.example/p.png", web) == "the browser");
     CHECK(mi::web_place("https://x.example/p.png", "") == "the web app");
+    // The second web host, in the attachment shape only.
+    const std::string known = "https://agentcloud.internalmeta.com";
+    CHECK(mi::web_place("https://metamate.internalmeta.com/api/attachments/view?file_id=7", known) == "the web app");
+    CHECK(mi::web_place("https://metamate.internalmeta.com/some/other/product", known) == "the browser");
+    CHECK(mi::web_place("https://metamate.internalmeta.com/api/x", web) == "the browser");
     CHECK(mi::chip_label(mi::Image{"shot", "u"}, mi::Kind::Web, "https://pxl.cl/7Hq2", web) ==
           "shot \xc2\xb7 can't be shown here \xc2\xb7 open it in Pixelcloud");
     CHECK(mi::chip_label(mi::Image{"logo", "u"}, mi::Kind::Repo) ==

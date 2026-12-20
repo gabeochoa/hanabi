@@ -49,8 +49,13 @@ struct Member {
 // kt-si4s fix carried across.
 inline bool is_admin_role(std::string_view role) { return role == "ADMIN" || role == "OWNER"; }
 
+// The Space-scoped root, aliased back to the old key so the parser below
+// did not move. The generic root this used to read through is refused on a
+// cache miss, which made Space settings dead on a cold read; the writes
+// never went through it and are unchanged.
 inline constexpr const char* kRosterDoc =
-    "query HanabiMetamateSpaceMembers($spaceId: ID!) { xfb_metamate_project(id: $spaceId) { "
+    "query HanabiMetamateSpaceMembers($spaceId: ID!) { xfb_metamate_project: "
+    "xfb_metamate_space_by_id(input: { space_id: $spaceId }) { "
     "team_members(first: 100) { count edges { role node { id name ... on Employee { fbid: "
     "unencoded_id } } } } } }";
 

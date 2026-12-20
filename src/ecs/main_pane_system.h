@@ -3614,21 +3614,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // holds no reference -- one find.
     // Whether raw message text could hold a thread reference: one find on the
     // wire text, so the per-frame paths pay nothing for the common message.
-    static const std::string& thread_ref_prefix(const AppComponent& app) {
+    static const std::vector<std::string>& thread_ref_prefixes(const AppComponent& app) {
         // Rebuilt only when the web base changes: this runs per message per
-        // frame and must not allocate.
-        static std::string base, prefix;
+        // frame and must not allocate. The web app's second host rides here
+        // too, or the cheap check would turn away a reference the reader
+        // itself accepts.
+        static std::string base;
+        static std::vector<std::string> prefixes;
         if (base != app.webBaseUrl) {
             base = app.webBaseUrl;
-            prefix = hanabi::mention::link_for(base, "");
+            prefixes = hanabi::mention::readable_prefixes(base);
         }
-        return prefix;
+        return prefixes;
     }
     static bool may_hold_thread_ref(const std::string& raw) {
         AppComponent* app = app_singleton();
         if (app == nullptr || app->webBaseUrl.empty()) return false;
-        const std::string& prefix = thread_ref_prefix(*app);
-        return !prefix.empty() && raw.find(prefix) != std::string::npos;
+        for (const std::string& prefix : thread_ref_prefixes(*app))
+            if (raw.find(prefix) != std::string::npos) return true;
+        return false;
     }
     static hanabi::mention::Titled titled_refs_of(const api::Message& m) {
         if (!may_hold_thread_ref(m.text)) return {};
@@ -3637,8 +3641,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     static hanabi::mention::Titled titled_refs(const std::string& text) {
         AppComponent* app = app_singleton();
-        if (app == nullptr || app->webBaseUrl.empty() || thread_ref_prefix(*app).empty() ||
-            text.find(thread_ref_prefix(*app)) == std::string::npos) {
+        if (app == nullptr || !may_hold_thread_ref(text)) {
             hanabi::mention::Titled t;
             t.text = text;
             return t;

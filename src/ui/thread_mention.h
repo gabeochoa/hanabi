@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "../api/agentcloud_hosts.h"
 #include "../api/spaces_wire.h"
 #include "../api/types.h"
 #include "../util/format.h"
@@ -222,20 +223,49 @@ struct Found {
 inline bool id_char(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '_';
 }
+// Every prefix a thread reference may be read under. The configured base
+// always counts; when it is one of the web app's two known origins, the
+// other counts too, because the server writes links under both. A custom
+// base gains nothing -- this client has no reason to believe another host
+// names the same threads. Reading only: link_for above is still the one
+// spelling a pick writes, and no credential ever goes to the second host.
+inline std::vector<std::string> readable_prefixes(const std::string& webBase) {
+    const std::string configured = link_for(webBase, "");
+    if (configured.empty()) return {};
+    std::vector<std::string> out{configured};
+    for (const char* host : {api::agentcloud_hosts::kWebOrigin,
+                             api::agentcloud_hosts::kAlternateWebOrigin}) {
+        const std::string known = std::string("https://") + host + "/";
+        if (configured == known) {
+            for (const char* other : {api::agentcloud_hosts::kWebOrigin,
+                                      api::agentcloud_hosts::kAlternateWebOrigin}) {
+                const std::string prefix = std::string("https://") + other + "/";
+                if (prefix != configured) out.push_back(prefix);
+            }
+        }
+    }
+    return out;
+}
+
 inline std::vector<Found> find_threads(const std::string& text, const std::string& webBase) {
     std::vector<Found> out;
-    std::string base = link_for(webBase, "");
-    if (base.empty()) return out;
-    for (std::size_t at = text.find(base); at != std::string::npos;
-         at = text.find(base, at + 1)) {
-        if (at > 0 && id_char(text[at - 1])) continue;
-        std::size_t j = at + base.size();
-        while (j < text.size() && id_char(text[j])) ++j;
-        if (j == at + base.size()) continue;
-        if (j < text.size() && (text[j] == '/' || text[j] == '?' || text[j] == '#')) continue;
-        out.push_back({at, j - at, text.substr(at + base.size(), j - at - base.size())});
-        at = j - 1;
+    for (const std::string& base : readable_prefixes(webBase)) {
+        for (std::size_t at = text.find(base); at != std::string::npos;
+             at = text.find(base, at + 1)) {
+            if (at > 0 && id_char(text[at - 1])) continue;
+            std::size_t j = at + base.size();
+            while (j < text.size() && id_char(text[j])) ++j;
+            if (j == at + base.size()) continue;
+            // More path, a query, or a fragment is not a bare reference on
+            // either host. The second host serves other products too, so
+            // widening the shape here would claim their links as threads.
+            if (j < text.size() && (text[j] == '/' || text[j] == '?' || text[j] == '#')) continue;
+            out.push_back({at, j - at, text.substr(at + base.size(), j - at - base.size())});
+            at = j - 1;
+        }
     }
+    std::stable_sort(out.begin(), out.end(),
+                     [](const Found& a, const Found& b) { return a.off < b.off; });
     return out;
 }
 
