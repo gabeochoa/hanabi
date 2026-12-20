@@ -133,7 +133,7 @@ int main() {
         c.verifier = "orch-verifier";
         c.host = api::agentcloud_hosts::kStandardOrchestratorHost;
         api::agentcloud::resolve_web_origin(c, "");
-        CHECK(c.web_configured() && c.web_origin == api::agentcloud_hosts::kWebOrigin &&
+        CHECK(c.web_configured() && c.web_origin == api::agentcloud_hosts::kWebApiHost &&
               c.web_verifier == is::kCatVerifier);
         CHECK(c.web_auth().host == c.web_origin && c.web_auth().verifier == is::kCatVerifier &&
               c.web_auth().mint_host == "m");

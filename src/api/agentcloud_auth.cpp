@@ -78,7 +78,7 @@ void resolve_web_origin(AuthConfig& cfg, const std::string& override_origin) {
     if (!override_origin.empty()) {
         cfg.web_origin = override_origin;
     } else if (agentcloud_hosts::is_standard_orchestrator(cfg.host)) {
-        cfg.web_origin = agentcloud_hosts::kWebOrigin;
+        cfg.web_origin = agentcloud_hosts::kWebApiHost;
     } else {
         return;
     }

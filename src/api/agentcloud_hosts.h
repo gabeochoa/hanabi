@@ -13,6 +13,10 @@ inline constexpr const char* kRcOrchestratorHost =
     "agentcloud-orchestrator-rc.playground.x2p.facebook.net";
 inline constexpr const char* kVipDomain = "mm.internalmeta.com";
 inline constexpr const char* kWebOrigin = "agentcloud.internalmeta.com";
+// Where credentialed web-app calls actually go. The origin above is the one
+// links name; it answers a mint-cookie call with 401, which is how a live
+// probe found this default pointing at the wrong host.
+inline constexpr const char* kWebApiHost = "agentcloud.nest.x2p.facebook.net";
 // The web app's second host. Readers accept it for the shapes they already
 // check, because the server is moving its links there; nothing is written,
 // fetched, or credentialed against it, and it serves more than this app, so
