@@ -37,6 +37,7 @@
 
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 static std::atomic<bool> g_hanabi_window_resize{true};
 static std::atomic<bool> g_hanabi_window_exposure{true};
@@ -52,6 +53,75 @@ static std::atomic<unsigned> g_hanabi_sync_draws{0};
 // its own now (backends/sokol/window_macos.h, gap #595 closed at cc889090),
 // and running both drew every resize step twice, so the observer below only
 // records activity and metal_sync_draw_count() reports the library's count.
+
+// Panels in the same transaction as the window (docs/perf/RESIZE.md).
+//
+// Layout was never stale: a real corner drag measured the viewport, the UI
+// resolution, the workspace, the root and the panel cards all exact against
+// the window on every live frame. What lagged was the drawable. With
+// presentsWithTransaction off, AppKit moves the window frame in its own Core
+// Animation transaction while Metal presents asynchronously a refresh or
+// two later -- 23 ms p50, a whole 10 pt step behind at 10 pt a step, 55 of
+// 56 drawables showing a size the window had already left. The person sees
+// the window resize and the panels follow, however fast the frame is.
+//
+// During a live resize only, the layer presents with the transaction and
+// the frame runs Apple's sequence whole: begin the transaction before
+// taking a drawable, draw, let sokol present and commit its command buffer,
+// wait until that buffer is scheduled, then commit the transaction. Every
+// part matters. The flag alone, or the sequence without
+// waitUntilScheduled, wedges the drag in one-second stalls on sokol's
+// in-flight semaphore, because no command buffer completes until a
+// transaction nobody commits does. Outside a live resize nothing changes:
+// ordinary frames keep asynchronous presentation and its pipelining.
+//
+// The command buffer is read from sokol's state in this translation unit
+// because neither sokol nor afterhours exposes it (afterhours_gaps.md #635).
+// That read is the brittle part, and it fails at compile time if upstream
+// moves it, which is the right way for it to break.
+static bool g_hanabi_resize_tx = false;
+static id<MTLCommandBuffer> g_hanabi_resize_cmd = nil;
+
+static NSWindow* hanabi_metal_window() {
+    NSWindow* win = [NSApp mainWindow];
+    if (win == nil) win = [NSApp keyWindow];
+    if (win == nil)
+        for (NSWindow* c in [NSApp windows])
+            if ([c isVisible]) { win = c; break; }
+    return win;
+}
+
+extern "C" void metal_live_resize_frame_begin(void) {
+    // The planted control for the gate and for A/B runs.
+    if (const char* e = getenv("HANABI_RESIZE_NO_TRANSACTION"); e && *e && strcmp(e, "0") != 0) return;
+    NSWindow* win = hanabi_metal_window();
+    if (win == nil) return;
+    CALayer* layer = [[win contentView] layer];
+    if (![layer isKindOfClass:[CAMetalLayer class]]) return;
+    CAMetalLayer* metal = (CAMetalLayer*)layer;
+    if (![win inLiveResize]) {
+        if (metal.presentsWithTransaction) metal.presentsWithTransaction = NO;
+        return;
+    }
+    if (!metal.presentsWithTransaction) metal.presentsWithTransaction = YES;
+    [CATransaction begin];
+    g_hanabi_resize_tx = true;
+    g_hanabi_resize_cmd = nil;
+}
+
+// Before end_drawing, while sokol still holds the frame's command buffer.
+extern "C" void metal_live_resize_frame_capture(void) {
+    if (g_hanabi_resize_tx) g_hanabi_resize_cmd = _sg.mtl.cmd_buffer;
+}
+
+// After end_drawing: sokol has presented the drawable and committed.
+extern "C" void metal_live_resize_frame_end(void) {
+    if (!g_hanabi_resize_tx) return;
+    g_hanabi_resize_tx = false;
+    if (g_hanabi_resize_cmd != nil) [g_hanabi_resize_cmd waitUntilScheduled];
+    g_hanabi_resize_cmd = nil;
+    [CATransaction commit];
+}
 
 extern "C" void metal_mark_frame_begin(void) { g_hanabi_in_frame.store(true); }
 extern "C" void metal_mark_frame_end(void) { g_hanabi_in_frame.store(false); }

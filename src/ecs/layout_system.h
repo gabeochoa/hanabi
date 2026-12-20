@@ -52,11 +52,22 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
             : expanded_sidebar_width(
                   w, layout.sidebarWidth,
                   appForWidth != nullptr ? appForWidth->groupCount : 1);
-        if (std::abs(target - layout.sidebarAnimTarget) > 0.5f) {
-            // A new toggle target: start a fresh tween from the current width.
+        // Only the fold animates. A window drag that moves the clamp used
+        // to restart this tween every step, so the sidebar trailed its
+        // target by tens of points and settled after the pointer stopped
+        // -- one more way the panels didn't follow the window. A clamp
+        // change now snaps, and one that lands mid-fold just retargets
+        // the tween already running.
+        if (layout.sidebarCollapsed != layout.sidebarAnimCollapsed) {
+            layout.sidebarAnimCollapsed = layout.sidebarCollapsed;
             layout.sidebarAnimFrom = layout.sidebarAnimWidth;
             layout.sidebarAnimTarget = target;
             layout.sidebarAnimT = 0.0f;
+        } else if (layout.sidebarAnimT >= 1.0f) {
+            layout.sidebarAnimWidth = layout.sidebarAnimFrom =
+                layout.sidebarAnimTarget = target;
+        } else {
+            layout.sidebarAnimTarget = target;
         }
         if (layout.sidebarAnimT < 1.0f) {
             // ~0.18s transition.

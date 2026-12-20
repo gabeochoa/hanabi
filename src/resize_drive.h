@@ -61,6 +61,14 @@ void frame_end();
 // so a resize step can be read whole rather than only its frame.
 void phase(int n);
 void post_end();
+// The size layout used this frame, against the window it drew into:
+// viewport and UI resolution, the workspace's right and bottom edges,
+// the UI root's computed size, and the furthest panel card's computed
+// right and bottom. A frame can present fast and still show last step's
+// panels; these are the numbers that tell the two apart.
+void layout_sample(float view_w, float view_h, float res_w, float res_h,
+                   float ws_right, float ws_bottom, float root_w, float root_h,
+                   float panel_right, float panel_bottom, float sidebar_w);
 
 // True once the pattern has run out and the summary is printed; the frame
 // loop quits on it.

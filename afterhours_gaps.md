@@ -14897,3 +14897,19 @@ CLASS: GRAPHICS / MISSING
 **Cost of the workaround.** Small, and it stays small only while there are few call sites. It's filed because it's a few lines upstream and a rule nobody can enforce app-side.
 
 CLASS: UI / FOOTGUN
+
+<a id="gap-635"></a>
+
+### #635 — live-resize drawing presents asynchronously, so the window frame and its content land in different transactions
+
+**Class:** GRAPHICS / WINDOWING (cc889090. `backends/sokol/window_macos.h` draws the resize step inside `windowDidResize:`, which is right, and sokol's `windowWillStartLiveResize` anchors `layerContentsPlacement` so the old content doesn't stretch. Nothing sets `CAMetalLayer.presentsWithTransaction`, and neither sokol nor afterhours exposes the frame's `MTLCommandBuffer`, so an app can't run Apple's transaction sequence from public API: begin a `CATransaction`, draw, present, commit the buffer, `waitUntilScheduled`, commit the transaction.)
+
+**What happens.** Layout is exact and the picture still lags. On a real window-server corner drag at 10 pt a step, the viewport, the UI resolution, the workspace, the root and every panel card matched the window on every live frame, while 55 of 56 presented drawables showed a size the window had already left — 23 ms p50 from drawable to screen, a whole step behind, 20 pt at p95. AppKit moves the frame in its own transaction and Metal presents a refresh or two later, so the window resizes and the panels follow. Anchored old content is what fills the difference, which is why it reads as layout lag rather than as a blank band.
+
+**What was wanted.** The same-step draw should present with the transaction while `[window inLiveResize]`, with the full sequence inside the library, and restore asynchronous presentation afterwards. Every part of the sequence matters: the flag alone, and the sequence without `waitUntilScheduled`, both wedged the drag in one-second stalls on sokol's in-flight semaphore, because no command buffer completes until a transaction nobody commits does. Failing that, expose the current command buffer and a live-resize hook so an app can do it without reaching into sokol's state.
+
+**Hanabi reference.** `src/sokol_impl.mm` (`metal_live_resize_frame_begin/capture/end`) is the workaround; it reads `_sg.mtl.cmd_buffer` in the sokol implementation translation unit. `src/resize_drive.mm` reports `LAYOUT` and `VISUAL`, and `docs/perf/RESIZE.md` has the runs.
+
+**Cost of the workaround.** Hanabi depends on a private sokol field and on the order of its own frame hooks around `begin_drawing` and `end_drawing`. That breaks at compile time if upstream moves the field, which is the right failure, but it isn't an API.
+
+CLASS: GRAPHICS / WINDOWING
