@@ -32,7 +32,7 @@
 #include <vector>
 
 #include "afterhours/src/plugins/ui/text_selection.h"
-#include "src/util/wrap_count.h"
+#include "../../src/util/wrap_count.h"
 
 static int g_failures = 0;
 #define CHECK(cond)                                                     \

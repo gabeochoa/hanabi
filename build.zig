@@ -25,7 +25,7 @@ const Kind = enum { unit, perf, app };
 const TestSpec = struct {
     name: []const u8,
     kind: Kind,
-    // -fobjc-arc across the whole compile (the make rule's API_LINK).
+    // Its Objective-C++ sources compile under ARC (the make rule's API_LINK).
     arc: bool,
     srcs: []const []const u8,
     frameworks: []const []const u8,
@@ -1082,15 +1082,15 @@ fn commandKey(b: *std.Build, parts: []const []const u8, flags: []const []const u
 // already includes all of it. That last part is the rule that keeps this
 // honest, and system_prelude.h says it too: nothing goes in there that a
 // system doesn't already read.
-fn precompiledPrelude(b: *std.Build, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath) std.Build.LazyPath {
+fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath) std.Build.LazyPath {
     if (preludes_by_command == null) preludes_by_command = std.StringHashMap(std.Build.LazyPath).init(b.allocator);
-    const key = commandKey(b, &.{"prelude"}, flags, includes);
+    const key = commandKey(b, &.{ "prelude", header }, flags, includes);
     if (preludes_by_command.?.get(key)) |pch| return pch;
 
     const r = b.addSystemCommand(&.{"/usr/bin/python3"});
     r.addFileArg(b.path("scripts/compile_object.py"));
     r.addArg(cxx);
-    r.setName("clang++ src/ecs/system_prelude.h (precompiled)");
+    r.setName(b.fmt("clang++ {s} (precompiled)", .{header}));
     r.setCwd(b.path("."));
     if (pin_check) |pin| r.step.dependOn(pin);
     r.addArgs(&.{ "-x", "c++-header" });
@@ -1100,11 +1100,12 @@ fn precompiledPrelude(b: *std.Build, flags: []const []const u8, includes: []cons
     r.addArg("-I");
     r.addDirectoryArg(branding_dir);
     r.addArg("-c");
-    r.addFileArg(b.path("src/ecs/system_prelude.h"));
+    r.addFileArg(b.path(header));
     r.addArg("-o");
-    const pch = r.addOutputFileArg("system_prelude.h.gch");
+    const stem = std.fs.path.stem(std.fs.path.basename(header));
+    const pch = r.addOutputFileArg(b.fmt("{s}.h.gch", .{stem}));
     r.addArgs(&.{ "-MD", "-MF" });
-    _ = r.addDepFileOutputArg("system_prelude.d");
+    _ = r.addDepFileOutputArg(b.fmt("{s}.d", .{stem}));
     preludes_by_command.?.put(b.dupe(key), pch) catch @panic("oom");
     return pch;
 }
@@ -1192,7 +1193,7 @@ fn compileAppObject(b: *std.Build, src: []const u8, flags: []const []const u8, i
             }
         }
     }
-    const prelude = if (startsFromPrelude(src, e2e)) precompiledPrelude(b, own, includes, opts.branding_dir) else null;
+    const prelude = if (startsFromPrelude(src, e2e)) precompiledPrelude(b, "src/ecs/system_prelude.h", own, includes, opts.branding_dir) else null;
     return compileObject(b, src, own, includes, opts.branding_dir, lang, prelude);
 }
 
@@ -1222,8 +1223,13 @@ const TestOpts = struct {
 };
 
 fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
-    // TEST_INCLUDES: -isystem vendor/ -I. -I<branding>
-    const includes = b.dupeStrings(&.{ "-isystem", b.pathFromRoot("vendor"), "-I", b.pathFromRoot(".") });
+    // The app's own include paths, because they're the same headers either
+    // way. Tests used to carry -I. instead of the library's vendor directory,
+    // for two tests that spelled an include from the repo root, and that one
+    // difference in the command was enough to recompile config.cpp,
+    // http_client.cpp, the socket client and the rest of the API for
+    // test_real -- a test whose whole point is that it runs the app's flags.
+    const includes = appIncludes(b);
     var f = std.ArrayList([]const u8).empty;
     var link = std.ArrayList([]const u8).empty;
     // Unit/perf tests link no graphics backend. The library's config.h
@@ -1261,9 +1267,24 @@ fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
         f.appendSlice(b.allocator, &sanitize_flags) catch @panic("oom");
         link.appendSlice(b.allocator, &sanitize_flags) catch @panic("oom");
     }
-    if (spec.arc) f.append(b.allocator, "-fobjc-arc") catch @panic("oom");
+    // ARC is a property of the Objective-C++ file, not of the test that
+    // happens to link it. The make rule put -fobjc-arc across a whole link,
+    // and clang ignores it entirely on a .cpp -- same predefined macros,
+    // same code -- but the build graph can't know that, so disk_cache.cpp and
+    // settings.cpp each compiled twice at -O0 depending on whether the test
+    // beside them needed a socket. Saying it the way the app says it also
+    // lets a test at the app's flags link the app's own ws_socket object.
+    // The standard library, precompiled, for the C++ sources of a unit or
+    // perf test (tests/test_prelude.h says why it's only that). Not for the
+    // app kind: those sources have to stay the app's own commands exactly,
+    // or the graph stops handing back the app's objects.
+    const test_prelude = if (spec.kind != .app) precompiledPrelude(b, "tests/test_prelude.h", f.items, includes, opts.branding_dir) else null;
     var objects = std.ArrayList(std.Build.LazyPath).empty;
-    for (spec.srcs) |src| objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, .by_extension, null)) catch @panic("oom");
+    for (spec.srcs) |src| {
+        const lang: Lang = if (spec.arc and std.mem.endsWith(u8, src, ".mm")) .objcpp_arc else .by_extension;
+        const prelude = if (std.mem.endsWith(u8, src, ".cpp")) test_prelude else null;
+        objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, lang, prelude)) catch @panic("oom");
+    }
     for (spec.frameworks) |fw| link.appendSlice(b.allocator, &.{ "-framework", fw }) catch @panic("oom");
     return linkExecutable(b, spec.name, objects.items, link.items);
 }
