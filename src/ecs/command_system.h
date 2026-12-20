@@ -118,9 +118,31 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             if (app.pane().findOpen) --app.requestFindStep;
             break;
         case Command::SearchThreads:
-            app.sessionSearchOpen = !app.sessionSearchOpen;
-            app.sessionSearchQuery.clear();
-            app.sessionSearchIndex = 0;
+            // The six-row modal is deleted, not rebuilt: this chord opens
+            // the query-keyed search panel tab the field and the Filter
+            // menu also reach, carrying whatever the field holds.
+            app.requestOpenTab = model::surface_tab_id(
+                model::Surface::Search, app.searchQuery);
+            app.requestOpenTabKeep = true;
+            break;
+        case Command::SearchSessions:
+            // Cmd+Y focuses the sidebar field. It ends selection mode,
+            // leaves Settings for Home, expands a collapsed rail, and
+            // does not toggle off when pressed again.
+            if (app.bulk.selecting) {
+                app.bulk.requestEnd = true;
+                app.bulk.endReason = "search";
+            }
+            if (layout != nullptr && layout->sidebarCollapsed) {
+                layout->sidebarCollapsed = false;
+                Settings::get().set_sidebar_collapsed(false);
+            }
+            if (app.showSettings) {
+                app.sidebarPanel = "home";
+                app.savedViewId.clear();
+                app.view = SmartView::Home;
+            }
+            app.requestFocusSidebarSearch = true;
             break;
         case Command::ZoomIn:
             Settings::get().set_text_scale(hanabi::text_zoom::zoomed_in(Settings::get().get_text_scale()));

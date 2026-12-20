@@ -5,7 +5,7 @@ namespace hanabi::activate {
 enum class Intent {
     None,
     Palette,
-    SessionSearch,
+    SidebarSearch,
     Settings,
     Ask,
     ListCursor,
@@ -14,7 +14,7 @@ enum class Intent {
 
 struct Surfaces {
     bool palette = false;
-    bool sessionSearch = false;
+    bool sidebarSearch = false;
     bool contextMenu = false;
     bool rename = false;
     bool viewer = false;
@@ -30,7 +30,7 @@ struct Surfaces {
 
 inline Intent resolve(const Surfaces& s) {
     if (s.palette) return Intent::Palette;
-    if (s.sessionSearch) return Intent::SessionSearch;
+    if (s.sidebarSearch) return Intent::SidebarSearch;
     if (s.contextMenu) return Intent::ContextMenu;
     if (s.rename) return Intent::None;
     if (s.viewer) return Intent::None;
@@ -49,7 +49,7 @@ inline const char* intent_name(Intent i) {
     switch (i) {
         case Intent::None: return "none";
         case Intent::Palette: return "palette";
-        case Intent::SessionSearch: return "session_search";
+        case Intent::SidebarSearch: return "sidebar_search";
         case Intent::Settings: return "settings";
         case Intent::Ask: return "ask";
         case Intent::ListCursor: return "list_cursor";

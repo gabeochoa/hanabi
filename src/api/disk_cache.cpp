@@ -24,6 +24,7 @@
 #include "attachments.h"
 #include "draft_key.h"
 #include "../search/json_field_scan.h"
+#include "../search/message_index.h"
 
 namespace api::disk_cache {
 
@@ -1460,6 +1461,26 @@ std::optional<std::string> load_search_digest(const std::string& id) {
                        std::istreambuf_iterator<char>());
 }
 
+std::unordered_set<std::string> transcripts_present(
+    const std::vector<std::string>& ids) {
+    std::unordered_set<std::string> out;
+    const std::string dir = cache_dir();
+    if (dir.empty() || ids.empty()) return out;
+    std::unordered_map<std::string, std::string> by_name;
+    by_name.reserve(ids.size());
+    for (const std::string& id : ids) by_name.emplace(safe_name(id), id);
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.rfind("tx_", 0) != 0 || name.size() < 8 ||
+            name.substr(name.size() - 5) != ".json")
+            continue;
+        const auto it = by_name.find(name.substr(3, name.size() - 8));
+        if (it != by_name.end()) out.insert(it->second);
+    }
+    return out;
+}
+
 void erase_search_digest(const std::string& id) {
     DigestStore& store = digest_store();
     {
@@ -1542,8 +1563,17 @@ bool scan_transcript(const std::string& id, const std::string& lowerQuery) {
 // The backfill's words, for a thread whose transcript this Mac does not
 // hold (or holds only the tail of). Plain text, folded in place.
 bool scan_digest(const std::string& id, const std::string& lowerQuery) {
-    const auto text = load_search_digest(id);
-    if (!text || text->size() < lowerQuery.size()) return false;
+    const auto raw = load_search_digest(id);
+    if (!raw) return false;
+    // The words, not the tags: a digest line now says what it is, and
+    // searching "tool" must not match every thread that ever ran one.
+    std::string joined;
+    for (const auto& line : hanabi::search::decode_digest(*raw)) {
+        if (!joined.empty()) joined += '\n';
+        joined += line.text;
+    }
+    const std::optional<std::string> text = joined;
+    if (text->size() < lowerQuery.size()) return false;
     const auto lower = [](unsigned char c) {
         return c >= 'A' && c <= 'Z' ? static_cast<unsigned char>(c - 'A' + 'a') : c;
     };

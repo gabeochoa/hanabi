@@ -8,12 +8,13 @@ require_thread t2
 wait_frames 30
 key CMD+K
 wait_frames 10
-expect_text "Command palette"
+expect_text "Search Hanabi or start a session"
 click_ui palette_input
 wait_frames 4
 type "Ledger diff"
 wait_frames 8
-expect_no_ui palette_row_0
+expect_text "Start session: Ledger diff"
+expect_no_text "Sub-agent of"
 key ESCAPE
 wait_frames 8
 
@@ -29,4 +30,4 @@ wait_frames 4
 type "Ledger diff"
 wait_frames 8
 assert_ui palette_row_0 hidden=false
-expect_no_ui palette_row_1
+expect_text "Sub-agent of"

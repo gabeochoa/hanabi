@@ -17,13 +17,13 @@ int main() {
     assert(resolve(palette) == Intent::Palette);
 
     Surfaces search;
-    search.sessionSearch = true;
+    search.sidebarSearch = true;
     search.askFocused = true;
-    assert(resolve(search) == Intent::SessionSearch);
+    assert(resolve(search) == Intent::SidebarSearch);
 
     Surfaces bothOverlays;
     bothOverlays.palette = true;
-    bothOverlays.sessionSearch = true;
+    bothOverlays.sidebarSearch = true;
     assert(resolve(bothOverlays) == Intent::Palette);
 
     Surfaces rowMenu;

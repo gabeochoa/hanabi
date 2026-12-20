@@ -1,37 +1,17 @@
-# Searching across threads says how much of your history it could read.
+# The search panel tab says how much history it could read.
 #
-# The chord is Cmd+Shift+F, which no script can press (the harness maps CMD+
-# onto Control and never holds Super — afterhours_gaps.md #49), so the panel is
-# opened through HANABI_XSEARCH_DEMO, the same kind of knob the screenshot
-# harness uses for every other Cmd-only surface.
-#
-# What is asserted here is the honesty of the answer, not the plumbing. The
-# corpus is what this machine holds: one transcript is in memory (the restored
-# tab) and the other nineteen threads are a title and a preview. A panel
-# that showed "1 result" without saying that would be reporting "you said this
-# once" when it means "this is the one place we could look".
+# Cmd+Shift+F used to raise a modal with six substring rows and no total.
+# The panel is a tab now, reading the same grammar and index as the
+# sidebar, and its coverage line admits the rest was searched by title and
+# preview rather than calling one transcript your whole history.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_XSEARCH_DEMO=ledger
 
-# The hit, by thread title...
 require_thread t2
-
+wait_frames 30
 expect_text "needs a decision"
-# ...and the line of the conversation it was found in, which is the part that
-# makes a cross-thread result usable at all.
 expect_text "acct 8842 - ledger"
-
-# The admission, with real numbers in it.
-expect_text "Full text for 1 of 20 threads; the rest by title and preview only"
-
-# And the OTHER admission stays quiet when there is nothing to admit: "ledger"
-# hits two threads, which is fewer than the six rows fit, so the panel must not
-# claim there are more (session_search_says_there_were_more.e2e is the case
-# where it must). NOTE: expect_no_text takes a BARE single word -- gap upstream 2d6f23d.
-expect_no_text narrow
-
-# Escape puts the panel away.
-key ESCAPE
-wait_frames 10
-expect_no_text "Full text for 1 of 20 threads"
+expect_text "Messages searched in 1 of 20 conversations"
+expect_text "Messages (1)"
+expect_text "All 1"

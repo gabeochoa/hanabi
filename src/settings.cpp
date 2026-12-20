@@ -357,6 +357,11 @@ bool Settings::load_save_file() {
         hide_sessions_matching_ =
             j.value("hide_sessions_matching", std::string("^hide-this-session-"));
         needs_you_first_ = j.value("needs_you_first", false);
+        search_content_ = j.value("search_content", true);
+        search_include_subagents_ = j.value("search_include_subagents", false);
+        search_include_settings_ = j.value("search_include_settings", false);
+        search_include_archived_ = j.value("search_include_archived", true);
+        search_panel_live_ = j.value("search_panel_live", false);
         collapsed_sections_.clear();
         if (j.contains("collapsed_sections") && j["collapsed_sections"].is_array())
             for (const auto& e : j["collapsed_sections"])
@@ -531,6 +536,11 @@ void Settings::write_save_file() {
     j["show_hidden_sessions"] = show_hidden_sessions_;
     j["hide_sessions_matching"] = hide_sessions_matching_;
     j["needs_you_first"] = needs_you_first_;
+    j["search_content"] = search_content_;
+    j["search_include_subagents"] = search_include_subagents_;
+    j["search_include_settings"] = search_include_settings_;
+    j["search_include_archived"] = search_include_archived_;
+    j["search_panel_live"] = search_panel_live_;
     hanabi::views::save(j, saved_views_, saved_views_unreadable_);
     j["row_order"] = row_order_;
     j["last_read"] = last_read_;
@@ -1143,6 +1153,37 @@ bool Settings::get_needs_you_first() const { return needs_you_first_; }
 void Settings::set_needs_you_first(bool on) {
     if (on == needs_you_first_) return;
     needs_you_first_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_search_content() const { return search_content_; }
+void Settings::set_search_content(bool on) {
+    if (on == search_content_) return;
+    search_content_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_search_include_subagents() const { return search_include_subagents_; }
+void Settings::set_search_include_subagents(bool on) {
+    if (on == search_include_subagents_) return;
+    search_include_subagents_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_search_include_settings() const { return search_include_settings_; }
+void Settings::set_search_include_settings(bool on) {
+    if (on == search_include_settings_) return;
+    search_include_settings_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_search_include_archived() const { return search_include_archived_; }
+void Settings::set_search_include_archived(bool on) {
+    if (on == search_include_archived_) return;
+    search_include_archived_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_search_panel_live() const { return search_panel_live_; }
+void Settings::set_search_panel_live(bool on) {
+    if (on == search_panel_live_) return;
+    search_panel_live_ = on;
     if (auto_save_enabled) write_save_file();
 }
 

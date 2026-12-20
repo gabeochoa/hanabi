@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 #include "../../src/api/disk_cache.h"
-#include "../../src/search/session_corpus.h"
+#include "../../src/ecs/search_index_state.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \
@@ -169,32 +169,32 @@ int main(int argc, char** argv) {
     CHECK(!any_file_holds(exported, "sensitive sentence"));
     CHECK(!fs::exists(dir / "tx_secret.json"));
 
-    // Cross-session search: the thread enters by title, and nothing else
-    // about it is indexed or even queued for reading.
+    // The message index: a refused thread contributes no preview, no held
+    // copy and no queue entry, and a later refusal erases what an earlier
+    // catalog indexed. Its title still shows in the list beside search,
+    // because the catalog is not the index.
     {
-        hanabi::search::CorpusBuilder corpus;
-        hanabi::search::Row refused;
-        refused.id = "secret";
-        refused.title = "quarterly plan";
-        refused.preview = "the sensitive preview";
-        refused.held = "the sensitive sentence";
-        refused.has_held = true;
-        refused.index_body = false;
-        hanabi::search::Row open;
-        open.id = "open";
-        open.title = "ordinary";
+        ecs::model::SearchIndexState state;
+        auto secret = row("secret", "quarterly plan");
+        secret.preview = "the sensitive preview";
+        secret.control_modes = std::vector<std::string>{"sensitive"};
+        auto open = row("open", "ordinary");
         open.preview = "ordinary preview";
-        corpus.begin({refused, open});
-        std::vector<std::string> asked;
-        corpus.deepen(8, [&](const std::string& id) {
-            asked.push_back(id);
-            return std::optional<hanabi::search::Loaded>(
-                hanabi::search::Loaded{"body of " + id, false});
-        });
-        CHECK(asked.size() == 1 && asked[0] == "open");
-        CHECK(corpus.index().query("sensitive", 6).empty());
-        const auto byTitle = corpus.index().query("quarterly", 6);
-        CHECK(byTitle.size() == 1 && byTitle[0].id == "secret" && !byTitle[0].in_body);
+        api::Session held = session("secret", "the sensitive sentence");
+        state.drive({secret, open}, {}, 1, 1, {}, {&held});
+        CHECK(state.index.doc("secret") == nullptr);
+        CHECK(state.index.doc("open") != nullptr);
+        CHECK(!state.index.matches(
+            "secret", hanabi::sidebar_query::parse("sensitive", 100)));
+        // Indexed first, refused after: the answer does not outlive it.
+        ecs::model::SearchIndexState later;
+        auto before = row("switching2", "plan");
+        before.preview = "words before the switch";
+        later.drive({before}, {}, 1, 1, {}, {});
+        CHECK(later.index.doc("switching2") != nullptr);
+        before.control_modes = std::vector<std::string>{"sensitive"};
+        later.drive({before}, {}, 2, 1, {}, {});
+        CHECK(later.index.doc("switching2") == nullptr);
     }
 
     // The latch survives the process.

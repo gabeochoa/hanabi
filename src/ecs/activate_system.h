@@ -11,7 +11,7 @@ inline hanabi::activate::Surfaces activate_surfaces(const AppComponent& app,
                                                     bool tabMenuOpen) {
     hanabi::activate::Surfaces out;
     out.palette = app.paletteOpen;
-    out.sessionSearch = app.sessionSearchOpen;
+    out.sidebarSearch = app.searchFieldFocused;
     out.contextMenu = app.rowMenuOpen || app.messageMenuOpen || tabMenuOpen;
     out.rename = app.renameOpen;
     out.viewer = !app.viewerImagePath.empty();
@@ -56,8 +56,8 @@ struct ActivateSystem : afterhours::System<UIContext<InputAction>> {
             case hanabi::activate::Intent::Palette:
                 app->activate = ActivateIntent::Palette;
                 break;
-            case hanabi::activate::Intent::SessionSearch:
-                app->activate = ActivateIntent::SessionSearch;
+            case hanabi::activate::Intent::SidebarSearch:
+                app->activate = ActivateIntent::SidebarSearch;
                 break;
             case hanabi::activate::Intent::Settings:
                 app->activate = ActivateIntent::Settings;

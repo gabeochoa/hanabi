@@ -46,6 +46,7 @@ inline constexpr int kF = ah::F;
 inline constexpr int kG = ah::G;
 inline constexpr int kK = ah::K;
 inline constexpr int kN = ah::N;
+inline constexpr int kP = ah::P;
 inline constexpr int kV = ah::V;
 inline constexpr int kX = ah::X;
 inline constexpr int kZ = ah::Z;

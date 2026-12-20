@@ -51,6 +51,7 @@
 #include <vector>
 
 #include "../api/types.h"
+#include "../search/message_index.h"
 #include "../ui/sidebar_query.h"
 #include "../util/format.h"
 #include "../util/prof.h"
@@ -168,9 +169,15 @@ inline bool is_hidden_session(const api::SessionSummary& s,
 // Searching for the machinery by name lifts the automation layer. The
 // query arrives lowercased, so these are spelled the way it reads.
 inline bool query_asks_for_automations(std::string_view q) {
-    return q.find("origin:metamate") != std::string_view::npos ||
-           q.find("medi_mission_") != std::string_view::npos ||
-           q.find("automation taskattempt") != std::string_view::npos;
+    const std::string low = hanabi::sidebar_query::lowered_str(q);
+    return low.find("medi_mission_") != std::string::npos ||
+           low.find("automation taskattempt") != std::string::npos;
+}
+inline bool query_asks_for_automations(const hanabi::sidebar_query::Query& q) {
+    if (q.asks_for_automation_origin()) return true;
+    const std::string low = hanabi::sidebar_query::lowered_str(q.text);
+    return low.rfind("medi_mission_", 0) == 0 ||
+           low.rfind("automation taskattempt", 0) == 0;
 }
 
 // The shared predicate. The list asks it per row, the rail asks it for its
@@ -210,6 +217,11 @@ struct ListOptions {
     // reader made doesn't vanish for being empty.
     std::vector<std::string> spaceKeys;
     std::vector<std::string> folderKeys;
+    // Search scope, from the Filter menu. Content on, sub-agents and
+    // settings off, archived on for an existing install.
+    bool searchContent = true;
+    bool includeSubagents = false;
+    bool includeArchived = true;
 
     bool operator==(const ListOptions& o) const {
         return shelf == o.shelf && grouping == o.grouping &&
@@ -219,7 +231,10 @@ struct ListOptions {
                visibility.showAutomation == o.visibility.showAutomation &&
                sortOrder == o.sortOrder && needsYouFirst == o.needsYouFirst &&
                snoozed == o.snoozed && spaceKeys == o.spaceKeys &&
-               folderKeys == o.folderKeys;
+               folderKeys == o.folderKeys &&
+               searchContent == o.searchContent &&
+               includeSubagents == o.includeSubagents &&
+               includeArchived == o.includeArchived;
     }
 };
 
@@ -239,20 +254,39 @@ struct ListSection {
     // The sentence this section shows when it's open and empty. Empty means
     // the section simply doesn't draw while it holds nothing.
     std::string emptyNote;
+    // While searching: how many rows this section held before the query,
+    // so its header can read matched N of M. -1 when not searching.
+    int totalBeforeQuery = -1;
+};
+
+// What the carve asks the message index and the app. One set of hooks, so
+// a test can drive the buckets with a real index and the sidebar passes
+// the shared one; nothing here opens a file.
+struct SearchHooks {
+    std::function<bool(const std::string&, const hanabi::sidebar_query::Query&)>
+        content;
+    std::function<int(const std::string&, const std::string&,
+                      const hanabi::sidebar_query::Query&)>
+        tier;
+    // The facts only the app knows: Space name, unread, index link facts.
+    std::function<void(const api::SessionSummary&,
+                       hanabi::sidebar_query::Query::Facts&)>
+        enrich;
 };
 
 inline constexpr int kArchivedPage = 50;
 
 class SidebarBuckets {
    public:
-    using KeepFn = std::function<bool(const api::SessionSummary&)>;
+    using KeepFn = std::function<bool(const api::SessionSummary&,
+                                      const hanabi::sidebar_query::Query::Facts&)>;
 
-    template <class ContentMatch>
     bool rebuild(std::uint64_t catalogRevision,
                  const std::vector<api::SessionSummary>& sessions,
                  const std::string& q, const ListOptions& options,
-                 ContentMatch&& contentMatch, const KeepFn& keep = {},
-                 const std::string& keepKey = {}) {
+                 const SearchHooks& hooks, const KeepFn& keep = {},
+                 const std::string& keepKey = {},
+                 const std::vector<api::SessionSummary>* children = nullptr) {
         if (valid_ && q.empty() && query_.empty() &&
             revision_ == catalogRevision && options == options_ &&
             keepKey_ == keepKey) {
@@ -273,79 +307,163 @@ class SidebarBuckets {
         automationCount_ = 0;
         hiddenCount_ = 0;
 
-        const hanabi::sidebar_query::Query parsed = hanabi::sidebar_query::parse(
-            q, static_cast<std::int64_t>(std::time(nullptr)));
-        std::string words = parsed.hasDay ? parsed.text : q;
-        // origin:metamate is a filter, not words to find in a title. The
-        // full grammar is a later lane; this one token has to work here
-        // because it's how a reader asks for the automation layer back.
-        const bool originMetamate = words.find("origin:metamate") != std::string::npos;
-        if (originMetamate) {
-            const std::size_t at = words.find("origin:metamate");
-            words.erase(at, std::string("origin:metamate").size());
-            while (!words.empty() && words.front() == ' ') words.erase(words.begin());
-            while (!words.empty() && words.back() == ' ') words.pop_back();
-        }
-        const bool lifts = query_asks_for_automations(q);
+        // The one grammar, parsed once. The free text ALWAYS comes from
+        // the parse: taking it only when a day operator landed was the bug
+        // that made every other operator return zero rows, because the
+        // title then had to literally contain "is:needs-me".
+        parsed_ = hanabi::sidebar_query::parse(
+            q, static_cast<std::int64_t>(std::time(nullptr)),
+            hanabi::sidebar_query::Availability::in_this_client());
+        const hanabi::sidebar_query::Query& parsed = parsed_;
+        const bool searching = !q.empty();
+        const bool lifts = query_asks_for_automations(parsed);
         const std::string& shelf = options.shelf;
+        const bool wantChildren =
+            searching && children != nullptr &&
+            (options.includeSubagents || parsed.asks_for_children());
 
-        std::vector<const api::SessionSummary*> rows;
-        rows.reserve(sessions.size());
-        for (const api::SessionSummary& s : sessions) {
-            // The automation count is what the switch governs, counted
-            // before any panel narrows the list, so the menu can say it
-            // honestly from wherever the reader stands.
-            const bool automation = api::is_automation_born(s);
-            if (automation && !s.starred && !is_archived(s) &&
-                !is_hidden_session(s, options.visibility))
-                ++automationCount_;
-            if (is_hidden_session(s, options.visibility)) {
-                ++hiddenCount_;
-                continue;
-            }
-            const bool archived = is_archived(s);
-            const bool snoozed = options.snoozed.count(s.id) > 0;
+        const auto facts_of = [&](const api::SessionSummary& row) {
+            auto facts = search_facts(row);
+            if (hooks.enrich) hooks.enrich(row, facts);
+            if (!facts.spaceName.empty())
+                facts.sectionLabels.push_back(facts.spaceName);
+            else if (facts.spaceGroup.empty())
+                facts.sectionLabels.push_back("Personal");
+            return facts;
+        };
+        const auto shelf_admits = [&](const api::SessionSummary& row, bool child) {
+            const bool automation = api::is_automation_born(row);
+            if (is_hidden_session(row, options.visibility)) return false;
+            const bool archived = is_archived(row);
+            const bool snoozed = options.snoozed.count(row.id) > 0;
             if (shelf == "snoozed") {
-                if (!snoozed || archived) continue;
-            } else if (snoozed && !archived) {
-                // Snoozed threads park out of every live list, including
-                // while they're working. The Snoozed panel is where they live.
-                continue;
+                if (!snoozed || archived) return false;
+            } else if (snoozed && !archived && !child) {
+                return false;
             }
             if (shelf == "automations") {
-                if (!automation || archived) continue;
-            } else if (!sidebar_visible(s, options.visibility, lifts)) {
-                continue;
+                if (!automation || archived) return false;
+            } else if (!sidebar_visible(row, options.visibility, lifts)) {
+                return false;
             }
-            if (shelf == "blocked" && (archived || !in_blocked_view(s))) continue;
-            if (shelf == "review" && (archived || !in_review_view(s))) continue;
-            if (shelf == "pinned" && !s.starred) continue;
-            // The Archived panel excludes pinned rows: they're in Pinned.
-            if (shelf == "archived" && (!archived || s.starred)) continue;
-            if (originMetamate && api::origin::term_of(s.origin_application) != "metamate" &&
-                !api::is_automation_born(s))
-                continue;
-            if (keep && !keep(s)) continue;
-            if (!parsed.admits(s.updated_at)) continue;
-            {
-                hanabi::sidebar_query::Query::Facts facts;
-                facts.updatedAt = s.updated_at;
-                facts.spaceGroup = s.space_group;
-                facts.needsMe = needs_you(s);
-                if (!parsed.admitsRow(facts)) continue;
-            }
-            if (!(title_matches(s.title, words) ||
-                  (!words.empty() && contentMatch(s.id, words))))
-                continue;
-            rows.push_back(&s);
+            if (shelf == "blocked" && (archived || !in_blocked_view(row))) return false;
+            if (shelf == "review" && (archived || !in_review_view(row))) return false;
+            if (shelf == "pinned" && !row.starred) return false;
+            if (shelf == "archived" && (!archived || row.starred)) return false;
+            // Include archived off drops archived hits unless the shelf
+            // is Archived; a pin is Home, so it stays.
+            if (searching && !options.includeArchived && archived &&
+                !row.starred && shelf != "archived")
+                return false;
+            return true;
+        };
+
+        std::vector<const api::SessionSummary*> pool;
+        pool.reserve(sessions.size());
+        for (const api::SessionSummary& row : sessions) {
+            const bool automation = api::is_automation_born(row);
+            if (automation && !row.starred && !is_archived(row) &&
+                !is_hidden_session(row, options.visibility))
+                ++automationCount_;
+            if (is_hidden_session(row, options.visibility)) ++hiddenCount_;
+            if (shelf_admits(row, false)) pool.push_back(&row);
+        }
+        if (wantChildren)
+            for (const api::SessionSummary& row : *children)
+                if (shelf_admits(row, true)) pool.push_back(&row);
+
+        // Section totals before the query, so a header can read N of M
+        // and a titled section with zero hits stays a header.
+        std::vector<ListSection> before;
+        if (searching) {
+            auto unqueried = pool;
+            // A saved view narrows the shelf itself, query or not.
+            if (keep)
+                std::erase_if(unqueried, [&](const api::SessionSummary* row) {
+                    return !keep(*row, facts_of(*row));
+                });
+            carve(unqueried, options, false);  // the search-shaped buckets
+            before = std::move(sections_);
+            sections_.clear();
         }
 
-        carve(rows, options, q.empty());
+        std::vector<const api::SessionSummary*> rows;
+        for (const api::SessionSummary* row : pool) {
+            const auto facts = facts_of(*row);
+            if (keep && !keep(*row, facts)) continue;
+            if (!searching) {
+                rows.push_back(row);
+                continue;
+            }
+            if (!parsed.admitsRow(facts)) continue;
+            // Content admission is a title hit or an index hit. Titles-only
+            // mode never asks the index.
+            const bool title =
+                hanabi::search::title_admits(row->title, parsed, is_archived(*row));
+            if (!title && !(options.searchContent && hooks.content &&
+                            hooks.content(row->id, parsed)))
+                continue;
+            rows.push_back(row);
+        }
+
+        carve(rows, options, !searching);
+        if (searching) {
+            // Restore titled sections the query emptied, in their old
+            // places, and stamp every section with what it held.
+            std::vector<ListSection> merged;
+            for (auto& old : before) {
+                auto it = std::find_if(sections_.begin(), sections_.end(),
+                                       [&](const ListSection& x) {
+                                           return x.key == old.key;
+                                       });
+                if (it != sections_.end()) {
+                    it->totalBeforeQuery = static_cast<int>(old.members.size());
+                    merged.push_back(std::move(*it));
+                    sections_.erase(it);
+                } else if (!old.headerless && !old.members.empty()) {
+                    old.totalBeforeQuery = static_cast<int>(old.members.size());
+                    old.members.clear();
+                    old.emptyNote.clear();
+                    merged.push_back(std::move(old));
+                }
+            }
+            for (auto& extra : sections_) {
+                extra.totalBeforeQuery = static_cast<int>(extra.members.size());
+                merged.push_back(std::move(extra));
+            }
+            sections_ = std::move(merged);
+            // Hits re-sort inside each bucket by global rank: the four
+            // content tiers, recency inside a tier. An operator-only query
+            // has no phrase to rank, so the carve's own order stands.
+            if (!parsed.text.empty() && options.searchContent && hooks.tier) {
+                // Tiers once a hit, never inside the comparator: a tier
+                // reads message lines, and a sort asks its comparator
+                // n log n times.
+                std::unordered_map<std::string, int> tiers;
+                for (const auto& section : sections_)
+                    for (const auto* row : section.members)
+                        tiers.emplace(row->id, hooks.tier(row->id, row->title, parsed));
+                for (auto& section : sections_)
+                    std::stable_sort(
+                        section.members.begin(), section.members.end(),
+                        [&](const api::SessionSummary* a,
+                            const api::SessionSummary* b) {
+                            const int ta = tiers[a->id];
+                            const int tb = tiers[b->id];
+                            if (ta != tb) return ta < tb;
+                            if (a->updated_at != b->updated_at)
+                                return a->updated_at > b->updated_at;
+                            if (a->last_seq != b->last_seq) return a->last_seq > b->last_seq;
+                            return a->id < b->id;
+                        });
+            }
+        }
         hanabi::prof::gauge("sidebar.folders", sections_.size());
         ++rebuilds_;
         return true;
     }
 
+    const hanabi::sidebar_query::Query& parsed_query() const { return parsed_; }
     const std::vector<ListSection>& sections() const { return sections_; }
     int automation_count() const { return automationCount_; }
     int hidden_count() const { return hiddenCount_; }
@@ -622,7 +740,8 @@ class SidebarBuckets {
             sections_.push_back(std::move(s));
         }
 
-        if (!archivedRows.empty() && (home || shelf == "custom")) {
+        if (!archivedRows.empty() && (home || shelf == "custom") &&
+            (o.includeArchived || shelf == "custom")) {
             ListSection& s = add("archived", "Archived");
             s.members = archivedRows;
             s.archived = true;
@@ -639,6 +758,7 @@ class SidebarBuckets {
     }
 
     std::vector<ListSection> sections_;
+    hanabi::sidebar_query::Query parsed_;
     ListOptions options_;
     std::string query_;
     std::uint64_t revision_ = 0;

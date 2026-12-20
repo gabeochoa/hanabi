@@ -71,6 +71,7 @@
 #include "transcript_render_cache.h"
 #include "composer_strip.h"
 #include "surface_tabs.h"
+#include "search_panel.h"
 #include "../ui/accessibility.h"
 #include "../ui/act_on_press.h"
 #include "../ui/control_state.h"
@@ -4699,7 +4700,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // parity (the commit message says what that costs a reader).
 
         if (model::is_reserved_tab(pane.selectedId) && !model::is_settings_tab(pane.selectedId)) {
-            panel_placeholder(ctx, parent, app, pane.selectedId);
+            if (model::surface_of(pane.selectedId) == model::Surface::Search)
+                render_search_panel(ctx, parent, app, pane.selectedId, paneW, paneH);
+            else
+                panel_placeholder(ctx, parent, app, pane.selectedId);
             return;
         }
         if (pane.transcriptState == LoadState::Error) {

@@ -115,8 +115,7 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static bool list_has_the_keyboard(const AppComponent& app) {
-        return !app.rowMenuOpen && !app.messageMenuOpen && !app.paletteOpen && !app.sessionSearchOpen &&
-               !any_text_field_focused() && !app.renameOpen && !app.showShortcuts && !app.showBugReport &&
+        return !app.rowMenuOpen && !app.messageMenuOpen && !app.paletteOpen &&                !any_text_field_focused() && !app.renameOpen && !app.showShortcuts && !app.showBugReport &&
                !app.markupOpen && !app.companion.open && !app.showSettings && !app.showAuth &&
                app.viewerImagePath.empty();
     }

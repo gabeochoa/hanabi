@@ -57,14 +57,19 @@ static void test_a_date_is_that_calendar_day() {
     CHECK(!q.admits(at(2026, 10, 1, 0, 0)));
 }
 
-static void test_a_value_it_does_not_know_stays_search_text() {
+static void test_a_value_it_does_not_know_is_named_not_searched() {
     const std::int64_t now = at(2026, 10, 2, 14, 30);
-    const auto bad = sq::parse("last_active:someday", now);
-    CHECK(!bad.hasDay && bad.text == "last_active:someday");
-    const auto feb30 = sq::parse("last_active:2026-02-30", now);
-    CHECK(!feb30.hasDay);
+    // Settled (trailing space): a bad closed value is named ignored and
+    // behaves as absent, rather than narrowing the list to nothing.
+    const auto bad = sq::parse("last_active:someday ", now);
+    CHECK(!bad.hasDay && bad.text.empty() && bad.ignored.size() == 1);
+    const auto feb30 = sq::parse("last_active:2026-02-30 ", now);
+    CHECK(!feb30.hasDay && feb30.ignored.size() == 1);
+    // A bare operator is pending: the caret is still in it.
     const auto bare = sq::parse("last_active:", now);
-    CHECK(!bare.hasDay && bare.text == "last_active:");
+    CHECK(!bare.hasDay && bare.text.empty() && bare.pending.size() == 1);
+    // An unknown key stays free text.
+    CHECK(sq::parse("TODO: rewrite", now).text == "TODO: rewrite");
 }
 
 // The list options menu writes the same token the field reads (D54).
@@ -144,14 +149,115 @@ static void test_reference_filters() {
     CHECK(!files.admitsRow(withoutFiles));
     CHECK(!sq::parse("-has:files", now).admitsRow(withFiles));
 
-    // Values this grammar cannot read stay search text, nothing dropped.
-    CHECK(sq::parse("within:foo", now).text == "within:foo");
-    CHECK(sq::parse("within:0d", now).filters.empty());
-    CHECK(sq::parse("has:pizza", now).text == "has:pizza");
-    CHECK(sq::parse("is:pinned", now).text == "is:pinned");
+    // A settled bad value is named ignored; a trailing partial one is
+    // held back. Nothing typed is silently dropped either way.
+    CHECK(sq::parse("within:foo ", now).ignored.size() == 1);
+    CHECK(sq::parse("within:0d ", now).filters.empty());
+    CHECK(sq::parse("has:pizza ", now).ignored.size() == 1);
+    CHECK(sq::parse("has:hu", now).pending.size() == 1);
+    CHECK(sq::parse("has:hu", now).ignored.empty());
+    CHECK(sq::parse("attention:rev", now).pending.size() == 1);
+    CHECK(sq::parse("from:", now).pending.size() == 1);
+    CHECK(sq::parse("is:pinned", now).filters.size() == 1);
     CHECK(sq::parse("-foo", now).text == "-foo");
     // Tokens AND.
     CHECK(!sq::parse("space:12345 is:needs-me", now).admitsRow(inSpace));
+}
+
+static void test_the_whole_grammar() {
+    const std::int64_t now = at(2026, 10, 2, 14, 30);  // a Friday
+    sq::Query::Facts f;
+    f.updatedAt = at(2026, 10, 2, 9, 0);
+    f.spaceGroup = "space:12345";
+    f.spaceName = "Creator Money";
+    f.sectionLabels = {"Pinned", "Recents"};
+    f.pinned = true; f.archived = true; f.running = true;
+    f.state = "working"; f.harness = "native"; f.originWire = "gchat";
+    f.hasLink = true; f.hasDiff = true; f.hasChildren = true; f.hasNode = true;
+    f.people = std::vector<std::string>{"me", "janetcl", "Janet"};
+    f.tags = std::vector<std::string>{"launch"};
+    f.labels = std::vector<std::string>{"a,b"};
+
+    // The live checks the audit named: plain has:link and in:Recents are
+    // answered by the typed rules, a bare from: is pending, and a trailing
+    // attention:rev does not empty the sessions.
+    CHECK(sq::parse("has:link", now).admitsRow(f));
+    CHECK(sq::parse("in:Recents", now).admitsRow(f));
+    CHECK(sq::parse("in:pinned", now).admitsRow(f));
+    CHECK(!sq::parse("in:Archived", now).admitsRow(f));
+    CHECK(sq::parse("attention:rev", now).admitsRow(f));
+
+    // A pin outranks archive.
+    CHECK(!sq::parse("is:archived", now).admitsRow(f));
+    CHECK(sq::parse("is:home", now).admitsRow(f));
+    CHECK(sq::parse("is:pinned,running", now).admitsRow(f));
+    CHECK(!sq::parse("-is:pinned", now).admitsRow(f));
+    CHECK(sq::parse("is:session,root", now).admitsRow(f));
+    CHECK(sq::parse("has:diffs,children,node", now).admitsRow(f));
+    CHECK(sq::parse("state:working harness:native origin:chat", now).admitsRow(f));
+    CHECK(sq::parse("source:gchat", now).admitsRow(f));
+    CHECK(sq::parse("space:\"creator money\"", now).admitsRow(f));
+    CHECK(sq::parse("space:creator", now).admitsRow(f));
+    CHECK(sq::parse("from:@janetcl tag:launch", now).admitsRow(f));
+    CHECK(sq::parse("from:me", now).admitsRow(f));
+    // label: keeps its comma; repeats would AND.
+    CHECK(sq::parse("label:a,b", now).admitsRow(f));
+    // One bad alternative rejects the whole token, named.
+    CHECK(sq::parse("is:pinned,pizza ", now).ignored.size() == 1);
+    // Duplicates dedupe; quotes keep a comma inside a value.
+    CHECK(sq::parse("is:pinned is:pinned", now).filters.size() == 1);
+    CHECK(sq::parse("space:\"a,b\"", now).filters.at(0).values.size() == 1);
+    // Retired operators parse so they can be named.
+    const auto retired = sq::parse("workspace:foo category:x ", now);
+    CHECK(retired.ignored.size() == 2 && retired.filters.empty());
+    CHECK(retired.ignored_line().rfind("Ignored: workspace:foo", 0) == 0);
+    // What this client cannot answer is named, never guessed.
+    const auto here = sq::parse("from:janet tag:x harness:native has:humans is:chat",
+                                now, sq::Availability::in_this_client());
+    CHECK(here.ignored.size() == 5 && here.filters.empty());
+    CHECK(sq::parse("has:link", now, sq::Availability::in_this_client()).filters.size() == 1);
+    // Unknown people fail positive filters and are not refused by -from:.
+    sq::Query::Facts unknown = f; unknown.people.reset();
+    CHECK(!sq::parse("from:janet", now).admitsRow(unknown));
+    CHECK(sq::parse("-from:janet", now).admitsRow(unknown));
+    // A cold Space walk fails open.
+    sq::Query::Facts cold = f; cold.spaceKnown = false;
+    CHECK(sq::parse("space:999", now).admitsRow(cold));
+
+    // Dates in the reader's calendar.
+    CHECK(sq::parse("on:today", now).admits(f.updatedAt));
+    CHECK(sq::parse("before:today", now).admits(at(2026, 10, 1, 9, 0)));
+    CHECK(!sq::parse("before:today", now).admits(f.updatedAt));
+    CHECK(sq::parse("after:yesterday", now).admits(f.updatedAt));
+    CHECK(sq::parse("during:last week", now).admits(at(2026, 9, 23, 9, 0)));
+    CHECK(sq::parse("during:last week ship", now).text == "ship");
+    CHECK(sq::parse("during:2026", now).admits(f.updatedAt));
+    CHECK(sq::parse("during:2026-10", now).admits(f.updatedAt));
+    CHECK(sq::parse("on:10/2/2026", now).admits(f.updatedAt));
+    CHECK(sq::parse("on:10/2", now).admits(f.updatedAt));
+    CHECK(sq::parse("on:oct2", now).admits(f.updatedAt));
+    CHECK(sq::parse("during:oct", now).admits(f.updatedAt));
+    CHECK(sq::parse("on:friday", now).admits(f.updatedAt));
+    CHECK(sq::parse("on:thu", now).admits(at(2026, 10, 1, 9, 0)));
+    CHECK(sq::parse("within:30 days", now).admits(at(2026, 9, 5, 9, 0)));
+    CHECK(sq::parse("within:30-days", now).admits(at(2026, 9, 5, 9, 0)));
+    CHECK(sq::parse("last_active:7d", now).admits(at(2026, 9, 30, 9, 0)));
+    // Repeats intersect, negation negates, no clock meets nothing.
+    CHECK(!sq::parse("last_active:today last_active:yesterday", now).admits(f.updatedAt));
+    CHECK(!sq::parse("-last_active:today", now).admits(f.updatedAt));
+    CHECK(!sq::parse("-on:today", now).admits(0));
+    CHECK(!sq::parse("before:2020 after:2026", now).admits(f.updatedAt));
+
+    // Free terms: interior one-character terms drop, the last term is a
+    // prefix only while the caret still grows it, quotes are not a phrase.
+    const auto terms = sq::parse("a harbor x lig", now);
+    CHECK(terms.terms.size() == 2 && terms.last_term_prefix);
+    CHECK(!sq::parse("harbor ", now).last_term_prefix);
+    CHECK(sq::parse("\"harbor lights\"", now).text == "harbor lights");
+    CHECK(sq::parse("is:unread last_active:today within:7d", now).filter_count() == 3);
+    CHECK(sq::parse("is:child", now).asks_for_children());
+    CHECK(sq::toggled_token("ship", "is:unread") == "ship is:unread");
+    CHECK(sq::toggled_token("ship is:unread", "is:unread") == "ship");
 }
 
 int main() {
@@ -161,8 +267,9 @@ int main() {
     test_plain_words_pass_through();
     test_today_and_yesterday_are_local_days();
     test_a_date_is_that_calendar_day();
-    test_a_value_it_does_not_know_stays_search_text();
+    test_a_value_it_does_not_know_is_named_not_searched();
     test_reference_filters();
+    test_the_whole_grammar();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

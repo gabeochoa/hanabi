@@ -1,0 +1,24 @@
+# The empty palette isn't eight commands: it holds the whole catalog.
+#
+# settings: {"window_width":1180,"window_height":949,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_STRESS_SESSIONS=500 HANABI_TEST_OVERLAY=palette
+
+wait_frames 30
+expect_text "9 of 673"
+expect_text "New conversation"
+assert_ui palette_row_8 hidden=false
+expect_no_ui palette_row_9
+
+# Typing ranks the named threads first, above Start session.
+click_ui palette_input
+wait_frames 4
+type "profiling the quota"
+wait_frames 20
+expect_text "profiling the quota shard"
+
+# A scoped prefix drops the synthetic row and can really be empty.
+key CMD+A
+type "term: zzz"
+wait_frames 20
+expect_text "No matches"
+expect_no_text "Start session"

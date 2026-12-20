@@ -134,7 +134,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         if (!app || app->viewerImagePath.empty()) return;
         Entity& uiRoot = ui_imm::getUIRootEntity();
         if (app->escape == EscapeIntent::CloseArtifactViewer ||
-            app->paletteOpen || app->sessionSearchOpen || app->renameOpen ||
+            app->paletteOpen || app->renameOpen ||
             app->showShortcuts || app->showBugReport || app->markupOpen || app->companion.open ||
             app->showAuth ||
             !app->requestOpenTab.empty() ||

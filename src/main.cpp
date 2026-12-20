@@ -77,7 +77,7 @@
 #include "ecs/new_thread.h"
 #include "ecs/command_system.h"
 #include "ecs/palette_system.h"
-#include "ecs/session_search_system.h"
+#include "ecs/view_editor.h"
 #include "ecs/arrow_system.h"
 #include "ecs/bulk_select_system.h"
 #include "ecs/inbox_triage_system.h"
@@ -546,8 +546,8 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<ecs::CompanionSystem>());
     sm.register_update_system(std::make_unique<ecs::NewThreadSystem>());
     sm.register_update_system(std::make_unique<ecs::PaletteSystem>());
-    sm.register_update_system(std::make_unique<ecs::SessionSearchSystem>());
     sm.register_update_system(std::make_unique<ecs::RenameModalSystem>());
+    sm.register_update_system(std::make_unique<ecs::ViewEditorSystem>());
     sm.register_update_system(std::make_unique<ecs::ArtifactViewerSystem>());
     sm.register_update_system(std::make_unique<ecs::ToastSystem>());
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -1633,7 +1633,10 @@ static void apply_test_knobs(ecs::AppComponent* app) {
         }
         else if (os == "find") app->pane().findOpen = true;
         else if (os == "palette") app->paletteOpen = true;
-        else if (os == "search") app->sessionSearchOpen = true;
+        else if (os == "search") {
+            app->requestOpenTab = ecs::model::surface_tab_id(ecs::model::Surface::Search, app->searchQuery);
+            app->requestOpenTabKeep = true;
+        }
         else if (os == "model") app->modelPopoverOpen = true;
         else if (os.rfind("model:",0)==0) { app->modelPopoverOpen=true; app->modelMenuPage=os.substr(6); }
         else if (os == "effort") app->modelPopoverOpen = true;  // one panel now
@@ -1740,8 +1743,9 @@ static void apply_test_knobs(ecs::AppComponent* app) {
     // The chord that really opens it is Cmd+Shift+F, which no script can press
     // (afterhours_gaps.md #49). Render-only; reads the local cache, no network.
     if (const char* d = std::getenv("HANABI_XSEARCH_DEMO"); d && *d) {
-        app->sessionSearchOpen = true;
-        app->sessionSearchQuery = d;
+        app->requestOpenTab =
+            ecs::model::surface_tab_id(ecs::model::Surface::Search, d);
+        app->requestOpenTabKeep = true;
     }
 
     // Screenshot affordance: HANABI_FIND_DEMO=<text> opens find-in-conversation
@@ -1957,12 +1961,11 @@ static int run_mem_ladder(afterhours::SystemManager& sm) {
         app->streamBuffer.assign(64 * 1024, 's');
         app->streamQueue.assign(128, std::string(256, 'q'));
     }
-    app->sessionSearchOpen = true;
-    pump(static_cast<int>((catalogSize + hanabi::search::kDeepenPerFrame - 1) /
-                          hanabi::search::kDeepenPerFrame) + 4);
+    app->searchQuery = "retry";
+    pump(static_cast<int>(catalogSize / 8) + 4);
     ladder.mark("+ two panes, find, index, outbox and streaming");
 
-    app->sessionSearchOpen = false;
+    app->searchQuery.clear();
     for (auto& pane : app->panes) {
         pane.findOpen = false;
         pane.findQuery.clear();

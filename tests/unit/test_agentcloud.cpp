@@ -3492,7 +3492,15 @@ static void test_the_events_route_shapes_are_the_routes_own() {
                         {"event", {{"type", "block"},
                                    {"block", {{"kind", "text"}, {"text", "hello"}}}}}},
          nlohmann::json{{"seq", 2}, {"text", "on the row, not the event"}}});
-    CHECK(lines.size() == 1 && lines[0] == "hello");
+    CHECK(lines.size() == 1 && lines[0].find("agent") != std::string::npos &&
+          lines[0].find("hello") != std::string::npos);
+    // A tool line is tagged a tool line: find cannot paint it, so the
+    // digest may not flatten it into prose.
+    const auto tool_lines = api::agentcloud::searchable_lines(
+        {nlohmann::json{{"seq", 3},
+                        {"event", {{"type", "tool_result"},
+                                   {"outcome", {{"content", {{"text", "zanzibar"}}}}}}}}});
+    CHECK(tool_lines.size() == 1 && tool_lines[0].find("tool") != std::string::npos);
 }
 
 static void test_what_gets_warmed_and_what_gets_swept() {

@@ -82,7 +82,7 @@ static void test_origin_terms_are_total() {
     CHECK(o::term_of("brand_new_surface") == "brand_new_surface");
 }
 
-static bool none(const std::string&, const std::string&) { return false; }
+static const ecs::model::SearchHooks none;
 
 static bool has(const std::vector<const SessionSummary*>& v, const std::string& id) {
     for (const auto* s : v)

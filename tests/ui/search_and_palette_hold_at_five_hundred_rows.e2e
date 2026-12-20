@@ -1,0 +1,33 @@
+# Search and palette at real scale: 500 synthetic sessions.
+#
+# An operator with no free text beside it used to return zero rows unless
+# last_active: rode along, because the buckets took their words from the
+# raw query. Here is:running alone admits 173 of 520, the section says so,
+# and only a viewport of rows is drawn. The palette holds every thread
+# (673 rows with commands, settings and views) behind nine visible ones.
+#
+# settings: {"window_width":1180,"window_height":949,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_WIN_W=1180 HANABI_WIN_H=949 HANABI_STRESS_SESSIONS=500 HANABI_ROW_AUDIT=1
+
+wait_frames 30
+click_ui sb_search
+wait_frames 4
+type "is:running"
+wait_frames 30
+expect_text "173 matches"
+expect_text "PERSONAL (173 of 520)"
+expect_text "sidebar rows 39 of 173 @ 0"
+
+# Free text ANDs with the operator instead of replacing it.
+key CMD+A
+type "is:running profiling"
+wait_frames 30
+expect_text "profiling the disk"
+expect_no_text "kicker-tick"
+
+# An operator this client can't answer is named, never guessed.
+key CMD+A
+type "from:someone profiling"
+wait_frames 30
+expect_text "from:someone"
+expect_text "profiling the disk"

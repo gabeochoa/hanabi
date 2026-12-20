@@ -324,6 +324,7 @@ static void install_main_menu() {
     [viewMenu addItem:command_item(hanabi::shortcuts::Command::FindNext)];
     [viewMenu addItem:command_item(hanabi::shortcuts::Command::FindPrevious)];
     [viewMenu addItem:[NSMenuItem separatorItem]];
+    [viewMenu addItem:command_item(hanabi::shortcuts::Command::SearchSessions)];
     [viewMenu addItem:command_item(hanabi::shortcuts::Command::SearchThreads)];
     [viewMenu addItem:command_item(hanabi::shortcuts::Command::OpenPalette)];
     [viewMenu addItem:[NSMenuItem separatorItem]];

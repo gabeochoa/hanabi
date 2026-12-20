@@ -34,9 +34,10 @@ expect_text "import failed twice"
 expect_text "PSC daily post generator"
 expect_no_text "profiling the disk"
 
-# A value it does not understand stays search text: nothing matches it.
+# A settled bad value is named ignored and behaves as absent, rather
+# than silently matching nothing.
 key CMD+A
 type "last_active:someday"
 wait_frames 10
-expect_no_text "profiling the disk"
-expect_text "No matches for"
+expect_text "last_active:someday"
+expect_text "profiling the disk"

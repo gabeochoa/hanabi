@@ -336,6 +336,49 @@ static void test_codec() {
     CHECK(none.store.shelves().size() == 6);
 }
 
+static void test_the_full_record_and_the_grammar() {
+    std::printf("test_the_full_record_and_the_grammar\n");
+    SavedView v;
+    v.id = "v-full"; v.name = "Money"; v.query = "is:unread within:7d";
+    v.schema = 2; v.sort = "oldest"; v.grouping = "space";
+    v.needsYouFirst = true; v.showOnlyUngrouped = false;
+    v.badge = "unread"; v.placement = "both"; v.alsoFiltersSidebar = false;
+    const auto back = view_from_json(to_json(v));
+    CHECK(back && *back == v);
+    // An older record migrates as schema 1, a title substring, rather
+    // than being re-read as tokens nobody typed.
+    const auto old = view_from_json(nlohmann::json{
+        {"id", "v1"}, {"name", "Old"}, {"query", "is:unread"}});
+    CHECK(old && old->schema == 1);
+    api::SessionSummary row;
+    row.id = "s"; row.title = "about is:unread tokens"; row.updated_at = 100;
+    CHECK(keeps(*old, row));
+    // A token view's operators are real filters, and an Archived-scope
+    // view is not always empty -- the two capture bugs, as regressions.
+    SavedView archived;
+    archived.id = "a"; archived.name = "Done"; archived.scope = Scope::Archived;
+    archived.query = "is:archived"; archived.schema = 2;
+    row.archive_override = true;
+    CHECK(keeps(archived, row, ecs::model::search_facts(row), 200));
+    SavedView running;
+    running.id = "r"; running.name = "Live"; running.query = "is:running";
+    running.schema = 2;
+    CHECK(!keeps(running, row, ecs::model::search_facts(row), 200));
+    // in: is unanswered in a carve, free text stays title-only.
+    SavedView inView = running;
+    inView.query = "in:Recents tokens";
+    row.archive_override = false;
+    CHECK(keeps(inView, row, ecs::model::search_facts(row), 200));
+    CHECK(auto_name("is:needs-me has:diff harbor", 200).find("Needs me") !=
+          std::string::npos);
+    CHECK(auto_name("", 200) == "New view");
+    Store store;
+    CHECK(store.add(v));
+    const auto copy = store.duplicate("v-full");
+    CHECK(!copy.empty() && store.find(copy)->name == "Money copy");
+    CHECK(store.set_hidden(copy, true) && store.find(copy)->hidden);
+}
+
 int main() {
     std::printf("test_saved_views\n");
     test_seeding();
@@ -343,6 +386,7 @@ int main() {
     test_delete_restore();
     test_keeps();
     test_codec();
+    test_the_full_record_and_the_grammar();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

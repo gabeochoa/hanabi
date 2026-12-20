@@ -1,0 +1,22 @@
+# The view editor's chips write tokens, and the preview counts them live.
+#
+# The query text is the one state: a chip, a filter row and "As a search"
+# are the same edit seen three ways, which is what one grammar buys.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+
+wait_frames 20
+click_text "Saved views"
+wait_frames 12
+click_ui saved_menu_save
+wait_frames 16
+expect_text "New view"
+expect_text "Preview"
+expect_text "updates live"
+click_ui view_editor_chip_is:running
+wait_frames 16
+expect_text "is:running"
+expect_text "matches"
+key ESCAPE
+wait_frames 12
+expect_no_text "updates live"
