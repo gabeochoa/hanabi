@@ -573,6 +573,35 @@ static void test_two_views_of_one_session_do_not_share_scroll_state() {
     CHECK(ledgers.slot(right, 2).slack_below() == 22.0f);
 }
 
+// A scroll view is keyed by pane index, so its offset is only this
+// thread's when nothing about the pane moved. Both halves have to be
+// checked: a tab switch keeps the entity and changes the thread, and a
+// Multiplex cell whose index shifted keeps the thread and changes the
+// entity.
+static void test_a_foreign_scroll_view_is_not_trusted() {
+    std::printf("test_a_foreign_scroll_view_is_not_trusted\n");
+    using ecs::model::scroll_view_is_foreign;
+    CHECK(!scroll_view_is_foreign(42, "thread-a", 42, "thread-a"));
+    CHECK(scroll_view_is_foreign(42, "thread-a", 42, "thread-b"));
+    CHECK(scroll_view_is_foreign(42, "thread-a", 43, "thread-a"));
+    CHECK(scroll_view_is_foreign(-1, "", 42, "thread-a"));
+
+    // What the view seeds from instead: its own parked row, by message id,
+    // untouched by the entry another view parked for the same session.
+    ecs::model::PaneStateStore store;
+    const std::string left = ecs::model::transcript_view_key("tb1", 0, "thread-a");
+    const std::string right = ecs::model::transcript_view_key("tb2", 1, "thread-a");
+    store.touch(left).parkedAnchor = {"m100", 100, 12.0f, false};
+    store.touch(left).haveParkedAnchor = true;
+    store.touch(right).parkedAnchor = {"m9", 9, 0.0f, false};
+    store.touch(right).haveParkedAnchor = true;
+    CHECK(store.touch(left).parkedAnchor.id == "m100");
+    CHECK(store.touch(left).parkedAnchor.offset == 12.0f);
+    CHECK(store.touch(right).parkedAnchor.id == "m9");
+    CHECK(!store.touch(ecs::model::transcript_view_key("tb1", 0, "thread-b"))
+               .haveParkedAnchor);
+}
+
 int main() {
     std::printf("=== test_pane_memory ===\n");
     test_pane_state_is_bounded();
@@ -590,6 +619,7 @@ int main() {
     test_render_cache_is_still_bounded();
     test_the_render_cache_holds_every_visible_pane();
     test_two_views_of_one_session_do_not_share_scroll_state();
+    test_a_foreign_scroll_view_is_not_trusted();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

@@ -116,6 +116,17 @@ struct PaneState {
     bool haveLastScrollY = false;  // a first sight has velocity 0, not -scrollY
     float lastScrollY = 0.0f;
 
+    // ---- Where this view's reader was -------------------------------------
+    // The anchor the last built frame ended on, by message id. The scroll
+    // view itself is keyed by pane index, so its offset belongs to whatever
+    // thread that index showed last: a tab switch handed the returning
+    // thread the outgoing one's pixels, and a split added beside a
+    // Multiplex shifted every cell onto its neighbour's scroll view. This is
+    // what a view seeds from when the pane finds a different entity or a
+    // different thread than it last built.
+    Anchor parkedAnchor;
+    bool haveParkedAnchor = false;
+
     // ---- The minimap drag -------------------------------------------------
     // A press-drag-release along the rail outlives the frame it started in and
     // the rail is rebuilt every frame, so the gesture parks here. Per thread
@@ -294,6 +305,16 @@ inline std::string transcript_view_key(const std::string& layoutTabs,
     k.push_back('\x1f');
     k.append(id);
     return k;
+}
+
+// Whether a scroll view's offset can be trusted for the thread about to be
+// built into it. Either half moving makes it foreign: the same entity
+// showing another thread is a tab switch, and the same thread in another
+// entity is a cell whose index shifted.
+inline bool scroll_view_is_foreign(long long lastEntity,
+                                   const std::string& lastThread,
+                                   long long entity, const std::string& thread) {
+    return lastEntity != entity || lastThread != thread;
 }
 
 inline std::string persisted_reply_key(int paneIndex, const std::string& id) {

@@ -5140,6 +5140,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // reading column clear of the bar's right strip.
         // (scrollbar now drawn by afterhours)
         hanabi::apply_scroll_prefs(scroll.ent());
+        // Is this scroll view's offset this thread's? Asked before the
+        // empty-transcript return below, because an empty thread still
+        // claims the entity and clamps its offset away.
+        const bool foreignScroll = model::scroll_view_is_foreign(
+            pane.lastTranscriptEntity, pane.lastTranscriptThread,
+            static_cast<long long>(scroll.ent().id),
+            pane.openSession->summary.id);
+        pane.lastTranscriptEntity = static_cast<long long>(scroll.ent().id);
+        pane.lastTranscriptThread = pane.openSession->summary.id;
         if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
             auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
             sv.scrollbar_thickness = pixels(8.0f);
@@ -5330,7 +5339,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
             const auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
             scrollYIn = sv.scroll_offset.y;
-            if (sv.viewport_or_zero().y > 1.0f) viewH = sv.viewport_or_zero().y;
+            // A foreign view's viewport is its neighbour's too; the list
+            // height this frame solved is the honest one.
+            if (!foreignScroll && sv.viewport_or_zero().y > 1.0f)
+                viewH = sv.viewport_or_zero().y;
         }
         const auto id_of = [&](std::size_t i) -> std::string {
             const api::Message& m = msgs[i];
@@ -5339,10 +5351,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             return "i" + std::to_string(i);
         };
         // Ledger space starts under the sub-agent rollup: a scroll inside the
-        // rollup is a negative offset into row 0, never clamped away.
-        model::Anchor anchor = led.rows() == 0
-                                   ? model::Anchor{}
-                                   : led.anchor_at(scrollYIn - ledgerOriginY);
+        // rollup is a negative offset into row 0, never clamped away. A
+        // foreign scroll view seeds from this view's parked anchor instead
+        // of from pixels another thread left behind; with nothing parked
+        // the anchor is empty and a first open's pin decides.
+        model::Anchor anchor = foreignScroll
+                                   ? (mark.haveParkedAnchor ? mark.parkedAnchor
+                                                            : model::Anchor{})
+                                   : led.rows() == 0
+                                         ? model::Anchor{}
+                                         : led.anchor_at(scrollYIn - ledgerOriginY);
 
         // Whether a Tool-role message is one the pile loop absorbs: the
         // sequential build consumed spawn, delivery, compaction and one-line
@@ -5558,7 +5576,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const std::string openId = pane.openSession->summary.id;
         if (pane.anchorPending == openId) pane.anchorPending.clear();
 
-        float scrollY = scrollYIn;
+        float scrollY = foreignScroll
+                            ? ledgerOriginY + led.scroll_for(anchor, viewH)
+                            : scrollYIn;
         float totalH = subH + led.total();
         if (compactingHere) totalH += compaction_row_height();
         bool s_scrollOverride = false;  // a jump or key replaced the anchor
@@ -5609,7 +5629,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         //   * A thread opened for the FIRST time (new tab) lands at the bottom
         //     (newest message). This is driven by pane.scrollBottomPending, set
         //     ONLY in the new-tab open path (switching to an already-open tab
-        //     does NOT set it, so that tab keeps its scroll position).
+        //     does NOT set it; that tab seeds from its parked anchor).
         //   * While the reader is following the bottom, keep them pinned as
         //     new messages arrive. A send starting arms that latch once; the
         //     stream itself doesn't hold it.
@@ -5638,9 +5658,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // header has the full account; the short version is that the mouse
         // wheel moved a thread exactly zero pixels.
         //
-        // Keyed PER SESSION (not a single static) so split-view can render two
+        // Keyed per view (not a single static) so split-view can render two
         // transcripts in one frame without their follow/scroll state clobbering
-        // each other. Each pane's curId indexes its own latch.
+        // each other, duplicates included.
         model::PaneState& mem =
             model::pane_states().touch(view_key(app, pane, curId));
         model::FollowMemory& latch = seeded_latch(mem);
@@ -5651,7 +5671,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float contentH = totalH;
         bool contentLaidOut = false;
         bool nearEnd = true;
-        if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
+        if (foreignScroll) {
+            // The latch doesn't step against another thread's offset, target
+            // or content size: any of the three could break or re-arm it for
+            // a gesture this reader never made. Its previous frame resets,
+            // and near-the-end is read off the ledger that was just synced.
+            latch.prevOffset = latch.prevTarget = latch.prevMaxScroll = -1.0f;
+            curOffset = scrollY;
+            contentH = ledgerOriginY + led.total() + led.slack_below();
+            nearEnd = curOffset + viewH >= contentH - model::kFollowRearmPx;
+        } else if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
             const auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
             curOffset = sv.scroll_offset.y;
             if (sv.content_size.y > 1.0f) {
@@ -5840,7 +5869,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const float derived = ledgerOriginY + led.scroll_for(anchor, viewH);
             const float pinned = ledgerOriginY + led.pinned_bottom_top(viewH);
             const model::ScrollWrite write = model::transcript_scroll_write(
-                pinBottom, s_scrollOverride, derived, pinned, sv.scroll_offset.y,
+                pinBottom, s_scrollOverride || foreignScroll, derived, pinned,
+                sv.scroll_offset.y,
                 sv.scroll_target.y);
             sv.scroll_offset.y = write.offset;
             hanabi::set_scroll_target_y(sv, write.target);
@@ -6068,6 +6098,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (pane.findOpen)
             find_bar(ctx, parent, app, pane, paneW, pane.findCount, findQ,
                      refusalH);
+        // Park where this view ended up, after the rail and the jump button
+        // have had their say, so a tab switch or a shifted cell can seed
+        // from the reader's row rather than from a neighbour's pixels.
+        if (n > 0 && scroll.ent().has<afterhours::ui::HasScrollView>()) {
+            mem.parkedAnchor = led.anchor_at(
+                scroll.ent().get<afterhours::ui::HasScrollView>().scroll_offset.y -
+                ledgerOriginY);
+            mem.haveParkedAnchor = true;
+        }
         hanabi::text_select::end_frame(ctx.mouse.just_pressed);
         // (Composer is rendered once at the pane level — not here.)
         (void)canReply;
