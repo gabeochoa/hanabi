@@ -28,6 +28,12 @@ int main() {
         CHECK(rc::fit(p) <= p + 0.001f);
     }
     CHECK(rc::fit(0.0f) == 0.0f);
+    // The Labs cap moves only Fit, in 32pt stops.
+    CHECK(near(rc::snapped_cap(900.0f), 1024.0f));
+    CHECK(near(rc::snapped_cap(2000.0f), 1920.0f));
+    CHECK(near(rc::snapped_cap(1290.0f), 1280.0f));
+    CHECK(near(rc::fit(2400.0f, 1920.0f), 1920.0f));
+    CHECK(near(rc::fixed(600.0f, rc::kWide), 600.0f));
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

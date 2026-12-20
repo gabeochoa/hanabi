@@ -1,15 +1,17 @@
-// The palette IS the reference's: every semantic token reads the value the
-// pinned reference's default themes declare (its dark default for Dark, its
-// light default for Light -- the theme table in the pinned export at
-// fb84b1d4), or the value the reference DERIVES from them (its theme file:
-// hairline = mutedText at 20 %, a selected row = accent at 25 %, hover = text
-// at 9 %). A token that drifts from its source fails here by name, so a
-// palette edit is a change to this file too, on purpose.
+// The palette is the reference's: eleven declared colours per theme, and
+// everything else derived by its formulas at resolve time. This file pins the
+// resolved bytes for both defaults, so a formula that drifts fails here by
+// name rather than in a screenshot.
 //
-// Also: the custom accent / highlight swatches re-layer over the fresh palette
-// on every mode switch, and only the tokens that carry the accent hue move --
-// a reader's chosen accent survives a Dark <-> Light switch, and the rest of
-// the theme does not follow it.
+// December's verification corrected three things the old table encoded. Code
+// colours aren't the declared base palettes, because every theme derives
+// them. Highlight is violet and warning is orange, rather than one slot doing
+// both jobs. Row hover is text at 6%, and the stronger button wash is a
+// separate token.
+//
+// A chosen accent replaces one of the eleven and resolves the whole palette
+// again, which is why selection now follows it. The old table kept selection
+// in the default blue, and a reader who picked green still got blue rows.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -61,21 +63,23 @@ static void test_dark_is_the_reference_dark_default() {
     // The search field's ground: text at 6 % over headerBg (SearchFieldChrome).
     expect_rgb("panel_bg_2 = text 6% on headerBg", theme::panel_bg_2(), 0x24, 0x2C, 0x37);
     expect_rgb("accent = naviBlue", theme::accent(), 0x3B, 0x9E, 0xDB);
-    expect_rgb("link = naviBlue", theme::link(), 0x3B, 0x9E, 0xDB);
+    expect_rgb("link = quieted accent", theme::link(), 0x7D, 0xBE, 0xE7);
     expect_rgb("focus_ring = naviBlue", theme::focus_ring(), 0x3B, 0x9E, 0xDB);
     expect_rgb("text_primary = lightText", theme::text_primary(), 0xF7, 0xF9, 0xFC);
     expect_rgb("text_secondary = mutedText", theme::text_secondary(), 0x8B, 0x9B, 0xA5);
     expect_rgb("destructive = errorRed", theme::destructive(), 0xF1, 0x4E, 0x53);
     expect_rgb("status_blocked = errorRed", theme::status_blocked(), 0xF1, 0x4E, 0x53);
     expect_rgb("status_review = faroreGreen", theme::status_review(), 0x3F, 0xBF, 0x7F);
-    expect_rgb("role_system = triforceGold", theme::role_system(), 0xFC, 0x6C, 0x05);
+    expect_rgb("role_system = highlight violet", theme::role_system(), 0xB4, 0x8C, 0xF0);
+    expect_rgb("warning keeps the orange", theme::warning(), 0xFC, 0x6C, 0x05);
     expect_rgb("bubble_user_bg = kokiriGreen", theme::bubble_user_bg(), 0x16, 0x32, 0x3F);
     expect_rgb("bubble_assistant_bg = sheikahSlate", theme::bubble_assistant_bg(), 0x1E, 0x27, 0x33);
-    expect_rgb("code_bg = syntax.background", theme::code_bg(), 0x04, 0x07, 0x0C);
-    expect_rgb("syntax_keyword = night.keyword", theme::syntax_keyword(), 0xC7, 0x92, 0xEA);
-    expect_rgb("syntax_string = night.string", theme::syntax_string(), 0x7F, 0xD9, 0x8C);
-    expect_rgb("syntax_type = night.type", theme::syntax_type(), 0x5C, 0xC6, 0xF0);
-    expect_rgb("syntax_number = night.number", theme::syntax_number(), 0xF5, 0x93, 0x56);
+    expect_rgb("code_bg derived, not the base", theme::code_bg(), 0x0B, 0x0F, 0x15);
+    expect_rgb("syntax plain fitted to 7.4:1", theme::syntax_plain(), 0x9D, 0xA1, 0xA6);
+    expect_rgb("syntax_keyword derived", theme::syntax_keyword(), 0x98, 0x6F, 0xB2);
+    expect_rgb("syntax_string derived", theme::syntax_string(), 0x52, 0x8C, 0x5A);
+    expect_rgb("syntax_type derived", theme::syntax_type(), 0x3F, 0x88, 0xA5);
+    expect_rgb("syntax_number derived", theme::syntax_number(), 0xB6, 0x6D, 0x40);
 
     // The derived ones, by the reference's formula over the surface they sit on.
     expect_rgb("border = mutedText 20% on nightSky", theme::border(),
@@ -91,11 +95,11 @@ static void test_dark_is_the_reference_dark_default() {
     // And the capture agrees: the reference's selected row, ICC-converted to
     // sRGB, read #223F56; the formula gives #203F56.
     expect_rgb("selected_bg literal", theme::selected_bg(), 0x20, 0x3F, 0x56);
-    expect_rgba("hover_bg = text at 9%", theme::hover_bg(), 0xF7, 0xF9, 0xFC, 23);
+    expect_rgba("row hover = text at 6%", theme::hover_bg(), 0xF7, 0xF9, 0xFC, 15);
     expect_rgba("accent_soft = accent at 16%", theme::accent_soft(), 0x3B, 0x9E, 0xDB, 41);
 
     // Tinted pills: the hue at 16 % under the hue itself (ToggleChip.Tint).
-    expect_rgb("blocked pill text = errorRed", theme::tag_blocked_fg(), 0xF1, 0x4E, 0x53);
+    expect_rgb("blocked pill ink corrected on its tint", theme::tag_blocked_fg(), 0xF3, 0x63, 0x67);
     expect_rgba("blocked pill = errorRed at 16%", theme::tag_blocked_bg(), 0xF1, 0x4E, 0x53, 41);
     expect_rgba("ready pill = faroreGreen at 16%", theme::tag_ready_bg(), 0x3F, 0xBF, 0x7F, 41);
     expect_rgba("done pill = mutedText at 16%", theme::tag_done_bg(), 0x8B, 0x9B, 0xA5, 41);
@@ -128,15 +132,20 @@ static void test_light_is_the_reference_light_default() {
     expect_rgb("panel_bg_2 = text 6% on headerBg", theme::panel_bg_2(), 0xF1, 0xF1, 0xF1);
     expect_rgb("accent = naviBlue", theme::accent(), 0x0B, 0x5C, 0x8A);
     expect_rgb("text_primary = lightText", theme::text_primary(), 0x12, 0x14, 0x17);
-    expect_rgb("text_secondary = mutedText", theme::text_secondary(), 0x5C, 0x6B, 0x73);
+    // Declared muted clears the canvas and the surface, and fails only on
+    // the queued card. That single ground drags secondary down everywhere.
+    expect_rgb("text_secondary corrected by the queued card", theme::text_secondary(), 0x59, 0x67, 0x6F);
+    expect_rgb("switch track keeps declared muted", theme::switch_off_track(), 0x5C, 0x6B, 0x73);
     expect_rgb("destructive = errorRed", theme::destructive(), 0xC1, 0x27, 0x2D);
     expect_rgb("status_blocked = errorRed", theme::status_blocked(), 0xC1, 0x27, 0x2D);
     expect_rgb("status_review = faroreGreen", theme::status_review(), 0x1E, 0x7A, 0x4C);
-    expect_rgb("role_system = triforceGold", theme::role_system(), 0x8A, 0x5A, 0x00);
+    expect_rgb("role_system = highlight violet", theme::role_system(), 0x6B, 0x3F, 0xA0);
+    expect_rgb("warning keeps the amber", theme::warning(), 0x8A, 0x5A, 0x00);
     expect_rgb("bubble_user_bg = kokiriGreen", theme::bubble_user_bg(), 0xDC, 0xEE, 0xF8);
     expect_rgb("bubble_assistant_bg = sheikahSlate", theme::bubble_assistant_bg(), 0xEC, 0xEF, 0xF3);
-    expect_rgb("code_bg = day syntax.background", theme::code_bg(), 0xD8, 0xDF, 0xE8);
-    expect_rgb("syntax_keyword = day.keyword", theme::syntax_keyword(), 0x7A, 0x21, 0xA8);
+    expect_rgb("code_bg derived, not the base", theme::code_bg(), 0xE6, 0xE7, 0xE8);
+    expect_rgb("syntax plain fitted", theme::syntax_plain(), 0x41, 0x48, 0x53);
+    expect_rgb("syntax_keyword derived", theme::syntax_keyword(), 0x97, 0x29, 0xCF);
     expect_rgb("border = mutedText 20% on nightSky", theme::border(),
                blend(theme::text_secondary(), 51, theme::window_bg()).r,
                blend(theme::text_secondary(), 51, theme::window_bg()).g,
@@ -145,7 +154,7 @@ static void test_light_is_the_reference_light_default() {
                blend(theme::accent(), 64, theme::sidebar_bg()).r,
                blend(theme::accent(), 64, theme::sidebar_bg()).g,
                blend(theme::accent(), 64, theme::sidebar_bg()).b);
-    expect_rgba("hover_bg = text at 9%", theme::hover_bg(), 0x12, 0x14, 0x17, 23);
+    expect_rgba("row hover = text at 6%", theme::hover_bg(), 0x12, 0x14, 0x17, 15);
     expect_rgba("blocked pill = errorRed at 16%", theme::tag_blocked_bg(), 0xC1, 0x27, 0x2D, 41);
     expect_rgb("blocked pill text = errorRed", theme::tag_blocked_fg(), 0xC1, 0x27, 0x2D);
     // Light attention (#8A5A00) already carries white: the badge IS the
@@ -154,8 +163,8 @@ static void test_light_is_the_reference_light_default() {
 }
 
 // -- A reader's own colours survive the palette ------------------------------
-static void test_custom_accent_survives_a_mode_switch_and_moves_only_its_tokens() {
-    std::printf("test_custom_accent_survives_a_mode_switch_and_moves_only_its_tokens\n");
+static void test_custom_accent_survives_a_mode_switch_and_resolves_the_palette() {
+    std::printf("test_custom_accent_survives_a_mode_switch_and_resolves_the_palette\n");
     theme::set_highlight_choice(theme::kDefaultChoice);
     theme::set_mode(theme::Mode::Dark);
     const theme::Color plane = theme::window_bg();
@@ -172,11 +181,17 @@ static void test_custom_accent_survives_a_mode_switch_and_moves_only_its_tokens(
         std::printf("FAIL accent_soft alpha moved: %u\n", theme::accent_soft().a);
         ++failures;
     }
-    // Nothing else moved.
+    // The grounds and ink stay put.
     expect_rgb("plane untouched by the accent", theme::window_bg(), plane.r, plane.g, plane.b);
     expect_rgb("ink untouched by the accent", theme::text_primary(), ink.r, ink.g, ink.b);
-    expect_rgb("selected row untouched by the accent", theme::selected_bg(), selected.r,
-               selected.g, selected.b);
+    // Selection DOES move: the accent is one of the eleven, so the palette
+    // resolves again rather than layering a hue over frozen bytes.
+    if (theme::selected_bg().r == selected.r &&
+        theme::selected_bg().g == selected.g &&
+        theme::selected_bg().b == selected.b) {
+        std::puts("FAIL selected row did not follow the accent");
+        ++failures;
+    }
 
     // Switch to Day: the palette reloads, the choice re-layers in its light arm.
     theme::set_mode(theme::Mode::Light);
@@ -198,7 +213,7 @@ static void test_custom_accent_survives_a_mode_switch_and_moves_only_its_tokens(
                 band.dark.r, band.dark.g, band.dark.b, 90);
     expect_rgb("accent untouched by the highlight", theme::accent(), 0x3B, 0x9E, 0xDB);
     theme::set_highlight_choice(theme::kDefaultChoice);
-    expect_rgba("default find_match is the gold band", theme::find_match(), 0xFC, 0x6C, 0x05, 90);
+    expect_rgba("default find_match is the highlight band", theme::find_match(), 0xB4, 0x8C, 0xF0, 90);
 }
 
 // -- The mode toggle is a round trip -------------------------------------------
@@ -285,7 +300,7 @@ static void test_named_palettes() {
 int main() {
     test_dark_is_the_reference_dark_default();
     test_light_is_the_reference_light_default();
-    test_custom_accent_survives_a_mode_switch_and_moves_only_its_tokens();
+    test_custom_accent_survives_a_mode_switch_and_resolves_the_palette();
     test_toggle_round_trips();
     test_named_palettes();
     theme::set_mode(theme::Mode::Dark);

@@ -308,10 +308,10 @@ void apply(afterhours::ui::FontManager& manager, std::string_view family,
 
     theme::type::set_point_scale(selected->point_scale);
     auto& sizing = afterhours::ui::imm::ThemeDefaults::get().theme.font_sizing;
-    sizing.small = 10.0f * selected->point_scale;
-    sizing.medium = 12.0f * selected->point_scale;
-    sizing.large = 14.0f * selected->point_scale;
-    sizing.xl = 17.0f * selected->point_scale;
+    sizing.small = theme::type::CAPTION;
+    sizing.medium = theme::type::CHROME_BODY;
+    sizing.large = theme::type::HEADING;
+    sizing.xl = theme::type::LARGE_TITLE;
     // A font swap is app configuration, not a one-frame override, so it has to
     // reach the slot begin_frame restores from (ui/theme_config.h).
     hanabi::ui::publish_app_theme();
