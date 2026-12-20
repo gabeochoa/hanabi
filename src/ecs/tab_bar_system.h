@@ -140,17 +140,13 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                         active != nullptr && active->pinned && model::tab_host_is_key());
         }
 
-        // Reopen the last closed tab, serviced beside the close it undoes so
-        // the two read as one rule. It opens the THREAD again, through the
-        // ordinary open path -- there is no second way into a tab.
+        // Reopen the last closed node, serviced beside the close it undoes so
+        // the two read as one rule. The document puts it back where it came
+        // from -- its strip, or the pane it sat beside -- rather than opening
+        // the thread again in whichever pane happens to be focused.
         if (app.requestReopenClosedTab) {
             app.requestReopenClosedTab = false;
-            const std::string reopen = app.take_closed_tab();
-            if (!reopen.empty()) {
-                app.requestOpenTab = reopen;
-                app.requestOpenTabPane = app.clamp_pane(app.focusedPane);
-                app.requestOpenTabKeep = true;
-            }
+            model::reopen_closed(strip, app);
         }
 
         // ---- Workspaces (kt-4m8b Station layout) -------------------------
@@ -627,9 +623,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         overStrip = other.group;
                 if (strip.dragging && zone.valid && !draggedId.empty() &&
                     !model::is_surface_tab(draggedId)) {
-                    model::split_tab(strip, app, strip.dragCandidate,
-                                     zone.before ? zone.group : zone.group + 1,
-                                     model::SplitAxis::Horizontal);
+                    model::split_tab_beside(strip, app, strip.dragCandidate, zone.group,
+                                            zone.before);
                     app.view = SmartView::Chat;
                     ctx.mouse.just_pressed = false;
                 } else if (strip.dragging && overStrip >= 0 && !draggedId.empty()) {
@@ -1663,65 +1658,24 @@ struct TabFlowSystem : afterhours::System<AppComponent> {
             !waitingForSubagents) {
             app.restoreDone = true;
             auto* strip = find_singleton<TabStripComponent>();
-            model::TabGroups restoredLayout;
-            if (!app.restoreTabLayout.empty()) {
-                restoredLayout = model::tab_groups_from_json(
-                    nlohmann::json::parse(app.restoreTabLayout, nullptr, false),
-                    [&app](const std::string& id) {
-                        return std::find(app.restoreTabIds.begin(), app.restoreTabIds.end(), id) !=
-                                   app.restoreTabIds.end() &&
-                               (model::is_surface_tab(id) || app.find_summary(id));
-                    });
-                app.restoreTabLayout.clear();
-            }
-            const bool restoreGroups = restoredLayout.group_count() > 1;
-            if (strip && !app.restoreTabIds.empty()) {
-                for (const auto& id : app.restoreTabIds)
-                    // A surface tab has no summary to find -- it is not a
-                    // conversation -- so the summary test would drop it on
-                    // every relaunch while the saved active tab still named
-                    // it, leaving the strip without the tab it selects.
-                    if (model::is_surface_tab(id) || app.find_summary(id))
-                        TabBarSystem::open_session_in_tab(
-                            *strip, app, id, /*keep=*/true,
-                            /*pinned=*/
-                            std::find(app.restorePinnedIds.begin(),
-                                      app.restorePinnedIds.end(),
-                                      id) != app.restorePinnedIds.end(),
-                            restoreGroups && restoredLayout.find(id) != nullptr
-                                ? restoredLayout.find(id)->group
-                                : -1);
-                (void) model::active_tab_entity();
-                if (restoreGroups) {
-                    app.groupCount = restoredLayout.group_count();
-                    app.splitOpen = true;
-                    app.splitAxis = restoredLayout.axis();
-                    while (app.panes.size() < static_cast<std::size_t>(app.groupCount))
-                        app.panes.emplace_back();
-                    for (int g = 0; g < app.groupCount; ++g)
-                        if (const auto shown = restoredLayout.selected_in(g);
-                            shown && app.panes[static_cast<std::size_t>(g)].selectedId != *shown)
-                            model::retarget_split_pane(app.panes[static_cast<std::size_t>(g)], *shown);
-                    app.restoreFocusedPane = restoredLayout.acted_group();
-                }
-                // Focus the persisted active tab (falls back to last opened).
-                if (!app.restoreActiveId.empty() &&
-                    app.find_summary(app.restoreActiveId)) {
-                    for (auto tabId : strip->tabOrder) {
-                        auto o = EntityHelper::getEntityForID(tabId);
-                        if (o.valid() && o->has<Tab>() &&
-                            o->get<Tab>().sessionId == app.restoreActiveId) {
-                            TabBarSystem::switch_to_tab(app, o.asE());
-                            break;
-                        }
-                    }
-                }
-            }
-            app.focusedPane =
-                app.groupCount > 1 ? app.clamp_pane(app.restoreFocusedPane) : 0;
+            // The document was loaded or migrated at launch. What is left is
+            // the catalog's say: a conversation it no longer knows leaves the
+            // tree, and everything reserved stays, because a surface, a group
+            // or a kind from a newer build has no summary to find and dropping
+            // it here is how a layout loses parts by being opened.
+            std::vector<std::string> gone;
+            for (const auto& [key, item] : app.layoutDocument.items)
+                if (item.kind == "session" && app.find_summary(key) == nullptr &&
+                    model::layout_place_of(app.layoutDocument, key).found)
+                    gone.push_back(key);
+            for (const std::string& id : gone)
+                model::layout_close(app.layoutDocument, id, "tab", false);
+            app.layoutDocumentPending = false;
+            if (strip != nullptr) model::materialize_layout(*strip, app, true);
             app.restoreTabIds.clear();
             app.restorePinnedIds.clear();
             app.restoreActiveId.clear();
+            app.restoreTabLayout.clear();
             app.restoreFocusedPane = 0;
         }
 

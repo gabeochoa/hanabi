@@ -1,13 +1,11 @@
-# Relaunch restores two distinct pane threads and the explicitly persisted focused pane.
+# Relaunch restores the tree and the closed stack together, so the pane that
+# closed last time can still be rebuilt where it was.
 
 require_thread t1
-require_thread t4
-expect_panes t1 t4 1
-
-assert_ui split_divider hidden=false
-assert_ui split_focus_edge x=693
-assert_ui tab_t1 hidden=false
-assert_ui tab_active hidden=false
+require_thread t2
+expect_layout "row(tabs(t1,t4),tabs(t2))" 1
 expect_text "Tab: stickers broke — concluded, D113637134 on you, pinned"
-expect_text "Tab: finished, and wants you to read it, active"
-expect_no_text "Tab: needs a decision before it can go on"
+key CMD+SHIFT+T
+wait_frames 40
+expect_layout "row(column(tabs(t1,t4),tabs(t3)),tabs(t2))" 0
+require_thread t3

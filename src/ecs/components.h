@@ -46,6 +46,7 @@
 #include "focus_routing.h"
 #include "pane_layout.h"
 #include "tab_groups.h"
+#include "layout_tree.h"
 #include "inbox_sync_driver.h"
 #include "../ui/snooze_custom_flow.h"
 #include "transcript_cache.h"
@@ -427,6 +428,16 @@ struct AppComponent : public afterhours::BaseComponent {
     // asymmetry is exactly what the old split block was: a second, simpler,
     // subtly different copy of the first pane's plumbing.
     std::deque<Pane> panes = std::deque<Pane>(2);
+    // The document is the layout; the panes, the group count and the tab
+    // entities are its visible leaves, rebuilt whenever it changes
+    // (tab_model.h). It holds more than this client can draw -- columns,
+    // groups, other windows, kinds from a newer build -- and drawing panes in
+    // a row does not flatten any of it away.
+    model::LayoutDocument layoutDocument = model::empty_layout_document();
+    // Loaded but not drawn yet: the catalog has not had its say, so the empty
+    // strip must not be read back into the tree as though the reader closed
+    // everything.
+    bool layoutDocumentPending = false;
     int groupCount = 1;
     int groupCountGrown = 1;
     model::SplitAxis splitAxis = model::SplitAxis::Horizontal;
@@ -1223,24 +1234,8 @@ struct AppComponent : public afterhours::BaseComponent {
     // Show Next. Resolved by TabBarSystem beside the slot above.
     int requestTabStep = 0;
     bool requestTabStepWraps = false;
-    // The threads whose tabs were closed, newest last. Bounded, because an
-    // unbounded undo stack is a leak with a friendly name; ten is well past
-    // what anyone reaches for and the whole list is a few short strings.
-    std::vector<std::string> closedTabs;
-    static constexpr std::size_t kMaxClosedTabs = 10;
-    void note_tab_closed(const std::string& sessionId) {
-        if (sessionId.empty()) return;
-        std::erase(closedTabs, sessionId);
-        closedTabs.push_back(sessionId);
-        if (closedTabs.size() > kMaxClosedTabs)
-            closedTabs.erase(closedTabs.begin());
-    }
-    [[nodiscard]] std::string take_closed_tab() {
-        if (closedTabs.empty()) return {};
-        std::string id = closedTabs.back();
-        closedTabs.pop_back();
-        return id;
-    }
+    // Closed tabs live in the layout document, node and origin together, so
+    // there is no second stack here to disagree with it.
     int requestFindStep = 0;
     hanabi::tab_find::Store findStates;
     // Optional text a welcome-screen suggestion chip seeds into the new-task

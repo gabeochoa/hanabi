@@ -359,40 +359,57 @@ static void setup_app_state() {
         app.requestListRefresh = false;
     }
 
-    // Restore persisted tab set (opened once the list loads).
-    if (Settings::get().get_restore_tabs()) {
-        app.restoreTabIds = Settings::get().get_open_tabs();
-        app.restorePinnedIds = Settings::get().get_pinned_tabs();
-        app.restoreActiveId = Settings::get().get_active_tab();
-        app.restoreTabLayout = Settings::get().get_tab_layout();
-        if (app.restoreTabLayout.empty() && Settings::get().get_split_open()) {
-            const nlohmann::json legacy = ecs::model::legacy_split_layout(
-                app.restoreTabIds, Settings::get().get_split_pane(0),
-                Settings::get().get_split_pane(1), Settings::get().get_split_focused_pane());
-            if (!legacy.is_null()) app.restoreTabLayout = legacy.dump();
+    // The layout document, loaded where there is one and migrated once from
+    // what the flat model persisted where there is not. A file that is not a
+    // document is refused whole and its backup is left alone; the legacy
+    // record beside it still says where the reader was, so that is what opens.
+    {
+        namespace M = ecs::model;
+        const bool restoring = Settings::get().get_restore_tabs();
+        const M::LayoutLoad loaded =
+            restoring ? M::load_layout_document(
+                            M::layout_document_path(Settings::get().get_settings_path()))
+                      : M::LayoutLoad{};
+        if (loaded.document) {
+            app.layoutDocument = *loaded.document;
+        } else {
+            M::LegacyLayout legacy;
+            if (restoring) {
+                legacy.openTabs = Settings::get().get_open_tabs();
+                legacy.pinnedTabs = Settings::get().get_pinned_tabs();
+                legacy.activeTab = Settings::get().get_active_tab();
+                if (!Settings::get().get_tab_layout().empty())
+                    legacy.tabLayout = nlohmann::json::parse(Settings::get().get_tab_layout(),
+                                                             nullptr, false);
+                legacy.splitOpen = Settings::get().get_split_open();
+                legacy.splitRatio = hanabi::clamp_split_ratio(Settings::get().get_split_ratio());
+                legacy.left = Settings::get().get_split_pane(0);
+                legacy.right = Settings::get().get_split_pane(1);
+                legacy.focusedPane = Settings::get().get_split_focused_pane();
+            }
+            legacy.lastSession = Settings::get().get_last_session();
+            legacy.sidebarCollapsed = Settings::get().get_sidebar_collapsed();
+            legacy.frame = M::LayoutFrame{0.0, 0.0,
+                                          static_cast<double>(Settings::get().get_window_width()),
+                                          static_cast<double>(Settings::get().get_window_height())};
+            app.layoutDocument = M::layout_migrate_legacy(legacy);
         }
+        app.layoutDocumentPending = true;
+        // What the warm open below paints: the focused pane's conversation.
+        if (const M::LayoutWindow* window = app.layoutDocument.live_window()) {
+            const auto panes = M::layout_panes(*window);
+            if (!panes.empty())
+                app.restoreActiveId = panes[M::layout_focused_pane(*window)].selected;
+            if (M::is_reserved_tab(app.restoreActiveId)) app.restoreActiveId.clear();
+        }
+        app.splitRatio = hanabi::clamp_split_ratio(Settings::get().get_split_ratio());
     }
-    // The panes are restored by the same pass that restores the tabs
-    // (tab_bar_system.h): a pane's tabs have to exist in the session list
-    // before they can be opened, and asking for one earlier is asking for a
-    // fetch of an id the backend may no longer know.
     app.expandedParents = Settings::get().get_expanded_parents();
     // The lit saved view comes back only if the store still has it; a view
     // deleted on another day is not resurrected as a dangling id.
     if (const std::string& sv = Settings::get().get_selected_view();
         !sv.empty() && Settings::get().saved_views().find(sv) != nullptr)
         app.savedViewId = sv;
-    app.splitRatio =
-        hanabi::clamp_split_ratio(Settings::get().get_split_ratio());
-    // Back-compat: if no tab set persisted, fall back to last_session.
-    if (app.restoreTabIds.empty()) {
-        const std::string& last = Settings::get().get_last_session();
-        if (!last.empty()) {
-            app.restoreTabIds.push_back(last);
-            app.restoreActiveId = last;
-        }
-    }
-
     // WARM-OPEN the restored active thread from the disk cache RIGHT NOW,
     // before the first frame, so a relaunch paints the cached conversation
     // instead of flashing the Home screen until the network list/transcript
@@ -1188,32 +1205,6 @@ static void app_frame_body() {
 
 static void persist_app_state() {
     using namespace afterhours;
-    // Persist the open tab set + active tab for next launch.
-    auto stripQ = EntityQuery({.force_merge = true})
-                      .whereHasComponent<ecs::TabStripComponent>()
-                      .gen();
-    if (!stripQ.empty()) {
-        auto& strip = stripQ[0].get().get<ecs::TabStripComponent>();
-        std::vector<std::string> ids;
-        std::vector<std::string> pinned;
-        std::string active;
-        for (auto tabId : strip.tabOrder) {
-            auto o = EntityHelper::getEntityForID(tabId);
-            // Preview tabs are not restored: a thread you glanced at once is
-            // not somewhere you asked to come back to.
-            if (o.valid() && o->has<ecs::Tab>() &&
-                o->get<ecs::Tab>().keptOpen) {
-                ids.push_back(o->get<ecs::Tab>().sessionId);
-                if (o->get<ecs::Tab>().pinned)
-                    pinned.push_back(o->get<ecs::Tab>().sessionId);
-                if (o->has<ecs::ActiveTab>())
-                    active = o->get<ecs::Tab>().sessionId;
-            }
-        }
-        Settings::get().set_open_tabs(std::move(ids), active,
-                                      std::move(pinned));
-    }
-
     auto q = EntityQuery({.force_merge = true})
                  .whereHasComponent<ecs::AppComponent>()
                  .gen();
@@ -1221,14 +1212,6 @@ static void persist_app_state() {
         auto& app = q[0].get().get<ecs::AppComponent>();
         if (!app.pane().selectedId.empty())
             Settings::get().set_last_session(app.pane().selectedId);
-        // The split, the divider and what each pane held. Written HERE rather
-        // than from the drag, for the same reason the tab set is: a divider
-        // drag is sixty writes a second and this file is fully re-serialised
-        // on every one of them. Settings::set_split also refuses a write that
-        // changes nothing, so a launch that never splits never touches it.
-        Settings::get().set_split(app.splitOpen, app.splitRatio,
-                                  app.panes[0].selectedId,
-                                  app.panes[1].selectedId, app.focusedPane);
         {
             nlohmann::json wj;
             wj["active"] = app.workspaces.activeIndex;
@@ -1241,11 +1224,25 @@ static void persist_app_state() {
             }
             Settings::get().set_workspaces_json(wj.dump());
         }
-        const auto* layoutStrip = ecs::find_singleton<ecs::TabStripComponent>();
-        Settings::get().set_tab_layout(
-            layoutStrip != nullptr && app.groupCount > 1
-                ? ecs::model::layout_by_session(*layoutStrip, app).dump()
-                : std::string());
+        // The layout document is the save now: windows, panes, selections,
+        // the closed stack and the sidebar. Written HERE rather than from a
+        // drag, for the reason the tab set was -- a divider drag is sixty
+        // writes a second. The flat model's record is cleared only once the
+        // document is safely on disk, so a failed write cannot leave the
+        // reader with neither.
+        if (const auto* layoutStrip = ecs::find_singleton<ecs::TabStripComponent>())
+            ecs::model::sync_layout_from_ui(*layoutStrip, app);
+        if (const auto* layout = ecs::find_singleton<ecs::LayoutComponent>()) {
+            app.layoutDocument.sidebar.collapsed = layout->sidebarCollapsed;
+            app.layoutDocument.sidebar.width = layout->sidebarWidth;
+        }
+        if (ecs::model::save_layout_document(
+                ecs::model::layout_document_path(Settings::get().get_settings_path()),
+                app.layoutDocument)) {
+            Settings::get().set_open_tabs({}, "", {});
+            Settings::get().set_tab_layout("");
+            Settings::get().set_split(false, app.splitRatio, "", "", 0);
+        }
     }
     if (Settings::get().get_theme() != "system")
         Settings::get().set_theme(theme::choice_for_look(theme::look()));

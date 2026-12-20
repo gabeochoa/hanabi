@@ -181,6 +181,19 @@ static void test_reopen_rebuilds_a_pane_that_went_with_its_tab() {
     CHECK_EQ(panes(doc), "a,c|b");
 }
 
+static void test_reopen_uses_the_sibling_in_its_own_split() {
+    // The next pane in reading order belongs to another column. Reopening
+    // beside it would put the pane somewhere the reader never had it.
+    M::LayoutDocument doc = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    CHECK(M::layout_split(doc, "c", LayoutDirection::Down));
+    CHECK(M::layout_close(doc, "c"));
+    CHECK(M::layout_reopen(doc));
+    const M::LayoutNode& root = doc.live_window()->root;
+    CHECK(root.children.front().axis == M::LayoutAxis::Column);
+    CHECK_EQ(panes(doc), "a,d|c|b");
+}
+
 static void test_drag_operations() {
     M::LayoutDocument doc = chats({"a", "b", "c", "d"});
     CHECK(M::layout_split(doc, "d", LayoutDirection::Right));
@@ -464,6 +477,7 @@ int main() {
     test_a_refused_operation_keeps_the_old_document();
     test_closing_returns_you_and_banks_the_node();
     test_reopen_rebuilds_a_pane_that_went_with_its_tab();
+    test_reopen_uses_the_sibling_in_its_own_split();
     test_drag_operations();
     test_dividers_and_shares();
     test_groups_grids_and_empty_cells();

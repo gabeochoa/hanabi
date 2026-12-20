@@ -200,7 +200,9 @@ inline LayoutNode* tabs_or_focused(LayoutWindow& window, std::string_view tabsId
 inline bool split_pane(LayoutDocument& doc, LayoutWindow& window, const std::string& tabsId,
                        LayoutNode fresh, LayoutDirection direction, double fraction) {
     LayoutNode* tabs = layout_find(window.root, tabsId);
-    if (tabs == nullptr || tabs->kind != LayoutNode::Kind::Tabs) return false;
+    if (tabs == nullptr || (tabs->kind != LayoutNode::Kind::Tabs &&
+                            tabs->kind != LayoutNode::Kind::Split))
+        return false;
     LayoutNode old = *tabs;
     LayoutNode made = layout_tabs(doc.mint("tabs"), {std::move(fresh)});
     const double share = std::clamp(fraction, 0.05, 0.95);
@@ -334,6 +336,26 @@ inline bool layout_set_pinned(LayoutDocument& doc, std::string_view tabId, bool 
     });
 }
 
+// What a pane is showing now, noted without an operation: a click in a pane
+// and a focus chord move selections the document should remember, and copying
+// the whole document to record one would be silly.
+inline void layout_note_selection(LayoutDocument& doc, std::string_view tabsId,
+                                  std::string_view tabId, bool focused) {
+    LayoutWindow* window = doc.live_window();
+    if (window == nullptr) return;
+    LayoutNode* tabs = layout_find(window->root, tabsId);
+    if (tabs == nullptr || tabs->kind != LayoutNode::Kind::Tabs) return;
+    for (const LayoutNode& child : tabs->children) {
+        if (layout_tab_id(child) != tabId) continue;
+        if (tabs->selected != child.id) {
+            if (!tabs->selected.empty()) doc.previousSelection[tabs->id] = tabs->selected;
+            tabs->selected = child.id;
+        }
+        if (focused) window->info.focused = child.id;
+        return;
+    }
+}
+
 // --- Closing and reopening ------------------------------------------------
 
 namespace layout_detail {
@@ -350,23 +372,10 @@ inline ClosedOrigin origin_of(LayoutDocument& doc, const Found& found, const std
     if (!path.empty()) origin.ancestors.assign(path.begin(), path.end() - 1);
     if (found.parent == nullptr) return origin;
 
-    if (found.parent->children.size() > 1) {
-        const std::size_t at = found.index + 1 < found.parent->children.size() ? found.index + 1
-                                                                                : found.index - 1;
-        origin.sibling = found.parent->children[at].id;
-        origin.siblingBefore = at < found.index;
-    } else {
-        // The pane goes away with its last tab, so the sibling worth
-        // remembering is the pane beside it and the split that held them.
-        const std::vector<const LayoutNode*> leaves = layout_leaves(found.window->root);
-        for (std::size_t i = 0; i < leaves.size(); ++i) {
-            if (leaves[i]->id != found.parent->id || leaves.size() < 2) continue;
-            const std::size_t at = i + 1 < leaves.size() ? i + 1 : i - 1;
-            origin.sibling = leaves[at]->id;
-            origin.siblingBefore = at < i;
-        }
-    }
-    // The nearest enclosing split, and which of its children led here.
+    // The nearest enclosing split, and which of its children led here. The
+    // sibling worth remembering for a pane is the one in that split: the next
+    // pane in reading order may belong to a different column entirely, and
+    // reopening beside it would put the pane somewhere the reader never had it.
     for (std::size_t i = origin.ancestors.size(); i-- > 0;) {
         LayoutNode* node = layout_find(found.window->root, origin.ancestors[i]);
         if (node == nullptr || node->kind != LayoutNode::Kind::Split) continue;
@@ -376,7 +385,20 @@ inline ClosedOrigin origin_of(LayoutDocument& doc, const Found& found, const std
                                                                       : found.node->id;
         for (std::size_t k = 0; k < node->children.size(); ++k)
             if (node->children[k].id == towards) origin.splitIndex = k;
+        if (found.parent->children.size() < 2 && node->children.size() > 1) {
+            const std::size_t at = origin.splitIndex + 1 < node->children.size()
+                                       ? origin.splitIndex + 1
+                                       : origin.splitIndex - 1;
+            origin.sibling = node->children[at].id;
+            origin.siblingBefore = at < origin.splitIndex;
+        }
         break;
+    }
+    if (found.parent->children.size() > 1) {
+        const std::size_t at = found.index + 1 < found.parent->children.size() ? found.index + 1
+                                                                                : found.index - 1;
+        origin.sibling = found.parent->children[at].id;
+        origin.siblingBefore = at < found.index;
     }
     (void)doc;
     return origin;
@@ -498,7 +520,9 @@ inline bool layout_reopen(LayoutDocument& doc, std::string_view entryId = {},
             return place_in(tabs, entry.origin.index);
 
         LayoutNode* sibling = layout_find(window->root, entry.origin.sibling);
-        if (sibling != nullptr && sibling->kind == LayoutNode::Kind::Tabs && entry.origin.splitAxis) {
+        if (sibling != nullptr &&
+            (sibling->kind == LayoutNode::Kind::Tabs || sibling->kind == LayoutNode::Kind::Split) &&
+            entry.origin.splitAxis) {
             // The pane itself closed. Rebuild it beside the pane it sat
             // beside, on the axis it sat on, at the share it held.
             const double share = entry.origin.splitIndex < entry.origin.splitSizes.size()

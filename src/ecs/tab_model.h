@@ -5,13 +5,16 @@
 // afterhours entity system but no window / UIContext / graphics backend.
 //
 // The rendering system (tab_bar_system.h) delegates to these, so the tested
-// logic IS the shipped logic. Behavior (verbatim from the prior inline impl):
-//   * open: focus the tab if the id is already open, else create a new tab
-//           entity (Tab + ActiveTab), push to tabOrder, set selected/view.
-//   * switch: move the ActiveTab marker, set selected/requestOpenId/view.
-//   * close: erase from tabOrder, mark the entity for cleanup; if it was the
-//            active tab, fall back to the neighbor (min(index, size-1)); if no
-//            tabs remain, drop back to the Home digest.
+// logic IS the shipped logic.
+//
+// The layout document (layout_tree.h) is the layout, and this file is the
+// bridge between it and what this client draws. Structural changes -- split,
+// move, merge, close, reopen -- go through the document's one operation door
+// and the panes and tab entities are rebuilt from its visible leaves. Opening
+// and switching keep their shipped side effects (a new tab lands at the
+// bottom, a switch keeps its reading position) and record the same change in
+// the document. Panes in a row is a projection: a column, a group or another
+// window in the tree survives being drawn this way.
 
 #include <algorithm>
 #include <chrono>
@@ -32,6 +35,7 @@
 #include "components.h"
 #include "tab_groups.h"
 #include "tab_groups_json.h"
+#include "layout_json.h"
 #include "tab_keep_flash.h"
 #include "ui_clock.h"
 #include "../resize_drive.h"
@@ -53,6 +57,11 @@ inline afterhours::Entity* active_tab_entity() {
     return &results[0].get();
 }
 
+// Defined with the rest of the bridge below; opening and closing need them.
+inline void sync_layout_from_ui(const TabStripComponent& strip, AppComponent& app);
+inline void materialize_layout(TabStripComponent& strip, AppComponent& app,
+                               bool refresh = false, bool showChat = true);
+
 inline void switch_to_tab(AppComponent& app, afterhours::Entity& newTab) {
     if (app.groupCount > 1) {
         const int group = newTab.get<Tab>().group;
@@ -69,6 +78,7 @@ inline void switch_to_tab(AppComponent& app, afterhours::Entity& newTab) {
     pane.selectedId = tab.sessionId;
     pane.requestOpenId = tab.sessionId;
     app.view = SmartView::Chat;
+    if (!app.layoutDocumentPending) layout_select(app.layoutDocument, tab.sessionId);
 }
 
 // A tab's caption: the thread's title, or the raw id while the list has not
@@ -80,8 +90,15 @@ inline std::string_view tab_label_view_for(const AppComponent& app,
                                            const std::string& id) {
     // A surface tab (Settings) names itself: there is no thread behind it to
     // read a title from, and its id is a scheme, not something to show.
-    if (const auto surface = surface_of(id))
-        return surface_title(*surface);
+    if (is_group_tab(id)) {
+        const LayoutPlace place = layout_place_of(app.layoutDocument, id);
+        if (place.found)
+            if (const LayoutWindow* window = app.layoutDocument.window(place.window))
+                if (const LayoutNode* group = layout_find(window->root, place.node))
+                    return group->name;
+    }
+    if (const std::string_view reserved = reserved_tab_title(id); !reserved.empty())
+        return reserved;
     const auto* sum = app.find_summary(id);
     if (sum && !sum->title.empty()) {
         // A thread this client created untitled, while the server may
@@ -184,6 +201,7 @@ inline void set_tab_pinned(Tab& tab, bool pinned) {
 inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
                                 const std::string& id, bool keep = true,
                                 bool pinned = false, int group = -1) {
+    sync_layout_from_ui(strip, app);
     for (auto tabId : strip.tabOrder) {
         auto opt = afterhours::EntityHelper::getEntityForID(tabId);
         if (opt.valid() && opt->has<Tab>() && opt->get<Tab>().sessionId == id) {
@@ -239,6 +257,29 @@ inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
     // never sets this, so its scroll position is preserved.
     pane.scrollBottomPending = id;
     app.view = SmartView::Chat;
+    // The same open, in the document: its preview slot is this strip's, so a
+    // reused preview panel is the panel that was already there.
+    LayoutOpen how;
+    how.preview = !keep;
+    how.pinned = pinned;
+    if (const LayoutWindow* window = app.layoutDocument.live_window()) {
+        const std::vector<LayoutPane> panes = layout_panes(*window);
+        if (tab.group >= 0 && tab.group < static_cast<int>(panes.size()))
+            how.tabs = panes[static_cast<std::size_t>(tab.group)].tabs;
+    }
+    // Before the catalog has had its say the tree still holds the restored
+    // focus. An open that lands in those frames joins it quietly rather than
+    // deciding where the reader was.
+    if (app.layoutDocumentPending) {
+        if (!layout_place_of(app.layoutDocument, id).found) {
+            how.background = true;
+            how.preview = false;
+            how.tabs.clear();
+            layout_open(app.layoutDocument, id, how);
+        }
+    } else {
+        layout_open(app.layoutDocument, id, how);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -434,163 +475,282 @@ inline void reconcile_panes_with_tabs(const TabStripComponent& strip,
     }
 }
 
-inline std::string group_key(afterhours::EntityID id) {
-    return std::to_string(static_cast<long long>(id));
+// --- The document and what is drawn ---------------------------------------
+//
+// `materialize_layout` rebuilds the tab entities and the panes from the live
+// window's leaves. `sync_layout_from_ui` takes back the things only the drawn
+// side knows as they happen -- a drag's new order, a pin, which pane a click
+// focused, where a divider ended up -- and it does it leaf by leaf, so taking
+// them back never flattens a column or empties a group. Only a pane count the
+// tree cannot account for rebuilds the root, and nothing shipped produces one.
+
+inline std::vector<std::pair<std::string, const Tab*>> ui_tabs(const TabStripComponent& strip) {
+    std::vector<std::pair<std::string, const Tab*>> out;
+    for (const auto id : strip.tabOrder) {
+        auto opt = afterhours::EntityHelper::getEntityForID(id);
+        if (opt.valid() && opt->has<Tab>()) out.push_back({opt->get<Tab>().sessionId, &opt->get<Tab>()});
+    }
+    return out;
 }
 
-inline afterhours::EntityID group_key_id(const std::string& key) {
-    return static_cast<afterhours::EntityID>(std::stoll(key));
+inline void sync_layout_from_ui(const TabStripComponent& strip, AppComponent& app) {
+    if (app.layoutDocumentPending) return;
+    LayoutDocument& doc = app.layoutDocument;
+    normalize_document(doc);
+    LayoutWindow* window = doc.live_window();
+    if (window == nullptr) return;
+    const auto drawn = ui_tabs(strip);
+    int groupCount = std::max(app.groupCount, 1);
+    for (const auto& [id, tab] : drawn) groupCount = std::max(groupCount, tab->group + 1);
+    if (drawn.empty()) groupCount = 1;
+    std::vector<std::vector<std::string>> wanted(static_cast<std::size_t>(groupCount));
+    for (const auto& [id, tab] : drawn)
+        wanted[static_cast<std::size_t>(std::clamp(tab->group, 0, groupCount - 1))].push_back(id);
+
+    std::vector<LayoutPane> panes = layout_panes(*window);
+    const bool sameShape = panes.size() == wanted.size() &&
+                           [&] {
+                               for (std::size_t i = 0; i < panes.size(); ++i)
+                                   if (panes[i].tabIds != wanted[i]) return false;
+                               return true;
+                           }();
+    if (!sameShape) {
+        // Keep every node the tree already has, wherever it sat: a group
+        // dragged between strips is the same group, not a new panel.
+        std::map<std::string, LayoutNode> held;
+        for (const LayoutNode* leaf : layout_leaves(window->root))
+            for (const LayoutNode& child : leaf->children) held[layout_tab_id(child)] = child;
+        const auto node_for = [&](const std::string& id) {
+            const auto it = held.find(id);
+            return it != held.end() ? it->second : layout_panel(doc.mint("panel"), id);
+        };
+        if (panes.size() == wanted.size()) {
+            for (std::size_t i = 0; i < panes.size(); ++i) {
+                LayoutNode* tabs = layout_find(window->root, panes[i].tabs);
+                if (tabs == nullptr) continue;
+                const std::string selected = tabs->selected;
+                tabs->children.clear();
+                for (const std::string& id : wanted[i]) tabs->children.push_back(node_for(id));
+                tabs->selected = selected;
+            }
+        } else {
+            std::vector<LayoutNode> strips;
+            for (const auto& group : wanted) {
+                std::vector<LayoutNode> children;
+                for (const std::string& id : group) children.push_back(node_for(id));
+                strips.push_back(layout_tabs(doc.mint("tabs"), std::move(children)));
+            }
+            window->root = strips.size() < 2
+                               ? std::move(strips.front())
+                               : layout_split(doc.mint("split"),
+                                              app.splitAxis == SplitAxis::Vertical
+                                                  ? LayoutAxis::Column
+                                                  : LayoutAxis::Row,
+                                              std::move(strips));
+        }
+        normalize_document(doc);
+        window = doc.live_window();
+        panes = layout_panes(*window);
+    }
+    for (const auto& [id, tab] : drawn) {
+        if (is_group_tab(id) || is_unknown_tab(id)) continue;
+        LayoutItem& item = doc.items.try_emplace(id, layout_item_for(id)).first->second;
+        item.pinned = tab->pinned;
+        item.preview = !tab->keptOpen;
+    }
+    for (std::size_t i = 0; i < panes.size() && i < app.panes.size(); ++i)
+        layout_note_selection(doc, panes[i].tabs, app.panes[i].selectedId,
+                              static_cast<int>(i) == app.focusedPane);
+    if (panes.size() > 1) {
+        std::vector<double> shares;
+        if (panes.size() == 2) {
+            shares = {app.splitRatio, 1.0 - app.splitRatio};
+        } else {
+            for (float share : normalized_shares(app.paneShares, static_cast<int>(panes.size())))
+                shares.push_back(share);
+        }
+        bool moved = false;
+        for (std::size_t i = 0; i < panes.size(); ++i)
+            moved = moved || std::abs(panes[i].share - shares[i]) > 1e-6;
+        if (moved) layout_adopt_leaf_shares(doc, shares);
+    }
 }
 
-inline std::string session_of_key(const std::string& key) {
-    auto opt = afterhours::EntityHelper::getEntityForID(group_key_id(key));
+inline void materialize_layout(TabStripComponent& strip, AppComponent& app, bool refresh,
+                               bool showChat) {
+    LayoutDocument& doc = app.layoutDocument;
+    normalize_document(doc);
+    const LayoutWindow* window = doc.live_window();
+    if (window == nullptr) return;
+    const std::vector<LayoutPane> panes = layout_panes(*window);
+
+    std::map<std::string, afterhours::EntityID> held;
+    for (const auto id : strip.tabOrder) {
+        auto opt = afterhours::EntityHelper::getEntityForID(id);
+        if (opt.valid() && opt->has<Tab>()) held.try_emplace(opt->get<Tab>().sessionId, id);
+    }
+    std::vector<afterhours::EntityID> order;
+    for (std::size_t i = 0; i < panes.size(); ++i) {
+        for (const std::string& id : panes[i].tabIds) {
+            afterhours::Entity* entity = nullptr;
+            if (const auto it = held.find(id); it != held.end()) {
+                auto opt = afterhours::EntityHelper::getEntityForID(it->second);
+                if (opt.valid() && opt->has<Tab>()) entity = &opt.asE();
+                held.erase(it);
+            }
+            if (entity == nullptr) {
+                entity = &afterhours::EntityHelper::createEntity();
+                entity->addComponent<Tab>();
+                entity->get<Tab>().sessionId = id;
+            }
+            Tab& tab = entity->get<Tab>();
+            tab.sessionId = id;
+            tab.group = static_cast<int>(i);
+            if (const LayoutItem* item = doc.item(id)) {
+                tab.pinned = item->pinned;
+                tab.keptOpen = !item->preview;
+            }
+            refresh_tab_label(app, tab);
+            order.push_back(entity->id);
+        }
+    }
+    for (const auto& [id, entityId] : held) {
+        auto opt = afterhours::EntityHelper::getEntityForID(entityId);
+        if (opt.valid()) opt.asE().cleanup = true;
+    }
+    strip.tabOrder = std::move(order);
+    app.groupCount = std::max<std::size_t>(panes.size(), 1);
+    app.splitOpen = panes.size() > 1;
+    app.splitAxis = window->root.kind == LayoutNode::Kind::Split &&
+                            window->root.axis == LayoutAxis::Column
+                        ? SplitAxis::Vertical
+                        : SplitAxis::Horizontal;
+    app.paneShares.clear();
+    for (const LayoutPane& pane : panes) app.paneShares.push_back(static_cast<float>(pane.share));
+    if (panes.size() == 2) app.splitRatio = static_cast<float>(panes.front().share);
+    while (app.panes.size() < std::max<std::size_t>(panes.size(), 2)) app.panes.emplace_back();
+    for (std::size_t i = 0; i < panes.size(); ++i) {
+        Pane& pane = app.panes[i];
+        if (panes[i].selected.empty()) reset_pane_to(pane, "");
+        else if (pane.selectedId != panes[i].selected || !pane.openSession)
+            retarget_split_pane(pane, panes[i].selected);
+        else if (refresh) pane.requestOpenId = panes[i].selected;
+    }
+    for (std::size_t i = panes.size(); i < app.panes.size(); ++i) release_pane(app.panes[i]);
+
+    const int previousFocus = app.focusedPane;
+    app.focusedPane = static_cast<int>(layout_focused_pane(*window));
+    if (app.focusedPane != previousFocus) app.paneFocusPending = app.focusedPane;
+    if (auto* old = active_tab_entity()) old->removeComponent<ActiveTab>();
+    const std::string& shown = panes[static_cast<std::size_t>(app.focusedPane)].selected;
+    for (const auto id : strip.tabOrder) {
+        auto opt = afterhours::EntityHelper::getEntityForID(id);
+        if (opt.valid() && opt->has<Tab>() && opt->get<Tab>().sessionId == shown) {
+            opt->addComponentIfMissing<ActiveTab>();
+            break;
+        }
+    }
+    if (strip.tabOrder.empty()) app.view = SmartView::Home;
+    else if (showChat) app.view = SmartView::Chat;
+}
+
+// A frame's cheap check that the drawn panes still are the tree's leaves. It
+// only does work when something outside the bridge moved a tab.
+inline void repair_groups(TabStripComponent& strip, AppComponent& app) {
+    if (app.groupCount <= 1) return;
+    const LayoutWindow* window = app.layoutDocument.live_window();
+    if (window == nullptr) return;
+    const std::vector<LayoutPane> panes = layout_panes(*window);
+    std::size_t tabs = 0;
+    for (const LayoutPane& pane : panes) tabs += pane.tabIds.size();
+    if (static_cast<int>(panes.size()) == app.groupCount && tabs == strip.tabOrder.size()) return;
+    sync_layout_from_ui(strip, app);
+    materialize_layout(strip, app, false, false);
+}
+
+inline std::string tab_id_of(afterhours::EntityID tab) {
+    auto opt = afterhours::EntityHelper::getEntityForID(tab);
     return opt.valid() && opt->has<Tab>() ? opt->get<Tab>().sessionId : std::string();
 }
 
-inline std::string key_for_session_in_group(const TabStripComponent& strip,
-                                            const std::string& session, int group) {
-    if (session.empty()) return {};
-    for (const auto id : strip.tabOrder) {
-        auto opt = afterhours::EntityHelper::getEntityForID(id);
-        if (opt.valid() && opt->has<Tab>() && opt->get<Tab>().sessionId == session &&
-            opt->get<Tab>().group == group)
-            return group_key(id);
-    }
-    return {};
+inline LayoutDirection direction_for(SplitAxis axis, bool after) {
+    if (axis == SplitAxis::Vertical) return after ? LayoutDirection::Down : LayoutDirection::Up;
+    return after ? LayoutDirection::Right : LayoutDirection::Left;
 }
 
-inline TabGroups groups_of(const TabStripComponent& strip, const AppComponent& app) {
-    std::vector<GroupTab> flat;
-    for (const auto id : strip.tabOrder) {
-        auto opt = afterhours::EntityHelper::getEntityForID(id);
-        if (!opt.valid() || !opt->has<Tab>()) continue;
-        const Tab& tab = opt->get<Tab>();
-        GroupTab entry;
-        entry.id = group_key(id);
-        entry.group = tab.group;
-        entry.preview = !tab.keptOpen;
-        entry.kept = tab.pinned;
-        flat.push_back(std::move(entry));
-    }
-    const int count = std::max(app.groupCount, 1);
-    std::map<int, std::string> selection;
-    for (int g = 0; g < count && g < static_cast<int>(app.panes.size()); ++g) {
-        const std::string key = key_for_session_in_group(
-            strip, app.panes[static_cast<std::size_t>(g)].selectedId, g);
-        if (!key.empty()) selection[g] = key;
-    }
-    std::optional<std::string> selected;
-    if (const auto it = selection.find(app.focusedPane); it != selection.end())
-        selected = it->second;
-    return TabGroups::from_state(std::move(flat), selection, app.focusedPane,
-                                 std::move(selected), app.splitAxis);
-}
-
-inline bool groups_match(const TabStripComponent& strip, const AppComponent& app,
-                         const TabGroups& groups) {
-    if (groups.group_count() != std::max(app.groupCount, 1)) return false;
-    if (groups.size() != strip.tabOrder.size()) return false;
-    for (std::size_t i = 0; i < strip.tabOrder.size(); ++i) {
-        const GroupTab& want = groups.tabs()[i];
-        if (want.id != group_key(strip.tabOrder[i])) return false;
-        auto opt = afterhours::EntityHelper::getEntityForID(strip.tabOrder[i]);
-        if (!opt.valid() || !opt->has<Tab>() || opt->get<Tab>().group != want.group) return false;
-    }
-    return true;
-}
-
-inline void apply_groups(TabStripComponent& strip, AppComponent& app, const TabGroups& groups) {
-    std::vector<afterhours::EntityID> order;
-    for (const GroupTab& t : groups.tabs()) {
-        const afterhours::EntityID id = group_key_id(t.id);
-        auto opt = afterhours::EntityHelper::getEntityForID(id);
-        if (!opt.valid() || !opt->has<Tab>()) continue;
-        opt->get<Tab>().group = t.group;
-        order.push_back(id);
-    }
-    for (const afterhours::EntityID id : strip.tabOrder) {
-        if (std::find(order.begin(), order.end(), id) != order.end()) continue;
-        if (!afterhours::EntityHelper::getEntityForID(id).valid()) order.push_back(id);
-    }
-    strip.tabOrder = std::move(order);
-    const int count = groups.group_count();
-    app.groupCount = std::max(count, 1);
-    app.splitAxis = groups.axis();
-    while (app.panes.size() < static_cast<std::size_t>(std::max(count, 2))) app.panes.emplace_back();
-    for (int g = 0; g < count; ++g) {
-        const auto key = groups.selected_in(g);
-        if (!key) continue;
-        const std::string session = session_of_key(*key);
-        Pane& pane = app.panes[static_cast<std::size_t>(g)];
-        if (!session.empty() && (pane.selectedId != session || !pane.openSession))
-            retarget_split_pane(pane, session);
-    }
-    app.splitOpen = count > 1;
-    for (std::size_t g = static_cast<std::size_t>(std::max(count, 1)); g < app.panes.size(); ++g)
-        release_pane(app.panes[g]);
-    const int previousFocus = app.focusedPane;
-    app.focusedPane = 0;
-    if (groups.selected()) {
-        if (const auto at = groups.group_of(*groups.selected()))
-            app.focusedPane = std::min(*at, std::max(count - 1, 0));
-        auto* old = active_tab_entity();
-        auto opt = afterhours::EntityHelper::getEntityForID(group_key_id(*groups.selected()));
-        if (opt.valid() && opt->has<Tab>()) {
-            if (old != nullptr && old != &opt.asE()) old->removeComponent<ActiveTab>();
-            opt->addComponentIfMissing<ActiveTab>();
-        }
-    }
-    if (app.focusedPane != previousFocus) app.paneFocusPending = app.focusedPane;
-    if (!strip.tabOrder.empty()) app.view = SmartView::Chat;
-}
-
-inline void repair_groups(TabStripComponent& strip, AppComponent& app) {
-    if (app.groupCount <= 1) return;
-    const TabGroups groups = groups_of(strip, app);
-    if (!groups_match(strip, app, groups)) apply_groups(strip, app, groups);
-}
-
+// Split a tab off its own strip, to the side `index` names. The index is the
+// flat model's spelling, kept because the menu, the chords and the scripted
+// commands all speak it; what it means now is a side of this pane, and the
+// pane nests where it sits instead of joining one row for the whole window.
 inline bool split_tab(TabStripComponent& strip, AppComponent& app, afterhours::EntityID tab,
                       int index, SplitAxis axis) {
-    TabGroups groups = groups_of(strip, app);
-    if (!groups.split_off(group_key(tab), index, axis)) return false;
-    apply_groups(strip, app, groups);
+    sync_layout_from_ui(strip, app);
+    const std::string id = tab_id_of(tab);
+    auto opt = afterhours::EntityHelper::getEntityForID(tab);
+    if (id.empty() || !opt.valid()) return false;
+    const int from = opt->get<Tab>().group;
+    bool done = false;
+    if (index == from || index == from + 1) {
+        done = layout_split(app.layoutDocument, id, direction_for(axis, index > from));
+    } else {
+        const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+        const int target = std::clamp(index > from ? index - 1 : index, 0,
+                                      static_cast<int>(panes.size()) - 1);
+        done = layout_split_beside(app.layoutDocument, id,
+                                   panes[static_cast<std::size_t>(target)].tabs,
+                                   direction_for(axis, index > from));
+    }
+    if (!done) return false;
+    materialize_layout(strip, app);
     return true;
 }
 
-inline nlohmann::json layout_by_session(const TabStripComponent& strip, const AppComponent& app) {
-    if (app.groupCount <= 1) return nlohmann::json();
-    const TabGroups keyed = groups_of(strip, app);
-    std::vector<GroupTab> flat = keyed.tabs();
-    std::map<int, std::string> selection;
-    for (GroupTab& t : flat) t.id = session_of_key(t.id);
-    for (const auto& [group, key] : keyed.selections()) selection[group] = session_of_key(key);
-    std::optional<std::string> selected;
-    if (keyed.selected()) selected = session_of_key(*keyed.selected());
-    return tab_groups_to_json(TabGroups::from_state(std::move(flat), selection, keyed.acted_group(),
-                                                    std::move(selected), keyed.axis()));
+// A tab dropped on a half of a pane: beside that pane, on that side, whether
+// or not it lived there.
+inline bool split_tab_beside(TabStripComponent& strip, AppComponent& app, afterhours::EntityID tab,
+                             int pane, bool before) {
+    sync_layout_from_ui(strip, app);
+    const std::string id = tab_id_of(tab);
+    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    if (id.empty() || pane < 0 || pane >= static_cast<int>(panes.size())) return false;
+    if (!layout_split_beside(app.layoutDocument, id, panes[static_cast<std::size_t>(pane)].tabs,
+                             before ? LayoutDirection::Left : LayoutDirection::Right))
+        return false;
+    materialize_layout(strip, app);
+    return true;
 }
 
 inline bool split_focused(TabStripComponent& strip, AppComponent& app, SplitAxis axis) {
-    TabGroups groups = groups_of(strip, app);
-    if (!groups.selected()) return false;
-    const auto group = groups.group_of(*groups.selected());
-    if (!group || !groups.split_off(*groups.selected(), *group + 1, axis)) return false;
-    apply_groups(strip, app, groups);
+    sync_layout_from_ui(strip, app);
+    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    const std::size_t at = static_cast<std::size_t>(std::clamp(app.focusedPane, 0,
+                                                               static_cast<int>(panes.size()) - 1));
+    if (panes[at].selected.empty() ||
+        !layout_split(app.layoutDocument, panes[at].selected, direction_for(axis, true)))
+        return false;
+    materialize_layout(strip, app);
     return true;
 }
 
 inline bool move_pane(TabStripComponent& strip, AppComponent& app, int delta) {
-    TabGroups groups = groups_of(strip, app);
-    if (!groups.move_group(groups.acted_group(), groups.acted_group() + delta)) return false;
-    apply_groups(strip, app, groups);
+    sync_layout_from_ui(strip, app);
+    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    if (app.focusedPane < 0 || app.focusedPane >= static_cast<int>(panes.size())) return false;
+    // The keyboard stays in the pane that moved, which is the pane the reader
+    // was typing into before they moved it.
+    const std::string shown = panes[static_cast<std::size_t>(app.focusedPane)].selected;
+    if (!layout_move_pane(app.layoutDocument, panes[static_cast<std::size_t>(app.focusedPane)].tabs,
+                          delta))
+        return false;
+    layout_select(app.layoutDocument, shown);
+    materialize_layout(strip, app);
     return true;
 }
 
 inline bool merge_panes(TabStripComponent& strip, AppComponent& app) {
-    TabGroups groups = groups_of(strip, app);
-    if (!groups.merge_all()) return false;
-    apply_groups(strip, app, groups);
+    sync_layout_from_ui(strip, app);
+    if (!layout_merge(app.layoutDocument)) return false;
+    materialize_layout(strip, app);
     return true;
 }
 
@@ -609,25 +769,41 @@ inline bool open_in_split(TabStripComponent& strip, AppComponent& app, const std
         open_session_in_tab(strip, app, id);
         return false;
     }
-    const int index = app.groupCount > 1 ? app.focusedPane + 1 : 1;
-    const int before = app.focusedPane;
-    TabGroups groups = groups_of(strip, app);
-    groups.reserve_group(index, app.splitAxis);
-    apply_groups(strip, app, groups);
-    app.groupCount = std::max(app.groupCount, index + 1);
-    while (app.panes.size() < static_cast<std::size_t>(app.groupCount)) app.panes.emplace_back();
-    app.splitOpen = true;
-    open_session_in_tab(strip, app, id, true, false, index);
-    if (keepFocus) app.focusedPane = std::min(before, app.groupCount - 1);
-    app.view = SmartView::Chat;
+    sync_layout_from_ui(strip, app);
+    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    const std::size_t at = static_cast<std::size_t>(std::clamp(app.focusedPane, 0,
+                                                               static_cast<int>(panes.size()) - 1));
+    if (!layout_open_in_split(app.layoutDocument, id, panes[at].tabs, LayoutDirection::Right,
+                              keepFocus))
+        return false;
+    materialize_layout(strip, app);
     return true;
 }
 
 inline void move_tab_to_group(TabStripComponent& strip, AppComponent& app, afterhours::EntityID tab,
                               int group) {
-    TabGroups groups = groups_of(strip, app);
-    groups.move_to_group(group_key(tab), group);
-    apply_groups(strip, app, groups);
+    sync_layout_from_ui(strip, app);
+    const std::string id = tab_id_of(tab);
+    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    if (id.empty() || group < 0 || group > static_cast<int>(panes.size())) return;
+    // One past the end is a pane of its own, which is what the flat model made
+    // of it.
+    const bool done = group == static_cast<int>(panes.size())
+                          ? layout_split_beside(app.layoutDocument, id, panes.back().tabs,
+                                                LayoutDirection::Right)
+                          : layout_move_to_tabs(app.layoutDocument, id,
+                                                panes[static_cast<std::size_t>(group)].tabs);
+    if (done) materialize_layout(strip, app);
+}
+
+// Reopen the newest closed node where it came from. The entity comes back
+// with the materialization, so a group reopens as a group rather than as the
+// chats that were in it.
+inline bool reopen_closed(TabStripComponent& strip, AppComponent& app) {
+    sync_layout_from_ui(strip, app);
+    if (!layout_reopen(app.layoutDocument)) return false;
+    materialize_layout(strip, app);
+    return true;
 }
 
 enum class CloseIntent { Aimed, Forced };
@@ -676,52 +852,24 @@ inline CloseOutcome request_close(TabStripComponent& strip, AppComponent& app,
     if (std::getenv("HANABI_DUMP"))
         std::fprintf(stderr, "request_close: %s closing (active=%d tabs=%zu)\n", sessionId.c_str(),
                      opt->has<ActiveTab>() ? 1 : 0, strip.tabOrder.size());
-    const bool wasActive = opt->has<ActiveTab>();
     hanabi::tab_keep_flash::store().forget(sessionId);
     app.findStates.forget(sessionId);
-    app.note_tab_closed(sessionId);
-    if (app.groupCount > 1) {
-        TabGroups groups = groups_of(strip, app);
-        groups.close(group_key(opt->id));
-        opt.asE().cleanup = true;
-        apply_groups(strip, app, groups);
-        if (strip.tabOrder.empty()) {
-            app.splitOpen = false;
-            app.groupCount = 1;
-            app.focusedPane = 0;
-            app.view = SmartView::Home;
-        }
-        return CloseOutcome::Closed;
-    }
-    strip.tabOrder.erase(strip.tabOrder.begin() + static_cast<long>(index));
-    opt.asE().cleanup = true;
-
-    std::string fallbackId;
-    afterhours::Entity* fallback = nullptr;
-    if (!strip.tabOrder.empty()) {
-        size_t ni = std::min(index, strip.tabOrder.size() - 1);
-        auto no = afterhours::EntityHelper::getEntityForID(strip.tabOrder[ni]);
-        if (no.valid() && no->has<Tab>()) {
-            fallback = &no.asE();
-            fallbackId = no->get<Tab>().sessionId;
-        }
-    }
-    if (wasActive && fallback != nullptr) switch_to_tab(app, *fallback);
-    reconcile_panes_with_tabs(strip, app, fallbackId);
+    sync_layout_from_ui(strip, app);
+    // The document banks the node and where it came from, picks what the strip
+    // shows next, and collapses a pane that emptied. One close rule now, where
+    // the flat model had one for a split and another for a single pane.
+    if (!layout_close(app.layoutDocument, sessionId)) return CloseOutcome::Absent;
+    materialize_layout(strip, app);
     return CloseOutcome::Closed;
 }
 
-
-// The reference's bulk closes (TabStrip.swift closeAll(except:) /
-// closeAll(rightOf:)) are a LOOP over one close per eligible tab -- every
-// tab after `keepId` in strip order for "to the right", every other tab for
-// "others" -- skipping kept-open (here: pinned) tabs, and each close picks
-// its own replacement the way a single close does (the flat neighbour of the
-// closed slot). So these are that loop over close_tab: one rule for the x,
-// the middle-click and the menu, and a kept tab that survives to the right
-// is what the neighbour walk lands on when the active tab was among the
-// closed, exactly as it would there. Drafts are per-session pane state and
-// are not touched by a tab going away.
+// The reference's bulk closes are a LOOP over one close per eligible tab --
+// every tab after `keepId` in strip order for "to the right", every other tab
+// for "others" -- skipping pinned tabs, and each close picks its own
+// replacement the way a single close does. So these are that loop over the
+// document's close, which also means each victim is banked on its own and
+// reopening walks them back one at a time. Drafts are per-session pane state
+// and are not touched by a tab going away.
 inline void close_bulk(TabStripComponent& strip, AppComponent& app,
                        const std::string& keepId, bool rightOnly) {
     std::size_t keepAt = strip.tabOrder.size();
@@ -735,85 +883,51 @@ inline void close_bulk(TabStripComponent& strip, AppComponent& app,
     if (keepAt == strip.tabOrder.size()) return;
     const int keepGroup =
         afterhours::EntityHelper::getEntityForID(strip.tabOrder[keepAt])->get<Tab>().group;
-    // Snapshot the ids before closing: tabOrder shrinks under the loop.
-    std::vector<afterhours::EntityID> victims;
+    // Snapshot the ids before closing: the strip shrinks under the loop.
+    std::vector<std::string> victims;
     for (std::size_t i = rightOnly ? keepAt + 1 : 0; i < strip.tabOrder.size(); ++i) {
         if (i == keepAt) continue;
         auto opt = afterhours::EntityHelper::getEntityForID(strip.tabOrder[i]);
         if (!opt.valid() || !opt->has<Tab>()) continue;
         if (opt->get<Tab>().pinned) continue;
         if (opt->get<Tab>().group != keepGroup) continue;
-        victims.push_back(strip.tabOrder[i]);
+        victims.push_back(opt->get<Tab>().sessionId);
     }
     if (victims.empty()) return;
 
-    if (app.groupCount > 1) {
-        TabGroups groups = groups_of(strip, app);
-        for (const afterhours::EntityID id : victims) {
-            auto opt = afterhours::EntityHelper::getEntityForID(id);
-            if (opt.valid() && opt->has<Tab>()) {
-                app.note_tab_closed(opt->get<Tab>().sessionId);
-                hanabi::tab_keep_flash::store().forget(opt->get<Tab>().sessionId);
-                app.findStates.forget(opt->get<Tab>().sessionId);
-            }
-            groups.close(group_key(id));
-            if (opt.valid()) opt.asE().cleanup = true;
-        }
-        apply_groups(strip, app, groups);
-        return;
-    }
-
-    // The reference closes one at a time and each close re-picks the flat
-    // neighbour of the erased slot; over a run of closes that walk lands on
-    // the first SURVIVOR at or after the active tab's slot (else the last
-    // survivor). Computing that once over the post-batch strip is the same
-    // answer without the intermediate panes: an intermediate reconcile aimed
-    // at a neighbour that is itself about to close left the pane empty.
-    afterhours::Entity* activeVictim = nullptr;
-    std::size_t activeAt = 0;
+    // Each close re-picks the neighbour of the slot it erased; over a run of
+    // closes that walk lands on the first survivor at or after the active
+    // tab's place, else the last survivor. Naming it first keeps an
+    // intermediate replacement that is itself about to close from deciding.
+    std::string landing;
     for (std::size_t i = 0; i < strip.tabOrder.size(); ++i) {
         auto opt = afterhours::EntityHelper::getEntityForID(strip.tabOrder[i]);
-        if (opt.valid() && opt->has<ActiveTab>() &&
-            std::find(victims.begin(), victims.end(), strip.tabOrder[i]) != victims.end()) {
-            activeVictim = &opt.asE();
-            activeAt = i;
+        if (!opt.valid() || !opt->has<ActiveTab>() || !opt->has<Tab>()) continue;
+        if (std::find(victims.begin(), victims.end(), opt->get<Tab>().sessionId) == victims.end())
             break;
-        }
-    }
-    afterhours::Entity* landing = nullptr;
-    if (activeVictim != nullptr) {
-        auto survives = [&](std::size_t i) {
-            return std::find(victims.begin(), victims.end(), strip.tabOrder[i]) == victims.end();
+        const auto survivor = [&](std::size_t at) {
+            auto candidate = afterhours::EntityHelper::getEntityForID(strip.tabOrder[at]);
+            return candidate.valid() && candidate->has<Tab>() &&
+                   candidate->get<Tab>().group == keepGroup &&
+                   std::find(victims.begin(), victims.end(), candidate->get<Tab>().sessionId) ==
+                       victims.end()
+                       ? candidate->get<Tab>().sessionId
+                       : std::string();
         };
-        std::size_t pick = strip.tabOrder.size();
-        for (std::size_t i = activeAt + 1; i < strip.tabOrder.size(); ++i)
-            if (survives(i)) { pick = i; break; }
-        if (pick == strip.tabOrder.size())
-            for (std::size_t i = activeAt; i-- > 0;)
-                if (survives(i)) { pick = i; break; }
-        if (pick != strip.tabOrder.size()) {
-            auto o = afterhours::EntityHelper::getEntityForID(strip.tabOrder[pick]);
-            if (o.valid() && o->has<Tab>()) landing = &o.asE();
-        }
+        for (std::size_t at = i + 1; at < strip.tabOrder.size() && landing.empty(); ++at)
+            landing = survivor(at);
+        for (std::size_t at = i; at-- > 0 && landing.empty();) landing = survivor(at);
+        break;
     }
 
-    for (afterhours::EntityID id : victims) {
-        auto opt = afterhours::EntityHelper::getEntityForID(id);
-        if (opt.valid() && opt->has<Tab>()) {
-            app.note_tab_closed(opt->get<Tab>().sessionId);
-            hanabi::tab_keep_flash::store().forget(opt->get<Tab>().sessionId);
-            app.findStates.forget(opt->get<Tab>().sessionId);
-        }
-        if (opt.valid()) opt.asE().cleanup = true;
-        strip.tabOrder.erase(std::remove(strip.tabOrder.begin(), strip.tabOrder.end(), id),
-                             strip.tabOrder.end());
+    sync_layout_from_ui(strip, app);
+    for (const std::string& id : victims) {
+        hanabi::tab_keep_flash::store().forget(id);
+        app.findStates.forget(id);
+        layout_close(app.layoutDocument, id);
     }
-    std::string fallbackId = keepId;
-    if (landing != nullptr) {
-        switch_to_tab(app, *landing);
-        fallbackId = landing->get<Tab>().sessionId;
-    }
-    reconcile_panes_with_tabs(strip, app, fallbackId);
+    if (!landing.empty()) layout_select(app.layoutDocument, landing);
+    materialize_layout(strip, app);
 }
 
 inline void close_to_right(TabStripComponent& strip, AppComponent& app,
@@ -890,21 +1004,13 @@ inline void pin_thread_tab(TabStripComponent& strip, AppComponent& app,
         Settings::get().set_starred(id, pinned);
         app.queue_pin_write(id, pinned);
     }
+    sync_layout_from_ui(strip, app);
     set_tab_pinned(tab, pinned);
-
-    const auto it = std::find(strip.tabOrder.begin(), strip.tabOrder.end(), tabEntity.id);
-    if (it != strip.tabOrder.end()) {
-        strip.tabOrder.erase(it);
-        std::size_t pinnedPrefix = 0;
-        for (auto tabId : strip.tabOrder) {
-            auto o = afterhours::EntityHelper::getEntityForID(tabId);
-            if (o.valid() && o->has<Tab>() && o->get<Tab>().pinned) ++pinnedPrefix;
-            else break;
-        }
-        strip.tabOrder.insert(strip.tabOrder.begin() + static_cast<std::ptrdiff_t>(pinnedPrefix),
-                              tabEntity.id);
-    }
-    if (pinned) switch_to_tab(app, tabEntity);
+    layout_set_pinned(app.layoutDocument, id, pinned);
+    materialize_layout(strip, app, false, false);
+    if (pinned)
+        if (auto opt = afterhours::EntityHelper::getEntityForID(tabEntity.id); opt.valid())
+            switch_to_tab(app, opt.asE());
 }
 
 inline bool set_thread_pinned(AppComponent& app, TabStripComponent* strip,
@@ -932,14 +1038,16 @@ inline void close_all(TabStripComponent& strip, AppComponent& app) {
             hanabi::tab_keep_flash::store().forget(opt->get<Tab>().sessionId);
             app.findStates.forget(opt->get<Tab>().sessionId);
         }
-        if (opt.valid()) opt.asE().cleanup = true;
     }
-    strip.tabOrder.clear();
+    layout_apply(app.layoutDocument, [](LayoutDocument& next) {
+        LayoutWindow* window = next.live_window();
+        if (window == nullptr) return false;
+        window->root = layout_tabs(next.mint("tabs"));
+        window->info.focused.clear();
+        return true;
+    });
+    materialize_layout(strip, app);
     for (auto& pane : app.panes) reset_pane_to(pane, "");
-    app.splitOpen = false;
-    app.groupCount = 1;
-    app.focusedPane = 0;
-    app.view = SmartView::Home;
 }
 
 inline std::string web_base_for(const std::string& configured) {
