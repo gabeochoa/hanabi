@@ -29,6 +29,7 @@
 #include "../util/gfx_resize.h"
 #include "pane_geometry.h"
 #include "tab_colors.h"
+#include "backend_switch.h"
 #include "tab_model.h"
 #include "tab_keep_flash.h"
 #include "ui_clock.h"
@@ -2085,6 +2086,9 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
 struct TabFlowSystem : afterhours::System<AppComponent> {
     void for_each_with(Entity&, AppComponent& app, float) override {
         if (auto* groupStrip = find_singleton<TabStripComponent>()) {
+            // Before repair, restore or the loader: nothing may read a
+            // catalog or a tab from the backend the reader just left.
+            backend_switch::drive(*groupStrip, app);
             model::repair_groups(*groupStrip, app);
             const model::TileRequest tile = app.requestTile;
             app.requestTile = model::TileRequest::None;

@@ -35,10 +35,14 @@ namespace api::disk_cache {
 // real servers with different base URLs) never read each other's stale data —
 // the exact class of bug where switching servers shows the wrong server's
 // sessions. Pass a stable key (the http adapter passes its base_url); the cache
-// files then live under …/hanabi/cache/<sanitized-key-hash>/. Call ONCE at
-// startup before any load/save. An empty key (the default) keeps the flat
-// …/hanabi/cache/ layout. Idempotent.
-void set_namespace(const std::string& key);
+// files then live under …/hanabi/cache/<sanitized-key-hash>/. An empty key
+// (the default) keeps the flat …/hanabi/cache/ layout. A live switch calls
+// this too: queued writes flush in the old namespace first, and the epoch
+// moves so late readers and writers can tell their backend is gone.
+// `migrate_flat` is only for the old HTTP startup path, where the flat
+// cache is known to be that backend's. A named endpoint must never adopt a
+// flat cache whose backend nobody recorded.
+void set_namespace(const std::string& key, bool migrate_flat = true);
 
 // Directory that holds the cache files (…/hanabi/cache[/<ns>]). Created on
 // demand. Empty if no HOME/XDG config dir is resolvable (then all ops no-op).

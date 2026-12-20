@@ -55,8 +55,8 @@ interface in `src/api/client.h`. Three implementations sit behind that seam:
 | Backend | Selected by | Surface | Use it when |
 |---|---|---|---|
 | `mock` | default; also the fallback when anything else is unconfigured | Nearly everything, in process | You want the reference behaviour with no server at all |
-| `http` | `backend: "http"` plus a base URL | List, transcript, send, steer, SSE stream, SSE live events, settings read/write, device-code login | You are building a new backend from scratch. This is the one with no deployment baked in |
-| the socket backend | its own backend name plus the `HANABI_AC_*` environment (section 5.1) | The full journal protocol plus an optional web companion | You are serving a durable, sequence-numbered session journal and want asks, elements, compaction, halt, folders, and the rest |
+| `http` | a named endpoint in `.settings.json`, or `backend: "http"` plus a base URL | List, transcript, send, steer, SSE stream, SSE live events, settings read/write, device-code login | You are building a new backend from scratch. This is the one with no deployment baked in |
+| the socket backend | a named endpoint in `.settings.json`, or the `HANABI_AC_*` environment when there's no file (section 5.1) | The full journal protocol plus an optional web companion | You are serving a durable, sequence-numbered session journal and want asks, elements, compaction, halt, folders, and the rest |
 
 The honest summary is that the two network transports are not two spellings
 of one API. The HTTP adapter is a small, configurable REST client that maps
@@ -490,7 +490,67 @@ From here on, this document describes the journal protocol.
 
 ### 5.1 Configuration and the credential
 
-The client reads its socket configuration entirely from the environment:
+Named endpoints live in a local `.settings.json`, which is gitignored because
+it can carry deployment hosts, an app id, and an HTTP token.
+`.settings.example.json` is the placeholder version. The app tries these
+places in order and uses the first regular file it finds:
+
+1. `$HANABI_SETTINGS_JSON`, when set. This path stands alone, even when it's
+   missing, so a test can't drift onto a developer's real file.
+2. `<working directory>/.settings.json`
+3. `<executable parent>/.settings.json`
+4. The repo root above the working directory, then the repo root above the
+   executable. A repo root is the nearest ancestor containing `.git`, and
+   duplicate candidates collapse.
+
+The top level has `default_endpoint` and a non-empty `endpoints` array.
+Omitting `default_endpoint` (or leaving it empty) chooses the first endpoint;
+`"mock"` is also a legal default. Every endpoint has a unique `id`, a display
+`name`, and a `type` of `"agentcloud"` or `"http"`. Type defaults to
+`"agentcloud"`. Ids may use letters, digits, dot, dash, and underscore, up to
+64 characters; `mock`, `environment`, and `default` are reserved. An optional
+`web_base_url` gives copied thread links their base for that endpoint alone.
+Leave it empty and Hanabi won't borrow another endpoint's links.
+
+| Socket field | Required? | Meaning |
+|---|---|---|
+| `host` | yes | Bare `host[:port]` serving `/ws/chat` and the socket's HTTP routes |
+| `mint_host` | yes | Bare `host[:port]` where the local provider mints a credential |
+| `verifier` | yes | Service identity the credential is minted against; no spaces |
+| `app_id` | no | App identity issued to this client: digits only, at most 20, as a JSON string so a parser can't round it |
+| `proxy_host`, `proxy_port` | no | Local forward proxy; defaults are `127.0.0.1` and `10054` |
+| `validity_secs` | no | Requested credential lifetime; default `10800` |
+| `web_origin` | no | Bare `host[:port]` overriding the web companion's origin |
+
+An HTTP endpoint instead requires `base_url`, an `http://` or `https://` URL,
+and may carry a string `token`. Its route paths and field mappings still come
+from the ordinary config and environment described in section 3.1; the
+endpoint's address, token, and web base replace theirs. Unknown keys, keys
+belonging to the other transport, duplicate or reserved ids, pasted URLs where
+a bare host belongs, bad ports, and a default naming no endpoint all refuse
+the whole file. The error names the field and file, never a host, token, or app
+id. Settings > Backend shows that error and the app doesn't substitute Mock,
+although Mock remains available there as a deliberate choice.
+
+A launch chooses an explicit `HANABI_BACKEND_ENDPOINT` first (`mock`,
+`default`, or an endpoint id), then the choice Settings remembers, then the
+file default. An explicit `HANABI_BACKEND=mock` also selects Mock for that
+launch, which keeps gates and captures on their fixtures. A remembered id that
+the edited file no longer contains falls through to the default; a bad explicit
+override is an error instead. Settings remembers only the endpoint id.
+
+Switching in Settings > Backend takes effect live. Hanabi stops the old
+catalog and session sockets, retires in-flight answers, closes conversation
+tabs, keeps Settings open, and loads the new catalog. Disk state is namespaced
+by endpoint id, type, and address, so catalogs, transcripts, drafts, and held
+sends can't cross backends, and an old flat cache isn't adopted by a named
+endpoint. `make agc` reads the same file without exports: it runs the default
+socket endpoint, or the first socket endpoint when the default is Mock or HTTP,
+and refuses a malformed file before building.
+
+When there's no `.settings.json`, the old configuration still works. The app
+turns a configured socket environment (or HTTP config) into an `environment`
+endpoint beside Mock, so the picker can return to it after a trip to Mock.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -501,8 +561,8 @@ The client reads its socket configuration entirely from the environment:
 | `HANABI_AC_APP_ID` | empty | App identity the deployment issued this client; digits only, at most 20 |
 | `HANABI_AC_WEB_ORIGIN` | empty | Overrides the web companion's origin |
 
-Missing host, mint host, or verifier means "not configured", and the app runs
-the mock instead of failing at startup.
+With no file, missing host, mint host, or verifier means "not configured", and
+the app runs Mock instead of failing at startup.
 
 The transport assumption matters if you're implementing this yourself. The
 client dials plaintext `ws://` and `http://` to a local forward proxy, which
@@ -531,8 +591,8 @@ escaped so a `+` can't arrive as a space. The app identity rides along only
 when one is configured and it's all digits; the key itself never goes on the
 wire.
 
-One verb, the element press, dials without that header today, so don't
-require it. The socket is the operating system's WebSocket, with a 64 MiB maximum
+Every dial uses the same helper, so no verb gets a plainer upgrade than
+another. The socket is the operating system's WebSocket, with a 64 MiB maximum
 message size and a receive always pending, so server pings are answered
 without the client having to think about them. Send text frames. Binary
 frames and non-UTF-8 text are dropped rather than guessed at.

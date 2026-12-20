@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "../api/disk_cache.h"
 #include "../api/element_broker.h"
 #include "../api/element_chart.h"
 #include "../api/element_events.h"
@@ -103,7 +104,11 @@ struct State {
     bool seeded = false;
 };
 
-inline State& state_for(const std::string& session) {
+inline State& state_for(const std::string& session_in) {
+    // Keyed by backend epoch as well as session: card state and parked
+    // presses from one endpoint must not greet a same-named thread on another.
+    const std::string session =
+        std::to_string(api::disk_cache::epoch()) + ":" + session_in;
     static std::map<std::string, State> states;
     if (states.size() > 32 && !states.count(session))
         states.erase(states.begin());
@@ -112,6 +117,11 @@ inline State& state_for(const std::string& session) {
 
 inline el::broker::Cache& broker_cache() {
     static el::broker::Cache cache;
+    static std::uint64_t epoch = api::disk_cache::epoch();
+    if (epoch != api::disk_cache::epoch()) {
+        epoch = api::disk_cache::epoch();
+        cache = {};
+    }
     return cache;
 }
 

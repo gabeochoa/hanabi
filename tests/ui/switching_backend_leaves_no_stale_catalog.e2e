@@ -1,0 +1,34 @@
+# Mock to a dummy socket endpoint and back, in one process. The dummy's
+# proxy refuses at once, which is the point: its catalog failure must
+# replace Mock's rows rather than leave them standing as if Dummy had
+# answered, and Mock must load its own catalog again afterwards.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","settings_pane":"connection"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/dummy.settings.json
+
+wait_frames 40
+expect_text "profiling the disk"
+
+click_ui sb_settings
+wait_frames 12
+expect_text "Backend"
+expect_text "Mock"
+expect_text "Dummy"
+click_ui settings_endpoint_1
+wait_frames 240
+expect_text "Dummy"
+expect_no_text "profiling the disk"
+
+click_ui tab_close
+wait_frames 30
+expect_text "Couldn't load your conversations"
+expect_no_text "profiling the disk"
+
+click_ui sb_settings
+wait_frames 12
+click_ui settings_endpoint_0
+wait_frames 60
+click_ui tab_close
+wait_frames 40
+expect_text "profiling the disk"
+expect_no_text "Couldn't load your conversations"

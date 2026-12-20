@@ -103,7 +103,7 @@ inline constexpr std::array<PaneInfo, 28> kPanes{{
      "Where diffs and changed files open", "layers"},
     {Pane::Slack, Group::App, "Slack", "slack",
      "Chat rooms, reactions and sounds", "chat_bubbles", false},
-    {Pane::Connection, Group::Backend, "Connection", "connection",
+    {Pane::Connection, Group::Backend, "Backend", "connection",
      "Which backend this window talks to, and who it thinks you are", "network"},
     {Pane::Model, Group::Backend, "Harness & Model", "model",
      "What a new conversation starts on", "cpu"},
@@ -152,7 +152,7 @@ struct Alias {
     const char* slug;
     Pane pane;
 };
-inline constexpr std::array<Alias, 16> kAliases{{
+inline constexpr std::array<Alias, 17> kAliases{{
     {"chat-behavior", Pane::Chat},
     {"ai-chats", Pane::Chat},
     {"storage-memory", Pane::Storage},
@@ -169,6 +169,7 @@ inline constexpr std::array<Alias, 16> kAliases{{
     {"import-export", Pane::Sync},
     {"data", Pane::Storage},
     {"account", Pane::Connection},
+    {"backend", Pane::Connection},
 }};
 
 inline constexpr const char* group_heading(Group g) {
@@ -448,7 +449,9 @@ inline constexpr std::array<Row, 83> kRows{{
      Origin::Device, "Changed files"},
 
     {"endpoint", Pane::Connection, "Endpoint",
-     "endpoint host url backend server address dial", Origin::Device, "Backend", true},
+     "endpoint host url backend server address dial mock switch settings.json "
+     "staging production local",
+     Origin::Device, "Backend"},
     {"identity", Pane::Connection, "Signed in as",
      "identity account user who login sign auth server", Origin::FromServer, "Backend",
      true},
@@ -542,7 +545,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 32> kGaps{{
+inline constexpr std::array<Gap, 31> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log",
      "There is no Smart log surface to enable yet.", "smart log nodes", Badge::NotBuilt},
     {"gap_login", Pane::General, "Open Hanabi at login",
@@ -609,9 +612,6 @@ inline constexpr std::array<Gap, 32> kGaps{{
     {"gap_companion_destinations", Pane::Companion, "Where tasks and pastes open",
      "Tasks always open in the Companion, and pastes have no viewer yet.",
      "companion tasks pastes split pane open items", Badge::NotBuilt},
-    {"gap_endpoint_picker", Pane::Connection, "Choose an endpoint here",
-     "The backend comes from your config file or environment at launch.",
-     "endpoint picker production host switch backend", Badge::NotBuilt},
     {"gap_harness", Pane::Model, "Harness",
      "A new conversation takes the server's harness; there is no standing pick here.",
      "harness directory context programmatic tool use self-tuning verbosity",

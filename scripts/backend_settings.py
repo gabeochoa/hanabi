@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Preflight for .settings.json, before a build is worth starting.
+
+The app's parser (src/api/backend_endpoints.cpp) is the authority. This
+mirrors its search order and refusals closely enough that `make agc` can
+say no in a second, and it prints only an endpoint id -- never a host, an
+app id or a token.
+"""
+import json
+import os
+import re
+import sys
+
+
+def repo_root(start):
+    at = os.path.realpath(start)
+    while True:
+        if os.path.exists(os.path.join(at, ".git")):
+            return at
+        parent = os.path.dirname(at)
+        if parent == at:
+            return None
+        at = parent
+
+
+def candidates(cwd, root):
+    explicit = os.environ.get("HANABI_SETTINGS_JSON", "")
+    if explicit:
+        return [explicit]
+    out = []
+    places = [cwd, os.path.join(root, "output")]
+    for place in (cwd, os.path.join(root, "output")):
+        found = repo_root(place)
+        if found:
+            places.append(found)
+    for place in places:
+        path = os.path.realpath(os.path.join(place, ".settings.json"))
+        if path not in out:
+            out.append(path)
+    return out
+
+
+def find(cwd, root):
+    for path in candidates(cwd, root):
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+HOST = re.compile(r"^[^ /?#@\t\r\n]+$")
+def bare_host(value, port=True):
+    if not isinstance(value, str) or not HOST.match(value) or len(value) > 253:
+        return False
+    if ":" not in value:
+        return True
+    if not port or value.count(":") != 1:
+        return False
+    host, number = value.rsplit(":", 1)
+    return bool(host) and number.isdigit() and 1 <= int(number) <= 65535
+
+
+def validate(path):
+    """(settings, error). Errors name fields, never values."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            root = json.load(handle)
+    except (OSError, ValueError):
+        return None, "the file is not valid JSON"
+    if not isinstance(root, dict):
+        return None, "the top level must be an object"
+    if set(root) - {"default_endpoint", "endpoints"}:
+        return None, "the top level has an unknown key"
+    rows = root.get("endpoints")
+    if not isinstance(rows, list) or not rows:
+        return None, '"endpoints" must be a non-empty array'
+    seen = set()
+    for i, row in enumerate(rows):
+        at = f"endpoints[{i}]"
+        if not isinstance(row, dict):
+            return None, f"{at} must be an object"
+        kind = row.get("type", "agentcloud")
+        if kind not in ("agentcloud", "http"):
+            return None, f'{at}."type" must be "agentcloud" or "http"'
+        own = ({"base_url", "token"} if kind == "http" else
+               {"host", "mint_host", "verifier", "app_id", "proxy_host",
+                "proxy_port", "validity_secs", "web_origin"})
+        if set(row) - {"id", "name", "type", "web_base_url"} - own:
+            return None, f"{at} has an unknown or wrong-type key"
+        ident, name = row.get("id"), row.get("name")
+        if not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", ident):
+            return None, f'{at}."id" is not a usable id'
+        if ident in ("mock", "environment", "default") or ident in seen:
+            return None, f'{at}."id" is reserved or repeated'
+        seen.add(ident)
+        if not isinstance(name, str) or not name or len(name) > 80:
+            return None, f'{at}."name" must be a short name'
+        web = row.get("web_base_url", "")
+        if web and not (isinstance(web, str) and web.startswith(("http://", "https://"))):
+            return None, f'{at}."web_base_url" must be a URL or empty'
+        if kind == "http":
+            base = row.get("base_url")
+            if not isinstance(base, str) or not base.startswith(("http://", "https://")):
+                return None, f'{at}."base_url" must be a URL'
+            if not isinstance(row.get("token", ""), str):
+                return None, f'{at}."token" must be a string'
+            continue
+        for key in ("host", "mint_host"):
+            if not bare_host(row.get(key)):
+                return None, f'{at}."{key}" must be a bare host[:port]'
+        verifier = row.get("verifier")
+        if not isinstance(verifier, str) or not verifier or any(c.isspace() for c in verifier):
+            return None, f'{at}."verifier" must be one service identity'
+        app_id = row.get("app_id", "")
+        if not isinstance(app_id, str) or (app_id and not (app_id.isdigit() and len(app_id) <= 20)):
+            return None, f'{at}."app_id" must be digits as a string'
+        if not bare_host(row.get("proxy_host", "127.0.0.1"), port=False):
+            return None, f'{at}."proxy_host" must be a bare host'
+        origin = row.get("web_origin", "")
+        if origin and not bare_host(origin):
+            return None, f'{at}."web_origin" must be a bare host[:port] or empty'
+        for key, lo, hi in (("proxy_port", 1, 65535), ("validity_secs", 1, 2147483647)):
+            value = row.get(key)
+            if value is not None and (not isinstance(value, int) or isinstance(value, bool)
+                                      or not lo <= value <= hi):
+                return None, f'{at}."{key}" is out of range'
+    default = root.get("default_endpoint", "")
+    if not isinstance(default, str):
+        return None, '"default_endpoint" must be a string'
+    default = default or rows[0]["id"]
+    if default != "mock" and default not in seen:
+        return None, '"default_endpoint" names no endpoint in the file'
+    root["default_endpoint"] = default
+    return root, None
+
+
+def main(argv):
+    mode = argv[1] if len(argv) > 1 else "--find"
+    cwd = argv[2] if len(argv) > 2 else os.getcwd()
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    path = find(cwd, root)
+    if path is None:
+        return 3
+    if mode == "--find":
+        print(path)
+        return 0
+    settings, error = validate(path)
+    if error:
+        print(f".settings.json: {error} ({path})", file=sys.stderr)
+        return 2
+    if mode != "--agc":
+        return 0
+    rows = {row["id"]: row for row in settings["endpoints"]}
+    wanted = os.environ.get("HANABI_BACKEND_ENDPOINT", "")
+    if wanted == "default":
+        wanted = settings["default_endpoint"]
+    if wanted:
+        chosen = wanted
+    elif settings["default_endpoint"] in rows and \
+            rows[settings["default_endpoint"]].get("type", "agentcloud") == "agentcloud":
+        chosen = settings["default_endpoint"]
+    else:
+        chosen = next((row["id"] for row in settings["endpoints"]
+                       if row.get("type", "agentcloud") == "agentcloud"), "")
+    if chosen not in rows or rows[chosen].get("type", "agentcloud") != "agentcloud":
+        print(".settings.json: agc needs a socket (agentcloud) endpoint; "
+              "the chosen endpoint is not one", file=sys.stderr)
+        return 2
+    print(chosen)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

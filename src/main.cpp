@@ -251,29 +251,81 @@ static void setup_app_state() {
         }
     }
 
-    app.client = api::make_client(cfg);
+    // Named endpoints first, the old environment when there's no file.
+    // A malformed file gets an unavailable client and its error in
+    // Settings, never sample data dressed as the backend it named.
+    app.backendBaseConfig = cfg;
+    app.backendSettings = api::load_backend_settings();
+    const bool endpointFile = app.backendSettings.present;
+    if (!endpointFile) {
+        if (auto env = api::environment_endpoint(cfg))
+            app.backendSettings.endpoints.push_back(std::move(*env));
+        // What the environment itself would have started, before a
+        // remembered choice or a one-launch override has its say.
+        const std::string envLabel = api::make_client(cfg)->backend_label();
+        app.backendSettings.default_endpoint =
+            envLabel == "mock" ? api::kMockEndpointId
+                               : api::kEnvironmentEndpointId;
+    }
+    {
+        const char* overrideId = std::getenv("HANABI_BACKEND_ENDPOINT");
+        // An explicit HANABI_BACKEND=mock still means Mock for this
+        // launch. Every gate and capture script says it that way, and a
+        // developer's endpoint file must not turn their fixtures live.
+        const char* backendEnv = std::getenv("HANABI_BACKEND");
+        const std::string overrideValue =
+            overrideId != nullptr && *overrideId != '\0' ? overrideId
+            : backendEnv != nullptr && std::string(backendEnv) == "mock"
+                ? "mock"
+                : "";
+        const api::EndpointSelection choice =
+            app.backendSettings.error.empty() || overrideValue == "mock"
+                ? api::select_backend_endpoint(
+                      app.backendSettings,
+                      Settings::get().get_backend_endpoint(),
+                      overrideValue)
+                : api::EndpointSelection{{}, app.backendSettings.error};
+        app.backendError = choice.error;
+        app.backendEndpointId = choice.id;
+        const api::BackendEndpoint* endpoint =
+            app.backendSettings.find(choice.id);
+        if (!choice.error.empty()) {
+            app.client = api::make_unavailable_client(choice.error);
+            api::disk_cache::set_namespace("endpoint:unavailable", false);
+        } else if (endpoint != nullptr) {
+            app.client = api::make_endpoint_client(*endpoint, cfg);
+            app.webBaseUrl = endpoint->web_base_url;
+            // The environment's own HTTP launch keeps its old cache and
+            // the one-time flat migration. Every named endpoint, and a
+            // remembered trip away from the default, gets its own
+            // namespace and adopts nothing.
+            if (!endpointFile &&
+                choice.id == app.backendSettings.default_endpoint) {
+                if (endpoint->type == "http")
+                    api::disk_cache::set_namespace(cfg.base_url);
+            } else {
+                api::disk_cache::set_namespace(endpoint->cache_key(), false);
+            }
+        } else {
+            app.client = api::make_client(api::Config{});
+            if (endpointFile ||
+                choice.id != app.backendSettings.default_endpoint)
+                api::disk_cache::set_namespace("endpoint:mock", false);
+        }
+    }
     app.backend_label = app.client ? app.client->backend_label() : "none";
-    // The Knots filer runs the real `meta` only against a real backend in a
+    // The Knots filer runs the real CLI only against a real backend in a
     // shipping build. The mock backend and every scripted run file into a
     // fake (api/knots_runner.h) -- a real run would file a real issue under
     // a real name.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     api::knots::runner_override() = api::knots::MockRunner::run;
 #else
-    if (cfg.backend == "mock" || app.backend_label == "mock")
+    if (app.backend_label == "mock" || app.backend_label == "unavailable")
         api::knots::runner_override() = api::knots::MockRunner::run;
 #endif
-    app.webBaseUrl = cfg.web_base_url;  // "Copy URL" base (host-neutral if empty)
     app.trackerBaseUrl = cfg.tracker_base_url;  // empty => ids stay prose
     app.configuredContextBudget = cfg.context_budget_tokens;
-    // Scope the on-disk cache to THIS backend (keyed by base_url) so two
-    // different real servers never read each other's stale sessions. Mock never
-    // caches (the loader gates writes on backend_label=="http"), so only the
-    // http backend's URL scopes the cache dir; an empty key keeps the flat
-    // layout. This is what prevents the "wrong server's data on first paint"
-    // class of bug when a user points hanabi at a different backend.
-    if (app.backend_label == "http")
-        api::disk_cache::set_namespace(cfg.base_url);
     app.requestListRefresh = true;
 
     // Phase AUTH: decide whether the in-app device-code login is needed. Only
@@ -312,7 +364,8 @@ static void setup_app_state() {
             app.authFlow->set_demo_awaiting(
                 "ZKRFZQ", "https://example.invalid/cli/auth?code=ZKRFZQ");
         app.showAuth = true;
-    } else if (cfg.auth_ready() && cfg.backend == "http" && cfg.token.empty()) {
+    } else if (!endpointFile && app.backendEndpointId == api::kEnvironmentEndpointId &&
+               cfg.auth_ready() && cfg.backend == "http" && cfg.token.empty()) {
         app.authFlow = std::make_shared<api::DeviceCodeFlow>(
             cfg, api::make_http_auth_transport(cfg));
         app.authConfig = cfg;  // remembered so success can rebuild the client
@@ -395,6 +448,19 @@ static void setup_app_state() {
                                           static_cast<double>(Settings::get().get_window_width()),
                                           static_cast<double>(Settings::get().get_window_height())};
             app.layoutDocument = M::layout_migrate_legacy(legacy);
+        }
+        // A layout saved against another endpoint names that endpoint's
+        // threads. Keep the sidebar, drop the tabs; a malformed endpoint
+        // file keeps the layout, because a typo shouldn't cost a window.
+        if (app.backendError.empty()) {
+            const std::string savedFor =
+                app.layoutDocument.extra.value("backend_endpoint", std::string{});
+            if (!savedFor.empty() && savedFor != app.backendEndpointId) {
+                const auto sidebar = app.layoutDocument.sidebar;
+                app.layoutDocument = M::empty_layout_document();
+                app.layoutDocument.sidebar = sidebar;
+            }
+            app.layoutDocument.extra["backend_endpoint"] = app.backendEndpointId;
         }
         app.layoutDocumentPending = true;
         // What the warm open below paints: the focused pane's conversation.
@@ -1119,6 +1185,10 @@ static void app_frame_body() {
                     api::Config cfg = app.authConfig;
                     cfg.token = tok.access_token;
                     cfg.backend = "http";
+                    app.backendBaseConfig = cfg;
+                    if (auto env = api::environment_endpoint(cfg);
+                        !app.backendSettings.endpoints.empty())
+                        app.backendSettings.endpoints.front() = std::move(*env);
                     app.client = api::make_client(cfg);
                     app.on_client_replaced();
                     app.backend_label =

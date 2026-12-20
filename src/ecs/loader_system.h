@@ -2854,12 +2854,13 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             generation = ++state->pump_generation;
         }
         std::shared_ptr<api::Client> client = app.client;
+        const std::uint64_t epoch = api::disk_cache::epoch();
         const std::uint64_t cap = Settings::get().get_cache_cap_bytes();
         // One pump, ever: the politeness pause is a property of the warmer,
         // and two pumps each pacing themselves is two journals at once. The
         // pause comes before the next thread is chosen, so an alert that
         // lands in it is the next one read.
-        std::thread([state, client, cap, generation] {
+        std::thread([state, client, cap, generation, epoch] {
             while (true) {
                 std::this_thread::sleep_for(std::chrono::duration<double>(
                     api::warm::kPolitenessSecs));
@@ -2885,6 +2886,9 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 }
                 auto tail = client->read_transcript_tail(
                     next->id, api::warm::kHistoryLimit);
+                // A backend switch moved the namespace under this read.
+                // Its transcript belongs to the old one, so it goes nowhere.
+                if (api::disk_cache::epoch() != epoch) return;
                 bool keep = false;
                 {
                 std::lock_guard<std::mutex> lock(state->mu);
@@ -2985,7 +2989,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             state->coverage.total = candidates.size();
         }
         std::shared_ptr<api::Client> client = app.client;
-        std::thread([state, client, candidates = std::move(candidates)] {
+        const std::uint64_t epoch = api::disk_cache::epoch();
+        std::thread([state, client, epoch, candidates = std::move(candidates)] {
             struct Round {
                 std::mutex mu;
                 int failures = 0;
@@ -3011,8 +3016,10 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     const api::SessionSummary& s = candidates[at];
                     const std::uint64_t from =
                         api::disk_cache::search_digest_cursor(s.id);
+                    if (api::disk_cache::epoch() != epoch) return;
                     auto harvest = client->read_search_text(
                         s.id, from, api::warm::kMaxEventsPerSession);
+                    if (api::disk_cache::epoch() != epoch) return;
                     if (!harvest.ok) {
                         api::warm::BackfillStep step;
                         {
@@ -3068,6 +3075,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             ++round->read_cleanly;
                             if (harvest.value.text.empty()) ++round->read_nothing;
                         }
+                        if (api::disk_cache::epoch() != epoch) return;
                         api::disk_cache::record_search_digest(
                             s, harvest.value.text, harvest.value.cursor,
                             harvest.value.complete

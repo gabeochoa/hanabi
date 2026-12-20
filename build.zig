@@ -35,11 +35,11 @@ const TestSpec = struct {
 // dropped in the move (75 rules, 75 rows). `unit` compiles at -O0 -g, `perf`
 // at -O2, `app` with the app's own flags (TLS included).
 const tests = [_]TestSpec{
-    .{ .name = "test_api", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_api.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_auth", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_auth.cpp", "src/api/auth.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_send", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_send.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_stream", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_stream.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_tools", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_tools.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_api", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_api.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_auth", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_auth.cpp", "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_send", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_send.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_stream", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_stream.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_tools", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_tools.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_textinput", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_textinput.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_notify_events", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_notify_events.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_elicitation", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_elicitation.cpp" }, .frameworks = &.{  } },
@@ -102,8 +102,8 @@ const tests = [_]TestSpec{
     .{ .name = "test_transcript_preview", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_transcript_preview.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_md_image", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_md_image.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_shortcode", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_shortcode.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_memory_page", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_memory_page.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_open_fetch", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_open_fetch.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_memory_page", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_memory_page.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_open_fetch", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_open_fetch.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_folder_state", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_folder_state.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_home_buckets", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_home_buckets.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_contains_lower", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_contains_lower.cpp" }, .frameworks = &.{  } },
@@ -222,11 +222,11 @@ const tests = [_]TestSpec{
     .{ .name = "test_workspace_switcher", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_workspace_switcher.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_pane_geometry", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_pane_geometry.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_draft_key", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_draft_key.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_data", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_data.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/api/disk_cache.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_settings", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_settings.cpp", "src/settings.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/afterhours_files.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_e2e", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_e2e.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_data", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_data.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/api/disk_cache.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_settings", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_settings.cpp", "src/settings.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/afterhours_files.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_e2e", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_e2e.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_perf", .kind = .perf, .arc = false, .srcs = &.{ "tests/e2e/test_perf.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_real", .kind = .app, .arc = true, .srcs = &.{ "tests/e2e/test_real.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_real", .kind = .app, .arc = true, .srcs = &.{ "tests/e2e/test_real.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_agentcloud", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_agentcloud.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_menubar", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_menubar.mm", "src/menubar.mm", "src/settings.cpp", "src/afterhours_files.cpp" }, .frameworks = &.{ "AppKit", "Carbon" } },
     .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
@@ -235,6 +235,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_session_privacy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_session_privacy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_spotlight_catalog", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_spotlight_catalog.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_div_move", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_div_move.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_backend_endpoints", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_backend_endpoints.cpp", "src/api/backend_endpoints.cpp", "src/api/agentcloud_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_agentcloud_real", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_agentcloud_real.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
 };
 
@@ -257,6 +258,7 @@ const run_by_default = [_][]const u8{
     "test_data",
     "test_settings",
     "test_agentcloud",
+    "test_backend_endpoints",
     "test_elicitation",
     "test_ask_card",
     "test_notify_events",
@@ -441,7 +443,7 @@ const run_by_default = [_][]const u8{
 
 const app_sources = [_][]const u8{
     "src/api/agentcloud_auth.cpp",  "src/api/agentcloud_client.cpp", "src/api/auth.cpp",
-    "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
+    "src/api/backend_endpoints.cpp", "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
     "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
     "src/settings.cpp",             "src/ui/font_system.cpp",        "src/util/process.cpp",
     "src/afterhours_files.cpp",
@@ -623,7 +625,7 @@ pub fn build(b: *std.Build) void {
     uitest_build.dependOn(&resources.step);
 
     // ---- run -----------------------------------------------------------------
-    const run = b.step("run", "Build, then run the app (reads .env; the mock when HANABI_AC_HOST is unset)");
+    const run = b.step("run", "Build, then run the app (.settings.json, then .env; the mock without either)");
     run.dependOn(&command(b, &.{ "bash", "scripts/run_app.sh" }, b.getInstallStep()).step);
     const run_mock = b.step("run-mock", "Build, then run the app against the offline mock backend");
     const rm = command(b, &.{"output/hanabi.exe"}, b.getInstallStep());
@@ -633,8 +635,8 @@ pub fn build(b: *std.Build) void {
     // degrading. `run` falls back to the mock when the socket backend
     // isn't configured, which keeps the zero-config default working and
     // makes a review against sample data look exactly like a review
-    // against the real thing. This step checks the HANABI_AC_* environment
-    // the client already reads, names whatever is missing or unusable, and
+    // against the real thing. This step checks the local .settings.json
+    // (or the old HANABI_AC_* environment), names whatever is unusable, and
     // only then launches -- with the socket backend selected outright, so
     // neither the shell nor a stored token can quietly pick another one.
     // No deployment value lives in the graph or the script; the contract is
@@ -642,7 +644,7 @@ pub fn build(b: *std.Build) void {
     // graph fails on it as early as a graph can, but the compiles are
     // shared with every other step, so `make agc` runs the same check
     // before it hands over to zig at all.
-    const agc = b.step("agc", "Build, then run the app against the live socket backend from the HANABI_AC_* environment (refuses rather than falling back to the mock)");
+    const agc = b.step("agc", "Build, then run the app against the live socket backend from .settings.json or the HANABI_AC_* environment (refuses rather than falling back to the mock)");
     const agc_check = command(b, &.{ "bash", "scripts/run_agc.sh", "--check" }, null);
     const agc_run = command(b, &.{ "bash", "scripts/run_agc.sh" }, b.getInstallStep());
     agc_run.step.dependOn(&agc_check.step);
@@ -912,7 +914,7 @@ const Lang = enum { by_extension, objcpp_arc };
 // compile waits for, or null when this build said -Dallow-vendor-mismatch.
 var pin_check: ?*std.Build.Step = null;
 
-// Objects already asked for, by the exact command that makes them. The 195
+// Objects already asked for, by the exact command that makes them. The 196
 // tests share their API sources heavily -- agentcloud_client.cpp is in 14 of
 // them -- and asking zig for each one separately gave it 60 duplicate nodes
 // that could only ever be cache hits. Zig still had to prove each hit, by

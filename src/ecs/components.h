@@ -30,6 +30,7 @@
 #include "../api/auth.h"
 #include "../api/drafts_wire.h"
 #include "../api/session_catalog.h"
+#include "../api/backend_endpoints.h"
 #include "../api/client.h"
 #include "memory_page.h"
 #include "companion_state.h"
@@ -402,6 +403,15 @@ struct Pane {
 struct AppComponent : public afterhours::BaseComponent {
     std::shared_ptr<api::Client> client;
     std::string backend_label;
+    // The local endpoint file (or the one endpoint the environment
+    // describes), which of them is live, and a switch the reader asked for.
+    // The loader never sees a half-switched app: TabFlowSystem consumes the
+    // request at the top of a frame, before anything reads the catalog.
+    api::BackendSettings backendSettings;
+    api::Config backendBaseConfig;
+    std::string backendEndpointId = api::kMockEndpointId;
+    std::string backendError;
+    std::optional<std::string> requestBackendSwitch;
     std::string webBaseUrl;
     // Where a work-tracker id in a message points (from config
     // tracker_base_url / env HANABI_TRACKER_BASE_URL). Empty => ids in the

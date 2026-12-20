@@ -65,6 +65,11 @@ static void test_pane_slugs_are_unique_and_resolvable() {
     CHECK(cat::pane_from_slug("chat-behavior") == Pane::Chat);
     CHECK(cat::pane_from_slug("harness") == Pane::Model);
     CHECK(cat::pane_from_slug("experiments") == Pane::Labs);
+    CHECK(cat::pane_from_slug("backend") == Pane::Connection);
+    CHECK(cat::pane_from_slug("connection") == Pane::Connection);
+    CHECK(std::string_view(cat::pane_info(Pane::Connection).label) == "Backend");
+    CHECK(cat::find_row("endpoint") != nullptr &&
+          !cat::find_row("endpoint")->readout);
     CHECK(cat::pane_from_slug("") == Pane::General);
 }
 
@@ -210,7 +215,7 @@ static void test_account_rows_are_the_synced_ones() {
     CHECK(cat::find_row("default_effort")->origin == cat::Origin::Sent);
     CHECK(cat::find_row("memory_files")->origin == cat::Origin::FromServer);
     CHECK(cat::find_row("autocompact")->origin == cat::Origin::FromServer);
-    for (const char* id : {"endpoint", "identity", "new_line", "version"}) {
+    for (const char* id : {"identity", "new_line", "version"}) {
         const cat::Row* r = cat::find_row(id);
         CHECK(r != nullptr);
         if (r) CHECK(r->readout);

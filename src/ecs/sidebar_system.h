@@ -27,6 +27,7 @@
 #include <ctime>
 #include <deque>
 #include <future>
+#include <thread>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -1280,6 +1281,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // transcript open in a pane, else the one cached on disk -- read on a
     // worker, once per thread and catalog stamp.
     std::string rail_peek_line(AppComponent& app, const api::SessionSummary& s) {
+        if (railPeekEpoch_ != api::disk_cache::epoch()) {
+            railPeekEpoch_ = api::disk_cache::epoch();
+            railPeekId_.clear();
+            railPeekText_.clear();
+            if (railPeekFuture_.valid())
+                std::thread([f = std::move(railPeekFuture_)]() mutable {
+                    (void)f;
+                }).detach();
+        }
         if (railPeekId_ != s.id || railPeekStamp_ != s.updated_at) {
             railPeekId_ = s.id;
             railPeekStamp_ = s.updated_at;
@@ -4235,6 +4245,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     bool railPeekWanted_ = false;
     std::future<std::optional<api::Session>> railPeekFuture_;
     std::string railPeekFutureId_;
+    std::uint64_t railPeekEpoch_ = 0;
     model::ChildIndex childIndex_;
     std::vector<const api::SessionSummary*> subagentMembers_;
     // The held order of the sub-agent list and what it was computed for.

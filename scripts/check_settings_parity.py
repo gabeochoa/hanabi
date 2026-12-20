@@ -117,6 +117,7 @@ CLASS = {
     "show_timestamps": ("settings", "timestamps"),
     "thread_colours": ("settings", "thread_colours"),
     "station_layout": ("settings", "station_layout"),
+    "backend_endpoint": ("settings", "endpoint"),
     "workspaces_json": ("ui_state", "workspace bar chips"),
     # --- ui_state: remembered UI state, toggled from the chrome itself ---
     "window_width": ("ui_state", "window frame"),

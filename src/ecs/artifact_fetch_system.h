@@ -39,7 +39,10 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr std::chrono::seconds kTransientRetry{15};
 
     static std::string key_of(const api::ArtifactRef& ref) {
-        return ref.id + "@" + ref.version + "@" + ref.file;
+        // The cache epoch is the backend. Two endpoints can mint the same
+        // artifact id, and neither may serve the other's bytes.
+        return std::to_string(api::disk_cache::epoch()) + ":" + ref.id + "@" +
+               ref.version + "@" + ref.file;
     }
 
     static std::string extension_for(std::string_view file, std::string_view media_type) {
@@ -68,7 +71,13 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
     static Fetched run_fetch(const std::shared_ptr<api::Client>& c, const std::string& sessionId,
                              api::ArtifactRef ref) {
         Fetched out;
+        const std::uint64_t epoch = api::disk_cache::epoch();
         auto result = c->fetch_artifact(sessionId, ref);
+        if (api::disk_cache::epoch() != epoch) {
+            out.error = "the backend changed during the fetch";
+            out.transient = true;
+            return out;
+        }
         if (!result.ok) {
             out.error = result.error.empty() ? "the fetch failed" : result.error;
             const int st = result.value.http_status;

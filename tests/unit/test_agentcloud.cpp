@@ -910,9 +910,9 @@ static void test_a_delivered_input_is_labelled_by_its_source_kind() {
                              "&corr=1&caps=corr_v1";
     CHECK(api::agentcloud::ws_chat_url(c) ==
           "ws://orch.example:443/ws/chat?v=1" + tail);
-    c.app_id = "1824910808926418";
+    c.app_id = "1234567890123456";
     CHECK(api::agentcloud::ws_chat_url(c) ==
-          "ws://orch.example:443/ws/chat?v=1&app_id=1824910808926418" + tail);
+          "ws://orch.example:443/ws/chat?v=1&app_id=1234567890123456" + tail);
     c.app_id = "12&x=1";
     CHECK(api::agentcloud::ws_chat_url(c) ==
           "ws://orch.example:443/ws/chat?v=1" + tail);
@@ -3165,6 +3165,19 @@ static void test_a_detached_session_ends_the_connection() {
     CHECK(read(R"({"sub":-1,"msg":{"type":"hello"}})").kind == Kind::Dropped);
     CHECK(read("not json").kind == Kind::Dropped);
     CHECK(read(R"({"sub":1})").kind == Kind::Dropped);
+    // A correctly sent id can still be refused, and the server's one
+    // sentence for that says the call has none. The hello's state is the
+    // fact that keeps Hanabi from repeating a false diagnosis.
+    e = read(R"({"sub":0,"msg":{"type":"connection_hello","app_id_state":"present"}})");
+    CHECK(e.app_id_state == "present");
+    const auto refused = explain_error(
+        nlohmann::json::parse(
+            R"({"type":"error","code":"app_id_not_grandfathered","message":"this call has none"})"),
+        e.app_id_state);
+    CHECK(refused.value("message", "").find("saw the id on the dial") !=
+          std::string::npos);
+    CHECK(refused.value("code", "") == "app_id_not_grandfathered");
+    CHECK(api::live::terminal_refusal("app_id_not_grandfathered", ""));
 }
 
 static void test_control_modes_keep_absence_away_from_standard() {
