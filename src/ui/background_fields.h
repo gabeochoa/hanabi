@@ -1,0 +1,391 @@
+#pragma once
+
+// The remaining backdrop scenes, evaluated one CPU pixel at a time.
+//
+// These are approximations, and they don't pretend otherwise. The
+// reference runs Metal programs with a uniform contract this renderer
+// doesn't have; what comes across is each scene's own constants and the
+// thing a reader recognises it by -- four northlight ribbons on their
+// two-minute clock, five fog ridges, a ten-minute beach day, a six-minute
+// orbit, drifting cloud layers with birds crossing them. Palette scenes
+// return ink to lay over the pane's canvas. The beach, orbit and test
+// card return a mostly absolute picture, because a shoreline tinted by
+// an accent wouldn't be a shoreline.
+//
+// Reduced motion holds each scene at the moment the reference holds it,
+// where it names one. Everything is window-space, so panes meet without
+// a seam in the field texture.
+
+#include <algorithm>
+#include <cmath>
+
+namespace hanabi::background::fields {
+
+struct Inputs {
+    float width = 1, height = 1, time = 0;
+    float mouse_x = 0, mouse_y = 0;
+    bool mouse_inside = false;
+    float scroll = 0, stream_rate = 0;
+    bool reduced_motion = false, light = false;
+    Rgba foreground, accent, highlight, success, bubble;
+};
+
+inline float clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
+inline float smooth(float a, float b, float v) {
+    const float t = clamp01((v - a) / (b - a));
+    return t * t * (3 - 2 * t);
+}
+inline Rgba mix(Rgba a, Rgba b, float t) {
+    t = clamp01(t);
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
+            a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+}
+inline Rgba scale(Rgba c, float k) { return {c.r * k, c.g * k, c.b * k, c.a}; }
+inline Rgba add(Rgba a, Rgba b) { return {a.r + b.r, a.g + b.g, a.b + b.b, a.a}; }
+inline float hash(float x, float y) {
+    const float v = std::sin(x * 127.1f + y * 311.7f) * 43758.5453f;
+    return v - std::floor(v);
+}
+inline float noise(float x, float y) {
+    const float ix = std::floor(x), iy = std::floor(y);
+    const float fx = x - ix, fy = y - iy;
+    const float ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const auto at = [](float a, float b, float t) { return a + (b - a) * t; };
+    return at(at(hash(ix, iy), hash(ix + 1, iy), ux),
+              at(hash(ix, iy + 1), hash(ix + 1, iy + 1), ux), uy);
+}
+inline float fbm(float x, float y) {
+    float sum = 0, amp = 0.5f;
+    for (int i = 0; i < 3; ++i) {
+        sum += amp * noise(x, y);
+        x = x * 2.03f + 17;
+        y = y * 2.03f + 9;
+        amp *= 0.5f;
+    }
+    return sum;
+}
+constexpr float kTau = 6.2831853f;
+inline float phase(const Inputs& u, float period, float held) {
+    return u.reduced_motion ? held
+                            : std::fmod(u.time, period) * kTau / period;
+}
+inline float band(float d, float w) { const float q = d / w; return std::exp(-q * q); }
+inline float pointer(const Inputs& u, float x, float y, float reach) {
+    if (!u.mouse_inside) return 0;
+    const float dx = x - u.mouse_x, dy = y - u.mouse_y;
+    return std::exp(-(dx * dx + dy * dy) / (reach * reach));
+}
+
+inline Rgba northlight(const Inputs& u, float x, float y) {
+    const float ph = phase(u, 120, 0.85f);
+    const float bend = pointer(u, x, y, 160) * 18;
+    Rgba col = scale(u.accent, 0.012f);
+    for (int i = 0; i < 4; ++i) {
+        const float lane = static_cast<float>(i);
+        const float centre = 55 + lane * 115 +
+                             62 * std::sin(x * 0.005f + ph + lane * 1.7f) +
+                             23 * std::sin(x * 0.014f - ph * 2 + lane * 0.9f) + bend;
+        float d = std::fmod(y - centre + 280, 560.0f);
+        if (d < 0) d += 560;
+        d = std::abs(d - 280);
+        const float w = 17 + 9 * (0.5f + 0.5f * std::sin(x * 0.009f + ph * 3 + lane));
+        const float pleat = 0.65f + 0.35f * std::sin(x * 0.025f + y * 0.008f - ph * 3 + lane * 2);
+        const Rgba ink = mix(mix(u.accent, u.highlight,
+                                 0.5f + 0.5f * std::sin(x * 0.003f - ph + lane * 1.3f)),
+                             u.bubble, lane * 0.16f);
+        col = add(col, scale(ink, band(d, w) * (0.10f + 0.08f * pleat) +
+                                      band(d, w * 2.8f) * 0.035f));
+    }
+    return col;
+}
+
+inline Rgba deep_current(const Inputs& u, float x, float y) {
+    const float ph = phase(u, 180, 1.1f);
+    const float surge = u.reduced_motion ? 0 : clamp01(std::abs(u.scroll) / 900);
+    const float near = pointer(u, x, y, 120);
+    Rgba col{0, 0, 0, 1};
+    for (int layer = 0; layer < 2; ++layer) {
+        const float spacing = 132.0f - layer * 28;
+        const float px = x / spacing + ph * 1.27f * (1 + layer);
+        const float py = y / spacing + 0.18f * std::sin(ph + layer);
+        const Rgba ink = mix(u.accent, u.highlight, 0.25f + layer * 0.5f);
+        col = add(col, scale(ink, 0.02f + 0.025f * noise(x / 300 + layer, y / 300)));
+        for (int j = -1; j <= 1; ++j)
+            for (int i = -1; i <= 1; ++i) {
+                const float cx = std::floor(px) + i, cy = std::floor(py) + j;
+                const float seed = hash(std::fmod(cx + 64, 8.0f) + layer * 17,
+                                        std::fmod(cy + 64, 8.0f));
+                const float a = seed * kTau;
+                const float dx = (px - cx - 0.5f - std::sin(a) * 0.26f) * spacing;
+                const float dy = (py - cy - 0.5f - std::cos(a * 3) * 0.26f -
+                                  0.10f * std::sin(ph * 2 + a)) * spacing;
+                const float d2 = dx * dx + dy * dy;
+                const float weight = layer == 0 ? 0.85f - surge * 0.35f
+                                                : 0.45f + surge * 0.35f;
+                col = add(col, scale(mix(ink, u.foreground, 0.16f),
+                                     weight * (std::exp(-d2 / (18.0f + layer * 10)) *
+                                                   (0.35f + near * 0.15f) +
+                                               std::exp(-d2 / 220) * 0.05f)));
+            }
+    }
+    return col;
+}
+
+inline Rgba fogline(const Inputs& u, float x, float y) {
+    const float ph = phase(u, 240, 0.7f);
+    const float scroll = u.reduced_motion ? 0 : std::clamp(u.scroll, -2000.0f, 2000.0f);
+    const auto repeat = [](float v) {
+        float r = std::fmod(v + 160, 840.0f);
+        return r < 0 ? r + 840 : r;
+    };
+    Rgba col = scale(u.accent, 0.03f);
+    for (int i = 0; i < 5; ++i) {
+        const float lane = static_cast<float>(i);
+        const float ry = repeat(y + scroll * (0.006f + lane * 0.006f));
+        const float margin = smooth(24, 96, ry) * (1 - smooth(744, 816, ry));
+        const float ridge = 195 + lane * 110 + 38 * std::sin(x * 0.004f + lane * 1.7f + ph) +
+                            16 * std::sin(x * 0.011f - lane + ph * 2);
+        const float d = ry - ridge;
+        const Rgba ink = mix(u.accent, u.bubble, lane * 0.2f);
+        col = add(col, scale(ink, smooth(-3, 5, d) * margin * (0.06f + lane * 0.015f)));
+        col = add(col, scale(mix(ink, u.highlight, 0.35f),
+                             std::exp(-d * d / 180) * margin * 0.07f));
+    }
+    for (int i = 0; i < 2; ++i) {
+        const float ry = repeat(y + scroll * (0.012f + i * 0.010f));
+        const float centre = 255.0f + i * 265 + 65 * std::sin(x * 0.003f + ph + i * 2.0f) +
+                             24 * std::sin(x * 0.008f - ph * 2 + i);
+        const float d = ry - centre;
+        col = add(col, scale(mix(u.highlight, u.accent, 0.35f),
+                             std::exp(-d * d / 3600) * (1 - pointer(u, x, y, 140) * 0.65f) *
+                                 0.09f));
+    }
+    return col;
+}
+
+inline Rgba tidal(const Inputs& u, float x, float y) {
+    const float ph = phase(u, 240, 60 * kTau / 240);
+    float px = x, py = y;
+    if (u.mouse_inside) {
+        const float dx = x - u.mouse_x, dy = y - u.mouse_y;
+        const float d = std::sqrt(dx * dx + dy * dy) + 0.001f;
+        const float pull = std::exp(-d / 300) * 18;
+        px += dx / d * pull;
+        py += dy / d * pull;
+    }
+    const float warp = noise(px / 260 + ph * 2, py / 260 - ph) * 0.65f +
+                       noise(px / 97 - ph, py / 97 - ph * 3) * 0.35f;
+    const float qx = px + (warp - 0.5f) * 46, qy = py + (warp - 0.5f) * 46;
+    const float wave = std::sin(qx * 0.021f + ph * 6 + warp * 4) * 0.34f +
+                       std::sin((qx * 0.6f + qy) * 0.017f - ph * 4) * 0.33f +
+                       std::sin((qy - qx * 0.4f) * 0.013f + ph * 2) * 0.33f;
+    const float caustic = std::pow(0.5f + 0.5f * wave, 3.0f);
+    const float deep = noise(qx / 520 + 7, qy / 520 + 7);
+    return add(scale(mix(u.accent, u.highlight, deep), 0.16f + 0.14f * deep),
+               scale(mix(u.success, u.foreground, 0.25f), caustic * 0.30f));
+}
+
+inline Rgba silk(const Inputs& u, float x, float y) {
+    const float ph = phase(u, 200, 50 * kTau / 200);
+    const float stream = clamp01(u.stream_rate / 40);
+    const float bend = noise(x / 360 + ph, y / 360 - ph * 2) - 0.5f;
+    float weave = 0, tone = 0;
+    for (int i = 0; i < 4; ++i) {
+        const float centre = (i + 0.5f) * 150 +
+                             std::sin(x * 0.004f + ph * (3 + i) + i * 1.7f) * 34 + bend * 90;
+        float lane = std::fmod(y + centre, 600.0f);
+        if (lane < 0) lane += 600;
+        const float d = std::abs(lane - 300) / 52;
+        const float strand = std::exp(-d * d) *
+                             (0.72f + 0.28f * std::sin(x * 0.018f - ph * (5 + i * 2) + stream * 0.35f));
+        weave += strand;
+        tone += strand * (i / 3.0f);
+    }
+    const float cross = 0.5f + 0.5f * std::sin((x + y) * 0.011f + ph * 4 + bend * 5);
+    const Rgba low = mix(u.accent, u.bubble, cross);
+    const Rgba high = mix(u.highlight, u.success, tone / std::max(weave, 0.0001f));
+    return scale(mix(low, high, clamp01(weave)), weave * 0.27f * (1 + stream * 0.15f));
+}
+
+inline float segment(float x, float y, float ax, float ay, float bx, float by) {
+    const float dx = bx - ax, dy = by - ay;
+    const float t = clamp01(((x - ax) * dx + (y - ay) * dy) / std::max(dx * dx + dy * dy, 0.001f));
+    const float px = x - ax - dx * t, py = y - ay - dy * t;
+    return std::sqrt(px * px + py * py);
+}
+
+inline Rgba flock(const Inputs& u, float x, float y, Rgba base) {
+    const float t = u.reduced_motion ? 40 : u.time;
+    const float down = clamp01(y / 900);
+    Rgba col = add(base, scale(mix(u.foreground, u.accent, 0.5f),
+                               0.18f * (1 - down) * (1 - down)));
+    constexpr float scales[3] = {420, 260, 150};
+    constexpr float drift[3][2] = {{3, 0.4f}, {5.5f, -0.6f}, {8, 0.9f}};
+    constexpr float floors[3] = {0.46f, 0.52f, 0.58f};
+    constexpr float weights[3] = {0.30f, 0.19f, 0.12f};
+    const Rgba cloud = mix(base, mix(u.foreground, u.highlight, 0.4f), 0.55f);
+    for (int i = 0; i < 3; ++i) {
+        const float d = fbm((x + drift[i][0] * t) / scales[i] + i * 31,
+                            (y + drift[i][1] * t) / scales[i] + i * 17);
+        col = mix(col, cloud, smooth(floors[i], floors[i] + 0.28f, d) * weights[i] * 1.6f);
+    }
+    // Birds cross on long loops at the reference's small scale. A dark
+    // body and two flapping wings are all that reads at eight points.
+    for (int i = 0; i < 18; ++i) {
+        const float seed = hash(i * 7.0f, 3);
+        const float span = u.width + 240;
+        float bx = std::fmod(seed * span + t * (24 + seed * 18) + i * 97, span) - 120;
+        const float by = 50 + hash(i, 9) * u.height * 0.55f +
+                         18 * std::sin(t * 0.25f + i * 1.7f);
+        if (std::abs(x - bx) > 24 || std::abs(y - by) > 24) continue;
+        const float lift = std::sin(t * 7 + i * 2.3f) * 7;
+        const float body = segment(x, y, bx - 8, by, bx + 8, by - 1);
+        const float wing = std::min(segment(x, y, bx, by, bx - 7, by - 4 - lift),
+                                    segment(x, y, bx + 1, by, bx - 4, by + 5 + lift * 0.6f));
+        const float a = (1 - smooth(1.2f, 2.8f, std::min(body, wing))) * 0.72f;
+        col = mix(col, {0.04f, 0.04f, 0.06f, 1}, a);
+        const float beak = segment(x, y, bx + 7, by - 1, bx + 11, by);
+        col = mix(col, {0.65f, 0.36f, 0.10f, 1}, (1 - smooth(0.8f, 2.0f, beak)) * 0.8f);
+    }
+    col.a = 1;
+    return col;
+}
+
+inline Rgba beach(const Inputs& u, float x, float y) {
+    const float ph = u.reduced_motion ? 0.72f : std::fmod(u.time, 600.0f) / 600;
+    const float t = u.reduced_motion ? 0.72f * 600 : u.time;
+    const float horizon = u.height * 0.34f;  // filed 0.66 from the shore
+    const float sun_y = -std::cos(ph * kTau);
+    const float day = smooth(-0.12f, 0.35f, sun_y);
+    const float dusk = 1 - smooth(0, 0.32f, std::abs(sun_y));
+    Rgba zenith = mix(mix(Rgba{0.008f, 0.013f, 0.038f, 1}, {0.07f, 0.19f, 0.42f, 1}, day),
+                      {0.10f, 0.08f, 0.25f, 1}, dusk * 0.7f);
+    Rgba horizon_c = mix(mix(Rgba{0.030f, 0.040f, 0.078f, 1}, {0.46f, 0.55f, 0.62f, 1}, day),
+                         {0.55f, 0.30f, 0.16f, 1}, dusk);
+    const float sun_x = u.width * (0.5f - 0.45f * std::sin(ph * kTau));
+    const float sun_py = horizon - sun_y * u.height * 0.22f;
+    Rgba col;
+    if (y < horizon) {
+        col = mix(horizon_c, zenith, clamp01((horizon - y) / std::max(horizon, 1.0f) * 1.4f));
+        const float cloud = fbm((x + t * 4) / 260, y / 180);
+        col = mix(col, mix(horizon_c, {1, 1, 1, 1}, 0.35f),
+                  smooth(0.52f, 0.78f, cloud) * (0.15f + day * 0.35f));
+        const float d = std::sqrt((x - sun_x) * (x - sun_x) + (y - sun_py) * (y - sun_py));
+        col = add(col, scale(mix(Rgba{1, 0.97f, 0.90f, 1}, {1, 0.55f, 0.22f, 1}, dusk),
+                             std::exp(-d / 130) * 0.35f * smooth(-0.25f, 0.15f, sun_y)));
+        col = mix(col, {1, 0.85f, 0.55f, 1},
+                  (1 - smooth(24, 30, d)) * smooth(-0.1f, 0.1f, sun_y));
+        const float star = hash(std::floor(x / 18), std::floor(y / 18));
+        if (star > 0.982f) col = add(col, scale(Rgba{1, 1, 1, 1}, (1 - day) * 0.5f));
+    } else if (y < u.height * 0.82f) {
+        const float depth = (y - horizon) / (u.height * 0.48f);
+        col = mix(mix(Rgba{0.02f, 0.08f, 0.14f, 1}, {0.05f, 0.30f, 0.42f, 1}, day),
+                  {0.02f, 0.18f, 0.24f, 1}, depth * 0.5f);
+        col = mix(col, horizon_c, dusk * 0.25f);
+        float foam = 0;
+        for (int i = 0; i < 4; ++i) {
+            const float wy = horizon + 24 + i * u.height * 0.10f +
+                             10 * std::sin(t * 0.35f + i * 1.8f + x * 0.004f) +
+                             18 * (noise(x / 140 + i, t * 0.02f) - 0.5f);
+            foam += std::exp(-std::abs(y - wy) / 4) * (0.35f + i * 0.15f);
+        }
+        const float glint = std::exp(-std::abs(x - sun_x) / 90) *
+                            (0.4f + noise(x / 22, y / 8 - t * 0.2f));
+        col = add(col, scale(mix(Rgba{1, 0.97f, 0.90f, 1}, {1, 0.55f, 0.22f, 1}, dusk),
+                             glint * 0.18f * (0.2f + day)));
+        col = mix(col, {0.85f, 0.88f, 0.88f, 1}, clamp01(foam) * (0.25f + day * 0.45f));
+    } else {
+        const float wet = smooth(u.height * 0.82f, u.height * 0.90f, y);
+        col = mix(mix(Rgba{0.10f, 0.09f, 0.07f, 1}, {0.55f, 0.48f, 0.36f, 1}, day),
+                  mix(Rgba{0.16f, 0.13f, 0.09f, 1}, {0.82f, 0.72f, 0.52f, 1}, day), wet);
+        col = mix(col, horizon_c, dusk * 0.18f);
+        const float swash = u.height * 0.82f + 12 * std::sin(t * 0.35f + x * 0.003f);
+        col = mix(col, {0.9f, 0.9f, 0.88f, 1},
+                  std::exp(-std::abs(y - swash) / 5) * 0.45f * (0.3f + day * 0.7f));
+    }
+    // One palm at the left, three walkers on the shore: silhouettes are
+    // the honest CPU version of the reference's modelled figures.
+    const float trunk = segment(x, y, u.width * 0.10f, u.height * 0.98f,
+                                u.width * 0.16f, u.height * 0.42f);
+    float palm = 1 - smooth(3, 7, trunk);
+    for (int i = 0; i < 6; ++i) {
+        const float a = -0.4f + i * 0.55f;
+        const float ex = u.width * 0.16f + std::cos(a) * u.height * 0.18f;
+        const float ey = u.height * 0.42f - std::sin(a) * u.height * 0.10f + u.height * 0.05f;
+        palm = std::max(palm, 1 - smooth(1.5f, 4.0f,
+                                         segment(x, y, u.width * 0.16f, u.height * 0.42f, ex, ey)));
+    }
+    col = mix(col, {0.03f, 0.05f, 0.03f, 1}, palm * 0.9f);
+    for (int i = 0; i < 3; ++i) {
+        const float wx = std::fmod(i * u.width * 0.31f + t * (7 + i * 3), u.width + 80) - 40;
+        const float wy = u.height * (0.86f + i * 0.035f);
+        const float body = segment(x, y, wx, wy - 18, wx, wy);
+        const float head = std::sqrt((x - wx) * (x - wx) + (y - wy + 22) * (y - wy + 22));
+        const float a = std::max(1 - smooth(1.5f, 3.5f, body), 1 - smooth(3, 5, head));
+        col = mix(col, {0.05f, 0.04f, 0.04f, 1}, a * 0.85f);
+    }
+    return col;
+}
+
+inline Rgba orbit(const Inputs& u, float x, float y, Rgba base) {
+    const float t = u.reduced_motion ? 180 : u.time;
+    const float ph = std::fmod(t, 360.0f) / 360;
+    const float cx = u.width * 0.5f, cy = u.height + 1500, radius = 1700;
+    const float dx = x - cx, dy = y - cy;
+    const float d = std::sqrt(dx * dx + dy * dy);
+    const float sun = std::sin((ph * 2 - 0.25f) * kTau / 2 + 1.5708f);
+    const float daylight = clamp01(0.5f + sun * 0.8f - x / std::max(u.width, 1.0f) * 0.25f);
+    Rgba col = mix(base, {0.008f, 0.012f, 0.030f, 1}, 0.85f);
+    const float cell = hash(std::floor(x / 64), std::floor(y / 64));
+    const float sx = (std::floor(x / 64) + 0.2f + 0.6f * hash(std::floor(x / 64) + 7, std::floor(y / 64))) * 64;
+    const float sy = (std::floor(y / 64) + 0.2f + 0.6f * hash(std::floor(x / 64), std::floor(y / 64) + 13)) * 64;
+    if (cell > 0.58f)
+        col = add(col, scale(Rgba{1, 1, 1, 1},
+                             std::exp(-((x - sx) * (x - sx) + (y - sy) * (y - sy)) / 4) * 0.7f));
+    if (d < radius) {
+        const float sx2 = x + t * 3, sy2 = y * 2.2f;
+        const float land_f = noise(sx2 / 800, sy2 / 800) * 0.62f +
+                             noise(sx2 / 380 + 7, sy2 / 380) * 0.20f +
+                             noise(sx2 / 520 + 3, sy2 / 520) * 0.14f +
+                             noise(sx2 / 170 + 5, sy2 / 170) * 0.06f;
+        const float land = smooth(0.59f, 0.63f, land_f);
+        Rgba surface = mix(mix(Rgba{0.015f, 0.05f, 0.11f, 1}, {0.04f, 0.22f, 0.42f, 1}, daylight),
+                           mix(Rgba{0.03f, 0.05f, 0.025f, 1}, {0.16f, 0.30f, 0.13f, 1}, daylight), land);
+        const float cloud = fbm((x + t * 7) / 240, y / 160);
+        surface = mix(surface, mix(Rgba{0.05f, 0.06f, 0.08f, 1}, {0.85f, 0.88f, 0.92f, 1}, daylight),
+                      smooth(0.50f, 0.75f, cloud) * 0.45f);
+        const float city = hash(std::floor(sx2 / 18), std::floor(sy2 / 18));
+        if (city > 0.62f)
+            surface = add(surface, scale(Rgba{1, 0.75f, 0.35f, 1},
+                                         land * (1 - daylight) * 0.35f));
+        col = surface;
+    }
+    const float limb = std::abs(d - radius);
+    col = add(col, scale(Rgba{0.35f, 0.65f, 1, 1},
+                         std::exp(-limb / 110) * 0.18f + std::exp(-limb / 5) * 0.45f));
+    for (int i = 0; i < 5; ++i) {
+        const float a = t * 0.018f + i * 1.26f;
+        const float px = cx + std::cos(a) * (radius + 45 + i * 18);
+        const float py = cy - std::abs(std::sin(a)) * (radius + 45 + i * 18) + i * 22;
+        const float dd = (x - px) * (x - px) + (y - py) * (y - py);
+        col = add(col, scale(Rgba{1, 1, 1, 1}, std::exp(-dd / 18) * 0.8f));
+    }
+    return col;
+}
+
+inline Rgba test_card(const Inputs& u, float x, float y) {
+    const float drift = u.reduced_motion ? 0 : u.time * 16;
+    const float px = x + drift, py = y + drift * 0.5f;
+    const int cx = static_cast<int>(std::floor(px / 64)), cy = static_cast<int>(std::floor(py / 64));
+    constexpr Rgba palette[8] = {
+        {1, 0.08f, 0.58f, 1}, {0, 1, 1, 1}, {1, 1, 1, 1}, {1, 0.95f, 0, 1},
+        {0.02f, 0.02f, 0.03f, 1}, {1, 0.32f, 0.02f, 1}, {0.16f, 0.32f, 1, 1},
+        {0.18f, 0.9f, 0.32f, 1}};
+    Rgba col = palette[((cx & 3) + ((cy & 1) << 2)) & 7];
+    const float gx = std::abs(std::fmod(px, 64.0f)), gy = std::abs(std::fmod(py, 64.0f));
+    if (gx < 3 || gy < 3) col = {1, 1, 1, 1};
+    if (x < 6 || y < 6 || x > u.width - 6 || y > u.height - 6) col = {1, 0.95f, 0, 1};
+    return col;
+}
+
+}  // namespace hanabi::background::fields

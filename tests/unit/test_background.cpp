@@ -26,6 +26,9 @@ static bg::Uniforms sample(float t) {
     u.mouse[1] = 200.0f;
     u.mouse_inside = true;
     u.accent = {0.42f, 0.55f, 1.0f, 1.0f};
+    u.highlight = {0.7f, 0.5f, 0.95f, 1.0f};
+    u.success = {0.25f, 0.75f, 0.45f, 1.0f};
+    u.bubble = {0.15f, 0.25f, 0.35f, 1.0f};
     u.foreground = {0.9f, 0.9f, 0.92f, 1.0f};
     u.background = {0.08f, 0.08f, 0.1f, 1.0f};
     u.thread_hash = bg::hash_id("t2x1");
@@ -60,7 +63,7 @@ static bool same(const bg::Scene& a, const bg::Scene& b) {
 
 int main() {
     std::printf("=== test_background ===\n");
-    CHECK(bg::kPresetCount == 9);
+    CHECK(bg::kPresetCount == 18);
     for (const auto& e : bg::kPresets) {
         CHECK(bg::preset_from_key(e.key) == e.preset);
         CHECK(std::string(bg::key_of(e.preset)) == e.key);
@@ -177,6 +180,32 @@ int main() {
         CHECK(centre > edge && edge > outside && outside == base.r);
     }
 
+    // Every field scene paints, moves, and holds still under reduced
+    // motion. Comparing sampled pixels is the point: an empty scene with
+    // a preset name on it would pass a primitive count and show nothing.
+    for (auto p : {bg::Preset::Flock, bg::Preset::Beach, bg::Preset::Orbit,
+                   bg::Preset::Northlight, bg::Preset::DeepCurrent,
+                   bg::Preset::Fogline, bg::Preset::TidalReef,
+                   bg::Preset::SilkLoom, bg::Preset::TestCard}) {
+        const auto distance = [&](const bg::Scene& a, const bg::Scene& b) {
+            double total = 0;
+            for (float y = 10; y < 600; y += 17)
+                for (float x = 10; x < 900; x += 17) {
+                    const bg::Rgba c = bg::sample_scene(a, x, y, {0.07f, 0.10f, 0.14f, 1}, 0.32f);
+                    const bg::Rgba d = bg::sample_scene(b, x, y, {0.07f, 0.10f, 0.14f, 1}, 0.32f);
+                    CHECK(c.a == 1.0f && c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 &&
+                          c.b >= 0 && c.b <= 1);
+                    total += std::abs(c.r - d.r) + std::abs(c.g - d.g) + std::abs(c.b - d.b);
+                }
+            return total;
+        };
+        const double moved = distance(bg::scene_for(p, sample(10)), bg::scene_for(p, sample(87)));
+        std::printf("%s moved %.2f\n", bg::key_of(p), moved);
+        CHECK(moved > 0.5);
+        bg::Uniforms r1 = sample(10), r2 = sample(900);
+        r1.reduced_motion = r2.reduced_motion = true;
+        CHECK(distance(bg::scene_for(p, r1), bg::scene_for(p, r2)) < 0.001);
+    }
     if (failures == 0) std::printf("OK\n");
     else std::printf("%d FAILURE(S)\n", failures);
     return failures == 0 ? 0 : 1;

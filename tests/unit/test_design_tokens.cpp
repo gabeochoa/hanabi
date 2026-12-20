@@ -32,7 +32,7 @@ static void check(const char* name, bool ok) {
 static void use(theme::Mode mode) {
     theme::set_accent_choice(theme::kDefaultChoice);
     theme::set_highlight_choice(theme::kDefaultChoice);
-    theme::set_look(mode, theme::Palette::Default);
+    theme::set_look(mode == theme::Mode::Dark ? "dark" : "light");
 }
 
 // Flat composites over canvas and surface, both defaults. Exact opacities

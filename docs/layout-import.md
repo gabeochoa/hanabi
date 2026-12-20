@@ -114,18 +114,26 @@ The same `.settings.json` is where the look goes, in this client's own words:
 
 | Key | What it takes |
 |---|---|
-| `theme` | `night` or `dark`, `day` or `light`, `system`, `classic`, `win95` |
+| `theme` | `system`, or any of the 33 filed presets: `dark`, `light`, `midnight`, `daylight`, `navi`, `hyrule`, `gerudo`, `zora`, `light-world`, `sheikah`, `fisher-price`, `agentcloud-day`, `agentcloud-night`, `fairyfloss`, `dracula`, `nord`, `solarized-dark`, `solarized-light`, `gruvbox-dark`, `gruvbox-light`, `monokai`, `one-dark`, `tokyo-night`, `catppuccin-mocha`, `catppuccin-latte`, `github-dark`, `classic`, `win95`, `aim`, `icq`, `slack`, `google-chat`, `geocities`; `night` and `day` still mean `dark` and `light` |
 | `background_kind` | `shader`, `solid`, `photo`, `off` |
-| `shader_preset` | `smoke`, `gradient`, `glow`, `aurora`, `lava` or `lavaLamp`, `embers`, `off` |
+| `shader_preset` | `smoke`, `flock`, `beach`, `orbit`, `gradient`, `glow`, `aurora`, `lava`, `embers`, `northlight`, `deep-current`, `fogline`, `tidal-reef`, `silk-loom`, `test-card`, `off`; the reference spells some `lavaLamp`, `beachDay`, `starChart`, `lightsInSmoke`, `deepCurrent`, `tidalReef`, `silkLoom` and `testCard`, and those work too |
 | `text_scale` | A number from 0.7 to 2.0, where 1 is the stock size and 0.9 is ninety percent |
 | `icon_theme` | `normal`, `mm3` |
-| `per_thread_themes` | Thread id to `night`, `day`, `classic`, `win95`, or `inherit` to clear that thread's own theme |
+| `per_thread_themes` | Thread id to any filed preset above, or `inherit` to clear that thread's own theme |
 
-Night and Day are the filed dark and light rows Hanabi already draws, and a
-thread painted Day inside a Night window gets its own rail, tabs, header and
-ground while the bed and sidebar stay Night. A name Hanabi doesn't file isn't
-approximated from a nearby palette: the key is dropped, a toast says which
-one and what it takes, and the backend and the other keys still apply. Window
+The presets are the reference's filed rows as data -- each one's declared
+colours and its resolved surfaces -- and a thread painted Dracula inside a
+Night window gets its own rail, tabs, header and ground while the bed and
+sidebar stay Night. Stored names in an imported document resolve the same
+way. What didn't come across is the retro chrome some of those themes wear in
+the reference: Classic and Windows 95 title bars, molded Fisher-Price
+controls, the GeoCities page treatment and the custom-theme editor are still
+absent, and custom shaders still wait on a user-shader path. The other
+backdrop scenes are CPU approximations built from each scene's own timings
+and constants, not the Metal programs themselves. A name Hanabi doesn't file
+isn't approximated from a nearby palette: the key is dropped, a toast says
+which one and what it takes, and the backend and the other keys still apply.
+Window
 transparency isn't a key at all, because the window is opaque and there's no
 opacity or blur for a number to set. Settings > Appearance says so too,
 rather than leaving a reader to wonder.

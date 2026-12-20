@@ -192,12 +192,12 @@ BackendSettings parse_backend_settings(const std::string& text,
                 refuse(std::string("\"") + key +
                        "\" isn't a look this client files; it takes " + allowed);
         };
-        choice("theme", "night, day, system, classic or win95",
+        choice("theme", "a filed preset key such as night, day, dracula, tokyo-night or win95, or system",
                look::app_theme, out.appearance.theme);
         choice("background_kind", "shader, solid, photo or off",
                look::background_kind, out.appearance.background_kind);
         choice("shader_preset",
-               "smoke, gradient, glow, aurora, lava, lavaLamp, embers or off",
+               "a scene such as smoke, lavaLamp, northlight, fogline, beach, orbit or off",
                look::shader_preset, out.appearance.shader_preset);
         choice("icon_theme", "normal or mm3", look::icon_theme,
                out.appearance.icon_theme);
@@ -229,8 +229,8 @@ BackendSettings parse_backend_settings(const std::string& text,
                         look::thread_theme(value.get<std::string>());
                     if (!picked) {
                         refuse("\"per_thread_themes\" names a theme this "
-                               "client doesn't file; a thread takes night, "
-                               "day, classic, win95 or inherit, and the rest "
+                               "client doesn't file; a thread takes a filed "
+                               "preset key or inherit, and the rest "
                                "still apply");
                         continue;
                     }

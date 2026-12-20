@@ -4642,7 +4642,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // relaunch and re-resolves against the OS each launch.
         s.set_theme(value);
         s.write_save_file();
-        theme::set_look(look.mode, look.palette);
+        theme::set_look(look);
         // Picking a theme by hand buys a WHOLE interval of it, rather than
         // however many seconds were left on the rotation clock.
         theme_rotation::restart();
@@ -5091,60 +5091,68 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const std::string current = current_palette(app);
         row_name_with(ctx, parent, 190, "Palette", "   \xc2\xb7   " + current,
                       "settings_palette");
-        auto row = div(ctx, mk(parent, 191),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()),
-                                         pixels(kThemeRowH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("settings_palette_row"));
-        anchor_control(row.ent());
-
-        constexpr float kGap = 6.0f;
-        const int n = static_cast<int>(kPaletteCount);
-        const float segW = (content_w() - kGap * (n - 1)) / static_cast<float>(n);
-        for (int i = 0; i < n; ++i) {
-            const auto& entry = kPalettes[static_cast<size_t>(i)];
-            const bool sel = current == entry.label;
-            const theme::Color preview =
-                entry.light ? theme::Color{236, 236, 240, 255}
-                            : theme::Color{32, 32, 44, 255};
-            auto btn = button(ctx, mk(row.ent(), i + 1),
-                ComponentConfig{}
-                    .with_label(entry.label)
-                    .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
-                    .with_margin(Margin{.right =
-                                            pixels(i == n - 1 ? 0.0f : kGap)})
-                    .with_custom_background(sel ? theme::button_primary()
-                                                : preview)
-                    .with_custom_hover_bg(sel ? theme::button_primary()
-                                              : theme::hover_over(preview))
-                    .with_custom_text_color(sel ? theme::on_accent()
-                                                : (entry.light
-                                                       ? theme::Color{28, 28,
-                                                                      34, 255}
-                                                       : theme::Color{
-                                                             226, 226, 232,
-                                                             255}))
-                    .with_font_size(theme::type::MD)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
-                    .with_align_items(AlignItems::Center)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_roundness(0.35f)
-                    .with_debug_name(std::string("settings_palette_") +
-                                     entry.key));
-            if (btn) apply_theme(app, entry.key);
+        // System, then every filed preset in its own canvas and ink. A
+        // names-only list would make thirty-three themes thirty-three
+        // guesses, so each chip wears the ground it would paint.
+        struct Entry { std::string key, label; theme::Color ground, ink; };
+        std::vector<Entry> entries{{"system", "System", theme::panel_bg_2(),
+                                    theme::text_primary()}};
+        for (const auto& p : hanabi::theme_presets::kPresets) {
+            const auto paint = [](std::uint32_t v) {
+                return theme::Color{static_cast<unsigned char>(v >> 16),
+                                    static_cast<unsigned char>(v >> 8),
+                                    static_cast<unsigned char>(v), 255};
+            };
+            entries.push_back({p.key, p.label, paint(p.roles[0]), paint(p.roles[3])});
         }
+        constexpr float kGap = 6.0f;
+        constexpr int kPerRow = 4;
+        const float segW = (content_w() - kGap * (kPerRow - 1)) / kPerRow;
+        const int n = static_cast<int>(entries.size());
         int cur = 0;
         for (int i = 0; i < n; ++i)
-            if (current == kPalettes[static_cast<size_t>(i)].label) cur = i;
+            if (app.themeChoice == entries[static_cast<size_t>(i)].key) cur = i;
+        for (int rowIdx = 0; rowIdx * kPerRow < n; ++rowIdx) {
+            auto row = div(ctx, mk(parent, 191 + rowIdx),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
+                    .with_margin(Margin{.top = pixels(rowIdx == 0 ? 0.0f : kGap)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name(rowIdx == 0 ? std::string("settings_palette_row") : "settings_palette_row_" + std::to_string(rowIdx)));
+            anchor_control(row.ent());
+            for (int j = 0; j < kPerRow; ++j) {
+                const int i = rowIdx * kPerRow + j;
+                if (i >= n) break;
+                const Entry& e = entries[static_cast<size_t>(i)];
+                const bool sel = i == cur;
+                auto btn = button(ctx, mk(row.ent(), j + 1),
+                    ComponentConfig{}
+                        .with_label(e.label)
+                        .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
+                        .with_margin(Margin{.right = pixels(j == kPerRow - 1 ? 0.0f : kGap)})
+                        .with_custom_background(e.ground)
+                        .with_custom_hover_bg(theme::hover_over(e.ground))
+                        .with_custom_text_color(e.ink)
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Center)
+                        .with_text_overflow(TextOverflow::Ellipsis)
+                        .with_justify_content(JustifyContent::Center)
+                        .with_align_items(AlignItems::Center)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_border(sel ? theme::button_primary() : theme::border(),
+                                     pixels(sel ? 2.0f : 1.0f))
+                        .with_roundness(0.35f)
+                        .with_debug_name("settings_palette_" + e.key));
+                if (btn) apply_theme(app, e.key);
+            }
+        }
         if (const int stepped = activated_index(cur, n); stepped >= 0)
-            apply_theme(app, kPalettes[static_cast<size_t>(stepped)].key);
+            apply_theme(app, entries[static_cast<size_t>(stepped)].key);
     }
 
     void render_background_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
@@ -5154,7 +5162,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         row_name_with(ctx, parent, 300, "Background",
                       std::string("   \xc2\xb7   ") + bg::label_of(current), "settings_background");
         constexpr float kGap = 6.0f;
-        constexpr int kPerRow = 4;  // eight presets, still two rows
+        constexpr int kPerRow = 4;
         const float segW = (content_w() - kGap * (kPerRow - 1)) / static_cast<float>(kPerRow);
         const int n = static_cast<int>(bg::kPresetCount);
         int cur = 0;
@@ -5333,24 +5341,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        [](int i) { Settings::get().set_background_dim(bg::kDimKeys[i]); });
     }
 
-    struct PaletteEntry {
-        const char* key;
-        const char* label;
-        bool light;
-    };
-    static constexpr size_t kPaletteCount = 5;
-    static constexpr std::array<PaletteEntry, kPaletteCount> kPalettes{{
-        {"light", "Light", true},
-        {"dark", "Dark", false},
-        {"system", "System", false},
-        {"classic", "Classic", true},
-        {"win95", "Win95", true},
-    }};
-
     static std::string current_palette(const AppComponent& app) {
-        for (const auto& entry : kPalettes)
-            if (app.themeChoice == entry.key) return entry.label;
-        return theme::mode() == theme::Mode::Light ? "Light" : "Dark";
+        if (app.themeChoice == "system") return "System";
+        const auto* p = hanabi::theme_presets::find(app.themeChoice);
+        return p != nullptr ? p->label
+                            : theme::mode() == theme::Mode::Light ? "Day" : "Night";
     }
 
     void render_side_size_row(UIContext<InputAction>& ctx, Entity& parent,

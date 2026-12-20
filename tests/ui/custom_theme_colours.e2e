@@ -24,9 +24,11 @@ expect_text "Reading width"
 # Under the reference face the Theme rows sit below the pane's fold at 760
 # tall (the Accent row's centre is outside the scroll viewport, so a click on
 # it lands on nothing); a person scrolls first, so does the script.
-hover_ui settings_pane_scroll
-wait_frames 2
-scroll_wheel 0 -8
+click_ui settings_search
+wait_frames 4
+type "accent"
+wait_frames 8
+click_ui settings_result_0
 wait_frames 6
 expect_text "Accent   ·   Default"
 click_ui settings_accent_violet
@@ -39,8 +41,26 @@ expect_text "Find highlight   ·   Green"
 
 # The choice belongs to the token, not to the palette: switching to light must
 # not quietly drop it back to Default.
+click_ui settings_search
+wait_frames 4
+type "theme"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 6
+scroll_wheel 0 900
+wait_frames 6
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -6
+wait_frames 6
 click_ui settings_palette_light
 wait_frames 10
+click_ui settings_search
+wait_frames 4
+type "accent"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 6
 expect_text "Accent   ·   Violet"
 expect_text "Find highlight   ·   Green"
 

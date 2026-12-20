@@ -101,6 +101,9 @@ inline bg::Uniforms uniforms(const LayoutComponent::Rect& r, float mouseX, float
     u.background = rgba(theme::chrome::content());
     u.foreground = rgba(theme::text_primary());
     u.accent = rgba(theme::accent());
+    u.highlight = rgba(theme::highlight());
+    u.success = rgba(theme::success());
+    u.bubble = rgba(theme::accent_surface());
     u.light = theme::mode() == theme::Mode::Light;
     u.thread_hash = bg::hash_id(threadId);
     u.glow = glowPulse;

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "theme_presets.h"
+
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,9 +13,8 @@ namespace hanabi::session_theme {
 struct Choice {
     std::string mode;    // "", "light", "dark"
     std::string accent;  // "", or an accent swatch key
-    std::string palette; // "", "classic", "win95" -- the palettes this
-                         // client actually files; named themes it doesn't
-                         // carry can't be invented from two rows of a table
+    std::string palette; // "", or a filed preset key other than the two
+                         // defaults, which the mode already names
     [[nodiscard]] bool inherits() const {
         return mode.empty() && accent.empty() && palette.empty();
     }
@@ -20,7 +22,15 @@ struct Choice {
 };
 
 inline bool is_mode(std::string_view s) { return s == "light" || s == "dark"; }
-inline bool is_palette(std::string_view s) { return s == "classic" || s == "win95"; }
+inline bool is_palette(std::string_view s) {
+    return s != "dark" && s != "light" && theme_presets::find(s) != nullptr;
+}
+inline bool palette_is_dark(std::string_view s) {
+    const auto* p = theme_presets::find(s);
+    if (p == nullptr) return true;
+    const auto& bg = p->slots[0];
+    return std::max({bg[0], bg[1], bg[2]}) < 0.5;
+}
 
 inline std::string serialize(const Choice& c) {
     if (c.inherits()) return "";
@@ -59,7 +69,7 @@ inline Choice with_mode(Choice c, std::string_view mode) {
 }
 inline Choice with_palette(Choice c, std::string_view palette) {
     c.palette = std::string(palette);
-    c.mode = "light";
+    c.mode = palette_is_dark(palette) ? "dark" : "light";
     return c;
 }
 
@@ -80,7 +90,11 @@ inline Resolved resolve(const Choice& session, bool appLight, std::string_view a
     r.light = session.mode.empty() ? appLight : session.mode == "light";
     r.accent = session.accent.empty() ? std::string(appAccent) : session.accent;
     r.palette = session.palette;
-    if (!r.palette.empty()) r.light = true;
+    if (!r.palette.empty()) r.light = !palette_is_dark(r.palette);
+    // A bare mode names that side's default outright. Leaving the palette
+    // empty would let a Day pane inherit whichever dark preset the app
+    // happened to be wearing, once its scope asked for light.
+    else if (!session.mode.empty()) r.palette = session.mode;
     r.own = !session.inherits();
     return r;
 }
@@ -106,7 +120,10 @@ inline Choice apply_pick(const Choice& current, std::string_view key) {
 inline std::string label(const Choice& c, std::string_view accentName) {
     if (c.inherits()) return "Theme: Default";
     std::string out = "Theme: ";
-    if (!c.palette.empty()) out += c.palette == "win95" ? "Windows 95" : "Classic";
+    if (!c.palette.empty()) {
+        const auto* p = theme_presets::find(c.palette);
+        out += p != nullptr ? p->label : c.palette;
+    }
     else if (!c.mode.empty()) out += c.mode == "light" ? "Light" : "Dark";
     if (!c.accent.empty()) {
         if (!c.mode.empty() || !c.palette.empty()) out += " \xc2\xb7 ";

@@ -5,7 +5,7 @@
   "shader_preset": "lavaLamp",
   "text_scale": 0.9,
   "icon_theme": "mm3",
-  "per_thread_themes": {"t2": "day", "t6": "win95"},
+  "per_thread_themes": {"t2": "day", "t6": "dracula"},
   "endpoints": [
     {"id": "local", "name": "Local", "type": "http", "base_url": "http://127.0.0.1:8787"}
   ]

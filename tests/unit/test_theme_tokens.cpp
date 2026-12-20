@@ -247,10 +247,11 @@ static double contrast_of(theme::Color a, theme::Color b) {
 static void test_named_palettes() {
     std::printf("test_named_palettes\n");
     theme::set_accent_choice(theme::kDefaultChoice);
-    for (const char* key : {"light", "dark", "classic", "win95"}) {
+    for (const auto& preset : hanabi::theme_presets::kPresets)
+    for (const char* key : {preset.key}) {
         const theme::Look l = theme::look_for_choice(key, false);
         if (std::string(theme::choice_for_look(l)) != key) {
-            std::printf("FAIL choice round trip %s -> %s\n", key, theme::choice_for_look(l));
+            std::printf("FAIL choice round trip %s -> %s\n", key, theme::choice_for_look(l).c_str());
             ++failures;
         }
     }
@@ -263,41 +264,56 @@ static void test_named_palettes() {
         std::puts("FAIL unknown choice is dark");
         ++failures;
     }
-    theme::set_look(theme::Mode::Light, theme::Palette::Classic);
+    theme::set_look("classic");
     if (theme::mode() != theme::Mode::Light) { std::puts("FAIL classic is light-class"); ++failures; }
-    expect_rgb("classic plane is platinum", theme::window_bg(), 0xDD, 0xDD, 0xDD);
-    expect_rgb("classic hairline is black", theme::border(), 0, 0, 0);
-    expect_rgb("classic button is black", theme::button_primary(), 0, 0, 0);
+    expect_rgb("classic plane is its filed canvas", theme::window_bg(), 0xFA, 0xFA, 0xFA);
     if (contrast_of(theme::text_primary(), theme::panel_bg()) < 7.0) { std::puts("FAIL classic text contrast"); ++failures; }
     if (contrast_of(theme::text_secondary(), theme::sidebar_bg()) < 4.5) { std::puts("FAIL classic secondary contrast"); ++failures; }
-    theme::set_look(theme::Mode::Light, theme::Palette::Win95);
-    expect_rgb("win95 ground is teal", theme::window_bg(), 0x00, 0x80, 0x80);
-    expect_rgb("win95 chrome is silver", theme::sidebar_bg(), 0xC0, 0xC0, 0xC0);
-    expect_rgb("win95 accent is navy", theme::accent(), 0x00, 0x00, 0x80);
+    theme::set_look("win95");
+    expect_rgb("win95 ground is its filed canvas", theme::window_bg(), 0xF7, 0xF7, 0xF3);
+    expect_rgb("win95 chrome is its filed tab", theme::sidebar_bg(), 0xD6, 0xD8, 0xD5);
+    expect_rgb("win95 accent is its filed stripe", theme::accent(), 0x25, 0x3F, 0x78);
     if (contrast_of(theme::text_primary(), theme::panel_bg()) < 7.0) { std::puts("FAIL win95 text contrast"); ++failures; }
     if (contrast_of(theme::text_secondary(), theme::sidebar_bg()) < 4.5) { std::puts("FAIL win95 secondary contrast"); ++failures; }
-    if (contrast_of(theme::window_bg(), theme::accent()) < 3.0) { std::puts("FAIL win95 navy on teal"); ++failures; }
     theme::set_accent_choice(theme::kAccentSwatches[1].key);
-    expect_rgb("win95 chrome survives a swatch", theme::sidebar_bg(), 0xC0, 0xC0, 0xC0);
-    if (theme::accent().r == 0 && theme::accent().g == 0 && theme::accent().b == 0x80) {
+    if (theme::accent().r == 0x25 && theme::accent().g == 0x3F && theme::accent().b == 0x78) {
         std::puts("FAIL swatch did not move the accent on win95");
         ++failures;
     }
     theme::set_accent_choice(theme::kDefaultChoice);
-    expect_rgb("default restores navy", theme::accent(), 0x00, 0x00, 0x80);
+    expect_rgb("default restores the filed stripe", theme::accent(), 0x25, 0x3F, 0x78);
     theme::toggle_mode();
     expect_rgb("dark from win95 is Night", theme::window_bg(), 0x11, 0x19, 0x23);
     theme::toggle_mode();
-    expect_rgb("light from dark is win95 again", theme::window_bg(), 0x00, 0x80, 0x80);
-    if (theme::palette() != theme::Palette::Win95) { std::puts("FAIL palette kept across toggle"); ++failures; }
+    expect_rgb("light from dark is win95 again", theme::window_bg(), 0xF7, 0xF7, 0xF3);
+    if (theme::preset() != "win95") { std::puts("FAIL palette kept across toggle"); ++failures; }
     {
-        theme::set_look(theme::Mode::Dark, theme::Palette::Classic);
-        theme::PaneScope scope(theme::Mode::Light, theme::kDefaultChoice);
-        expect_rgb("pane scope light is classic", theme::window_bg(), 0xDD, 0xDD, 0xDD);
+        theme::set_look("dark");
+        theme::PaneScope scope(theme::Mode::Light, theme::kDefaultChoice, "dracula");
+        expect_rgb("pane scope is Dracula, whatever mode the caller guessed", theme::window_bg(), 0x25, 0x26, 0x31);
     }
     expect_rgb("pane scope restored dark", theme::window_bg(), 0x11, 0x19, 0x23);
-    theme::set_look(theme::Mode::Light, theme::Palette::Default);
+    theme::set_look("light");
     expect_rgb("default light is Day", theme::window_bg(), 0xF5, 0xF8, 0xFA);
+    // Every filed preset paints its own canvas, rail, tab and stripe,
+    // and its primary ink clears AA on that canvas.
+    if (hanabi::theme_presets::kPresets.size() != 33) ++failures;
+    for (const auto& p : hanabi::theme_presets::kPresets) {
+        theme::set_look(p.key);
+        const auto byte = [](std::uint32_t v, int at) {
+            return static_cast<int>((v >> at) & 255);
+        };
+        expect_rgb(p.key, theme::window_bg(), byte(p.roles[0], 16),
+                   byte(p.roles[0], 8), byte(p.roles[0], 0));
+        expect_rgb(p.key, theme::sidebar_bg(), byte(p.roles[2], 16),
+                   byte(p.roles[2], 8), byte(p.roles[2], 0));
+        expect_rgb(p.key, theme::accent(), byte(p.roles[6], 16),
+                   byte(p.roles[6], 8), byte(p.roles[6], 0));
+        if (contrast_of(theme::text_primary(), theme::panel_bg()) < 4.5) {
+            std::printf("FAIL %s primary contrast\n", p.key);
+            ++failures;
+        }
+    }
 }
 
 int main() {

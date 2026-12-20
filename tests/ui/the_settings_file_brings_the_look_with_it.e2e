@@ -10,7 +10,7 @@
 wait_frames 40
 expect_theme dark
 expect_theme t2 light
-expect_theme t6 win95+light
+expect_theme t6 dracula+dark
 expect_background lava balanced painted
 expect_text_scale 0.9
 expect_icon_set mm3
@@ -33,12 +33,11 @@ click_ui settings_text_size_down
 wait_frames 4
 expect_text "90%"
 expect_text_scale 0.9
-click_ui sb_settings_nav_appearance
-wait_frames 10
-expect_text "Appearance"
-hover_ui settings_pane_scroll
-wait_frames 2
-scroll_wheel 0 -900
+click_ui settings_search
+wait_frames 4
+type "background"
+wait_frames 8
+click_ui settings_result_0
 wait_frames 8
 expect_text "Background   ·   Lava Lamp"
 expect_text "Icon set"

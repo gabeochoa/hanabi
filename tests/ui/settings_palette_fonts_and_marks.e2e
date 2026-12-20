@@ -19,15 +19,15 @@ hover_ui settings_pane_scroll
 wait_frames 2
 scroll_wheel 0 -6
 wait_frames 8
-expect_text "Theme   ·   Dark"
+expect_text "Theme   ·   Night"
 
 click_ui settings_palette_light
 wait_frames 10
-expect_text "Theme   ·   Light"
+expect_text "Theme   ·   Day"
 
 click_ui settings_palette_dark
 wait_frames 10
-expect_text "Theme   ·   Dark"
+expect_text "Theme   ·   Night"
 
 click_ui sb_settings_nav_chat
 wait_frames 10

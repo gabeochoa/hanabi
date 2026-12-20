@@ -317,7 +317,7 @@ static void setup_app_state() {
         theme::set_highlight_choice(Settings::get().get_highlight_choice());
         const theme::Look look =
             theme::look_for_choice(Settings::get().get_theme(), hanabi::os_is_dark_mode());
-        theme::set_look(look.mode, look.palette);
+        theme::set_look(look);
     }
 
     {

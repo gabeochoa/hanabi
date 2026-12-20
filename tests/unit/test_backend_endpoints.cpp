@@ -145,6 +145,25 @@ int main() {
         R"({"text_scale":90,"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
         "p");
     CHECK(look_percent.appearance_error.find("0.9") != std::string::npos);
+    for (const auto& preset : hanabi::theme_presets::kPresets) {
+        const auto one = parse_backend_settings(
+            std::string("{\"theme\":\"") + preset.key +
+                "\",\"per_thread_themes\":{\"t\":\"" + preset.key +
+                "\"},\"endpoints\":[{\"id\":\"a\",\"name\":\"A\",\"type\":\"http\",\"base_url\":\"http://x.example\"}]}",
+            "p");
+        CHECK(one.appearance_error.empty() && one.appearance.theme &&
+              *one.appearance.theme == preset.key &&
+              one.appearance.per_thread_themes->count("t"));
+    }
+    for (const char* shader : {"flock", "beachDay", "starChart", "northlight",
+                               "deepCurrent", "fogline", "tidalReef", "silkLoom",
+                               "testCard"}) {
+        const auto one = parse_backend_settings(
+            std::string("{\"shader_preset\":\"") + shader +
+                "\",\"endpoints\":[{\"id\":\"a\",\"name\":\"A\",\"type\":\"http\",\"base_url\":\"http://x.example\"}]}",
+            "p");
+        CHECK(one.appearance_error.empty() && one.appearance.shader_preset);
+    }
     // Transparency isn't a key, because nothing here could draw it. An
     // unknown top-level key is refused the way every other one is.
     CHECK(!parse_backend_settings(
