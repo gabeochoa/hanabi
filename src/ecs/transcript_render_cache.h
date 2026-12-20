@@ -273,6 +273,18 @@ class TranscriptRenderCache {
     }
     std::size_t threads() const { return threads_.size(); }
 
+    // Drop every measurement, in every slot, but keep the slots and the
+    // active one. A body's height also depends on state its source and
+    // width don't name -- whether a table is expanded or sorted, whether
+    // code wraps -- and that state is shared by duplicated panes, so
+    // clearing only the pane that took the click would leave its twin
+    // measuring the old body. Keeping the active slot matters because the
+    // click lands mid-build: the rest of this pane still has to file its
+    // measurements under the thread it is drawing.
+    void invalidate_measurements() {
+        for (auto& kv : threads_) kv.second.map.clear();
+    }
+
     void clear() {
         threads_.clear();
         order_.clear();

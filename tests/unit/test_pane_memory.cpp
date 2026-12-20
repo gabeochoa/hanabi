@@ -616,6 +616,37 @@ static void test_a_foreign_scroll_view_is_not_trusted() {
     CHECK(!is_subagent_rollup_key("m100"));
 }
 
+// Expanding a table changes a body's height without changing its source or
+// its width, so the measurements have to go -- in both panes, since a
+// duplicated session shares the table's state. The slots themselves stay,
+// because the click lands mid-build and the rest of the pane still files
+// its work under the thread it's drawing.
+static void test_body_state_drops_every_measurement() {
+    std::printf("test_body_state_drops_every_measurement\n");
+    ecs::model::TranscriptRenderCache cache;
+    ecs::model::MsgRender r;
+    r.body = "a table";
+    r.height = 100.0f;
+    r.wrap_w = 500.0f;
+    cache.reset_for_thread("left");
+    cache.put("m1", r.body, r);
+    cache.reset_for_thread("right");
+    cache.put("m1", r.body, r);
+
+    cache.invalidate_measurements();
+    CHECK(cache.threads() == 2);
+    CHECK(cache.total_size() == 0);
+    CHECK(cache.get("m1", 500.0f, 490.0f, r.body) == nullptr);
+    cache.reset_for_thread("left");
+    CHECK(cache.get("m1", 500.0f, 490.0f, r.body) == nullptr);
+
+    // The active slot still takes the new measurement.
+    r.height = 316.0f;
+    cache.put("m1", r.body, r);
+    const ecs::model::MsgRender* hit = cache.get("m1", 500.0f, 490.0f, r.body);
+    CHECK(hit != nullptr && hit->height == 316.0f);
+}
+
 int main() {
     std::printf("=== test_pane_memory ===\n");
     test_pane_state_is_bounded();
@@ -634,6 +665,7 @@ int main() {
     test_the_render_cache_holds_every_visible_pane();
     test_two_views_of_one_session_do_not_share_scroll_state();
     test_a_foreign_scroll_view_is_not_trusted();
+    test_body_state_drops_every_measurement();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

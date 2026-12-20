@@ -15276,6 +15276,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return out;
     }
 
+    // A change to how a body itself lays out: a table expanded or sorted,
+    // or code wrapping flipped. Dirtying the ledgers alone wasn't enough,
+    // because the re-measure then asked the render cache, whose key is the
+    // source and the width, and got the old height back. The draw grew the
+    // table while the ledger kept the capped total, so End stopped five
+    // rows short of the last shard.
+    static void invalidate_body_geometry() {
+        render_cache().invalidate_measurements();
+        model::transcript_ledgers().mark_all_dirty();
+    }
+
     static void invalidate_item_geometry(int messageIndex = -1) {
         const Pane* pane = painting_pane();
         if (pane == nullptr || !pane->openSession) return;
@@ -16085,7 +16096,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("md_table_more_rows"));
             if (AppComponent* app = app_singleton(); more && app != nullptr && !tableKey.empty()) {
                 app->expandedTables.insert(tableKey);
-                model::transcript_ledgers().mark_all_dirty();
+                invalidate_body_geometry();
             }
         };
 
@@ -16158,7 +16169,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         if (sort.first != static_cast<int>(ci)) sortApp->tableSorts[tableKey] = {static_cast<int>(ci), 1};
                         else if (sort.second > 0) sortApp->tableSorts[tableKey] = {static_cast<int>(ci), -1};
                         else sortApp->tableSorts.erase(tableKey);
-                        model::transcript_ledgers().mark_all_dirty();
+                        invalidate_body_geometry();
                     }
                 } else {
                     cellEnt = &div(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg).ent();
@@ -16841,7 +16852,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_debug_name("code_block_wrap"));
                 if (toggle && wapp) {
                     wapp->wrapCodeLines = !wapp->wrapCodeLines;
-                    model::transcript_ledgers().mark_all_dirty();
+                    invalidate_body_geometry();
                 }
             }
             const std::string ckey = "code:" + std::to_string(id);
