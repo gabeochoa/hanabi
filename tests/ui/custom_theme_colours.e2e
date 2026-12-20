@@ -10,8 +10,10 @@
 # Driven through the real sheet rather than a state knob: the point of the
 # editor is that the control writes the choice.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# settings: {"window_width":1100,"window_height":1000,"open_tabs":[],"active_tab":"","theme":"dark"}
 
+resize 1100 1000
+wait_frames 8
 click_ui sb_settings
 wait_frames 8
 click_ui sb_settings_nav_appearance
@@ -24,16 +26,13 @@ expect_text "Reading width"
 # it lands on nothing); a person scrolls first, so does the script.
 hover_ui settings_pane_scroll
 wait_frames 2
-scroll_wheel 0 -200
+scroll_wheel 0 -8
 wait_frames 6
 expect_text "Accent   ·   Default"
 click_ui settings_accent_violet
 wait_frames 8
 expect_text "Accent   ·   Violet"
 
-mouse_move 700 500
-scroll_wheel 0 -30
-wait_frames 10
 click_ui settings_highlight_green
 wait_frames 8
 expect_text "Find highlight   ·   Green"

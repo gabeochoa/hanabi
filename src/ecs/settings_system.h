@@ -1536,6 +1536,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             help_line(ctx, parent, 9200 + cardRowAt_, help,
                       std::string("settings_help_") + std::string(id));
 
+        // A row whose renderer anchors nothing (templates, a readout) still
+        // has to be revealable, so its title line stands in.
+        if (rowFocused_ && focusAnchor_ == 0 && rowLine_ != nullptr)
+            focusAnchor_ = rowLine_->id;
+        rowLine_ = nullptr;
         rowFocused_ = false;
         rowActivate_ = false;
         revealRow_ = false;
@@ -2178,6 +2183,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(dbg + "_name"));
         (void)revealed;
         pendingRowLine_ = &line.ent();
+        rowLine_ = &line.ent();
         pendingRowParent_ = &parent;
         pendingTitleEnd_ =
             22.0f + std::clamp(std::ceil(theme::text_px(shown.c_str(), theme::type::MD)) + 12.0f,
@@ -5344,6 +5350,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     float active_col_w_ = 0.0f;
 
     Entity* pendingRowLine_ = nullptr;
+    Entity* rowLine_ = nullptr;
     Entity* pendingRowParent_ = nullptr;
     float pendingTitleEnd_ = 0.0f;
     int cardRowAt_ = 0;
