@@ -281,6 +281,7 @@ for s in "${SCRIPTS[@]}"; do
     "$PYTHON3" -I "$SUPERVISE" --wall "$TIMEOUT" --grace 2 --record "$record" --log "$log" --token "$token" -- \
         env -u HANABI_E2E_WINDOWED -u HANABI_E2E_HEADLESS_ONLY -u HANABI_UI_POLICY \
         HOME="$ISO_HOME" HANABI_CONFIG="$ISO_HOME/no-such-config.json" \
+        HANABI_SETTINGS_JSON="$ISO_HOME/no-such-endpoints.json" \
         HANABI_CACHE_DIR="$script_cache" TZ="$PIN_TZ" \
         HANABI_MOCK_NOW="$PIN_NOW" \
         HANABI_TOKEN_FILE="$ISO_HOME/token.json" HANABI_BACKEND=mock \

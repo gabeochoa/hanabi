@@ -195,6 +195,11 @@ struct Settings {
     void set_highlight_choice(const std::string& key);  // auto-persists
     const std::string& get_settings_pane() const;
     void set_settings_pane(const std::string& slug);  // auto-persists
+    // Which named backend endpoint this Mac chose, by id only ("mock" or an
+    // id from the local .settings.json). Hosts and credentials stay in that
+    // gitignored file; this file only remembers the choice.
+    const std::string& get_backend_endpoint() const;
+    void set_backend_endpoint(const std::string& id);  // auto-persists
     bool get_restore_tabs() const;
     bool get_confirm_quit() const;
     void set_confirm_quit(bool on);
@@ -700,6 +705,7 @@ struct Settings {
     std::string background_photo_;
     std::string highlight_choice_ = "default";
     std::string settings_pane_ = "general";
+    std::string backend_endpoint_;
     bool restore_tabs_ = true;
     bool confirm_quit_ = true;
     bool escape_stops_ = false;

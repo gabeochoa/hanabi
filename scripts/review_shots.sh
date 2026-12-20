@@ -83,7 +83,7 @@ capture() {
     rm -f "$png"
     printf '%s\n' "$SETTINGS" > "$ISO_HOME/Library/Application Support/hanabi/settings.json"
 
-    local -a envv=(HOME="$ISO_HOME" HANABI_CONFIG="/tmp/none_$$" HANABI_BACKEND=mock)
+    local -a envv=(HOME="$ISO_HOME" HANABI_CONFIG="/tmp/none_$$" HANABI_SETTINGS_JSON="$ISO_HOME/no-such-endpoints.json" HANABI_BACKEND=mock)
     local kv
     for kv in "$@"; do envv+=("$kv"); done
 

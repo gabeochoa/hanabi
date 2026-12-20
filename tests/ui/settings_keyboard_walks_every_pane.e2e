@@ -46,7 +46,7 @@ key UP
 wait_frames 4
 expect_text "Keep at most on disk"
 
-# Notifications, Permissions, Bug Reporting, Companion, Connection,
+# Notifications, Permissions, Bug Reporting, Companion, Backend,
 # Harness & Model, Agent Memory, then Keyboard.
 key DOWN
 wait_frames 4

@@ -25,8 +25,8 @@
 #     asserting an md5 match. (With the temp-HOME isolation this is belt-and-
 #     suspenders, but it guarantees the file is intact even if the isolation
 #     ever regresses.)
-#   * Mock backend is forced (HANABI_BACKEND=mock) and the runtime backend
-#     config is isolated to a nonexistent path (HANABI_CONFIG=/tmp/none_$$),
+#   * Mock backend is forced (HANABI_BACKEND=mock), and both the runtime
+#     config and local endpoint file point at nonexistent paths,
 #     so this never talks to a real backend and stays zero-config.
 #
 # HOVER STATES:
@@ -194,7 +194,7 @@ capture() {
     write_settings "$json"
 
     # build env array
-    local -a envv=(HOME="$ISO_HOME" HANABI_CACHE_DIR="$ISO_HOME/cache" HANABI_CONFIG="/tmp/none_$$" HANABI_BACKEND=mock)
+    local -a envv=(HOME="$ISO_HOME" HANABI_CACHE_DIR="$ISO_HOME/cache" HANABI_CONFIG="/tmp/none_$$" HANABI_SETTINGS_JSON="$ISO_HOME/no-such-endpoints.json" HANABI_BACKEND=mock)
     local kv
     for kv in "$@"; do envv+=("$kv"); done
 

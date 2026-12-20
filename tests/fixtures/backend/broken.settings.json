@@ -1,0 +1,1 @@
+{"endpoints": [{"id": "dummy", "name": "Dummy", "host": "https://127.0.0.1:9/x", "mint_host": "mint.example.local", "verifier": "SERVICE_IDENTITY:example.prod"}]}

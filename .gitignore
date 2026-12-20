@@ -20,6 +20,8 @@ compile_commands.json
 .env
 .env.*
 settings.json
+.settings.json
+**/.settings.json
 
 # Claude / agent local state
 .claude/

@@ -103,7 +103,7 @@ openssl@3`, detected automatically).
 git clone --recurse-submodules <this-repo>
 cd hanabi
 zig build              # ./output/hanabi.exe + output/resources, for development
-zig build run          # build + launch (reads .env; the offline mock without it)
+zig build run          # build + launch (.settings.json, then .env; mock without either)
 zig build run-mock     # build + launch against the offline mock backend
 make agc               # build + launch against the live socket backend
 zig build app          # a self-contained TLS-enabled output/Hanabi.app
@@ -119,12 +119,13 @@ Every step's outputs land under `output/` at the paths the scripts read
 (`output/hanabi.exe`, `output/hanabi_uitest.exe`, `output/tests/<name>`).
 
 `make agc` is `run` for a real review, where sample data would waste the
-session: it takes the live socket backend entirely from the `HANABI_AC_*`
-environment you export ([`docs/SERVER_API.md`](docs/SERVER_API.md) section
-5.1 is the contract, and no deployment's values live in this repository), it
-doesn't read `.env`, and it selects that backend outright so a stored token
-or a config file can't quietly pick another one. Anything required that's
-missing or unusable stops it before the build, with the variable named —
+session: it takes a socket endpoint from your gitignored `.settings.json`,
+with no exports to remember, and falls back to the `HANABI_AC_*` environment
+only when there's no file ([`docs/SERVER_API.md`](docs/SERVER_API.md) section
+5.1 is the contract). It doesn't read `.env`, and it selects that endpoint
+outright so a stored token, a remembered Mock choice, or a config file can't
+quietly pick another one. A malformed file or anything required that's
+missing or unusable stops it before the build, with the field named —
 there's no mock fallback in this path, because the mock renders a plausible
 spread of threads and an afternoon spent reviewing it looks exactly like the
 real thing. `run` keeps the opposite behaviour on purpose, since the

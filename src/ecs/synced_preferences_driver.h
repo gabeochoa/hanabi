@@ -28,7 +28,9 @@
 #include <future>
 #include <optional>
 #include <string>
+#include <thread>
 
+#include "../api/disk_cache.h"
 #include "../api/pins_wire.h"
 #include "../api/synced_preferences.h"
 #include "../api/web_experiments.h"
@@ -130,6 +132,16 @@ inline void adopt(AppComponent& app, State& st, const Answer& answer) {
 
 inline void drive(AppComponent& app) {
     State& st = state();
+    static std::uint64_t epoch = api::disk_cache::epoch();
+    if (epoch != api::disk_cache::epoch()) {
+        // Account choices belong to the endpoint that answered. Retire any
+        // read or write still out; its answer has nowhere to land.
+        epoch = api::disk_cache::epoch();
+        State old = std::move(st);
+        st = State{};
+        std::thread([old = std::move(old)]() mutable { (void)old; }).detach();
+        hanabi::experiments::web_state() = {};
+    }
     if (!st.baseline) st.baseline = local_now();
     if (!app.client || !app.client->supports_web_routes()) return;
 

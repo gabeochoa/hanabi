@@ -1,0 +1,19 @@
+# A malformed .settings.json is an unavailable backend with the error in
+# Settings, never sample data dressed as the endpoint it named. Mock is
+# still there as a deliberate way out.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"connection"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/broken.settings.json HANABI_BACKEND=agentcloud
+
+wait_frames 40
+expect_no_text "profiling the disk"
+click_ui sb_settings
+wait_frames 12
+expect_text "Backend"
+expect_text "must be a bare host"
+expect_text "Mock"
+click_ui settings_endpoint_0
+wait_frames 60
+click_ui tab_close
+wait_frames 40
+expect_text "profiling the disk"

@@ -12777,14 +12777,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (path.empty()) return t;
         struct Slot { std::string local; bool failed=false; std::future<std::string> future; };
         static std::unordered_map<std::string,Slot> slots;
-        auto it=slots.find(path);
+        const std::uint64_t epoch=api::disk_cache::epoch();
+        const std::string slotKey=std::to_string(epoch)+":"+path;
+        auto it=slots.find(slotKey);
         if(it==slots.end()){
             Slot slot;
             AppComponent* app=app_singleton();
             if(app&&app->client){
                 auto c=app->client;
-                slot.future=std::async(std::launch::async,[c,path]{
+                slot.future=std::async(std::launch::async,[c,path,epoch]{
                     auto r=c->fetch_web_image(path);
+                    if(api::disk_cache::epoch()!=epoch) return std::string();
                     if(!r.ok||r.value.body.empty()) return std::string();
                     std::size_t h=std::hash<std::string>{}(path);
                     const std::string ext=r.value.body.rfind("\x89PNG",0)==0?".png":
@@ -12795,7 +12798,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     return target;
                 });
             } else slot.failed=true;
-            it=slots.emplace(path,std::move(slot)).first;
+            it=slots.emplace(slotKey,std::move(slot)).first;
         }
         Slot& slot=it->second;
         if(slot.future.valid()&&slot.future.wait_for(std::chrono::seconds(0))==std::future_status::ready){

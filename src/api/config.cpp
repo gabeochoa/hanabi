@@ -6,6 +6,7 @@
 #include <fstream>
 
 #include "../../vendor/nlohmann/json.hpp"
+#include "backend_endpoints.h"
 #include "http_client.h"
 #include "agentcloud_client.h"
 #include "mock_client.h"
@@ -307,6 +308,45 @@ std::unique_ptr<Client> make_client(const Config& cfg) {
         return std::make_unique<HttpClient>(cfg);
     // Default and safe fallback: fully offline sample data.
     return std::make_unique<MockClient>();
+}
+
+std::unique_ptr<Client> make_endpoint_client(const BackendEndpoint& endpoint,
+                                             const Config& base) {
+    if (endpoint.type == "http") {
+        Config cfg = base;
+        cfg.backend = "http";
+        cfg.base_url = endpoint.base_url;
+        cfg.token = endpoint.token;
+        cfg.web_base_url = endpoint.web_base_url;
+        return std::make_unique<HttpClient>(cfg);
+    }
+    return std::make_unique<AgentcloudClient>(endpoint.auth_config());
+}
+
+namespace {
+
+// A bad local file is a backend that cannot be read, not sample data. The
+// catalog and transcript paths get the same plain error, while Settings
+// still offers Mock as a deliberate way out.
+class UnavailableClient : public Client {
+   public:
+    explicit UnavailableClient(std::string error) : error_(std::move(error)) {}
+    Result<std::vector<SessionSummary>> list_sessions() override {
+        return Result<std::vector<SessionSummary>>::failure(error_);
+    }
+    Result<Session> get_session(const std::string&) override {
+        return Result<Session>::failure(error_);
+    }
+    std::string backend_label() const override { return "unavailable"; }
+
+   private:
+    std::string error_;
+};
+
+}  // namespace
+
+std::unique_ptr<Client> make_unavailable_client(std::string error) {
+    return std::make_unique<UnavailableClient>(std::move(error));
 }
 
 }  // namespace api

@@ -1,0 +1,116 @@
+#pragma once
+
+// Named backend endpoints from a local .settings.json.
+//
+// The file is deliberately local and gitignored: it can name deployment
+// hosts, an app id and a static HTTP token, none of which belong in the
+// repository. This layer only finds, parses and validates it. It never
+// prints a value back in an error, because an error is exactly the text a
+// reader pastes into a bug report.
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "agentcloud_auth.h"
+#include "client.h"
+
+namespace api {
+
+inline constexpr const char* kMockEndpointId = "mock";
+inline constexpr const char* kEnvironmentEndpointId = "environment";
+
+struct BackendEndpoint {
+    std::string id;
+    std::string name;
+    std::string type;  // the client's existing names: "agentcloud" or "http"
+
+    // Socket fields, in AuthConfig's own vocabulary.
+    std::string host;
+    std::string mint_host;
+    std::string verifier;
+    std::string app_id;  // digits, kept as a string so JSON cannot round it
+    std::string proxy_host = "127.0.0.1";
+    int proxy_port = 10054;
+    int validity_secs = 10800;
+    std::string web_origin;
+
+    // HTTP fields, in Config's own vocabulary.
+    std::string base_url;
+    std::string token;
+
+    // Where links to this backend's web app go. Empty means links stay off
+    // for this endpoint; another endpoint's base is never borrowed.
+    std::string web_base_url;
+
+    [[nodiscard]] agentcloud::AuthConfig auth_config() const;
+    // The disk-cache identity. The id alone is not enough: repointing an
+    // endpoint at another host must not inherit the old host's catalog.
+    [[nodiscard]] std::string cache_key() const;
+};
+
+struct BackendSettings {
+    bool present = false;
+    std::string path;
+    std::string error;  // plain, value-free; endpoints may still be usable
+    std::string default_endpoint;
+    std::vector<BackendEndpoint> endpoints;
+
+    [[nodiscard]] const BackendEndpoint* find(const std::string& id) const;
+};
+
+// Candidate files in the exact order the loader tries them:
+//   1. $HANABI_SETTINGS_JSON, when set (and nothing else, even if missing)
+//   2. <cwd>/.settings.json
+//   3. <executable parent>/.settings.json
+//   4. the repo root above the cwd, then the repo root above the executable
+//      (the nearest ancestor of each that holds .git)
+// Duplicates collapse. The explicit variable is how tests stay isolated from
+// a developer's real file without learning a test-only spelling.
+std::vector<std::filesystem::path> backend_settings_candidates(
+    const std::filesystem::path& cwd,
+    const std::filesystem::path& executable_parent,
+    const std::string& explicit_path = {});
+
+BackendSettings parse_backend_settings(const std::string& text,
+                                       const std::string& path);
+BackendSettings load_backend_settings(
+    const std::filesystem::path& cwd,
+    const std::filesystem::path& executable_parent,
+    const std::string& explicit_path = {});
+// The running process's cwd, executable and environment.
+BackendSettings load_backend_settings();
+
+struct EndpointSelection {
+    std::string id;     // "mock" or an endpoint id; empty on error
+    std::string error;  // only an explicit override can produce one
+};
+
+// One launch's choice: an explicit override first ("default" means the
+// file's default), then the choice Settings remembers, then the file's
+// default. A remembered id the file no longer has falls through quietly --
+// the reader edited their file, and the default is the answer they left.
+// A bad override is different: somebody typed it for this launch, so it is
+// refused in words rather than replaced.
+EndpointSelection select_backend_endpoint(const BackendSettings& settings,
+                                          const std::string& remembered,
+                                          const std::string& override_id = {});
+
+// The endpoint the old environment describes, when it describes one. This
+// keeps HANABI_AC_* and the HTTP config working with no file, and gives the
+// picker a way back after a trip to Mock.
+std::optional<BackendEndpoint> environment_endpoint(const Config& cfg);
+
+// Build exactly the client an endpoint names. There is no mock fallback in
+// here: validation already happened, and quietly showing sample data for a
+// named backend is the failure this feature exists to remove. `base`
+// supplies the generic HTTP field mapping and paths from config/environment;
+// the endpoint's own address and token always replace its.
+std::unique_ptr<Client> make_endpoint_client(const BackendEndpoint& endpoint,
+                                             const Config& base);
+// A client that answers every read with the configuration error.
+std::unique_ptr<Client> make_unavailable_client(std::string error);
+
+}  // namespace api

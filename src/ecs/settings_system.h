@@ -5348,35 +5348,49 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_endpoint_row(UIContext<InputAction>& ctx, Entity& parent,
                              AppComponent& app) {
         row_name(ctx, parent, 170, "Endpoint", "settings_endpoint");
-        std::string line = app.backend_label.empty() ? "mock (offline sample "
-                                                       "data)"
-                                                     : app.backend_label;
-        auto readout = div(ctx, mk(parent, 171),
-            ComponentConfig{}
-                .with_label(line)
-                .with_size(ComponentSize{
-                    pixels(content_w()),
-                    pixels(hanabi::control::kComfortableHitTarget)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_endpoint_value"));
-        anchor_control(readout.ent());
-        div(ctx, mk(parent, 172),
-            ComponentConfig{}
-                .with_label("Set in your config file or environment; a change "
-                            "takes effect at the next launch.")
-                .with_size(ComponentSize{pixels(content_w()), pixels(18)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_endpoint_note"));
+        const std::string& fileError = !app.backendError.empty()
+                                           ? app.backendError
+                                           : app.backendSettings.error;
+        if (!fileError.empty())
+            help_line(ctx, parent, 171, fileError,
+                      "settings_endpoint_error");
+        std::vector<std::string> ids{api::kMockEndpointId};
+        std::vector<std::string> labels{"Mock \xc2\xb7 offline sample data"};
+        for (const api::BackendEndpoint& e : app.backendSettings.endpoints) {
+            ids.push_back(e.id);
+            // The name the reader chose, never the host: Settings is where
+            // screenshots come from.
+            labels.push_back(e.name + " \xc2\xb7 " + e.type +
+                             (e.id == app.backendSettings.default_endpoint &&
+                                      app.backendSettings.present
+                                  ? " \xc2\xb7 default"
+                                  : ""));
+        }
+        int selected = -1;
+        for (int i = 0; i < static_cast<int>(ids.size()); ++i)
+            if (ids[static_cast<std::size_t>(i)] == app.backendEndpointId)
+                selected = i;
+        radio_list(ctx, parent, 172, labels, selected, "settings_endpoint",
+                   [&app, ids](int i) {
+                       app.requestBackendSwitch =
+                           ids[static_cast<std::size_t>(i)];
+                   });
+        help_line(
+            ctx, parent, 173,
+            app.backendSettings.present
+                ? "Switching closes conversation tabs and reloads the "
+                  "catalog from the new backend. Drafts and held messages "
+                  "stay with the endpoint they belong to, and this choice "
+                  "comes back next launch."
+                : app.backendSettings.endpoints.empty()
+                      ? "No .settings.json was found, so Mock is what's on "
+                        "offer. Add the file beside the app or at the repo "
+                        "root to name an endpoint."
+                      : "No .settings.json was found, so Mock and the "
+                        "environment are what's on offer. Add the file "
+                        "beside the app or at the repo root to name more "
+                        "endpoints.",
+            "settings_endpoint_note");
     }
 
     // Widths resolved from this frame's actual panel and active column.

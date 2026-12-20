@@ -39,7 +39,9 @@ VARIANTS = {
     "HANABI_ENABLE_TLS": {"src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp",
                           "src/api/http_client.cpp", "tests/e2e/test_real.cpp"},
     "AFTER_HOURS_ENABLE_E2E_TESTING": {
-        "src/api/knots_runner.h", "src/ecs/bug_report_open.h", "src/ecs/capture_marker_system.h",
+        "src/api/knots_runner.h",
+        # A live backend switch must not replace the harness's fake filer.
+        "src/ecs/backend_switch.h", "src/ecs/bug_report_open.h", "src/ecs/capture_marker_system.h",
         "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h", "src/keys.h", "src/main.cpp",
         "src/native_extras.mm", "src/test_hooks.h", "src/ui/accessibility.h", "src/ui/audio_player.h",
         "src/ui/link_detect.h", "src/util/clipboard.h", "src/util/stress.h",

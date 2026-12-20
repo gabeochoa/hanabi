@@ -1,0 +1,393 @@
+#include "backend_endpoints.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <fstream>
+#include <set>
+#include <sstream>
+
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+
+#include "../../vendor/nlohmann/json.hpp"
+
+namespace api {
+namespace fs = std::filesystem;
+namespace {
+
+using json = nlohmann::json;
+
+bool has_space(const std::string& s) {
+    return std::any_of(s.begin(), s.end(), [](unsigned char c) {
+        return std::isspace(c) != 0;
+    });
+}
+
+// A bare host, optionally host:port, matching what the socket client and
+// scripts/run_agc.sh already require. A pasted URL is the likely typo, and
+// catching it here names the field instead of leaving a socket that never
+// opens.
+bool bare_host(const std::string& s, bool port_allowed = true) {
+    if (s.empty() || s.size() > 253) return false;
+    if (s.find_first_of(" /?#@\t\r\n") != std::string::npos) return false;
+    const std::size_t colon = s.rfind(':');
+    if (colon == std::string::npos) return true;
+    if (!port_allowed || colon == 0 || colon + 1 == s.size()) return false;
+    if (s.find(':') != colon) return false;  // no bracketed literals here
+    const std::string port = s.substr(colon + 1);
+    if (port.size() > 5 ||
+        !std::all_of(port.begin(), port.end(), [](unsigned char c) {
+            return std::isdigit(c) != 0;
+        }))
+        return false;
+    const int n = std::stoi(port);
+    return n >= 1 && n <= 65535;
+}
+
+bool http_url(const std::string& s) {
+    const bool scheme = s.rfind("http://", 0) == 0 || s.rfind("https://", 0) == 0;
+    return scheme && !has_space(s) && s.find("://") + 3 < s.size();
+}
+
+bool endpoint_id(const std::string& s) {
+    if (s.empty() || s.size() > 64) return false;
+    return std::all_of(s.begin(), s.end(), [](unsigned char c) {
+        return std::isalnum(c) != 0 || c == '.' || c == '_' || c == '-';
+    });
+}
+
+std::string where(const std::string& path, const std::string& what) {
+    return ".settings.json: " + what + " (" + path + ")";
+}
+
+void add_candidate(std::vector<fs::path>& out, fs::path path) {
+    if (path.empty()) return;
+    std::error_code ec;
+    fs::path normal = fs::weakly_canonical(path, ec);
+    if (!ec) path = std::move(normal);
+    if (std::find(out.begin(), out.end(), path) == out.end())
+        out.push_back(std::move(path));
+}
+
+std::optional<fs::path> repo_root(fs::path from) {
+    std::error_code ec;
+    if (from.empty()) return std::nullopt;
+    from = fs::weakly_canonical(from, ec);
+    for (fs::path at = from;; at = at.parent_path()) {
+        if (fs::exists(at / ".git", ec)) return at;
+        if (at.parent_path() == at) return std::nullopt;
+    }
+}
+
+fs::path executable_parent() {
+#ifdef __APPLE__
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string path(size, '\0');
+    if (_NSGetExecutablePath(path.data(), &size) == 0) {
+        std::error_code ec;
+        fs::path resolved = fs::weakly_canonical(path.c_str(), ec);
+        return (ec ? fs::path(path.c_str()) : resolved).parent_path();
+    }
+#endif
+    std::error_code ec;
+    fs::path self = fs::read_symlink("/proc/self/exe", ec);
+    return ec ? fs::path{} : self.parent_path();
+}
+
+}  // namespace
+
+agentcloud::AuthConfig BackendEndpoint::auth_config() const {
+    agentcloud::AuthConfig cfg;
+    cfg.proxy_host = proxy_host;
+    cfg.proxy_port = proxy_port;
+    cfg.mint_host = mint_host;
+    cfg.verifier = verifier;
+    cfg.host = host;
+    cfg.validity_secs = validity_secs;
+    cfg.app_id = agentcloud::is_app_id(app_id) ? app_id : std::string{};
+    agentcloud::resolve_web_origin(cfg, web_origin);
+    return cfg;
+}
+
+std::string BackendEndpoint::cache_key() const {
+    return "endpoint:" + id + ":" + type + ":" +
+           (type == "http" ? base_url : host);
+}
+
+const BackendEndpoint* BackendSettings::find(const std::string& id) const {
+    for (const BackendEndpoint& e : endpoints)
+        if (e.id == id) return &e;
+    return nullptr;
+}
+
+std::vector<fs::path> backend_settings_candidates(
+    const fs::path& cwd, const fs::path& executable_parent,
+    const std::string& explicit_path) {
+    if (!explicit_path.empty()) return {fs::path(explicit_path)};
+    std::vector<fs::path> out;
+    if (!cwd.empty()) add_candidate(out, cwd / ".settings.json");
+    if (!executable_parent.empty())
+        add_candidate(out, executable_parent / ".settings.json");
+    if (const auto root = repo_root(cwd))
+        add_candidate(out, *root / ".settings.json");
+    if (const auto root = repo_root(executable_parent))
+        add_candidate(out, *root / ".settings.json");
+    return out;
+}
+
+BackendSettings parse_backend_settings(const std::string& text,
+                                       const std::string& path) {
+    BackendSettings out;
+    out.present = true;
+    out.path = path;
+    const auto fail = [&](const std::string& what) {
+        out.error = where(path, what);
+        out.endpoints.clear();
+        out.default_endpoint.clear();
+        return out;
+    };
+
+    const json root = json::parse(text, nullptr, /*allow_exceptions=*/false);
+    if (root.is_discarded()) return fail("the file is not valid JSON");
+    if (!root.is_object()) return fail("the top level must be an object");
+    for (const auto& [key, value] : root.items()) {
+        (void)value;
+        if (key != "default_endpoint" && key != "endpoints")
+            return fail("unknown top-level key \"" + key + "\"");
+    }
+    if (!root.contains("endpoints") || !root.at("endpoints").is_array())
+        return fail("\"endpoints\" must be an array");
+    if (root.at("endpoints").empty())
+        return fail("\"endpoints\" is empty; name at least one endpoint, or "
+                    "remove the file to use Mock and the environment");
+    if (root.contains("default_endpoint")) {
+        if (!root.at("default_endpoint").is_string())
+            return fail("\"default_endpoint\" must be a string");
+        out.default_endpoint = root.at("default_endpoint").get<std::string>();
+    }
+
+    static const std::set<std::string> kCommon = {
+        "id", "name", "type", "web_base_url"};
+    static const std::set<std::string> kSocket = {
+        "host", "mint_host", "verifier", "app_id", "proxy_host",
+        "proxy_port", "validity_secs", "web_origin"};
+    static const std::set<std::string> kHttp = {"base_url", "token"};
+
+    std::set<std::string> seen;
+    for (std::size_t i = 0; i < root.at("endpoints").size(); ++i) {
+        const json& row = root.at("endpoints").at(i);
+        const std::string at = "endpoints[" + std::to_string(i) + "]";
+        if (!row.is_object()) return fail(at + " must be an object");
+
+        BackendEndpoint e;
+        const auto string_field = [&](const char* key, std::string& dst,
+                                      bool required) -> std::string {
+            if (!row.contains(key))
+                return required ? at + " is missing \"" + key + "\""
+                                : std::string{};
+            if (!row.at(key).is_string())
+                return at + ".\"" + key + "\" must be a string";
+            dst = row.at(key).get<std::string>();
+            if (required && dst.empty())
+                return at + ".\"" + key + "\" must not be empty";
+            return {};
+        };
+        const auto int_field = [&](const char* key, int& dst, int lo,
+                                   int hi) -> std::string {
+            if (!row.contains(key)) return {};
+            if (!row.at(key).is_number_integer())
+                return at + ".\"" + key + "\" must be a whole number";
+            const long long n = row.at(key).get<long long>();
+            if (n < lo || n > hi)
+                return at + ".\"" + key + "\" must be between " +
+                       std::to_string(lo) + " and " + std::to_string(hi);
+            dst = static_cast<int>(n);
+            return {};
+        };
+
+        if (const std::string bad = string_field("id", e.id, true); !bad.empty())
+            return fail(bad);
+        if (!endpoint_id(e.id))
+            return fail(at + ".\"id\" may use letters, digits, dot, dash and "
+                             "underscore, up to 64 characters");
+        if (e.id == kMockEndpointId || e.id == kEnvironmentEndpointId ||
+            e.id == "default")
+            return fail(at + ".\"id\" is reserved; choose another id");
+        if (!seen.insert(e.id).second)
+            return fail("two endpoints share the id \"" + e.id + "\"");
+        if (const std::string bad = string_field("name", e.name, true);
+            !bad.empty())
+            return fail(bad);
+        if (e.name.size() > 80)
+            return fail(at + ".\"name\" is longer than 80 characters");
+        e.type = "agentcloud";
+        if (const std::string bad = string_field("type", e.type, false);
+            !bad.empty())
+            return fail(bad);
+        if (e.type != "agentcloud" && e.type != "http")
+            return fail(at + ".\"type\" must be \"agentcloud\" or \"http\"");
+        if (const std::string bad =
+                string_field("web_base_url", e.web_base_url, false);
+            !bad.empty())
+            return fail(bad);
+        if (!e.web_base_url.empty() && !http_url(e.web_base_url))
+            return fail(at + ".\"web_base_url\" must be an http:// or "
+                             "https:// URL, or empty");
+
+        for (const auto& [key, value] : row.items()) {
+            (void)value;
+            const std::set<std::string>& own =
+                e.type == "http" ? kHttp : kSocket;
+            if (kCommon.count(key) == 0 && own.count(key) == 0)
+                return fail(at + " has unknown or wrong-type key \"" + key +
+                            "\" for a " + e.type + " endpoint");
+        }
+
+        if (e.type == "http") {
+            if (const std::string bad = string_field("base_url", e.base_url, true);
+                !bad.empty())
+                return fail(bad);
+            if (const std::string bad = string_field("token", e.token, false);
+                !bad.empty())
+                return fail(bad);
+            if (!http_url(e.base_url))
+                return fail(at + ".\"base_url\" must be an http:// or "
+                                 "https:// URL");
+        } else {
+            for (const auto& [key, dst, required] :
+                 {std::tuple{"host", &e.host, true},
+                  std::tuple{"mint_host", &e.mint_host, true},
+                  std::tuple{"verifier", &e.verifier, true},
+                  std::tuple{"app_id", &e.app_id, false},
+                  std::tuple{"proxy_host", &e.proxy_host, false},
+                  std::tuple{"web_origin", &e.web_origin, false}}) {
+                if (const std::string bad = string_field(key, *dst, required);
+                    !bad.empty())
+                    return fail(bad);
+            }
+            if (const std::string bad =
+                    int_field("proxy_port", e.proxy_port, 1, 65535);
+                !bad.empty())
+                return fail(bad);
+            if (const std::string bad =
+                    int_field("validity_secs", e.validity_secs, 1, 2147483647);
+                !bad.empty())
+                return fail(bad);
+            if (!bare_host(e.host))
+                return fail(at + ".\"host\" must be a bare host[:port], with "
+                                 "no scheme or path");
+            if (!bare_host(e.mint_host))
+                return fail(at + ".\"mint_host\" must be a bare host[:port], "
+                                 "with no scheme or path");
+            if (!bare_host(e.proxy_host, /*port_allowed=*/false))
+                return fail(at + ".\"proxy_host\" must be a bare host; its "
+                                 "port is \"proxy_port\"");
+            if (!e.web_origin.empty() && !bare_host(e.web_origin))
+                return fail(at + ".\"web_origin\" must be a bare host[:port], "
+                                 "or empty");
+            if (has_space(e.verifier))
+                return fail(at + ".\"verifier\" must not contain spaces");
+            if (!e.app_id.empty() && !agentcloud::is_app_id(e.app_id))
+                return fail(at + ".\"app_id\" must be digits only, at most 20, "
+                                 "as a string");
+        }
+        out.endpoints.push_back(std::move(e));
+    }
+
+    if (out.default_endpoint.empty())
+        out.default_endpoint = out.endpoints.front().id;
+    if (out.default_endpoint != kMockEndpointId &&
+        out.find(out.default_endpoint) == nullptr)
+        return fail("\"default_endpoint\" names no endpoint in the file "
+                    "(Mock is \"mock\")");
+    return out;
+}
+
+BackendSettings load_backend_settings(const fs::path& cwd,
+                                      const fs::path& executable_parent,
+                                      const std::string& explicit_path) {
+    for (const fs::path& path :
+         backend_settings_candidates(cwd, executable_parent, explicit_path)) {
+        std::error_code ec;
+        if (!fs::is_regular_file(path, ec)) continue;
+        std::ifstream in(path);
+        if (!in) {
+            BackendSettings out;
+            out.present = true;
+            out.path = path.string();
+            out.error = where(out.path, "the file exists but cannot be read");
+            return out;
+        }
+        std::ostringstream body;
+        body << in.rdbuf();
+        return parse_backend_settings(body.str(), path.string());
+    }
+    return {};
+}
+
+BackendSettings load_backend_settings() {
+    std::error_code ec;
+    const char* explicit_path = std::getenv("HANABI_SETTINGS_JSON");
+    return load_backend_settings(fs::current_path(ec), executable_parent(),
+                                 explicit_path != nullptr ? explicit_path : "");
+}
+
+EndpointSelection select_backend_endpoint(const BackendSettings& settings,
+                                          const std::string& remembered,
+                                          const std::string& override_id) {
+    const auto usable = [&](const std::string& id) {
+        return id == kMockEndpointId || settings.find(id) != nullptr;
+    };
+    if (!override_id.empty()) {
+        const std::string id =
+            override_id == "default" ? settings.default_endpoint : override_id;
+        if (!usable(id))
+            return {{},
+                    "HANABI_BACKEND_ENDPOINT names no endpoint in "
+                    ".settings.json (Mock is \"mock\", the file's choice is "
+                    "\"default\")"};
+        return {id, {}};
+    }
+    if (usable(remembered)) return {remembered, {}};
+    if (usable(settings.default_endpoint)) return {settings.default_endpoint, {}};
+    return {kMockEndpointId, {}};
+}
+
+std::optional<BackendEndpoint> environment_endpoint(const Config& cfg) {
+    const agentcloud::AuthConfig auth = agentcloud::auth_config_from_env();
+    // The backend the environment actually asked for wins when both are
+    // described; otherwise a configured socket is worth offering even in a
+    // launch that started on Mock.
+    if (cfg.backend != "http" && auth.configured()) {
+        BackendEndpoint e;
+        e.id = kEnvironmentEndpointId;
+        e.name = "Environment";
+        e.type = "agentcloud";
+        e.host = auth.host;
+        e.mint_host = auth.mint_host;
+        e.verifier = auth.verifier;
+        e.app_id = auth.app_id;
+        e.proxy_host = auth.proxy_host;
+        e.proxy_port = auth.proxy_port;
+        e.validity_secs = auth.validity_secs;
+        e.web_origin = auth.web_origin;
+        e.web_base_url = cfg.web_base_url;
+        return e;
+    }
+    if (cfg.http_ready()) {
+        BackendEndpoint e;
+        e.id = kEnvironmentEndpointId;
+        e.name = "Environment";
+        e.type = "http";
+        e.base_url = cfg.base_url;
+        e.token = cfg.token;
+        e.web_base_url = cfg.web_base_url;
+        return e;
+    }
+    return std::nullopt;
+}
+
+}  // namespace api

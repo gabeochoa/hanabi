@@ -1,0 +1,16 @@
+{
+  "default_endpoint": "dummy",
+  "endpoints": [
+    {
+      "id": "dummy",
+      "name": "Dummy",
+      "type": "agentcloud",
+      "host": "127.0.0.1:9",
+      "mint_host": "mint.example.local",
+      "verifier": "SERVICE_IDENTITY:example.prod",
+      "app_id": "424242",
+      "proxy_host": "127.0.0.1",
+      "proxy_port": 9
+    }
+  ]
+}

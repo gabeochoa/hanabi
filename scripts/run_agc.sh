@@ -11,12 +11,15 @@
 # the binary is only ever reached with a configuration the client itself
 # calls configured().
 #
-# THE ENVIRONMENT IS THE ONLY INPUT. Unlike `run`, this script does not
-# read `.env`: that file is sourced over the exported environment, so a
-# stale copy would quietly outrank the values somebody just exported for
-# this run. Nothing about any deployment is written down here -- no host,
-# no identity, no key -- only the variable names the client already reads.
-# The contract is docs/SERVER_API.md, section 5.1.
+# A local `.settings.json` is the ordinary input now: its default socket
+# endpoint (or the first socket endpoint, when the default is Mock or
+# HTTP) is what runs, with no exports to remember. The HANABI_AC_*
+# environment still works when there's no file. Unlike `run`, this script
+# does not read `.env`: that file is sourced over the exported
+# environment, so a stale copy would quietly outrank the values somebody
+# just exported for this run. Nothing about any deployment is written
+# down here -- no host, no identity, no key. The contract is
+# docs/SERVER_API.md, section 5.1.
 #
 #   scripts/run_agc.sh --check   validate the environment, launch nothing
 #   scripts/run_agc.sh [args]    validate, then exec the app with args
@@ -26,7 +29,28 @@
 # every other step, so gating them on this script would make a plain
 # `zig build` demand a live configuration too.
 set -u
+ORIGINAL_CWD="$PWD"
 cd "$(dirname "$0")/.."
+
+# The endpoint file, when there is one. The helper mirrors the app's
+# search order and refusals and prints only an endpoint id; pinning the
+# path it found keeps the app from finding a different file from the repo
+# root this script just moved to.
+SETTINGS_FILE="$(/usr/bin/python3 scripts/backend_settings.py --find "$ORIGINAL_CWD")"
+if [ -n "$SETTINGS_FILE" ]; then
+    if ! ENDPOINT="$(/usr/bin/python3 scripts/backend_settings.py --agc "$ORIGINAL_CWD")"; then
+        echo "agc: fix .settings.json first; this target never falls back to the offline mock." >&2
+        exit 2
+    fi
+    if [ "${1:-}" = "--check" ]; then
+        exit 0
+    fi
+    export HANABI_SETTINGS_JSON="$SETTINGS_FILE"
+    export HANABI_BACKEND_ENDPOINT="$ENDPOINT"
+    export HANABI_TOKEN_FILE=/dev/null
+    echo "==> backend: live socket (.settings.json; no mock fallback)"
+    exec ./output/hanabi.exe "$@"
+fi
 
 missing=""
 invalid=""
@@ -155,7 +179,9 @@ if [ -n "$missing" ] || [ -n "$invalid" ]; then
             echo
         fi
         cat <<'EOF'
-Required, exported in your shell (this target doesn't read .env):
+No .settings.json was found. Either write one (see
+.settings.example.json), or export these in your shell (this target
+doesn't read .env):
 
   HANABI_AC_HOST        host serving the session socket, bare host[:port]
   HANABI_AC_MINT_HOST   where the local provider mints a credential,
@@ -190,6 +216,7 @@ fi
 # file asked for. The environment outranks the config file in Config::
 # from_env, so this one line settles both.
 export HANABI_BACKEND=agentcloud
+export HANABI_BACKEND_ENDPOINT=environment
 
 # A stored device-code token would otherwise take the run back: main()
 # adopts one when no token is configured and, if the config file also

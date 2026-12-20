@@ -70,7 +70,7 @@ static fs::path flat_cache_base() {
 // cache says nothing about another.
 namespace { void invalidate_cache_size_estimate(); }
 
-void set_namespace(const std::string& key) {
+void set_namespace(const std::string& key, bool migrate_flat) {
     // Queued snapshots belong to the namespace they were taken in, and the
     // writer reads the namespace when it writes.
     flush_transcript_writes(std::chrono::milliseconds(5000));
@@ -79,7 +79,7 @@ void set_namespace(const std::string& key) {
     g_epoch.fetch_add(1, std::memory_order_relaxed);
     g_namespace = key.empty() ? std::string() : ns_token(key);
     invalidate_cache_size_estimate();
-    if (g_namespace.empty()) return;
+    if (g_namespace.empty() || !migrate_flat) return;
 
     // ONE-TIME MIGRATION: before namespacing, the cache lived flat directly in
     // …/cache/ (sessions.json + tx_*.json). Namespacing moves it to

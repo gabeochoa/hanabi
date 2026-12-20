@@ -89,6 +89,7 @@ bool Settings::load_save_file() {
         background_photo_ = j.value("background_photo", background_photo_);
         highlight_choice_ = j.value("theme_highlight", highlight_choice_);
         settings_pane_ = j.value("settings_pane", settings_pane_);
+        backend_endpoint_ = j.value("backend_endpoint", backend_endpoint_);
         restore_tabs_ = j.value("restore_tabs", restore_tabs_);
         confirm_quit_ = j.value("confirm_quit", confirm_quit_);
         escape_stops_ = j.value("escape_stops", escape_stops_);
@@ -428,6 +429,7 @@ void Settings::write_save_file() {
     j["background_photo"] = background_photo_;
     j["theme_highlight"] = highlight_choice_;
     j["settings_pane"] = settings_pane_;
+    if (!backend_endpoint_.empty()) j["backend_endpoint"] = backend_endpoint_;
     j["restore_tabs"] = restore_tabs_;
     j["confirm_quit"] = confirm_quit_;
     j["escape_stops"] = escape_stops_;
@@ -797,6 +799,15 @@ const std::string& Settings::get_settings_pane() const {
 void Settings::set_settings_pane(const std::string& slug) {
     if (slug == settings_pane_) return;
     settings_pane_ = slug;
+    if (auto_save_enabled) write_save_file();
+}
+
+const std::string& Settings::get_backend_endpoint() const {
+    return backend_endpoint_;
+}
+void Settings::set_backend_endpoint(const std::string& id) {
+    if (id == backend_endpoint_) return;
+    backend_endpoint_ = id;
     if (auto_save_enabled) write_save_file();
 }
 

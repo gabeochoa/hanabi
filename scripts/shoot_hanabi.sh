@@ -67,7 +67,7 @@ JSON
 rm -f "$OUT" "$RAW"
 env HOME="$H" HANABI_WIN_W="$WPX" HANABI_WIN_H="$HPX" HANABI_UI_SCALE="$UIS" \
     HANABI_BACKEND=mock \
-    HANABI_CONFIG="/tmp/none_$$" "$EXE" --screenshot "$RAW" \
+    HANABI_CONFIG="/tmp/none_$$" HANABI_SETTINGS_JSON="$H/no-such-endpoints.json" "$EXE" --screenshot "$RAW" \
     > "/tmp/hanabi_shoot_$$.log" 2>&1 &
 pid=$!
 for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
