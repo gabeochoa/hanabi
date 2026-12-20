@@ -289,6 +289,63 @@ void add_app_id_header(httplib::Headers& headers,
         headers.emplace(agentcloud::kAppIdHeader, cfg.app_id);
 }
 
+// One short-lived attached connection for a verb that waits for its own
+// durable echo. The older verbs each grew this dance inline; the queue,
+// the catalog and the mode switch don't need three more copies of it.
+struct Attached {
+    std::shared_ptr<FrameQueue> q;
+    ws_conn* conn = nullptr;
+    json hello;
+    std::string error;
+    ~Attached() { if (conn != nullptr) ws_close(conn); }
+    Attached() = default;
+    Attached(const Attached&) = delete;
+    Attached& operator=(const Attached&) = delete;
+    bool send(json payload) { return conn != nullptr && send_envelope(conn, 1, std::move(payload)); }
+};
+
+std::unique_ptr<Attached> open_attached(const agentcloud::AuthConfig& cfg,
+                                        const std::string& token,
+                                        const std::string& session_id) {
+    auto out = std::make_unique<Attached>();
+    out->q = std::make_shared<FrameQueue>();
+    const std::string url = ws_chat_url(cfg);
+    out->conn = open_chat_socket(cfg, url, out->q);
+    if (out->conn == nullptr) { out->error = "could not parse " + url; return out; }
+    if (!out->send(json{{"cmd", "attach"}, {"session_id", session_id},
+                        {"auth", cat_auth(token)}})) {
+        out->error = "socket closed before attach was sent";
+        return out;
+    }
+    out->hello = out->q->wait_for_type("hello", kReplyTimeoutSecs);
+    if (out->hello.is_discarded())
+        out->error = "no hello for " + session_id + " (" + out->q->why_closed() + ")";
+    else if (str_or(out->hello, "type", "") == "error")
+        out->error = "attach refused: " + str_or(out->hello, "message", "(no message)");
+    return out;
+}
+
+// Wait for one durable event past the hello's boundary that `matches`
+// claims, or the server's refusal. Silence is unconfirmed, never success.
+template <class Matches>
+std::string await_event(Attached& a, int seconds, Matches&& matches,
+                        bool* refused = nullptr) {
+    const int64_t boundary = int_or(a.hello, "boundary", 0);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+    for (;;) {
+        const json msg = a.q->wait_for_next(deadline);
+        if (msg.is_discarded()) return a.q->closed_note("sent, not confirmed");
+        if (str_or(msg, "type", "") == "error") {
+            if (refused != nullptr) *refused = true;
+            return str_or(msg, "message", "the server refused it");
+        }
+        if (str_or(msg, "type", "") != "frame" || str_or(msg, "frame", "") != "durable" ||
+            int_or(msg, "seq", 0) <= boundary)
+            continue;
+        if (matches(msg, obj_at(msg, "event"))) return "";
+    }
+}
+
 // A tool's `input` is a JSON STRING of the tool's own argument object. Showing
 // it raw puts {"command": "ls -l"} in the transcript where `ls -l` belongs.
 // The tool-kind registry knows which argument IS the call for each kind.
@@ -2900,6 +2957,8 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
     std::unordered_map<std::string, size_t> row_for_call_id;
     std::unordered_map<int64_t, json> subscriptions;
     std::unordered_map<int64_t, size_t> row_for_ask_seq;
+    std::unordered_map<int64_t, size_t> row_for_input_seq;
+    std::unordered_set<int64_t> dropped_inputs;
 
     for (const json& f : msg["frames"]) {
         if (!f.is_object()) continue;
@@ -2970,6 +3029,18 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
                 if (!attachment.file_id.empty())
                     user.attachments.push_back(std::move(attachment));
             }
+            row_for_input_seq[seq] = out.size() - 1;
+        } else if (type == "queued_input_edited") {
+            // The original row is immutable; this override is what the
+            // model reads if the input is later applied, so it's what a
+            // person should see too.
+            const auto it = row_for_input_seq.find(int_or(e, "input", 0));
+            if (it != row_for_input_seq.end()) out[it->second].text = str_or(e, "text", out[it->second].text);
+        } else if (type == "lifecycle.exec_boundary") {
+            push_event(EventKind::Status, "cleared",
+                       "Conversation cleared \xe2\x80\x94 the transcript stays");
+        } else if (type == "queued_input_dropped") {
+            dropped_inputs.insert(int_or(e, "input", 0));
         } else if (type == "block") {
             const json& b = obj_at(e, "block");
             const std::string kind = str_or(b, "kind", "");
@@ -3290,6 +3361,10 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             push_event(EventKind::Unsupported, sanitized_wire_tag(type), "");
         }
     }
+    if (!dropped_inputs.empty())
+        std::erase_if(out, [&](const Message& m) {
+            return m.role == Role::User && dropped_inputs.count(std::strtoll(m.id.c_str(), nullptr, 10)) != 0;
+        });
     return out;
 }
 
@@ -3321,6 +3396,100 @@ std::string sanitized_wire_tag(const std::string& raw) {
 
 void install_paged_transcript(const std::string& page_json, Session& out) {
     out.messages = parse_page_frames(page_json);
+    out.dropped_inputs.clear();
+    const json msg = json::parse(page_json, nullptr, false);
+    if (msg.is_discarded() || !msg.contains("frames") || !msg["frames"].is_array()) return;
+    for (const json& f : msg["frames"]) {
+        const json& e = obj_at(f, "event");
+        if (str_or(e, "type", "") == "queued_input_dropped" && int_or(e, "input", 0) > 0)
+            out.dropped_inputs.push_back(static_cast<std::uint64_t>(int_or(e, "input", 0)));
+    }
+}
+
+// hello.state.queue, joined to the journal rows just paged. The snapshot
+// knows which inputs the server still holds and carries an 80 character
+// preview of each; the user_input row knows the whole message. Neither
+// alone is a queue a person can edit, and a queued row left in the
+// transcript as well would read as already delivered.
+void parse_queue(const std::string& hello_json, Session& out) {
+    const json hello = json::parse(hello_json, nullptr, false);
+    out.queue.clear();
+    out.queue_known = false;
+    if (hello.is_discarded()) return;
+    const json& state = obj_at(hello, "state");
+    if (!state.contains("queue") || !state.at("queue").is_array()) return;
+    out.queue_known = true;
+    for (const json& q : state.at("queue")) {
+        if (!q.is_object() || int_or(q, "input", 0) <= 0) continue;
+        QueuedInput row;
+        row.input = static_cast<std::uint64_t>(int_or(q, "input", 0));
+        // body_preview strips a channel preamble for reading; preview is
+        // the raw window, and only the journal row may seed an edit.
+        row.text = str_or(q, "body_preview", str_or(q, "preview", ""));
+        row.apply = apply_from_wire(str_or(q, "apply", ""));
+        row.machine_staged = q.contains("machine_staged") && q.at("machine_staged").is_boolean()
+                                 ? q.at("machine_staged").get<bool>() : false;
+        const json& who = obj_at(q, "principal");
+        const std::string type = str_or(who, "id_type", "");
+        const std::string data = str_or(who, "id_data", str_or(who, "unix", ""));
+        if (!data.empty()) {
+            row.principal = type.empty() ? data : type + ":" + data;
+            if (type == "FBID") row.author_id = data;
+            if (type == "USER") row.author_name = data;
+        }
+        if (q.contains("files") && q.at("files").is_array())
+            for (const json& f : q.at("files")) {
+                Attachment a;
+                a.file_id = str_or(f, "file_id", "");
+                a.name = str_or(f, "name", "attachment");
+                a.media_type = str_or(f, "media_type", "application/octet-stream");
+                if (!a.file_id.empty()) row.files.push_back(std::move(a));
+            }
+        // A machine wake is not a person's follow-up. It keeps its
+        // delivery row in the transcript and gets no composer card.
+        if (row.machine_staged) continue;
+        out.queue.push_back(std::move(row));
+    }
+    for (QueuedInput& row : out.queue)
+        for (const Message& m : out.messages)
+            if (m.role == Role::User && m.id == std::to_string(row.input)) {
+                row.text = m.text;
+                row.full_text = true;
+                if (row.files.empty()) row.files = m.attachments;
+                if (!m.author_id.empty()) row.author_id = m.author_id;
+                if (!m.author_name.empty()) row.author_name = m.author_name;
+                break;
+            }
+    std::erase_if(out.messages, [&](const Message& m) {
+        if (m.role != Role::User) return false;
+        for (const QueuedInput& row : out.queue)
+            if (m.id == std::to_string(row.input)) return true;
+        return false;
+    });
+}
+
+std::vector<SkillCatalogEntry> parse_skill_catalog(const std::string& msg_json) {
+    std::vector<SkillCatalogEntry> out;
+    const json msg = json::parse(msg_json, nullptr, false);
+    if (msg.is_discarded() || !msg.contains("skills") || !msg["skills"].is_array()) return out;
+    for (const json& e : msg["skills"]) {
+        SkillCatalogEntry row{str_or(e, "kind", ""), str_or(e, "name", ""),
+                              str_or(e, "description", ""), str_or(e, "argument_hint", "")};
+        // A kind this build doesn't know gets no row, rather than a skill
+        // row that might invoke something else entirely.
+        if ((row.kind == "skill" || row.kind == "command") && !row.name.empty())
+            out.push_back(std::move(row));
+    }
+    return out;
+}
+
+std::string queue_op_command_json(QueueOpKind op, std::uint64_t input,
+                                  const std::string& text) {
+    json p = {{"cmd", op == QueueOpKind::Deliver ? "deliver_queued"
+                      : op == QueueOpKind::Remove ? "remove_queued" : "edit_queued"},
+              {"input", input}};
+    if (op == QueueOpKind::Edit) p["text"] = text;
+    return p.dump();
 }
 
 }  // namespace agentcloud
@@ -4105,6 +4274,8 @@ std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
         for (const json& f : *it) all.push_back(f);
     const json combined = {{"type", "page"}, {"frames", all}};
     agentcloud::install_paged_transcript(combined.dump(), *out);
+    agentcloud::parse_queue(hello.dump(), *out);
+    out->snapshot_seq = static_cast<std::uint64_t>(std::max<int64_t>(0, int_or(hello, "boundary", 0)));
     agentcloud::parse_element_state(hello.dump(), *out);
     // Only claim there is more when the server said so and we stopped asking.
     out->has_more_older = hanabi::api::resume_paging::has_more_older(resume, reached, serverDone, done);
@@ -4336,7 +4507,7 @@ void AgentcloudClient::send_message_streaming(const std::string& session_id,
                                                const OutgoingMessage& message,
                                                const StreamSink& sink) {
     run_turn(session_id, message,
-             message.interrupt ? "interrupt" : "after_tool_round", sink);
+             apply_wire(message.apply), sink);
 }
 
 Result<Message> AgentcloudClient::send_message(const std::string& session_id,
@@ -4354,7 +4525,7 @@ Result<Message> AgentcloudClient::send_message(const std::string& session_id,
     sink.on_failure = [&](const SendFailure& failure) {
         result = Result<Message>::failure(failure.message);
     };
-    run_turn(session_id, message, "after_tool_round", sink);
+    run_turn(session_id, message, apply_wire(message.apply), sink);
     return result;
 }
 
@@ -4373,7 +4544,7 @@ Result<Message> AgentcloudClient::steer(const std::string& session_id,
     sink.on_failure = [&](const SendFailure& failure) {
         result = Result<Message>::failure(failure.message);
     };
-    run_turn(session_id, message, "interrupt", sink);
+    run_turn(session_id, message, apply_wire(message.apply), sink);
     return result;
 }
 
@@ -4992,6 +5163,176 @@ Result<std::string> AgentcloudClient::interrupt_session(
     if (!ws_send_text(conn, wire.data(), wire.size()))
         return fail("socket closed before the interrupt was sent");
     return Result<std::string>::success("interrupt sent");
+}
+
+Result<std::uint64_t> AgentcloudClient::send_input(const std::string& session_id,
+                                                    const OutgoingMessage& message) {
+    const auto fail = [](const std::string& why) {
+        return Result<std::uint64_t>::failure(why);
+    };
+    if (!message.attachments.empty()) {
+        StreamSink sink;
+        const MessagePost posted =
+            post_message(session_id, message, apply_wire(message.apply), sink);
+        if (!posted.accepted) return fail(posted.failure.message);
+        return Result<std::uint64_t>::success(posted.input_id);
+    }
+    std::string auth_err;
+    const auto token = auth_.get(&auth_err);
+    if (token.empty()) return fail(auth_err);
+    auto a = open_attached(auth_.config(), token.value, session_id);
+    if (!a->error.empty()) return fail(a->error);
+    const auto caps = wire::capabilities_from(a->hello);
+    const json& keys = obj_at(obj_at(a->hello, "state"), "input_keys");
+    if (!message.local_id.empty() && keys.contains(message.local_id))
+        return Result<std::uint64_t>::success(0);  // already journaled
+    if (!a->send(json::parse(agentcloud::input_command_json(
+            message.text, apply_wire(message.apply), message.local_id,
+            caps.has("input_idempotency")))))
+        return fail("socket closed before the input was sent");
+    std::uint64_t input = 0;
+    bool refused = false;
+    const std::string why = await_event(
+        *a, 20,
+        [&](const json& msg, const json& e) {
+            if (str_or(e, "type", "") != "user_input") return false;
+            const std::string key = str_or(e, "idempotency_key", "");
+            if (!key.empty() && key != message.local_id) return false;
+            if (key.empty() && str_or(e, "text", "") != message.text) return false;
+            input = static_cast<std::uint64_t>(int_or(msg, "seq", 0));
+            return true;
+        },
+        &refused);
+    if (!why.empty())
+        return refused ? Result<std::uint64_t>::refusal(why) : fail(why);
+    return Result<std::uint64_t>::success(input);
+}
+
+Result<std::string> AgentcloudClient::queue_op(const std::string& session_id,
+                                                QueueOpKind op, std::uint64_t input,
+                                                const std::string& text) {
+    const auto fail = [](const std::string& why) {
+        return Result<std::string>::failure(why);
+    };
+    std::string auth_err;
+    const auto token = auth_.get(&auth_err);
+    if (token.empty()) return fail(auth_err);
+    auto a = open_attached(auth_.config(), token.value, session_id);
+    if (!a->error.empty()) return fail(a->error);
+    if (!wire::capabilities_from(a->hello).has("queue_item_ops_v1"))
+        return Result<std::string>::refusal(
+            "This connection does not offer queue controls.");
+    // The ops are idempotent, which means a target a racing turn already
+    // took produces no echo to wait for. The snapshot says whether it's
+    // still there; "gone" is an answer the held-edit lifecycle needs.
+    bool held = false;
+    const json& queue = obj_at(a->hello, "state").contains("queue")
+                            ? obj_at(a->hello, "state").at("queue")
+                            : json::array();
+    if (queue.is_array())
+        for (const json& q : queue)
+            if (static_cast<std::uint64_t>(int_or(q, "input", 0)) == input) held = true;
+    if (!held) return Result<std::string>::success("gone");
+    if (!a->send(json::parse(agentcloud::queue_op_command_json(op, input, text))))
+        return fail("socket closed before the queue change was sent");
+    const char* echo = op == QueueOpKind::Deliver  ? "input_applied"
+                       : op == QueueOpKind::Remove ? "queued_input_dropped"
+                                                    : "queued_input_edited";
+    bool refused = false;
+    const std::string why = await_event(
+        *a, 20,
+        [&](const json&, const json& e) {
+            return str_or(e, "type", "") == echo &&
+                   static_cast<std::uint64_t>(int_or(e, "input", 0)) == input;
+        },
+        &refused);
+    if (!why.empty()) return refused ? Result<std::string>::refusal(why) : fail(why);
+    return Result<std::string>::success("done");
+}
+
+Result<std::vector<SkillCatalogEntry>> AgentcloudClient::skill_catalog(
+    const std::string& session_id) {
+    const auto fail = [](const std::string& why) {
+        return Result<std::vector<SkillCatalogEntry>>::failure(why);
+    };
+    std::string auth_err;
+    const auto token = auth_.get(&auth_err);
+    if (token.empty()) return fail(auth_err);
+    auto a = open_attached(auth_.config(), token.value, session_id);
+    if (!a->error.empty()) return fail(a->error);
+    if (!wire::capabilities_from(a->hello).has("skills_v1"))
+        return Result<std::vector<SkillCatalogEntry>>::refusal("no session catalog");
+    if (!a->send(json{{"cmd", "subscribe_skills"}}))
+        return fail("socket closed before the catalog ask was sent");
+    const json msg = a->q->wait_for_type("skills", 10);
+    if (msg.is_discarded()) return fail(a->q->closed_note("the catalog did not arrive"));
+    if (str_or(msg, "type", "") == "error")
+        return fail(str_or(msg, "message", "the catalog was refused"));
+    return Result<std::vector<SkillCatalogEntry>>::success(
+        agentcloud::parse_skill_catalog(msg.dump()));
+}
+
+Result<std::string> AgentcloudClient::switch_to_sensitive(const std::string& session_id) {
+    const auto fail = [](const std::string& why) {
+        return Result<std::string>::failure(why);
+    };
+    std::string auth_err;
+    const auto token = auth_.get(&auth_err);
+    if (token.empty()) return fail(auth_err);
+    auto a = open_attached(auth_.config(), token.value, session_id);
+    if (!a->error.empty()) return fail(a->error);
+    if (!wire::capabilities_from(a->hello).has("control_mode_switch_v1"))
+        return Result<std::string>::refusal(
+            "This connection does not offer this command.");
+    if (!a->send(json{{"cmd", "switch_control_mode"},
+                      {"to_enter", json::array({"sensitive"})}}))
+        return fail("socket closed before the switch was sent");
+    bool refused = false;
+    const std::string why = await_event(
+        *a, 20,
+        [](const json&, const json& e) {
+            return str_or(e, "type", "") == "control_mode_changed";
+        },
+        &refused);
+    if (!why.empty()) return refused ? Result<std::string>::refusal(why) : fail(why);
+    return Result<std::string>::success("sensitive");
+}
+
+Result<std::string> AgentcloudClient::exec_clear(const std::string& session_id,
+                                                  const OutgoingMessage& message) {
+    const auto fail = [](const std::string& why) {
+        return Result<std::string>::failure(why);
+    };
+    if (!message.attachments.empty())
+        return Result<std::string>::refusal(
+            "A cleared conversation cannot start with attachments. Send or remove them first.");
+    std::string auth_err;
+    const auto token = auth_.get(&auth_err);
+    if (token.empty()) return fail(auth_err);
+    auto a = open_attached(auth_.config(), token.value, session_id);
+    if (!a->error.empty()) return fail(a->error);
+    if (!wire::capabilities_from(a->hello).has("exec_v1"))
+        return Result<std::string>::refusal(
+            "This connection does not offer this command.");
+    // Interrupt is refused by exec itself. A turn that's running finishes
+    // first; an idle one clears at its next opportunity.
+    const bool running = bool_or(obj_at(a->hello, "state"), "running", false);
+    const char* apply = running ? "end_of_turn" : "after_tool_round";
+    if (!a->send(json{{"cmd", "exec"},
+                      {"apply", apply},
+                      {"reason", "clear_context"},
+                      {"input", {{"text", message.text}, {"apply", apply}}}}))
+        return fail("socket closed before the clear was sent");
+    bool refused = false;
+    const std::string why = await_event(
+        *a, 20,
+        [](const json&, const json& e) {
+            const std::string t = str_or(e, "type", "");
+            return t == "lifecycle.exec_requested" || t == "lifecycle.exec_boundary";
+        },
+        &refused);
+    if (!why.empty()) return refused ? Result<std::string>::refusal(why) : fail(why);
+    return Result<std::string>::success("cleared");
 }
 
 hanabi::halt::Outcome AgentcloudClient::set_halt_state(const std::string& session_id,

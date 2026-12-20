@@ -18,9 +18,9 @@ struct AutocompactArg {
 inline AutocompactArg parse_autocompact(std::string_view arg) {
     std::size_t b = 0, e = arg.size();
     while (b < e && arg[b] == ' ') ++b;
-    while (e > b && (arg[e - 1] == ' ' || arg[e - 1] == '%')) --e;
+    while (e > b && arg[e - 1] == ' ') --e;
     const std::string_view s = arg.substr(b, e - b);
-    if (s == "off" || s == "auto" || s == "default" || s == "0") return {true, 0, ""};
+    if (s == "default") return {true, 0, ""};
     if (s.empty() || s.size() > 3) return {false, 0, "Say a percentage from 25 to 90, or default."};
     int v = 0;
     for (char c : s) {

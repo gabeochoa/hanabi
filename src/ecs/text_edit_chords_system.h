@@ -71,7 +71,10 @@ inline EditOwner perform(AppComponent& app, EditVerb verb) {
             if (refused) AttachmentIntakeSystem::refuse(app, refusal);
             else AttachmentIntakeSystem::add(app, path);
             break;
-        case EditOwner::Field: pending_field_edits().push(focused_text_entity(), verb); break;
+        case EditOwner::Field:
+            if (verb == EditVerb::Paste && focus.composer) app.composerPastePending = true;
+            pending_field_edits().push(focused_text_entity(), verb);
+            break;
         case EditOwner::Transcript: hanabi::text_select::copy(); break;
         case EditOwner::None: break;
     }

@@ -4369,6 +4369,26 @@ struct HandleQueueCommands : afterhours::System<afterhours::testing::PendingE2EC
             cmd.consume();
             return;
         }
+        if (cmd.is("expect_queue_write")) {
+            const std::string want = joined_args(cmd, 0);
+            for (const auto& w : api::MockClient::queue_writes())
+                if (w.find(want) != std::string::npos) { cmd.consume(); return; }
+            if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+            std::string all;
+            for (const auto& w : api::MockClient::queue_writes()) all += (all.empty() ? "" : " | ") + w;
+            cmd.fail(std::format("expect_queue_write: no '{}' (made: {})", want, all.empty() ? "none" : all));
+            return;
+        }
+        if (cmd.is("expect_no_queue_write")) {
+            const std::string want = joined_args(cmd, 0);
+            for (const auto& w : api::MockClient::queue_writes())
+                if (w.find(want) != std::string::npos) {
+                    cmd.fail(std::format("expect_no_queue_write: found '{}'", w));
+                    return;
+                }
+            cmd.consume();
+            return;
+        }
         if (!cmd.is("expect_queued")) return;
         if (!cmd.has_args(2)) {
             cmd.fail("expect_queued requires <session> <text...|none>");
@@ -4377,9 +4397,14 @@ struct HandleQueueCommands : afterhours::System<afterhours::testing::PendingE2EC
         auto* app = ecs::find_singleton<ecs::AppComponent>();
         if (app == nullptr) return;
         std::string got;
-        for (const auto* q : app->queued_for(cmd.arg(0))) {
+        const api::Session* session = nullptr;
+        for (const auto& pane : app->panes)
+            if (pane.openSession && pane.openSession->summary.id == cmd.arg(0))
+                session = &*pane.openSession;
+        if (session == nullptr) session = app->transcriptCache.peek(cmd.arg(0));
+        for (const auto& q : app->queue_rows(cmd.arg(0), session)) {
             if (!got.empty()) got += " | ";
-            got += q->message.text;
+            got += q.text;
         }
         if (got.empty()) got = "none";
         const std::string want = joined_args(cmd, 1);

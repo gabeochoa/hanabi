@@ -78,6 +78,12 @@ struct PaneState {
     // one static for the one composer; two composers alternating drafts
     // cleared each other's notice every frame.
     std::string lastSlashDraft;
+    // Only a typed slash arms the menu or dispatch. A pasted or restored
+    // "/clear" is prose somebody is sending, not a command they gave.
+    bool slashArmed = false;
+    // The exact draft Tab put there. Return on it runs the bare verb:
+    // an example nobody touched is never sent as if they meant it.
+    std::string tabExample;
     // ---- The unread divider ------------------------------------------------
     // Computed ONCE per thread and held, because recomputing it every frame
     // deleted the line while the reader was looking at it.

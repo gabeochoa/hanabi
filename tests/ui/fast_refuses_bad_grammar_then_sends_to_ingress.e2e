@@ -1,0 +1,17 @@
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "/fa"
+wait_frames 8
+expect_text "Turn fast mode on or off (2x token price)"
+key CMD+A
+type "/fast maybe"
+key ENTER
+wait_frames 8
+expect_text "Usage: /fast <on | off>"
+key CMD+A
+type "/fast on"
+key ENTER
+wait_frames 40
+expect_backend_message t2 /fast on

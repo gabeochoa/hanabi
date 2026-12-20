@@ -36,6 +36,7 @@
 #include "../api/web_experiments.h"
 #include "../settings.h"
 #include "../ui/experiments.h"
+#include "../ui/send_chords.h"
 #include "components.h"
 
 namespace ecs::synced_driver {
@@ -44,11 +45,12 @@ struct Local {
     bool chime = false;
     bool finished = false;
     std::string sort;
+    std::string apply;
 };
 
 inline Local local_now() {
     const Settings& s = Settings::get();
-    return {s.get_run_chime(), s.get_notify_finished(), s.get_sort_order()};
+    return {s.get_run_chime(), s.get_notify_finished(), s.get_sort_order(), s.get_apply_mode()};
 }
 
 struct Answer {
@@ -61,6 +63,7 @@ struct State {
     std::optional<bool> pendingChime;
     std::optional<bool> pendingFinished;
     std::optional<std::string> pendingSort;
+    std::optional<std::string> pendingApply;  // the account's word
     bool sortSeen = false;
     std::optional<std::string> accountSort;
     double readAt = -1.0;
@@ -73,8 +76,9 @@ struct State {
     std::optional<bool> sentChime;
     std::optional<bool> sentFinished;
     std::optional<std::string> sentSort;
+    std::optional<std::string> sentApply;
 
-    bool pending() const { return pendingChime || pendingFinished || pendingSort; }
+    bool pending() const { return pendingChime || pendingFinished || pendingSort || pendingApply; }
 };
 
 inline State& state() {
@@ -114,6 +118,17 @@ inline void adopt(AppComponent& app, State& st, const Answer& answer) {
             s.set_sort_order(*order);
     }
 
+    // Steer and queue follow the account, but only a mode a person chose
+    // there, and never over this Mac's interrupt: that choice has no
+    // account spelling, so a read can't be evidence against it.
+    if (const auto follow = api::synced::follow_up(doc);
+        follow.chosen && follow.mode && !st.pendingApply &&
+        s.get_apply_mode() != "interrupt") {
+        hanabi::send_chords::Apply a;
+        if (hanabi::send_chords::apply_from_account(*follow.mode, &a))
+            s.set_apply_mode(hanabi::send_chords::mode_key(a));
+    }
+
     if (answer.catalog) {
         web.offered = answer.catalog->offered;
         web.cardPaths = answer.catalog->cardPaths;
@@ -151,12 +166,20 @@ inline void drive(AppComponent& app) {
     if (now.chime != st.baseline->chime) st.pendingChime = now.chime;
     if (now.finished != st.baseline->finished) st.pendingFinished = now.finished;
     if (now.sort != st.baseline->sort) st.pendingSort = now.sort;
+    if (now.apply != st.baseline->apply) {
+        const char* word = hanabi::send_chords::account_word(
+            hanabi::send_chords::mode_from_key(now.apply));
+        // Interrupt is this Mac only; choosing it queues no write.
+        if (*word != 0) st.pendingApply = word;
+        else st.pendingApply.reset();
+    }
     st.baseline = now;
     if (!Settings::get().get_send_usage_data()) {
         // The reader said no. Nothing is queued behind that answer.
         st.pendingChime.reset();
         st.pendingFinished.reset();
         st.pendingSort.reset();
+        st.pendingApply.reset();
     }
 
     const double seconds = static_cast<double>(std::time(nullptr));
@@ -186,6 +209,7 @@ inline void drive(AppComponent& app) {
             if (st.pendingChime == st.sentChime) st.pendingChime.reset();
             if (st.pendingFinished == st.sentFinished) st.pendingFinished.reset();
             if (st.pendingSort == st.sentSort) st.pendingSort.reset();
+            if (st.pendingApply == st.sentApply) st.pendingApply.reset();
             st.toldAboutFailure = false;
         } else {
             st.writeAt = seconds + 30.0;
@@ -202,11 +226,13 @@ inline void drive(AppComponent& app) {
     const auto chime = st.pendingChime;
     const auto finished = st.pendingFinished;
     const auto sort = st.pendingSort;
+    const auto apply = st.pendingApply;
     st.sentChime = chime;
     st.sentFinished = finished;
     st.sentSort = sort;
+    st.sentApply = apply;
     auto c = app.client;
-    st.writing = std::async(std::launch::async, [c, chime, finished, sort] {
+    st.writing = std::async(std::launch::async, [c, chime, finished, sort, apply] {
         // Fresh, every time. The objects this write names are replaced
         // whole, so they have to be the ones the account holds now.
         const auto prefs = c->web_call("GET", api::pins::kPreferencesPath, "");
@@ -219,6 +245,8 @@ inline void drive(AppComponent& app) {
         auto body = api::synced::notifications_body(read->doc, chime, finished);
         if (sort)
             body = api::synced::combine(body, api::synced::sort_order_body(read->doc, *sort));
+        if (apply)
+            body = api::synced::combine(body, api::synced::follow_up_body(read->doc, *apply));
         if (!body) return api::Result<bool>::success(true);  // already says it
         const auto put = c->web_call("PUT", api::pins::kPreferencesPath, body->dump());
         if (!put.ok) return api::Result<bool>::failure(put.error);

@@ -9,7 +9,8 @@ wait_frames 6
 type "/queue second, by verb"
 key ENTER
 wait_frames 6
-expect_text "1 queued"
+expect_text "Queued for the end of the turn"
+expect_queue_write input end_of_turn second, by verb
 expect_queued t1 second, by verb
 expect_input_text composer_reply_input ""
 mock_release_stream

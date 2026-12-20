@@ -12,7 +12,7 @@ click_ui composer_reply_input
 wait_frames 6
 type "/kn"
 wait_frames 8
-assert_ui slash_command_0 text="/knot <task>"
+assert_ui slash_command_0 text="/knot <what needs doing>"
 
 key CMD+A
 type "/knot the reconcile batch should retry once"

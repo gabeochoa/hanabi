@@ -1,48 +1,17 @@
 #pragma once
 
-// ---------------------------------------------------------------------------
-// The composer's slash-command vocabulary: the registry, the parser, and the
-// prefix filter the menu renders. Graphics-free on purpose — the parse rules
-// are asserted in tests/unit/test_data.cpp, where no window exists.
+// The composer's slash vocabulary: the registry, the capability gates,
+// the parser, and the ranking the menu renders. Graphics-free on purpose,
+// so the rules are asserted where no window exists.
 //
-// WHAT EACH VERB MEANS HERE, and why only one of them runs today. The verbs
-// come from the agentcloud wire, and the orchestrator advertises what an
-// attached client may exercise in `hello.capabilities`
-// (fbcode/agentcloud/orchestrator/webserver/src/chat.rs): `rename_v1`,
-// `fork_with_prompt_v1`, `tuning_v1`, `queue_item_ops_v1`, `halt_v1` and the
-// rest. Two things follow from reading that list against this client:
-//
-//   * `/btw` is `fork_with_prompt_v1` — a server-side fork that seeds a child
-//     with the question AND carries the parent's context. hanabi has no fork
-//     call. create_session, which kickoff already uses, makes an UNRELATED
-//     session with no parent and no history, so routing /btw into it would
-//     ship the wrong thing under the right name.
-//   * `/compact` is the session `compact` command (agentcloud spec 155/314).
-//     It is NOT capability-advertised, and hanabi's Client has no compact
-//     verb at all — only the compaction BUDGET the context meter measures
-//     against.
-//
-// `/btw` uses the server's atomic `fork_with_prompt` control command. It never
-// falls through to a normal input, so an unsupported backend leaves the exact
-// draft in place and reports the limitation. `/compact` remains visible but
-// explicitly unavailable because this client has no compact operation.
-//
-// Per-command verdicts against the reference (kt-ead0, checked at b160365d):
-//   * /title -- already here, runnable (rename_v1); no change.
-//   * /fork -- genuinely missing as a verb, but the underlying action exists:
-//     Client::fork_session (the sidebar's plain Fork) forks server-side with
-//     no seeded prompt. Added below as a no-argument verb; /btw stays the
-//     fork-with-a-question spelling.
-//   * workspace commands/badges -- divergence: hanabi has no workspace picker
-//     and currentWorkspace is never assigned; a saved view's workspace is only
-//     a folder match string. No verb is added for a concept that does not exist.
-//   * /clear (forget chat, keep transcript) -- divergence: hanabi has no
-//     chat/transcript separation; the transcript IS the server session history,
-//     and the client has no forget/clear verb. Clearing locally would re-fetch.
-//   * custom emoji setting -- divergence: hanabi renders no custom emoji at
-//     all (no loaded face has colour glyphs, afterhours_gaps.md #48), so an
-//     off-by-default toggle would gate nothing.
-// ---------------------------------------------------------------------------
+// Two things this file used to get wrong are worth naming, because both
+// looked reasonable from inside a client that only knew its own verbs.
+// An unknown verb was refused, which meant a person couldn't invoke a
+// skill even by typing its exact name; unknown words pass through as
+// ordinary input now, which is how skills and workspace commands run.
+// And /clear was called a divergence on the theory that there's no
+// chat/transcript separation here. There doesn't need to be: exec is a
+// server verb, and the transcript staying is its whole design.
 
 #include <branding.h>
 
@@ -55,48 +24,121 @@
 namespace hanabi::slash {
 
 struct Command {
-    // The verb, with no leading slash.
     std::string_view name;
-    // Placeholder for the argument, or empty when the verb takes none.
     std::string_view arg;
-    // One line, shown right of the name in the menu.
     std::string_view blurb;
-    // Whether this client can actually carry the command out today.
-    bool runnable = false;
-    // Shown when it cannot: what is missing, in the user's words.
-    std::string unwired;
-    // Sent to the session as ordinary text: the orchestrator consumes the
-    // verb before the harness sees it (/goal, /plan -- the server's ingress
-    // commands). Choosing the row completes the verb; Return sends what was
-    // typed, untouched, on a live thread or as a new thread's first input.
+    // Sent to the session as ordinary text: the server's ingress consumes
+    // the verb before the harness sees it.
     bool sends_as_text = false;
+    // A concrete example Tab expands and selects. Empty where an example
+    // would invent facts; the ghost shows the hint there instead.
+    std::string_view example{};
 };
 
+// The reference's inventory, in its order, with its copy. /fast is the
+// preview's addition; the audit's eighteen came before it.
 inline const std::vector<Command>& all() {
     static const std::vector<Command> kCommands = {
-        {"new", "<message>", "start a new conversation", true, ""},
-        // Worded as the web's registry words them, /goal listed first as the
-        // web lists it.
+        {"new", "<optional first message>", "Start a new thread and send your typed text", false, "look into the failing checkout"},
+        {"compact", "<optional focus instructions>", "Compact the session's context now", false, "keep the decisions and the open questions"},
+        {"clear", "", "Forget this conversation; the transcript stays"},
+        {"rename", "<new name>", "Rename this session (the name everyone sees)", false, "Checkout retry fix"},
+        {"title", "<name>", "Name this chat; your message goes on the next line", false, "Checkout retry fix"},
+        {"btw", "<question>", "Ask in a durable fork; parent stays unchanged", false, "why does the retry cap at three?"},
+        {"fork", "<optional first message>", "Fork from here and open it", false, "try the other approach"},
+        {"draft", "", "Open the drafts saved to your account"},
+        {"knot", "<what needs doing>", "File a knot linked to this thread", false, "the queue card needs a face"},
+        {"feedback", "<what happened>", "Report a bug or idea", false, "the composer ate my paste"},
         {"goal", "<objective or verb>",
-         "set the session's goal; bare /goal shows it (edit, pause, resume, done, clear)", true, "",
-         true},
-        {"plan", "<optional instructions>", "ask for a plan; the checklist is durable", true, "",
-         true},
-        {"model", "", "choose the default model", true, ""},
-        {"effort", "", "choose the thinking effort", true, ""},
-        {"btw", "<question>", "fork this thread", true, ""},
-        {"fork", "", "fork this thread (no prompt; /btw adds one)", true, ""},
-        {"knot", "<task>", "file a knot linked to this thread", true, ""},
-        {"queue", "<message>", "send this after the running turn finishes", true, ""},
-        {"title", "<name>", "rename this conversation", true, ""},
-        {"draft", "", "your saved drafts from the web app; pick one to compose it", true, ""},
-        {"autocompact", "<25-90 | default>", "this thread's compaction boundary; with no thread, the next one's",
-         true, ""},
-        {"sensitive-experimental", "<first message>", "start a new thread in sensitive mode", true, ""},
-        {"compact", "", "compact the context now", false,
-         std::string(product_branding::kAppName) + " has no compact call yet"},
+         "Set the session's goal; bare /goal shows it (edit, pause, resume, done, clear)", true},
+        {"plan", "<optional instructions>", "Ask for a plan; the checklist is durable", true},
+        {"mode", "<plan | manual>", "Switch Claude Code between plan and manual mode", false, "plan"},
+        {"sensitive-experimental", "",
+         "Experimental. Run under the sensitive policy (starts a session, or switches this one)."},
+        {"queue", "<message>", "Send this message at the end of the turn", false, "then run the tests"},
+        {"model", "<name | default>", "Pin the session's model mid-session", false, "default"},
+        {"effort", "<low|medium|high|xhigh|max | default>", "Set the session's thinking effort", false, "high"},
+        {"autocompact", "<25-90 | default>", "Move the autocompact boundary", false, "70"},
+        {"fast", "<on | off>", "Turn fast mode on or off (2x token price)", false, "on"},
     };
     return kCommands;
+}
+
+// What this composer can actually run, from the attach. One capability
+// set drives the menu, the ghost and dispatch, so they can't disagree:
+// a row the menu calls unavailable is refused in the same words if
+// somebody types it in full.
+struct Context {
+    bool live = false;        // a session is open and loaded
+    bool writable = false;
+    bool running = false;
+    bool native = true;
+    bool claude_code = false;
+    bool owner = false;
+    bool sensitive_gate = false;
+    bool clear_slot_free = true;
+    bool capabilities_advertised = false;
+    std::vector<std::string> capabilities;
+    [[nodiscard]] bool has(std::string_view token) const {
+        for (const auto& c : capabilities)
+            if (c == token) return true;
+        return false;
+    }
+    // An absent list is a shape this build doesn't know, not evidence.
+    [[nodiscard]] bool permits(std::string_view token) const {
+        return !capabilities_advertised || has(token);
+    }
+};
+
+// Why a verb can't run here, or "". The sentences are the reference's.
+inline std::string refusal(std::string_view name, const Context& c) {
+    const auto live = [&]() -> std::string {
+        if (!c.live) return "Open a session first.";
+        if (!c.writable) return "This session is read-only.";
+        return "";
+    };
+    const auto offered = [&](std::string_view token) -> std::string {
+        return c.permits(token) ? "" : "This connection does not offer this command.";
+    };
+    if (name == "new" || name == "feedback" || name == "draft" || name == "goal" ||
+        name == "plan")
+        return "";
+    if (name == "title") {
+        if (!c.live) return "";
+        if (!c.writable) return "This session is read-only.";
+        return offered("rename_v1");
+    }
+    if (name == "sensitive-experimental") {
+        if (!c.live)
+            return c.sensitive_gate ? "" : "Starting a thread in sensitive mode needs the sensitive-mode rollout.";
+        if (!c.owner) return "Only this session's owner can switch it to sensitive mode.";
+        return offered("control_mode_switch_v1");
+    }
+    if (name == "knot" || name == "btw" || name == "fork") {
+        if (!c.live) return "Open a session first.";
+        if (name == "knot") return "";
+        if (name == "btw") return offered("fork_with_prompt_v1");
+        return c.permits("fork_v2") || c.permits("fork_with_prompt_v1")
+                   ? ""
+                   : "This connection does not offer this command.";
+    }
+    if (const std::string why = live(); !why.empty()) return why;
+    if (name == "compact")
+        return c.running ? "Wait for the current run to finish." : "";
+    if (name == "clear") {
+        if (const std::string why = offered("exec_v1"); !why.empty()) return why;
+        if (!c.native) return "This session's harness cannot clear its conversation.";
+        if (!c.clear_slot_free) return "A clear is already waiting for your next message.";
+        return "";
+    }
+    if (name == "rename") return offered("rename_v1");
+    if (name == "mode") {
+        if (const std::string why = offered("ingress_commands_v1"); !why.empty()) return why;
+        return c.claude_code ? "" : "Mode only applies to Claude Code sessions.";
+    }
+    if (name == "fast")
+        return c.has("fast_command_v1") ? "" : "This server does not support /fast.";
+    return "";  // queue, model, effort, autocompact
 }
 
 struct Parsed {
@@ -134,7 +176,7 @@ inline Parsed parse(std::string_view draft) {
     Parsed p;
     if (!is_command_text(draft)) return p;
     const std::string_view rest = draft.substr(1);
-    const size_t sp = rest.find(' ');
+    const size_t sp = rest.find_first_of(" \n");
     const std::string_view verb = rest.substr(0, sp);
     // "/ btw" has an empty verb followed by text: a slash and a space is a
     // sentence, not a command.
@@ -179,6 +221,22 @@ inline std::string completion(const Command& c) {
     std::string text = "/" + std::string(c.name);
     if (!c.arg.empty()) text += " ";
     return text;
+}
+
+// The paint-only ghost after an exact verb followed by nothing but
+// spaces: its concrete example where it has one, its hint otherwise.
+// Unavailable verbs offer none, from the same capability set as the menu.
+inline std::string ghost(std::string_view draft, const Context& c) {
+    const Parsed p = parse(draft);
+    if (!p.matched || !p.args.empty()) return "";
+    const Command* cmd = find(p.verb);
+    if (cmd == nullptr || draft.substr(1, p.verb.size()) != p.verb ||
+        !refusal(cmd->name, c).empty())
+        return "";
+    for (char ch : draft.substr(1 + p.verb.size()))
+        if (ch != ' ') return "";
+    if (!cmd->example.empty()) return std::string(cmd->example);
+    return std::string(cmd->arg);
 }
 
 inline std::string btw_title(std::string_view prompt) {

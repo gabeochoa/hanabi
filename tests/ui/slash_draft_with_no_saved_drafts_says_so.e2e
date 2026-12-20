@@ -1,3 +1,4 @@
+# The retired /draft says the same thing on New Chat, and it doesn't open a picker.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_VIEW=chat
 wait_frames 90
@@ -7,9 +8,6 @@ wait_frames 4
 key ESCAPE
 wait_frames 4
 key ENTER
-wait_frames 20
-expect_text "SAVED DRAFTS"
-expect_text "No saved drafts on your account."
-key ESCAPE
-wait_frames 8
+wait_frames 10
+expect_text "Drafts are no longer saved to your account. Unsent text stays on this Mac."
 expect_no_ui drafts_popover

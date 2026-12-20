@@ -276,7 +276,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 83> kRows{{
+inline constexpr std::array<Row, 84> kRows{{
     // General is down to what belongs to the app itself. The eleven rows
     // that used to sit here are filed under the pane a reader would look in.
     {"compress_runs", Pane::General, "Fold unattended work into one line",
@@ -361,6 +361,8 @@ inline constexpr std::array<Row, 83> kRows{{
     {"minimap_marks", Pane::Chat, "Marks on the minimap",
      "minimap marks kinds filter tools replies asks events quiet",
      Origin::Device, "Reading"},
+    {"apply_mode", Pane::Chat, "Apply my next message",
+     "apply steer queue interrupt tool round busy followups running", Origin::Device, "Behavior"},
     {"escape_stops", Pane::Chat, "Esc stops the running turn",
      "escape esc stop interrupt cancel running turn key", Origin::Device, "Behavior"},
     {"auto_name_threads", Pane::Chat, "Name new threads automatically",
@@ -545,7 +547,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 31> kGaps{{
+inline constexpr std::array<Gap, 30> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log",
      "There is no Smart log surface to enable yet.", "smart log nodes", Badge::NotBuilt},
     {"gap_login", Pane::General, "Open Hanabi at login",
@@ -567,9 +569,6 @@ inline constexpr std::array<Gap, 31> kGaps{{
      "The strip shows what a conversation offers. Only the disclosure master can be switched.",
      "chips strip model folder nodes harness presets compare dictation collapsed",
      Badge::NotBuilt},
-    {"gap_apply_mode", Pane::Chat, "Apply my next message",
-     "A message sent during a run follows the composer's own rule; there is no standing mode to set.",
-     "apply steer queue interrupt tool round busy followups", Badge::NotBuilt},
     {"gap_rich_text", Pane::Chat, "Rich text",
      "The composer edits plain text.", "rich text markdown formatting", Badge::NotBuilt},
     {"gap_sticky_prompt", Pane::Chat, "Pin your prompt at the top",

@@ -1,0 +1,33 @@
+# Server rows carry Send now, Edit and remove, with Deliver now inline in
+# the last row the server holds. The mock holds the queue itself, so every
+# assertion here reads a wire-level write or a fresh snapshot.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_OPEN=t1 HANABI_MOCK_STREAM_HOLD=1
+require_thread t1
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "steer this one"
+key ENTER
+wait_frames 20
+expect_queue_write input after_tool_round steer this one
+type "/queue and this at the end"
+key ENTER
+wait_frames 20
+expect_queued t1 steer this one | and this at the end
+assert_ui queued_send_now_0 hidden=false
+assert_ui queued_edit_1 hidden=false
+assert_ui queued_deliver_now hidden=false
+click_ui queued_remove_0
+wait_frames 30
+expect_queue_write remove_queued
+expect_queued t1 and this at the end
+click_ui queued_send_now_0
+wait_frames 30
+expect_queue_write deliver_queued
+expect_queued t1 none
+mock_release_stream
+wait_frames 40
+expect_backend_message t1 and this at the end

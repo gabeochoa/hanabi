@@ -62,6 +62,7 @@
 #include "pane_geometry.h"
 #include "pane_layout.h"
 #include "pane_state.h"
+#include "bug_report_open.h"
 #include "thread_model.h"
 #include "../ui/status_mark.h"
 #include "../util/prof.h"
@@ -92,6 +93,7 @@
 #include "../ui/text_select.h"
 #include "../ui/inline_image.h"
 #include "../ui/slash_commands.h"
+#include "../ui/slash_rank.h"
 #include "../ui/composer_templates.h"
 #include "../ui/thread_mention.h"
 #include "../ui/scroll_memory.h"
@@ -3088,12 +3090,29 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kDividerW = model::kDividerW;
     static constexpr float kMinimumPaneW = model::kMinimumPaneW;
 
+    static float queued_row_h(const hanabi::composer_queue::Row& row, bool expanded) {
+        if (!expanded) return 34.0f;
+        const std::size_t lines = std::clamp<std::size_t>((row.text.size() + 69) / 70, 2, 8);
+        return 14.0f + static_cast<float>(lines) * 18.0f;
+    }
     static float queue_h(const AppComponent& app, int paneIndex) {
-        const std::string& id =
-            app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))].selectedId;
-        const std::size_t n = std::min<std::size_t>(app.pending_send_count(id), 8);
-        return n == 0 ? 0.0f : 8.0f + static_cast<float>(n) * 34.0f +
-                                    static_cast<float>(n - 1) * 5.0f + 4.0f;
+        const Pane& pane = app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))];
+        if (pane.selectedId.empty()) return 0.0f;
+        const auto rows = app.queue_rows(
+            pane.selectedId, pane.openSession ? &*pane.openSession : nullptr);
+        const bool clear = app.clearConfirming.count(pane.selectedId) != 0 ||
+                           app.clearArmed.count(pane.selectedId) != 0;
+        if (rows.empty() && !clear) return 0.0f;
+        float h = 8.0f + 4.0f;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            if (i != 0) h += 5.0f;
+            h += queued_row_h(rows[i], rows[i].input != 0 &&
+                                           app.expandedQueued.count(rows[i].input) != 0);
+        }
+        if (clear) h += (rows.empty() ? 0.0f : 5.0f) + 34.0f;
+        // Past eight rows, or with one opened, the queue scrolls in a
+        // 300pt window rather than eating the transcript.
+        return std::min(h, 300.0f);
     }
 
     // One card's ground: the shadow, then the pane body below its strip.
@@ -6341,6 +6360,59 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             app.client && app.client->supports_attachments());
     }
 
+    static bool running_for(AppComponent& app, const api::OutgoingTarget& target) {
+        return app.sending_for(target.session_id) || app.should_steer(target);
+    }
+    // One send path for Return, the button, and the verbs that send words.
+    // A running thread's message goes to the server's queue at its stamped
+    // boundary; an idle one streams, because there's a reply to read.
+    static void dispatch_message(AppComponent& app, api::OutgoingMessage message) {
+        const std::string id = message.target.session_id;
+        if (app.clearArmed.count(id) != 0) {
+            app.clearArmed.erase(id);
+            AppComponent::QueueJob job;
+            job.kind = AppComponent::QueueJob::Kind::ExecClear;
+            job.sessionId = id;
+            job.pane = app.clamp_pane(message.target.pane_index);
+            job.message = std::move(message);
+            app.queueJobs.push_back(std::move(job));
+            return;
+        }
+        if (app.client && app.client->supports_server_queue() &&
+            running_for(app, message.target)) {
+            app.send_to_queue(std::move(message));
+        } else if (app.client && app.client->supports_stream()) {
+            app.requestStream = std::move(message);
+        } else {
+            app.requestSend = std::move(message);
+        }
+    }
+    // Let a held edit go: the words given go back to the queue (or out as
+    // an ordinary send when nothing is running any more).
+    static void close_queued_edit(AppComponent& app, const api::OutgoingTarget& target,
+                                  const std::string& words, bool discardUnchangedRead = false) {
+        const auto it = app.heldEdits.find(target.session_id);
+        if (it == app.heldEdits.end()) return;
+        const api::HeldQueuedEdit held = it->second;
+        if (discardUnchangedRead && held.already_read && words == held.original) {
+            app.heldEdits.erase(it);
+            api::disk_cache::clear_held_edit(target.session_id);
+            return;
+        }
+        api::OutgoingMessage message;
+        message.text = words;
+        message.target = target;
+        message.apply = held.apply;
+        message.local_id = api::attachments::make_local_id();
+        if (app.client && app.client->supports_server_queue() && running_for(app, target)) {
+            app.send_to_queue(std::move(message), true);
+        } else {
+            app.heldEdits.erase(it);
+            api::disk_cache::clear_held_edit(target.session_id);
+            dispatch_message(app, std::move(message));
+        }
+    }
+
     static void consume_composer_snapshot(const api::OutgoingMessage& message) {
         if (!message.target.valid()) return;
         auto& state = staged_state(message.target);
@@ -9338,75 +9410,232 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kStripChipTextX = 4.0f + 12.0f + 4.0f;
 
 
+    // Opening a queued message for editing takes it off the server queue
+    // first. That's the whole lifecycle: a run finishing mid-edit can't
+    // send words somebody is still rewriting, Return puts the edit back,
+    // and Escape puts the original back.
+    static bool open_queued_edit(AppComponent& app, int paneIndex,
+                                 const hanabi::composer_queue::Row& row,
+                                 const std::string& stashed) {
+        const auto target = app.composer_target_for(paneIndex);
+        if (target.session_id.empty() || row.input == 0 || !row.full_text) return false;
+        if (app.heldEdits.count(target.session_id) != 0) return false;
+        api::HeldQueuedEdit held;
+        held.session_id = target.session_id;
+        held.input = row.input;
+        held.original = row.text;
+        held.apply = row.apply;
+        held.stashed_draft = stashed;
+        app.heldEdits[target.session_id] = held;
+        api::disk_cache::save_held_edit(held);
+        AppComponent::QueueJob job;
+        job.kind = AppComponent::QueueJob::Kind::Op;
+        job.sessionId = target.session_id;
+        job.pane = paneIndex;
+        job.op = api::QueueOpKind::Remove;
+        job.input = row.input;
+        job.opensEdit = true;
+        app.queueJobs.push_back(std::move(job));
+        auto& state = staged_state(target);
+        state.editingQueued = row.input;
+        state.stashedDraft = stashed;
+        state.replyDraft = row.text;
+        return true;
+    }
+
     void render_queue(UIContext<InputAction>& ctx, Entity& parent,
-                      AppComponent& app, const std::string& id, float paneW) {
-        const auto queued = app.queued_for(id);
-        const std::size_t n = std::min<std::size_t>(queued.size(), 8);
-        for (std::size_t i = 0; i < n; ++i) {
-            const bool last = i + 1 == n;
-            const theme::Color fill = theme::over_opacity(
-                theme::roles().tab_ink, theme::canvas(), 0.045);
-            auto card = div(ctx, mk(parent, 100 + static_cast<int>(i)),
+                      AppComponent& app, int paneIndex, float paneW) {
+        Pane& ownPane = app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))];
+        const std::string id = ownPane.selectedId;
+        if (id.empty()) return;
+        const api::Session* session = ownPane.openSession ? &*ownPane.openSession : nullptr;
+        const auto rows = app.queue_rows(id, session);
+        const int deliverAt = hanabi::composer_queue::last_deliverable(rows);
+        const bool canOps = app.client && app.client->supports_server_queue();
+        int slot = 100;
+        const auto strip = [&](const std::string& words, const char* dbg) {
+            auto card = div(ctx, mk(parent, slot++),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(std::max(0.0f, paneW - 28.0f)), pixels(34)})
-                    .with_margin(Margin{.top = pixels(i == 0 ? 8.0f : 5.0f), .left = pixels(14)})
+                    .with_margin(Margin{.top = pixels(5), .left = pixels(14)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
+                    .with_padding(Padding{.top = pixels(7), .right = pixels(10),
+                                          .bottom = pixels(7), .left = pixels(10)})
+                    .with_custom_background(theme::over_opacity(
+                        theme::roles().tab_ink, theme::canvas(), 0.045))
+                    .with_border(theme::hairline_on(theme::canvas()), pixels(1.0f))
+                    .with_corner_radius(9.0f)
+                    .with_debug_name(dbg));
+            div(ctx, mk(card.ent(), 1),
+                ComponentConfig{}
+                    .with_label(words)
+                    .with_size(ComponentSize{pixels(std::max(30.0f, paneW - 220.0f)), pixels(20)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_debug_name("clear_strip_text"));
+            return card;
+        };
+        const auto small = [&](Entity& card, int cid, const std::string& label, float w,
+                               const std::string& dbg, bool accent = false) {
+            return button(ctx, mk(card, cid),
+                ComponentConfig{}
+                    .with_label(label)
+                    .with_size(ComponentSize{pixels(w), pixels(20)})
+                    .with_margin(Margin{.left = pixels(4)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::canvas()))
+                    .with_custom_text_color(accent ? theme::accent() : theme::text_secondary())
+                    .with_font_size(theme::type::MICRO)
+                    .with_font_weight(theme::type::EMPHASIS)
+                    .with_alignment(TextAlignment::Center)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(6.0f)
+                    .with_debug_name(dbg));
+        };
+
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const auto& row = rows[i];
+            using Kind = hanabi::composer_queue::Kind;
+            const bool expanded = row.input != 0 && app.expandedQueued.count(row.input) != 0;
+            const float h = queued_row_h(row, expanded);
+            const theme::Color fill = theme::over_opacity(
+                theme::roles().tab_ink, theme::canvas(),
+                row.kind == Kind::Outgoing ? 0.06 : 0.045);
+            auto card = div(ctx, mk(parent, slot++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(std::max(0.0f, paneW - 28.0f)), pixels(h)})
+                    .with_margin(Margin{.top = pixels(i == 0 ? 8.0f : 5.0f), .left = pixels(14)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(expanded ? AlignItems::FlexStart : AlignItems::Center)
                     .with_padding(Padding{.top = pixels(7), .right = pixels(10),
                                           .bottom = pixels(7), .left = pixels(10)})
                     .with_custom_background(fill)
                     .with_border(theme::hairline_on(fill), pixels(1.0f))
                     .with_corner_radius(9.0f)
                     .with_debug_name("queued_card_" + std::to_string(i)));
-            div(ctx, mk(card.ent(), 1),
-                ComponentConfig{}
-                    .with_label(queued[i]->message.text)
+            const bool server = row.kind == Kind::Server && canOps;
+            float controls = 10.0f;
+            if (server) controls += 62.0f + 36.0f + 22.0f + (hanabi::composer_queue::expandable(row) ? 40.0f : 0.0f);
+            if (static_cast<int>(i) == deliverAt) controls += paneW < 420.0f ? 24.0f : 86.0f;
+            if (row.kind != Kind::Server) controls += 130.0f;
+            std::string words = row.text;
+            if (words.empty() && !row.files.empty()) words = row.files.front().name;
+            if (!row.author_name.empty()) words = row.author_name + ": " + words;
+            auto textCfg = ComponentConfig{}
+                    .with_label(words)
                     .with_size(ComponentSize{
-                        pixels(std::max(30.0f, paneW - 28.0f - 20.0f - (last ? 110.0f : 30.0f))),
-                        pixels(20)})
+                        pixels(std::max(30.0f, paneW - 48.0f - controls)),
+                        pixels(h - 14.0f)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_primary())
                     .with_font_size(theme::type::INPUT)
                     .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
-                    .with_debug_name("queued_text"));
-            if (last) {
-                auto deliver = button(ctx, mk(card.ent(), 2),
+                    .with_debug_name("queued_text_" + std::to_string(i));
+            if (!expanded) textCfg = textCfg.with_text_overflow(TextOverflow::Ellipsis);
+            if (hanabi::composer_queue::expandable(row) && row.input != 0) {
+                auto text = button(ctx, mk(card.ent(), 1),
+                                   textCfg.with_click_activation(ClickActivationMode::Press));
+                if (text) {
+                    if (expanded) app.expandedQueued.erase(row.input);
+                    else app.expandedQueued.insert(row.input);
+                }
+            } else {
+                div(ctx, mk(card.ent(), 1), textCfg);
+            }
+            if (row.kind == Kind::Held) {
+                div(ctx, mk(card.ent(), 8),
                     ComponentConfig{}
-                        .with_label("Deliver now")
-                        .with_size(ComponentSize{pixels(82), pixels(20)})
+                        .with_label("held while you edit")
+                        .with_size(ComponentSize{pixels(120), pixels(20)})
                         .with_margin(Margin{.left = pixels(10)})
                         .with_transparent_bg()
-                        .with_custom_hover_bg(theme::hover_over(fill))
-                        .with_custom_text_color(theme::accent())
+                        .with_custom_text_color(theme::text_secondary())
                         .with_font_size(theme::type::MICRO)
-                        .with_font_weight(theme::type::EMPHASIS)
                         .with_alignment(TextAlignment::Right)
-                        .with_click_activation(ClickActivationMode::Press)
-                        .with_corner_radius(6.0f)
-                        .with_debug_name("queued_deliver_now"));
-                if (deliver) app.requestInterruptId = id;
+                        .with_debug_name("queued_held_" + std::to_string(i)));
+                continue;
             }
-            const std::uint64_t qid = queued[i]->qid;
-            auto remove = button(ctx, mk(card.ent(), 3),
-                ComponentConfig{}
-                    .with_label(" ")
-                    .with_size(ComponentSize{pixels(18), pixels(18)})
-                    .with_transparent_bg()
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_corner_radius(9.0f)
-                    .with_on_draw_fg(hanabi::icons::draw_fg(
-                        "close", "\xc3\x97", theme::text_secondary(), 12.0f))
-                    .with_debug_name("queued_remove"));
-            if (remove) {
-                app.pendingSendQueue.erase(
-                    std::remove_if(app.pendingSendQueue.begin(), app.pendingSendQueue.end(),
-                                   [&](const AppComponent::PendingSend& q) { return q.qid == qid; }),
-                    app.pendingSendQueue.end());
-                return;
+            if (row.kind == Kind::Outgoing) {
+                div(ctx, mk(card.ent(), 8),
+                    ComponentConfig{}
+                        .with_label("sending\xe2\x80\xa6")
+                        .with_size(ComponentSize{pixels(120), pixels(20)})
+                        .with_margin(Margin{.left = pixels(10)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font_size(theme::type::MICRO)
+                        .with_alignment(TextAlignment::Right)
+                        .with_debug_name("queued_sending_" + std::to_string(i)));
+                continue;
             }
+            if (!canOps) continue;
+            const auto queue_job = [&](api::QueueOpKind op) {
+                AppComponent::QueueJob job;
+                job.kind = AppComponent::QueueJob::Kind::Op;
+                job.sessionId = id;
+                job.pane = paneIndex;
+                job.op = op;
+                job.input = row.input;
+                app.queueJobs.push_back(std::move(job));
+            };
+            if (small(card.ent(), 4, "Send now", 58, "queued_send_now_" + std::to_string(i)))
+                queue_job(api::QueueOpKind::Deliver);
+            // A preview can't seed an edit. The button appears only when
+            // the journal row supplied the whole message.
+            if (row.full_text && small(card.ent(), 5, "Edit", 32, "queued_edit_" + std::to_string(i))) {
+                const auto target = app.composer_target_for(paneIndex);
+                auto& state = staged_state(target);
+                if (state.attachments.empty())
+                    open_queued_edit(app, paneIndex, row, state.replyDraft);
+                else {
+                    app.slashNotice = "Stash the draft's attachments before editing a queued message.";
+                    app.slashNoticePane = paneIndex;
+                }
+            } else if (!row.full_text) {
+                div(ctx, mk(card.ent(), 5),
+                    ComponentConfig{}.with_size(ComponentSize{pixels(36), pixels(20)})
+                        .with_transparent_bg().with_debug_name("queued_edit_absent"));
+            }
+            if (hanabi::composer_queue::expandable(row) &&
+                small(card.ent(), 6, "Copy", 36, "queued_copy_" + std::to_string(i)))
+                hanabi::clipboard::set_text(row.text);
+            if (small(card.ent(), 3, "\xc3\x97", 18, "queued_remove_" + std::to_string(i)))
+                queue_job(api::QueueOpKind::Remove);
+            if (static_cast<int>(i) == deliverAt) {
+                const bool stopping = app.interruptPending;
+                const std::string label = paneW < 420.0f ? std::string("\xe2\x80\xba")
+                                          : stopping ? std::string("Stopping\xe2\x80\xa6")
+                                                     : std::string("Deliver now");
+                if (small(card.ent(), 2, label, paneW < 420.0f ? 20.0f : 82.0f,
+                          "queued_deliver_now", true) && !stopping) {
+                    app.requestInterruptId = id;
+                    app.requestInterruptPane = paneIndex;
+                }
+            }
+        }
+        // /clear stands under the queue, where the reference puts its
+        // recall and clear-context strips.
+        if (app.clearConfirming.count(id) != 0) {
+            auto card = strip("Forget this conversation? The transcript stays.",
+                              "clear_confirm");
+            if (small(card.ent(), 2, "Clear", 48, "clear_confirm_yes", true)) {
+                app.clearConfirming.erase(id);
+                app.clearArmed.insert(id);
+            }
+            if (small(card.ent(), 3, "Cancel", 52, "clear_confirm_no"))
+                app.clearConfirming.erase(id);
+        } else if (app.clearArmed.count(id) != 0) {
+            auto card = strip("Your next message starts fresh. The transcript stays.",
+                              "clear_armed");
+            if (small(card.ent(), 3, "Cancel", 52, "clear_armed_no"))
+                app.clearArmed.erase(id);
         }
     }
 
@@ -9473,6 +9702,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             composerState.persistedReplyDraft = replyDraft;
             composerState.persistedAttachments = composerState.attachments;
             composerState.replyDraftLoaded = true;
+            composerState.lastSlashDraft = replyDraft;
         }
         if (!targetKickoff && !draftKey.empty()) {
             if (const std::string* rescued = app.askRescued.find(draftKey)) {
@@ -9485,6 +9715,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
         model::PaneState& history = composerState;
+        if (!targetKickoff &&
+            app.heldEditsLoaded.insert(composerTarget.session_id).second) {
+            if (const auto held = api::disk_cache::load_held_edit(composerTarget.session_id)) {
+                app.heldEdits[composerTarget.session_id] = *held;
+                history.editingQueued = held->input;
+                history.stashedDraft = held->stashed_draft;
+                if (replyDraft.empty()) replyDraft = held->original;
+            }
+        }
 
         // Consume a welcome-screen suggestion-chip seed into the new-task draft
         // (once). Applies to the new-task composers (kickoff Home composer or
@@ -9652,39 +9891,39 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 (submitted.chord != AppComponent::SendChord::None ||
                  hanabi::enter_sends(Settings::get().get_send_key(),
                                      submitted.withCmd))) {
-                if ((hanabi::slash::is_command_text(submitted.message.text) &&
+                submitted.message.apply = hanabi::send_chords::boundary(
+                    hanabi::send_chords::mode_from_key(Settings::get().get_apply_mode()),
+                    submitted.chord, !target.session_id.empty() && running_for(app, target),
+                    Settings::get().get_send_chords(),
+                    staged_state(target).editingQueued != 0);
+                if (submitted.message.text.empty() && submitted.message.attachments.empty()) {
+                    // Return on an empty box delivers the queue. That's the
+                    // bare interrupt "Deliver now" sends, and with nothing
+                    // held it's honestly nothing.
+                    if (!target.session_id.empty() && owner.openSession &&
+                        !owner.openSession->queue.empty()) {
+                        app.requestInterruptId = target.session_id;
+                        app.requestInterruptPane = paneIndex;
+                    }
+                } else if ((staged_state(target).editingQueued == 0 && staged_state(target).slashArmed &&
+                     hanabi::slash::is_command_text(submitted.message.text) &&
                      !hanabi::slash::sends_as_text(submitted.message.text, app.slashMenuOpen)) ||
                     (app.mentionMenuOpen && app.mentionMenuPane == paneIndex &&
                      hanabi::mention::span_start(submitted.message.text))) {
                     slashSubmit = std::move(submitted);
                 } else if (model::PaneState& qs = staged_state(target);
-                           qs.editingQueued != 0 && app.queued_by_id(qs.editingQueued) != nullptr) {
-                    // A queued message open for editing: Return REWRITES it in
-                    // place -- same place in the queue, no new send -- and the
-                    // composer goes back to the draft the walk started from.
-                    AppComponent::PendingSend* q = app.queued_by_id(qs.editingQueued);
+                           qs.editingQueued != 0 && app.held_edit(target.session_id) != nullptr) {
+                    // Return puts the edit back on the queue. It was taken
+                    // off when editing opened, so nothing sent it meanwhile.
                     const std::string text = submitted.message.text;
-                    if (!q->message.local_id.empty())
-                        api::disk_cache::outbox_remove_message(q->sessionId, q->message.local_id);
-                    q->message.text = text;
-                    q->prompt = text;
-                    api::disk_cache::outbox_add(q->sessionId, q->message);
+                    const std::string stashed = qs.stashedDraft;
                     qs.editingQueued = 0;
                     qs.walkIndex = 0;
-                    if (target == composerTarget) restoreFieldAfterSubmit = qs.stashedDraft;
-                    else qs.replyDraft = qs.stashedDraft;
+                    close_queued_edit(app, target, text, true);
+                    if (target == composerTarget) restoreFieldAfterSubmit = stashed;
+                    else qs.replyDraft = stashed;
                     app.raise_toast("Queued message updated", std::string(),
                                     AppComponent::ToastUndo::None);
-                } else if (submitted.chord == AppComponent::SendChord::QueueThisOne &&
-                           !target.session_id.empty() && (canStream || canSend)) {
-                    remember_composer_snapshot(submitted.message);
-                    consume_composer_snapshot(submitted.message);
-                    api::disk_cache::outbox_add(target.session_id, submitted.message);
-                    app.enqueue_send(target.session_id, std::move(submitted.message));
-                    app.slashNotice =
-                        std::to_string(app.pending_send_count(target.session_id)) + " queued";
-                    app.slashNoticePane = paneIndex;
-                    clearFieldAfterSubmit = target == composerTarget;
                 } else if (canStream || canSend) {
                     remember_composer_snapshot(submitted.message);
                     consume_composer_snapshot(submitted.message);
@@ -9693,11 +9932,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         if (launching.nextAutocompactPct > 0 && submitted.message.launch.autocompactPct == 0)
                             submitted.message.launch.autocompactPct = launching.nextAutocompactPct;
                         launching.nextAutocompactPct = 0;
+                        if (!app.slashTitle.empty()) {
+                            // /title named it; request_kickoff reads the
+                            // typed name field, so put it there first.
+                            app.newThreadName = app.slashTitle;
+                            app.slashTitle.clear();
+                        }
                         app.request_kickoff(std::move(submitted.message));
-                    } else if (canStream)
-                        app.requestStream = std::move(submitted.message);
-                    else
-                        app.requestSend = std::move(submitted.message);
+                    } else {
+                        dispatch_message(app, std::move(submitted.message));
+                    }
                     clearFieldAfterSubmit = target == composerTarget;
                 }
             }
@@ -9708,15 +9952,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool sending = targetKickoff ? app.kickoffPending
                                             : app.sending_for(openId);
         const bool hasText = !replyDraft.empty();
-        const size_t queued = targetKickoff ? 0 : app.pending_send_count(openId);
+        const size_t queued = targetKickoff ? 0
+            : app.queue_rows(openId, ownPane.openSession ? &*ownPane.openSession : nullptr).size();
+        const bool hasContent = hasText || !composerState.attachments.empty();
         // The loader QUEUES a send that arrives while one is in flight (FIFO,
         // drained when the current turn finishes), so Send stays enabled during
         // a send — you can line up the next message. Only truly-unavailable
         // (no backend / empty field) disables it. Kickoff needs supports_send
         // (create_session shares the chat_path) and no in-flight kickoff.
         const bool sendEnabled =
-            targetKickoff ? (canSend && hasText && !app.kickoffPending)
-                          : (canSend && hasText && !brake.refuses_input);
+            targetKickoff ? (canSend && hasContent && !app.kickoffPending)
+                          : (canSend && hasContent && !brake.refuses_input);
 
         // Center the composer's CONTENT under the reading column. Two numbers,
         // not one, because Puffin's composer is a column inside a column: the
@@ -9794,19 +10040,23 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The dock's bands, in drawing order. Queue stands above the dock
         // surface on the smoke; shelf, field, hairline and toolbar are the
         // opaque dock itself (3 + 56 + 1 + 6 + 24 + 8 = 98 at rest).
-        auto band = [&](int id, float h, theme::Color ground, const char* dbg) {
-            return div(ctx, mk(bar.ent(), id),
-                ComponentConfig{}
+        auto band = [&](int id, float h, theme::Color ground, const char* dbg,
+                        bool scroll = false) {
+            auto cfg = ComponentConfig{}
                     .with_size(ComponentSize{percent(1.0f), pixels(h)})
                     .with_flex_direction(FlexDirection::Column)
-                    .with_flex_wrap(FlexWrap::NoWrap)
-                    .with_overflow(Overflow::Hidden)
+                    .with_flex_wrap(FlexWrap::NoWrap);
+            if (scroll) cfg = cfg.with_overflow(Overflow::Scroll, Axis::Y);
+            else cfg = cfg.with_overflow(Overflow::Hidden);
+            return div(ctx, mk(bar.ent(), id),
+                cfg
                     .with_custom_background(ground)
                     .with_roundness(0.0f)
                     .with_debug_name(cname(dbg)));
         };
-        auto queueBand = band(10, queueH, theme::Color{0, 0, 0, 0}, "composer_queue");
-        render_queue(ctx, queueBand.ent(), app, ownPane.selectedId, paneW);
+        auto queueBand = band(10, queueH, theme::Color{0, 0, 0, 0}, "composer_queue",
+                              queueH >= 300.0f);
+        render_queue(ctx, queueBand.ent(), app, paneIndex, paneW);
         const bool wasFocused = composerFocusedLast_[static_cast<std::size_t>(paneIndex)];
         const theme::Color dockGround = wasFocused
             ? theme::over_opacity(theme::roles().stripe, theme::roles().dock, 0.02)
@@ -10181,7 +10431,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 caption = "Uploading…";
         }
         else if (history.editingQueued != 0)
-            caption = "Editing a queued message \xc2\xb7 Return saves it \xc2\xb7 \xe2\x86\x93 goes back";
+            caption = "Editing this message \xe2\x80\x94 Return saves it, Esc cancels";
         else if (sending && queued > 0)
             caption = "sending\xe2\x80\xa6  \xc2\xb7  " +
                       std::to_string(queued) + " queued";
@@ -10578,7 +10828,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name(cname("composer_row")));
 
-        const bool stopBeside = steerMode && !brake.refuses_input && hasText &&
+        const bool stopBeside = steerMode && !brake.refuses_input && hasContent &&
                                 !targetKickoff && app.client &&
                                 app.client->supports_interrupt();
         const float inputRoom = paneW - 4.0f; (void)stopBeside;
@@ -10733,6 +10983,23 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                         replyDraft, edit_actions::app_clipboard());
             if (st.text() != replyDraft) st.cursor_position = replyDraft.size();
         }
+        // Command-Shift-Return, read before the widget sees it: the text
+        // area turns every Shift+Return into a newline and never calls the
+        // submit listener, so this chord has nowhere else to live. The
+        // newline it goes on to insert is cleared with the sent draft.
+        if (Settings::get().get_send_chords() &&
+            composerFocusedLast_[static_cast<std::size_t>(paneIndex)] &&
+            hanabi::keys::pressed(hanabi::keys::kEnter) &&
+            hanabi::send_chords::classify(hanabi::keys::cmd_or_ctrl_down(),
+                                          hanabi::keys::shift_down(),
+                                          hanabi::keys::option_down()) ==
+                hanabi::send_chords::Chord::OtherWay) {
+            AppComponent::ComposerSubmission submitted;
+            submitted.message = snapshot_composer_message(app, replyDraft, composerTarget);
+            submitted.withCmd = true;
+            submitted.chord = hanabi::send_chords::Chord::OtherWay;
+            app.composerSubmit = std::move(submitted);
+        }
         auto inputRes = afterhours::ui::imm::text_area(
             ctx, composerEp, replyDraft,
             ComponentConfig{}
@@ -10753,7 +11020,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_corner_radius(7.0f)
                 .with_debug_name(cname("composer_reply_input")));
         ctx.theme.font_muted = savedMuted;
-
         // The two things text_area does to this field that text_input did
         // not, undone: it paints an opaque Theme::Usage::Secondary fill over
         // the caller's with_transparent_bg (gap #262), and it draws no focused
@@ -10969,9 +11235,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         //
         // Typing anything at all retires the last command's notice; it is a
         // reply to one keystroke, not a state the strip should keep.
-        if (replyDraft != composerState.lastSlashDraft &&
-            app.slashNoticePane == paneIndex)
-            app.slashNotice.clear();
+        // The widget takes its input in a later system, so typing shows
+        // up as this frame's draft differing from last frame's. A paste
+        // says so itself (the chord system saw Command-V), and a restored
+        // draft starts as last frame's, so neither arms a command.
+        if (replyDraft != composerState.lastSlashDraft) {
+            const std::string& before = composerState.lastSlashDraft;
+            if (replyDraft.empty() || replyDraft.front() != '/')
+                composerState.slashArmed = false;
+            else if (before.empty() || before.front() != '/')
+                composerState.slashArmed = !app.composerPastePending;
+            if (app.slashNoticePane == paneIndex) app.slashNotice.clear();
+            app.composerPastePending = false;
+        }
         // Putting the caret back in the composer. The focusable element is
         // the text_input's inner FIELD, not the wrapper this call returns:
         // focus set on the wrapper is dropped at end of frame, because only
@@ -11016,18 +11292,122 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .was_focused = true;
         }
 
-        const std::vector<const hanabi::slash::Command*> slashRows =
-            hanabi::slash::filter(replyDraft);
-        // Saved templates follow the built-in verbs, the reference's order
-        // (BUILT-IN, then TEMPLATES). One index runs over both lists.
-        const std::vector<const hanabi::templates::Template*> templateRows =
-            hanabi::templates::offered(replyDraft, Settings::get().get_templates());
+        const auto slash_context = [&](const api::OutgoingTarget& target) {
+            hanabi::slash::Context c;
+            const Pane& owner = app.panes[static_cast<std::size_t>(app.clamp_pane(target.pane_index))];
+            const api::Session* s = owner.openSession &&
+                                            owner.openSession->summary.id == target.session_id
+                                        ? &*owner.openSession : nullptr;
+            c.live = s != nullptr;
+            c.writable = s != nullptr && !api::access_is_read_only(s->access);
+            c.running = !target.session_id.empty() && running_for(app, target);
+            c.native = s == nullptr || s->model.harness.empty() || s->model.harness == "native";
+            c.claude_code = s != nullptr && s->model.harness == "claude_code";
+            c.owner = s != nullptr && (api::access_is_owner(s->access) ||
+                                       s->access == api::SessionAccess::Unknown);
+            c.sensitive_gate = app.sensitiveGate == AppComponent::Gate::Admitted;
+            c.clear_slot_free = app.clearConfirming.count(target.session_id) == 0 &&
+                                app.clearArmed.count(target.session_id) == 0;
+            if (s != nullptr) {
+                c.capabilities_advertised = s->capabilities_advertised;
+                c.capabilities = s->capabilities;
+            }
+            return c;
+        };
+        const hanabi::slash::Context slashCtx = slash_context(composerTarget);
+        const bool slashChoosing = composerState.slashArmed &&
+                                   hanabi::slash::is_command_text(replyDraft) &&
+                                   replyDraft.find(' ') == std::string::npos &&
+                                   replyDraft.find('\n') == std::string::npos;
+        const bool draftSections = slashChoosing && replyDraft == "/draft";
+        if (slashChoosing && !openId.empty()) {
+            auto& catalog = app.skillCatalogs[openId];
+            if (catalog.state == AppComponent::SkillCatalog::State::Unknown)
+                catalog.state = AppComponent::SkillCatalog::State::Pending;
+        }
+        std::vector<hanabi::slash_rank::Row> menuRows;
+        if (slashChoosing) {
+            using namespace hanabi::slash_rank;
+            const std::int64_t nowUnix = static_cast<std::int64_t>(std::time(nullptr));
+            const auto usage_of = [&](const std::string& name) {
+                const auto it = Settings::get().get_slash_usage().find(name);
+                return it == Settings::get().get_slash_usage().end()
+                           ? 0.0
+                           : decayed(it->second.score, it->second.updated, nowUnix);
+            };
+            std::vector<Row> all;
+            int order = 0;
+            for (std::size_t i = 0; i < hanabi::slash::all().size(); ++i) {
+                const auto& c = hanabi::slash::all()[i];
+                const std::string why = hanabi::slash::refusal(c.name, slashCtx);
+                all.push_back({Kind::Builtin, std::string(c.name), std::string(c.arg),
+                               why.empty() ? std::string(c.blurb) : why,
+                               why.empty() ? "Built-in" : "Unavailable", why,
+                               static_cast<int>(i), usage_of(std::string(c.name)), order++});
+            }
+            for (std::size_t i = 0; i < Settings::get().get_templates().size(); ++i) {
+                const auto& t = Settings::get().get_templates()[i];
+                all.push_back({Kind::Template, t.name, "",
+                               hanabi::templates::first_line(t.text), "Template", "",
+                               static_cast<int>(i), usage_of(t.name), order++});
+            }
+            // A ready session catalog replaces the legacy rows whole, so a
+            // skill its author hid no longer appears. Pending or failed
+            // offers none of them rather than a list nobody vouched for.
+            const auto catalogIt = app.skillCatalogs.find(openId);
+            const auto catalogState = catalogIt == app.skillCatalogs.end()
+                                          ? AppComponent::SkillCatalog::State::Unknown
+                                          : catalogIt->second.state;
+            if (catalogState == AppComponent::SkillCatalog::State::Ready) {
+                for (std::size_t i = 0; i < catalogIt->second.rows.size(); ++i) {
+                    const auto& e = catalogIt->second.rows[i];
+                    all.push_back({e.kind == "command" ? Kind::WorkspaceCommand : Kind::Skill,
+                                   e.name, e.argument_hint, e.description,
+                                   e.kind == "command" ? "Workspace" : "Skill", "",
+                                   static_cast<int>(i), usage_of(e.name), order++});
+                }
+            } else if (catalogState == AppComponent::SkillCatalog::State::Absent &&
+                       ownPane.openSession) {
+                // Older servers keep the legacy menu: what this
+                // conversation already invoked, most-used first.
+                std::vector<std::pair<std::string, int>> invoked;
+                for (const auto& m : ownPane.openSession->messages) {
+                    if (m.kind != api::EventKind::Skill || m.subtitle.empty()) continue;
+                    const auto it = std::find_if(invoked.begin(), invoked.end(),
+                                                 [&](const auto& v) { return v.first == m.subtitle; });
+                    if (it == invoked.end()) invoked.push_back({m.subtitle, 1});
+                    else ++it->second;
+                }
+                std::stable_sort(invoked.begin(), invoked.end(),
+                                 [](const auto& a, const auto& b) { return a.second > b.second; });
+                for (const auto& [name, n] : invoked)
+                    all.push_back({Kind::Skill, name, "",
+                                   n == 1 ? "Invoked once in this conversation"
+                                          : "Invoked " + std::to_string(n) + " times in this conversation",
+                                   "Skill", "", -1, usage_of(name), order++});
+            }
+            if (draftSections) {
+                all.push_back({Kind::SavedDrafts, "draft", "",
+                               "Drafts are no longer saved to your account. Unsent text stays on this Mac.",
+                               "", "", -1, 0.0, order});
+                // Sectioned, in shelf order. The saved-drafts row is not
+                // shadowed by the verb it explains.
+                menuRows = rank(all, "");
+                std::stable_sort(menuRows.begin(), menuRows.end(),
+                                 [](const Row& a, const Row& b) {
+                                     return static_cast<int>(a.kind) < static_cast<int>(b.kind);
+                                 });
+                menuRows.push_back(all.back());
+            } else {
+                menuRows = rank(all, replyDraft.substr(1));
+            }
+        }
         // `@` mentions share the menu (one list over one composer, one set of
         // keys), offered only when the draft is not a slash command.
         // Walked only when the draft (with an open `@`), the catalog or the
         // thread changes -- not every frame a query sits in the box.
         static const std::vector<hanabi::mention::Row> kNoMentions;
-        const bool mentionAsked = slashRows.empty() && templateRows.empty() &&
+        const bool mentionAsked = menuRows.empty() &&
                                   hanabi::mention::span_start(replyDraft).has_value();
         if (mentionAsked &&
             (mentionMemo_.draft != replyDraft ||
@@ -11046,7 +11426,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         const std::vector<hanabi::mention::Row>& mentionRows =
             mentionAsked ? mentionMemo_.rows : kNoMentions;
-        const int slashCount = static_cast<int>(slashRows.size() + templateRows.size() +
+        const int slashCount = static_cast<int>(menuRows.size() +
                                                 mentionRows.size());
         bool slashOpen = slashCount > 0 && replyDraft != app.slashDismissedFor;
         if (app.escape == EscapeIntent::CloseSlashMenu && slashOpen) {
@@ -11125,6 +11505,66 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
 
+        // The ghost is paint only. Tab is the one key that turns a concrete
+        // example into selected field text; Enter still completes or runs
+        // the verb alone.
+        {
+            const std::string ghost = composerState.slashArmed
+                                          ? hanabi::slash::ghost(replyDraft, slashCtx)
+                                          : "";
+            if (!ghost.empty()) {
+                const std::string shown =
+                    (replyDraft.empty() || replyDraft.back() == ' ' ? "" : " ") + ghost;
+                const std::string draftAt = replyDraft;
+                div(ctx, mk(inputWrap.ent(), 3),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{percent(1.0f), pixels(29.0f)})
+                        .with_absolute_position()
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_render_layer(3)
+                        .with_on_draw_fg([shown, draftAt](RectangleType rect) {
+                            const float px = theme::type::INPUT;
+                            const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
+                            afterhours::draw_text(
+                                shown.c_str(),
+                                rect.x + 12.0f + theme::text_px(draftAt, px), ty - 6.0f,
+                                px, theme::text_faint());
+                        })
+                        .with_debug_name(cname("composer_slash_ghost")));
+            }
+            const hanabi::slash::Command* tabCmd = nullptr;
+            if (composerState.slashArmed && hanabi::slash::is_command_text(replyDraft)) {
+                const auto parsed = hanabi::slash::parse(replyDraft);
+                if (parsed.args.empty()) tabCmd = hanabi::slash::find(parsed.verb);
+                if (tabCmd == nullptr && slashOpen && app.slashMenuIndex >= 0 &&
+                    app.slashMenuIndex < static_cast<int>(menuRows.size()) &&
+                    menuRows[static_cast<std::size_t>(app.slashMenuIndex)].kind ==
+                        hanabi::slash_rank::Kind::Builtin)
+                    tabCmd = &hanabi::slash::all()[static_cast<std::size_t>(
+                        menuRows[static_cast<std::size_t>(app.slashMenuIndex)].index)];
+            }
+            if (tabCmd != nullptr && !tabCmd->example.empty() &&
+                hanabi::slash::refusal(tabCmd->name, slashCtx).empty() && composerFocused &&
+                hanabi::keys::pressed(hanabi::keys::kTab) && !hanabi::keys::shift_down()) {
+                const std::string prefix = "/" + std::string(tabCmd->name) + " ";
+                const std::string text = prefix + std::string(tabCmd->example);
+                set_field(text);
+                composerState.slashArmed = true;
+                composerState.tabExample = text;
+                if (inputRes.ent().has<afterhours::text_input::HasTextAreaState>()) {
+                    auto& st = inputRes.ent().get<afterhours::text_input::HasTextAreaState>();
+                    st.selection_anchor = prefix.size();
+                    st.cursor_position = text.size();
+                }
+                refocus_field();
+                app.refocusComposer = true;  // after Tab traversal has its say
+            }
+            if (!composerState.tabExample.empty() && replyDraft != composerState.tabExample)
+                composerState.tabExample.clear();
+        }
+
         // A refused create put the text and the ordered files back in this
         // composer's slot; this is where the field itself catches up. Once,
         // and only in the composer the message was typed in.
@@ -11142,6 +11582,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // that carries it out -- there is one composer, so there is one Escape.
         model::retire_stale_arm(app.composerEscape, composerStateKey,
                                 escapeIn.identity(), escapeIn.now_ms);
+        if (app.escape == EscapeIntent::ClearTranscript && escapeFieldFocused &&
+            history.editingQueued != 0 && app.held_edit(openId) != nullptr) {
+            // Escape re-queues the original, exactly as it was taken off.
+            const std::string original = app.held_edit(openId)->original;
+            const std::string stashed = history.stashedDraft;
+            history.editingQueued = 0;
+            close_queued_edit(app, composerTarget, original, true);
+            set_field(stashed);
+            refocus_field();
+            app.escape = EscapeIntent::None;
+        }
         if (app.escape == EscapeIntent::ClearTranscript && escapeFieldFocused) {
             // A notice on screen is transient UI: Escape spends itself
             // dismissing it, exactly as it does on a menu, and the draft is
@@ -11212,73 +11663,208 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             app.serverDrafts.picked.reset();
         }
 
-        const auto run_slash = [&](const hanabi::slash::Parsed& p,
+        const auto run_slash = [&](hanabi::slash::Parsed p,
                                    const std::string& typed,
                                    const api::OutgoingTarget& target,
                                    const api::OutgoingMessage* captured) {
+            if (!staged_state(target).tabExample.empty() &&
+                typed == staged_state(target).tabExample) {
+                staged_state(target).tabExample.clear();
+                p.args.clear();
+            }
+            const auto notice = [&](const std::string& words, bool keep = true) {
+                app.slashNotice = words;
+                app.slashNoticePane = target.pane_index;
+                set_target_field(target, keep ? typed : "");
+            };
+            const auto words_message = [&](const std::string& text) {
+                api::OutgoingMessage message =
+                    captured != nullptr ? *captured
+                                        : snapshot_composer_message(app, text, target);
+                message.text = text;
+                return message;
+            };
+            const auto note_use = [&](const std::string& name) {
+                const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+                const auto it = Settings::get().get_slash_usage().find(name);
+                Settings::get().note_slash_use(
+                    name, now,
+                    it == Settings::get().get_slash_usage().end()
+                        ? 0.0
+                        : hanabi::slash_rank::decayed(it->second.score, it->second.updated, now));
+            };
             const hanabi::slash::Command* cmd = hanabi::slash::find(p.verb);
-            // A saved template: its text goes in the box, nothing is sent.
-            // Typed in full and Entered, it is the same act as picking it.
             if (cmd == nullptr && p.args.empty()) {
                 if (const auto* tpl = hanabi::templates::find(
                         p.verb, Settings::get().get_templates())) {
+                    note_use(tpl->name);
                     app.slashNotice.clear();
                     set_target_field(target, tpl->text);
                     return;
                 }
             }
             if (cmd == nullptr) {
-                app.slashNotice = "/" + p.verb + " is not a command";
-                app.slashNoticePane = target.pane_index;
-                set_target_field(target, typed);
-                return;
-            }
-            // /model and /effort open the ONE panel (the reference's: effort
-            // is a section of the model panel), owned by the pane that typed.
-            if (cmd->name == "model" || cmd->name == "effort") {
-                app.modelPopoverOpen = true;
-                app.composerPopoverPane = target.pane_index;
+                // Unknown words are how skills and workspace commands run.
+                // On New Chat a bare token has no session to invoke in, so
+                // it gets the sentence instead of a conversation nobody
+                // meant to start.
+                if (target.session_id.empty() && p.args.empty()) {
+                    notice("No command or skill named /" + p.verb +
+                           " here. Pick from the / menu, or add your message after it.");
+                    return;
+                }
+                note_use(p.verb);
+                api::OutgoingMessage message = words_message(typed);
+                remember_composer_snapshot(message);
+                consume_composer_snapshot(message);
+                if (target.session_id.empty()) app.request_kickoff(std::move(message));
+                else dispatch_message(app, std::move(message));
                 app.slashNotice.clear();
                 set_target_field(target, "");
                 return;
             }
-            if (cmd->name == "sensitive-experimental") {
-                // The reference's verb (kt-57m3): on New Thread it starts a
-                // thread born Sensitive with the typed first message. Inside
-                // a thread the switch is a server control-mode change this
-                // client has no call for, so it says so and points at the
-                // start instead of pretending to switch.
-                if (p.args.empty()) {
-                    app.slashNotice = "Usage: /sensitive-experimental <first message>";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+            const hanabi::slash::Context ctx2 = slash_context(target);
+            if (const std::string why = hanabi::slash::refusal(cmd->name, ctx2);
+                !why.empty()) {
+                notice(why);
+                return;
+            }
+            note_use(std::string(cmd->name));
+            const std::string name(cmd->name);
+
+            if (name == "new") {
+                if (p.args.empty() && (captured == nullptr || captured->attachments.empty())) {
+                    app.requestNewThread = true;
+                    app.slashNotice.clear();
+                    set_target_field(target, "");
                     return;
                 }
+                if (app.kickoffPending) { notice("Still starting this conversation."); return; }
+                api::OutgoingMessage message = words_message(p.args);
+                message.target = {target.pane_index, "", "__kickoff__"};
+                remember_composer_snapshot(message);
+                consume_composer_snapshot(captured != nullptr ? *captured : message);
+                app.request_kickoff(std::move(message));
+                app.slashNotice.clear();
+                set_target_field(target, "");
+                return;
+            }
+            if (name == "compact") {
+                api::CompactionRequest req;
+                if (const auto* g = app.compaction_gesture(target.session_id);
+                    g != nullptr && !g->last.idempotency_key.empty())
+                    req = g->last;
+                else
+                    req.idempotency_key = api::attachments::make_local_id();
+                req.apply = Settings::get().get_apply_mode();
+                req.instructions = p.args;
+                app.requestCompaction =
+                    AppComponent::CompactionAsk{target.session_id, target.pane_index, req};
+                notice("Compacting\xe2\x80\xa6", false);
+                return;
+            }
+            if (name == "clear") {
+                app.clearConfirming.insert(target.session_id);
+                app.slashNotice.clear();
+                set_target_field(target, p.args);
+                return;
+            }
+            if (name == "rename" || name == "title") {
+                const std::size_t nl = p.args.find('\n');
+                const std::string title = p.args.substr(0, nl);
+                const std::string rest =
+                    name == "title" && nl != std::string::npos ? p.args.substr(nl + 1) : "";
+                if (title.empty()) {
+                    notice(name == "rename" ? "Type the new name after /rename."
+                                            : "Type the new name after /title.");
+                    return;
+                }
+                if (target.session_id.empty()) {
+                    // New Chat: the name rides the create, and the lines
+                    // after it are the first message.
+                    app.slashTitle = title;
+                    if (rest.empty()) {
+                        app.newThreadName = title;
+                        notice("This chat will be called " + title + ".", false);
+                        return;
+                    }
+                    api::OutgoingMessage message = words_message(rest);
+                    remember_composer_snapshot(message);
+                    consume_composer_snapshot(message);
+                    app.newThreadName = app.slashTitle;
+                    app.slashTitle.clear();
+                    app.request_kickoff(std::move(message));
+                    app.slashNotice.clear();
+                    set_target_field(target, "");
+                    return;
+                }
+                if (app.renamePending || !app.requestRenameId.empty()) {
+                    notice("A rename is already in flight.");
+                    return;
+                }
+                app.requestRenameId = target.session_id;
+                app.requestRenameTitle = title;
+                app.requestRenamePane = target.pane_index;
+                app.renamePending = true;
+                if (!rest.empty()) {
+                    api::OutgoingMessage message = words_message(rest);
+                    remember_composer_snapshot(message);
+                    consume_composer_snapshot(message);
+                    dispatch_message(app, std::move(message));
+                }
+                notice("Renaming\xe2\x80\xa6", false);
+                return;
+            }
+            if (name == "draft") {
+                notice("Drafts are no longer saved to your account. Unsent text stays on this Mac.",
+                       false);
+                return;
+            }
+            if (name == "feedback") {
+                open_bug_report(app, "composer");
+                if (!p.args.empty()) app.bugReportText = p.args;
+                app.slashNotice.clear();
+                set_target_field(target, "");
+                return;
+            }
+            if (name == "mode" || name == "fast") {
+                if (name == "fast") {
+                    if (captured != nullptr && !captured->attachments.empty()) {
+                        notice("/fast cannot carry attachments or pasted content. Send or remove them first.");
+                        return;
+                    }
+                    if (p.args != "on" && p.args != "off") {
+                        notice("Usage: /fast <on | off>");
+                        return;
+                    }
+                } else if (p.args != "plan" && p.args != "manual") {
+                    notice("Usage: /mode <plan | manual>");
+                    return;
+                }
+                api::OutgoingMessage message = words_message(typed);
+                consume_composer_snapshot(message);
+                dispatch_message(app, std::move(message));
+                app.slashNotice.clear();
+                set_target_field(target, "");
+                return;
+            }
+            if (name == "sensitive-experimental") {
                 if (!target.session_id.empty()) {
-                    app.slashNotice =
-                        "This thread can't be switched to sensitive mode from here. "
-                        "Start a new thread in sensitive mode instead.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+                    AppComponent::QueueJob job;
+                    job.kind = AppComponent::QueueJob::Kind::SwitchSensitive;
+                    job.sessionId = target.session_id;
+                    job.pane = target.pane_index;
+                    app.queueJobs.push_back(std::move(job));
+                    notice("Switching this session to sensitive mode\xe2\x80\xa6", false);
                     return;
                 }
-                if (app.sensitiveGate != AppComponent::Gate::Admitted) {
-                    app.slashNotice =
-                        "Starting a thread in sensitive mode needs the sensitive-mode rollout.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+                if (app.kickoffPending) { notice("Still starting this conversation."); return; }
+                if (p.args.empty()) {
+                    app.newThreadBornSensitive = true;
+                    notice("This thread will start in sensitive mode.", false);
                     return;
                 }
-                if (app.kickoffPending) {
-                    app.slashNotice = "Still starting this conversation.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                api::OutgoingMessage message =
-                    captured != nullptr ? *captured
-                                        : snapshot_composer_message(app, p.args, target);
-                message.text = p.args;
+                api::OutgoingMessage message = words_message(p.args);
                 remember_composer_snapshot(message);
                 consume_composer_snapshot(message);
                 app.newThreadBornSensitive = true;
@@ -11288,272 +11874,129 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 set_target_field(target, "");
                 return;
             }
-            if (cmd->name == "knot") {
-                if (p.args.empty()) {
-                    app.slashNotice = "Type what needs doing after /knot.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                if (target.session_id.empty()) {
-                    app.slashNotice = "Open a thread to link the knot to, or file it from the web.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
+            if (name == "knot") {
+                if (p.args.empty()) { notice("Type what needs doing after /knot."); return; }
                 if (app.knotPending || !app.requestKnotText.empty()) {
-                    app.slashNotice = "A knot is already being filed.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+                    notice("A knot is already being filed.");
                     return;
                 }
-                // Filed as the person at the keyboard, linked to this thread
-                // (knots_system.h); nothing is sent to the agent.
                 app.requestKnotText = p.args;
                 app.requestKnotSession = target.session_id;
                 app.requestKnotPane = target.pane_index;
-                app.slashNotice = "Filing the knot\xe2\x80\xa6";
-                app.slashNoticePane = target.pane_index;
-                set_target_field(target, "");
+                notice("Filing the knot\xe2\x80\xa6", false);
                 return;
             }
-            if (cmd->name == "fork") {
-                // The reference's /fork: a plain server-side fork with no
-                // seeded prompt -- the sidebar Fork action's exact request
-                // (requestForkMessage stays empty, so the loader calls
-                // Client::fork_session). /btw <question> is the spelling
-                // that seeds the fork with a prompt.
-                if (!p.args.empty()) {
-                    app.slashNotice = "Type just /fork, or /btw <question> to fork with a prompt.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+            if (name == "fork" || name == "btw") {
+                if (name == "btw" && p.args.empty()) {
+                    notice("Type a question after /btw.");
                     return;
                 }
-                if (target.session_id.empty()) {
-                    app.slashNotice = "Open a thread to fork.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+                if (name == "fork" && p.args.empty() && ctx2.running) {
+                    notice("Wait for the current run to finish.");
                     return;
                 }
                 if (!app.client || !app.client->supports_fork()) {
-                    app.slashNotice = "This backend does not support forks.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+                    notice("This connection does not offer this command.");
                     return;
                 }
                 if (app.forkPending || !app.requestForkSourceId.empty()) {
-                    app.slashNotice = "A fork is already being created.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+                    notice("A fork is already being created.");
                     return;
                 }
                 app.requestForkSourceId = target.session_id;
-                app.requestForkMessage.reset();
-                app.requestForkTitle.clear();
                 app.requestForkPane = target.pane_index;
-                app.slashNotice = "Forking\xe2\x80\xa6";
-                app.slashNoticePane = target.pane_index;
-                set_target_field(target, "");
+                if (p.args.empty()) {
+                    app.requestForkMessage.reset();
+                    app.requestForkTitle.clear();
+                    notice("Forking\xe2\x80\xa6", false);
+                } else {
+                    api::OutgoingMessage message = words_message(p.args);
+                    remember_composer_snapshot(message);
+                    consume_composer_snapshot(message);
+                    app.requestForkMessage = std::move(message);
+                    app.requestForkTitle = name == "btw" ? hanabi::slash::btw_title(p.args) : "";
+                    app.forkRestoreDraft = typed;
+                    app.forkRestoreSessionId = target.session_id;
+                    notice(name == "btw" ? "Creating BTW fork\xe2\x80\xa6" : "Forking\xe2\x80\xa6",
+                           false);
+                }
                 return;
             }
-            if (cmd->name == "btw") {
-                if (p.args.empty()) {
-                    app.slashNotice = "Type a question after /btw.";
-                app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+            if (name == "queue") {
+                if (p.args.empty()) { notice("Type the message to queue after /queue."); return; }
+                if (hanabi::slash::is_command_text(p.args)) {
+                    notice("/queue can't queue another command. Send the command itself.");
                     return;
                 }
-                if (target.session_id.empty()) {
-                    app.slashNotice =
-                        "Open a writable session before using /btw.";
-                    set_target_field(target, typed);
-                    return;
-                }
-                if (!app.client || !app.client->supports_fork()) {
-                    app.slashNotice =
-                        "This backend does not support BTW forks.";
-                    set_target_field(target, typed);
-                    return;
-                }
-                if (app.forkPending || !app.requestForkSourceId.empty()) {
-                    app.slashNotice = "A fork is already being created.";
-                app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                api::OutgoingMessage message =
-                    captured != nullptr
-                        ? *captured
-                        : snapshot_composer_message(app, p.args, target);
-                message.text = p.args;
+                api::OutgoingMessage message = words_message(p.args);
+                message.apply = api::Apply::EndOfTurn;
                 remember_composer_snapshot(message);
                 consume_composer_snapshot(message);
-                app.requestForkSourceId = target.session_id;
-                app.requestForkMessage = std::move(message);
-                app.requestForkTitle = hanabi::slash::btw_title(p.args);
-                app.requestForkPane = target.pane_index;
-                app.forkRestoreDraft = typed;
-                app.forkRestoreSessionId = target.session_id;
-                app.slashNotice = "Creating BTW fork\xe2\x80\xa6";
-                app.slashNoticePane = target.pane_index;
-                set_target_field(target, "");
+                const bool busy = running_for(app, target);
+                dispatch_message(app, std::move(message));
+                notice(busy ? "Queued for the end of the turn" : "Sent", false);
                 return;
             }
-            if (!cmd->runnable) {
-                app.slashNotice =
-                    "/" + std::string(cmd->name) + " \xe2\x80\x94 " +
-                    std::string(cmd->unwired);
-                set_target_field(target, typed);
-                return;
-            }
-            if (cmd->name == "title") {
-                if (p.args.empty()) {
-                    app.slashNotice = "Type the new name after /title.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
+            if (name == "model" || name == "effort" || name == "autocompact") {
+                if (app.requestSessionOptions || app.tuningFuture.valid()) {
+                    notice("Waiting for the server to confirm the last change.");
                     return;
                 }
-                if (target.session_id.empty()) {
-                    app.slashNotice = "Open a thread to rename.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                if (!app.client || !app.client->supports_rename()) {
-                    app.slashNotice = "This backend cannot rename a conversation.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                if (app.renamePending || !app.requestRenameId.empty()) {
-                    app.slashNotice = "A rename is already in flight.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                app.requestRenameId = target.session_id;
-                app.requestRenameTitle = p.args;
-                app.requestRenamePane = target.pane_index;
-                app.renamePending = true;
-                app.slashNotice = "Renaming\xe2\x80\xa6";
-                app.slashNoticePane = target.pane_index;
-                set_target_field(target, "");
-                return;
-            }
-            if (cmd->name == "draft") {
-                if (!app.client || !app.client->supports_web_routes()) {
-                    app.slashNotice = "This backend keeps no saved drafts.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                auto& sd = app.serverDrafts;
-                sd.open = true;
-                sd.pane = target.pane_index;
-                sd.rows.clear();
-                sd.note.clear();
-                if (!sd.future.valid()) {
-                    sd.pending = true;
-                    std::shared_ptr<api::Client> c = app.client;
-                    sd.future = std::async(std::launch::async,
-                                           [c] { return c->web_call("GET", api::drafts::kPath, ""); });
-                }
-                app.slashNotice.clear();
-                set_target_field(target, "");
-                return;
-            }
-            if (cmd->name == "autocompact") {
-                Pane& owner = app.panes[static_cast<std::size_t>(target.pane_index)];
-                const bool onSession = !target.session_id.empty() && owner.openSession &&
-                                       owner.openSession->summary.id == target.session_id;
-                if (p.args.empty()) {
-                    app.slashNotice =
-                        onSession ? hanabi::slash_extras::session_autocompact_notice(
-                                        owner.openSession->model.autocompact_pct,
-                                        Settings::get().get_account_autocompact())
-                                  : hanabi::slash_extras::autocompact_notice(
-                                        owner.nextAutocompactPct, Settings::get().get_account_autocompact());
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, "");
-                    return;
-                }
-                const hanabi::slash_extras::AutocompactArg a = hanabi::slash_extras::parse_autocompact(p.args);
-                if (!a.ok) {
-                    app.slashNotice = a.why;
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                if (onSession) {
-                    if (app.requestSessionOptions || app.tuningFuture.valid()) {
-                        app.slashNotice = "Waiting for the server to confirm the last change.";
-                        app.slashNoticePane = target.pane_index;
-                        set_target_field(target, typed);
+                api::SessionOptionsPatch patch;
+                std::string said;
+                if (name == "model") {
+                    if (p.args.empty() || p.args == "default") {
+                        patch = api::SessionOptionsPatch::unset_model();
+                        said = "Model: back to the default\xe2\x80\xa6";
+                    } else {
+                        std::string id = p.args;
+                        for (const auto& h : app.modelMenu.menu.harnesses)
+                            for (const auto& m : h.models)
+                                if (m.key == p.args || m.name == p.args ||
+                                    hanabi::models::display_name(m.key) == p.args)
+                                    id = m.key;
+                        patch = api::SessionOptionsPatch::set_model(id);
+                        said = "Model: " + id + "\xe2\x80\xa6";
+                    }
+                } else if (name == "effort") {
+                    if (p.args.empty() || p.args == "default") {
+                        patch = api::SessionOptionsPatch::unset_effort();
+                        said = "Effort: back to the default\xe2\x80\xa6";
+                    } else if (p.args == "low" || p.args == "medium" || p.args == "high" ||
+                               p.args == "xhigh" || p.args == "max") {
+                        patch = api::SessionOptionsPatch::set_effort(p.args);
+                        said = "Effort: " + p.args + "\xe2\x80\xa6";
+                    } else {
+                        notice("Usage: /effort <low|medium|high|xhigh|max | default>");
                         return;
                     }
-                    app.requestSessionOptions = AppComponent::SessionOptionsAsk{
-                        target.session_id, target.pane_index,
-                        a.pct == 0 ? api::SessionOptionsPatch::unset_autocompact()
-                                   : api::SessionOptionsPatch::set_autocompact(a.pct)};
-                    app.slashNotice = a.pct == 0 ? std::string("Compaction boundary: back to the default\xe2\x80\xa6")
-                                                 : "Compaction boundary: " + std::to_string(a.pct) + "%\xe2\x80\xa6";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, "");
-                    return;
-                }
-                owner.nextAutocompactPct = a.pct;
-                app.slashNotice = a.pct == 0 ? std::string("The next new thread compacts on Auto.")
-                                             : hanabi::slash_extras::autocompact_notice(a.pct, 0);
-                app.slashNoticePane = target.pane_index;
-                set_target_field(target, "");
-                return;
-            }
-            if (cmd->name == "queue") {
-                if (p.args.empty()) {
-                    app.slashNotice = "Type the message to queue after /queue.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                if (target.session_id.empty()) {
-                    app.slashNotice = "Open a thread to queue a message for.";
-                    app.slashNoticePane = target.pane_index;
-                    set_target_field(target, typed);
-                    return;
-                }
-                api::OutgoingMessage message =
-                    captured != nullptr ? *captured
-                                        : snapshot_composer_message(app, p.args, target);
-                message.text = p.args;
-                remember_composer_snapshot(message);
-                consume_composer_snapshot(message);
-                const bool busy = app.sending_for(target.session_id) ||
-                                  app.should_steer(target);
-                if (busy) {
-                    api::disk_cache::outbox_add(target.session_id, message);
-                    app.enqueue_send(target.session_id, std::move(message));
-                    app.slashNotice =
-                        std::to_string(app.pending_send_count(target.session_id)) + " queued";
                 } else {
-                    if (app.client && app.client->supports_stream())
-                        app.requestStream = std::move(message);
-                    else
-                        app.requestSend = std::move(message);
-                    app.slashNotice = "Sent";
+                    const auto a = p.args.empty()
+                                       ? hanabi::slash_extras::AutocompactArg{true, 0, ""}
+                                       : hanabi::slash_extras::parse_autocompact(p.args);
+                    if (!a.ok || (!p.args.empty() && p.args != "default" && a.pct == 0)) {
+                        notice("Say a percentage from 25 to 90, or default.");
+                        return;
+                    }
+                    patch = a.pct == 0 ? api::SessionOptionsPatch::unset_autocompact()
+                                       : api::SessionOptionsPatch::set_autocompact(a.pct);
+                    said = a.pct == 0 ? "Compaction boundary: back to the default\xe2\x80\xa6"
+                                      : "Compaction boundary: " + std::to_string(a.pct) + "%\xe2\x80\xa6";
                 }
-                app.slashNoticePane = target.pane_index;
-                set_target_field(target, "");
+                app.requestSessionOptions = AppComponent::SessionOptionsAsk{
+                    target.session_id, target.pane_index, patch};
+                notice(said, false);
                 return;
             }
-            if (cmd->name == "new") {
-                // The same surface every other entry point opens, carrying
-                // whatever was typed after the verb. It used to throw the
-                // argument away and raise a second composer.
-                app.requestNewThread = true;
-                if (!p.args.empty()) app.welcomeSeed = p.args;
-                app.slashNotice.clear();
-                set_target_field(target, "");
-            }
+            // /goal and /plan normally bypass this entirely; the menu can
+            // still run a bare one, and it goes as ordinary input.
+            api::OutgoingMessage message = words_message(typed);
+            remember_composer_snapshot(message);
+            consume_composer_snapshot(message);
+            if (target.session_id.empty()) app.request_kickoff(std::move(message));
+            else dispatch_message(app, std::move(message));
+            app.slashNotice.clear();
+            set_target_field(target, "");
         };
 
         // Choosing a row: a verb that wants an argument completes into the
@@ -11561,7 +12004,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto choose_slash = [&](int index) {
             if (index < 0 || index >= slashCount) return;
             const int beforeMentions =
-                static_cast<int>(slashRows.size() + templateRows.size());
+                static_cast<int>(menuRows.size());
             if (index >= beforeMentions) {
                 // A thread: its web URL replaces the `@query`, and the menu
                 // is done -- a finished mention wants nothing typed after it.
@@ -11577,27 +12020,38 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 refocus_field();
                 return;
             }
-            if (index >= static_cast<int>(slashRows.size())) {
-                const auto& tpl =
-                    *templateRows[static_cast<std::size_t>(index) - slashRows.size()];
-                set_field(tpl.text);
+            const auto& row = menuRows[static_cast<std::size_t>(index)];
+            using Kind = hanabi::slash_rank::Kind;
+            if (row.kind == Kind::SavedDrafts) {
+                app.slashNotice =
+                    "Drafts are no longer saved to your account. Unsent text stays on this Mac.";
+                app.slashNoticePane = paneIndex;
+            } else if (!row.unavailable.empty()) {
+                app.slashNotice = row.unavailable;
+                app.slashNoticePane = paneIndex;
+            } else if (row.kind == Kind::Template) {
+                set_field(Settings::get().get_templates()[static_cast<std::size_t>(row.index)].text);
+                composerState.slashArmed = false;
                 app.slashNotice.clear();
-                app.slashDismissedFor = replyDraft;
-                app.slashMenuOpen = false;
-                slashOpen = false;
-                refocus_field();
-                return;
-            }
-            const hanabi::slash::Command& cmd = *slashRows[index];
-            if (cmd.arg.empty()) {
-                hanabi::slash::Parsed p;
-                p.matched = true;
-                p.verb = std::string(cmd.name);
-                p.known = true;
-                run_slash(p, hanabi::slash::completion(cmd), composerTarget,
-                          nullptr);
+            } else if (row.kind == Kind::Builtin) {
+                const auto& cmd = hanabi::slash::all()[static_cast<std::size_t>(row.index)];
+                if (cmd.arg.empty()) {
+                    hanabi::slash::Parsed p;
+                    p.matched = true;
+                    p.verb = std::string(cmd.name);
+                    p.known = true;
+                    run_slash(p, hanabi::slash::completion(cmd), composerTarget, nullptr);
+                } else {
+                    set_field(hanabi::slash::completion(cmd));
+                    composerState.slashArmed = true;
+                }
             } else {
-                set_field(hanabi::slash::completion(cmd));
+                // A skill or workspace command completes into the field.
+                // Return then sends the words themselves, which is how the
+                // server invokes it.
+                set_field("/" + row.name + " ");
+                composerState.slashArmed = true;
+                app.slashNotice.clear();
             }
             app.slashDismissedFor = replyDraft;
             app.slashMenuOpen = false;
@@ -11671,51 +12125,42 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 st.clear_selection();
                 replyDraft = text;
             };
-            // QUEUED FIRST (the reference's queued edit): Up from the draft
-            // lands on the newest queued (not yet sent) message, then older
-            // ones; Return there rewrites it in place (the router), and while
-            // it is open the thread's queue holds. Down past the newest goes
-            // back to the draft. A draft with files staged cannot step onto
-            // one -- the files have nowhere to go -- and says so.
-            const auto queuedHere = targetKickoff ? std::vector<const AppComponent::PendingSend*>{}
-                                                  : app.queued_for(openId);
-            std::size_t editingAt = queuedHere.size();
-            for (std::size_t q = 0; q < queuedHere.size(); ++q)
-                if (queuedHere[q]->qid == history.editingQueued) editingAt = q;
-            if (history.editingQueued != 0 && editingAt == queuedHere.size())
-                history.editingQueued = 0;  // it left the queue
+            // QUEUED FIRST: Up from the draft opens the newest message
+            // the server holds, taking it off the queue while it's edited.
+            // Down puts it back and returns to the draft. One held edit at
+            // a time is the honest bound here -- walking to an older row
+            // would mean holding several people's messages off the server
+            // at once, and the reference's per-offset buffers are the
+            // recall lane's work, not a thing to fake.
+            const auto rowsHere = targetKickoff
+                ? std::vector<hanabi::composer_queue::Row>{}
+                : app.queue_rows(openId, ownPane.openSession ? &*ownPane.openSession : nullptr);
+            const hanabi::composer_queue::Row* newest = nullptr;
+            for (const auto& row : rowsHere)
+                if (row.kind == hanabi::composer_queue::Kind::Server && row.full_text)
+                    newest = &row;
+            if (history.editingQueued != 0 && app.held_edit(openId) == nullptr)
+                history.editingQueued = 0;
             bool walked = false;
-            if (walkBack && history.walkIndex == 0 && !queuedHere.empty()) {
-                if (history.editingQueued == 0) {
-                    if (!history.attachments.empty()) {
-                        app.composerRestore.target = composerTarget;
-                        app.composerRestore.notice =
-                            "Stash the draft's attachments before editing a queued message.";
-                        app.composerRestore.offerRetry = false;
-                        app.composerRestore.adopted = false;
-                        walked = true;
-                    } else {
-                        history.stashedDraft = typed;
-                        history.editingQueued = queuedHere.back()->qid;
-                        recall(queuedHere.back()->message.text);
-                        walked = true;
-                    }
-                } else if (editingAt > 0) {
-                    history.editingQueued = queuedHere[editingAt - 1]->qid;
-                    recall(queuedHere[editingAt - 1]->message.text);
-                    walked = true;
-                } else {
-                    // Past the oldest queued: into what was sent.
-                    history.editingQueued = 0;
+            if (walkBack && history.walkIndex == 0 && history.editingQueued == 0 &&
+                newest != nullptr) {
+                if (!history.attachments.empty()) {
+                    app.composerRestore.target = composerTarget;
+                    app.composerRestore.notice =
+                        "Stash the draft's attachments before editing a queued message.";
+                    app.composerRestore.offerRetry = false;
+                    app.composerRestore.adopted = false;
+                } else if (open_queued_edit(app, paneIndex, *newest, typed)) {
+                    recall(newest->text);
                 }
+                walked = true;
+            } else if (walkBack && history.editingQueued != 0) {
+                walked = true;  // the held edit is as far back as this goes
             } else if (walkForward && history.editingQueued != 0) {
-                if (editingAt + 1 < queuedHere.size()) {
-                    history.editingQueued = queuedHere[editingAt + 1]->qid;
-                    recall(queuedHere[editingAt + 1]->message.text);
-                } else {
-                    history.editingQueued = 0;
-                    recall(history.stashedDraft);
-                }
+                const std::string stashed = history.stashedDraft;
+                history.editingQueued = 0;
+                close_queued_edit(app, composerTarget, typed, true);
+                recall(stashed);
                 walked = true;
             }
             const bool atOldest = history.walkIndex >= history.sent.size();
@@ -11783,17 +12228,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                            (text.back() == '\n' || text.back() == '\r' ||
                             text.back() == ' '))
                         text.pop_back();
-                    if (text.empty()) return;
+                    // An empty box still submits: attachments alone are
+                    // content, and Return with nothing staged delivers
+                    // the queue. The router decides which.
                     AppComponent::ComposerSubmission submitted;
                     submitted.message = snapshot_composer_message(
                         *appPtr, std::move(text),
                         appPtr->composer_target_for(paneIndex));
                     submitted.withCmd = hanabi::keys::cmd_down();
-                    if (Settings::get().get_send_chords() &&
-                        hanabi::send_chords::classify(hanabi::keys::cmd_or_ctrl_down(),
-                                                      hanabi::keys::option_down()) ==
-                            hanabi::send_chords::Chord::QueueThisOne)
-                        submitted.chord = AppComponent::SendChord::QueueThisOne;
+                    if (Settings::get().get_send_chords())
+                        submitted.chord = hanabi::send_chords::classify(
+                            hanabi::keys::cmd_or_ctrl_down(),
+                            hanabi::keys::shift_down(),
+                            hanabi::keys::option_down());
                     if (std::getenv("HANABI_DUMP"))
                         std::fprintf(stderr,
                                 "composer submit: chords=%d cmd=%d ctrl=%d opt=%d shift=%d chord=%d\n",
@@ -11846,7 +12293,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // (stop.circle.fill), not the accent, because stopping is not a
         // commit. With text staged the button is Send-as-steer again. While
         // the stop is on the wire the slot shows the ring (ProgressView).
-        const bool showsStop = steerIcon && !hasText && !targetKickoff &&
+        const bool showsStop = steerIcon && !hasContent && !targetKickoff &&
                                app.client && app.client->supports_interrupt();
         const bool stopping = app.interruptPending;
         if (stopBeside) {
@@ -11946,7 +12393,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // A slash draft is a command, so the button carries it out rather
             // than sending the words to the agent (the Enter path above does
             // the same).
-            if (hanabi::slash::is_command_text(replyDraft)) {
+            if (history.editingQueued != 0 && app.held_edit(openId) != nullptr) {
+                const std::string stashed = history.stashedDraft;
+                history.editingQueued = 0;
+                close_queued_edit(app, composerTarget, replyDraft, true);
+                set_field(stashed);
+            } else if (composerState.slashArmed &&
+                       hanabi::slash::is_command_text(replyDraft) &&
+                       !hanabi::slash::sends_as_text(replyDraft, slashOpen)) {
                 const std::string typed = replyDraft;
                 if (slashOpen) choose_slash(app.slashMenuIndex);
                 else
@@ -11962,14 +12416,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // serviced by LoaderSystem; setting only one per turn keeps
                 // them mutually exclusive.
                 api::OutgoingMessage message = outgoing(replyDraft);
+                message.apply = hanabi::send_chords::mode_from_key(
+                    Settings::get().get_apply_mode());
                 remember_composer_snapshot(message);
                 consume_composer_snapshot(message);
                 if (targetKickoff)
                     app.request_kickoff(std::move(message));
-                else if (canStream)
-                    app.requestStream = std::move(message);
                 else
-                    app.requestSend = std::move(message);
+                    dispatch_message(app, std::move(message));
                 // The FIELD, not just the app-side draft: the text area owns
                 // its own storage and re-reads this string only when the
                 // widget is rebuilt from a different value, so clearing the
@@ -11988,9 +12442,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // the bottom of the window, so a dropdown "below the input" would be
         // off-screen. A sibling of the composer bar under the same uiRoot
         // parent, in the same screen coordinates, on a layer over it.
-        if (app.escape == EscapeIntent::CloseDraftsPicker) app.serverDrafts.open = false;
-        if (app.serverDrafts.open && app.serverDrafts.pane == paneIndex && absX >= 0.0f && absY >= 0.0f)
-            render_drafts_menu(ctx, parent, app, absX, absY, inputW, composerGutter);
+        app.serverDrafts.open = false;  // /draft is retired; see its row
         if (slashOpen && absX >= 0.0f && absY >= 0.0f) {
             // The one autocomplete popover: 26 rows, at most eight plus
             // headings, 12 content inset, keycap footer.
@@ -11999,13 +12451,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const int firstRow = std::clamp(app.slashMenuIndex - 3, 0,
                                             std::max(0, slashCount - 8));
             const auto inWindow = [&](int i) { return i >= firstRow && i < firstRow + visible; };
-            const int groups = (!slashRows.empty()) + (!templateRows.empty()) + (!mentionRows.empty());
-            const auto headingFor = [&](int start) {
-                return groups > 1 && start >= firstRow && start < firstRow + visible;
+            // Ranked output has no headings. A typed /draft exactly is the
+            // one sectioned output, so its visible groups get theirs.
+            const auto headingAt = [&](int i) {
+                if (!draftSections || i < firstRow || i >= firstRow + visible ||
+                    i >= static_cast<int>(menuRows.size()))
+                    return false;
+                return i == firstRow ||
+                       menuRows[static_cast<std::size_t>(i)].kind !=
+                           menuRows[static_cast<std::size_t>(i - 1)].kind;
             };
-            const int headings = headingFor(0) +
-                headingFor(static_cast<int>(slashRows.size())) +
-                headingFor(static_cast<int>(slashRows.size() + templateRows.size()));
+            int headings = 0;
+            for (int i = firstRow; i < firstRow + visible; ++i) headings += headingAt(i);
             const float menuH = 4.0f + kRowH * visible + 20.0f * headings + 4.0f + 26.0f;
             const float menuW = std::min(paneW, std::max(440.0f, paneW - 14.0f));
             const float menuX = absX + std::clamp(14.0f, 0.0f, std::max(0.0f, paneW - menuW));
@@ -12029,93 +12486,46 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_roundness(0.0f).with_render_layer(13)
                         .with_debug_name("slash_heading"));
             };
-            if (headingFor(0) && !slashRows.empty()) heading(900, "BUILT-IN");
-            for (size_t i = 0; i < slashRows.size(); ++i) {
+            for (std::size_t i = 0; i < menuRows.size(); ++i) {
                 if (!inWindow(static_cast<int>(i))) continue;
-                const hanabi::slash::Command& c = *slashRows[i];
-                std::string command = "/" + std::string(c.name);
-                if (!c.arg.empty()) command += " " + std::string(c.arg);
-                const bool selected = static_cast<int>(i) ==
-                                      app.slashMenuIndex;
-                auto row = button(
-                    ctx, mk(menu.ent(), static_cast<int>(i)),
-                    hanabi::surface::option_row(menuW - 8.0f, kRowH,
-                                                selected, 13, theme::surface())
+                const auto& r = menuRows[i];
+                if (headingAt(static_cast<int>(i)))
+                    heading(900 + static_cast<int>(r.kind),
+                            hanabi::slash_rank::heading(r.kind));
+                using Kind = hanabi::slash_rank::Kind;
+                std::string command =
+                    r.kind == Kind::SavedDrafts ? "Drafts" : "/" + r.name;
+                if (!r.hint.empty()) command += " " + r.hint;
+                const bool selected = static_cast<int>(i) == app.slashMenuIndex;
+                auto rowConfig =
+                    hanabi::surface::option_row(menuW - 8.0f, kRowH, selected, 13,
+                                                theme::surface())
                         .with_label(" ")
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
                         .with_align_items(AlignItems::Center)
-                        .with_debug_name("slash_item_" + std::to_string(i)));
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_debug_name("slash_item_" + std::to_string(i));
+                if (!r.unavailable.empty()) rowConfig = rowConfig.with_opacity(0.55f);
+                auto row = button(ctx, mk(menu.ent(), static_cast<int>(i)), rowConfig);
                 hanabi::slash_row::Slots slot;
-                slot.command = std::min(theme::text_px(command, theme::type::SM) + 16.0f,
-                                        (menuW - 8.0f) * 0.48f);
-                slot.status = 64.0f;
-                slot.blurb = std::max(0.0f, menuW - 8.0f - 8.0f - slot.command - slot.status);
+                // The button carries its own 16px padding on both sides;
+                // budgeting the row's full width painted every badge
+                // outside a narrow menu.
+                const float avail = std::max(0.0f, menuW - 8.0f - 32.0f - hanabi::slash_row::kPad);
+                slot.status = r.badge.empty() ? 0.0f : std::min(72.0f, avail * 0.34f);
+                slot.command = std::min({theme::text_px(command, theme::type::SM) + 16.0f,
+                                         avail * 0.48f, avail - slot.status});
+                slot.blurb = std::max(0.0f, avail - slot.command - slot.status);
+                const std::string commandName =
+                    r.kind == Kind::Template ? "slash_template_" + r.name
+                    : r.kind == Kind::Skill ? "slash_skill_" + r.name
+                    : r.kind == Kind::WorkspaceCommand ? "slash_workspace_" + r.name
+                    : r.kind == Kind::SavedDrafts ? "slash_saved_drafts"
+                                                   : "slash_command_" + std::to_string(i);
                 div(ctx, mk(row.ent(), 1),
                     ComponentConfig{}
                         .with_label(command)
-                        .with_size(ComponentSize{pixels(slot.command),
-                                                 pixels(20)})
-                        .with_margin(Margin{.left = pixels(
-                                         hanabi::slash_row::kPad)})
-                        .with_transparent_bg()
-                        .with_custom_text_color(theme::text_primary())
-                        .with_font_size(theme::type::SM)
-                        .with_alignment(TextAlignment::Left)
-                        .with_text_overflow(TextOverflow::Ellipsis)
-                        .with_debug_name("slash_command_" +
-                                         std::to_string(i)));
-                if (slot.blurb > 0.0f)
-                    div(ctx, mk(row.ent(), 2),
-                        ComponentConfig{}
-                            .with_label(std::string(c.blurb))
-                            .with_size(ComponentSize{pixels(slot.blurb),
-                                                     pixels(20)})
-                            .with_transparent_bg()
-                            .with_custom_text_color(theme::text_secondary())
-                            .with_font_size(theme::type::SM)
-                            .with_alignment(TextAlignment::Left)
-                            .with_text_overflow(TextOverflow::Ellipsis)
-                            .with_debug_name("slash_blurb_" +
-                                             std::to_string(i)));
-                if (slot.status > 0.0f)
-                    div(ctx, mk(row.ent(), 3),
-                        ComponentConfig{}
-                            .with_label(c.runnable ? "Built-in"
-                                                   : hanabi::slash_row::status_label(slot.status))
-                            .with_size(ComponentSize{pixels(slot.status),
-                                                     pixels(20)})
-                            .with_transparent_bg()
-                            .with_custom_text_color(theme::text_faint())
-                            .with_font_size(theme::type::MICRO)
-                            .with_alignment(TextAlignment::Right)
-                            .with_text_overflow(TextOverflow::Ellipsis)
-                            .with_debug_name("slash_unavailable_" +
-                                             std::to_string(i)));
-                if (row) choose_slash(static_cast<int>(i));
-            }
-            // The TEMPLATES rows: "/name", the text's first line, and the
-            // word "Template" where a built-in verb would say it is
-            // unavailable, so the two kinds read apart without a header row.
-            if (headingFor(static_cast<int>(slashRows.size())) && !templateRows.empty())
-                heading(901, "TEMPLATES");
-            for (size_t k = 0; k < templateRows.size(); ++k) {
-                if (!inWindow(static_cast<int>(slashRows.size() + k))) continue;
-                const auto& tpl = *templateRows[k];
-                const size_t i = slashRows.size() + k;
-                const bool selected = static_cast<int>(i) == app.slashMenuIndex;
-                auto row = button(
-                    ctx, mk(menu.ent(), static_cast<int>(i)),
-                    hanabi::surface::option_row(menuW - 8.0f, kRowH, selected, 13, theme::surface())
-                        .with_label(" ")
-                        .with_flex_direction(FlexDirection::Row)
-                        .with_flex_wrap(FlexWrap::NoWrap)
-                        .with_align_items(AlignItems::Center)
-                        .with_debug_name("slash_item_" + std::to_string(i)));
-                const auto slot = hanabi::slash_row::budget(menuW - 8.0f, false);
-                div(ctx, mk(row.ent(), 1),
-                    ComponentConfig{}
-                        .with_label("/" + tpl.name)
                         .with_size(ComponentSize{pixels(slot.command), pixels(20)})
                         .with_margin(Margin{.left = pixels(hanabi::slash_row::kPad)})
                         .with_transparent_bg()
@@ -12123,11 +12533,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_font_size(theme::type::SM)
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
-                        .with_debug_name("slash_template_" + tpl.name));
+                        .with_debug_name(commandName));
                 if (slot.blurb > 0.0f)
                     div(ctx, mk(row.ent(), 2),
                         ComponentConfig{}
-                            .with_label(hanabi::templates::first_line(tpl.text))
+                            .with_label(r.detail)
                             .with_size(ComponentSize{pixels(slot.blurb), pixels(20)})
                             .with_transparent_bg()
                             .with_custom_text_color(theme::text_secondary())
@@ -12138,27 +12548,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (slot.status > 0.0f)
                     div(ctx, mk(row.ent(), 3),
                         ComponentConfig{}
-                            .with_label(slot.status >= hanabi::slash_row::kStatusW
-                                            ? "Template"
-                                            : "tpl")
+                            .with_label(r.badge)
                             .with_size(ComponentSize{pixels(slot.status), pixels(20)})
                             .with_transparent_bg()
                             .with_custom_text_color(theme::text_faint())
                             .with_font_size(theme::type::MICRO)
                             .with_alignment(TextAlignment::Right)
                             .with_text_overflow(TextOverflow::Ellipsis)
-                            .with_debug_name("slash_template_tag_" + std::to_string(i)));
+                            .with_debug_name(r.unavailable.empty()
+                                                 ? "slash_badge_" + std::to_string(i)
+                                                 : "slash_unavailable_" + std::to_string(i)));
                 if (row) choose_slash(static_cast<int>(i));
             }
             // The THREAD rows: the name, and on the right what tells two
             // names apart -- Archived, the age, a check when this draft
             // already points there.
-            if (headingFor(static_cast<int>(slashRows.size() + templateRows.size())) && !mentionRows.empty())
-                heading(902, "THREADS");
             for (size_t k = 0; k < mentionRows.size(); ++k) {
-                if (!inWindow(static_cast<int>(slashRows.size() + templateRows.size() + k))) continue;
+                if (!inWindow(static_cast<int>(menuRows.size() + k))) continue;
                 const auto& m = mentionRows[k];
-                const size_t i = slashRows.size() + templateRows.size() + k;
+                const size_t i = menuRows.size() + k;
                 const bool selected = static_cast<int>(i) == app.slashMenuIndex;
                 auto row = button(
                     ctx, mk(menu.ent(), static_cast<int>(i)),

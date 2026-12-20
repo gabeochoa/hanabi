@@ -95,6 +95,9 @@ bool Settings::load_save_file() {
         escape_stops_ = j.value("escape_stops", escape_stops_);
         inbox_triage_ = j.value("inbox_triage", inbox_triage_);
         send_chords_ = j.value("send_chords", send_chords_);
+        if (const std::string m = j.value("apply_mode", apply_mode_);
+            m == "after_tool_round" || m == "end_of_turn" || m == "interrupt")
+            apply_mode_ = m;
         experiments_.clear();
         if (j.contains("experiments") && j["experiments"].is_object())
             for (const auto& [k, v] : j["experiments"].items())
@@ -176,6 +179,11 @@ bool Settings::load_save_file() {
                 if (hanabi::templates::refusal(t.name, t.text, templates_, {}).empty())
                     templates_.push_back(std::move(t));
             }
+        slash_usage_.clear();
+        if (j.contains("slash_usage") && j["slash_usage"].is_object())
+            for (const auto& [k, v] : j["slash_usage"].items())
+                if (v.is_object())
+                    slash_usage_[k] = {v.value("score", 0.0), v.value("updated", std::int64_t{0})};
         context_detail_ = j.value("context_detail", context_detail_);
         disclosure_chips_open_ =
             j.value("disclosure_chips_open", disclosure_chips_open_);
@@ -451,6 +459,7 @@ void Settings::write_save_file() {
     j["escape_stops"] = escape_stops_;
     j["inbox_triage"] = inbox_triage_;
     j["send_chords"] = send_chords_;
+    j["apply_mode"] = apply_mode_;
     j["experiments"] = experiments_;
     j["changed_file_rows"] = changed_file_rows_;
     j["diff_cards"] = diff_cards_;
@@ -495,6 +504,12 @@ void Settings::write_save_file() {
         for (const auto& t : templates_)
             arr.push_back({{"name", t.name}, {"text", t.text}});
         j["composer_templates"] = std::move(arr);
+    }
+    {
+        auto obj = nlohmann::json::object();
+        for (const auto& [k, v] : slash_usage_)
+            obj[k] = {{"score", v.score}, {"updated", v.updated}};
+        j["slash_usage"] = std::move(obj);
     }
     j["context_detail"] = context_detail_;
     j["disclosure_chips_open"] = disclosure_chips_open_;
@@ -851,6 +866,13 @@ bool Settings::get_changed_file_rows() const { return changed_file_rows_; }
 void Settings::set_changed_file_rows(bool on) {
     if (on == changed_file_rows_) return;
     changed_file_rows_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+const std::string& Settings::get_apply_mode() const { return apply_mode_; }
+void Settings::set_apply_mode(const std::string& mode) {
+    if (mode != "after_tool_round" && mode != "end_of_turn" && mode != "interrupt") return;
+    if (mode == apply_mode_) return;
+    apply_mode_ = mode;
     if (auto_save_enabled) write_save_file();
 }
 bool Settings::get_send_chords() const { return send_chords_; }
@@ -1466,6 +1488,19 @@ void Settings::set_auto_name_threads(bool on) {
     if (auto_save_enabled) write_save_file();
 }
 
+const std::map<std::string, Settings::SlashUsage>& Settings::get_slash_usage() const {
+    return slash_usage_;
+}
+void Settings::note_slash_use(const std::string& name, std::int64_t now, double decayed_score) {
+    slash_usage_[name] = {decayed_score + 1.0, now};
+    while (slash_usage_.size() > 100) {
+        const auto oldest = std::min_element(
+            slash_usage_.begin(), slash_usage_.end(),
+            [](const auto& a, const auto& b) { return a.second.updated < b.second.updated; });
+        slash_usage_.erase(oldest);
+    }
+    if (auto_save_enabled) write_save_file();
+}
 const std::vector<hanabi::templates::Template>& Settings::get_templates() const {
     return templates_;
 }

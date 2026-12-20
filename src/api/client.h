@@ -889,6 +889,43 @@ class Client {
         return Result<std::string>::failure("this backend cannot stop a run");
     }
 
+    // The server's queue. A backend that holds queued messages itself
+    // takes an input at its boundary and answers with the input's id;
+    // the composer then has no local list to drain, and another client
+    // sees the same rows. Ops are idempotent by input id on the wire, so
+    // a target a racing turn already took is a clean no-op there.
+    virtual bool supports_server_queue() const { return false; }
+    virtual Result<std::uint64_t> send_input(const std::string& session_id,
+                                             const OutgoingMessage& message) {
+        (void)session_id; (void)message;
+        return Result<std::uint64_t>::failure("this backend holds no queue");
+    }
+    virtual Result<std::string> queue_op(const std::string& session_id,
+                                         QueueOpKind op, std::uint64_t input,
+                                         const std::string& text = "") {
+        (void)session_id; (void)op; (void)input; (void)text;
+        return Result<std::string>::failure("this backend holds no queue");
+    }
+    // The session's own skill catalog, whole. A failure is a catalog
+    // nobody vouched for, and the menu offers none of it.
+    virtual Result<std::vector<SkillCatalogEntry>> skill_catalog(
+        const std::string& session_id) {
+        (void)session_id;
+        return Result<std::vector<SkillCatalogEntry>>::failure(
+            "this backend serves no skill catalog");
+    }
+    virtual Result<std::string> switch_to_sensitive(const std::string& session_id) {
+        (void)session_id;
+        return Result<std::string>::failure("this backend cannot switch control modes");
+    }
+    // Forget the conversation and seed the new life with this message.
+    // The transcript stays; only what the model carries starts over.
+    virtual Result<std::string> exec_clear(const std::string& session_id,
+                                           const OutgoingMessage& message) {
+        (void)session_id; (void)message;
+        return Result<std::string>::failure("this backend cannot clear a conversation");
+    }
+
     virtual bool supports_halt() const { return false; }
     virtual hanabi::halt::Outcome set_halt_state(const std::string& session_id,
                                                  hanabi::halt::Intent intent) {
@@ -1235,7 +1272,7 @@ class Client {
     virtual void send_message_streaming(const std::string& session_id,
                                         const OutgoingMessage& message,
                                         const StreamSink& sink) {
-        Result<Message> r = message.interrupt
+        Result<Message> r = message.interrupt()
                                 ? steer(session_id, message)
                                 : send_message(session_id, message);
         if (!r.ok) {

@@ -3577,6 +3577,41 @@ static void test_search_says_when_it_did_not_look() {
     CHECK(api::warm::coverage_line(s, 0).empty());
 }
 
+
+static void test_the_server_queue_joins_previews_to_journal_words() {
+    api::Session out;
+    api::agentcloud::install_paged_transcript(
+        R"({"type":"page","frames":[
+          {"seq":10,"event":{"type":"user_input","text":"the whole queued message, longer than its preview"}},
+          {"seq":11,"event":{"type":"queued_input_edited","input":10,"text":"the edited whole message"}},
+          {"seq":12,"event":{"type":"user_input","text":"dropped"}},
+          {"seq":13,"event":{"type":"queued_input_dropped","input":12}},
+          {"seq":14,"event":{"type":"user_input","text":"delivered long ago"}}
+        ]})", out);
+    api::agentcloud::parse_queue(
+        R"({"state":{"queue":[
+          {"input":10,"apply":"end_of_turn","preview":"the edited whol"},
+          {"input":20,"apply":"after_tool_round","preview":"preview only"},
+          {"input":30,"apply":"after_tool_round","preview":"machine wake","machine_staged":true}
+        ]}})", out);
+    CHECK(out.queue_known && out.queue.size() == 2);
+    CHECK(out.queue[0].full_text && out.queue[0].text == "the edited whole message");
+    CHECK(out.queue[0].apply == api::Apply::EndOfTurn);
+    CHECK(!out.queue[1].full_text);  // a preview can't seed an edit
+    // Queued and dropped rows leave the transcript; an old delivered row
+    // with no input_applied in its journal stays.
+    CHECK(out.messages.size() == 1 && out.messages[0].text == "delivered long ago");
+    CHECK(out.dropped_inputs == std::vector<std::uint64_t>{12});
+    const auto catalog = api::agentcloud::parse_skill_catalog(
+        R"({"type":"skills","generation":2,"skills":[
+          {"kind":"skill","name":"code-review","description":"Review","argument_hint":"<x>"},
+          {"kind":"command","name":"ship-check"},
+          {"kind":"mystery","name":"nope"}]})");
+    CHECK(catalog.size() == 2 && catalog[1].kind == "command");
+    CHECK(api::agentcloud::queue_op_command_json(api::QueueOpKind::Remove, 10)
+              .find("remove_queued") != std::string::npos);
+}
+
 int main() {
     test_the_account_compaction_boundary_is_read_from_synced();
     test_a_table_element_row_shows_its_cells();
@@ -3698,6 +3733,7 @@ int main() {
     test_the_events_route_shapes_are_the_routes_own();
     test_what_gets_warmed_and_what_gets_swept();
     test_search_says_when_it_did_not_look();
+    test_the_server_queue_joins_previews_to_journal_words();
     if (g_failures == 0) std::printf("OK\n");
     else std::printf("%d FAILURES\n", g_failures);
     return g_failures == 0 ? 0 : 1;

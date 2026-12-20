@@ -278,6 +278,11 @@ std::string load_draft(const std::string& key);
 // Persist / restore the queued-but-unsent prompts for `key` (FIFO order).
 // Saving an empty vector clears the persisted queue for that key.
 void save_queue(const std::string& key, const std::vector<std::string>& prompts);
+// The held queued edit for a session, beside the drafts and for the same
+// reason: it's work in progress, and a relaunch should reopen it.
+void save_held_edit(const HeldQueuedEdit& edit);
+std::optional<HeldQueuedEdit> load_held_edit(const std::string& session_id);
+void clear_held_edit(const std::string& session_id);
 std::vector<std::string> load_queue(const std::string& key);
 
 // Drop the persisted draft AND queue for `key` — call once a draft is

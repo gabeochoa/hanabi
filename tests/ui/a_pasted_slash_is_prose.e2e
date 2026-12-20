@@ -1,0 +1,14 @@
+# Only a typed slash arms dispatch. A pasted /clear is words somebody sends.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+set_clipboard /clear
+key CMD+V
+wait_frames 8
+expect_input_text composer_reply_input "/clear"
+expect_no_ui slash_menu
+key ENTER
+wait_frames 40
+expect_backend_message t2 /clear
+expect_no_queue_write exec clear_context

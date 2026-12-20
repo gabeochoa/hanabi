@@ -16,9 +16,9 @@ click_ui composer_reply_input
 wait_frames 4
 type "/"
 wait_frames 8
-expect_text "start a new conversation"
+expect_text "Start a new thread and send your typed text"
 
 key ESCAPE
 wait_frames 8
-expect_no_text "start a new conversation"
+expect_no_text "Start a new thread and send your typed text"
 expect_input_text composer_reply_input "/"

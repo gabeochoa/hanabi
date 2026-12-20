@@ -1,80 +1,37 @@
-# Typing "/" in the composer raises the command menu, and a slash command is
-# carried out by the client instead of being sent to the agent as text.
-#
-# The rows are asserted by their blurbs, not by the verb: "/model" is also what
-# the field itself holds, so asserting the word would pass on the typed text
-# alone with no menu on screen at all.
-#
-# The script never clicks the field twice in quick succession. Two clicks a few
-# frames apart are a DOUBLE click when the frames are fast, and that window is
-# real time — the first version of this test re-clicked to select the draft and
-# retype it, which passed only while the machine was loaded and failed on an
-# idle one. So the draft is grown by typing onto what is already there, and the
-# one place it has to be emptied uses the app's own Esc-to-clear. (select_all
-# WOULD do it now -- the harness spells it CTRL+A and TextSelectAll is bound to
-# Ctrl as well as Cmd, gap #256 -- but Esc-to-clear is the app's own path and
-# the one worth exercising here.)
-#
+# Typing "/" raises the ranked command menu. /model and /effort patch the
+# session from their arguments, and /new with text creates the conversation
+# and sends those words instead of seeding a page.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 
 require_thread t2
-
-expect_text "needs a decision"
-
 click_ui composer_reply_input
 wait_frames 4
-
-# A bare slash offers the whole vocabulary.
 type "/"
 wait_frames 8
-expect_text "start a new conversation"
-expect_text "compact the context now"
+expect_text "Start a new thread and send your typed text"
+expect_text "Compact the session's context now"
 
-# Typing on narrows it to one command.
 type "mod"
 wait_frames 8
-expect_text "choose the default model"
-expect_no_text "compact the context now"
-
-# Choosing /model opens the real picker instead of leaving an inert command in
-# the field.
-click_ui slash_item_0
-wait_frames 8
-expect_text "Opus 5"
-# Opus 5 is what already runs (the harness default): its row is lit and a
-# press on it asks for nothing. Pick Sonnet, which is a change.
-click_ui model_row_claude-sonnet-5
-wait_frames 12
-expect_text "Sonnet 5"
-expect_input_text composer_reply_input ""
-
-click_ui composer_reply_input
-wait_frames 4
-type "/eff"
-wait_frames 8
-expect_text "choose the thinking effort"
-click_ui slash_item_0
-wait_frames 8
-# /effort opens the one model panel at its Effort section (the reference's
-# shape: effort is a section of the model panel).
-assert_ui model_popover hidden=false
-expect_text "Effort"
-click_ui effort_row_low
-wait_frames 12
-# The model chosen above through /model is still the session's; /effort
-# added the effort beside it.
-expect_backend_tuning t2 claude-sonnet-5 low
-expect_text "(low)"
-expect_input_text composer_reply_input ""
-
-# /new opens the ONE new-thread surface -- there is no second composer to
-# raise -- and it carries whatever was typed after the verb, which the old
-# sheet threw away.
-click_ui composer_reply_input
-wait_frames 4
-type "/new chase the launch regression"
-wait_frames 8
+expect_text "Pin the session's model mid-session"
+expect_no_text "Compact the session's context now"
 key ENTER
-wait_frames 24
-expect_text "What can I help with?"
-expect_input_text composer_reply_input "chase the launch regression"
+wait_frames 6
+expect_input_text composer_reply_input "/model "
+type "claude-sonnet-5"
+key ENTER
+wait_frames 30
+expect_input_text composer_reply_input ""
+
+type "/effort low"
+key ENTER
+wait_frames 30
+expect_backend_tuning t2 claude-sonnet-5 low
+expect_input_text composer_reply_input ""
+
+type "/new chase the launch regression"
+key ENTER
+wait_frames 60
+expect_text "chase the launch regression"
+expect_input_text composer_reply_input ""
+expect_mock_outbound_calls 3

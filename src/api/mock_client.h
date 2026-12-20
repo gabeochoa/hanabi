@@ -625,6 +625,25 @@ class MockClient : public Client {
                                         " is not attachable by this principal");
     }
 
+    static void decorate_attach(Session& s) {
+        s.queue_known = true;
+        static std::atomic<std::uint64_t> snapshots{0};
+        s.snapshot_seq = ++snapshots;
+        s.capabilities_advertised = true;
+        s.capabilities = {"archive_v1", "control_mode_switch_v1", "elements_v1",
+                          "exec_v1", "fast_command_v1", "fork_with_prompt_v1",
+                          "halt_v1", "ingress_commands_v1", "input_idempotency",
+                          "queue_item_ops_v1", "rename_v1", "skills_v1"};
+        if (std::getenv("HANABI_MOCK_NO_RENAME") != nullptr)
+            std::erase(s.capabilities, std::string("rename_v1"));
+        if (const char* without = std::getenv("HANABI_MOCK_WITHOUT_CAPS"); without != nullptr) {
+            const std::string list = "," + std::string(without) + ",";
+            std::erase_if(s.capabilities, [&](const std::string& c) {
+                return list.find("," + c + ",") != std::string::npos;
+            });
+        }
+    }
+
     Result<Session> get_session(const std::string& id) override {
         session_reads().fetch_add(1);
         if (injected_refusal(id)) return refusal_for(id);
@@ -641,6 +660,7 @@ class MockClient : public Client {
         for (auto& s : created_) {
             if (s.summary.id == id) {
                 fill_sub_agent_counts(s);
+                decorate_attach(s);
                 return Result<Session>::success(s);
             }
         }
@@ -650,6 +670,7 @@ class MockClient : public Client {
                 Session copy = s;
                 drop_resolved_asks(copy);
                 append_live_tail(copy);
+                decorate_attach(copy);
                 return Result<Session>::success(std::move(copy));
             }
         }
@@ -1477,7 +1498,7 @@ class MockClient : public Client {
             std::unique_lock<std::mutex> hl(stream_hold_mu());
             stream_hold_cv().wait(hl, [] { return stream_released(); });
         }
-        if (message.interrupt) {
+        if (message.interrupt()) {
             pendingFacts_ = OutgoingFacts{message.attachments.size(), message.local_id};
             auto result = steer(session_id, message);
             if (!result.ok) sink.emit_error(result.error);
@@ -1497,6 +1518,7 @@ class MockClient : public Client {
                                    ? static_cast<std::uint64_t>(
                                          target->messages.size() - 1)
                                    : 1);
+            drain_queue(session_id);
             sink.emit_done(final);
         };
         pendingFacts_ = OutgoingFacts{message.attachments.size(), message.local_id};
@@ -2559,6 +2581,132 @@ class MockClient : public Client {
         return Result<ArtifactContent>::success(std::move(out));
     }
 
+    // The server's queue, offline. The mock holds it on the session the
+    // way the attach snapshot does, so the composer reads one model in
+    // both worlds and a local list can't pass a script by accident.
+    // HANABI_MOCK_QUEUE_FAIL refuses ops; a turn finishing applies what's
+    // held, and a held edit isn't there to apply because editing took it
+    // off the queue first.
+    bool supports_server_queue() const override { return true; }
+    static std::mutex& queue_mu() { static std::mutex m; return m; }
+    static std::uint64_t& next_input() { static std::uint64_t n = 900000; return n; }
+    static std::vector<std::string>& queue_writes() {
+        static std::vector<std::string> v; return v;
+    }
+    void apply_queued(Session& target, QueuedInput row) {
+        Message user;
+        user.id = std::to_string(row.input);
+        user.role = Role::User;
+        user.text = row.text;
+        user.attachments = row.files;
+        user.created_at = mock_now();
+        target.messages.push_back(std::move(user));
+        Message reply;
+        reply.id = std::to_string(row.input + 1);
+        reply.role = Role::Assistant;
+        reply.text = synth_reply(row.text);
+        reply.created_at = mock_now() + 1;
+        target.messages.push_back(std::move(reply));
+        target.summary.preview = one_line(target.messages.back().text);
+    }
+    void drain_queue(const std::string& session_id) {
+        Session* target = find_mutable(session_id);
+        if (target == nullptr) return;
+        auto held = std::move(target->queue);
+        target->queue.clear();
+        for (auto& row : held) apply_queued(*target, std::move(row));
+    }
+    Result<std::uint64_t> send_input(const std::string& session_id,
+                                     const OutgoingMessage& message) override {
+        std::lock_guard<std::mutex> lock(queue_mu());
+        if (std::getenv("HANABI_MOCK_QUEUE_FAIL") != nullptr)
+            return Result<std::uint64_t>::failure("mock: the queue refused it");
+        Session* target = find_mutable(session_id);
+        if (target == nullptr)
+            return Result<std::uint64_t>::failure("no such session: " + session_id);
+        outbound_calls().fetch_add(1);
+        pendingFacts_ = OutgoingFacts{message.attachments.size(), message.local_id};
+        journal_send(session_id, message.text);
+        const std::uint64_t id = next_input() += 2;
+        QueuedInput row;
+        row.input = id;
+        row.text = message.text;
+        row.full_text = true;
+        row.apply = message.apply;
+        row.files = accepted_attachments(message);
+        target->queue.push_back(std::move(row));
+        target->queue_known = true;
+        queue_writes().push_back("input " + std::string(apply_wire(message.apply)) +
+                                 " " + message.text);
+        return Result<std::uint64_t>::success(id);
+    }
+    Result<std::string> queue_op(const std::string& session_id, QueueOpKind op,
+                                 std::uint64_t input,
+                                 const std::string& text = "") override {
+        std::lock_guard<std::mutex> lock(queue_mu());
+        if (std::getenv("HANABI_MOCK_QUEUE_FAIL") != nullptr)
+            return Result<std::string>::failure("mock: the queue refused it");
+        Session* target = find_mutable(session_id);
+        if (target == nullptr) return Result<std::string>::failure("no such session");
+        const auto it = std::find_if(target->queue.begin(), target->queue.end(),
+                                     [&](const QueuedInput& q) { return q.input == input; });
+        if (it == target->queue.end()) return Result<std::string>::success("gone");
+        queue_writes().push_back(std::string(op == QueueOpKind::Deliver ? "deliver_queued"
+                                             : op == QueueOpKind::Remove ? "remove_queued"
+                                                                          : "edit_queued") +
+                                 " " + std::to_string(input));
+        if (op == QueueOpKind::Edit) {
+            it->text = text;
+        } else {
+            QueuedInput row = *it;
+            target->queue.erase(it);
+            if (op == QueueOpKind::Deliver) apply_queued(*target, std::move(row));
+            else target->dropped_inputs.push_back(input);
+        }
+        return Result<std::string>::success("done");
+    }
+    Result<std::vector<SkillCatalogEntry>> skill_catalog(
+        const std::string& session_id) override {
+        (void)session_id;
+        if (std::getenv("HANABI_MOCK_NO_SKILLS") != nullptr)
+            return Result<std::vector<SkillCatalogEntry>>::refusal("no session catalog");
+        if (std::getenv("HANABI_MOCK_SKILLS_FAIL") != nullptr)
+            return Result<std::vector<SkillCatalogEntry>>::failure("the catalog did not arrive");
+        return Result<std::vector<SkillCatalogEntry>>::success({
+            {"skill", "code-review", "Review the change in front of you", "<what to look at>"},
+            {"skill", "design-crit", "Critique a screen against the design lens", ""},
+            {"command", "ship-check", "Run this workspace's ship checks", "<target>"},
+        });
+    }
+    Result<std::string> switch_to_sensitive(const std::string& session_id) override {
+        Session* target = find_mutable(session_id);
+        if (target == nullptr) return Result<std::string>::failure("no such session");
+        target->summary.control_modes = {"sensitive"};
+        queue_writes().push_back("switch_control_mode sensitive");
+        return Result<std::string>::success("sensitive");
+    }
+    Result<std::string> exec_clear(const std::string& session_id,
+                                   const OutgoingMessage& message) override {
+        std::lock_guard<std::mutex> lock(queue_mu());
+        Session* target = find_mutable(session_id);
+        if (target == nullptr) return Result<std::string>::failure("no such session");
+        queue_writes().push_back("exec clear_context " + message.text);
+        Message divider;
+        divider.id = std::to_string(next_input() += 2);
+        divider.role = Role::System;
+        divider.kind = EventKind::Status;
+        divider.subtitle = "cleared";
+        divider.text = "Conversation cleared \xe2\x80\x94 the transcript stays";
+        divider.created_at = mock_now();
+        target->messages.push_back(std::move(divider));
+        QueuedInput seed;
+        seed.input = next_input() += 2;
+        seed.text = message.text;
+        seed.full_text = true;
+        apply_queued(*target, std::move(seed));
+        return Result<std::string>::success("cleared");
+    }
+
     bool supports_interrupt() const override { return true; }
     // The mock's stop: the thread's state leaves Running. Enough for the
     // composer to show what Stop does and for a script to assert it.
@@ -2567,9 +2715,10 @@ class MockClient : public Client {
         if (!target)
             return Result<std::string>::failure("no such session: " + session_id);
         if (target->summary.state != ThreadState::Running &&
-            target->summary.state != ThreadState::Working)
+            target->summary.state != ThreadState::Working && target->queue.empty())
             return Result<std::string>::failure("nothing is running");
         target->summary.state = ThreadState::Ready;
+        drain_queue(session_id);
         if (!target->messages.empty() && target->messages.back().run_outcome.empty())
             target->messages.back().run_outcome = "interrupted";
         return Result<std::string>::success("interrupt sent");

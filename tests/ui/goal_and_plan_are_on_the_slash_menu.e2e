@@ -11,7 +11,7 @@ wait_frames 6
 type "/g"
 wait_frames 8
 assert_ui slash_command_0 text="/goal <objective or verb>"
-expect_text "set the session's goal"
+expect_text "bare /goal shows it"
 key ENTER
 wait_frames 6
 expect_input_text composer_reply_input "/goal "

@@ -1,0 +1,18 @@
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "/clear"
+wait_frames 6
+key ENTER
+wait_frames 8
+expect_text "Forget this conversation? The transcript stays."
+click_ui clear_confirm_yes
+wait_frames 8
+expect_text "Your next message starts fresh. The transcript stays."
+click_ui composer_reply_input
+type "start from the ledger"
+key ENTER
+wait_frames 40
+expect_queue_write exec clear_context start from the ledger
+expect_text "Conversation cleared"

@@ -16,11 +16,11 @@ expect_panes t2 t6 0
 
 # A refusal in the left pane...
 click_ui composer_reply_input
-type "/nosuchverb"
+type "/fast maybe"
 wait_frames 6
 key ENTER
 wait_frames 8
-expect_text "/nosuchverb is not a command"
+expect_text "Usage: /fast <on | off>"
 
 # ...survives the right pane's draft changing for six frames and more.
 click_ui composer_reply_input_other
@@ -32,7 +32,7 @@ type "b"
 wait_frames 3
 type "c"
 wait_frames 6
-expect_text "/nosuchverb is not a command"
+expect_text "Usage: /fast <on | off>"
 # The notice is the left pane's: it sits in the other composer's row.
 assert_ui composer_notice_dismiss_other hidden=false
 
@@ -40,9 +40,12 @@ assert_ui composer_notice_dismiss_other hidden=false
 key SHIFT+ENTER
 wait_frames 24
 type "second line"
+key SHIFT+ENTER
+type "third line"
+key SHIFT+ENTER
+type "fourth line"
 wait_frames 24
-assert_ui composer_input_wrap h=67
-assert_ui composer_input_wrap_other h=46
+assert_ui composer_input_wrap_other h=56
 
 # The plan chip is the left pane's (t2 has the plan), and it opens from there
 # while the right pane -- no plan -- is drawn every frame.
