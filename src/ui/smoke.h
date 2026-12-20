@@ -8,9 +8,9 @@
 // shades -- the accent, the accent mixed 35% toward foreground, and the
 // accent mixed 50% toward muted -- with the smoke ink mixing foreground
 // toward accent at 0.4. Hanabi has no custom-shader path through
-// afterhours, so the same field is evaluated on the CPU into one cached
-// texture (ecs/shell_chrome.h) and re-evaluated a few times a second as
-// the clock moves. A pixel depends on the thread hash and the clock, the
+// afterhours, so the same field is evaluated on the CPU into one texture
+// the shell rewrites in place (ecs/shell_chrome.h), at the display's
+// cadence and off the frame thread. A pixel depends on the thread hash and the clock, the
 // way the reference's does; nothing over it has a single hex, and the
 // probes that check flat fills run with the backdrop off.
 

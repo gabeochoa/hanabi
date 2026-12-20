@@ -19,12 +19,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <future>
 #include <string>
 #include <vector>
 
 #include "../settings.h"
-#include "../ui/background.h"
+#include "../backdrop_activity.h"
+#include "../ui/background_render.h"
 #include "../ui/decode_to_fit.h"
 #include "../ui/smoke.h"
 #include "../ui/theme.h"
@@ -53,16 +53,22 @@ inline float strip_height(bool mini = false) {
 
 namespace detail {
 
-struct SmokePixels {
-    std::string key;
-    int w = 0, h = 0;
-    std::vector<unsigned char> pixels;
+// What a field is of, apart from its clock: the size it was rendered for,
+// the palette, the thread whose hash seeds it and the preset's own
+// settings. The clock isn't here any more -- it moves every frame, and a
+// cache key that moves every frame is just a string built every frame.
+struct FieldIdentity {
+    float win_w = 0, win_h = 0;
+    std::uint32_t canvas = 0, accent = 0;
+    bool dark = true, reduced = false;
+    hanabi::background::Preset preset = hanabi::background::Preset::Off;
+    std::string thread, dim, colour;
+    bool operator==(const FieldIdentity&) const = default;
 };
 
 struct SmokeTexture {
     TextureType tex{};
     int w = 0, h = 0;
-    std::string key;
     // The texture this frame is drawing, decided once. Every draw in a
     // frame reads the same one, however the clock or the size moves
     // while the frame is being built.
@@ -71,7 +77,9 @@ struct SmokeTexture {
     // Replaced last frame; destroyed on a later frame, never while a
     // draw queued against it might still be waiting for the flush.
     TextureType retired{};
-    std::future<SmokePixels> pending;
+    FieldIdentity identity;
+    std::uint64_t identity_seq = 0;
+    double requested_time = -1.0;
     float last_win_w = 0.0f, last_win_h = 0.0f;
     double size_changed_at = -1.0;
 };
@@ -81,57 +89,29 @@ inline SmokeTexture& smoke_texture() {
     return t;
 }
 
-// What the cached texture holds: the smoke field, or one of the older
-// presets' scenes sampled per pixel (ui/background.h says why the scene
-// can't draw as immediate primitives any more).
-struct FieldSpec {
-    hanabi::background::Preset preset = hanabi::background::Preset::Smoke;
-    hanabi::smoke::Palette palette{};
-    hanabi::background::Scene scene;
-    hanabi::background::Rgba base{};
-    float scrim = 0.0f;
-};
-
-inline SmokePixels make_smoke_pixels(std::string key, float winW, float winH,
-                                     FieldSpec spec,
-                                     double step, std::uint32_t hash) {
-    SmokePixels out;
-    out.key = std::move(key);
-    out.w = std::max(8, static_cast<int>(winW / 3.0f));
-    out.h = std::max(8, static_cast<int>(winH / 3.0f));
-    out.pixels.resize(static_cast<std::size_t>(out.w) * out.h * 4);
-    for (int y = 0; y < out.h; ++y)
-        for (int x = 0; x < out.w; ++x) {
-            const double wx = (x + 0.5) * winW / out.w;
-            const double wy = (y + 0.5) * winH / out.h;
-            theme::Color px;
-            if (spec.preset == hanabi::background::Preset::Smoke) {
-                px = theme::color::to_color(hanabi::smoke::field(
-                    wx, wy, winH, spec.palette, step, hash));
-            } else {
-                const auto c = hanabi::background::sample_scene(
-                    spec.scene, static_cast<float>(wx),
-                    static_cast<float>(wy), spec.base, spec.scrim);
-                const auto byte = [](float v) {
-                    return static_cast<unsigned char>(
-                        std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
-                };
-                px = theme::Color{byte(c.r), byte(c.g), byte(c.b), 255};
-            }
-            const std::size_t at =
-                (static_cast<std::size_t>(y) * out.w + x) * 4;
-            out.pixels[at] = px.r;
-            out.pixels[at + 1] = px.g;
-            out.pixels[at + 2] = px.b;
-            out.pixels[at + 3] = 255;
-        }
-    return out;
+// The pool lives for the process and only starts when a windowed frame
+// first asks for a field, so a headless capture doesn't carry threads it
+// never uses.
+inline hanabi::background::FieldWorker& field_worker() {
+    static hanabi::background::FieldWorker worker;
+    return worker;
 }
 
-inline void install_smoke(SmokeTexture& cache, SmokePixels made) {
+inline void install_smoke(SmokeTexture& cache,
+                          hanabi::background::FieldPixels made) {
     const hanabi::AutoreleaseFrame pool;
-    TextureType tex = afterhours::metal_texture_detail::load_texture_from_pixels(
-        made.pixels.data(), made.w, made.h);
+    hanabi::prof::Scope _p("backdrop.upload");
+    if (cache.tex.img_id != 0 && cache.w == made.w && cache.h == made.h) {
+        // The texture keeps its ids (afterhours_gaps.md #618). Making a
+        // new one a frame would cycle the image and sampler pools at the
+        // display's cadence, which is why this waited for the API.
+        if (afterhours::update_texture_rgba(cache.tex, made.pixels)) {
+            field_worker().recycle(std::move(made.pixels));
+            return;
+        }
+    }
+    TextureType tex = afterhours::load_texture_from_rgba(made.pixels.data(),
+                                                         made.w, made.h);
     hanabi::decode_to_fit::detail::reject_if_unsamplable(tex);
     if (tex.img_id == 0) return;
     if (cache.retired.img_id != 0) afterhours::unload_texture(cache.retired);
@@ -139,37 +119,43 @@ inline void install_smoke(SmokeTexture& cache, SmokePixels made) {
     cache.tex = tex;
     cache.w = made.w;
     cache.h = made.h;
-    cache.key = std::move(made.key);
+    field_worker().recycle(std::move(made.pixels));
 }
 
-// The smoke at a third of window size, cached. It moves slowly enough
-// that a new texture every half second is motion and not a slideshow,
-// and the capture clock pins it outright in a fixture.
+// The backdrop field, at the texel size its scene can afford, moving at
+// the display's cadence. There is no custom-shader path through
+// afterhours (#616, #617), so the honest version is the one the gaps
+// named: a low-resolution field evaluated off the frame thread and
+// bilinear-upscaled by the GPU, with the texture rewritten in place now
+// that updates exist. The frame policy wakes for it through the backdrop
+// signal; backdrop_activity.h is the one answer both sides read.
 //
 // Three rules keep it from eating frames, or the process:
 //
 //   One texture per frame. The decision happens on the frame's first
-//   draw and every later draw reuses it. Regenerating mid-frame -- the
-//   half-second step crossing while corners were still being cut --
-//   destroyed the texture the bed had already queued, and sokol
-//   aborted the whole app at the flush ("view no longer alive",
-//   measured on the first frame and inside almost every resize).
+//   draw and every later draw reuses it. Regenerating mid-frame -- a
+//   clock step crossing while corners were still being cut -- destroyed
+//   the texture the bed had already queued, and sokol aborted the whole
+//   app at the flush ("view no longer alive", measured on the first frame
+//   and inside almost every resize).
 //
-//   No new texture while the size is moving. The existing one
-//   stretches over the new window (draw_field samples by fraction, so
-//   it stays unbroken), and a fresh one is asked for once the size has
-//   held still for a beat. Keying the cache on the exact size used to
-//   re-evaluate the whole CPU field for every pixel of a drag: about
-//   14 ms of a 16 ms live-resize frame.
+//   No new field while the size is moving. The existing one stretches
+//   over the new window (draw_field samples by fraction, so it stays
+//   unbroken), and rendering resumes once the size has held still for a
+//   beat. Keying the cache on the exact size used to re-evaluate the
+//   whole CPU field for every pixel of a drag: about 14 ms of a 16 ms
+//   live-resize frame. A sidebar fold doesn't move the window, so the
+//   field keeps moving through one and never regenerates for it.
 //
-//   The field is evaluated off the frame thread. A windowed frame only
-//   ever uploads pixels that are already made; it draws the old smoke
-//   while the next one cooks. The first texture and every headless
-//   capture stay synchronous, because neither has an old texture to
-//   draw or a later frame to catch up in. The click sweep is the one
-//   headless run that takes the windowed path: it has later frames, and
-//   charging a tab switch for a synchronous field the real app cooks
-//   off-thread would measure the harness, not the click.
+//   The field is evaluated off the frame thread, newest request winning.
+//   A windowed frame only ever uploads pixels that are already made; it
+//   draws the previous field while the next one cooks, so a machine that
+//   can't keep up loses backdrop frames and never UI frames. The first
+//   texture and every headless capture stay synchronous, because neither
+//   has an old texture to draw or a later frame to catch up in. The click
+//   sweep is the one headless run that takes the windowed path: it has
+//   later frames, and charging a tab switch for a synchronous field the
+//   real app cooks off-thread would measure the harness, not the click.
 inline TextureType* smoke(float winW, float winH) {
 #if defined(AFTER_HOURS_USE_METAL)
     SmokeTexture& cache = smoke_texture();
@@ -186,76 +172,80 @@ inline TextureType* smoke(float winW, float winH) {
     }
 
     const double now = hanabi::ui_clock::now_seconds();
-    if (cache.pending.valid() &&
-        cache.pending.wait_for(std::chrono::seconds(0)) ==
-            std::future_status::ready) {
-        install_smoke(cache, cache.pending.get());
-        hanabi::prof::tick("smoke.installed");
-    }
     if (winW != cache.last_win_w || winH != cache.last_win_h) {
         cache.last_win_w = winW;
         cache.last_win_h = winH;
         cache.size_changed_at = now;
     }
+    const bool headless = hanabi::ui_clock::headless_run();
+    constexpr double kSizeSettleSeconds = 0.15;
+    const bool settling = !headless && cache.tex.img_id != 0 &&
+                          now - cache.size_changed_at < kSizeSettleSeconds;
+    if (settling) return &cache.tex;
 
-    const double step = hanabi::ui_clock::reduce_motion()
-                            ? 0.0
-                            : std::floor(now * 2.0) / 2.0;
-    const theme::Color canvas = theme::canvas();
-    const theme::Color accent = theme::accent();
-    const std::string key = std::to_string(static_cast<int>(winW)) + "x" +
-                            std::to_string(static_cast<int>(winH)) + ":" +
-                            std::to_string(canvas.r) + "," +
-                            std::to_string(canvas.g) + "," +
-                            std::to_string(canvas.b) + ":" +
-                            std::to_string(accent.r) + "," +
-                            std::to_string(accent.g) + ":" + thread_id() +
-                            ":" + std::to_string(step) + ":" +
-                            (theme::is_dark() ? "d" : "l") + ":" +
-                            Settings::get().get_background() + ":" +
-                            Settings::get().get_background_dim() + ":" +
-                            Settings::get().get_background_color();
-    if (cache.key == key && cache.tex.img_id != 0) return &cache.tex;
+    const bool reduced = hanabi::ui_clock::reduce_motion();
+    const auto packed = [](theme::Color c) {
+        return (std::uint32_t{c.r} << 24) | (std::uint32_t{c.g} << 16) |
+               (std::uint32_t{c.b} << 8) | c.a;
+    };
+    const FieldIdentity identity{winW, winH, packed(theme::canvas()),
+                                 packed(theme::accent()),
+                                 theme::is_dark(), reduced, preset(), thread_id(),
+                                 Settings::get().get_background_dim(),
+                                 Settings::get().get_background_color()};
+    const bool identity_changed = !(identity == cache.identity);
+    if (identity_changed) {
+        cache.identity = identity;
+        ++cache.identity_seq;
+    }
+
+    // A field that landed for an identity the window has left -- another
+    // preset, another theme, a settled new size -- is dropped rather
+    // than shown for a frame.
+    if (!headless || hanabi::click_sweep::enabled()) {
+        if (auto made = field_worker().take();
+            made && made->identity == cache.identity_seq) {
+            install_smoke(cache, std::move(*made));
+            hanabi::prof::tick("smoke.installed");
+        }
+    }
+
+    const double time = reduced ? 0.0 : now;
+    const bool due = cache.tex.img_id == 0 || identity_changed ||
+                     (time != cache.requested_time &&
+                      (hanabi::backdrop_moving() || headless));
+    if (!due) return cache.tex.img_id != 0 ? &cache.tex : nullptr;
+    cache.requested_time = time;
 
     const auto& ro = theme::roles();
-    FieldSpec spec;
-    spec.preset = preset();
-    spec.palette = {ro.canvas, ro.stripe, ro.tab_ink, ro.stamp,
-                    theme::is_dark()};
-    if (spec.preset != hanabi::background::Preset::Smoke) {
+    hanabi::background::FieldJob job;
+    job.preset = preset();
+    job.palette = {ro.canvas, ro.stripe, ro.tab_ink, ro.stamp, theme::is_dark()};
+    job.win_w = winW;
+    job.win_h = winH;
+    job.time = time;
+    job.hash = hanabi::background::hash_id(thread_id());
+    job.identity = cache.identity_seq;
+    if (job.preset != hanabi::background::Preset::Smoke) {
         auto u = background_pane::uniforms(
             LayoutComponent::Rect{0.0f, 0.0f, winW, winH}, -1.0f, -1.0f,
-            true, hanabi::ui_clock::reduce_motion(), 0, false, 0.0f, 0.0f,
-            thread_id(), 0.0f);
-        u.time = static_cast<float>(step);
-        spec.scene = hanabi::background::scene_for(spec.preset, u);
-        spec.base = background_pane::rgba(theme::canvas());
-        spec.scrim = hanabi::background::scrim_alpha(
-            hanabi::background::dim_from_key(
-                Settings::get().get_background_dim()));
+            true, reduced, 0, false, 0.0f, 0.0f, thread_id(), 0.0f);
+        u.time = static_cast<float>(time);
+        job.scene = hanabi::background::scene_for(job.preset, u);
+        job.base = background_pane::rgba(theme::canvas());
+        job.scrim = hanabi::background::scrim_alpha(
+            hanabi::background::dim_from_key(Settings::get().get_background_dim()));
         ++background_pane::state().paints;
         background_pane::state().lastPrimitives =
-            hanabi::background::primitive_count(spec.scene);
+            hanabi::background::primitive_count(job.scene);
     }
-    const FieldSpec palette = spec;
-    const std::uint32_t hash = hanabi::background::hash_id(thread_id());
-    if (cache.tex.img_id == 0 ||
-        (hanabi::ui_clock::headless_run() && !hanabi::click_sweep::enabled())) {
+    if (cache.tex.img_id == 0 || (headless && !hanabi::click_sweep::enabled())) {
         hanabi::prof::tick("smoke.sync_regen");
-        install_smoke(cache,
-                      make_smoke_pixels(key, winW, winH, palette, step, hash));
+        install_smoke(cache, hanabi::background::render_field(std::move(job)));
         return cache.tex.img_id != 0 ? &cache.tex : nullptr;
     }
-    // Still moving, or already cooking exactly this: stretch the old one.
-    constexpr double kSizeSettleSeconds = 0.15;
-    if (now - cache.size_changed_at < kSizeSettleSeconds)
-        return &cache.tex;
-    if (cache.pending.valid()) return &cache.tex;
     hanabi::prof::tick("smoke.async_regen");
-    cache.pending = std::async(std::launch::async, [key, winW, winH, palette,
-                                                    step, hash] {
-        return make_smoke_pixels(key, winW, winH, palette, step, hash);
-    });
+    field_worker().request(std::move(job));
     return &cache.tex;
 #else
     (void)winW;

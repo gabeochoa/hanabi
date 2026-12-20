@@ -25,6 +25,7 @@ enum class FrameActivity : std::uint32_t {
     Timer = 1u << 16,
     PendingFuture = 1u << 17,
     IdlePulse = 1u << 18,
+    Backdrop = 1u << 19,
 };
 
 constexpr FrameActivity operator|(FrameActivity a, FrameActivity b) {
@@ -48,6 +49,19 @@ constexpr bool contains(FrameActivity activity, FrameActivity flag) {
 
 enum class FrameCadence { Idle, Periodic, Pulse, Active };
 
+// Whether a sidebar fold wants frames. A fold that hasn't started counts
+// too: the toggle flips the state inside the sidebar's own system, which
+// runs after the layout system, so on the next callback the tween is
+// still at 1 and only the disagreement between the two flags says a fold
+// is due. Without it the fold waited out whatever cadence the app
+// happened to be on -- half a second at idle, measured -- and then
+// jumped half the tween in one frame, because dt is capped at a tenth of
+// a second.
+constexpr bool sidebar_fold_due(bool collapsed, bool anim_collapsed,
+                                float anim_t) {
+    return anim_t < 1.0f || collapsed != anim_collapsed;
+}
+
 struct FrameSignals {
     bool pointer_input = false;
     bool key_input = false;
@@ -68,9 +82,10 @@ struct FrameSignals {
     bool timer = false;
     bool pending_future = false;
     bool tooltip_dwell = false;
+    bool backdrop = false;
 
     void merge_from(const FrameSignals& o) {
-        static_assert(sizeof(FrameSignals) == 18,
+        static_assert(sizeof(FrameSignals) == 19,
                       "a new FrameSignals field must be merged here too");
         pointer_input = pointer_input || o.pointer_input;
         key_input = key_input || o.key_input;
@@ -90,6 +105,7 @@ struct FrameSignals {
         timer = timer || o.timer;
         pending_future = pending_future || o.pending_future;
         tooltip_dwell = tooltip_dwell || o.tooltip_dwell;
+        backdrop = backdrop || o.backdrop;
     }
 };
 
@@ -203,7 +219,11 @@ class FrameActivityPolicy {
     }
 
     static FrameCadence cadence_for(const FrameSignals& s) {
-        if (s.animation || s.streaming || s.scrolling || s.dragging)
+        // An animated backdrop is an animation. It had no signal at
+        // all, so it rode the 2 fps idle pulse and a half-second texture
+        // step, and the frames it did get were fast ones showing a field
+        // that hadn't moved.
+        if (s.animation || s.streaming || s.scrolling || s.dragging || s.backdrop)
             return FrameCadence::Active;
         if (s.tooltip_dwell) return FrameCadence::Active;
         // THINKING sets no cadence (kt-s4vb): the indicator is wall-clock
@@ -240,6 +260,7 @@ class FrameActivityPolicy {
         if (s.caret) out.activity |= FrameActivity::Caret;
         if (s.timer) out.activity |= FrameActivity::Timer;
         if (s.pending_future) out.activity |= FrameActivity::PendingFuture;
+        if (s.backdrop) out.activity |= FrameActivity::Backdrop;
     }
 
     bool enabled_ = true;

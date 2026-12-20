@@ -1,3 +1,5 @@
+#include <cstdint>
+#include <initializer_list>
 #include <cstddef>
 #include <cstdio>
 
@@ -319,7 +321,7 @@ static void the_windowed_merge_carries_every_signal() {
         s.split_change = value; s.animation = value; s.streaming = value;
         s.thinking = value; s.scrolling = value; s.dragging = value;
         s.caret = value; s.timer = value; s.pending_future = value;
-        s.tooltip_dwell = value;
+        s.tooltip_dwell = value; s.backdrop = value;
         return s;
     };
     FrameSignals empty;
@@ -377,6 +379,94 @@ static void a_hovered_tooltip_reveals_on_the_windowed_cadence() {
     CHECK(dropped > 1500);
 }
 
+static void an_animated_backdrop_gets_the_active_cadence() {
+    // It had no signal at all, so lava rode the idle pulse: 1.90 presented
+    // fps measured in the windowed loop at 1709x1050, with every frame a
+    // fast one showing a field that hadn't moved.
+    FrameSignals backdrop;
+    backdrop.backdrop = true;
+    const int frames = run_for_one_second(backdrop);
+    CHECK(frames >= 58);
+    CHECK(frames <= 62);
+    FrameActivityPolicy policy;
+    policy.rendered(0);
+    const auto d = policy.decide(16666, backdrop);
+    CHECK(d.render);
+    CHECK(d.cadence == FrameCadence::Active);
+    CHECK(hanabi::contains(d.activity, FrameActivity::Backdrop));
+    // The control: without the signal the same second is the slideshow.
+    CHECK(run_for_one_second({}) <= 3);
+}
+
+// A sidebar fold, driven the way the windowed loop drives it: the toggle
+// flips the state at the end of a rendered frame (the sidebar's system
+// runs after the layout system), callbacks arrive at 120 Hz, dt is capped
+// at a tenth of a second, and the tween is 0.18 s of smoothstep. Returns
+// when the first frame of the fold drew, how far into the tween it already
+// was, and how many frames the fold got.
+struct Fold { int first_ms; float first_t; int frames; int done_ms; };
+static Fold run_fold(bool collapsed, bool pending_counts) {
+    FrameActivityPolicy policy;
+    policy.rendered(0);
+    bool anim_collapsed = !collapsed;
+    float anim_t = 1.0f;
+    std::uint64_t last = 0;
+    Fold out{-1, 0.0f, 0, -1};
+    for (std::uint64_t now = 8333; now < 3000000; now += 8333) {
+        FrameSignals s;
+        s.animation = pending_counts
+                          ? hanabi::sidebar_fold_due(collapsed, anim_collapsed, anim_t)
+                          : anim_t < 1.0f;
+        if (!policy.decide(now, s).render) continue;
+        float dt = static_cast<float>(now - last) / 1000000.0f;
+        if (dt > 0.1f) dt = 0.1f;
+        last = now;
+        policy.rendered(now);
+        if (collapsed != anim_collapsed) {
+            anim_collapsed = collapsed;
+            anim_t = 0.0f;
+        }
+        if (anim_t < 1.0f) {
+            anim_t += dt / 0.18f;
+            if (anim_t > 1.0f) anim_t = 1.0f;
+            ++out.frames;
+            if (out.first_ms < 0) {
+                out.first_ms = static_cast<int>(now / 1000);
+                out.first_t = anim_t;
+            }
+            if (anim_t >= 1.0f) {
+                out.done_ms = static_cast<int>(now / 1000);
+                return out;
+            }
+        }
+    }
+    return out;
+}
+
+static void a_sidebar_fold_starts_on_the_next_frame() {
+    for (bool collapsed : {true, false}) {
+        const Fold fold = run_fold(collapsed, true);
+        std::printf("fold collapsed=%d first=%dms t=%.3f frames=%d done=%dms\n",
+                    collapsed ? 1 : 0, fold.first_ms, fold.first_t, fold.frames,
+                    fold.done_ms);
+        // The animation's own cadence, not the idle pulse's: a first
+        // frame inside one active interval, a small first step, and
+        // enough frames for the tween to read as motion.
+        CHECK(fold.first_ms > 0 && fold.first_ms <= 20);
+        CHECK(fold.first_t < 0.15f);
+        CHECK(fold.frames >= 10);
+        CHECK(fold.done_ms <= 220);
+        // The control is the shipped defect: the tween's own progress was
+        // the only signal, and a fold that hadn't started had none.
+        const Fold old = run_fold(collapsed, false);
+        std::printf("  old signal first=%dms t=%.3f frames=%d done=%dms\n",
+                    old.first_ms, old.first_t, old.frames, old.done_ms);
+        CHECK(old.first_ms >= 490);
+        CHECK(old.first_t > 0.5f);
+        CHECK(old.frames <= 6);
+    }
+}
+
 int main() {
     startup_draws_immediately();
     fully_idle_draws_two_safety_frames_per_second();
@@ -395,6 +485,8 @@ int main() {
     a_tooltip_dwell_gets_frames_to_finish_counting();
     the_windowed_merge_carries_every_signal();
     a_hovered_tooltip_reveals_on_the_windowed_cadence();
+    an_animated_backdrop_gets_the_active_cadence();
+    a_sidebar_fold_starts_on_the_next_frame();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

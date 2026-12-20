@@ -14615,6 +14615,8 @@ CLASS: UI / WRONG
 
 **Cost of the workaround.** Presets are limited to what quads and radial falloffs compose (a gradient, a glow, curtains, blobs, motes — not smoke, noise, or anything per-pixel), at ≤ 32 primitives per frame; a user cannot write one at all.
 
+**Re-read at cc889090 and measured, 2026-12-20.** Nothing has moved: `load_shader` (`backend.h` :1047) still matches `blur.fs` and `ps1_post.fs` by file name and fails closed on anything else, and `load_shader_from_memory` (:1137) refuses GLSL text outright. The workaround has grown up since this was filed -- every scene the reference ships is now a per-pixel CPU field in a texture the app rewrites in place (#618) -- and that puts a number on the missing API. At 1709x1050 the fields cost 0.2 ms of CPU a frame for lava up to about 23 ms for the flock, after per-scene texel sizes, prepared frame constants and column caches; the pool renders them in parallel, so the frame keeps its cadence, but a flock backdrop spends well over a core on arithmetic a fragment program would do for nothing a person could measure. The full UI also has to redraw to show the field move, because there are no layers to composite. This is still the second item on the maintainer list, and now it's a measured core rather than a missing feature. docs/perf/BACKDROP.md carries the table.
+
 CLASS: GRAPHICS / MISSING
 
 <a id="gap-617"></a>
@@ -14631,13 +14633,15 @@ CLASS: GRAPHICS / MISSING
 
 **Cost of the workaround.** None beyond #616's: the block exists and is filled per frame (`src/ecs/background_pane.h` `uniforms`), it just stops at the CPU.
 
+**Re-read at cc889090, 2026-12-20.** `get_shader_location` (`backend.h` :1098) still knows `resolution` and, on the blur shader, `direction`; `set_shader_value` (:1109) still stores those two vec2s and logs every other type as unsupported. The app's block is filled for every field request now, at the display's cadence, and it still stops at the CPU evaluator.
+
 CLASS: GRAPHICS / MISSING
 
 <a id="gap-618"></a>
 
 ### #618 — FIXED at cc889090: a texture is immutable once made: no `update_texture` / `sg_update_image` path, so a per-frame pixel buffer (a software-rasterised background, a live waveform, a decoded video frame) must be a new texture every frame
 
-**Closed at cc889090, re-read in the vendored source.** `load_texture_from_rgba` and `load_texture` both create dynamic images now, and `update_texture_rgba(texture, rgba, rect)` rewrites one in place through `sg_update_image`, mips included, queueing a second update in the same frame instead of double-updating; `OwnedTexture::update` is the owning form. A foreign immutable image fails loudly rather than swapping ids under the caller's handle. Nothing here is still an ask, and the maintainer list in the index doesn't carry it. Hanabi hasn't migrated its backdrop yet — `src/ecs/shell_chrome.h` still calls the backend's own `metal_texture_detail::load_texture_from_pixels`, which defaults to immutable, and unloads and recreates the smoke texture a few times a second. That's app work with an API waiting for it. The filed text stays below.
+**Closed at cc889090, re-read in the vendored source.** `load_texture_from_rgba` and `load_texture` both create dynamic images now, and `update_texture_rgba(texture, rgba, rect)` rewrites one in place through `sg_update_image`, mips included, queueing a second update in the same frame instead of double-updating; `OwnedTexture::update` is the owning form. A foreign immutable image fails loudly rather than swapping ids under the caller's handle. Nothing here is still an ask, and the maintainer list in the index doesn't carry it. Hanabi migrated its backdrop onto it on 2026-12-20: `src/ecs/shell_chrome.h` makes one dynamic texture with `load_texture_from_rgba` and rewrites it in place as fields land from the worker pool, recreating only when the field's size changes. One cost is worth naming for whoever tunes the API next -- `update_texture_rgba` rebuilds the whole mip chain on the calling thread, so an upscaled field that never minifies still pays for mips nobody samples. The filed text stays below.
 
 
 **Class:** GRAPHICS / MISSING (`backends/sokol/drawing_helpers.h` :1610 `load_texture_from_pixels` sets `id.usage.immutable = true` and builds a mip chain; `unload_texture` :1693 destroys image, view and sampler. There is no `usage.stream_update` / `usage.dynamic_update` image and no wrapper over `sg_update_image`. The raylib backend has `UpdateTexture`.)

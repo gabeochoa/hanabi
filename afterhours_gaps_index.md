@@ -29,8 +29,10 @@ the file and line evidence plus what Hanabi does instead.
    *Why not:* the sokol backend accepts two programs by file name and no
    user text, and `set_shader_value` knows two uniform names, so neither
    the program nor its twenty-odd uniforms can cross to the GPU. *Today:*
-   the same field evaluated on the CPU at a third of window size, refreshed
-   a few times a second; user-written backgrounds don't exist. *Ask:*
+   the same fields evaluated on the CPU at a texel size each scene can
+   afford, on a worker pool at the display's cadence -- up to about
+   23 ms of CPU a field for the flock at 1709x1050, plus a full UI redraw
+   to show it move; user-written backgrounds don't exist. *Ask:*
    `load_shader_source` (or `load_shader` compiling what it reads), a fixed
    vertex stage, the compiler's message on failure, and a uniform block as
    bytes.
@@ -1022,9 +1024,9 @@ correction narrows them rather than closing them.
 | 613 | Every label of 23+ characters costs two heap allocations per frame with pseudo-locale off: `apply_label` builds `pseudo_localize(label, None)` twice and `None` returns a copy (79c87ec; repin to 65d5292) | PERF / WRONG | HIGH | XS | live - no app-side workaround; Hanabi's allocation gate is KNOWINGLY RED on main since the 65d5292 push, owner OK 2026-10-10 (home20 743/670, 5 arms over) |
 | 614 | A grid's column tracks are declared, never measured: `GridConfig::col_widths` takes caller `Size`s and `grid_track` hands them back, so a table cannot size a column to its widest cell (grid.h :42/:90/:140/:174 at d1d7f0e) | UI / MISSING | MED | M | live - worked around app-side (equal columns, ellipsized cells, horizontal scroll when the content estimate `md_table_ops::natural_width` exceeds the lane) |
 | 615 | Upstream 2f224a87 keeps the caret on an external text replacement (`replace_text_externally`, min(cursor, size)), so a host rebind of a non-empty draft into a caret-0 field inserts the next keystroke at the start (text_area.h :138, component.h :118 at d1d7f0e) | UI / WRONG | HIGH | XS | live - worked around app-side (composer sets the caret to the end before the widget runs when the host rebound the draft) |
-| 616 | `load_shader` on sokol accepts two fragment programs by file name and no user text, so a window background can't be a shader | GRAPHICS / MISSING | HIGH | M | live - app evaluates the field on the CPU into a cached texture |
-| 617 | `set_shader_value` knows two uniform names; an app can't hand a shader its own uniform block | GRAPHICS / MISSING | HIGH | S | live - the uniform block exists app-side and stops at the CPU |
-| 618 | A texture was immutable once made, with no update path for a per-frame pixel buffer | GRAPHICS / MISSING | HIGH | S | fixed at cc889090 (dynamic images, `update_texture_rgba`); Hanabi hasn't migrated its backdrop yet |
+| 616 | `load_shader` on sokol accepts two fragment programs by file name and no user text, so a window background can't be a shader | GRAPHICS / MISSING | HIGH | M | live, re-read at cc889090 - app evaluates every scene on the CPU (0.2-23 ms a field) into a texture it rewrites in place |
+| 617 | `set_shader_value` knows two uniform names; an app can't hand a shader its own uniform block | GRAPHICS / MISSING | HIGH | S | live, re-read at cc889090 - the uniform block exists app-side and stops at the CPU |
+| 618 | A texture was immutable once made, with no update path for a per-frame pixel buffer | GRAPHICS / MISSING | HIGH | S | fixed at cc889090 (dynamic images, `update_texture_rgba`); Hanabi's backdrop rewrites one texture in place |
 | 619 | A label's self-clip drops a whole line whose bottom falls half a pixel past its box, instead of clipping it | UI / WRONG | HIGH | XS | live - app prose sites take no vertical inset and pass their own line height |
 | 620 | One window per process: one `sapp` window, one collection, one `UIContext`, so a tab can't tear off | PLATFORM / MISSING | HIGH | XL | live - the layout document keeps undrawn windows unharmed |
 | 621 | The none backend's `font_has_glyph` and `is_font_loaded` answer false for every face, so headless coverage reads as nothing covered | GRAPHICS / WRONG | MED | S | live - app reads the cmap itself |

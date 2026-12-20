@@ -10,6 +10,7 @@
 #include "ecs/keyboard_focus.h"
 #include "ecs/tooltip_system.h"
 #include "settings.h"
+#include "backdrop_activity.h"
 #include "frame_activity.h"
 
 namespace hanabi {
@@ -171,6 +172,7 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
     // here: a row scrolled away, a still face, or a paused one costs no
     // frames, and neither does a visible one.
     s.tooltip_dwell = ecs::pending_reveal();
+    s.backdrop = backdrop_moving();
     return s;
 }
 
@@ -188,7 +190,10 @@ inline void collect_ui_frame_signals(FrameSignals& s) {
         }
         if (entity->has<ecs::LayoutComponent>()) {
             const auto& layout = entity->get<ecs::LayoutComponent>();
-            s.animation = s.animation || layout.sidebarAnimT < 1.0f;
+            s.animation = s.animation ||
+                          sidebar_fold_due(layout.sidebarCollapsed,
+                                           layout.sidebarAnimCollapsed,
+                                           layout.sidebarAnimT);
         }
         if (entity->has<ecs::TabStripComponent>()) {
             const auto& tabs = entity->get<ecs::TabStripComponent>();
