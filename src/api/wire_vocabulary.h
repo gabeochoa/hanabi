@@ -14,7 +14,9 @@
 // generated contract carried them on 2026-12-19, in the same refresh as
 // tests/fixtures/agentcloud/session_event_types.txt. This repo cannot
 // regenerate from the server crate, so the pair rots together and wants
-// re-reading on a cadence rather than trusting.
+// re-reading on a cadence rather than trusting. automatic_model_routing_v1
+// arrived after that contract and showed up as drift on a live connect the
+// same day, which is the mechanism working as intended.
 //
 // Drift never changes what the client does. It reports each distinct value
 // once per process, because an unknown tag in a long backfill is hundreds of
@@ -32,7 +34,7 @@ namespace api::wire {
 
 inline const std::unordered_set<std::string>& known_capabilities() {
     static const std::unordered_set<std::string> known = {
-    "app_notes_v1", "archive_v1", "attach_open_v1", "attach_pending_v1",
+    "app_notes_v1", "archive_v1", "automatic_model_routing_v1", "attach_open_v1", "attach_pending_v1",
     "auth_remediation_report_v1", "channel_replies_binding_state_v1",
     "channel_replies_bound_v1", "channel_replies_reply_target_v1", "channel_replies_v1",
     "client_context_v1", "control_mode_switch_v1", "corr_v1", "cos_record_v1",

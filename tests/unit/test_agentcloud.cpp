@@ -3246,7 +3246,7 @@ static void test_bookkeeping_draws_nothing_and_dropped_facts_stay_named() {
 
 static void test_capabilities_name_the_whole_vocabulary_and_gate_the_verbs() {
     std::printf("test_capabilities_name_the_whole_vocabulary_and_gate_the_verbs\n");
-    CHECK(api::wire::known_capabilities().size() == 78);
+    CHECK(api::wire::known_capabilities().size() == 79);
     for (const char* token : {"create_v2", "attach_open_v1", "delete_v1", "refile_v1",
                               "input_idempotency", "corr_v1", "mux_v1"})
         CHECK(api::wire::known_capabilities().count(token) == 1);
