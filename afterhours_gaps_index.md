@@ -1,7 +1,124 @@
 # afterhours gaps — index
 
-`afterhours_gaps.md` is ~14,000 lines and 237 parsed entries, written by dozens of
-agents over several days. As a record it is good. As a work queue it is
+## For the maintainers: what blocks pixel parity today
+
+Hanabi mirrors an existing client, called the reference throughout these
+files. The shell is built — cards, tabs, backdrop, settings — so what's left
+isn't layout. It's a short list of things the library can't draw, each one
+visible in a side-by-side capture. This section is the whole ask; you
+shouldn't need the rest of the index to work from it. Every claim here was
+re-read in `vendor/afterhours` at `cc889090`, and the linked entry carries
+the file and line evidence plus what Hanabi does instead.
+
+1. **Colour emoji — [#627](afterhours_gaps.md#gap-627).** *Needs:* an emoji
+   a person typed, drawn in colour, in messages, names and icons. *Why
+   not:* outline fallback and the replacement glyph both work now, but
+   loading goes through stb_truetype and a single R8 atlas, so there's no
+   `sbix`/`CBDT`/`COLR` path, nowhere to put colour, and no way to pick a
+   face out of a `.ttc`. *Today:* a replacement box, and name-only headers
+   where Hanabi knows an emoji is coming. *Ask:* a colour face as a link in
+   the fallback chain, decoded into an RGBA atlas beside the R8 one and
+   measured at its own advance — or a platform fallback provider that
+   rasterises what the loaded faces lack. This is first because it's the
+   only item where the screen shows different information.
+
+2. **User fragment shaders and their uniforms —
+   [#616](afterhours_gaps.md#gap-616),
+   [#617](afterhours_gaps.md#gap-617).** *Needs:* the window backdrop as a
+   fragment program, plus an in-app editor where a person writes one.
+   *Why not:* the sokol backend accepts two programs by file name and no
+   user text, and `set_shader_value` knows two uniform names, so neither
+   the program nor its twenty-odd uniforms can cross to the GPU. *Today:*
+   the same field evaluated on the CPU at a third of window size, refreshed
+   a few times a second; user-written backgrounds don't exist. *Ask:*
+   `load_shader_source` (or `load_shader` compiling what it reads), a fixed
+   vertex stage, the compiler's message on failure, and a uniform block as
+   bytes.
+
+3. **Backdrop blur behind translucent cards —
+   [#628](afterhours_gaps.md#gap-628).** *Needs:* glass — the backdrop
+   blurred where a card, popover or composer capsule covers it, radius 1 to
+   40. *Why not:* `BlurPass` exists and its kernel is fine, but a windowed
+   frame is a swapchain, `copy_screen_to_render_texture` is unimplemented
+   on sokol, and nothing in the UI layer can declare a material. *Today:*
+   sharp smoke under a translucent ground, and a glass composer that draws
+   as a card. *Ask:* `with_backdrop_blur(radius, tint)` in the renderer,
+   which is the only party that knows the layer order and the clip; failing
+   that, a readable windowed frame and the radius clamp lifted.
+
+4. **Corners: clip, curve and radius per corner —
+   [#630](afterhours_gaps.md#gap-630),
+   [#631](afterhours_gaps.md#gap-631).** *Needs:* content clipped to a
+   card's 13pt continuous corner, and a flush tab that's 13 on the outside
+   and 10 on the inside. *Why not:* clipping is an intersected rectangle
+   turned into a scissor, and `HasRoundedCorners` holds one circular
+   radius for whichever corners are on. *Today:* an overlay repaints the
+   backdrop over each corner square a point at a time, which only works
+   where the caller can name what's underneath and erases the shadow
+   there. *Ask:* `with_clip_children` honouring the declared corners,
+   `CornerRadii{tl, tr, br, bl}`, and a continuous-curve option in the
+   geometry fills, borders and shadows already share.
+
+5. **A second window — [#620](afterhours_gaps.md#gap-620).** *Needs:* a tab
+   torn off into its own window, and tabs dragged between windows. *Why
+   not:* one `sapp` window, process-global size, DPI, fontstash context and
+   frame callbacks, and one entity collection and `UIContext` above it.
+   *Today:* the layout document holds windows as values and keeps the ones
+   it can't draw unharmed, so an upstream fix won't force a rewrite here.
+   *Ask:* per-window layer, drawable size, DPI and input queue hosting its
+   own UI root. It's the largest item here and the only whole feature
+   that's absent.
+
+6. **Gaussian shadows — [#629](afterhours_gaps.md#gap-629).** *Needs:* the
+   reference's shadow tokens passed through as numbers: blur 11 at 32% for
+   a card, out to blur 70 for a hover plate. *Why not:* `with_soft_shadow`
+   draws three to eight flat rectangles whose total spread is the number
+   you gave it, so `blur_radius` doesn't mean blur, and there's no separate
+   spread. The library already has a real Gaussian for text. *Today:* two
+   shadow implementations in one app that fall off at different rates.
+   *Ask:* `Shadow{offset, blur_sigma, spread, color}`, cached as an alpha
+   texture the way text effects already are.
+
+7. **Controls and shapes the presets can't reach —
+   [#632](afterhours_gaps.md#gap-632),
+   [#633](afterhours_gaps.md#gap-633),
+   [#634](afterhours_gaps.md#gap-634).** *Needs:* a 38x22 switch, a concave
+   fillet where a tab meets its pane, and a 24pt hit box on a 20pt button.
+   *Why not:* `toggle_switch` hard-codes a 52x28 track, its own grey and a
+   white knob, so a smaller box is one the track overflows; splines stroke
+   and fans fill triangles, but nothing fills a path of segments; and
+   `HasHitExpand` exists with no config door. *Today:* oversized settings
+   switches recoloured by walking their children, a hand-drawn second
+   switch, fillet maths copied per shape. *Ask:* a `ToggleStyle` on the
+   config, `Path` with filled and stroked (dashed) verbs plus render
+   commands, and `with_hit_expand`.
+
+8. **Per-frame allocations — [#622](afterhours_gaps.md#gap-622), with [#613](afterhours_gaps.md#gap-613)
+   still live under it.** *Needs:* an idle frame that doesn't allocate for
+   every label. *Why not:* `contains_arabic` heap-decodes a label to learn
+   it isn't Arabic, `build_tab_order` builds a `std::set` of the whole tree
+   every frame, and `apply_label` still copies long labels twice with
+   pseudo-localization off. *Today:* no app-side route to any of the three,
+   and Hanabi's allocation gate sits knowingly red rather than raising its
+   ceilings. *Ask:* an in-place byte scan, a frame stamp instead of a set,
+   and an early return when the pseudo-locale mode is `None`.
+
+9. **Two small correctness items — [#619](afterhours_gaps.md#gap-619),
+   [#626](afterhours_gaps.md#gap-626).** A styled label's self-clip drops a
+   whole line whose bottom falls half a pixel past its box, where clipping
+   would have shaved a pixel; Hanabi's prose sites are safe now and every
+   other tight label is a hazard an ink check has to catch one at a time.
+   And same-step live-resize drawing has no opt-out, so the resize gate
+   can't plant the negative control that proves it can still go red. Both
+   asks are a condition and a switch.
+
+Texture updates aren't on this list. [#618](afterhours_gaps.md#gap-618) is
+fixed at `cc889090` — dynamic images, `update_texture_rgba`, mips — and
+Hanabi hasn't migrated its backdrop onto it yet. That's our work, not
+yours.
+
+`afterhours_gaps.md` is about 15,000 lines and 307 parsed entries, written by dozens of
+hands over several months. As a record it is good. As a work queue it is
 unusable: you cannot see what matters, what is one change, what is the same
 finding filed four times, and what has already been fixed under it.
 
@@ -22,14 +139,14 @@ implemented` is explicit when the prose might otherwise imply code exists.
 `scripts/check_gap_references.py` enforces coverage and rejects referenced files
 that do not exist, and `make source-checks` runs it.
 
-**Read section 1 and stop.** The rest is reference.
+**Maintainers: read the section above and stop.** Section 1 ranks the older ledger by pain per line of upstream change; the rest is reference.
 
 | | |
 |---|---|
-| Numbered headings parsed by the reference checker | **288** (recount at 7fd3276 + #603 + #605 + #606 + #607 + #608 + #609 + #610 + #611 + #612 + #613 + #614 + #615; the number 604 is unused) |
-| Distinct numeric gap numbers | **283** (271 at 7fd3276 + #603 + #605 + #606 + #607 + #608 + #609 + #610 + #611 + #612 + #613 + #614 + #615; several numbers are used twice, #31 three times - §5) |
+| Numbered headings parsed by the reference checker | **307** (288 through #615, then #616–#634; the number 604 is unused) |
+| Distinct numeric gap numbers | **302** (283 through #615, then #616–#634; several numbers are used twice, #31 three times - §5) |
 | Plus the `AN-8`…`AN-12` animation sub-series | **5** |
-| **Rows in the triage table (§6)** | **291** rows, **291** unique identifiers - includes index-only ids with no detailed entry |
+| **Rows in the triage table (§6)** | **305** rows, **305** unique identifiers - includes index-only ids with no detailed entry |
 | Standalone live asks | not recounted; see §6 verdicts |
 | **Live with NO app-side workaround** (status pass 2026-10-02) | **6** — #36 #54 #92 #155 #212 #336, each judged not app-fixable (migration risk / library seam / vendor renderer / library-level); every other live row's status now names what Hanabi does instead (app workaround, proof patch, negative result, or perf finding) |
 | Live but subsumed into a family canonical | **56** (§3) |
@@ -905,11 +1022,25 @@ correction narrows them rather than closing them.
 | 613 | Every label of 23+ characters costs two heap allocations per frame with pseudo-locale off: `apply_label` builds `pseudo_localize(label, None)` twice and `None` returns a copy (79c87ec; repin to 65d5292) | PERF / WRONG | HIGH | XS | live - no app-side workaround; Hanabi's allocation gate is KNOWINGLY RED on main since the 65d5292 push, owner OK 2026-10-10 (home20 743/670, 5 arms over) |
 | 614 | A grid's column tracks are declared, never measured: `GridConfig::col_widths` takes caller `Size`s and `grid_track` hands them back, so a table cannot size a column to its widest cell (grid.h :42/:90/:140/:174 at d1d7f0e) | UI / MISSING | MED | M | live - worked around app-side (equal columns, ellipsized cells, horizontal scroll when the content estimate `md_table_ops::natural_width` exceeds the lane) |
 | 615 | Upstream 2f224a87 keeps the caret on an external text replacement (`replace_text_externally`, min(cursor, size)), so a host rebind of a non-empty draft into a caret-0 field inserts the next keystroke at the start (text_area.h :138, component.h :118 at d1d7f0e) | UI / WRONG | HIGH | XS | live - worked around app-side (composer sets the caret to the end before the widget runs when the host rebound the draft) |
+| 616 | `load_shader` on sokol accepts two fragment programs by file name and no user text, so a window background can't be a shader | GRAPHICS / MISSING | HIGH | M | live - app evaluates the field on the CPU into a cached texture |
+| 617 | `set_shader_value` knows two uniform names; an app can't hand a shader its own uniform block | GRAPHICS / MISSING | HIGH | S | live - the uniform block exists app-side and stops at the CPU |
+| 618 | A texture was immutable once made, with no update path for a per-frame pixel buffer | GRAPHICS / MISSING | HIGH | S | fixed at cc889090 (dynamic images, `update_texture_rgba`); Hanabi hasn't migrated its backdrop yet |
+| 619 | A label's self-clip drops a whole line whose bottom falls half a pixel past its box, instead of clipping it | UI / WRONG | HIGH | XS | live - app prose sites take no vertical inset and pass their own line height |
+| 620 | One window per process: one `sapp` window, one collection, one `UIContext`, so a tab can't tear off | PLATFORM / MISSING | HIGH | XL | live - the layout document keeps undrawn windows unharmed |
+| 621 | The none backend's `font_has_glyph` and `is_font_loaded` answer false for every face, so headless coverage reads as nothing covered | GRAPHICS / WRONG | MED | S | live - app reads the cmap itself |
 | 622 | Every label pays a heap decode in `contains_arabic`, and `build_tab_order` builds a `std::set` of the whole tree every frame | PERF / WRONG | HIGH | XS | live - no app workaround; alloc gate roughly doubled at cc889090 (home20 796 → 1480) |
 | 623 | A TU declaring no backend silently becomes a raylib consumer (`config.h:77`) | BUILD / FOOTGUN | MED | XS | live - unit compiles pass `-DAFTER_HOURS_USE_NONE` |
 | 624 | `under=` cannot follow quoted text, and input lookups match widgets retired in grace | TESTING / WRONG | MED | S | live - app `expect_live_input_text` |
 | 625 | Ambiguity refusal runs before property checks; kind names have no assertion form | TESTING / MISSING | MED | S | live - app `assert_all_ui`/`assert_any_ui`/topmost clicks |
 | 626 | Same-step live-resize drawing has no opt-out, so the resize gate cannot plant its negative control | PLATFORM / TESTING | MED | XS | live - windowed selftest needs redesigning |
+| 627 | Colour emoji can't be loaded: no colour-glyph table, no RGBA glyph atlas, no face selection inside a `.ttc` (outline fallback and the replacement glyph do work) | TEXT / MISSING | HIGH | M | live - name-only headers where Hanabi knows; a box in user content |
+| 628 | No backdrop blur in a real window: `BlurPass` exists, but the windowed frame is a swapchain and `copy_screen_to_render_texture` is unimplemented on sokol | GRAPHICS / MISSING | HIGH | M | live - sharp backdrop under a translucent ground; glass draws as a card |
+| 629 | `with_soft_shadow` is 3-8 flat rectangles and `blur_radius` means total spread, so shadow tokens can't be passed through | GRAPHICS / FIDELITY | MED | M | live - two app shadow implementations that disagree |
+| 630 | Clipping is a rectangle, so a card can't clip content to its own corners | GRAPHICS / MISSING | HIGH | M | live - an overlay repaints the backdrop over the corner squares |
+| 631 | One circular radius for every rounded corner: no continuous corners, no per-corner radius | GRAPHICS / FIDELITY | MED | S | live - circles everywhere; a flush tab picks one radius for two corners |
+| 632 | `toggle_switch` hard-codes a 52x28 track, its own grey and a white knob; a smaller box is one the track overflows | UI / MISSING | MED | S | live - oversized settings switches recoloured by child-walking, plus a hand-drawn switch |
+| 633 | No filled path: splines stroke and fans fill triangles, so a concave quadratic fillet is hand-tessellated | GRAPHICS / MISSING | MED | M | live - curve maths copied per shape, outside the renderer's clip |
+| 634 | `HasHitExpand` exists but no config can ask for it, so a preset can't give a 20pt button a 24pt hit box | UI / FOOTGUN | LOW | XS | live - every caller owes the component |
 | 550–559 | Session-lifecycle audit: no new framework gaps; existing #112/#458 and #326/#420 apply | NOT A GAP | — | — | unassigned |
 ---
 

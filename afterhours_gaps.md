@@ -14513,6 +14513,8 @@ CLASS: TESTING / FOOTGUN
 
 CLASS: UI / MISSING
 
+<a id="gap-613"></a>
+
 ### #613 — every label longer than the small-string buffer costs two heap allocations per frame with pseudo-localization OFF: `apply_label` builds `pseudo_localize(config.label, None)` twice, and `None` returns a fresh `std::string` copy
 
 **Status on Hanabi main.** ⚠ The allocation gate (`zig build alloc-gate`, part of `zig build test`) is KNOWINGLY RED on main from the push that repinned the vendor to 65d5292 (2026-10-10, Hanabi eca02b2 + this entry), with the owner's OK ("nah its fine push, but yea document it in the gaps", 2026-10-10 01:12 ET). The ceilings were NOT raised: the gate stays red until the library stops the copy and the pin moves past it, so a real Hanabi regression still has to be told apart by arm and size.
@@ -14599,6 +14601,8 @@ CLASS: UI / MISSING
 CLASS: UI / WRONG
 
 
+<a id="gap-616"></a>
+
 ### #616 — `load_shader` on the sokol/Metal backend accepts exactly two fragment programs by file NAME and no user text, so an app cannot run a fragment shader of its own (a window background, a "My shaders" editor)
 
 **Class:** GRAPHICS / MISSING (`backends/sokol/backend.h` at d1d7f0e: `load_shader` :665 reads `fsFileName`, sets `rec.is_ps1_post = file.find("ps1_post.fs")` and `rec.is_blur = file.find("blur.fs")`, and for any other path logs "has no Metal implementation (only blur.fs and ps1_post.fs are supported); failing closed" and returns an empty `ShaderType`. `begin_shader_mode` :730 only flips `g_shader_runtime.ps1_enabled`; the fragment bodies are compiled into the backend. The raylib backend compiles GLSL from the file at runtime, so the same call means two different things on the two backends.)
@@ -14612,6 +14616,8 @@ CLASS: UI / WRONG
 **Cost of the workaround.** Presets are limited to what quads and radial falloffs compose (a gradient, a glow, curtains, blobs, motes — not smoke, noise, or anything per-pixel), at ≤ 32 primitives per frame; a user cannot write one at all.
 
 CLASS: GRAPHICS / MISSING
+
+<a id="gap-617"></a>
 
 ### #617 — `set_shader_value` / `get_shader_location` on the sokol backend know two uniform names (`resolution`, `direction`); an app cannot hand a shader its own uniform block
 
@@ -14627,7 +14633,12 @@ CLASS: GRAPHICS / MISSING
 
 CLASS: GRAPHICS / MISSING
 
-### #618 — a texture is immutable once made: no `update_texture` / `sg_update_image` path, so a per-frame pixel buffer (a software-rasterised background, a live waveform, a decoded video frame) must be a new texture every frame
+<a id="gap-618"></a>
+
+### #618 — FIXED at cc889090: a texture is immutable once made: no `update_texture` / `sg_update_image` path, so a per-frame pixel buffer (a software-rasterised background, a live waveform, a decoded video frame) must be a new texture every frame
+
+**Closed at cc889090, re-read in the vendored source.** `load_texture_from_rgba` and `load_texture` both create dynamic images now, and `update_texture_rgba(texture, rgba, rect)` rewrites one in place through `sg_update_image`, mips included, queueing a second update in the same frame instead of double-updating; `OwnedTexture::update` is the owning form. A foreign immutable image fails loudly rather than swapping ids under the caller's handle. Nothing here is still an ask, and the maintainer list in the index doesn't carry it. Hanabi hasn't migrated its backdrop yet — `src/ecs/shell_chrome.h` still calls the backend's own `metal_texture_detail::load_texture_from_pixels`, which defaults to immutable, and unloads and recreates the smoke texture a few times a second. That's app work with an API waiting for it. The filed text stays below.
+
 
 **Class:** GRAPHICS / MISSING (`backends/sokol/drawing_helpers.h` :1610 `load_texture_from_pixels` sets `id.usage.immutable = true` and builds a mip chain; `unload_texture` :1693 destroys image, view and sampler. There is no `usage.stream_update` / `usage.dynamic_update` image and no wrapper over `sg_update_image`. The raylib backend has `UpdateTexture`.)
 
@@ -14640,6 +14651,8 @@ CLASS: GRAPHICS / MISSING
 **Cost of the workaround.** The per-pixel class of presets is not available; see #616.
 
 CLASS: GRAPHICS / MISSING
+
+<a id="gap-619"></a>
 
 ### #619 — a label's self-clip DROPS a wrapped or styled line whose bottom falls more than half a pixel past the label's box, so a single line in a box shorter than the font's line height vanishes whole instead of being clipped
 
@@ -14655,6 +14668,8 @@ CLASS: GRAPHICS / MISSING
 
 CLASS: UI / WRONG
 
+<a id="gap-620"></a>
+
 ### #620 — one window per process: the sokol backend owns a single `sapp` window, the UI plugin a single entity collection and one `UIContext`, so a tab cannot be torn off into a window of its own
 
 **Class:** PLATFORM / MISSING (sokol backend + UI plugin; d1d7f0e)
@@ -14663,7 +14678,7 @@ CLASS: UI / WRONG
 
 **What was wanted.** A second top-level window — its own `NSWindow` + `CAMetalLayer` + drawable size + DPI + input queue — hosting its own UI root, with the app able to move a tab's pane between the two. Everything the window-level globals answer today would need to be per-window.
 
-**Hanabi reference.** Parity map rows #22 (tear-off / drag between windows) and the N-pane half of #31. Hanabi's answer inside one window is N panes along one axis (the reference's own in-window tiling, 0.9.1), which the UI plugin can do today; that round is scheduled. No app-side workaround for a second window is attempted: a second process would be a second connection, cache and settings file, and the drag between them has nowhere to live.
+**Hanabi reference.** `src/ecs/layout_tree.h` (`The model is window-aware`) — the layout document holds windows as values, keeps the ones this client can't draw undrawn and unharmed, and names this entry as the reason; `src/ecs/layout_ops.h` carries the operations over that tree. Those are the parity map's tear-off and drag-between-windows rows (row numbers in that map aren't gap numbers, which is how an earlier version of this paragraph came to cite a closed gap). Hanabi's answer inside one window is the recursive pane tree the UI plugin can draw today. No app-side workaround for a second window is attempted: a second process would be a second connection, cache and settings file, and the drag between them has nowhere to live.
 
 **Cost of the workaround.** The feature is absent. Everything else is unaffected.
 
@@ -14682,6 +14697,8 @@ CLASS: PLATFORM / MISSING
 **Cost of the workaround.** A second cmap read per face file, once; a call that bypasses the manager's loaded-font table.
 
 CLASS: GRAPHICS / WRONG
+
+<a id="gap-622"></a>
 
 ### #622 — every label pays a heap decode to learn it is not Arabic, and the tab order builds a `std::set` of the whole tree every frame
 
@@ -14731,6 +14748,8 @@ CLASS: TESTING / WRONG
 
 CLASS: TESTING / MISSING
 
+<a id="gap-626"></a>
+
 ### #626 — same-step live-resize drawing has no opt-out, so a consumer cannot plant its negative control
 
 **Class:** PLATFORM / TESTING (cc889090. `window_macos.h` always installs the live-resize sync draw and exposes `metal_live_resize_draw_count()`, with no switch.)
@@ -14742,3 +14761,139 @@ CLASS: TESTING / MISSING
 **Hanabi reference.** `src/sokol_impl.mm` now reads upstream's count; the windowed gate's selftest arm needs redesigning around whatever switch appears.
 
 CLASS: PLATFORM / TESTING
+
+<a id="gap-627"></a>
+
+### #627 — colour emoji cannot be loaded at all: outline fallback and the replacement glyph now work, but the text stack has no colour-glyph table, no RGBA glyph atlas, and no system-face fallback
+
+**Class:** TEXT / MISSING (cc889090. `backends/sokol/font_helper.h:155` `mesh_font_fallbacks` registers every loaded face as a fallback for every other, and `drawable_text` at :414 sends anything no loaded face covers through `font_coverage::visible_text`, which substitutes U+FFFD or `?` (`font_coverage.h:223`, :234). That half of #48 is fixed and this entry does not ask for it again. Loading still goes `load_font_from_memory` → `fonsAddFontMem` → stb_truetype, which reads `glyf` and `CFF ` outlines and knows no `sbix`, `CBDT`, `COLR` or `CPAL` table; the glyph atlas is one R8 texture (`backend.h` `sfons_create`, `font_helper.h:201` "R8 atlas"), so a glyph is a coverage mask tinted with one text colour and has nowhere to put colour. `font_coverage::find_table` (:91) reads a table directory at offset 0 and fontstash calls `stbtt_InitFont(..., 0)`, so a `.ttc` collection — the shape the macOS colour-emoji face ships in — does not resolve to a face inside it either; #572 filed the collection half for outline faces.)
+
+**What happens.** Hanabi loads three bundled outline faces and no colour-emoji face, because there is no call that could load one. An emoji in a message, a folder name, a reaction or a space's icon is covered by none of them, so measurement and draw agree on a replacement glyph. That is better than the old silent hole and it is still the user's content turned into a box: two folders that differ only by their emoji read as the same name. Hanabi works around the worst of it by not drawing emoji it knows about in advance — a space section header shows the name alone — but nothing can do that for emoji inside somebody's message. ZWJ sequences, skin tones and flags make a partial fix worse than it looks: `visible_text` already folds modifiers and flag pairs into one replacement, so the library knows where a cluster ends; what it cannot do is draw the cluster.
+
+**What was wanted.** A colour face as an ordinary link in the fallback chain. Concretely: `load_font` (or a `load_color_font`) that accepts the system colour-emoji collection and selects a face by name or index, decodes its colour strikes into an RGBA atlas beside the R8 one, and has the text draw emit a textured quad for a cluster the colour face covers — measured at that face's advance, at the label's size, without the text colour tinting it. Shaping can stay as narrow as the cluster folding `visible_text` already does; Hanabi does not need general OpenType shaping to draw an emoji. A smaller version that would still close the gap for most apps: ask the platform for a glyph the loaded faces lack (a `system_fallback` provider the backend installs, rasterising on demand into that RGBA atlas), which also covers scripts nobody bundled. `InlineObject` isn't the answer on its own — it only reaches styled spans a caller built, so plain labels, text inputs and their selection and caret maths would still see a replacement glyph.
+
+**Hanabi reference.** `src/ui/font_system.cpp` loads the bundled faces; `src/ecs/sidebar_system.h` (`Not its`) and `src/ui/thread_mention.h` (`Not the emoji`) are the two places Hanabi drops a known emoji rather than drawing a box. No app-side emoji rendering exists.
+
+**Cost of the workaround.** Content loss wherever a person typed an emoji, and a name-only header wherever the reference shows an icon. This is the only item in the current parity list where the screen shows different information, not the same information drawn less well.
+
+CLASS: TEXT / MISSING
+
+<a id="gap-628"></a>
+
+### #628 — no backdrop blur behind a translucent card in a real window: `BlurPass` exists, but the windowed frame is a swapchain, `copy_screen_to_render_texture` is unimplemented on sokol, and nothing in the UI layer can ask for glass
+
+**Class:** GRAPHICS / MISSING (cc889090. The library does have a blur and it is worth saying so first: `plugins/effects.h:392` `effects::BlurPass`, with a real separable kernel in `backends/sokol/drawing_helpers.h` `textured_quad_render_texture` / `blur_render_texture`, and its own test. What it cannot reach is the frame Hanabi draws. `BlurPass::apply(frame, rect, radius)` (:469) takes a `RenderTextureType&`, calls `end_texture_mode()`, and reopens that texture; `BlurPass::apply_screen` (:516) is the swapchain form, and its first move is `copy_screen_to_render_texture(a, src)`, which on sokol is `log_error("@notimplemented copy_screen_to_render_texture")` and nothing else (`drawing_helpers.h:1571`). `MetalPlatformAPI::begin_drawing` (`backend.h:891`) renders headless into `g_headless_rt` and windowed straight into `sglue_swapchain()`, so a windowed app has no texture holding what's been drawn so far. No `ComponentConfig`, theme field or render command names a backdrop, a material or a blur; `render_primitives.h` has scissor start and end and no pass boundary a widget could sit behind.)
+
+**What happens.** The reference puts translucent cards, a glass composer capsule and popovers over an animated backdrop, and the backdrop blurs where a card covers it — blur radius 12 by default, adjustable from 1 to 40. Hanabi can't sample the pixels under a card, so it draws the backdrop sharp and puts a derived-opacity ground over it, and the glass composer draws as an ordinary card at the glass radius. Sharp smoke under a 90%-opaque sidebar is close in a still and wrong in motion: detail that should be depth reads as texture competing with the text. Even if Hanabi rerouted its whole frame into a render texture it owned — a large change, with the headless, capture and live-resize paths to re-prove — `apply` would still clamp the radius to 8 (:470), blur at half resolution, and write back a plain rectangle with no rounded mask, no tint and no saturation, in the middle of a UI pass whose scissor and layer state it resets by ending and reopening the pass. That's not a material; it's a post-process an app has to schedule around its own tree.
+
+**What was wanted.** Glass as a thing a widget can declare, in either of two shapes. The narrow one: make the windowed frame readable — implement `copy_screen_to_render_texture` on sokol, or render the windowed frame into a library-owned target and present it — and lift `BlurPass`'s radius clamp, so an app can blur a rect it knows about before it draws the card on top. The one Hanabi would rather have: `ComponentConfig::with_backdrop_blur(radius, tint)` (or a `Material` on the theme), where the renderer, which already sorts commands by layer, resolves everything under the widget's rounded rect, blurs it, and draws the tint over it. The renderer is the only party that knows the layer order, the clip and the corner shape, so it's the only party that can do this correctly once instead of per app.
+
+**Hanabi reference.** `src/ecs/shell_chrome.h` (`draw_bed`) draws the backdrop sharp under a translucent ground; `src/ecs/composer_capsule.h` records that the glass style draws as a card; `src/ui/design_tokens.h` (`kBlurRadiusDefault`) holds the radius and fallback opacities Hanabi can't spend.
+
+**Cost of the workaround.** Every translucent surface in the shell is a flat wash over sharp detail, and the blur-radius setting has nothing to drive. Custom shaders (#616, #617) don't close this on their own: a fragment program still needs the pixels behind the card as an input.
+
+CLASS: GRAPHICS / MISSING
+
+<a id="gap-629"></a>
+
+### #629 — `with_soft_shadow` is three to eight flat rectangles, not a Gaussian: `blur_radius` means total spread, there's no separate spread, and Hanabi now carries two shadow implementations that disagree
+
+**Class:** GRAPHICS / FIDELITY (cc889090. `plugins/ui/components.h` `Shadow` holds a style, an offset, a `blur_radius` and a colour — one shadow per widget, no spread, no list. Both renderers draw it the same way (`rendering.h:1927` `render_shadow`, :2596 `collect_shadow`): `layers = clamp(int(blur_radius / 2), 3, 8)`, then that many rounded rectangles growing to `spread = blur_radius` in total, half of it on each side, each at a slice of the colour's alpha. The library already contains a real Gaussian — `text_effects.h` `blur_alpha`, three box blurs over an alpha mask, cached — but only text can reach it.)
+
+**What happens.** The reference's shadow tokens are Gaussian blur radii: a window card at black 32%, blur 11, y 4; a mini window at 45%, 11, 5; a popover at 25%, 10, 3; hover plates out to blur 70. Handing 11 to `with_soft_shadow` doesn't ask for that shadow. It asks for five rectangles reaching 5.5px past the card, because the number is a total spread rather than a blur, so the token can't be passed through and has to be tuned by eye against a capture — and retuned whenever a surface changes size. The layer cap bites hardest where the shadow is biggest: blur 70 still gets eight layers, so the falloff arrives in bands several pixels wide, and at 32% black over a moving backdrop those bands are visible as steps rather than as depth. There's also no way to say "blur 11, spread 0" against "blur 11, spread 2", which is the difference between a card sitting on a surface and one lifting off it.
+
+**What was wanted.** A shadow whose radius means what every design tool means by it. `Shadow{offset, blur_sigma, spread, color}`, rasterised once per (size, corner radius, sigma, spread) into a cached alpha texture with the `blur_alpha` the text path already trusts, then drawn as one quad — nine-sliced if caching a full-size card is too much memory, since only the corners and edges carry the falloff. A list of shadows per widget would be welcome and isn't required: every token Hanabi has is a single shadow. Keeping the layered rectangles behind a style flag is fine, as long as the Gaussian is reachable and the two numbers aren't spelled the same way.
+
+**Hanabi reference.** `src/ui/secondary_surface.h` (`with_soft_shadow`) uses the library shadow for menus and says the value is one to tune rather than a match; `src/ecs/shell_chrome.h` (`draw_shadow`) stacks its own seven rounded rectangles growing the full radius on each side for cards, because the shell needed the token's reach. `src/ui/design_tokens.h` (`kWindowCard`) holds the tokens.
+
+**Cost of the workaround.** Two shadow implementations in one app, and they don't agree: a menu and a card with similar tokens fall off at different rates. Neither can be checked against the reference by number, only by eye.
+
+CLASS: GRAPHICS / FIDELITY
+
+<a id="gap-630"></a>
+
+### #630 — clipping is a rectangle, so a card can't clip its content to its own corners: Hanabi paints the backdrop back over the corner squares after everything else has drawn
+
+**Class:** GRAPHICS / MISSING (cc889090. `plugins/ui/components.h:892` `HasClipChildren` is a marker with no fields. `systems.h:47` `compute_intersected_clip_rect` intersects ancestor rectangles and returns one `RectangleType`, and both renderers turn that into `begin_scissor_mode(int, int, int, int)`; `render_primitives.h` carries `ScissorStart`/`ScissorEnd` with four ints and no mask, stencil or clip-path command. Rounded fills and borders exist, so a widget's own paint can be rounded — its children's paint can't.)
+
+**What happens.** A pane card in the reference clips everything inside it to a 13pt corner: the tab strip, a scrolled transcript, an image that reaches the edge. In Hanabi the card's fill is rounded and its content draws square straight through the corners, because the scissor is the card's bounding box. The shell fixes it backwards. After the panes draw, a layer-7 overlay repaints the part of each corner square that lies outside the curve, one 1pt row at a time, sampling the backdrop texture in window coordinates so the patch is the same smoke the card covered. It works only where the caller can reproduce what's underneath: the bed, or a flat stage colour passed in by hand. It can't cut a corner over another card, over a popover, or over anything that moves independently, and because it repaints the ground it also erases whatever shadow fell inside the corner square. The curve itself is a circle sampled per whole point, so at 2x the steps are two device pixels tall.
+
+**What was wanted.** A clip that carries the shape the widget already declared. `with_clip_children` honouring `HasRoundedCorners` would cover Hanabi whole: the same radius, the same corner bits, applied to descendants as well as to the fill. Under the hood that's a stencil or mask pass per clipped subtree, or an offscreen target for subtrees that ask for it — Hanabi doesn't mind which, and doesn't need arbitrary paths here. What matters is that the clip composes with the existing rectangle intersection, survives nesting, and that hit-testing agrees with it, so a corner nobody can see isn't clickable.
+
+**Hanabi reference.** `src/ecs/shell_chrome.h` (`cut_corners`) is the repaint, called from overlays in `src/ecs/main_pane_system.h` and `src/ecs/sidebar_system.h`.
+
+**Cost of the workaround.** A whole extra overlay entity per card and per mini window, a ground the caller has to be able to name, shadow lost in the corners, and a shape no other surface can reuse — sheets, popovers and images still show square content in rounded boxes wherever their content reaches an edge.
+
+CLASS: GRAPHICS / MISSING
+
+<a id="gap-631"></a>
+
+### #631 — one circular radius for every rounded corner: no continuous corners, and no per-corner radius, so a flush tab can't match the card on one side and the strip on the other
+
+**Class:** GRAPHICS / FIDELITY (cc889090. `plugins/ui/components.h:280` `HasRoundedCorners` holds a `std::bitset<4>`, one `roundness`, one optional `radius_px` and a segment count; `resolve_roundness` (:311) turns that single radius into a fraction of the short side. `backends/sokol/drawing_helpers.h:145` `draw_rectangle_rounded` then tessellates each set corner as a circular arc of that radius, and `border_rendering.h` `draw_uniform_border` walks the same circles. The corner bits say round or sharp; nothing says how round, or what kind of curve.)
+
+**What happens.** Two separate misses, one API. The reference's card, tile, mini-window and pane-focus corners are continuous corners — the curve starts bending before a circular arc of the same radius would and eases into the straight edge, which is most of why its shell looks the way it does. A 13pt circle in a 13pt continuous corner sits visibly inside the reference's silhouette at the diagonal and meets the edge with a harder transition, and no radius fixes both at once. The second miss is arithmetic rather than taste: the first tab in a strip sits flush against its card, so its outer top corner takes the card's 13 and its inner top corner keeps the tab's own 10. Hanabi has to pick one number for both, and it picks 13, so that tab's inner corner is 3pt rounder than every other tab's.
+
+**What was wanted.** Corners as four values and a curve. Something like `CornerRadii{tl, tr, br, bl}` with `with_corner_radii(...)` beside the existing single-radius call, and a `CornerCurve::Circular | Continuous` on the component or the theme, applied in the one place fills, borders, gradients and shadows already share their geometry. A continuous corner is a cubic with control points derived from the radius; the tessellation loops that exist can walk it without new plumbing.
+
+**Hanabi reference.** `src/ui/design_tokens.h` (`kWindowFrame`) marks which radii are continuous and can't spend the distinction; `src/ecs/tab_bar_system.h` (`flushFirst`) is the tab that has to choose one radius for two corners; `src/ecs/shell_chrome.h` (`cut_corners`) cuts a circle for the same reason.
+
+**Cost of the workaround.** Every large silhouette in the shell is the wrong curve, and one tab per strip is the wrong radius. Neither is tunable away, which is why it keeps coming back in side-by-side captures.
+
+CLASS: GRAPHICS / FIDELITY
+
+<a id="gap-632"></a>
+
+### #632 — `toggle_switch` hard-codes a 52x28 track, its own grey and a white knob, so the size a caller asks for is a box the track overflows
+
+**Class:** UI / MISSING (cc889090. `plugins/ui/imm_controls.h:521`: `constexpr float track_w = 52.0f, track_h = 28.0f;`, with `pad`, `knob_sz` and `travel` derived from those two numbers. `config.size` sizes the row the switch sits in and never reaches the track, which is built at `pixels(track_w)` by `pixels(track_h)`. The colours are fixed the same way: `track_off` (:548) lerps `theme.font_muted` toward a lightened background, the knob is `Color{255, 255, 255, 255}` with a black 40 border, and the track's debug name is always `"toggle_track"` (:559). `ComponentConfig` has `with_toggle_indicators` and nothing else for this widget. The bound value is no longer part of the complaint — `state.on = value` runs every frame now.)
+
+**What happens.** The reference's settings switches measure about 38x22. Asking `toggle_switch` for a 38x22 box doesn't shrink the switch; it shrinks the row around a 52x28 track, so the track overflows its own box, pushes past the card's right edge, and takes the row's alignment with it. Hanabi's settings therefore draw the library's size rather than the reference's, and they're the most obviously oversized control on the pane. The colours need surgery after the call: Hanabi walks the returned entity's children to find the one with a click listener, recolours its `HasColor`, then walks that child's children to recolour the knob — because the off knob in the dark theme is black, not white — and renames the track so a script can tell one setting's switch from another's. Where a switch really has to be a different size, Hanabi doesn't use the widget at all and draws a rounded rectangle and a circle in an `on_draw_fg`, losing the animation, the focus cluster and the accessible role.
+
+**What was wanted.** A style the caller can hand in, in the shape other controls already take:
+
+    struct ToggleStyle {
+      float track_w = 52, track_h = 28, pad = 4;
+      std::optional<Color> track_on, track_off, knob_on, knob_off, knob_border;
+    };
+    ComponentConfig::with_toggle_style(ToggleStyle);
+
+with the knob, travel and indicator boxes derived from those numbers, and the track's debug name taken from the caller's name when there is one. Honouring `config.size` when the caller set an explicit pixel size and no label would be a reasonable smaller version, as long as the row and the track stop disagreeing.
+
+**Hanabi reference.** `src/ecs/settings_system.h` (`real_switch`) is the 52x28 call and the child-walking recolour; `src/ecs/element_renderer.h` (`element_switch_button`) is the hand-drawn 44x26; `docs/sidebar-parity.md` records the reference's measured size.
+
+**Cost of the workaround.** Settings switches are a third too large, every switch costs a tree walk per frame to repaint, and the app carries a second switch that isn't a widget.
+
+CLASS: UI / MISSING
+
+<a id="gap-633"></a>
+
+### #633 — there's no filled path: splines stroke and fans fill triangles, so a concave quadratic fillet is hand-tessellated at the call site
+
+**Class:** GRAPHICS / MISSING (cc889090. `src/drawing_helpers.h:486` `draw_spline_segment_bezier_quadratic` and its cubic, basis and Catmull-Rom siblings sample a curve into thick line pieces with discs at the joints — a stroke, with no interior. `draw_triangle_fan` (:414) and `draw_triangle_strip` fill, but they take points the caller already tessellated and a fan only fills shapes that are star-shaped around its first point. Nothing in `src/` takes a list of line, quadratic and cubic segments and fills or strokes the closed shape, and `render_primitives.h` has no path command for the batched renderer.)
+
+**What happens.** The reference's selected tab grows concave feet where it meets the pane below, a quadratic fillet on each side. Hanabi draws each foot by evaluating the quadratic itself in eight steps and emitting a triangle per step from the corner, and the same arithmetic appears again for the mini window's tabs. Eight steps is a guess that happens to look smooth at this size; the code has no notion of flattening tolerance, so it doesn't adapt to scale, and a shape that isn't a fan — a speech tail, a notched card, a ring with a gap cut in it — has no route at all short of writing a triangulator in app code. Because the fill lives in an `on_draw_fg` lambda, it also sits outside the command buffer's sorting and clipping, which is how a tab foot ends up painting over something it shouldn't.
+
+**What was wanted.** One path type and two verbs: `Path` with `move_to`, `line_to`, `quad_to`, `cubic_to` and `close`, flattened to a tolerance, then `draw_path_filled(path, color)` and `draw_path_stroked(path, width, color, dash = {})`, with matching render commands so the batched path keeps its order and its clip. Dash belongs here rather than in a separate ask; #612 needed it for chart lines and hand-wrote a dash walker for the same reason.
+
+**Hanabi reference.** `src/ecs/tab_bar_system.h` (`Concave feet`) is the hand-tessellated fillet, twice; `src/ecs/main_pane_system.h` (`draw_dashed`) is the dash walker from #612.
+
+**Cost of the workaround.** Curve maths copied per shape, a step count nobody can justify, and fills that escape the renderer's clipping. The tab silhouette is the shape a reader sees first, so it's also where a facet shows first.
+
+CLASS: GRAPHICS / MISSING
+
+<a id="gap-634"></a>
+
+### #634 — `HasHitExpand` exists but no config can ask for it, so a control preset can't give a 20pt button a 24pt hit box
+
+**Class:** UI / FOOTGUN (cc889090. `plugins/ui/components.h:421` `HasHitExpand` carries `pad_x` and `pad_y`, and `systems.h` `hit_rect` and `point_in_hit_rect` both honour it, so the capability is real and this isn't a claim that hit targets can't be expanded. What's missing is the door: `ComponentConfig` has no `with_hit_expand`, `component_init.h` never applies one, and the only caller in the library is `divider`, which adds the component by hand after building its div.)
+
+**What happens.** Hanabi's design controls are presets that return a `ComponentConfig` — that's the whole point of them, and it's how hover, press and disabled states stay in one place. The small action button draws 20pt tall and needs a 24pt target. The preset can't say so, because a config can't carry the component, so the obligation moves to every caller: build the button, keep the result, add `HasHitExpand` to the entity, and remember to do it again at the next call site. A caller who forgets gets a button that looks right and is hard to hit, which no capture will show.
+
+**What was wanted.** `ComponentConfig::with_hit_expand(float pad_x, float pad_y)`, applied in `component_init` like every other component, and merged by `inherit_from`. A `with_min_hit_size(w, h)` that derives the padding from the declared size would be nicer for presets, but the padding form is enough.
+
+**Hanabi reference.** `src/ui/presets.h` (`hit-expand`) is the preset that has to leave the job to its callers.
+
+**Cost of the workaround.** Small, and it stays small only while there are few call sites. It's filed because it's a few lines upstream and a rule nobody can enforce app-side.
+
+CLASS: UI / FOOTGUN
