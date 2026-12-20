@@ -84,7 +84,7 @@ env HOME="$H" HANABI_WIN_W="$WPX" HANABI_WIN_H="$HPX" HANABI_UI_SCALE="$UIS" \
     HANABI_CONFIG="/tmp/none_$$" HANABI_SETTINGS_JSON="$H/no-such-endpoints.json" "$EXE" --screenshot "$RAW" \
     > "/tmp/hanabi_shoot02_$$.log" 2>&1 &
 pid=$!
-for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+for _ in $(seq 1 3000); do kill -0 "$pid" 2>/dev/null || break; sleep 0.02; done
 kill -9 "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
 pkill -9 -f "^$EXE" >/dev/null 2>&1

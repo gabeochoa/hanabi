@@ -202,9 +202,12 @@ capture() {
     ( env "${envv[@]}" "$EXE" --screenshot "$png" >"$OUTDIR/${name}.log" 2>&1 ) &
     local pid=$!
     local i
-    for ((i=0; i<SHOT_TIMEOUT; i++)); do
+    # Poll finely: a capture finishes in a few hundred milliseconds, and
+    # a one-second sleep here meant every scene paid a second of wall
+    # clock for the script to notice it was done.
+    for ((i=0; i<SHOT_TIMEOUT*50; i++)); do
         kill -0 "$pid" 2>/dev/null || break
-        sleep 1
+        sleep 0.02
     done
     if kill -0 "$pid" 2>/dev/null; then
         kill -9 "$pid" 2>/dev/null

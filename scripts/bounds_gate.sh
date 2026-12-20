@@ -92,7 +92,7 @@ JSON
         HANABI_BOUNDS_AUDIT=1 $st \
         "$EXE" --screenshot "$WORK/shot.png" > "$WORK/log.txt" 2>&1 &
     pid=$!
-    for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    for _ in $(seq 1 2000); do kill -0 "$pid" 2>/dev/null || break; sleep 0.02; done
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     pkill -9 -f "^$EXE" >/dev/null 2>&1
@@ -103,7 +103,7 @@ JSON
             HANABI_PROF=1 HANABI_SOAK=60 HANABI_WIN_W=1180 HANABI_WIN_H=949 \
             $st "$EXE" --screenshot "$H/probe.png" > "$WORK/askprobe.txt" 2>&1 &
         pid=$!
-        for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+        for _ in $(seq 1 2000); do kill -0 "$pid" 2>/dev/null || break; sleep 0.02; done
         kill -9 "$pid" 2>/dev/null
         wait "$pid" 2>/dev/null
         pkill -9 -f "^$EXE" >/dev/null 2>&1
@@ -155,7 +155,7 @@ JSON
         HANABI_BOUNDS_AUDIT=1 $st \
         "$EXE" --screenshot "$H/shot.png" > "$WORK/asklog.txt" 2>&1 &
     pid=$!
-    for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    for _ in $(seq 1 2000); do kill -0 "$pid" 2>/dev/null || break; sleep 0.02; done
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     pkill -9 -f "^$EXE" >/dev/null 2>&1
@@ -164,7 +164,7 @@ JSON
         HANABI_PROF=1 HANABI_SOAK=60 $st \
         "$EXE" --screenshot "$H/probe.png" > "$WORK/askprobe.txt" 2>&1 &
     pid=$!
-    for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    for _ in $(seq 1 2000); do kill -0 "$pid" 2>/dev/null || break; sleep 0.02; done
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     pkill -9 -f "^$EXE" >/dev/null 2>&1

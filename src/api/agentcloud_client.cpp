@@ -63,6 +63,19 @@ constexpr int kForkTimeoutSecs = 60;
 
 constexpr int kProbeHelloTimeoutSecs = 8;
 constexpr int kChildProbeRetrySecs = 30;
+// The local round-trip test proves a failed probe goes quiet and then
+// retries, and it used to prove it by sleeping the real 31 seconds --
+// most of that test's wall clock, paid three times over by the
+// attachment gate. The duration is the one thing the test may shorten;
+// unset, it's the product's.
+std::chrono::milliseconds child_probe_retry() {
+    const char* v = std::getenv("HANABI_CHILD_PROBE_RETRY_MS");
+    if (v != nullptr && *v != '\0') {
+        const long ms = std::atol(v);
+        if (ms > 0) return std::chrono::milliseconds(ms);
+    }
+    return std::chrono::seconds(kChildProbeRetrySecs);
+}
 constexpr int kChildProbeBudgetSecs = 16;
 constexpr int kOwnSettleTimeoutSecs = 30;
 constexpr int kChildSettleTimeoutSecs = 45;
@@ -4005,7 +4018,7 @@ void AgentcloudClient::resolve_child_questions(
             const auto failed = childProbeFailed_.find(a.child_session);
             if (failed != childProbeFailed_.end()) {
                 if (std::chrono::steady_clock::now() - failed->second <
-                    std::chrono::seconds(kChildProbeRetrySecs)) {
+                    child_probe_retry()) {
                     a.child_keys_unknown = true;
                     continue;
                 }

@@ -99,7 +99,7 @@ capture() {
         ( env "${envv[@]}" "$wt/output/hanabi.exe" --screenshot "$png" >"$log" 2>&1 ) &
     fi
     local pid=$! i
-    for ((i=0; i<60; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    for ((i=0; i<3000; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.02; done
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     kill_own_renders
