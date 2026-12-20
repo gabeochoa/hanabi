@@ -1,0 +1,29 @@
+# Enter in find goes to the next match and Shift+Enter goes back, the way
+# every find bar works; neither sends the draft behind it.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_FIND_DEMO=ledger
+require_thread t2
+expect_text "1 of 3"
+click_ui find_input
+wait_frames 4
+expect_focused find_input
+key ENTER
+wait_frames 8
+expect_text "2 of 3"
+key ENTER
+wait_frames 8
+expect_text "3 of 3"
+key SHIFT+ENTER
+wait_frames 8
+expect_text "2 of 3"
+# Backspace edits the query live, paste restores it, Escape closes.
+key CMD+A
+type "ledgerx"
+wait_frames 8
+expect_text "no matches"
+key BACKSPACE
+wait_frames 8
+expect_text "1 of 3"
+key ESCAPE
+wait_frames 8
+expect_no_ui find_bar

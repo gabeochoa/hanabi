@@ -1,0 +1,28 @@
+# The empty composer's hint and its caret share an origin on a wide
+# window, where the field's padding (a share of the window) no longer
+# happens to equal the constant the hint used to be drawn at. At the
+# suite's 1100 the two constants agree, which is how the caret came to
+# sit inside the hint's first letter on a real window with every
+# script green. The probe reads both painted calls, so this fails as
+# a signed distance. The first keystroke then has to land on that same
+# line: typed text moves with the padding, so a hint left behind would
+# also make the text jump sideways as typing starts.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WIN_W=1728 HANABI_WIN_H=1117 HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+
+require_thread t2
+wait_frames 12
+click_ui composer_reply_input
+wait_frames 6
+expect_focused composer_reply_input
+expect_input_caret composer_reply_input 0
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder
+type "M"
+wait_frames 8
+expect_live_input_text composer_reply_input "M"
+expect_input_caret composer_reply_input 1
+expect_caret_aligned composer_reply_input
+key BACKSPACE
+wait_frames 8
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder

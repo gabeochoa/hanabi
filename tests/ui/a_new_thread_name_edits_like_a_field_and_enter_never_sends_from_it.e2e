@@ -1,0 +1,68 @@
+# The optional thread name is the one single-line field in the composer
+# family, and Enter in it must not send the message below it. The name
+# rides along when the composer sends (render_chat_welcome); the field
+# itself has no submit listener and the router has no rung for it, so
+# the correct behaviour is that Enter leaves both texts exactly where
+# they are. Sending from here would start a thread with whatever draft
+# happened to be underneath, which nobody asked for by naming it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_VIEW=chat
+
+wait_frames 20
+expect_text "Thread name (optional)"
+
+# A draft underneath first, so a stray send would have something to lose.
+click_ui composer_reply_input
+wait_frames 6
+type "the message itself"
+wait_frames 4
+
+click_ui new_thread_name
+wait_frames 6
+expect_focused new_thread_name
+type "Payroll auditx"
+key BACKSPACE
+set_clipboard " 2026"
+key CMD+V
+wait_frames 6
+expect_input_text new_thread_name "Payroll audit 2026"
+expect_input_text composer_reply_input "the message itself"
+expect_input_caret new_thread_name 18
+expect_caret_aligned new_thread_name
+
+# Selection with a direction, then typing over it.
+key SHIFT+LEFT
+wait_frames 4
+key SHIFT+LEFT
+wait_frames 4
+key SHIFT+LEFT
+wait_frames 4
+key SHIFT+LEFT
+wait_frames 4
+expect_input_caret new_thread_name 14 anchor=18
+expect_selected_text new_thread_name "2026"
+type "final"
+wait_frames 6
+expect_input_text new_thread_name "Payroll audit final"
+
+# Enter here sends nothing and loses nothing.
+key ENTER
+wait_frames 24
+expect_input_text new_thread_name "Payroll audit final"
+expect_input_text composer_reply_input "the message itself"
+assert_ui new_thread_name hidden=false
+
+# Escape only blurs this field; the name stays for the send.
+key ESCAPE
+wait_frames 8
+expect_not_focused new_thread_name
+expect_input_text new_thread_name "Payroll audit final"
+
+# The composer's Enter is the one that starts it, name included.
+click_ui composer_reply_input
+wait_frames 6
+key ENTER
+wait_frames 60
+expect_mock_create_title Payroll audit final
+expect_text "the message itself"

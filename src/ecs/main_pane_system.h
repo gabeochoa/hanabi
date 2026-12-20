@@ -4706,6 +4706,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             pane.findFocusPending = false;
             ctx.set_focus(focusable_field(findField.ent()), afterhours::ui::FocusSource::Grab);
         }
+        // Enter steps to the next match, Shift+Enter to the previous one,
+        // through the same step Cmd+G and the chevrons use. The activation
+        // router gives find's Enter to nobody, so the bar reads it itself
+        // while its own field holds the caret.
+        if (findField.ent().has<afterhours::text_input::HasTextInputState>() &&
+            findField.ent().get<afterhours::text_input::HasTextInputState>().is_focused &&
+            hanabi::keys::pressed(hanabi::keys::kEnter))
+            apply_find_step(pane, hanabi::keys::shift_down()
+                                      ? hanabi::find_nav::Step::Prev
+                                      : hanabi::find_nav::Step::Next);
 
         // "3 of 12", or "no matches" once something has been typed.
         std::string tally;
@@ -9966,9 +9976,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (row.full_text && small(card.ent(), 5, "Edit", 32, "queued_edit_" + std::to_string(i))) {
                 const auto target = app.composer_target_for(paneIndex);
                 auto& state = staged_state(target);
-                if (state.attachments.empty())
-                    open_queued_edit(app, paneIndex, row, state.replyDraft);
-                else {
+                if (state.attachments.empty()) {
+                    // The click put focus on the button, so the edit
+                    // opened with the caret nowhere and typing went
+                    // missing until a second click in the field. The
+                    // queue renders before this pane's field, so the
+                    // refocus lands in the same composer this frame.
+                    if (open_queued_edit(app, paneIndex, row, state.replyDraft))
+                        app.refocusComposer = true;
+                } else {
                     app.slashNotice = "Stash the draft's attachments before editing a queued message.";
                     app.slashNoticePane = paneIndex;
                 }
@@ -11660,6 +11676,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The caret the widget placed sits below its line, by the field's
         // padding counted twice (afterhours_gaps.md #644).
         hanabi::ui::field_caret::align_text_area(inputRes.ent(), ctx.theme);
+        // Where byte 0 will draw, for the hint overlay below. It used to
+        // state 12px, which agreed with the field's window-share padding
+        // only at the scripted suite's width and put the caret inside the
+        // hint's first letter on a wide window.
+        const float composerGlyphX =
+            hanabi::ui::field_caret::area_glyph_origin_x(inputRes.ent(),
+                                                         ctx.theme);
         ctx.theme.font_muted = savedMuted;
         // The two things text_area does to this field that text_input did
         // not, undone: it paints an opaque Theme::Usage::Secondary fill over
@@ -11758,11 +11781,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(3)
-                    .with_on_draw_fg([placeholder](RectangleType rect) {
-                        const float px = theme::type::INPUT;
+                    .with_on_draw_fg([placeholder, composerGlyphX,
+                                      zoom = static_cast<float>(text_zoom())](
+                                         RectangleType rect) {
+                        // The field's size, zoom included, and its glyph
+                        // origin: the hint stands in for the text, so the
+                        // first keystroke shouldn't move or resize it.
+                        const float px = theme::type::INPUT * zoom;
                         const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
-                        afterhours::draw_text(placeholder, rect.x + 12.0f, ty - 6.0f,
-                                              px, theme::text_secondary());
+                        afterhours::draw_text(placeholder,
+                                              rect.x + composerGlyphX,
+                                              ty - 6.0f, px,
+                                              theme::text_secondary());
                     })
                     .with_debug_name(cname("composer_placeholder")));
         }
@@ -12165,13 +12195,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_transparent_bg()
                         .with_roundness(0.0f)
                         .with_render_layer(3)
-                        .with_on_draw_fg([shown, draftAt](RectangleType rect) {
-                            const float px = theme::type::INPUT;
+                        .with_on_draw_fg([shown, draftAt, composerGlyphX,
+                                          zoom = static_cast<float>(text_zoom())](
+                                             RectangleType rect) {
+                            // The field's origin and size, like the hint:
+                            // the ghost continues the draft's own glyphs.
+                            const float px = theme::type::INPUT * zoom;
                             const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
                             afterhours::draw_text(
                                 shown.c_str(),
-                                rect.x + 12.0f + theme::text_px(draftAt, px), ty - 6.0f,
-                                px, theme::text_faint());
+                                rect.x + composerGlyphX +
+                                    theme::text_px(draftAt, px),
+                                ty - 6.0f, px, theme::text_faint());
                         })
                         .with_debug_name(cname("composer_slash_ghost")));
             }
@@ -12221,8 +12256,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // what they had typed with no warning and no undo. The rule is now a
         // total function (ecs/composer_escape.h) and this is the only place
         // that carries it out -- there is one composer, so there is one Escape.
-        model::retire_stale_arm(app.composerEscape, composerStateKey,
-                                escapeIn.identity(), escapeIn.now_ms);
+        // Only this composer's own arm is this composer's to retire. In a
+        // split the other pane renders every frame too, and its different
+        // slot was disarming a live arm before the second press could
+        // land, so Escape never cleared a draft beside another pane.
+        if (app.composerEscape.armed_slot == composerStateKey)
+            model::retire_stale_arm(app.composerEscape, composerStateKey,
+                                    escapeIn.identity(), escapeIn.now_ms);
         if (app.escape == EscapeIntent::ClearTranscript && escapeFieldFocused &&
             history.editingQueued != 0 && app.held_edit(openId) != nullptr) {
             // Escape re-queues the original, exactly as it was taken off.

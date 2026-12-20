@@ -1,0 +1,36 @@
+# A multiplex cell's composer takes a real click and sends to the
+# thread in that cell, not to the group or a neighbour. The cells share
+# debug names while the group carries focus, so this script clicks the
+# right cell's field where it sits (x=700..1086, y about 320 at this
+# window) and reads the drafts back by thread and pane, which is the
+# only honest way to tell the instances apart.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t6"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_SHELL_DEMO=multiplex
+
+wait_frames 60
+assert_ui mini_tab_t1 hidden=false
+click 893 320
+wait_frames 10
+type "cell draftx"
+key BACKSPACE
+set_clipboard " pasted"
+key CMD+V
+wait_frames 12
+expect_reply_draft t1 2 cell draft pasted
+expect_reply_draft t6 1 <empty>
+
+# A selection and typing over it, still in this cell.
+key SHIFT+LEFT
+wait_frames 4
+key SHIFT+LEFT
+wait_frames 4
+type "ed"
+wait_frames 10
+expect_reply_draft t1 2 cell draft pasted
+
+key ENTER
+wait_frames 60
+expect_backend_message t1 cell draft pasted
+expect_backend_no_message t6 cell draft pasted
+expect_reply_draft t1 2 <empty>

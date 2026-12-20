@@ -1,0 +1,41 @@
+# A running thread's composer is the steer instance: the hint says so,
+# the draft edits like any other, and Enter delivers it at the standing
+# boundary rather than sending an ordinary reply. Existing scripts
+# cover the chord boundaries; this one proves a person can actually
+# click in, fix their words, and undo a stray Escape before it goes.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t9"],"active_tab":"t9","theme":"dark"}
+
+require_thread t9
+wait_frames 14
+expect_backend_state t9 running
+click_ui composer_reply_input
+wait_frames 6
+expect_focused composer_reply_input
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder
+type "hold onx"
+key BACKSPACE
+set_clipboard " a second"
+key CMD+V
+wait_frames 6
+expect_input_text composer_reply_input "hold on a second"
+expect_text "Enter to steer"
+expect_input_caret composer_reply_input 16
+key SHIFT+LEFT
+wait_frames 4
+key SHIFT+LEFT
+wait_frames 4
+expect_input_caret composer_reply_input 14 anchor=16
+key RIGHT
+wait_frames 4
+
+# One Escape is a warning, not a loss.
+key ESCAPE
+wait_frames 6
+expect_input_text composer_reply_input "hold on a second"
+
+key ENTER
+wait_frames 30
+expect_queued t9 hold on a second
+expect_queue_write input after_tool_round hold on a second
+expect_input_text composer_reply_input ""

@@ -1,0 +1,37 @@
+# Enter in artifact find steps matches; the field also takes a real
+# click, backspace, paste and selection replace. Escape closes find first.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=long HANABI_OPEN=t1
+require_thread t1
+wait_frames 12
+click_text "long-report.md"
+expect_text_drawn "Long shadow report" within=160
+key CMD+F
+wait_frames 10
+click_ui artifact_find_input
+wait_frames 4
+expect_focused artifact_find_input
+set_clipboard zebra needle
+key CMD+V
+wait_frames 14
+expect_input_text artifact_find_input "zebra needle"
+expect_text "1 of 3"
+key ENTER
+wait_frames 14
+expect_text "2 of 3"
+key SHIFT+ENTER
+wait_frames 14
+expect_text "1 of 3"
+type "x"
+key BACKSPACE
+wait_frames 10
+expect_input_text artifact_find_input "zebra needle"
+key CMD+A
+expect_selected_text artifact_find_input "zebra needle"
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_find_bar
+assert_ui artifact_preview hidden=false
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_preview
