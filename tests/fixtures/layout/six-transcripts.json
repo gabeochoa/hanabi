@@ -1,0 +1,147 @@
+{
+  "layout_document": {
+    "version": 1,
+    "settings": {
+      "allowDuplicateItems": false,
+      "maxDepth": 36,
+      "minFraction": 0.05
+    },
+    "sidebar": {
+      "sections": []
+    },
+    "items": {
+      "s51": {
+        "kind": "session",
+        "session": "s51"
+      },
+      "s0": {
+        "kind": "session",
+        "session": "s0"
+      },
+      "rbig": {
+        "kind": "session",
+        "session": "rbig"
+      },
+      "s68": {
+        "kind": "session",
+        "session": "s68"
+      },
+      "s17": {
+        "kind": "session",
+        "session": "s17"
+      },
+      "s34": {
+        "kind": "session",
+        "session": "s34"
+      }
+    },
+    "closed": [],
+    "windows": [
+      {
+        "type": "group",
+        "id": "w1",
+        "window": {
+          "focus": "p1",
+          "frame": [
+            0,
+            0,
+            1600,
+            900
+          ],
+          "sidebar": true
+        },
+        "child": {
+          "type": "split",
+          "id": "sp1",
+          "axis": "row",
+          "sizes": [
+            0.16666666666666666,
+            0.16666666666666666,
+            0.16666666666666666,
+            0.16666666666666666,
+            0.16666666666666666,
+            0.16666666666666666
+          ],
+          "children": [
+            {
+              "type": "tabs",
+              "id": "tb1",
+              "selected": "p1",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p1",
+                  "item": "rbig"
+                }
+              ]
+            },
+            {
+              "type": "tabs",
+              "id": "tb2",
+              "selected": "p2",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p2",
+                  "item": "s0"
+                }
+              ]
+            },
+            {
+              "type": "tabs",
+              "id": "tb3",
+              "selected": "p3",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p3",
+                  "item": "s17"
+                }
+              ]
+            },
+            {
+              "type": "tabs",
+              "id": "tb4",
+              "selected": "p4",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p4",
+                  "item": "s34"
+                }
+              ]
+            },
+            {
+              "type": "tabs",
+              "id": "tb5",
+              "selected": "p5",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p5",
+                  "item": "s51"
+                }
+              ]
+            },
+            {
+              "type": "tabs",
+              "id": "tb6",
+              "selected": "p6",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p6",
+                  "item": "s68"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "settings": {
+    "sidebarCollapsed": true,
+    "sidebarWidth": 283
+  }
+}

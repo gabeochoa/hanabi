@@ -290,9 +290,9 @@ static void test_render_cache_is_still_bounded() {
         cache.put("m1", "source-1", r);
         cache.put("m2", "source-2", r);
     }
-    CHECK(cache.threads() == ecs::model::TranscriptRenderCache::kMaxThreads);
+    CHECK(cache.threads() == ecs::model::TranscriptRenderCache::kMinThreads);
     CHECK(cache.total_size() ==
-          2 * ecs::model::TranscriptRenderCache::kMaxThreads);
+          2 * ecs::model::TranscriptRenderCache::kMinThreads);
 }
 
 // --- a thread keeps what is typed into it wherever its pane is --------------
@@ -498,6 +498,37 @@ static void test_every_thread_of_an_n_pane_window_keeps_its_own_state() {
     CHECK(store.size() == 24);
 }
 
+// A grid of transcripts is one working set, not a split that keeps missing.
+// Four flat slots meant the fifth visible thread evicted the first on every
+// frame, and the cycle then evicted all the others in turn.
+static void test_the_render_cache_holds_every_visible_pane() {
+    std::printf("test_the_render_cache_holds_every_visible_pane\n");
+    ecs::model::TranscriptRenderCache cache;
+    constexpr std::size_t kPanes = 6;
+    for (int frame = 0; frame < 5; ++frame)
+        for (std::size_t pane = 0; pane < kPanes; ++pane) {
+            cache.reset_for_thread("thread-" + std::to_string(pane), kPanes);
+            if (frame == 0) {
+                ecs::model::MsgRender r;
+                r.body = "pane " + std::to_string(pane);
+                r.wrap_w = 500.0f;
+                r.height = 40.0f + static_cast<float>(pane);
+                cache.put("m1", r.body, r);
+            } else {
+                const auto* hit = cache.get(
+                    "m1", 500.0f, 490.0f, "pane " + std::to_string(pane));
+                CHECK(hit != nullptr &&
+                      hit->height == 40.0f + static_cast<float>(pane));
+            }
+        }
+    CHECK(cache.threads() == kPanes);
+    // The layout shrinks back to a split: the bound shrinks with it, and the
+    // slot being measured into is never the one trimmed away.
+    cache.reset_for_thread("thread-0", 2);
+    CHECK(cache.threads() == ecs::model::TranscriptRenderCache::kMinThreads);
+    CHECK(cache.get("m1", 500.0f, 490.0f, "pane 0") != nullptr);
+}
+
 int main() {
     std::printf("=== test_pane_memory ===\n");
     test_pane_state_is_bounded();
@@ -513,6 +544,7 @@ int main() {
     test_a_rich_natural_advance_covers_the_raw_line();
     test_a_wrapped_entry_serves_its_interval();
     test_render_cache_is_still_bounded();
+    test_the_render_cache_holds_every_visible_pane();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

@@ -5202,7 +5202,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         probe_drawn_turns();
         hanabi::text_select::begin_frame();
         render_cache().reset_for_thread(
-            model::pane_key(pane_index(app, pane), pane.openSession->summary.id));
+            model::pane_key(pane_index(app, pane), pane.openSession->summary.id),
+            app.active_pane_count());
 
         // Measured here, RENDERED further down: the rollup is the first thing
         // in the column, but a short thread gets a leading spacer in front of
@@ -5307,7 +5308,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
         const std::string paneKey =
             model::pane_key(pane_index(app, pane), pane.openSession->summary.id);
-        model::TranscriptLedger& led = model::transcript_ledgers().slot(paneKey);
+        model::TranscriptLedger& led =
+            model::transcript_ledgers().slot(paneKey, app.active_pane_count());
         led.counters().reset();
 
         // The reader's place, read off LAST frame's scroll against LAST

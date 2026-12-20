@@ -1094,25 +1094,42 @@ class TranscriptLedger {
 };
 
 // One ledger per pane slot, LRU-bounded like the render cache.
+//
+// The bound follows the panes on screen rather than naming a count of them.
+// Four slots was a split's working set, and a Multiplex grid beside split
+// leaves passes four transcripts without trying: the fifth one then missed
+// on every pane every frame, so each ledger came back empty, its anchor came
+// back as row 0, and a reader who scrolled up sat at the top of the thread
+// however much they wheeled. Two slots per visible pane keep the thread a
+// pane shows and the one it just came from, which is what four meant when
+// there were only ever two panes.
 class TranscriptLedgers {
   public:
-    static constexpr std::size_t kMaxSlots = 4;
-    TranscriptLedger& slot(const std::string& key) {
+    static constexpr std::size_t kMinSlots = 4;
+    static constexpr std::size_t kSlotsPerVisiblePane = 2;
+    static constexpr std::size_t capacity_for(std::size_t visible_panes) {
+        return std::max(kMinSlots, kSlotsPerVisiblePane * visible_panes);
+    }
+    TranscriptLedger& slot(const std::string& key,
+                           std::size_t visible_panes = 2) {
         auto found = slots_.find(key);
-        if (found != slots_.end()) {
+        if (found == slots_.end()) {
+            order_.push_front(key);
+            Slot s;
+            s.pos = order_.begin();
+            found = slots_.emplace(key, std::move(s)).first;
+        } else {
             order_.erase(found->second.pos);
             order_.push_front(key);
             found->second.pos = order_.begin();
-            return found->second.ledger;
         }
-        if (slots_.size() >= kMaxSlots) {
+        // Trim AFTER the touch, so shrinking the layout can't evict the
+        // ledger this frame is about to build from.
+        while (slots_.size() > capacity_for(visible_panes)) {
             slots_.erase(order_.back());
             order_.pop_back();
         }
-        order_.push_front(key);
-        Slot s;
-        s.pos = order_.begin();
-        return slots_.emplace(key, std::move(s)).first->second.ledger;
+        return found->second.ledger;
     }
     void mark_all_dirty() {
         for (auto& kv : slots_) kv.second.ledger.mark_all_dirty();

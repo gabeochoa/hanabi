@@ -995,6 +995,35 @@ static void test_classified_beyond_reindex_saturates() {
     CHECK(c.classified_beyond_reindex() == 0);
 }
 
+// Six visible transcripts keep six ledgers. Four flat slots turned the
+// fifth pane into a cycle that evicted every pane every frame, and an empty
+// ledger anchors its reader at row 0 however far they had scrolled.
+static void test_the_ledgers_hold_every_visible_pane() {
+    std::printf("test_the_ledgers_hold_every_visible_pane\n");
+    ecs::model::TranscriptLedgers ledgers;
+    constexpr std::size_t kPanes = 6;
+    for (int frame = 0; frame < 5; ++frame)
+        for (std::size_t pane = 0; pane < kPanes; ++pane) {
+            auto& led = ledgers.slot("thread-" + std::to_string(pane), kPanes);
+            if (frame == 0)
+                led.set_slack_below(100.0f + static_cast<float>(pane));
+            else
+                CHECK(led.slack_below() == 100.0f + static_cast<float>(pane));
+        }
+    CHECK(ledgers.slots() == kPanes);
+    // Room for each pane's previous thread too, without losing a visible one.
+    for (std::size_t pane = 0; pane < kPanes; ++pane)
+        ledgers.slot("previous-" + std::to_string(pane), kPanes);
+    CHECK(ledgers.slots() == ecs::model::TranscriptLedgers::capacity_for(kPanes));
+    for (std::size_t pane = 0; pane < kPanes; ++pane)
+        CHECK(ledgers.slot("thread-" + std::to_string(pane), kPanes).slack_below() ==
+              100.0f + static_cast<float>(pane));
+    // A smaller layout gets the smaller bound back.
+    ledgers.slot("thread-0", 1);
+    CHECK(ledgers.slots() == ecs::model::TranscriptLedgers::kMinSlots);
+    CHECK(ledgers.slot("thread-0", 1).slack_below() == 100.0f);
+}
+
 int main() {
     test_pinned_bottom_top_is_the_clamped_top_not_the_total();
     std::printf("=== test_transcript_ledger ===\n");
@@ -1014,6 +1043,7 @@ int main() {
     test_slack_above_and_below_keep_the_edges_honest();
     test_classified_beyond_reindex_saturates();
     test_an_unchanged_frame_reuses_its_window();
+    test_the_ledgers_hold_every_visible_pane();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;
