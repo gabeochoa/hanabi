@@ -85,6 +85,54 @@ struct Rgba {
     float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;
 };
 
+// Whether a preset moves on its own. A solid colour and a photo are still
+// by definition, and Off draws nothing; everything else is a field on a
+// clock, the diagnostic test card included.
+inline bool animated(Preset p) {
+    return p != Preset::Off && p != Preset::Solid && p != Preset::Photo;
+}
+
+// How many window points one field texel covers, per scene. The field is
+// bilinear-upscaled by the GPU, so this is a question about the smallest
+// thing a scene draws, not about the window: lava's blobs are hundreds of
+// points across and a 12-point texel changes nothing a person can see,
+// while the flock's birds, the beach's palm, orbit's stars and the deep
+// current's dots are a few points wide and turn into smudges past the
+// 3-point texel they always had. Smoke sits between -- its tendrils are
+// tens of points, and 6 keeps them while quartering the work. Captures of
+// every scene at 3/6/8/12 are what picked these (docs/perf/BACKDROP.md).
+inline float texel_points(Preset p) {
+    switch (p) {
+        case Preset::Gradient:
+        case Preset::Glow:
+        case Preset::Aurora:
+        case Preset::Lava: return 12.0f;
+        case Preset::TidalReef:
+        case Preset::SilkLoom: return 8.0f;
+        case Preset::Smoke:
+        case Preset::Northlight:
+        case Preset::Fogline: return 6.0f;
+        default: return 3.0f;  // embers, flock, beach, orbit, deep, test card, stills
+    }
+}
+
+struct FieldSize { int w = 8, h = 8; };
+inline FieldSize field_size(Preset p, float winW, float winH) {
+    const float texel = texel_points(p);
+    return {std::max(8, static_cast<int>(winW / texel)),
+            std::max(8, static_cast<int>(winH / texel))};
+}
+
+// The pure half of "should the backdrop be moving right now", so the
+// frame policy and the shell can't disagree about it. A headless run's
+// clock is pinned, so nothing is due there however animated the scene is;
+// reduced motion, a hidden window and an inactive app all hold the field
+// still, which is what the uniform block's focus clock always meant.
+inline bool backdrop_animating(Preset p, bool reduced_motion, bool visible,
+                               bool active, bool headless) {
+    return animated(p) && !reduced_motion && visible && active && !headless;
+}
+
 // The solid-colour store (kt-nede, the reference's b405506ecc9d: a background
 // is a photo or a solid colour, kept in one store beside the animated
 // presets). Colours are named, not free hex, so the Settings swatches and the
@@ -126,6 +174,10 @@ inline const ColourEntry& colour_from_key(std::string_view key) {
 inline Rgba solid_rgba(std::string_view colourKey) {
     return rgba_from_hex(colour_from_key(colourKey).hex, {0.09f, 0.14f, 0.25f, 1.0f});
 }
+
+}  // namespace hanabi::background
+#include "background_fields.h"
+namespace hanabi::background {
 
 struct Uniforms {
     float resolution[2] = {1.0f, 1.0f};
@@ -308,9 +360,6 @@ inline void embers(const Uniforms& u, Scene& out) {
     out.additive = !u.light;
 }
 
-}  // namespace hanabi::background
-#include "background_fields.h"
-namespace hanabi::background {
 
 inline Scene scene_for(Preset p, const Uniforms& u) {
     Scene out;
@@ -355,7 +404,35 @@ inline std::size_t primitive_count(const Scene& s) {
 // the UI's render layers: lava painted giant dark eclipses over panes
 // that were already built, and a pane body had to paint solid canvas
 // because the scene only existed at window size.
-inline Rgba sample_scene(const Scene& scene, float x, float y, Rgba base,
+//
+// The field inputs for a whole render, prepared for the columns it will
+// sample. An empty column list is right for a scene with no field.
+inline fields::Inputs field_inputs(const Scene& scene,
+                                   const std::vector<float>& xs) {
+    fields::Inputs in;
+    if (scene.field == Preset::Off) return in;
+    const Uniforms& u = scene.field_uniforms;
+    in.width = u.resolution[0];
+    in.height = u.resolution[1];
+    in.time = detail::clock(u);
+    in.mouse_x = u.mouse[0];
+    in.mouse_y = u.mouse[1];
+    in.mouse_inside = u.mouse_inside;
+    in.scroll = u.scroll;
+    in.stream_rate = u.stream_rate;
+    in.reduced_motion = u.reduced_motion;
+    in.light = u.light;
+    in.foreground = u.foreground;
+    in.accent = u.accent;
+    in.highlight = u.highlight;
+    in.success = u.success;
+    in.bubble = u.bubble;
+    fields::prepare(scene.field, in, xs);
+    return in;
+}
+
+inline Rgba sample_scene(const Scene& scene, const fields::Inputs& in,
+                         float x, float y, int column, Rgba base,
                          float scrim_alpha) {
     Rgba c = base;
     c.a = 1.0f;
@@ -379,8 +456,8 @@ inline Rgba sample_scene(const Scene& scene, float x, float y, Rgba base,
     }
     for (const Blob& b : scene.blobs) {
         const float dx = x - b.x, dy = y - b.y;
+        if (b.r <= 0.0f || dx * dx + dy * dy >= b.r * b.r) continue;
         const float d = std::sqrt(dx * dx + dy * dy);
-        if (b.r <= 0.0f || d >= b.r) continue;
         // A smooth falloff, not the gradient primitive's hard rim.
         const float t = 1.0f - d / b.r;
         Rgba src = detail::mix(b.outer, b.inner, t);
@@ -388,23 +465,6 @@ inline Rgba sample_scene(const Scene& scene, float x, float y, Rgba base,
         blend(src);
     }
     if (scene.field != Preset::Off) {
-        const Uniforms& u = scene.field_uniforms;
-        fields::Inputs in;
-        in.width = u.resolution[0];
-        in.height = u.resolution[1];
-        in.time = detail::clock(u);
-        in.mouse_x = u.mouse[0];
-        in.mouse_y = u.mouse[1];
-        in.mouse_inside = u.mouse_inside;
-        in.scroll = u.scroll;
-        in.stream_rate = u.stream_rate;
-        in.reduced_motion = u.reduced_motion;
-        in.light = u.light;
-        in.foreground = u.foreground;
-        in.accent = u.accent;
-        in.highlight = u.highlight;
-        in.success = u.success;
-        in.bubble = u.bubble;
         // Palette scenes lay ink over the canvas; the pictured ones
         // replace most of it, and the test card replaces all of it
         // because announcing opaque surfaces is its whole job.
@@ -414,15 +474,15 @@ inline Rgba sample_scene(const Scene& scene, float x, float y, Rgba base,
             c.b = detail::clamp01(c.b + ink.b);
         };
         switch (scene.field) {
-            case Preset::Northlight: over(fields::northlight(in, x, y)); break;
-            case Preset::DeepCurrent: over(fields::deep_current(in, x, y)); break;
-            case Preset::Fogline: over(fields::fogline(in, x, y)); break;
-            case Preset::TidalReef: over(fields::tidal(in, x, y)); break;
-            case Preset::SilkLoom: over(fields::silk(in, x, y)); break;
-            case Preset::Flock: c = fields::flock(in, x, y, base); break;
-            case Preset::Beach: c = fields::mix(base, fields::beach(in, x, y), 0.88f); break;
-            case Preset::Orbit: c = fields::orbit(in, x, y, base); break;
-            case Preset::TestCard: return fields::test_card(in, x, y);
+            case Preset::Northlight: over(fields::northlight(in, x, y, column)); break;
+            case Preset::DeepCurrent: over(fields::deep_current(in, x, y, column)); break;
+            case Preset::Fogline: over(fields::fogline(in, x, y, column)); break;
+            case Preset::TidalReef: over(fields::tidal(in, x, y, column)); break;
+            case Preset::SilkLoom: over(fields::silk(in, x, y, column)); break;
+            case Preset::Flock: c = fields::flock(in, x, y, column, base); break;
+            case Preset::Beach: c = fields::mix(base, fields::beach(in, x, y, column), 0.88f); break;
+            case Preset::Orbit: c = fields::orbit(in, x, y, column, base); break;
+            case Preset::TestCard: return fields::test_card(in, x, y, column);
             default: break;
         }
     }
@@ -432,6 +492,14 @@ inline Rgba sample_scene(const Scene& scene, float x, float y, Rgba base,
     c.b += (base.b - c.b) * a;
     c.a = 1.0f;
     return c;
+}
+
+// One pixel on its own, preparing its one column. The renderer prepares
+// a whole field at once; this is for callers that really do want a pixel.
+inline Rgba sample_scene(const Scene& scene, float x, float y, Rgba base,
+                         float scrim_alpha) {
+    return sample_scene(scene, field_inputs(scene, {x}), x, y, 0, base,
+                        scrim_alpha);
 }
 
 }  // namespace hanabi::background
