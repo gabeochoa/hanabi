@@ -5745,6 +5745,8 @@ struct HandleExpectLiveInputTextCommand
     }
 };
 
+#include "tab_fuzz_commands.h"
+
 inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleUiKindCommands>());
     sm.register_update_system(std::make_unique<HandleExpectLiveInputTextCommand>());
@@ -5760,6 +5762,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleMoveTabCommand>());
     sm.register_update_system(std::make_unique<HandleExpectGroupsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLayoutCommand>());
+    sm.register_update_system(std::make_unique<HandleTabFuzzCommand>());
     sm.register_update_system(std::make_unique<HandleResetClipboardCommand>());
     sm.register_update_system(std::make_unique<HandleSetClipboardCommand>());
     sm.register_update_system(std::make_unique<HandleExpectClipboardCommand>());
