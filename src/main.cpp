@@ -446,6 +446,7 @@ static void setup_app_state() {
     // Restore the persisted sidebar fold state (survives relaunch — see
     // Settings::get_sidebar_collapsed). The toggle writes it back on flip.
     layoutComp.sidebarCollapsed = Settings::get().get_sidebar_collapsed();
+    layoutComp.sidebarAnimCollapsed = layoutComp.sidebarCollapsed;
     layoutComp.sidebarWidth = static_cast<float>(std::clamp(
         app.layoutDocument.sidebar.width, 200.0, 560.0));
     layoutComp.sidebarAnimWidth = layoutComp.sidebarAnimTarget =
@@ -704,6 +705,9 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
 extern "C" void metal_mark_frame_begin(void);
 extern "C" void metal_mark_frame_end(void);
 extern "C" unsigned metal_sync_draw_count(void);
+extern "C" void metal_live_resize_frame_begin(void);
+extern "C" void metal_live_resize_frame_capture(void);
+extern "C" void metal_live_resize_frame_end(void);
 
 // The frame callback, with the "inside a frame" mark around it so a
 // live-resize step that arrives while one is drawing is not drawn re-entrantly
@@ -976,6 +980,7 @@ static void app_frame_body() {
     }
     framePolicy.rendered(nowUs);
     windowed_e2e_tick(dt);
+    metal_live_resize_frame_begin();
     hanabi::resize_drive::frame_begin();
     const unsigned long long frameCpu0 = hanabi::prof::cpu_nanos();
     afterhours::graphics::begin_drawing();
@@ -983,8 +988,38 @@ static void app_frame_body() {
     afterhours::graphics::clear_background(theme::window_bg());
     ecs::drive_caret_clocks(dt);
     app_state::systemManager->run(dt);
+    if (hanabi::resize_drive::armed()) {
+        const auto* layout = ecs::find_singleton<ecs::LayoutComponent>();
+        const auto* res = afterhours::EntityHelper::get_singleton_cmp<
+            afterhours::window_manager::ProvidesCurrentResolution>();
+        float rootW = 0, rootH = 0, panelR = 0, panelB = 0;
+        auto q = afterhours::EntityQuery({.force_merge = true})
+                     .whereHasComponent<afterhours::ui::UIComponent>()
+                     .whereHasComponent<afterhours::ui::UIComponentDebug>()
+                     .gen();
+        for (auto& ref : q) {
+            const std::string& name =
+                ref.get().get<afterhours::ui::UIComponentDebug>().name();
+            const auto r = ref.get().get<afterhours::ui::UIComponent>().rect();
+            if (name == "ui_root") { rootW = r.width; rootH = r.height; }
+            if (name.rfind("shell_corners_", 0) == 0) {
+                panelR = std::max(panelR, r.x + r.width);
+                panelB = std::max(panelB, r.y + r.height);
+            }
+        }
+        if (layout != nullptr)
+            hanabi::resize_drive::layout_sample(
+                hanabi::viewport::width(), hanabi::viewport::height(),
+                res ? static_cast<float>(res->current_resolution.width) : 0,
+                res ? static_cast<float>(res->current_resolution.height) : 0,
+                layout->workspace.x + layout->workspace.width,
+                layout->workspace.y + layout->workspace.height, rootW, rootH,
+                panelR, panelB, layout->sidebarAnimWidth);
+    }
     hanabi::resize_drive::phase(1);
+    metal_live_resize_frame_capture();
     afterhours::graphics::end_drawing();
+    metal_live_resize_frame_end();
     hanabi::resize_drive::phase(2);
     // The windowed loop is a profiled path too (HANABI_PROF=1, dumped when
     // the window closes), so a resize drag's phases can be read the way the

@@ -2846,6 +2846,7 @@ struct LayoutComponent : public afterhours::BaseComponent {
     float sidebarAnimT = 1.0f;        // 0..1 progress of the current tween
     float sidebarAnimFrom = 280.0f;
     float sidebarAnimTarget = 280.0f;
+    bool sidebarAnimCollapsed = false;  // the fold state the tween is for
 
     // The workspace starts 20pt down -- one fixed drag band over the tabs
     // only -- while the sidebar card keeps the full height and the lights

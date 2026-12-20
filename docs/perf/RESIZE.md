@@ -319,3 +319,48 @@ the rest is immediate-mode layout, text and the sidebar's deliberate
 catalog scans. Search indexing reads eight transcripts a frame until its
 queue drains, so a drag in the first minute after launch pays that too;
 it didn't need deferring to reach the display's rate here.
+
+## The panels follow the window now (2026-12-20, later)
+
+Gabe's next report was exact: the window resizes, the panel layout doesn't
+happen instantly. Layout wasn't stale at all. The driver now records the
+size layout used each frame, and on a real window-server drag the viewport,
+the UI resolution, the workspace edges, the UI root and the panel cards'
+computed edges all matched the window with zero error on every live frame.
+Sokol updates its dimensions in `windowDidResize:` before the library's
+same-step draw, and the smoke stretch only ever covered the backdrop.
+
+The drawable was the lag. The probe pairs each drawable's size with the
+moment its presented handler fired, then asks what size the window was at
+that moment. Dragging 600x300 in 60 steps of 8 ms from 1709x1050, 55 of 56
+drawables reached the screen showing a size the window had already left:
+18-23 ms p50 from drawable to screen, a whole 10 pt step behind, 20 pt at
+p95. AppKit moves the frame in its own Core Animation transaction while
+Metal presents asynchronously a refresh or two later, and sokol's anchored
+old content fills the gap, so it reads as slow layout.
+
+During a live resize the layer now presents with the transaction, and the
+frame runs Apple's sequence whole: begin the transaction before taking a
+drawable, draw, let sokol present and commit, wait until the command buffer
+is scheduled, commit the transaction. Half versions are worse than nothing:
+the flag alone, and the sequence without `waitUntilScheduled`, both wedged
+the drag in one-second stalls. Ordinary frames keep asynchronous
+presentation. The sidebar's clamp also snaps now instead of restarting the
+fold tween each step, which had it trailing its target by tens of points on
+a narrow drag; only the fold itself animates.
+
+After, the same fast drag reads `VISUAL size_err_p50=0.0 size_err_max=0.0
+lagged=0/58` over three runs, lag about 8 ms p50, step 7.4 ms and presented
+gaps of 8.4-8.5 ms p50. A grow from 1100x760, a slower 120-step drag and a
+1000 pt narrow drag all read zero layout and zero visual error.
+`HANABI_RESIZE_NO_TRANSACTION=1` is the planted control and brings the
+10-20 pt lag straight back. The gate asserts `LAYOUT stale=0` and a
+presented size error under a point, because either line alone would have
+passed a defect a person could see.
+
+Captures during the drag are drawable readbacks
+(`HANABI_RESIZE_CAPTURE_DIR`), not screen shots: this box's Screen Recording
+preflight is denied, so `screencapture` can't see the composited window. The
+six mid-drag drawables put the focus ring exactly 8 pt from the right and
+bottom edges at every size, and the `VISUAL` pairing is what proves that
+drawable and that window frame reached the screen together.

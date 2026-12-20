@@ -62,6 +62,14 @@
 #                 and must exist: presented drawables are what a person
 #                 sees, and a gate that can't read them isn't measuring the
 #                 drag.
+#   layout        every live frame's layout equals the window it drew into
+#                 (LAYOUT stale=0: viewport, UI resolution, workspace, root
+#                 and panel cards), and the drawable that reaches the screen
+#                 is the window's size at that moment (VISUAL). Layout was
+#                 exact even while the panels visibly lagged on 2026-12-20 --
+#                 the drawable presented a refresh or two after AppKit moved
+#                 the frame -- so the gate reads both, or it would pass the
+#                 defect a person reported.
 #   fail closed   a non-zero exit, a missing SUMMARY, a missing prof table,
 #                 or a missing smoke counter is a FAIL, not a skip.
 # It also PRINTS the timing percentiles (app frame CPU/wall, inter-frame gap,
@@ -145,6 +153,11 @@ check_scene() {  # name expect_audited(0|1) -> prints, returns 0/1
     printf '  %-14s %s\n' phases "$(sed 's/\[resize-drive\] PHASES //' <<< "$phases")"
     printf '  %-14s %s\n' presented "$(sed 's/\[resize-drive\] PRESENTED //' <<< "$presented")"
     printf '  %-14s counts_rebuild=%s notify_rebuild=%s over %s live frames\n' catalog "${counts_rebuild:-none}" "${notify_rebuild:-none}" "$frames"
+    local layout_line visual_line
+    layout_line=$(grep -m1 '\[resize-drive\] LAYOUT' "$LOG" || true)
+    visual_line=$(grep -m1 '\[resize-drive\] VISUAL' "$LOG" || true)
+    printf '  %-14s %s\n' layout "$(sed 's/\[resize-drive\] LAYOUT //' <<< "$layout_line")"
+    printf '  %-14s %s\n' visual "$(sed 's/\[resize-drive\] VISUAL //' <<< "$visual_line")"
     [ "$starts" = 1 ] && [ "$ends" = 1 ] || { echo "  FAIL liveness: AppKit's live resize did not start and end once"; fail=1; }
     [ -n "$notes" ] && [ "$notes" -ge 20 ] || { echo "  FAIL progression: fewer than 20 sizes applied (${notes:-none}) -- the drag did not happen"; fail=1; }
     if [ -n "$frames" ] && [ -n "$notes" ]; then
@@ -185,6 +198,18 @@ check_scene() {  # name expect_audited(0|1) -> prints, returns 0/1
     [ -n "$counts_rebuild" ] && [ -n "$notify_rebuild" ] || { echo "  FAIL catalog: no catalog rebuild counters -- the post-frame work wasn't measured"; fail=1; }
     if [ -n "$counts_rebuild" ] && [ "$counts_rebuild" -gt 10 ]; then echo "  FAIL catalog: menu counts rebuilt $counts_rebuild times in one drag -- catalog work is back on the frame"; fail=1; fi
     if [ -n "$notify_rebuild" ] && [ "$notify_rebuild" -gt 10 ]; then echo "  FAIL catalog: notification transitions rebuilt $notify_rebuild times in one drag -- catalog work is back on the frame"; fail=1; fi
+    [ -n "$layout_line" ] || { echo "  FAIL layout: no LAYOUT line -- layout against the window wasn't measured"; fail=1; }
+    [ -n "$visual_line" ] || { echo "  FAIL layout: no VISUAL line -- the presented size wasn't measured"; fail=1; }
+    if [ -n "$layout_line" ]; then
+        local stale panel_err
+        stale=$(field "$layout_line" stale); panel_err=$(field "$layout_line" panel_err)
+        [ "$stale" = 0 ] || { echo "  FAIL layout: $stale live frames laid out at a stale size (panel_err=$panel_err)"; fail=1; }
+    fi
+    if [ -n "$visual_line" ]; then
+        local size_err
+        size_err=$(field "$visual_line" size_err_p50)
+        awk -v e="${size_err:-99}" 'BEGIN { exit !(e > 1.0) }' && { echo "  FAIL layout: presented drawables are typically ${size_err}pt from the window -- the panels lag the frame"; fail=1; }
+    fi
     return $fail
 }
 

@@ -27,6 +27,7 @@
 #include <thread>
 
 extern "C" unsigned metal_sync_draw_count(void);
+extern "C" const void* sg_mtl_command_queue(void);
 
 namespace {
 
@@ -218,6 +219,10 @@ struct Sample {
     // catalog alerts) runs inside the same tracking-loop step, and
     // begin_drawing can wait on a drawable the CPU clock doesn't see.
     double pre_ms = 0, begin_ms = 0, systems_ms = 0, end_ms = 0, post_ms = 0;
+    float view_w = 0, view_h = 0, res_w = 0, res_h = 0;
+    float ws_right = 0, ws_bottom = 0, root_w = 0, root_h = 0;
+    float panel_right = 0, panel_bottom = 0, sidebar_w = 0;
+    bool has_layout = false;
 };
 
 struct State {
@@ -248,10 +253,15 @@ struct State {
     std::vector<double> event_t;      // ms since arm, every posted drag event
     std::vector<double> presented_t;  // ms since arm, every drawable shown
     std::vector<double> drawable_t;   // ms since arm, every drawable handed out
+    struct Shown { double handed, shown; int w, h; };
+    std::vector<Shown> shown_sizes;
     double t0_uptime = 0;
     std::chrono::steady_clock::time_point callback_wall0;
     std::chrono::steady_clock::time_point phase_wall[3];
     double phase_pre_ms = 0;
+    Sample pending_layout{};
+    id last_drawable = nil;
+    unsigned live_seen = 0;
     std::mutex times_mu;
     unsigned long long frame_cpu0 = 0;
     std::chrono::steady_clock::time_point frame_wall0;
@@ -465,6 +475,48 @@ void summarize() {
             total_drawables, total_presented, handed.size(), shown.size(), span > 0 ? (shown.size()-1) * 1000.0 / span : 0.0,
             pct(shown_gaps,50), pct(shown_gaps,95), shown_gaps.empty()?0.0:*std::max_element(shown_gaps.begin(),shown_gaps.end()),
             shown.empty()?0.0:shown.front()-live0, shown.empty()?0.0:shown.back()-live1);
+        double view_e = 0, res_e = 0, ws_e = 0, root_e = 0, panel_e = 0;
+        unsigned layout_frames = 0, stale = 0;
+        for (const Sample& x : s.samples) if (x.live && x.has_layout) {
+            ++layout_frames;
+            auto grow = [](double& m, double v) { m = std::max(m, std::abs(v)); };
+            grow(view_e, x.view_w - x.win_w); grow(view_e, x.view_h - x.win_h);
+            grow(res_e, x.res_w - x.win_w); grow(res_e, x.res_h - x.win_h);
+            grow(ws_e, x.ws_right - (x.win_w - 8)); grow(ws_e, x.ws_bottom - (x.win_h - 8));
+            grow(root_e, x.root_w - x.win_w); grow(root_e, x.root_h - x.win_h);
+            if (x.panel_right > 0) {
+                grow(panel_e, x.panel_right - (x.win_w - 8));
+                grow(panel_e, x.panel_bottom - (x.win_h - 8));
+            }
+            if (std::abs(x.view_w - x.win_w) > 1 || std::abs(x.view_h - x.win_h) > 1 ||
+                std::abs(x.ws_right - (x.win_w - 8)) > 1 ||
+                (x.panel_right > 0 && std::abs(x.panel_right - (x.win_w - 8)) > 1))
+                ++stale;
+        }
+        std::printf("[resize-drive] LAYOUT frames=%u stale=%u view_err=%.1f res_err=%.1f workspace_err=%.1f root_err=%.1f panel_err=%.1f\n",
+            layout_frames, stale, view_e, res_e, ws_e, root_e, panel_e);
+        std::vector<double> lag, size_e;
+        unsigned lagged = 0;
+        {
+            std::lock_guard<std::mutex> g(s.times_mu);
+            for (const auto& d : s.shown_sizes) {
+                if (live0 < 0 || d.handed < live0 - 20 || d.handed > live1 + 20) continue;
+                lag.push_back(d.shown - d.handed);
+                // Window size when this drawable reached the screen: the
+                // latest frame at or before that moment.
+                const Sample* at = nullptr;
+                for (const Sample& x : s.samples) if (x.t_ms <= d.shown) at = &x;
+                if (at != nullptr && at->live) {
+                    const double e = std::max(std::abs(d.w / 2.0 - at->win_w),
+                                              std::abs(d.h / 2.0 - at->win_h));
+                    size_e.push_back(e);
+                    if (e > 1) ++lagged;
+                }
+            }
+        }
+        std::printf("[resize-drive] VISUAL presented=%zu lag_p50=%.1f lag_p95=%.1f lag_max=%.1f size_err_p50=%.1f size_err_p95=%.1f size_err_max=%.1f lagged=%u/%zu\n",
+            lag.size(), pct(lag,50), pct(lag,95), lag.empty()?0.0:*std::max_element(lag.begin(),lag.end()),
+            pct(size_e,50), pct(size_e,95), size_e.empty()?0.0:*std::max_element(size_e.begin(),size_e.end()), lagged, size_e.size());
     }
     std::fflush(stdout);
 }
@@ -475,12 +527,18 @@ inline id probed_next_drawable(id layer, SEL sel) {
     id drawable = orig_next_drawable()(layer, sel);
     State& s = st();
     if (drawable != nil && s.installed) {
-        { std::lock_guard<std::mutex> g(s.times_mu); s.drawable_t.push_back(ms_since(s.t0)); }
+        s.last_drawable = drawable;
+        const double handed = ms_since(s.t0);
+        id<MTLTexture> tex = [(id<CAMetalDrawable>)drawable texture];
+        const int dw = (int)[tex width], dh = (int)[tex height];
+        { std::lock_guard<std::mutex> g(s.times_mu); s.drawable_t.push_back(handed); }
         [(id<MTLDrawable>)drawable addPresentedHandler:^(id<MTLDrawable> d) {
             State& st2 = st();
             std::lock_guard<std::mutex> g(st2.times_mu);
             (void)d;  // presentedTime is on a different clock; arrival is ours
-            st2.presented_t.push_back(ms_since(st2.t0));
+            const double at = ms_since(st2.t0);
+            st2.presented_t.push_back(at);
+            st2.shown_sizes.push_back({handed, at, dw, dh});
         }];
     }
     return drawable;
@@ -495,6 +553,7 @@ inline void install_presented_probe(NSWindow* win) {
     method_setImplementation(m, reinterpret_cast<IMP>(probed_next_drawable));
     if (CALayer* layer = [[win contentView] layer]; [layer isKindOfClass:[CAMetalLayer class]]) {
         CAMetalLayer* ml = (CAMetalLayer*)layer;
+        if (std::getenv("HANABI_RESIZE_CAPTURE_DIR") != nullptr) ml.framebufferOnly = NO;
         NSView* v = [win contentView];
         std::printf("[resize-drive] LAYER presentsWithTransaction=%d displaySyncEnabled=%d maximumDrawableCount=%lu drawableSize=%.0fx%.0f contentsScale=%.2f autoResizeDrawable=%d preferredFPS=%ld enableSetNeedsDisplay=%d framebufferOnly=%d\n",
             (int)ml.presentsWithTransaction, (int)ml.displaySyncEnabled,
@@ -739,12 +798,56 @@ void frame_end() {
     x.begin_ms = std::chrono::duration<double, std::milli>(s.phase_wall[0] - s.frame_wall0).count();
     x.systems_ms = std::chrono::duration<double, std::milli>(s.phase_wall[1] - s.phase_wall[0]).count();
     x.end_ms = std::chrono::duration<double, std::milli>(s.phase_wall[2] - s.phase_wall[1]).count();
+    if (s.pending_layout.has_layout) {
+        x.view_w = s.pending_layout.view_w; x.view_h = s.pending_layout.view_h;
+        x.res_w = s.pending_layout.res_w; x.res_h = s.pending_layout.res_h;
+        x.ws_right = s.pending_layout.ws_right; x.ws_bottom = s.pending_layout.ws_bottom;
+        x.root_w = s.pending_layout.root_w; x.root_h = s.pending_layout.root_h;
+        x.panel_right = s.pending_layout.panel_right; x.panel_bottom = s.pending_layout.panel_bottom;
+        x.sidebar_w = s.pending_layout.sidebar_w; x.has_layout = true;
+        s.pending_layout.has_layout = false;
+    }
     x.notes = s.notes_since_frame.exchange(0);
     x.callbacks = s.callbacks_since_frame.exchange(0);
     s.samples.push_back(x);
-    std::printf("[resize-drive] frame %zu t=%.1f win=%dx%d fb=%dx%d cpu=%.2f wall=%.2f live=%d notes=%u callbacks=%u\n",
+    if (const char* dir = std::getenv("HANABI_RESIZE_CAPTURE_DIR");
+        dir != nullptr && x.live && s.last_drawable != nil && (++s.live_seen % 10 == 5)) {
+        id<MTLTexture> src = [(id<CAMetalDrawable>)s.last_drawable texture];
+        MTLTextureDescriptor* desc = [MTLTextureDescriptor
+            texture2DDescriptorWithPixelFormat:[src pixelFormat]
+                                         width:[src width] height:[src height] mipmapped:NO];
+        desc.usage = MTLTextureUsageShaderRead;
+        desc.storageMode = MTLStorageModeShared;
+        id<MTLTexture> shared = [[src device] newTextureWithDescriptor:desc];
+        id<MTLCommandQueue> queue = (__bridge id<MTLCommandQueue>)sg_mtl_command_queue();
+        id<MTLCommandBuffer> cmd = [queue commandBuffer];
+        id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+        [blit copyFromTexture:src sourceSlice:0 sourceLevel:0
+                 sourceOrigin:MTLOriginMake(0,0,0)
+                   sourceSize:MTLSizeMake([src width],[src height],1)
+                    toTexture:shared destinationSlice:0 destinationLevel:0
+            destinationOrigin:MTLOriginMake(0,0,0)];
+        [blit endEncoding]; [cmd commit]; [cmd waitUntilCompleted];
+        const NSUInteger w=[src width], h=[src height];
+        NSMutableData* px=[NSMutableData dataWithLength:w*h*4];
+        [shared getBytes:[px mutableBytes] bytesPerRow:w*4
+              fromRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0];
+        unsigned char* b=(unsigned char*)[px mutableBytes];
+        for (NSUInteger i=0;i<w*h;i++) std::swap(b[i*4],b[i*4+2]);
+        NSBitmapImageRep* rep=[[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes:&b pixelsWide:w pixelsHigh:h bitsPerSample:8
+            samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+            bytesPerRow:w*4 bitsPerPixel:32];
+        NSString* path=[NSString stringWithFormat:@"%s/live-%03u-%dx%d.png",dir,s.live_seen,x.win_w,x.win_h];
+        [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+            writeToFile:path atomically:YES];
+        std::printf("[resize-drive] CAPTURE %s drawable=%lux%lu panel=%.1f,%.1f\n",
+            [path UTF8String],(unsigned long)w,(unsigned long)h,x.panel_right,x.panel_bottom);
+    }
+    std::printf("[resize-drive] frame %zu t=%.1f win=%dx%d fb=%dx%d cpu=%.2f wall=%.2f live=%d notes=%u callbacks=%u view=%.0fx%.0f res=%.0fx%.0f ws=%.1f,%.1f root=%.1fx%.1f panel=%.1f,%.1f side=%.1f\n",
                 s.samples.size(), x.t_ms, x.win_w, x.win_h, x.fb_w, x.fb_h, x.cpu_ms, x.wall_ms,
-                x.live ? 1 : 0, x.notes, x.callbacks);
+                x.live ? 1 : 0, x.notes, x.callbacks, x.view_w, x.view_h, x.res_w, x.res_h,
+                x.ws_right, x.ws_bottom, x.root_w, x.root_h, x.panel_right, x.panel_bottom, x.sidebar_w);
 }
 
 void phase(int n) {
@@ -760,6 +863,18 @@ void post_end() {
     Sample& x = s.samples.back();
     if (x.post_ms != 0) return;
     x.post_ms = ms_since(s.t0) - x.t_ms;
+}
+
+void layout_sample(float view_w, float view_h, float res_w, float res_h,
+                   float ws_right, float ws_bottom, float root_w, float root_h,
+                   float panel_right, float panel_bottom, float sidebar_w) {
+    if (!armed()) return;
+    Sample& x = st().pending_layout;
+    x.view_w = view_w; x.view_h = view_h; x.res_w = res_w; x.res_h = res_h;
+    x.ws_right = ws_right; x.ws_bottom = ws_bottom;
+    x.root_w = root_w; x.root_h = root_h;
+    x.panel_right = panel_right; x.panel_bottom = panel_bottom;
+    x.sidebar_w = sidebar_w; x.has_layout = true;
 }
 
 bool finished() {
