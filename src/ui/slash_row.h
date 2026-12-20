@@ -5,7 +5,10 @@
 
 namespace hanabi::slash_row {
 
-inline constexpr float kRowInset = 0.0f;
+// The row is a button, and the button carries 16 of its own padding on
+// each side before any child lays out. Pricing the row's full width
+// painted every trailing badge and mention tail past the menu's edge.
+inline constexpr float kRowInset = 32.0f;
 inline constexpr float kPad = 8.0f;
 inline constexpr float kCommandW = 106.0f;
 inline constexpr float kCommandMin = 52.0f;

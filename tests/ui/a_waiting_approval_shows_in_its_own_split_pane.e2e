@@ -1,0 +1,41 @@
+# A waiting approval belongs to its thread's pane, not to whichever pane
+# happens to have the keyboard.
+#
+# The ask card used to read app.pane() throughout and render only in the
+# active composer, so this exact state drew t2's transcript and dock on
+# the left with no card anywhere: the agent was waiting, the thread was
+# on screen, and nothing said so until the reader clicked into it for
+# some other reason. Focused splits were fine in either order, which is
+# why the fixture here deliberately starts with t6 focused.
+#
+# The click is the rest of the claim. It has to land on t2's Approve,
+# focus t2's pane on the way through, and resolve t2's ask -- a card
+# that draws in one pane while submitting against the focused thread
+# would be worse than no card at all.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t6","tab_layout":{"groups":[{"tabs":["t2"],"kept":[],"selected":"t2"},{"tabs":["t6"],"kept":[],"selected":"t6"}],"active":"t6","axis":"horizontal"},"theme":"dark"}
+# env: HANABI_ASK_DEMO=approval
+
+require_thread t2
+require_thread t6
+wait_frames 30
+
+# t6 has the keyboard. t2's 434pt card is on the left, and its approval
+# stands on that pane's dock shelf at the usual 14pt inset.
+expect_open t6
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+expect_text "The agent needs approval"
+assert_ui ask_card x=230 w=406
+assert_ui ask_submit hidden=false
+
+click_ui ask_submit
+wait_frames 30
+
+# The press focused the pane it landed in, and the answer went to t2:
+# its card is gone while both panes and both threads are still here.
+expect_open t2
+assert_ui pane_focus_ring x=216 y=20 w=434 h=732
+expect_no_ui ask_card
+expect_no_text "The agent needs approval"
+assert_ui split_right hidden=false
+require_thread t6

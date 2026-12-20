@@ -15,7 +15,9 @@
 
 namespace hanabi::ask {
 
-inline constexpr float kPad = 10.0f;
+// An elicitation card is 12 padding at a 12 corner.
+inline constexpr float kPad = 12.0f;
+inline constexpr float kCorner = 12.0f;
 inline constexpr float kHeadH = 22.0f;
 inline constexpr float kMessageH = 18.0f;
 inline constexpr float kPromptH = 20.0f;
@@ -507,12 +509,23 @@ inline int clamp_note_lines(int measured) {
     return measured;
 }
 
+// The cap yields to the file caveat. A note saying a question will go
+// unanswered is exactly the text that shouldn't ellipsise, and at a tile's
+// width the cap cut its last clause off; the body scrolls to pay for the
+// lines instead. Every other note keeps the cap.
+inline int note_lines(int measured, bool fileCaveat) {
+    if (measured < 1) return 1;
+    return fileCaveat ? measured : clamp_note_lines(measured);
+}
+
 inline float chrome_h(const api::PendingAsk& ask, int messageLines,
                       bool showNote, int noteLines) {
     float h = kPad * 2.0f + kHeadH + kButtonsH;
     if (!ask.message.empty() && messageLines > 0)
         h += kMessageH * static_cast<float>(clamp_message_lines(messageLines));
-    if (showNote) h += kNoteH * static_cast<float>(clamp_note_lines(noteLines));
+    // Callers hand over lines note_lines already ruled on; reclamping here
+    // would quietly take the caveat's extra lines back.
+    if (showNote) h += kNoteH * static_cast<float>(std::max(1, noteLines));
     return h;
 }
 
