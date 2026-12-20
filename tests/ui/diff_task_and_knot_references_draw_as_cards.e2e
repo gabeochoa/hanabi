@@ -27,3 +27,11 @@ reset_link_opened
 click_ui link_card_kt-lgsh
 wait_frames 4
 expect_link_opened https://knots.internalmeta.com/agentcloud/puffin/issues/kt-lgsh
+
+# Every card says what kind of thing it is, and its badges carry shapes
+# rather than colour alone.
+assert_any_ui link_card_glyph_diff hidden=false
+assert_any_ui link_card_glyph_task hidden=false
+assert_any_ui link_card_glyph_knot hidden=false
+assert_any_ui link_card_status_glyph_dial hidden=false
+assert_any_ui link_card_priority_glyph_bang hidden=false

@@ -175,10 +175,35 @@ void preload(afterhours::ui::FontManager& manager) {
 
     manager.load_font(afterhours::ui::UIComponent::DEFAULT_FONT,
                       regular.c_str());
-    manager.load_font(
-        afterhours::ui::UIComponent::SYMBOL_FONT,
-        manager.get_font(afterhours::ui::UIComponent::DEFAULT_FONT));
     manager.load_font("mono", mono.c_str());
+    // The renderer's fallback mesh can only use faces somebody loaded, and
+    // nobody loaded a symbols face: SYMBOL_FONT aliased the text face
+    // itself, so \u2726 and friends became replacement marks. These two
+    // are single glyf faces with real cmaps, unlike the CJK collections
+    // (CFF outlines the rasteriser cannot draw, and a coverage parser that
+    // returns nothing for a .ttc -- an unknown face reports covering
+    // everything, which would disable substitution app-wide) and the
+    // colour emoji face (sbix bitmaps). They load after mono, so glyphs
+    // that already resolved keep the face they had.
+    if (allow_native()) {
+        for (const auto& [name, path] :
+             {std::pair{"hanabi.symbols", "/System/Library/Fonts/Apple Symbols.ttf"},
+              std::pair{"hanabi.dingbats", "/System/Library/Fonts/ZapfDingbats.ttf"}}) {
+            std::FILE* f = std::fopen(path, "rb");
+            if (f == nullptr) continue;
+            std::fclose(f);
+            manager.load_font(name, path);
+        }
+    }
+    {
+        const auto symbols = manager.fonts.find("hanabi.symbols");
+        manager.load_font(
+            afterhours::ui::UIComponent::SYMBOL_FONT,
+            symbols != manager.fonts.end() &&
+                    afterhours::is_font_loaded(symbols->second)
+                ? symbols->second
+                : manager.get_font(afterhours::ui::UIComponent::DEFAULT_FONT));
+    }
     manager.load_font(
         registered_name("default", "regular"),
         manager.get_font(afterhours::ui::UIComponent::DEFAULT_FONT));
@@ -409,7 +434,15 @@ float advance_in_registered(const std::string& name, const char* text, float siz
     const float dpi = afterhours::graphics::metal_detail::dpi_scale();
     fonsSetSize(ctx, size * dpi);
     fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
-    return fonsTextBounds(ctx, 0.0f, 0.0f, text, nullptr, nullptr) / dpi;
+    // Price what draws. The renderer substitutes a replacement mark for a
+    // codepoint no loaded face has; measuring the raw bytes priced the
+    // missing glyph instead, so hugs and chips reserved a different width
+    // from the one they painted.
+    std::string shown;
+    return fonsTextBounds(ctx, 0.0f, 0.0f,
+                          afterhours::drawable_text(it->second.id, text, shown),
+                          nullptr, nullptr) /
+           dpi;
 }
 }  // namespace
 
@@ -458,4 +491,18 @@ bool face_has_glyph(const char* font_name, std::uint32_t codepoint) {
     return cached->second && afterhours::font_coverage::covers(*cached->second, codepoint);
 }
 
+bool any_face_has_glyph(std::uint32_t codepoint) {
+    auto* manager = afterhours::EntityHelper::get_singleton_cmp<
+        afterhours::ui::FontManager>();
+    if (manager == nullptr) return false;
+    for (const auto& [name, face] : manager->fonts) {
+        (void)name;
+        if (afterhours::is_font_loaded(face) &&
+            afterhours::font_has_glyph(face, static_cast<int>(codepoint)))
+            return true;
+    }
+    return false;
+}
+
 }  // namespace hanabi::fonts
+

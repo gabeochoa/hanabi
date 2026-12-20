@@ -17,3 +17,10 @@ expect_text "cargo test --workspace"
 assert_any_ui tool_dur text="in the background"
 expect_text "taking a while"
 assert_any_ui tool_dur text="running"
+
+# A running call wears the streaming dot in its chevron slot and a clock
+# for its outcome, and it opens: "Waiting for the call…" needs a row that
+# will expand before a result exists.
+assert_any_ui tool_streaming_dot hidden=false
+assert_any_ui tool_outcome_running hidden=false
+expect_text "Waiting for the call"

@@ -184,4 +184,40 @@ std::string fit_to_width(const std::string& text, float maxW,
     return text.substr(0, lo) + kEllipsis;
 }
 
+// The tail that fits, head-truncated: "…the newest words".
+//
+// A thinking row's tail exists to show where the thought has got to, and
+// the ordinary ellipsis threw exactly that away in a narrow pane. The cut
+// it replaced was worse still -- a byte count, which can land inside a
+// UTF-8 character, followed by a width ellipsis at the wrong end.
+//
+// Same guarantees as fit_to_width, mirrored: the result fits, it ends
+// where the text ends, and it starts on a code point boundary.
+template <class Measure>
+std::string fit_tail_to_width(const std::string& text, float maxW,
+                              Measure&& measure) {
+    if (maxW <= 0.0f) return std::string();
+    if (measure(text.c_str()) <= maxW) return text;
+    const float ell = measure(kEllipsis);
+    static std::string probe;
+    const auto fits = [&](size_t from) {
+        probe.assign(text, from, std::string::npos);
+        return ell + measure(probe.c_str()) <= maxW;
+    };
+    // lo is a boundary that doesn't fit (the whole string), hi is the end,
+    // which trivially does. Floored midpoints can land back on lo inside a
+    // multi-byte character, the same case fit_to_width walks out of.
+    size_t lo = 0;
+    size_t hi = text.size();
+    while (hi - lo > 1) {
+        size_t mid = utf8_floor(text, lo + (hi - lo) / 2);
+        if (mid <= lo) mid = utf8_next(text, lo);
+        if (mid >= hi) break;
+        if (fits(mid)) hi = mid; else lo = mid;
+    }
+    // A leading space after the ellipsis reads as a gap in the thought.
+    while (hi < text.size() && text[hi] == ' ') ++hi;
+    return std::string(kEllipsis) + text.substr(hi);
+}
+
 }  // namespace hanabi::text

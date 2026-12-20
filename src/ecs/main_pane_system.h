@@ -37,6 +37,7 @@
 #include "../ui/audio_player.h"
 #include "../api/ask_file.h"
 #include "../api/attachments.h"
+#include "../ui/attachment_chip_draw.h"
 #include "../api/compaction.h"
 #include "../api/tool_kinds.h"
 #include "../api/notice_kinds.h"
@@ -429,7 +430,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             case SmartView::Blocked:
                 render_digest(ctx, content.ent(), *app, "Blocked on you",
                               r.width, contentH, ecs::model::in_blocked_view,
-                              "Nothing is waiting on you. \xf0\x9f\x8e\x89");
+                              "Nothing is waiting on you.");
                 break;
             case SmartView::Review:
                 render_digest(ctx, content.ent(), *app, "Ready for review",
@@ -4892,35 +4893,45 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_render_layer(2)
                 .with_debug_name("pane_header_" + std::to_string(pane_index(app, pane))));
-        // The status glyph earns its slot or the title starts at the
-        // edge padding. A blank 14pt slot indented every idle title, and
-        // a blocked pane -- the one wanting you -- got no mark at all.
-        const auto glyph = ecs::model::status_glyph(sum);
-        const bool marked = ecs::model::status_shows_on_tab(glyph);
-        const float markW = marked ? 14.0f : 0.0f;
-        if (marked)
-            div(ctx, mk(band.ent(), 1),
-                ComponentConfig{}
-                    .with_label(" ")
-                    .with_size(ComponentSize{pixels(markW), pixels(24)})
-                    .with_transparent_bg()
-                    .with_roundness(0.0f)
-                    .with_on_draw_fg([glyph, running,
-                                      failed = sum.tag == api::ThreadTag::Failed](RectangleType rc) {
-                        if (running)
-                            afterhours::draw_circle_v(
-                                afterhours::vec2{rc.x + 4.0f, rc.y + rc.height * 0.5f},
-                                3.5f, theme::warning());
-                        else
-                            hanabi::status_mark::draw(rc, glyph, theme::header(), failed);
-                    })
-                    .with_debug_name("pane_header_mark"));
+        // The shared mark, in the sidebar's own 16pt slot. The header used
+        // to bypass it for exactly the state you'd most want it for -- a
+        // running thread got an amber dot, so its MM3 face never reached
+        // the pane -- and an idle thread got no mark in either icon set.
+        // The catalog row speaks where there is one, since it's the copy
+        // the list polls keep current.
+        const api::SessionSummary* catalog = app.find_summary(sum.id);
+        const api::SessionSummary& status_of = catalog != nullptr ? *catalog : sum;
+        const auto glyph = ecs::model::status_glyph(status_of);
+        const float markW = 16.0f;
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        if (hanabi::status_mark::mm3_on())
+            if (const auto mk3 = hanabi::mm3::mark_for(
+                    glyph, status_of.tag == api::ThreadTag::Failed)) {
+                const auto& motion = hanabi::status_mark::mm3_motion();
+                hanabi::status_mark::header_marks_seen()[sum.id] = {
+                    *mk3, hanabi::mm3::plays(*mk3, motion.reduceMotion,
+                                             motion.appActive,
+                                             motion.windowVisible)};
+            }
+#endif
+        div(ctx, mk(band.ent(), 1),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(markW), pixels(24)})
+                .with_margin(Margin{.right = pixels(6)})
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_on_draw_fg([glyph,
+                                  failed = status_of.tag == api::ThreadTag::Failed](RectangleType rc) {
+                    hanabi::status_mark::draw(rc, glyph, theme::header(), failed);
+                })
+                .with_debug_name("pane_header_mark"));
         const float actionsW = 24.0f * 5.0f + 8.0f * 4.0f + (running ? 76.0f : 0.0f);
         div(ctx, mk(band.ent(), 2),
             ComponentConfig{}
                 .with_label(fmtutil::display_title(sum.title))
                 .with_size(ComponentSize{
-                    pixels(std::max(30.0f, paneW - 32.0f - markW - actionsW)), pixels(24)})
+                    pixels(std::max(30.0f, paneW - 32.0f - markW - 6.0f - actionsW)), pixels(24)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::color::to_color(theme::roles().header_ink))
                 .with_font_size(theme::type::CHROME_BODY)
@@ -13683,9 +13694,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kFooterH = hanabi::transcript::kFooterGap +
                                       hanabi::transcript::kFooterVerb;
     static float footer_h(bool isLive) { return isLive ? 0.0f : kFooterH; }
-    static float attachment_stack_h(std::size_t n) {
-        return n == 0 ? 0.0f : static_cast<float>(n) * (4.0f + 21.0f);
-    }
     static bool bare_replies() { return Settings::get().get_bare_replies(); }
     static std::string raw_key(const api::Message& m, int index) {
         const Pane* pane = painting_pane();
@@ -13915,6 +13923,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                path.rfind("/api/phabricator-file-image",0)!=0) path.clear();
         }
         if (path.empty()) return t;
+        const std::string local = web_image_local(path);
+        if (!local.empty()) return {hanabi::md_image::Kind::Local, local};
+        return t;
+    }
+    // A first-party picture, fetched once into the artifact cache. Markdown
+    // images and bubble attachments share this, because a sent screenshot
+    // and a picture an agent linked are the same route and the same bytes.
+    // Empty while the fetch runs or after it failed; geometry invalidates
+    // when it lands, so the chip can grow into its thumbnail.
+    static std::string web_image_local(const std::string& path) {
         struct Slot { std::string local; bool failed=false; std::future<std::string> future; };
         static std::unordered_map<std::string,Slot> slots;
         const std::uint64_t epoch=api::disk_cache::epoch();
@@ -13945,8 +13963,132 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             slot.local=slot.future.get(); slot.failed=slot.local.empty();
             invalidate_item_geometry();
         }
-        if(!slot.local.empty()) return {hanabi::md_image::Kind::Local,slot.local};
-        return t;
+        return slot.local;
+    }
+    // Where a bubble attachment's picture is on this Mac, if it has one:
+    // the retained local copy first, else the durable file fetched through
+    // the route markdown images already use. A real transcript attachment
+    // arrives with only a name, a media type and a file_id, so without the
+    // second arm every sent screenshot degrades to an icon.
+    static std::string attachment_picture(const api::Attachment& a) {
+        if (hanabi::attachment_chip::kind_of(a.name, a.media_type) !=
+            hanabi::attachment_chip::Kind::Image)
+            return {};
+        if (!a.path.empty() && hanabi::inline_image::available(a.path))
+            return a.path;
+        const std::string route = hanabi::attachment_chip::view_path(a.file_id);
+        if (route.empty()) return {};
+        const std::string local = web_image_local(route);
+        return !local.empty() && hanabi::inline_image::available(local) ? local
+                                                                          : std::string{};
+    }
+    static float attachment_stack_h(const std::vector<api::Attachment>& all) {
+        float h = 0.0f;
+        for (const auto& a : all)
+            h += hanabi::attachment_chip::kStackGap +
+                 hanabi::attachment_chip::chip_h(!attachment_picture(a).empty());
+        return h;
+    }
+    // One chip per file, the same on both sides of the conversation. The
+    // name is measured at the size it draws at, an image shows itself when
+    // this Mac has the bytes, and a click opens what it can: the local file
+    // where there is one, the durable file in the web app otherwise.
+    void render_attachment_chips(UIContext<InputAction>& ctx, Entity& parent,
+                                 const std::vector<api::Attachment>& all,
+                                 float available, bool user) {
+        namespace chip = hanabi::attachment_chip;
+        const theme::Color ground = theme::over_opacity(
+            theme::roles().canvas,
+            user ? theme::roles().user : theme::roles().bot, 0.40);
+        const theme::Color ink = theme::color::to_color(
+            user ? theme::roles().user_ink : theme::roles().bot_ink);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const api::Attachment& a = all[i];
+            const std::string picture = attachment_picture(a);
+            const bool thumb = !picture.empty();
+            const chip::Kind kind = chip::kind_of(a.name, a.media_type);
+            const float w = chip::chip_w(
+                theme::text_px(a.name, caption_px(11.0f)), available, thumb);
+            const float h = chip::chip_h(thumb);
+            auto cfg = ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(h)})
+                .with_margin(Margin{.top = pixels(chip::kStackGap)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.right = pixels(chip::kPadR),
+                                      .left = pixels(chip::kPadL)})
+                .with_custom_background(ground)
+                .with_corner_radius(thumb ? 8.0f : h * 0.5f)
+                .with_debug_name("message_attachment_chip_" + std::to_string(i));
+            const std::string route = chip::view_path(a.file_id);
+            const std::string opens = !a.path.empty() ? chip::file_url(a.path)
+                                      : !route.empty() ? md_web_base() + route
+                                                       : std::string{};
+            if (!opens.empty()) {
+                cfg = cfg.with_cursor(afterhours::ui::CursorType::Pointer)
+                          .with_custom_hover_bg(theme::hover_over(ground));
+            }
+            auto row = div(ctx, mk(parent, 40 + static_cast<int>(i)), cfg);
+            if (!opens.empty()) {
+                row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+                    [](Entity&) {});
+                if (row.ent().get<afterhours::ui::HasClickListener>().down)
+                    hanabi::links::open(opens);
+            }
+            hanabi::a11y::set_name(row.ent(), a.name);
+            if (thumb) {
+                div(ctx, mk(row.ent(), 1),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(chip::kThumbW),
+                                                 pixels(chip::kThumbH)})
+                        .with_margin(Margin{.right = pixels(chip::kGap)})
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_on_draw_fg([picture](RectangleType r) {
+                            float nw = 0.0f, nh = 0.0f;
+                            hanabi::inline_image::natural_size(picture, nw, nh);
+                            if (nw <= 0.0f || nh <= 0.0f) return;
+                            const float k = std::min(r.width / nw, r.height / nh);
+                            const float dw = nw * k, dh = nh * k;
+                            hanabi::inline_image::draw(
+                                picture, r.x + (r.width - dw) * 0.5f,
+                                r.y + (r.height - dh) * 0.5f, dw, dh);
+                        })
+                        .with_debug_name("message_attachment_thumb_" +
+                                         std::to_string(i)));
+            } else {
+                div(ctx, mk(row.ent(), 1),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(chip::kIconW),
+                                                 pixels(chip::kIconW)})
+                        .with_margin(Margin{.right = pixels(chip::kGap)})
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_on_draw_fg([kind, ink](RectangleType r) {
+                            hanabi::attachment_chip::draw_icon(
+                                kind, r.x + r.width * 0.5f,
+                                r.y + r.height * 0.5f, ink);
+                        })
+                        .with_debug_name(std::string("message_attachment_icon_") +
+                                         chip::name_of(kind)));
+            }
+            div(ctx, mk(row.ent(), 2),
+                ComponentConfig{}
+                    .with_label(a.name)
+                    .with_size(ComponentSize{pixels(chip::label_w(w, thumb)),
+                                             pixels(15)})
+                    .with_text_inset(0.0f, 0.0f)
+                    .with_transparent_bg()
+                    .with_custom_text_color(ink)
+                    .with_font_size(caption_px(11.0f))
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name("message_attachment_" + std::to_string(i)));
+        }
     }
     static float md_image_h(const hanabi::md_image::Image& im, float textW) {
         const auto t = md_image_target(im);
@@ -14833,7 +14975,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // the bubble's configured pad is 7 and the ink still sits 9
             // from the edge. Footer and link cards stack below it.
             return kTurnGapTop + authorH + (kBubblePadTop - kBodyPad) +
-                   mr.height + attachment_stack_h(m.attachments.size()) +
+                   mr.height + attachment_stack_h(m.attachments) +
                    (kBubblePadBot - kBodyPad) + footer_h(isLive) + stripH +
                    kTurnGapBot;
         }
@@ -14867,7 +15009,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::inline_image::available(m.image_path))
             h += 4.0f + hanabi::inline_image::fitted_height(m.image_path, textW);
         if (!m.attachments.empty())
-            h += attachment_stack_h(m.attachments.size());
+            h += attachment_stack_h(m.attachments);
         if (!isLive && app) h += link_strip_h(*app, m, mkey);
         return h;
     }
@@ -14923,6 +15065,43 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             case api::link_preview::Tone::Quiet: break;
         }
         return theme::text_faint();
+    }
+
+    // What kind of thing the id names: a branch for a diff, a ticked
+    // square for a task, two linked rings for a knot. The card had no id
+    // glyph at all, so the prefix letter did all the work.
+    static void draw_link_kind(api::link_preview::Kind kind, RectangleType r,
+                               theme::Color c) {
+        const float cx = r.x + r.width * 0.5f;
+        const float cy = r.y + r.height * 0.5f;
+        const auto line = [&](float x1, float y1, float x2, float y2) {
+            afterhours::draw_line_ex(afterhours::vec2{cx + x1, cy + y1},
+                                     afterhours::vec2{cx + x2, cy + y2}, 1.2f, c);
+        };
+        const auto ring = [&](float x, float y, float rad) {
+            afterhours::draw_ring_segment(cx + x, cy + y, rad - 1.2f, rad,
+                                          0.0f, 360.0f, 20, c);
+        };
+        switch (kind) {
+            case api::link_preview::Kind::Diff:
+                ring(-3.4f, -3.6f, 2.0f);
+                ring(-3.4f, 3.6f, 2.0f);
+                ring(3.6f, 3.6f, 2.0f);
+                line(-3.4f, -1.6f, -3.4f, 1.6f);
+                line(-3.4f, 0.6f, 1.0f, 0.6f);
+                line(1.0f, 0.6f, 3.0f, 2.2f);
+                return;
+            case api::link_preview::Kind::Task:
+                afterhours::draw_rectangle_lines_ex(
+                    RectangleType{cx - 4.6f, cy - 4.6f, 9.2f, 9.2f}, 1.2f, c);
+                line(-2.6f, 0.2f, -0.8f, 2.2f);
+                line(-0.8f, 2.2f, 2.8f, -2.4f);
+                return;
+            case api::link_preview::Kind::Knot:
+                ring(-2.4f, 0.0f, 3.4f);
+                ring(2.4f, 0.0f, 3.4f);
+                return;
+        }
     }
 
     void render_link_strip(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app,
@@ -14988,11 +15167,23 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_debug_name("link_card_idrow"));
+            div(ctx, mk(idRow.ent(), 4),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(10), pixels(10)})
+                    .with_margin(Margin{.right = pixels(4)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_on_draw_fg([kind = c.kind](RectangleType r) {
+                        draw_link_kind(kind, r, theme::text_secondary());
+                    })
+                    .with_debug_name(std::string("link_card_glyph_") +
+                                     lp::kind_name(c.kind)));
             div(ctx, mk(idRow.ent(), 1),
                 ComponentConfig{}
                     .with_label(c.id)
                     .with_size(ComponentSize{children(), pixels(kCardIdRowH)})
-                    .with_margin(Margin{.right = pixels(6)})
+                    .with_margin(Margin{.right = pixels(4)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
                     .with_font("mono", theme::type::SM)
@@ -15002,18 +15193,54 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const auto badge = [&](int id, const std::string& label, lp::Tone tone, const char* dbg) {
                 if (label.empty()) return;
                 const theme::Color fg = tone_color(tone);
-                div(ctx, mk(idRow.ent(), id),
+                const theme::Color fill =
+                    theme::over(theme::Color{fg.r, fg.g, fg.b, 38}, cardBg);
+                const char* tone_name = tone == lp::Tone::Settled ? "settled"
+                                        : tone == lp::Tone::Active ? "active"
+                                        : tone == lp::Tone::Wrong  ? "wrong"
+                                                                   : "quiet";
+                const auto shape = hanabi::status_glyph::for_badge(label, tone_name);
+                const float text_w = std::ceil(theme::text_px(
+                    label, theme::type::MICRO, afterhours::colors::FontWeight::SemiBold));
+                // 8 glyph, 2 gap, 5 either side, tone at 15%: status reads
+                // by shape as well as colour.
+                auto pill = div(ctx, mk(idRow.ent(), id),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(5.0f + 8.0f + 2.0f + text_w + 5.0f),
+                                                 pixels(14)})
+                        .with_margin(Margin{.right = pixels(4)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_align_items(AlignItems::Center)
+                        .with_padding(Padding{.right = pixels(5), .left = pixels(5)})
+                        .with_custom_background(fill)
+                        .with_roundness(1.0f)
+                        .with_debug_name(std::string(dbg) + "_pill"));
+                div(ctx, mk(pill.ent(), 1),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(8), pixels(8)})
+                        .with_margin(Margin{.right = pixels(2)})
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_on_draw_fg([shape, fg, fill](RectangleType r) {
+                            hanabi::status_glyph::draw(
+                                shape, r.x + r.width * 0.5f,
+                                r.y + r.height * 0.5f, 8.0f, fg, fill);
+                        })
+                        .with_debug_name(std::string(dbg) + "_glyph_" +
+                                         hanabi::status_glyph::name_of(shape)));
+                div(ctx, mk(pill.ent(), 2),
                     ComponentConfig{}
                         .with_label(label)
-                        .with_size(ComponentSize{children(), pixels(14)})
-                        .with_margin(Margin{.right = pixels(4)})
-                        .with_padding(Padding{.right = pixels(5), .left = pixels(5)})
-                        .with_custom_background(
-                            theme::over(theme::Color{fg.r, fg.g, fg.b, 38}, cardBg))
+                        .with_size(ComponentSize{pixels(text_w), pixels(14)})
+                        .with_text_inset(0.0f, 0.0f)
+                        .with_transparent_bg()
                         .with_custom_text_color(fg)
                         .with_font_size(theme::type::MICRO)
-                        .with_alignment(TextAlignment::Center)
-                        .with_roundness(1.0f)
+                        .with_font_weight(theme::type::EMPHASIS)
+                        .with_alignment(TextAlignment::Left)
+                        .with_roundness(0.0f)
                         .with_debug_name(dbg));
             };
             badge(2, lp::priority_label(c), lp::priority_tone(c), "link_card_priority");
@@ -15201,6 +15428,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float bubbleW = 0.0f;
         float textW = 0.0f;
     };
+    // Room the bubble owes its chips: the widest chip at the size its name
+    // draws at, never past the lane. A flat 190 truncated a long filename
+    // in a pane with room to spare and overflowed a narrow one.
+    static float attachment_floor(const api::Message& m, float maxTextW) {
+        float need = 190.0f;
+        for (const auto& a : m.attachments)
+            need = std::max(need, hanabi::attachment_chip::chip_w(
+                                      theme::text_px(a.name, caption_px(11.0f)),
+                                      maxTextW,
+                                      !attachment_picture(a).empty()));
+        return std::min(maxTextW, need);
+    }
     UserBox user_box(const api::Message& m, float paneWidth, bool isLive,
                      int index, AppComponent::StreamPhase phase) {
         // The reader's lane holds the avatar and the bubble.
@@ -15223,7 +15462,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 hanabi::prof::tick("cache.hug_hit");
                 return box_from_text_w(m.attachments.empty()
                                            ? w->text_w
-                                           : std::max(w->text_w, 190.0f));
+                                           : std::max(w->text_w, attachment_floor(m, maxTextW)));
             }
             hanabi::prof::tick("cache.hug_miss");
         }
@@ -15267,7 +15506,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                    widest + 2.0f * kLabelInsetX);
         }
         return box_from_text_w(m.attachments.empty() ? textW
-                                                     : std::max(textW, 190.0f));
+                                                     : std::max(textW, attachment_floor(m, maxTextW)));
     }
 
     // The box the hugged text width implies. One place, so the memoized path
@@ -17658,27 +17897,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             uld.lead);
             link_hotspot(ctx, uEl.ent(), userBody, ulinks, theme::type::BODY,
                          uld.lead);
-            for (std::size_t attachmentIndex = 0;
-                 attachmentIndex < m.attachments.size(); ++attachmentIndex) {
-                const auto& attachment = m.attachments[attachmentIndex];
-                const float chipW = std::min(box.textW, theme::text_px(attachment.name, 11.0f) + 44.0f);
-                div(ctx, mk(bub.ent(), 40 + static_cast<int>(attachmentIndex)),
-                    ComponentConfig{}
-                        .with_label(attachment.name)
-                        .with_size(ComponentSize{pixels(chipW), pixels(21)})
-                        .with_margin(Margin{.top = pixels(4)})
-                        .with_text_inset(20.0f,0.0f)
-                        .with_custom_background(theme::over_opacity(theme::roles().canvas, theme::roles().user, 0.40))
-                        .with_custom_text_color(theme::color::to_color(theme::roles().user_ink))
-                        .with_font_size(caption_px(11.0f))
-                        .with_alignment(TextAlignment::Left)
-                        .with_text_overflow(TextOverflow::Ellipsis)
-                        .with_corner_radius(8.0f)
-                        .with_on_draw_fg([](RectangleType r){
-                            hanabi::icons::draw_at("paperclip", r.x+10.0f, r.y+r.height*.5f, 11.0f, stamp_ink(true));
-                        })
-                        .with_debug_name("message_attachment_" + std::to_string(attachmentIndex)));
-            }
+            render_attachment_chips(ctx, bub.ent(), m.attachments, box.textW, true);
             if (!isLive) {
                 const std::string pending = m.sync == api::SyncState::Persisting ? "Sending\xe2\x80\xa6"
                     : m.sync == api::SyncState::Failed ? "Not sent"
@@ -17855,20 +18074,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("asst_image"));
         }
 
-        for (std::size_t ai=0; ai<m.attachments.size(); ++ai) {
-            const auto& a=m.attachments[ai];
-            div(ctx, mk(asstBubble.ent(), 40+static_cast<int>(ai)), ComponentConfig{}
-                .with_label(a.name)
-                .with_size(ComponentSize{pixels(std::min(textW, theme::text_px(a.name,11.0f)+44.0f)),pixels(21)})
-                .with_margin(Margin{.top=pixels(4)})
-                .with_text_inset(20.0f,0.0f)
-                .with_custom_background(theme::over_opacity(theme::roles().canvas, theme::roles().bot, 0.40))
-                .with_custom_text_color(theme::color::to_color(theme::roles().bot_ink))
-                .with_font_size(caption_px(11.0f)).with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis).with_corner_radius(8.0f)
-                .with_on_draw_fg([](RectangleType r){ hanabi::icons::draw_at("paperclip",r.x+10,r.y+r.height*.5f,11.0f,stamp_ink(true)); })
-                .with_debug_name("message_attachment_"+std::to_string(ai)));
-        }
+        render_attachment_chips(ctx, asstBubble.ent(), m.attachments, textW, false);
         if (app && !isLive && !raw &&
             (folded || (expanded && lineCount > kFoldLines))) {
             const int hidden = lineCount - kFoldLines;
@@ -18275,10 +18481,38 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return prefix + "_line" + idx;
     }
 
-    // A single tool block is expandable IF it has captured output (tool_result)
-    // to show. Keyed in expandedPiles by the message id (shared with piles).
+    // Every call opens. Expandability used to mean "has a result", so a
+    // running call got a blank chevron slot and "Waiting for the call…"
+    // could never appear, because the row that needed it wouldn't open.
+    // A narration step is the exception: the reference gives it no chevron.
     static bool tool_block_expandable(const api::Message& m) {
-        return !m.tool_result.empty();
+        return narration_text(m).empty();
+    }
+    static hanabi::status_glyph::Outcome tool_outcome_of(const api::Message& m) {
+        return hanabi::status_glyph::tool_outcome(m.tool_status, tool_failed(m));
+    }
+    static std::string tool_empty_note(const api::Message& m) {
+        return tool_outcome_of(m) == hanabi::status_glyph::Outcome::Running
+                   ? "Waiting for the call\xe2\x80\xa6"
+                   : "No input or output recorded";
+    }
+    // The streaming dot every live row shares: a breathing accent core in
+    // the chevron slot, frozen at its midpoint in a capture.
+    static void draw_streaming_dot(RectangleType r) {
+        const float cx = r.x + r.width * 0.5f;
+        const float cy = r.y + r.height * 0.5f;
+        const double t = capture_clock::anim_time(
+            afterhours::graphics::get_time());
+        const float pulse = hanabi::status_mark::mm3_motion().reduceMotion
+                                ? 0.5f
+                                : 0.5f + 0.5f * static_cast<float>(std::sin(t * 4.5));
+        const theme::Color accent = theme::accent();
+        afterhours::draw_circle_v(
+            {cx, cy}, 4.0f + 1.4f * pulse,
+            theme::over(theme::Color{accent.r, accent.g, accent.b,
+                                     static_cast<unsigned char>(36 + 36 * pulse)},
+                        theme::canvas()));
+        afterhours::draw_circle_v({cx, cy}, 3.0f, accent);
     }
 
     // ---- Tool fold defaults (src/ui/fold_menu.h) --------------------------
@@ -18386,9 +18620,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (!tool_block_expandable(m)) return 0.0f;
         const std::string key = m.id.empty() ? "" : m.id;
         if (!tool_is_open(app, key, m)) return 0.0f;
-        return static_cast<float>(tool_out_lines(m, kToolOutLines).size()) *
-                   line_pitch() +
-               12.0f;  // + panel pad
+        const std::size_t n = tool_out_lines(m, kToolOutLines).size();
+        return static_cast<float>(n == 0 ? 1 : n) * line_pitch() +
+               12.0f;  // + panel pad; an empty call still says why
     }
     // The space that panel takes in the column: its box plus its own bottom
     // margin, which the measure used to leave out (same 4px omission as
@@ -18428,7 +18662,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             h += 2.0f;
             for (int k = lo; k < hi; ++k) {
                 h += kToolRowH + (k + 1 < hi ? hanabi::transcript::kRowCardSpacing : 0.0f);
-                if (!msgs[k].tool_result.empty() && tool_is_open(app, tool_row_key(msgs[k], k), msgs[k]))
+                if (tool_block_expandable(msgs[k]) && tool_is_open(app, tool_row_key(msgs[k], k), msgs[k]))
                     h += 5.0f + sub_out_box_h(msgs[k]);
             }
         }
@@ -18485,9 +18719,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static float tool_status_width(const std::string& dur,
                                    const std::string& status) {
         float width = 0.0f;
-        if (!dur.empty()) width += std::min(220.0f, theme::text_px(dur, 10.0f) + 10.0f);
+        if (!dur.empty()) width += std::min(220.0f, theme::text_px(dur, theme::type::MICRO) + 10.0f);
         if (!status.empty()) width += std::min(78.0f, 12.0f + 6.0f * status.size());
-        if (!status.empty()) width += 14.0f;
         return width;
     }
 
@@ -18512,7 +18745,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(cluster.ent(), 1),
                 ComponentConfig{}
                     .with_label(dur)
-                    .with_size(ComponentSize{pixels(std::min(210.0f, theme::text_px(dur,10.0f)+6.0f)), pixels(15)})
+                    .with_size(ComponentSize{pixels(std::min(210.0f, theme::text_px(dur, theme::type::MICRO)+6.0f)), pixels(15)})
                     .with_margin(Margin{.right = pixels(4)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_faint())
@@ -18535,20 +18768,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_alignment(TextAlignment::Right)
                     .with_roundness(0.0f)
                     .with_debug_name("tool_status"));
-            const theme::Color dotC = failed ? theme::tag_blocked_fg()
-                                             : theme::status_active();
-            div(ctx, mk(cluster.ent(), 3),
-                ComponentConfig{}
-                    .with_label(" ")
-                    .with_size(ComponentSize{pixels(12), pixels(18)})
-                    .with_transparent_bg()
-                    .with_on_draw_fg([dotC, failed](RectangleType r) {
-                        if (failed) draw_tool_fail(r, dotC);
-                        else afterhours::draw_circle_v(
-                            {r.x + r.width * 0.5f, r.y + r.height * 0.5f},
-                            3.0f, dotC);
-                    })
-                    .with_debug_name("tool_check"));
         }
     }
 
@@ -18559,6 +18778,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                      bool showCount = true,
                      api::tool_kinds::Kind kind = api::tool_kinds::Kind::Generic,
                      const api::Message* msg = nullptr) {
+        const bool narration = msg != nullptr && !narration_text(*msg).empty();
+        const auto outcome = msg != nullptr
+                                 ? tool_outcome_of(*msg)
+                                 : hanabi::status_glyph::Outcome::Unknown;
+        const bool live = outcome == hanabi::status_glyph::Outcome::Running;
         auto head = div(ctx, mk(parent, idbase),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(rowW), pixels(kToolRowH)})
@@ -18580,12 +18804,38 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_margin(Margin{.right=pixels(6)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_on_draw_fg([expandable, open](RectangleType r) {
-                    if (expandable)
+                .with_on_draw_fg([expandable, open, live](RectangleType r) {
+                    if (live) draw_streaming_dot(r);
+                    else if (expandable)
                         hanabi::glyph::chevron(r, !open, theme::text_faint(),
                                                3.2f);
                 })
-                .with_debug_name("tool_chev"));
+                .with_debug_name(live ? "tool_streaming_dot" : "tool_chev"));
+        // The outcome, in the 11pt slot the reference reserves for it. The
+        // kind icon keeps its own slot after it: what a call was and what
+        // it came to are different facts, and the row used to show only
+        // the first.
+        div(ctx, mk(head.ent(), 6),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(11), pixels(15)})
+                .with_transparent_bg()
+                .with_margin(Margin{.right = pixels(6)})
+                .with_on_draw_fg([outcome, narration](RectangleType r) {
+                    if (narration) return;
+                    using O = hanabi::status_glyph::Outcome;
+                    const theme::Color ink =
+                        outcome == O::Failed ? theme::danger()
+                        : outcome == O::Running ? theme::accent()
+                        : outcome == O::Completed ? theme::status_review()
+                                                  : theme::text_faint();
+                    hanabi::status_glyph::draw(
+                        hanabi::status_glyph::for_outcome(outcome),
+                        r.x + r.width * 0.5f, r.y + r.height * 0.5f, 10.0f,
+                        ink, theme::transcript_row_card_on(theme::canvas()));
+                })
+                .with_debug_name(std::string("tool_outcome_") +
+                                 hanabi::status_glyph::name_of(outcome)));
         div(ctx, mk(head.ent(), 2),
             ComponentConfig{}
                 .with_label(" ")
@@ -18597,7 +18847,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 })
                 .with_debug_name("tool_icon" +
                                  api::tool_kinds::debug_suffix(kind)));
-        const float leadW = 33.0f;
+        const float leadW = 50.0f;  // chevron, outcome and kind, gaps included
         const float rightW = tool_status_width(dur, status);
         const float commandRight = showCount
             ? (rowW - 6.0f - rightW - 8.0f)
@@ -18679,7 +18929,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_size(ComponentSize{pixels(10),pixels(13)})
             .with_margin(Margin{.right=pixels(6)}).with_transparent_bg()
             .with_on_draw_fg([open,live](RectangleType r){
-                if (live) afterhours::draw_circle_v({r.x+r.width*.5f,r.y+r.height*.5f},3.0f,theme::accent());
+                if (live) draw_streaming_dot(r);
                 else hanabi::glyph::chevron(r,!open,stamp_ink(true),3.0f);
             }).with_debug_name("run_chev"));
         std::string line = text;
@@ -18867,7 +19117,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const float cardW = rowW - indent;
             for (int k=lo;k<hi;++k) {
                 const std::string rkey = tool_row_key(msgs[k], k);
-                const bool rowOpen = app && !msgs[k].tool_result.empty() &&
+                const bool rowOpen = app && tool_block_expandable(msgs[k]) &&
                                      tool_is_open(*app, rkey, msgs[k]);
                 auto card = div(ctx, mk(nest.ent(), 50+k*4), ComponentConfig{}
                     .with_size(ComponentSize{pixels(cardW),children()})
@@ -18878,12 +19128,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         afterhours::draw_rectangle({r.x-10.0f,r.y,2.0f,r.height+2.0f},
                             theme::over_opacity(theme::roles().stamp, theme::canvas(), 0.35));
                     }).with_debug_name("tool_card"));
-                Entity& rhead = tool_row(ctx, card.ent(), 1, cardW, !msgs[k].tool_result.empty(), rowOpen,
+                Entity& rhead = tool_row(ctx, card.ent(), 1, cardW, tool_block_expandable(msgs[k]), rowOpen,
                          tool_label(msgs[k]), 1, tool_caption(msgs[k]),
-                         tool_failed(msgs[k]) ? "failed" : "", false,
+                         tool_outcome_of(msgs[k]) == hanabi::status_glyph::Outcome::Failed ? "failed" : tool_outcome_of(msgs[k]) == hanabi::status_glyph::Outcome::Cancelled ? "cancelled" : "", false,
                          api::tool_kinds::classify(msgs[k].subtitle), &msgs[k]);
                 rhead.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
-                if (app && !msgs[k].tool_result.empty() &&
+                if (app && tool_block_expandable(msgs[k]) &&
                     rhead.get<afterhours::ui::HasClickListener>().down)
                     tool_toggle(*app, rkey, rowOpen, keyIndex);
                 if (rowOpen)
@@ -19023,9 +19273,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
     // The output panel's own box height (what the draw asks for).
     static float sub_out_box_h(const api::Message& m) {
-        int n = sub_out_lines(m);
-        if (n <= 0) return 0.0f;
-        return static_cast<float>(n) * (line_pitch() - 2.0f) + 8.0f + 4.0f;
+        const int n = sub_out_lines(m);
+        return static_cast<float>(n <= 0 ? 1 : n) * (line_pitch() - 2.0f) + 8.0f + 4.0f;
     }
     // The space that panel takes in the column: its box PLUS its own bottom
     // margin. Mirrored in tool_pile_height so the virtualization spacers line
@@ -19041,7 +19290,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void tool_sub_output(UIContext<InputAction>& ctx, Entity& parent, int id,
                          const api::Message& m, float rowW) {
         const std::vector<std::string> lines = tool_out_lines(m, kSubOutLines);
-        if (lines.empty()) return;
         auto panel = div(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(rowW),
@@ -19060,6 +19308,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // the edit tool usually arrives in a PILE with the calls around it,
         // which makes this — not the single-tool panel — the place its diff is
         // actually read.
+        if (lines.empty()) {
+            div(ctx, mk(panel.ent(), 1), ComponentConfig{}
+                .with_label(tool_empty_note(m))
+                .with_size(ComponentSize{percent(1.0f), pixels(line_pitch() - 2.0f)})
+                .with_transparent_bg().with_custom_text_color(theme::text_faint())
+                .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f).with_debug_name("sub_out_empty"));
+            return;
+        }
         const bool isDiff = hanabi::diff::looks_like_diff(m.tool_result);
         for (size_t li = 0; li < lines.size(); ++li) {
             const std::string& line = lines[li];
@@ -20189,12 +20446,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // virtualization spacers from what is painted.
     float thinking_height(AppComponent& app, const api::Message& m,
                                  int index, float colW) {
-        const float pad = renderMessages_ && in_open_run(app, *renderMessages_, index) ? 2.0f : kThinkingPadBot;
+        const bool inRun = renderMessages_ && in_open_run(app, *renderMessages_, index);
+        const float pad = inRun ? 2.0f : kThinkingPadBot;
         if (app.expandedThinking.count(thinking_key(m, index)) == 0)
             return kThinkingRowH + pad;
+        // The draw indents an open run's rows 20 and pads them 2. Measuring
+        // the expanded body at the unindented width with the other pad put
+        // the ledger and the paint a wrap apart.
+        const float indent = inRun ? 20.0f : 0.0f;
         return kThinkingRowH + 4.0f +
-               rich_body_h(strip_inline_md(m.text), work_lane(colW) - 12.0f) +
-               kThinkingPadBot;
+               rich_body_h(strip_inline_md(m.text),
+                           work_lane(colW) - indent - 12.0f) +
+               pad;
+    }
+    // A thinking row still streaming: the session is live and nothing has
+    // arrived after it. The durable row that lands through the live
+    // refetch used to draw as settled, chevron and all.
+    bool thinking_live(int index) const {
+        return session_running_now() && renderMessages_ != nullptr &&
+               index == static_cast<int>(renderMessages_->size()) - 1;
     }
 
     void render_thinking_block(UIContext<InputAction>& ctx, Entity& parent,
@@ -20206,6 +20476,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const float colW = work_lane(columnW) - indent;
         const std::string key = thinking_key(m, index);
         const bool open = app.expandedThinking.count(key) != 0;
+        const bool live = thinking_live(index);
 
         auto wrap = div(ctx, mk(parent, 3400 + index * 10),
             ComponentConfig{}
@@ -20247,10 +20518,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(10), pixels(13)})
                 .with_margin(Margin{.right=pixels(6)})
                 .with_transparent_bg()
-                .with_on_draw_fg([open](RectangleType r) {
-                    hanabi::glyph::chevron(r, !open, stamp_ink(true), 3.0f);
+                .with_on_draw_fg([open, live](RectangleType r) {
+                    if (live) draw_streaming_dot(r);
+                    else hanabi::glyph::chevron(r, !open, stamp_ink(true), 3.0f);
                 })
-                .with_debug_name("thinking_chev"));
+                .with_debug_name(live ? "thinking_streaming_dot" : "thinking_chev"));
 
         div(ctx, mk(head.ent(), 2), ComponentConfig{}
                 .with_label("Thinking")
@@ -20259,19 +20531,58 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg().with_custom_text_color(stamp_ink())
                 .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f).with_debug_name("thinking_summary"));
+        // Elapsed, trailing, only while it streams. A settled row doesn't
+        // price the reasoning in seconds.
+        std::string elapsed;
+        if (live && m.created_at > 0) {
+            const std::int64_t ms = std::max<std::int64_t>(
+                0, (capture_clock::now() - m.created_at) * 1000);
+            elapsed = hanabi::thinking_elapsed::format(ms);
+            if (elapsed.empty()) elapsed = "0s";
+        }
+        const float timerW = elapsed.empty()
+                                 ? 0.0f
+                                 : theme::text_px(elapsed, caption_px()) + 16.0f;
         if (!open) {
-            std::string tail = strip_inline_md(m.text);
-            while (!tail.empty() && (tail.back()=='\n'||tail.back()==' ')) tail.pop_back();
-            const std::size_t nl = tail.rfind('\n');
-            if (nl != std::string::npos) tail = tail.substr(nl+1);
-            if (tail.size() > 100) tail = "\xe2\x80\xa6" + tail.substr(tail.size()-99);
+            // The thought's tail: its last line, markers stripped, and
+            // head-truncated to the room the row actually has. It used to
+            // keep raw ** markers, cut by bytes -- straight through a
+            // multi-byte character, sometimes -- and then ellipsize at the
+            // end, which lost the newest words in exactly the narrow panes
+            // where a tail matters.
+            std::string text = m.text;
+            while (!text.empty() &&
+                   (text.back() == '\n' || text.back() == ' ' || text.back() == '\t'))
+                text.pop_back();
+            const std::size_t nl = text.rfind('\n');
+            if (nl != std::string::npos) text = text.substr(nl + 1);
+            text = strip_inline_markers(strip_inline_md(text));
+            const float used = 6.0f + 16.0f +
+                               theme::text_px("Thinking", caption_px()) + 22.0f + 6.0f;
+            const float budget = std::max(30.0f, colW - used - timerW);
+            const std::string tail = hanabi::text::fit_tail_to_width(
+                text, budget, [](const char* t) {
+                    return theme::text_px(t, caption_px());
+                });
             div(ctx, mk(head.ent(), 3), ComponentConfig{}.with_label(tail)
-                .with_size(ComponentSize{pixels(std::max(30.0f,colW-90.0f)),pixels(13)})
+                .with_size(ComponentSize{pixels(budget),pixels(13)})
+                .with_text_inset(0.0f, 0.0f)
                 .with_transparent_bg().with_custom_text_color(stamp_ink())
                 .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
+                .with_text_overflow(TextOverflow::Clip).with_roundness(0.0f)
                 .with_debug_name("thinking_tail"));
         }
+        if (!elapsed.empty() && open)
+            div(ctx, mk(head.ent(), 3), ComponentConfig{}
+                .with_size(ComponentSize{pixels(std::max(0.0f, colW - timerW - 110.0f)), pixels(13)})
+                .with_transparent_bg().with_debug_name("thinking_timer_spacer"));
+        if (!elapsed.empty())
+            div(ctx, mk(head.ent(), 4), ComponentConfig{}.with_label(elapsed)
+                .with_size(ComponentSize{pixels(timerW), pixels(13)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg().with_custom_text_color(stamp_ink())
+                .with_font_size(caption_px()).with_alignment(TextAlignment::Right)
+                .with_roundness(0.0f).with_debug_name("thinking_elapsed"));
 
         if (!open) return;
 
@@ -20345,9 +20656,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     if (!hanabi::icons::draw_at("brand", r.x + r.width * 0.5f,
                                                 r.y + r.height * 0.5f, 14.0f,
                                                 theme::accent())) {
-                        afterhours::draw_text("\xe2\x9c\xa6", r.x + 3.0f,
-                                              r.y + 3.0f, 14.0f,
-                                              theme::accent());
+                        // Drawn, not typed: the sparkle codepoint is in
+                        // no loaded face and painted a replacement mark.
+                        draw_asterisk(r, theme::accent());
                     }
                 })
                 .with_debug_name("spawn_icon"));
@@ -20388,22 +20699,27 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name("spawn_task"));
 
-        // Trailing status dot (running amber / done green / failed red).
-        theme::Color dotC =
-            failed ? theme::tag_blocked_fg()
-                   : (m.tool_status == "completed" ? theme::status_active()
-                                                   : theme::status_idle());
+        // The outcome shape, not a coloured dot: a stopped child and a
+        // finished one used to differ only in ink.
+        const auto outcome = tool_outcome_of(m);
+        (void)failed;
         div(ctx, mk(card.ent(), 3),
             ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{pixels(16), pixels(18)})
                 .with_transparent_bg()
-                .with_on_draw_fg([dotC](RectangleType rr) {
-                    afterhours::draw_circle_v(
-                        {rr.x + rr.width - 6.0f, rr.y + rr.height * 0.5f}, 3.0f,
-                        dotC);
+                .with_on_draw_fg([outcome](RectangleType rr) {
+                    using O = hanabi::status_glyph::Outcome;
+                    if (outcome == O::Running) { draw_streaming_dot(rr); return; }
+                    hanabi::status_glyph::draw(
+                        hanabi::status_glyph::for_outcome(outcome),
+                        rr.x + rr.width - 6.0f, rr.y + rr.height * 0.5f, 10.0f,
+                        outcome == O::Failed ? theme::danger()
+                        : outcome == O::Completed ? theme::status_review()
+                                                   : theme::text_faint(),
+                        theme::canvas());
                 })
-                .with_debug_name("spawn_status"));
+                .with_debug_name(std::string("spawn_status_") + hanabi::status_glyph::name_of(outcome)));
     }
 
     // A lone Tool message: one dense collapsed tool row (not expandable).
@@ -20414,8 +20730,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         AppComponent* app = app_singleton();
         const std::string key = m.id.empty() ? "" : m.id;
         const bool expandable = tool_block_expandable(m);
-        const bool open =
-            expandable && app && !key.empty() && tool_is_open(*app, key, m);
+        const bool open = expandable && app && tool_is_open(*app, key, m);
         // A single tool call is now clickable to reveal its captured output
         // (tool_result), exactly like a pile expands to its sub-rows. The
         // chevron shows only when there's something to expand.
@@ -20426,7 +20741,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         Entity& head = tool_row(ctx, parent, 200 + index * 10, rowW,
                                 /*expandable=*/expandable, open,
                                 oneCmd, 1, narration ? std::string() : tool_caption(m),
-                                tool_failed(m) ? "failed" : "",
+                                tool_outcome_of(m) == hanabi::status_glyph::Outcome::Failed ? "failed" : tool_outcome_of(m) == hanabi::status_glyph::Outcome::Cancelled ? "cancelled" : "",
                                 /*showCount=*/false,
                                 api::tool_kinds::classify(m.subtitle), &m);
         head.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
@@ -20480,6 +20795,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_debug_name("tool_out_col"));
+            if (outLines.empty())
+                div(ctx, mk(outCol.ent(), 1), ComponentConfig{}
+                    .with_label(tool_empty_note(m))
+                    .with_size(ComponentSize{percent(1.0f), pixels(line_pitch())})
+                    .with_transparent_bg().with_custom_text_color(theme::text_faint())
+                    .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f).with_debug_name("tool_out_empty"));
             for (size_t li = 0; li < outLines.size(); ++li) {
                 const std::string& ln = outLines[li];
                 const hanabi::diff::LineKind kind =

@@ -64,5 +64,7 @@ float measure_advance(const char* text, float size,
 // face is not registered or not loaded.
 float measure_advance_in(const char* font_name, const char* text, float size);
 bool face_has_glyph(const char* font_name, std::uint32_t codepoint);
+// Whether ANY loaded face can draw it -- the renderer's fallback question.
+bool any_face_has_glyph(std::uint32_t codepoint);
 
 }  // namespace hanabi::fonts

@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <fstream>
 #include <future>
 #include <map>
 #include <memory>
@@ -1222,6 +1223,27 @@ class MockClient : public Client {
     bool supports_send() const override { return true; }
     bool supports_attachments() const override {
         return std::getenv("HANABI_MOCK_NO_ATTACHMENTS") == nullptr;
+    }
+    // The durable files this mock accepted, served back through the same
+    // route the real backend uses. A sent screenshot's local copy is
+    // released on purpose, so the thumbnail has to come from here or
+    // nowhere -- which is exactly the path that went untested.
+    Result<WebReply> fetch_web_image(const std::string& path) override {
+        const std::string prefix = "/api/attachments/view?file_id=";
+        if (path.rfind(prefix, 0) != 0)
+            return Result<WebReply>::failure("not a mock picture route");
+        std::lock_guard<std::mutex> lock(stored_files_mutex());
+        const std::string id = path.substr(prefix.size());
+        if (id == "fixture-shot" && stored_files().count(id) == 0) {
+            std::ifstream in("tests/fixtures/attachments/sample.png",
+                             std::ios::binary);
+            stored_files()[id] = {std::istreambuf_iterator<char>(in),
+                                  std::istreambuf_iterator<char>()};
+        }
+        const auto it = stored_files().find(id);
+        if (it == stored_files().end() || it->second.empty())
+            return Result<WebReply>::failure("no such mock file");
+        return Result<WebReply>::success(WebReply{200, it->second});
     }
 
     // The mock supports steering unconditionally (offline demo) so the
@@ -2918,10 +2940,33 @@ class MockClient : public Client {
     }
 
   private:
+    static std::map<std::string, std::string>& stored_files() {
+        static std::map<std::string, std::string> files;
+        return files;
+    }
+    static std::mutex& stored_files_mutex() {
+        static std::mutex mu;
+        return mu;
+    }
     static std::vector<Attachment> accepted_attachments(
         const OutgoingMessage& message) {
         std::vector<Attachment> stored = message.attachments;
-        for (auto& attachment : stored) attachment.path.clear();
+        static std::atomic<std::uint64_t> next{1};
+        for (auto& attachment : stored) {
+            if (attachment.file_id.empty())
+                attachment.file_id =
+                    "mock-" + std::to_string(next.fetch_add(1));
+            if (!attachment.path.empty()) {
+                std::ifstream in(attachment.path, std::ios::binary);
+                const std::string body{std::istreambuf_iterator<char>(in),
+                                       std::istreambuf_iterator<char>()};
+                if (!body.empty()) {
+                    std::lock_guard<std::mutex> lock(stored_files_mutex());
+                    stored_files()[attachment.file_id] = body;
+                }
+            }
+            attachment.path.clear();
+        }
         return stored;
     }
 
@@ -4622,6 +4667,21 @@ class MockClient : public Client {
             reasoning.subtitle = "thinking";
             reasoning.thinking_duration_ms = 6000;
             if (std::string(tk) == "blank") reasoning.text.clear();
+            if (std::string(tk) == "live") {
+                // The durable thinking row the live refetch lands while the
+                // turn is still running, markers and all.
+                s.summary.state = ThreadState::Running;
+                reasoning.created_at = mock_now() - 32;
+                reasoning.text =
+                    "The backoff doubles from 200ms.\n"
+                    "Checking whether the **ceiling** is per-call or "
+                    "per-request before saying which one spends it";
+                s.messages = {
+                    {"tk1", Role::User, "why did the retry budget run out?",
+                     hrs_ago(2), ""},
+                    reasoning,
+                };
+            } else
             s.messages = {
                 {"tk1", Role::User, "why did the retry budget run out?",
                  hrs_ago(2), ""},
@@ -5052,6 +5112,26 @@ class MockClient : public Client {
                       {"t":"std/Progress","o":"progress","p":{"label":"Progress","value":"{row.pct}"}}]}]},
                   {"t":"meta/Diff","o":"D123456","p":{"id":"D123456","title":"the agent's stale title"}}
                 ]})JSON", 3);
+            } else if (which == "icons") {
+                add("marks", "std/Card", R"JSON({"t":"std/Card","i":"marks","o":"Marks","p":{"title":"Marks","subtitle":"badges and icons carry shapes"},"c":[
+                  {"t":"std/Stack","o":"Badges","p":{"direction":"row","gap":"sm"},"c":[
+                    {"t":"std/Badge","o":"Passed","p":{"tone":"ok"},"c":["Passed"]},
+                    {"t":"std/Badge","o":"Done","p":{"tone":"ok"},"c":["Done"]},
+                    {"t":"std/Badge","o":"Pending","p":{"tone":"info"},"c":["Pending"]},
+                    {"t":"std/Badge","o":"Failed","p":{"tone":"danger"},"c":["Failed"]},
+                    {"t":"std/Badge","o":"Cancelled","p":{"tone":"neutral"},"c":["Cancelled"]},
+                    {"t":"std/Badge","o":"Blocked","p":{"tone":"danger"},"c":["Blocked"]},
+                    {"t":"std/Badge","o":"Beta","p":{"tone":"neutral"},"c":["Beta"]}]},
+                  {"t":"std/Icon","o":"calendar","p":{"name":"calendar","size":"lg","label":"Calendar"}},
+                  {"t":"std/Icon","o":"person","p":{"name":"person","size":"lg","label":"Person"}},
+                  {"t":"std/Icon","o":"warning","p":{"name":"warning","size":"lg","label":"Warning"}},
+                  {"t":"std/Icon","o":"error","p":{"name":"error","size":"lg","label":"Error"}},
+                  {"t":"std/Icon","o":"delete","p":{"name":"delete","size":"lg","label":"Delete"}},
+                  {"t":"std/Icon","o":"edit","p":{"name":"edit","size":"lg","label":"Edit"}},
+                  {"t":"std/Icon","o":"undo","p":{"name":"undo","size":"lg","label":"Undo"}},
+                  {"t":"std/Icon","o":"reopen","p":{"name":"reopen","size":"lg","label":"Reopen"}},
+                  {"t":"std/Spinner","o":"Working","p":{"label":"Working"}}
+                ]})JSON", 3);
             } else {
                 // Ladder: an unknown kind with a filled layout, a fallen
                 // control, and the one door.
@@ -5367,6 +5447,24 @@ class MockClient : public Client {
                 {"rw8",Role::Assistant,"Nothing about the cap changed. The helper still stops at 30 seconds, and the narrow suite passed.",hrs_ago(1),""}};
             r.messages.back().run_outcome="completed";
             v.push_back(std::move(r));
+
+            // A durable attachment the way the wire sends one: a name, a
+            // media type and a file_id, with no local path anywhere.
+            Session shot;
+            shot.summary = calm("rattach", "the failing screen", hrs_ago(1),
+                                "active", ThreadState::Unknown,
+                                "attachment fixture");
+            Message sent{"ra1", Role::User, "this is what the gate drew",
+                         hrs_ago(2), ""};
+            sent.attachments.push_back(Attachment{"", "screenshot.png",
+                                                  "image/png", "fixture-shot", 0});
+            sent.attachments.push_back(Attachment{"", "notes.pdf",
+                                                  "application/pdf", "fixture-pdf", 0});
+            shot.messages = {sent,
+                             {"ra2", Role::Assistant,
+                              "The thumbnail came back through the file route.",
+                              hrs_ago(1), ""}};
+            v.push_back(std::move(shot));
         }
 
         // MESSAGE FIXTURE: the one synthetic transcript in

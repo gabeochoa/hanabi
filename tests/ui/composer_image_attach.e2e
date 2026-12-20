@@ -24,7 +24,7 @@ click_ui composer_send
 wait_frames 50
 
 expect_text "inspect the attached evidence"
-# One name-only chip per sent file, in staged order (see
+# One chip per sent file, in staged order (see
 # attachment_reply_send.e2e); the removed .txt is not among them.
 assert_ui message_attachment_0 text="sample.png" hidden=false
 assert_ui message_attachment_1 text="sample.md" hidden=false
