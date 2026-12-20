@@ -571,6 +571,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return model::transcript_view_key(pane.layoutTabs,
                                           pane_index(app, pane), id);
     }
+    static std::string rollup_key(const AppComponent& app, const Pane& pane) {
+        return model::subagent_rollup_key(
+            pane.layoutTabs, pane_index(app, pane),
+            pane.openSession ? pane.openSession->summary.id : std::string());
+    }
 
     // ---- Per-pane widget names (afterhours_gaps.md #147) -------------------
     // A scroll view is reachable from outside this app ONLY by its debug name
@@ -2614,7 +2619,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto& subs = pane.openSession->sub_agents;
         if (subs.empty()) return 0.0f;
         float total = kSubAgentMargin + kSubAgentRowH + kSubAgentMargin;
-        if (app.expandedPiles.count("__subagents__") != 0) {
+        if (app.expandedPiles.count(rollup_key(app, pane)) != 0) {
             const int rows = (chip_count(subs) + 2) / 3;
             total += 6.0f + rows * (kSubAgentChipH + 6.0f);
         }
@@ -2658,7 +2663,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         std::string verdict = blocked ? "blocked"
                               : (done == static_cast<int>(count) ? "done"
                                                                  : "running");
-        const std::string key = "__subagents__";
+        const std::string key = rollup_key(app, pane);
         const bool open = app.expandedPiles.count(key) != 0;
 
         constexpr float kRowH = kSubAgentRowH;
@@ -9668,12 +9673,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (!app.pane().openSession) return;
                 Settings::get().set_tool_fold(app.pane().openSession->summary.id,
                                               hanabi::fold::to_int(mode));
-                // The sub-agent rollup shares this set but is not a tool row,
-                // so its own disclosure is left exactly as the reader left it.
-                const bool subs = app.expandedPiles.count("__subagents__") != 0;
+                // The sub-agent rollups share this set but aren't tool rows,
+                // so every view's disclosure is left exactly as its reader
+                // left it.
+                std::vector<std::string> rollups;
+                for (const std::string& key : app.expandedPiles)
+                    if (model::is_subagent_rollup_key(key)) rollups.push_back(key);
                 app.expandedPiles.clear();
                 app.collapsedPiles.clear();
-                if (subs) app.expandedPiles.insert("__subagents__");
+                for (const std::string& key : rollups)
+                    app.expandedPiles.insert(key);
                 model::transcript_ledgers().mark_all_dirty();
                 app.foldPopoverOpen = false;
             });

@@ -3196,9 +3196,11 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         // expandedPiles state the click path toggles; render-only.
         if (const char* ex = std::getenv("HANABI_EXPAND"); ex && *ex &&
             std::string(ex) != "0") {
-            appForWait->expandedPiles.insert("__subagents__");
             ++appForWait->stretchEpoch;
             if (appForWait->pane().openSession) {
+                appForWait->expandedPiles.insert(ecs::model::subagent_rollup_key(
+                    appForWait->pane().layoutTabs, appForWait->focusedPane,
+                    appForWait->pane().openSession->summary.id));
                 const auto& ms = appForWait->pane().openSession->messages;
                 for (size_t k = 0; k < ms.size(); ++k) {
                     const auto work = [](const api::Message& m) {

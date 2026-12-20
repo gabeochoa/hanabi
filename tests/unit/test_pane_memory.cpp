@@ -600,6 +600,20 @@ static void test_a_foreign_scroll_view_is_not_trusted() {
     CHECK(store.touch(right).parkedAnchor.id == "m9");
     CHECK(!store.touch(ecs::model::transcript_view_key("tb1", 0, "thread-b"))
                .haveParkedAnchor);
+
+    // The rollup above the rows is per view too: expanding it here doesn't
+    // move a reader in the pane next door, duplicate or neighbour.
+    using ecs::model::is_subagent_rollup_key;
+    using ecs::model::subagent_rollup_key;
+    CHECK(subagent_rollup_key("tb1", 0, "thread-a") !=
+          subagent_rollup_key("tb2", 1, "thread-a"));
+    CHECK(subagent_rollup_key("tb1", 0, "thread-a") !=
+          subagent_rollup_key("tb1", 0, "thread-b"));
+    CHECK(subagent_rollup_key("tb1", 5, "thread-a") ==
+          subagent_rollup_key("tb1", 0, "thread-a"));
+    CHECK(is_subagent_rollup_key(subagent_rollup_key("tb1", 0, "thread-a")));
+    CHECK(!is_subagent_rollup_key("__subagents__"));
+    CHECK(!is_subagent_rollup_key("m100"));
 }
 
 int main() {

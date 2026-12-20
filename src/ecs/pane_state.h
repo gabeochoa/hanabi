@@ -307,6 +307,20 @@ inline std::string transcript_view_key(const std::string& layoutTabs,
     return k;
 }
 
+// The sub-agent rollup's disclosure, per view. Fold state is otherwise a
+// fact about a message and rightly shared, but the rollup sits above the
+// rows: one global flag meant expanding it in one pane moved scrolled-up
+// readers in every other pane, duplicates included.
+inline std::string subagent_rollup_key(const std::string& layoutTabs,
+                                       int paneIndex, const std::string& id) {
+    return transcript_view_key(layoutTabs, paneIndex, id) + "\x1f__subagents__";
+}
+inline bool is_subagent_rollup_key(const std::string& key) {
+    const std::string suffix = "\x1f__subagents__";
+    return key.size() >= suffix.size() &&
+           key.compare(key.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
 // Whether a scroll view's offset can be trusted for the thread about to be
 // built into it. Either half moving makes it foreign: the same entity
 // showing another thread is a tab switch, and the same thread in another
