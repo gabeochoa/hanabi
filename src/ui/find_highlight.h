@@ -35,6 +35,7 @@
 #include <afterhours/src/plugins/ui/text_selection.h>
 #include "../util/prof.h"
 #include "../util/textscan.h"
+#include "md_spans.h"
 #include "theme.h"
 
 namespace hanabi::find_highlight {
@@ -144,9 +145,7 @@ inline void paint_bands(RectangleType rect, const std::string& text,
     const afterhours::Font font = fm->get_active_font();
     constexpr float kSpacing = 1.0f;  // 1 + letter_spacing, and body text has none
     const auto measure = [&](const std::string& s) {
-        return hanabi::atlas::check(
-            s, fontPx,
-            afterhours::measure_text(font, s.c_str(), fontPx, kSpacing).x);
+        return hanabi::md::advance_with_globes(s, fontPx, [&](std::string_view v) { return hanabi::atlas::check(std::string(v), fontPx, afterhours::measure_text(font, std::string(v).c_str(), fontPx, kSpacing).x); });
     };
 
     const float maxW = rect.width - kWrapInset;

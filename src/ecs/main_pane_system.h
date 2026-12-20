@@ -8,6 +8,7 @@
 #include "../api/agentcloud_hosts.h"
 #include "../ui/reading_column.h"
 #include "../ui/code_wrap.h"
+#include "../ui/link_globe.h"
 #include "../ui/md_table_align.h"
 #include "../ui/selection_quote.h"
 #include "../api/list_failure.h"
@@ -4317,6 +4318,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         std::vector<afterhours::ui::TextSpan> out;
         size_t at = 0;  // byte offset of this span's start within ip.visible
         for (const auto& sp : ip.spans) {
+            if (sp.object) {
+                out.push_back(sp);
+                at += sp.text.size();
+                continue;
+            }
             size_t cut = 0;  // how much of this span is already emitted
             for (const auto& l : links) {
                 if (l.off + l.len <= at + cut || l.off >= at + sp.text.size())
@@ -4348,12 +4354,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                              const std::string& text,
                              const std::vector<hanabi::links::Link>& links,
                              float fontPx,
-                             const hanabi::find_highlight::Leading& lead = {}) {
+                             const hanabi::find_highlight::Leading& lead = {},
+                             const ecs::LineDrawState* drawn = nullptr) {
         if (links.empty() || !el.has<afterhours::ui::UIComponent>()) return;
         const RectangleType r = el.get<afterhours::ui::UIComponent>().rect();
-        const std::string id = hanabi::links::hit(r, text, links, fontPx,
-                                                  ctx.mouse.pos.x,
-                                                  ctx.mouse.pos.y, lead);
+        static const std::vector<afterhours::ui::TextSpan> kNoSpans;
+        const std::string id = hanabi::links::hit(
+            r, text, links, fontPx, ctx.mouse.pos.x, ctx.mouse.pos.y, lead,
+            drawn ? drawn->spans : kNoSpans, drawn ? drawn->face : "",
+            drawn ? drawn->line_h : 0.0f);
         if (id.empty()) return;
         if (AppComponent* app = app_singleton();
             app != nullptr && app->messageMenuOpen && !app->messageMenuNativeTried &&
@@ -5035,6 +5044,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void render_transcript(UIContext<InputAction>& ctx, Entity& parent,
                            AppComponent& app, Pane& pane, float paneW,
                            float paneH) {
+        hanabi::link_globe::ensure_registered();
         const theme::PaneScope paneTheme = pane_theme_scope(pane.selectedId);
         const PaneBuildScope building(pane);
         const hanabi::text_zoom::PointScaleScope zoomScope(
@@ -13566,8 +13576,29 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float fontPx = theme::type::BODY) {
         hanabi::prof::Scope _p("text.wrap_text");
         hanabi::prof::tick("text.wrap_bytes", text.size());
-        return afterhours::ui::wrap_text(text, text_wrap_width(widthPx),
-                                         measure_face(), fontPx);
+        if (text.find(afterhours::ui::kInlineObjectText) ==
+            std::string::npos)
+            return afterhours::ui::wrap_text(text, text_wrap_width(widthPx),
+                                             measure_face(), fontPx);
+        // The vendor's plain wrapper prices a globe's placeholder as a
+        // missing glyph. Hanabi's own spans wrapper is checked line for
+        // line against it, so it can take the priced measure instead.
+        std::vector<std::pair<std::size_t, std::size_t>> spans;
+        hanabi::text::wrapped_line_spans(
+            text, text_wrap_width(widthPx),
+            [fontPx, face = measure_face()](const std::string& s) {
+                return hanabi::md::advance_with_globes(
+                    s, fontPx, [&](std::string_view v) {
+                        return afterhours::ui::measure_text_line(
+                                   std::string(v), face, fontPx)
+                            .x;
+                    });
+            },
+            spans);
+        std::vector<std::string> lines;
+        for (const auto& [a, b] : spans) lines.push_back(text.substr(a, b - a));
+        if (lines.empty()) lines.push_back(text);
+        return lines;
     }
 
     // Estimated WRAPPED line count of `text` at `widthPx`. Used to decide
@@ -13630,7 +13661,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const int lines = hanabi::text::wrapped_line_count(
             text, text_wrap_width(widthPx),
             [fontPx, face = measure_face()](const std::string& s) {
-                return afterhours::ui::measure_text_line(s, face, fontPx).x;
+                return hanabi::md::advance_with_globes(
+                    s, fontPx, [&](std::string_view v) {
+                        return afterhours::ui::measure_text_line(
+                                   std::string(v), face, fontPx)
+                            .x;
+                    });
             },
             &out.holds);
         out.lines = lines < 1 ? 1 : lines;
@@ -13648,7 +13684,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static int count_styled_lines(const InlineParse& ip, float widthPx) {
         const bool weighted = std::any_of(
             ip.spans.begin(), ip.spans.end(), [](const auto& sp) {
-                return sp.weight != afterhours::colors::FontWeight::Regular;
+                return sp.object ||
+                       sp.weight != afterhours::colors::FontWeight::Regular;
             });
         if (!weighted) return count_lines(ip.visible, widthPx);
         constexpr std::size_t kEntries = 256;
@@ -14634,8 +14671,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The measure the line counter probes with (count_lines' lambda), so a
     // "does the whole line fit" answer here is the counter's own first probe.
     static float line_advance(const std::string& line, float fontPx) {
-        return afterhours::ui::measure_text_line(line, measure_face(), fontPx)
-            .x;
+        return hanabi::md::advance_with_globes(
+            line, fontPx, [&](std::string_view v) {
+                return afterhours::ui::measure_text_line(std::string(v),
+                                                         measure_face(), fontPx)
+                    .x;
+            });
     }
 
     // The widest hard line of a FLAT body, at the body font: the wrap width
@@ -15633,6 +15674,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     float w = 0.0f;
                     auto* fm = afterhours::EntityHelper::get_singleton_cmp<afterhours::ui::FontManager>();
                     for (const auto& sp : ip.spans) {
+                        if (sp.object) {
+                            w += sp.object->width_em * theme::type::BODY;
+                            continue;
+                        }
                         const std::string name = fm ? fm->resolve_weighted(measure_face(), sp.weight) : measure_face();
                         w += afterhours::ui::measure_text_line(sp.text, name, theme::type::BODY).x;
                     }
@@ -15809,7 +15854,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (lines.empty()) return {1, 0.0f};
         float advance = 0.0f;
         for (const auto& sp : lines.back())
-            advance += measure(sp.text, sp.weight);
+            advance += sp.object ? sp.object->width_em * px
+                                 : measure(sp.text, sp.weight);
         return {static_cast<int>(lines.size()), advance};
     }
 
@@ -17590,6 +17636,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 else
                     ld.findOffsets.clear();
                 ld.links = lnks;
+                ld.spans = ip.spans;
+                ld.face = face;
+                ld.line_h = line_pitch();
+                ld.font_px = theme::type::BODY;
                 ld.id = lineEnt.id;
                 ld.lead = spacedSeg ? spaced_leading(0.0f)
                                     : hanabi::find_highlight::Leading{};
@@ -17608,10 +17658,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // looking like emphasis rather than a link.
                 if (!lnks.empty())
                     cfg = cfg.with_on_draw_fg([ldp](RectangleType r) {
-                        hanabi::links::draw_underlines(r, ldp->text,
-                                                       ldp->links,
-                                                       theme::type::BODY,
-                                                       ldp->lead);
+                        hanabi::links::draw_underlines(
+                            r, ldp->text, ldp->links, ldp->font_px,
+                            ldp->lead, ldp->spans, ldp->face, ldp->line_h);
                     });
                 auto lineEl = div(ctx, ep, cfg);
                 if (spacedSeg)
@@ -17621,7 +17670,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 selectable_text(ctx, lineEl.ent(), ip.visible,
                                 theme::type::BODY, ld.lead);
                 link_hotspot(ctx, lineEl.ent(), ip.visible, lnks,
-                             theme::type::BODY, ld.lead);
+                             theme::type::BODY, ld.lead, &ld);
                 if (ends_reply(nl == std::string::npos ? shown.size()
                                                        : nl + 1)) {
                     const float width = block_text_w(block, textW);
@@ -18285,14 +18334,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     add_inline_links(uip, ulinks);
                 }
                 colour_links(uip, ulinks);
+                uld.spans = uip.spans;
+                uld.face = uface;
+                uld.line_h = line_pitch();
+                uld.font_px = theme::type::BODY;
                 if (!spacedUser) ucfg = ucfg.with_styled_label(uip.spans);
             }
             if (!ulinks.empty()) {
                 uld.links = ulinks;
                 ucfg = ucfg.with_on_draw_fg([uldp](RectangleType r) {
-                    hanabi::links::draw_underlines(r, uldp->text, uldp->links,
-                                                   theme::type::BODY,
-                                                   uldp->lead);
+                    hanabi::links::draw_underlines(
+                        r, uldp->text, uldp->links, uldp->font_px,
+                        uldp->lead, uldp->spans, uldp->face, uldp->line_h);
                 });
             } else if (!uld.links.empty()) {
                 uld.links.clear();
@@ -18306,7 +18359,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             selectable_text(ctx, uEl.ent(), userBody, theme::type::BODY,
                             uld.lead);
             link_hotspot(ctx, uEl.ent(), userBody, ulinks, theme::type::BODY,
-                         uld.lead);
+                         uld.lead, &uld);
             render_attachment_chips(ctx, bub.ent(), m.attachments, box.textW, true);
             if (!isLive) {
                 const std::string pending = m.sync == api::SyncState::Persisting ? "Sending\xe2\x80\xa6"

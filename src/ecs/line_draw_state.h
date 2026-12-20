@@ -48,6 +48,14 @@ struct LineDrawState : public afterhours::BaseComponent {
     // How the block's lines are laid out: the renderer's packed layout, or
     // one label per line with Line spacing's gap between (find_highlight.h).
     hanabi::find_highlight::Leading lead;
+    // The runs and face the label drew, where it drew styled text: an
+    // underline re-derived from plain text can't price bold or a globe.
+    std::vector<afterhours::ui::TextSpan> spans;
+    std::string face;
+    float line_h = 0.0f;
+    // The size at build time: a message side's scale is gone by the time
+    // a draw callback runs, and the chrome's would re-wrap every line.
+    float font_px = 0.0f;
 };
 
 }  // namespace ecs
