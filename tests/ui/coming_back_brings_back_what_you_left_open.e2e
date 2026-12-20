@@ -1,0 +1,14 @@
+# A persisted Companion comes back with its thread: two tabs, the second
+# showing, in the stage it was left in. The settings line is the exact JSON
+# the encoder writes, so this also pins the wire shape a relaunch reads.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","companions_json":"{\"t1\":{\"active\":1,\"open\":true,\"posture\":\"stage\",\"stage\":1,\"tabs\":[{\"artifact\":false,\"kind\":\"D\",\"number\":\"948120\",\"title\":\"\"},{\"artifact\":false,\"kind\":\"T\",\"number\":\"555\",\"title\":\"\"}],\"width\":340.0}}"}
+# env: HANABI_TRACKER_BASE_URL=https://tracker.example.com
+require_thread t1
+wait_frames 24
+assert_ui companion_container hidden=false
+assert_ui companion_stage_detents hidden=false
+assert_ui companion_tab_strip hidden=false
+expect_text "Reconcile batch should retry once"
+click_ui companion_tab_0
+wait_frames 18
+expect_text "Reconcile payouts with one retry"

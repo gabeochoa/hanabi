@@ -108,6 +108,8 @@ CLASS = {
     "default_model": ("settings", "default_model"),
     "default_effort": ("settings", "default_effort"),
     "native_diff_companion": ("settings", "native_diffs"),
+    "open_items_in": ("settings", "open_items_in"),
+    "companions_json": ("ui_state", "one Companion per conversation: its tabs and posture"),
     "composer_templates": ("settings", "templates"),
     "shortcuts": ("settings", "command_chords"),
     "shortcuts_off": ("settings", "command_chords"),

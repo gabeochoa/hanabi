@@ -83,6 +83,7 @@
 #include "../native_snooze_prompt.h"
 #include "snooze_store_expect.h"
 #include "tab_keep_flash.h"
+#include "companion_open.h"
 #include "tab_model.h"
 #include "ui_clock.h"
 #include "../resize_drive.h"
@@ -4031,7 +4032,12 @@ struct HandleOpenCompanionCommand
             cmd.fail("open_companion requires D<number> or T<number>");
             return;
         }
-        app->companion.open_entity(cmd.arg(0)[0], cmd.arg(0).substr(1));
+        const std::string session = ecs::companion_open::focused_session(*app);
+        if (session.empty()) { cmd.fail("open_companion: no conversation is open"); return; }
+        ecs::companion_open::open(
+            *app, session,
+            ecs::companion_container::entity_payload(cmd.arg(0)[0], cmd.arg(0).substr(1)),
+            ecs::companion_container::Posture::Split, ecs::companion_container::kSplitWidth);
         cmd.consume();
     }
 };

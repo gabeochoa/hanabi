@@ -153,8 +153,12 @@ bool Settings::load_save_file() {
         capture_hotkey_enabled_ = j.value("capture_hotkey", capture_hotkey_enabled_);
         // Strictly a JSON true: anything else (absent, a number, a string)
         // is the default, the browser.
-        native_diffs_ = j.contains("native_diff_companion") && j["native_diff_companion"].is_boolean() &&
-                        j["native_diff_companion"].get<bool>();
+        native_diffs_chosen_ =
+            j.contains("native_diff_companion") && j["native_diff_companion"].is_boolean();
+        native_diffs_ = native_diffs_chosen_ && j["native_diff_companion"].get<bool>();
+        open_items_in_ = j.value("open_items_in", open_items_in_);
+        if (open_items_in_ != "overlay" && open_items_in_ != "browser") open_items_in_ = "split";
+        companions_json_ = j.value("companions_json", companions_json_);
         {
             const std::string g = j.value("session_grouping", std::string("space"));
             session_grouping_ =
@@ -468,7 +472,9 @@ void Settings::write_save_file() {
     j["pins_migrated_to_web"] = pins_migrated_version_;
     if (account_autocompact_ != 0) j["account_autocompact"] = account_autocompact_;
     j["capture_hotkey"] = capture_hotkey_enabled_;
-    j["native_diff_companion"] = native_diffs_;
+    if (native_diffs_chosen_) j["native_diff_companion"] = native_diffs_;
+    j["open_items_in"] = open_items_in_;
+    if (!companions_json_.empty()) j["companions_json"] = companions_json_;
     j["session_grouping"] = session_grouping_;
     j["only_ungrouped"] = only_ungrouped_;
     j["icon_set"] = icon_set_;
@@ -1457,10 +1463,26 @@ void Settings::remove_template(std::string_view name) {
     if (templates_.size() != before && auto_save_enabled) write_save_file();
 }
 
-bool Settings::get_native_diffs() const { return native_diffs_; }
+std::optional<bool> Settings::get_native_diffs_choice() const {
+    return native_diffs_chosen_ ? std::optional<bool>(native_diffs_) : std::nullopt;
+}
 void Settings::set_native_diffs(bool on) {
-    if (on == native_diffs_) return;
+    if (native_diffs_chosen_ && on == native_diffs_) return;
     native_diffs_ = on;
+    native_diffs_chosen_ = true;
+    if (auto_save_enabled) write_save_file();
+}
+const std::string& Settings::get_open_items_in() const { return open_items_in_; }
+void Settings::set_open_items_in(std::string where) {
+    if (where != "overlay" && where != "browser") where = "split";
+    if (where == open_items_in_) return;
+    open_items_in_ = std::move(where);
+    if (auto_save_enabled) write_save_file();
+}
+const std::string& Settings::get_companions_json() const { return companions_json_; }
+void Settings::set_companions_json(std::string json) {
+    if (json == companions_json_) return;
+    companions_json_ = std::move(json);
     if (auto_save_enabled) write_save_file();
 }
 

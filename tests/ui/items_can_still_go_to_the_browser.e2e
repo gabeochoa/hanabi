@@ -1,0 +1,9 @@
+# "Open items in: Browser" is a real destination, tasks included -- the
+# setting would be a lie if it only governed diffs.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","open_items_in":"browser"}
+# env: HANABI_TRACKER_BASE_URL=https://tracker.example.com HANABI_LINK_AUDIT=1
+require_thread t1
+click_link D948120
+wait_frames 12
+expect_link_opened https://tracker.example.com/D948120
+expect_no_ui companion_container

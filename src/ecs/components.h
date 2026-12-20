@@ -32,6 +32,7 @@
 #include "../api/session_catalog.h"
 #include "../api/client.h"
 #include "memory_page.h"
+#include "companion_container.h"
 #include "companion_state.h"
 #include "../api/knots_reporter.h"
 #include "../api/outbox.h"
@@ -1150,10 +1151,9 @@ struct AppComponent : public afterhours::BaseComponent {
     api::ArtifactRef viewerArtifact;
     std::string viewerWebUrl;
     bool viewerTruncated = false;
-    // Rows a reader has asked for (artifact_policy.h), and the one whose
-    // preview opens as soon as its bytes land.
+    // Rows a reader has asked for (artifact_policy.h). The Companion's
+    // showing tab is what opens when the bytes land.
     std::set<std::string> artifactWanted;
-    std::string artifactOpenKey;
     // Find in the open artifact, independent of transcript find. The query
     // and its matches live with the viewer; these are the parts the command
     // and Escape systems have to reach.
@@ -2407,6 +2407,25 @@ struct AppComponent : public afterhours::BaseComponent {
     }
     // The Companion (companion_system.h): a diff or a task, read in-app.
     CompanionState companion;
+    // The Companions themselves, one per conversation
+    // (companion_container.h). Only the focused conversation's is drawn,
+    // and only its showing tab has a view; the rest is records.
+    companion_container::Records companions;
+    bool companionsLoaded = false;
+    std::string companionLoadedKey;  // session + tab the content states hold
+    bool companionRosterOpen = false;
+    // A docked Companion doesn't cover the app; an overlay one does. The
+    // container keeps this current so key owners don't have to know
+    // postures.
+    bool companionCovers = false;
+    struct CompanionHost {
+        bool valid = false;
+        float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+        std::string session;
+        int pane = -1;
+    };
+    CompanionHost companionHost;  // carved by the shell each frame
+    CompanionHost companionContent;  // below the container's chrome
     std::string bugReportText;
     bool bugReportBackend = false;  // false = this app's board
     bool bugReportAttach = true;
@@ -3003,8 +3022,7 @@ inline bool overlay_up(const AppComponent& app) {
     // Settings is a click, the same as from any other tab -- and keyboard
     // owners behind it are not covering anything the reader cannot see.
     return app.renameOpen || app.showShortcuts || app.showAuth ||
-           app.paletteOpen || !app.viewerImagePath.empty() || app.showBugReport || app.markupOpen ||
-           app.companion.open;
+           app.paletteOpen || app.showBugReport || app.markupOpen || app.companionCovers;
 }
 
 inline bool composer_strip_surface_up(const AppComponent& app) {

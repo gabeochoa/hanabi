@@ -550,15 +550,12 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         service_exit(*app);
         if (app->viewerImagePath.empty()) return;
         Entity& uiRoot = ui_imm::getUIRootEntity();
-        if (app->escape == EscapeIntent::CloseArtifactViewer || app->paletteOpen ||
-            app->renameOpen || app->showShortcuts || app->showBugReport || app->markupOpen ||
-            app->companion.open || app->showAuth || !app->requestOpenTab.empty() ||
-            app->requestNewThread) {
-            app->escape = EscapeIntent::None;
-            close(*app, ctx);
+        if (app->paletteOpen || app->renameOpen || app->showShortcuts || app->showBugReport ||
+            app->markupOpen || app->showAuth)
             return;
-        }
-        if (!still_shown(*app, app->viewerImagePath)) {
+        // The container owns a tabbed artifact's life. A picture with no
+        // artifact behind it still closes when its message leaves.
+        if (app->companionLoadedKey.empty() && !still_shown(*app, app->viewerImagePath)) {
             close(*app, ctx);
             return;
         }
@@ -570,13 +567,15 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         }
         const float sw = hanabi::viewport::width();
         const float sh = hanabi::viewport::height();
-        auto backdrop = button(ctx, mk(uiRoot, kBackdropId),
-                               hanabi::surface::scrim(sw, sh, 12)
-                                   .with_debug_name("artifact_viewer_backdrop"));
-        app->viewerBackdropEntity = static_cast<long long>(backdrop.ent().id);
-        if (backdrop) {
-            close(*app, ctx);
-            return;
+        if (!app->companionContent.valid) {
+            auto backdrop = button(ctx, mk(uiRoot, kBackdropId),
+                                   hanabi::surface::scrim(sw, sh, 12)
+                                       .with_debug_name("artifact_viewer_backdrop"));
+            app->viewerBackdropEntity = static_cast<long long>(backdrop.ent().id);
+            if (backdrop) {
+                close(*app, ctx);
+                return;
+            }
         }
         render(*app, ctx, uiRoot, sw, sh);
     }
@@ -614,10 +613,13 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
     void render(AppComponent& app, UIContext<InputAction>& ctx, Entity& uiRoot, float sw,
                 float sh) {
         Preview& p = *preview_;
-        const float boxW = std::max(360.0f, sw - kMargin * 2.0f);
-        const float boxH = std::max(240.0f, sh - kMargin * 2.0f);
-        const float x = (sw - boxW) * 0.5f;
-        const float y = (sh - boxH) * 0.5f;
+        const bool hosted = app.companionContent.valid;
+        const float boxW = hosted ? app.companionContent.w
+                                  : std::max(360.0f, sw - kMargin * 2.0f);
+        const float boxH = hosted ? app.companionContent.h
+                                  : std::max(240.0f, sh - kMargin * 2.0f);
+        const float x = hosted ? app.companionContent.x : (sw - boxW) * 0.5f;
+        const float y = hosted ? app.companionContent.y : (sh - boxH) * 0.5f;
         const float bodyW = boxW;
         const float contentW = p.doc.kind == Kind::Code || p.doc.kind == Kind::Csv ||
                                        p.doc.kind == Kind::Archive || p.doc.kind == Kind::Json
@@ -747,11 +749,11 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                                                      : "Save\xe2\x80\xa6",
                            "artifact_save", 3});
         actions.push_back({"Download", "artifact_download", 4});
-        actions.push_back({"Close", "artifact_close", 5});
+        if (!app.companionContent.valid) actions.push_back({"Close", "artifact_close", 5});
         float actionsW = 0.0f;
         std::vector<float> widths;
         for (const auto& a : actions) {
-            const float w = theme::text_px(a.text, theme::type::DESIGN_BUTTON) + 26.0f;
+            const float w = theme::text_px(a.text, theme::type::DESIGN_BUTTON) + (boxW < 470.0f ? 16.0f : 26.0f);
             widths.push_back(w);
             actionsW += w + 8.0f;
         }

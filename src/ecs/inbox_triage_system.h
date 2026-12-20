@@ -38,8 +38,8 @@ struct InboxTriageSystem : afterhours::System<UIContext<InputAction>> {
             !(strip != nullptr && strip->menuOpen) && !app->paletteOpen &&
             !any_text_field_focused() && !app->renameOpen &&
             !app->showShortcuts && !app->showBugReport && !app->markupOpen &&
-            !app->companion.open && !app->showSettings && !app->showAuth &&
-            app->viewerImagePath.empty() && !app->askFocused &&
+            !app->companionCovers && !app->showSettings && !app->showAuth &&
+            !app->askFocused &&
             app->view != SmartView::Chat;
         if (!listHasTheKeyboard) {
             pendingPrefix_.clear();

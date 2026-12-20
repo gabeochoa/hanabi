@@ -1393,6 +1393,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "restore_tabs") render_restore_tabs_row(ctx, parent, app);
         else if (id == "confirm_quit") render_confirm_quit_row(ctx, parent, app);
         else if (id == "native_diffs") render_native_diffs_row(ctx, parent, app);
+        else if (id == "open_items_in") render_open_items_row(ctx, parent, app);
         else if (id == "timestamps") render_timestamps_row(ctx, parent, app);
         else if (id == "bare_replies")
             render_notify_kind_row(ctx, parent, 9, "Agent replies without bubbles",
@@ -1548,7 +1549,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "escape_stops")
             help = "Off, Esc clears the composer and leaves the run alone.";
         else if (id == "native_diffs")
-            help = "Off, a diff opens in your browser. Tasks always open here.";
+            help = "Off, a diff opens in your browser even when items open here.";
         if (*help != 0)
             help_line(ctx, parent, 9200 + cardRowAt_, help,
                       std::string("settings_help_") + std::string(id));
@@ -4579,9 +4580,24 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_native_diffs_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
         (void)app;
         row_name(ctx, parent, 760, "Open diffs in Hanabi", "settings_native_diffs");
-        const bool on = Settings::get().get_native_diffs();
+        // Unchosen reads on, because that's where a diff goes now. Touching
+        // the switch is what makes it a stored choice.
+        const bool on = Settings::get().get_native_diffs_choice().value_or(true);
         real_switch(ctx, parent, 761, on, "settings_native_diffs",
                     [](bool v) { Settings::get().set_native_diffs(v); });
+    }
+
+    void render_open_items_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 762, "Open items in", "settings_open_items");
+        const std::string& where = Settings::get().get_open_items_in();
+        real_segmented(ctx, parent, 763, {"Split pane", "Overlay", "Browser"},
+                       where == "overlay" ? 1 : where == "browser" ? 2 : 0,
+                       "settings_open_items", [](int i) {
+                           Settings::get().set_open_items_in(i == 1 ? "overlay"
+                                                             : i == 2 ? "browser"
+                                                                      : "split");
+                       });
     }
 
     void render_jump_latest_row(UIContext<InputAction>& ctx, Entity& parent,

@@ -1,0 +1,29 @@
+# Postures in one window: the side pane, a stage with three detents under
+# the conversation, Full Focus, and back out to an overlay. The tab and its
+# content survive every move, because a posture is geometry and nothing
+# else.
+# settings: {"window_width":1440,"window_height":900,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=report HANABI_OPEN=t1 HANABI_WIN_W=1440 HANABI_WIN_H=900
+require_thread t1
+wait_frames 12
+click_text "report.md"
+expect_text_drawn "Pricing shadow report" within=140
+assert_ui artifact_viewer_backdrop hidden=false
+click_ui companion_posture_split
+wait_frames 12
+expect_no_ui artifact_viewer_backdrop
+assert_ui companion_container hidden=false
+expect_text "Pricing shadow report"
+click_ui companion_posture_stage
+wait_frames 12
+assert_ui companion_stage_detents hidden=false
+click_ui companion_stage_2
+wait_frames 12
+expect_text "Pricing shadow report"
+click_ui companion_posture_focus
+wait_frames 12
+expect_text "Pricing shadow report"
+click_ui companion_posture_overlay
+wait_frames 12
+assert_ui artifact_viewer_backdrop hidden=false
+expect_text "Pricing shadow report"

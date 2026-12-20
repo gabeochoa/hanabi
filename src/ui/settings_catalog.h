@@ -275,7 +275,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 83> kRows{{
+inline constexpr std::array<Row, 84> kRows{{
     // General is down to what belongs to the app itself. The eleven rows
     // that used to sit here are filed under the pane a reader would look in.
     {"compress_runs", Pane::General, "Fold unattended work into one line",
@@ -443,6 +443,8 @@ inline constexpr std::array<Row, 83> kRows{{
      Origin::Device, "Reporting"},
     {"native_diffs", Pane::Companion, "Open diffs in Hanabi",
      "diff native browser web companion tabs", Origin::Device, "Opening"},
+    {"open_items_in", Pane::Companion, "Open items in",
+     "diff task project split pane overlay browser companion destination", Origin::Device, "Opening"},
     {"changed_file_rows", Pane::Companion, "Show changed files as rows",
      "files changed panel added modified mark group docs code tests columns counts",
      Origin::Device, "Changed files"},
