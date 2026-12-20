@@ -30,6 +30,20 @@
 // the service that feeds this refuses them before a line exists, and
 // `erase` is how a later refusal removes one.
 //
+// The conversation ceiling alone did not bound memory. This index keeps
+// every retained line beside a hash set of its distinct tokens, and a
+// cached catalog feeds it even when the backend refuses the list, so
+// 3,592 ordinary-looking digests retained 245,887,606 bytes of text and
+// drove the sanitized app to 2,913,222,656 bytes resident; the index on
+// its own turned 244,094,250 text bytes into 1,289,125,888 resident
+// bytes. Disk use defaults to 1 GiB and may be set far higher, so no
+// count of sessions could make that safe. Bytes are therefore the real
+// ceiling: one session keeps at most 1 MiB of lines, prose and the
+// newest lines first, and admission stops at an accounted 256 MiB that
+// charges for lines, hash nodes and buckets as well as text. The feeder
+// queues open and recent conversations first, so what fits is what a
+// reader is likeliest to search.
+//
 // Pure: no I/O, no app state. ecs/search_index_state.h owns the reading.
 // ---------------------------------------------------------------------------
 
@@ -77,6 +91,11 @@ struct IndexLine {
 
 inline constexpr std::size_t kMaxTokensPerSession = 20000;
 inline constexpr std::size_t kMaxIndexedSessions = 20000;
+// Accounted bytes, not text bytes: see accounted_of below.
+inline constexpr std::size_t kMaxIndexBytes = 256u * 1024 * 1024;
+inline constexpr std::size_t kMaxLineBytesPerSession = 1024u * 1024;
+inline constexpr std::size_t kMaxLineBytes = 64u * 1024;
+inline constexpr std::size_t kMaxPreviewBytes = 4u * 1024;
 inline constexpr std::size_t kSnippetWindow = 120;
 inline constexpr std::size_t kSnippetLead = 32;
 
@@ -195,6 +214,7 @@ struct IndexDoc {
     bool has_code = false;
     bool has_status = false;
     std::size_t bytes = 0;
+    std::size_t accounted_bytes = 0;
 };
 
 inline bool looks_like_diff(std::string_view s) {
@@ -222,22 +242,23 @@ inline bool looks_like_knot(std::string_view s) {
 
 class MessageIndex {
   public:
-    // Replace one session's lines. False when the ceiling refuses a NEW
-    // conversation; one already indexed always updates.
+    explicit MessageIndex(std::size_t byte_budget = kMaxIndexBytes)
+        : byte_budget_(byte_budget) {}
+
+    // Replace one session's lines. False when a ceiling refuses new
+    // content; a preview already held stays held, and content already
+    // indexed always updates, evicting the last-admitted conversations
+    // if its growth needs the room.
     bool put(const std::string& id, std::vector<IndexLine> lines) {
-        const bool known = docs_.count(id) != 0;
+        const auto existing = docs_.find(id);
+        const bool known = existing != docs_.end();
         if (!known && docs_.size() >= kMaxIndexedSessions) {
             ceiling_ = true;
             return false;
         }
         IndexDoc doc;
-        doc.lines = std::move(lines);
+        doc.lines = retain(std::move(lines), doc.truncated);
         // Prose spends the token budget first, then status, then tools.
-        const auto rank = [](LineKind k) {
-            return k == LineKind::Tool ? 2
-                   : (k == LineKind::You || k == LineKind::Agent) ? 0
-                                                                   : 1;
-        };
         std::vector<std::size_t> order(doc.lines.size());
         for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
         std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
@@ -266,12 +287,50 @@ class MessageIndex {
                 doc.tokens.insert(std::move(t));
             }
         }
+        doc.accounted_bytes = accounted_of(id, doc);
+        if (doc.accounted_bytes > byte_budget_) {
+            ceiling_ = true;
+            return false;
+        }
+        const std::size_t old = known ? existing->second.accounted_bytes : 0;
+        if (total_ - old + doc.accounted_bytes > byte_budget_) {
+            ceiling_ = true;
+            // First come keeps the room. The feeder's order is open,
+            // recent, then the rest, so admitting a late digest by
+            // evicting anything would trade away a conversation the
+            // reader is likelier to search. Growth in content already
+            // held is different: it stays current, and the conversations
+            // admitted last give up the room.
+            if (!(known && existing->second.content)) return false;
+            while (total_ - old + doc.accounted_bytes > byte_budget_) {
+                const auto victim = std::find_if(
+                    order_.rbegin(), order_.rend(),
+                    [&](const std::string& other) { return other != id; });
+                if (victim == order_.rend()) return false;
+                const std::string evicted = *victim;
+                erase_doc(evicted);
+            }
+        }
+        const bool was_content = known && existing->second.content;
+        total_ = total_ - old + doc.accounted_bytes;
         docs_[id] = std::move(doc);
+        // Content admission is the order eviction reads, so a preview
+        // upgraded now goes to the back rather than keeping the place
+        // its catalog row took at sync time.
+        if (!known)
+            order_.push_back(id);
+        else if (!was_content && docs_[id].content) {
+            order_.erase(std::remove(order_.begin(), order_.end(), id),
+                         order_.end());
+            order_.push_back(id);
+        }
         ++version_;
         return true;
     }
 
-    void erase(const std::string& id) { if (docs_.erase(id)) ++version_; }
+    void erase(const std::string& id) {
+        if (erase_doc(id)) ++version_;
+    }
     [[nodiscard]] std::uint64_t version() const { return version_; }
     [[nodiscard]] const IndexDoc* doc(const std::string& id) const {
         const auto it = docs_.find(id);
@@ -279,6 +338,7 @@ class MessageIndex {
     }
     [[nodiscard]] std::size_t size() const { return docs_.size(); }
     [[nodiscard]] bool at_ceiling() const { return ceiling_; }
+    [[nodiscard]] std::size_t accounted_bytes() const { return total_; }
     [[nodiscard]] std::size_t content_docs() const {
         std::size_t n = 0;
         for (const auto& [id, d] : docs_)
@@ -421,7 +481,84 @@ class MessageIndex {
     }
 
   private:
+    static int rank(LineKind k) {
+        return k == LineKind::Tool ? 2
+               : (k == LineKind::You || k == LineKind::Agent) ? 0
+                                                               : 1;
+    }
+
+    // What one session may keep. A line is cut before lines are chosen,
+    // so one enormous tool result cannot spend the whole allowance, and
+    // prose is chosen before tool output with the newest first inside
+    // each kind. The lines that survive keep their original order, which
+    // is what snippets read as oldest-first.
+    static std::vector<IndexLine> retain(std::vector<IndexLine> lines,
+                                         bool& truncated) {
+        std::size_t total = 0;
+        for (IndexLine& line : lines) {
+            const std::size_t cap = line.kind == LineKind::Preview
+                                        ? kMaxPreviewBytes
+                                        : kMaxLineBytes;
+            if (line.text.size() > cap) {
+                truncated = true;
+                line.text.resize(cap);
+                while (!line.text.empty() &&
+                       (static_cast<unsigned char>(line.text.back()) & 0xC0) ==
+                           0x80)
+                    line.text.pop_back();
+                if (!line.text.empty() &&
+                    static_cast<unsigned char>(line.text.back()) >= 0xC0)
+                    line.text.pop_back();
+            }
+            total += line.text.size();
+        }
+        if (total <= kMaxLineBytesPerSession) return lines;
+        truncated = true;
+        std::vector<bool> keep(lines.size(), false);
+        std::size_t room = kMaxLineBytesPerSession;
+        for (int wanted = 0; wanted <= 2; ++wanted)
+            for (std::size_t i = lines.size(); i-- > 0;)
+                if (rank(lines[i].kind) == wanted &&
+                    lines[i].text.size() <= room) {
+                    keep[i] = true;
+                    room -= lines[i].text.size();
+                }
+        std::vector<IndexLine> out;
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            if (keep[i]) out.push_back(std::move(lines[i]));
+        return out;
+    }
+
+    // A deliberately ungenerous charge for what a doc holds. Text is the
+    // easy part and the smaller one: 244 MB of it measured 1.29 GB
+    // resident, because every distinct token also owns a hash node and
+    // its share of a bucket array that doubles ahead of it. Charging
+    // only text would have called that index a quarter of its real size
+    // and let the budget through anyway.
+    static std::size_t accounted_of(const std::string& id,
+                                    const IndexDoc& doc) {
+        std::size_t n = 512 + id.size();
+        for (const IndexLine& line : doc.lines)
+            n += 128 + line.text.size() + line.row_id.size();
+        for (const std::string& token : doc.tokens)
+            n += 80 + (token.size() > 22 ? token.size() + 32 : 0);
+        return n;
+    }
+
+    bool erase_doc(const std::string& id) {
+        const auto it = docs_.find(id);
+        if (it == docs_.end()) return false;
+        total_ -= it->second.accounted_bytes;
+        docs_.erase(it);
+        order_.erase(std::remove(order_.begin(), order_.end(), id),
+                     order_.end());
+        return true;
+    }
+
     std::unordered_map<std::string, IndexDoc> docs_;
+    std::vector<std::string> order_;  // admission order, content last
+    std::size_t byte_budget_;
+    std::size_t total_ = 0;
     std::uint64_t version_ = 0;
     bool ceiling_ = false;
 };

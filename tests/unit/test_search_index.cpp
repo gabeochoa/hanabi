@@ -117,6 +117,57 @@ int main() {
     CHECK(hits == 500);
     CHECK(scale.content_docs() == 500);
 
+    // Bytes bound the index, not the session count. A cached catalog at
+    // Gabe's scale retained 245,887,606 text bytes across 3,592 digests
+    // and the token sets multiplied that into gigabytes resident, all
+    // while the backend refused the list and Settings sat open. First
+    // come keeps the room, because the feeder queues open and recent
+    // conversations first; a refused upgrade keeps its preview, and
+    // growth in content already held evicts what arrived last.
+    {
+        hs::MessageIndex bounded(14500);
+        const auto body = [](const char* word, std::size_t repeats) {
+            std::string text;
+            for (std::size_t i = 0; i < repeats; ++i) text += std::string(word) + " ";
+            return text;
+        };
+        CHECK(bounded.put("recent", {{hs::LineKind::Agent, body("alpha", 1000), ""}}));
+        CHECK(bounded.put("older", {{hs::LineKind::Agent, body("bravo", 1000), ""}}));
+        CHECK(bounded.put("late", {{hs::LineKind::Preview, "late preview", ""}}));
+        CHECK(!bounded.put("late", {{hs::LineKind::Agent, body("charlie", 1000), ""}}));
+        CHECK(bounded.at_ceiling());
+        CHECK(bounded.accounted_bytes() <= 14500);
+        CHECK(bounded.doc("recent") && bounded.doc("recent")->content);
+        CHECK(bounded.doc("late") && !bounded.doc("late")->content);
+        CHECK(bounded.matches("late", sq::parse("preview", now)));
+        // Held content does not go stale at the ceiling.
+        CHECK(bounded.put("recent", {{hs::LineKind::Agent, body("delta", 2000), ""}}));
+        CHECK(bounded.accounted_bytes() <= 14500);
+        CHECK(bounded.matches("recent", sq::parse("delta", now)));
+        CHECK(bounded.doc("older") == nullptr);
+    }
+
+    // One enormous session cannot spend the whole budget either. Prose
+    // survives a wall of tool output, and the newest tool line beats the
+    // oldest when only some of them fit.
+    {
+        std::vector<hs::IndexLine> lines;
+        for (int i = 0; i < 40; ++i) {
+            std::string text;
+            const std::string word = "toolword" + std::to_string(i) + " ";
+            while (text.size() < 60000) text += word;
+            lines.push_back({hs::LineKind::Tool, text, ""});
+        }
+        lines.push_back({hs::LineKind::Agent, "keptword survives the wall", ""});
+        hs::MessageIndex huge;
+        CHECK(huge.put("huge", std::move(lines)));
+        CHECK(huge.doc("huge")->bytes <= hs::kMaxLineBytesPerSession);
+        CHECK(huge.doc("huge")->truncated);
+        CHECK(huge.matches("huge", sq::parse("keptword", now)));
+        CHECK(huge.matches("huge", sq::parse("toolword39", now)));
+        CHECK(!huge.matches("huge", sq::parse("toolword0", now)));
+    }
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;
