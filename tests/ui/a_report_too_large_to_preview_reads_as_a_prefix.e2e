@@ -1,0 +1,13 @@
+# 42 MB used to be a refusal with no button. Now the read stops at the cap,
+# the prefix draws as the Markdown it is, and the banner says where the rest
+# is.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=big HANABI_OPEN=t1 HANABI_WEB_BASE_URL=https://web.example.test/chat
+require_thread t1
+wait_frames 12
+expect_no_text "larger than 32 MB"
+click_text "big-report.md"
+expect_text_drawn "Long shadow report" within=160
+expect_text "This preview stops at 32 MB of 42.0 MB"
+expect_text "Download gets the whole file"
+assert_ui artifact_truncated_web hidden=false

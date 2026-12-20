@@ -264,6 +264,10 @@ bool native_pick_directory(const char* prompt, char* out, int cap);
 // One FILE, for an agent's file question (api/ask_file.h): the same modal
 // contract as native_pick_directory. Never from the headless path.
 bool native_pick_file(const char* prompt, char* out, int cap);
+// Where a file should go (NSSavePanel), with the name already filled in.
+// The same modal contract as the pickers above. The panel owns the
+// overwrite question, which is why a caller must not ask it again.
+bool native_save_file(const char* suggested_name, char* out, int cap);
 // Burn markup strokes (ui/image_markup.h) into the picture at `src` and write
 // the result as a PNG at `out` (Knots kt-cimg). `strokes` is 5 floats per
 // stroke -- tool (0 arrow, 1 box), start x, y, end x, y -- in the image's own

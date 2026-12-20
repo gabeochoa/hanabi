@@ -30,14 +30,13 @@
 #include "../ui/overlay_lifecycle.h"
 #include "../ui/secondary_surface.h"
 #include "../util/format.h"
+#include "companion_open.h"
 #include "components.h"
 #include "ui_imports.h"
 
 namespace ecs {
 
 struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
-    static constexpr float kPanelW = 860.0f;
-    static constexpr float kPanelH = 600.0f;
     static constexpr int kMaxLines = 22;
 
     static void service(AppComponent& app) {
@@ -233,7 +232,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
                     .with_transparent_bg()
-                    .with_render_layer(11)
+                    .with_render_layer(13)
                     .with_debug_name("companion_progress"));
             const float trackW = 120.0f;
             const float fill = p.percentComplete >= 0 ? trackW * static_cast<float>(p.percentComplete) / 100.0f : 0.0f;
@@ -244,7 +243,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                     .with_margin(Margin{.right = pixels(10.0f)})
                     .with_custom_background(theme::panel_bg_2())
                     .with_roundness(0.5f)
-                    .with_render_layer(11)
+                    .with_render_layer(13)
                     .with_on_draw_fg([fill](RectangleType r) {
                         if (fill <= 0.0f) return;
                         afterhours::draw_rectangle_rounded(RectangleType{r.x, r.y, fill, r.height}, 1.0f, 6,
@@ -268,7 +267,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
                     .with_transparent_bg()
-                    .with_render_layer(11)
+                    .with_render_layer(13)
                     .with_debug_name("companion_documents"));
             int k = 1;
             for (const auto& d : p.documents) {
@@ -295,29 +294,49 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
         if (app == nullptr) return;
         service(*app);
         CompanionState& c = app->companion;
-        if (!c.open) return;
-        if (app->escape == EscapeIntent::CloseCompanion) {
-            c.open = false;
-            return;
-        }
+        if (!c.open || !app->companionContent.valid) return;
         ctx.theme.background = theme::panel_bg();
         Entity& uiRoot = ui_imm::getUIRootEntity();
-        const auto rect = hanabi::surface::centered(hanabi::viewport::width(),
-                                                    hanabi::viewport::height(), kPanelW, kPanelH);
-        const float w = rect.width - hanabi::surface::kSheetPadH * 2.0f;
-        auto backdrop = button(ctx, mk(uiRoot, 8500),
-            hanabi::surface::scrim(hanabi::viewport::width(), hanabi::viewport::height(), 10)
-                .with_debug_name("companion_backdrop"));
-        if (hanabi::overlay::dismisses(static_cast<bool>(backdrop), ctx.mouse.pos.x,
-                                       ctx.mouse.pos.y, rect)) {
-            c.open = false;
-            return;
-        }
-        auto panel = div(ctx, mk(uiRoot, 8510),
-                         hanabi::surface::sheet(rect, 11).with_debug_name("companion_panel"));
+        // The container carved this rect and drew the chrome above it. The
+        // entity scrolls inside it, which the old fixed sheet never had to:
+        // a stage at half height would otherwise cut a task in two.
+        const auto host = app->companionContent;
+        constexpr float kPad = 14.0f;
+        const float w = std::max(120.0f, host.w - kPad * 2.0f);
+        auto outer = div(ctx, mk(uiRoot, 8510),
+                         preset::ScrollPanel()
+                             .with_size(ComponentSize{pixels(host.w), pixels(host.h)})
+                             .with_absolute_position()
+                             .with_translate(host.x, host.y)
+                             .with_flex_wrap(FlexWrap::NoWrap)
+                             .with_transparent_bg()
+                             .with_roundness(0.0f)
+                             .with_render_layer(13)
+                             .with_debug_name("companion_panel"));
+        hanabi::apply_scroll_prefs(outer.ent());
+        auto panel = div(ctx, mk(outer.ent(), 1),
+                         ComponentConfig{}
+                             .with_size(ComponentSize{pixels(w), children()})
+                             .with_margin(Margin{.top = pixels(12.0f), .left = pixels(kPad)})
+                             .with_flex_direction(FlexDirection::Column)
+                             .with_flex_wrap(FlexWrap::NoWrap)
+                             .with_transparent_bg()
+                             .with_roundness(0.0f)
+                             .with_render_layer(13)
+                             .with_debug_name("companion_panel_body"));
         const auto line = [&](Entity& at, int id, const std::string& words, float h,
                               theme::Color ink, float size, const std::string& dbg,
                               float width = -1.0f, bool selectable = false) {
+            // A title wraps in a 340pt pane. Ellipsizing it was fine on an
+            // 860pt sheet and would cut most task titles in half here.
+            const bool wraps = dbg == "companion_title" || dbg.rfind("companion_desc_", 0) == 0 ||
+                               dbg == "companion_meta" || dbg == "companion_subscribers" ||
+                               dbg == "companion_when" || dbg == "companion_tags";
+            if (wraps)
+                h = afterhours::ui::measure_text_wrapped(
+                        words, std::max(24.0f, (width < 0 ? w : width) - 10.0f),
+                        afterhours::ui::UIComponent::DEFAULT_FONT, size)
+                        .height + 6.0f;
             // A fresh config per div: div moves the one it is handed.
             const auto make_cfg = [&]() {
                 return ComponentConfig{}
@@ -327,9 +346,9 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                     .with_custom_text_color(ink)
                     .with_font_size(size)
                     .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_text_overflow(wraps ? TextOverflow::Wrap : TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
-                    .with_render_layer(11)
+                    .with_render_layer(13)
                     .with_debug_name(dbg);
             };
             if (!selectable) {
@@ -369,7 +388,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                     .with_font_size(theme::type::SM)
                     .with_corner_radius(6.0f)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_render_layer(11)
+                    .with_render_layer(13)
                     .with_debug_name(dbg));
         };
         const auto row = [&](int id, const std::string& dbg, float h = 32.0f) {
@@ -380,22 +399,18 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
                     .with_transparent_bg()
-                    .with_render_layer(11)
+                    .with_render_layer(13)
                     .with_debug_name(dbg));
         };
 
         // Header: the entity, and the way out to the browser.
         const std::string ref = (c.kind == 'P' ? std::string("PRJ") : std::string(1, c.kind)) + c.number;
         auto head = row(1, "companion_head", 34.0f);
-        line(head.ent(), 1, ref, 30.0f, theme::text_primary(), theme::type::H1, "companion_ref",
-             w - 260.0f);
+        line(head.ent(), 1, ref, 30.0f, theme::text_primary(), theme::type::SM, "companion_ref",
+             std::max(60.0f, w - 148.0f));
         if (chip(head.ent(), 2, "Open in browser", false, 140, "companion_open_web")) {
             const std::string url = hanabi::links::url_for(app->trackerBaseUrl, ref);
             if (!url.empty()) hanabi::links::open(url);
-        }
-        if (chip(head.ent(), 3, "Close", false, 80, "companion_close")) {
-            c.open = false;
-            return;
         }
 
         if (!c.error.empty()) {
@@ -432,7 +447,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                         .with_font_size(theme::type::SM)
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
-                        .with_render_layer(11)
+                        .with_render_layer(13)
                         .with_debug_name("companion_file_" + std::to_string(i)));
                 if (b) c.requestFile = static_cast<int>(i);
             }
@@ -504,13 +519,13 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
         line(panel.ent(), 2, t.title, 24.0f, theme::text_primary(), theme::type::HEADING,
              "companion_title");
         auto tabs = row(3, "companion_pages");
-        if (chip(tabs.ent(), 1, "Overview", c.page == 0, 110, "companion_page_overview"))
+        if (chip(tabs.ent(), 1, "Overview", c.page == 0, std::min(132.0f, (w - 16.0f) / 3.0f), "companion_page_overview"))
             c.page = 0;
-        if (chip(tabs.ent(), 2, "Comments", c.page == 1, 110, "companion_page_comments")) {
+        if (chip(tabs.ent(), 2, "Comments", c.page == 1, std::min(132.0f, (w - 16.0f) / 3.0f), "companion_page_comments")) {
             c.page = 1;
             c.requestComments = true;
         }
-        if (chip(tabs.ent(), 3, "Related", c.page == 2, 110, "companion_page_related")) {
+        if (chip(tabs.ent(), 3, "Related", c.page == 2, std::min(132.0f, (w - 16.0f) / 3.0f), "companion_page_related")) {
             c.page = 2;
             c.requestRelated = true;
         }
@@ -602,7 +617,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                                    .with_alignment(TextAlignment::Left)
                                    .with_text_overflow(TextOverflow::Ellipsis)
                                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                                   .with_render_layer(11)
+                                   .with_render_layer(13)
                                    .with_debug_name("companion_related_" + ref)))
                         go = std::make_pair(r.kind, r.number);
                 }
@@ -619,11 +634,18 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             if (go) {
                 // A related diff follows the same rule as a diff link: the
                 // browser unless native diffs are on.
-                if (go->first == 'D' && !Settings::get().get_native_diffs()) {
-                    const std::string url = hanabi::links::url_for(app->trackerBaseUrl, "D" + go->second);
+                const auto where = companion_container::route(
+                    go->first, Settings::get().get_open_items_in(),
+                    Settings::get().get_native_diffs_choice(), false);
+                if (where == companion_container::Destination::Browser) {
+                    const std::string url = hanabi::links::url_for(
+                        app->trackerBaseUrl, std::string(1, go->first) + go->second);
                     if (!url.empty()) hanabi::links::open(url);
                 } else {
-                    c.open_entity(go->first, go->second);
+                    // A related item is another tab, not a replacement.
+                    companion_open::open(*app, companion_open::focused_session(*app),
+                                         companion_container::entity_payload(go->first,
+                                                                             go->second));
                 }
             }
             return;

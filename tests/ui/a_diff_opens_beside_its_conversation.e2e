@@ -1,0 +1,34 @@
+# The default reader's diff: a 340pt pane beside the conversation, not a
+# sheet over it and not a browser tab. A second item is another tab rather
+# than a replacement, closing the showing tab takes its neighbour, and the
+# roster reaches what the conversation produced without scrolling for it.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_TRACKER_BASE_URL=https://tracker.example.com HANABI_LINK_AUDIT=1 HANABI_ARTIFACT_DEMO=report
+require_thread t1
+expect_text "Built the config diff"
+click_link D948120
+wait_frames 18
+assert_ui companion_container hidden=false
+assert_ui companion_panel hidden=false
+expect_text "Reconcile payouts with one retry"
+expect_no_ui artifact_viewer_backdrop
+open_companion T555
+wait_frames 18
+assert_ui companion_tab_strip hidden=false
+expect_text "Reconcile batch should retry once"
+click_ui companion_tab_0
+wait_frames 14
+expect_text "Reconcile payouts with one retry"
+click_ui companion_tab_close_0
+wait_frames 14
+expect_text "Reconcile batch should retry once"
+key ESCAPE
+wait_frames 10
+expect_no_ui companion_container
+click_ui pane_header_companion
+wait_frames 10
+assert_ui companion_roster hidden=false
+expect_text "Artifacts from this conversation"
+expect_text "report.md"
+click_ui companion_roster_artifact_art-report
+expect_text_drawn "Pricing shadow report" within=140

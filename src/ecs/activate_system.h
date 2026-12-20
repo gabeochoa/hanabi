@@ -14,10 +14,9 @@ inline hanabi::activate::Surfaces activate_surfaces(const AppComponent& app,
     out.sidebarSearch = app.searchFieldFocused;
     out.contextMenu = app.rowMenuOpen || app.messageMenuOpen || tabMenuOpen;
     out.rename = app.renameOpen;
-    out.viewer = !app.viewerImagePath.empty();
+    out.viewer = app.companionCovers;
     out.recordingShortcut = app.shortcutRecording >= 0;
-    out.shortcuts = app.showShortcuts || app.showBugReport || app.markupOpen ||
-                    app.companion.open;  // all three are sheets
+    out.shortcuts = app.showShortcuts || app.showBugReport || app.markupOpen;
     out.settings = app.showSettings;
     out.auth = app.showAuth;
     out.find = app.any_find_open();

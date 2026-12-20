@@ -544,12 +544,20 @@ struct Settings {
     bool get_capture_hotkey_enabled() const;
     void set_capture_hotkey_enabled(bool on);
 
-    // Open diff links in the app's Companion rather than the browser (the
-    // reference's native-diff preference, owner ruling 2026-09-24: browser
-    // first, the native view behind a setting, default OFF). Tasks always
-    // open in the Companion.
-    bool get_native_diffs() const;
+    // Open diff links in the app's Companion rather than the browser. A
+    // stored choice wins either way; a reader who never chose gets the
+    // split pane, because gating diffs sent every default reader's diff
+    // to the web (the reference's later ruling, and the reason the choice
+    // is optional rather than a bool with a default baked in).
+    std::optional<bool> get_native_diffs_choice() const;
     void set_native_diffs(bool on);
+    // "Open items in": "split" (default), "overlay" or "browser". And the
+    // Companions themselves, one record per conversation, as the JSON
+    // ecs/companion_container.h writes -- Settings owns only the bytes.
+    const std::string& get_open_items_in() const;
+    void set_open_items_in(std::string where);
+    const std::string& get_companions_json() const;
+    void set_companions_json(std::string json);
 
     // How the sidebar sections threads (the reference's Group by): "space"
     // (the default: Metamate Space, else workspace folder), "folder",
@@ -805,6 +813,9 @@ struct Settings {
     int account_autocompact_ = 0;
     bool capture_hotkey_enabled_ = false;
     bool native_diffs_ = false;
+    bool native_diffs_chosen_ = false;
+    std::string open_items_in_ = "split";
+    std::string companions_json_;
     std::string session_grouping_ = "status";  // fresh; an existing file without the key reads "space"
     std::string icon_set_ = "normal";
     bool only_ungrouped_ = false;

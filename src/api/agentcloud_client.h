@@ -112,6 +112,9 @@ class AgentcloudClient : public Client {
     bool supports_artifacts() const override { return ready(); }
     Result<ArtifactContent> fetch_artifact(const std::string& session_id,
                                            const ArtifactRef& ref) override;
+    Result<std::uint64_t> download_artifact(const std::string& session_id,
+                                            const ArtifactRef& ref,
+                                            const std::string& dest) override;
     bool supports_resolve_ask() const override { return ready(); }
     Result<std::string> resolve_ask(const std::string& session_id,
                                     const PendingAsk& ask, AskAction action,
@@ -247,6 +250,17 @@ class AgentcloudClient : public Client {
     Result<ArtifactContent> fetch_artifact_with(const std::string& session_id,
                                                 const ArtifactRef& ref,
                                                 const std::string& tokenValue);
+    // One content GET, its body handed to `sink` a chunk at a time and its
+    // headers left in the outs. `whole` asks for the latest whole artifact,
+    // which is what a download means; otherwise the version and file the
+    // row names. The sink stopping the read is not a failure -- a preview
+    // that reached its cap has what it came for. False only when nothing
+    // answered at all.
+    bool artifact_get(const std::string& session_id, const ArtifactRef& ref,
+                      const std::string& tokenValue, bool whole,
+                      const std::function<bool(const char*, std::size_t)>& sink,
+                      int* status, std::string* media_type, std::string* file_name,
+                      std::uint64_t* total_bytes);
     // One request/reply over a short-lived socket on the control channel.
     // Returns the decoded `msg` object as raw JSON text, or empty with *error.
     std::string round_trip(const std::string& payload_json,

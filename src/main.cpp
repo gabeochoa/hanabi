@@ -98,6 +98,7 @@
 #include "ecs/knots_system.h"
 #include "ecs/bug_report_system.h"
 #include "ecs/markup_system.h"
+#include "ecs/companion_container_system.h"
 #include "ecs/companion_system.h"
 #include "ecs/artifact_viewer_system.h"
 #include "ecs/capture_marker_system.h"
@@ -610,6 +611,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<ecs::ShortcutsSystem>());
     sm.register_update_system(std::make_unique<ecs::BugReportSystem>());
     sm.register_update_system(std::make_unique<ecs::MarkupSystem>());
+    sm.register_update_system(std::make_unique<ecs::CompanionContainerSystem>());
     sm.register_update_system(std::make_unique<ecs::CompanionSystem>());
     sm.register_update_system(std::make_unique<ecs::NewThreadSystem>());
     sm.register_update_system(std::make_unique<ecs::PaletteSystem>());
@@ -1829,9 +1831,24 @@ static void apply_test_knobs(ecs::AppComponent* app) {
         else if (os == "plan") app->planPopoverOpen = true;
         else if (os == "changes") app->changesPopoverOpen = true;
         else if (os == "bug_report") ecs::open_bug_report(*app, "menu");
-        else if (os == "companion") {
-            app->companion.open_entity('D', "1234");
-            app->companion.requestFile = 0;
+        else if (os == "companion-roster") app->companionRosterOpen = true;
+        else if (os == "companion" || os == "companion-task" || os == "companion-stage" ||
+                 os == "companion-tabs") {
+            const std::string session = ecs::companion_open::focused_session(*app);
+            if (!session.empty()) {
+                ecs::companion_open::open(
+                    *app, session,
+                    ecs::companion_container::entity_payload(
+                        os == "companion" ? 'D' : 'T', os == "companion" ? "1234" : "555"),
+                    os == "companion-stage" ? ecs::companion_container::Posture::Stage
+                                            : ecs::companion_container::Posture::Split,
+                    ecs::companion_container::kSplitWidth);
+                if (os == "companion-tabs")
+                    ecs::companion_open::open(
+                        *app, session,
+                        ecs::companion_container::entity_payload('D', "948120"));
+                if (os == "companion") app->companion.requestFile = 0;
+            }
         }
         else if (os == "context") app->contextPopoverOpen = true;
         else if (os == "nodes") app->nodePopoverOpen = true;

@@ -1418,28 +1418,17 @@ static void test_a_shown_artifact_is_a_row_with_its_file_and_size() {
     CHECK(!out[1].artifact().hidden && !out[2].artifact().hidden && !out[3].artifact().hidden);
 }
 
-static void test_the_artifact_fetch_stops_at_the_cap_before_the_body_arrives() {
-    std::printf("test_the_artifact_fetch_stops_at_the_cap_before_the_body_arrives\n");
+static void test_the_artifact_fetch_keeps_a_capped_prefix_and_stops() {
+    std::printf("test_the_artifact_fetch_keeps_a_capped_prefix_and_stops\n");
     httplib::Server svr;
     const std::uint64_t cap = api::disk_cache::kArtifactMaxBytes;
-    std::mutex gate_mu;
-    std::condition_variable gate_cv;
-    bool release = false;
-    const auto release_gate = [&] {
-        { std::lock_guard<std::mutex> lk(gate_mu); release = true; }
-        gate_cv.notify_all();
-    };
-    struct ReleaseOnExit {
-        const std::function<void()>& f;
-        ~ReleaseOnExit() { f(); }
-    };
     svr.Get("/artifacts/big-declared/content", [&](const httplib::Request&, httplib::Response& res) {
         res.set_content_provider(
             cap + 1024, "image/png",
-            [&](std::size_t, std::size_t, httplib::DataSink&) {
-                std::unique_lock<std::mutex> lk(gate_mu);
-                gate_cv.wait_for(lk, std::chrono::seconds(15), [&] { return release; });
-                return false;
+            [&](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
+                (void)offset;
+                const std::string chunk(length, 'x');
+                return sink.write(chunk.data(), chunk.size());
             });
     });
     std::atomic<std::uint64_t> chunked_offered{0};
@@ -1475,8 +1464,6 @@ static void test_the_artifact_fetch_stops_at_the_cap_before_the_body_arrives() {
     api::AgentcloudClient client(cfg, tok);
 
     {
-        const std::function<void()> releaser = release_gate;
-        ReleaseOnExit always{releaser};
         api::ArtifactRef ref;
         ref.id = "big-declared";
         auto fut = std::async(std::launch::async, [&] { return client.fetch_artifact("s1", ref); });
@@ -1484,11 +1471,10 @@ static void test_the_artifact_fetch_stops_at_the_cap_before_the_body_arrives() {
         CHECK(ready);
         if (ready) {
             auto r = fut.get();
-            CHECK(!r.ok && r.value.http_status == 413);
-            CHECK(r.error.find("32 MB") != std::string::npos);
-            CHECK(r.value.bytes.empty());
+            CHECK(r.ok && r.value.truncated);
+            CHECK(r.value.bytes.size() == cap);
+            CHECK(r.value.total_bytes == cap + 1024);
         }
-        release_gate();
         if (!ready) fut.wait_for(std::chrono::seconds(15));
     }
 
@@ -1500,8 +1486,10 @@ static void test_the_artifact_fetch_stops_at_the_cap_before_the_body_arrives() {
         CHECK(ready);
         if (ready) {
             auto r = fut.get();
-            CHECK(!r.ok && r.value.http_status == 413);
-            CHECK(r.value.bytes.empty());
+            CHECK(r.ok && r.value.truncated);
+            CHECK(r.value.bytes.size() == cap);
+            // It stopped reading rather than draining the rest.
+            CHECK(chunked_offered < cap + (32u << 20));
         } else {
             fut.wait_for(std::chrono::seconds(30));
         }
@@ -3672,7 +3660,7 @@ int main() {
     test_live_tool_call_and_finish();
     test_a_compaction_marker_is_a_divider_not_a_message();
     test_a_shown_artifact_is_a_row_with_its_file_and_size();
-    test_the_artifact_fetch_stops_at_the_cap_before_the_body_arrives();
+    test_the_artifact_fetch_keeps_a_capped_prefix_and_stops();
     test_a_refused_artifact_credential_is_dropped_and_retried_once();
     test_a_hidden_artifact_keeps_its_row_marked_and_a_stale_hide_is_ignored();
     test_declared_tool_calls_that_did_not_run_are_counted_on_the_run_terminal();

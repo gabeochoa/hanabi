@@ -1663,6 +1663,25 @@ bool native_pick_file(const char* prompt, char* out, int cap) {
     }
 }
 
+bool native_save_file(const char* suggested_name, char* out, int cap) {
+    if (out == nullptr || cap <= 0) return false;
+    @autoreleasepool {
+        NSSavePanel* panel = [NSSavePanel savePanel];
+        panel.canCreateDirectories = YES;
+        if (suggested_name != nullptr && suggested_name[0] != '\0')
+            panel.nameFieldStringValue = [NSString stringWithUTF8String:suggested_name];
+        [NSApp activateIgnoringOtherApps:YES];
+        if ([panel runModal] != NSModalResponseOK) return false;
+        const char* path = [[[panel URL] path] UTF8String];
+        if (path == nullptr || path[0] == '\0') return false;
+        std::strncpy(out, path, static_cast<size_t>(cap - 1));
+        out[cap - 1] = '\0';
+        // The name isn't logged. A failed write toasts without it too: a
+        // file name a person chose is theirs, not the log's.
+        return true;
+    }
+}
+
 static void markup_paint(CGContextRef cg, int tool, CGPoint s, CGPoint e, float width,
                          const float rgba[4]) {
     CGContextSetRGBStrokeColor(cg, rgba[0], rgba[1], rgba[2], rgba[3]);

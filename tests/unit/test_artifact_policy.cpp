@@ -30,37 +30,44 @@ int main() {
     ArtifactFetch st{};
     std::string why;
 
-    // Audio the player can play settles Ready once cached and is fetched
-    // otherwise (kt-nmbp); audio it cannot play says so without a fetch.
-    CHECK(ap::settle_without_fetch(ref("audio/wav", "/cache/artifacts/a.wav"), st, why));
+    // A picture and a playable clip are part of the row, so they fetch
+    // unasked. Everything else waits for a reader to open it, and then
+    // every type fetches -- nothing is "unsupported" any more.
+    CHECK(ap::settle_without_fetch(ref("audio/wav", "/cache/artifacts/a.wav"), false, st, why));
     CHECK(st == ArtifactFetch::Ready && why.empty());
-    CHECK(!ap::settle_without_fetch(ref("audio/wav"), st, why));
-    CHECK(!ap::settle_without_fetch(ref("audio/mpeg"), st, why));
-    CHECK(ap::settle_without_fetch(ref("audio/webm"), st, why));
+    CHECK(!ap::settle_without_fetch(ref("audio/wav"), false, st, why));
+    CHECK(ap::settle_without_fetch(ref("audio/webm"), false, st, why));
     CHECK(st == ArtifactFetch::Unavailable && why == "this audio format cannot be played here");
+    CHECK(!ap::settle_without_fetch(ref("audio/webm"), true, st, why));  // its exits still open
     CHECK(ap::playable_audio("audio/x-m4a") && !ap::playable_audio("audio/ogg"));
 
-    CHECK(ap::settle_without_fetch(ref("image/png", "/cache/artifacts/a.png"), st, why));
-    CHECK(st == ArtifactFetch::Ready && why.empty());
-
-    CHECK(ap::settle_without_fetch(ref("application/pdf", "/cache/artifacts/a.pdf"), st, why));
-    CHECK(st == ArtifactFetch::Unavailable && why == "unsupported type application/pdf");
+    CHECK(ap::settle_without_fetch(ref("text/plain"), false, st, why));
+    CHECK(st == ArtifactFetch::Idle && why.empty());
+    CHECK(!ap::settle_without_fetch(ref("text/plain"), true, st, why));
+    CHECK(!ap::settle_without_fetch(ref("application/pdf"), true, st, why));
+    CHECK(ap::settle_without_fetch(ref("application/pdf", "/cache/a.pdf"), false, st, why));
+    CHECK(st == ArtifactFetch::Ready);
 
     auto h = ref("image/png", "/cache/artifacts/a.png");
     h.hidden = true;
-    CHECK(ap::settle_without_fetch(h, st, why));
+    CHECK(ap::settle_without_fetch(h, true, st, why));
     CHECK(st == ArtifactFetch::Idle && why.empty());
 
-    CHECK(!ap::settle_without_fetch(ref(""), st, why));
-    CHECK(ap::settle_without_fetch(ref("", "/cache/artifacts/x.png"), st, why));
+    CHECK(!ap::settle_without_fetch(ref(""), false, st, why));  // the read names it
+    CHECK(ap::settle_without_fetch(ref("", "/cache/artifacts/x.png"), false, st, why));
     CHECK(st == ArtifactFetch::Ready);
 
+    // Too large to preview is not a refusal: it doesn't fetch unasked, and
+    // opening it reads a prefix.
     auto big = ref("image/png");
     big.size_bytes = api::disk_cache::kArtifactMaxBytes + 1;
-    CHECK(ap::settle_without_fetch(big, st, why));
-    CHECK(st == ArtifactFetch::Unavailable && why == "larger than 32 MB; open in the web app");
+    CHECK(ap::settle_without_fetch(big, false, st, why));
+    CHECK(st == ArtifactFetch::Idle && why.empty());
+    CHECK(!ap::settle_without_fetch(big, true, st, why));
 
-    CHECK(!ap::settle_without_fetch(ref("image/png"), st, why));
+    CHECK(!ap::settle_without_fetch(ref("image/png"), false, st, why));
+    CHECK(ap::key_of(ref("image/png")) ==
+          std::to_string(api::disk_cache::epoch()) + ":art-1@v1@f");
 
     CHECK(ap::drawable("image/png") && ap::drawable("image/webp") && !ap::drawable("audio/mpeg") &&
           !ap::drawable("") && !ap::drawable("text/plain"));

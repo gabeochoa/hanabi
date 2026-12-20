@@ -959,6 +959,20 @@ class Client {
         return Result<ArtifactContent>::failure(
             "This backend does not serve artifact bytes.");
     }
+    // The whole artifact, streamed to `dest` a chunk at a time. Separate
+    // from the preview read on purpose: a download exists exactly for the
+    // file too big to preview, so it must not cost its size in memory, and
+    // it asks for the latest whole artifact rather than one version's file.
+    // A failure leaves no partial file behind. Blocks; run it off the frame.
+    virtual Result<std::uint64_t> download_artifact(const std::string& session_id,
+                                                     const ArtifactRef& ref,
+                                                     const std::string& dest) {
+        (void)session_id;
+        (void)ref;
+        (void)dest;
+        return Result<std::uint64_t>::failure(
+            "This backend does not serve artifact bytes.");
+    }
 
     // AGENT MEMORY (api/memory_wire.h): the viewer's personal memory files, a
     // folder at a time. Every call blocks; the UI runs them off the frame.

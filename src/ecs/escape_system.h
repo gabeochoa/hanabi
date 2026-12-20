@@ -40,7 +40,11 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
         app->escape = EscapeIntent::None;
         if (!hanabi::keys::pressed(hanabi::keys::kEscape)) return;
 
-        if (!app->viewerImagePath.empty())
+        if (app->companionRosterOpen)
+            app->companionRosterOpen = false;
+        else if (!app->viewerImagePath.empty() && app->viewerFindOpen)
+            app->viewerFindOpen = false;  // one press for find, the next for the file
+        else if (!app->viewerImagePath.empty())
             app->escape = EscapeIntent::CloseArtifactViewer;
         else if (app->paletteOpen)
             app->escape = EscapeIntent::ClosePalette;

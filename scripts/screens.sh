@@ -692,6 +692,29 @@ WORK_FLAT_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],
 capture 149_transcript_work_flat_dark "$WORK_FLAT_DARK" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rwork
 capture 150_transcript_work_flat_light "$WORK_FLAT_LIGHT" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rwork
 
+# Companion and artifacts: a report an agent just wrote, the kinds around
+# it, and the exit card for a file this app doesn't draw. Each scene opens
+# its artifact through the click's own path, fetch included.
+ART_DARK='{"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}'
+ART_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"light"}'
+capture 151_artifact_report_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=report HANABI_ARTIFACT_OPEN=report.md HANABI_OPEN=t1
+capture 152_artifact_report_light "$ART_LIGHT" HANABI_ARTIFACT_DEMO=report HANABI_ARTIFACT_OPEN=report.md HANABI_OPEN=t1
+capture 153_artifact_code_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=report HANABI_ARTIFACT_OPEN=reconcile.py HANABI_OPEN=t1
+capture 154_artifact_json_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=data HANABI_ARTIFACT_OPEN=tiers.json HANABI_OPEN=t1
+capture 155_artifact_notebook_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=data HANABI_ARTIFACT_OPEN=analysis.ipynb HANABI_OPEN=t1
+capture 156_artifact_decision_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=data HANABI_ARTIFACT_OPEN=decision.json HANABI_OPEN=t1
+capture 157_artifact_exits_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=exits HANABI_ARTIFACT_OPEN=shadow.db HANABI_OPEN=t1 HANABI_WEB_BASE_URL=https://web.example.test/chat
+capture 158_artifact_big_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=big HANABI_ARTIFACT_OPEN=big-report.md HANABI_OPEN=t1 HANABI_WEB_BASE_URL=https://web.example.test/chat
+
+capture 159_companion_task_split_dark "$ART_DARK" HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion-task
+capture 160_companion_diff_split_dark "$ART_DARK" HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion
+capture_sized 161_companion_report_docked_dark "1440 x 900" '{"window_width":1440,"window_height":900,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}' HANABI_WIN_W=1440 HANABI_WIN_H=900 HANABI_ARTIFACT_DEMO=report HANABI_ARTIFACT_OPEN=report.md HANABI_COMPANION_POSTURE=split HANABI_OPEN=t1
+capture 162_companion_stage_dark "$ART_DARK" HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion-stage
+capture 163_companion_tabs_dark "$ART_DARK" HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion-tabs
+capture 164_companion_roster_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=report HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion-roster
+capture_sized 165_companion_task_light "1440 x 900" '{"window_width":1440,"window_height":900,"open_tabs":["t1"],"active_tab":"t1","theme":"light"}' HANABI_WIN_W=1440 HANABI_WIN_H=900 HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion-task
+capture_sized 166_companion_task_split_1440_dark "1440 x 900" '{"window_width":1440,"window_height":900,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}' HANABI_WIN_W=1440 HANABI_WIN_H=900 HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion-task
+
 listing && exit 0
 
 echo

@@ -1,10 +1,9 @@
-# A diff link opens in the browser by default (the owner's ruling, 2026-09-24:
-# "diffs opening in artifact window needs to be behind a setting and default
-# off, I need it to open in the web for now"; the reference's native-diff
-# preference, default OFF). Settings > Companion Mode "Open diffs in Hanabi" turns the
-# in-app Companion on; a task link opens in the Companion either way.
+# A stored "Open diffs in Hanabi" off still wins, because somebody chose it.
+# A reader who never chose gets the split pane instead -- gating diffs sent
+# every default reader's diff to the web, which is why the reference later
+# exempted them, and a_diff_opens_beside_its_conversation.e2e is that arm.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","native_diff_companion":false}
 # env: HANABI_TRACKER_BASE_URL=https://tracker.example.com HANABI_LINK_AUDIT=1
 
 require_thread t1
@@ -14,7 +13,7 @@ wait_frames 15
 expect_link_opened https://tracker.example.com/D948120
 expect_no_ui companion_panel
 
-# The switch that turns the in-app view on lives in Settings > Companion Mode
+# The switch, and the destination beside it, live in Settings > Companion Mode
 # (tracker_links.e2e runs with it on).
 click_ui sb_settings
 wait_frames 10
@@ -22,3 +21,4 @@ click_ui sb_settings_nav_companion
 wait_frames 10
 assert_ui settings_native_diffs hidden=false
 expect_text "Open diffs in Hanabi"
+expect_text "Open items in"

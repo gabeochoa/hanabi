@@ -1,0 +1,11 @@
+Shadow run notes, 19 December
+
+Started at 09:12 with the production snapshot from the night before.
+The first pass took eleven minutes, most of it waiting on the account
+table, and the second took four because the snapshot was warm.
+
+Two Insider accounts moved by 0.3%. Both upgraded on the last day of
+the month, which is the case the proration fix is about, so the move
+is the fix working rather than a new problem.
+
+Nothing else stood out. Delete the shadow table after a week.

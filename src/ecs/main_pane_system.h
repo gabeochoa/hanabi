@@ -55,6 +55,8 @@
 #include "../ui/transcript_metrics.h"
 #include "../api/ask_history.h"
 #include "element_renderer.h"
+#include "companion_open.h"
+#include "markdown_host.h"
 #include "keyboard_focus.h"
 #include "digest_layout.h"
 #include "home_buckets.h"
@@ -165,6 +167,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto* layout = find_singleton<LayoutComponent>();
         auto* app = find_singleton<AppComponent>();
         if (!layout || !app) return;
+        if (!markdown_host::host().ready()) {
+            markdown_host::host().height = [](const std::string& text, float w) {
+                return rich_body_h(text, w);
+            };
+            markdown_host::host().draw = [this](UIContext<InputAction>& c, Entity& parent,
+                                                const std::string& text, float w, float winTop,
+                                                float winBot, float bodyTop,
+                                                const std::string& find) {
+                render_rich_body(c, parent, text, w, winTop, winBot, bodyTop, find, -1);
+            };
+        }
         // A link card landed or changed: the rows under it re-measure.
         if (app->linkPreviews.revision != linkRevisionSeen_) {
             linkRevisionSeen_ = app->linkPreviews.revision;
@@ -442,9 +455,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                            static_cast<float>(leaf.rect.y),
                                            static_cast<float>(leaf.rect.width),
                                            static_cast<float>(leaf.rect.height)};
-                    render_composer(ctx, uiRoot, *app, i, lr.width, ownH,
-                                    composerKickoff, lr.x,
-                                    lr.y + lr.height - ownH);
+                    const float composerW =
+                        app->companionHost.valid && app->companionHost.pane == i &&
+                                app->companionHost.x > lr.x + 1.0f
+                            ? app->companionHost.x - lr.x
+                            : lr.width;
+                    const float composerY =
+                        app->companionHost.valid && app->companionHost.pane == i &&
+                                app->companionHost.x <= lr.x + 1.0f
+                            ? app->companionHost.y - ownH
+                            : lr.y + lr.height - ownH;
+                    render_composer(ctx, uiRoot, *app, i, composerW, ownH,
+                                    composerKickoff, lr.x, composerY);
                 }
             } else if (!reservedTab) {
                 render_composer(ctx, uiRoot, *app, app->focusedPane, cr.width,
@@ -3165,6 +3187,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                       AppComponent& app, int settingsPane) {
         const auto* layout = find_singleton<LayoutComponent>();
         if (layout == nullptr) return;
+        app.companionHost.valid = false;
         const float outerStrip = layout->tabStripHeight;
         const float miniStrip = shell::strip_height(true);
         // Stages first, so a mini window's shadow lands on its stage and
@@ -3216,6 +3239,42 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                    ? composerHeights_[static_cast<std::size_t>(i)]
                                    : 0.0f;
             const float bodyH = std::max(0.0f, card.height - stripH - ownH);
+            // The focused conversation's Companion carves its own card: a
+            // side pane takes width, the stage takes height above the
+            // composer, and Full Focus leaves the conversation its 380.
+            // Only the focused pane carves, because only one Companion is
+            // drawn -- the others are records until their thread is.
+            float transcriptW = card.width;
+            float transcriptH = bodyH;
+            if (i == app.clamp_pane(app.focusedPane) && pane.openSession &&
+                i != settingsPane) {
+                namespace cc = companion_container;
+                if (cc::Record* r = companion_open::record(app, pane.openSession->summary.id);
+                    r != nullptr && r->open && r->posture != cc::Posture::Overlay) {
+                    const float top = card.y + stripH;
+                    if (r->posture == cc::Posture::Stage) {
+                        const float stageH = std::clamp(
+                            cc::stage_height(r->stage_detent, bodyH, 56.0f), 56.0f,
+                            std::max(56.0f, bodyH - 120.0f));
+                        transcriptH = bodyH - stageH;
+                        // Under the composer, which the composer loop lifts
+                        // onto the stage's top edge.
+                        app.companionHost = {true, card.x, top + transcriptH + ownH, card.width,
+                                             stageH, pane.openSession->summary.id, i};
+                    } else {
+                        const float wanted = r->posture == cc::Posture::Focus
+                                                 ? std::max(cc::kPanelMinWidth,
+                                                            card.width - cc::kFocusColumn)
+                                                 : r->width;
+                        const float panelW = std::clamp(wanted, std::min(cc::kPanelMinWidth, card.width * 0.7f),
+                                                        std::max(200.0f, card.width - 260.0f));
+                        transcriptW = card.width - panelW;
+                        app.companionHost = {true, card.x + transcriptW, top, panelW,
+                                             card.height - stripH,
+                                             pane.openSession->summary.id, i};
+                    }
+                }
+            }
             // Clicking anywhere in a pane focuses it, cells included.
             const auto* strip = find_singleton<TabStripComponent>();
             const bool menuOwnsPress = app.menuOpenAtFrameStart || app.rowMenuOpen ||
@@ -3227,7 +3286,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             }
             auto col = div(ctx, mk(uiRoot, 2300 + i),
                 ComponentConfig{}
-                    .with_size(ComponentSize{pixels(card.width), pixels(bodyH)})
+                    .with_size(ComponentSize{pixels(transcriptW), pixels(transcriptH)})
                     .with_absolute_position()
                     .with_translate(card.x, card.y + stripH)
                     .with_flex_direction(FlexDirection::Column)
@@ -3248,7 +3307,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.settingsHostW = card.width;
                 app.settingsHostH = bodyH;
             } else {
-                render_transcript(ctx, col.ent(), app, pane, card.width, bodyH);
+                render_transcript(ctx, col.ent(), app, pane, transcriptW, transcriptH);
             }
         }
         // Gutters, with their grab bars. One divider at every depth.
@@ -4093,20 +4152,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         AppComponent* app = app_singleton();
         if (app == nullptr) return;
         const std::string_view tp = hanabi::links::kThreadPrefix;
-        // A task opens in the Companion (companion_system.h), read in-app; a
-        // diff does only when Settings > General "Open diffs in Hanabi" is on
-        // -- the browser first, by the owner's ruling (the reference's
-        // NativeDiffPreference, default OFF). Cmd-click (Ctrl in scripts)
-        // always goes to the browser.
-        if ((id[0] == 'T' || (id[0] == 'D' && Settings::get().get_native_diffs())) && app->client &&
-            app->client->supports_graphql() && !hanabi::keys::cmd_or_ctrl_down()) {
-            app->companion.open_entity(id[0], id.substr(1));
-            return;
-        }
-        if (id.rfind(hanabi::links::kProjectPrefix, 0) == 0 && app->client && app->client->supports_graphql() &&
-            !hanabi::keys::cmd_or_ctrl_down()) {
-            app->companion.open_entity('P', id.substr(hanabi::links::kProjectPrefix.size()));
-            return;
+        // An item opens beside its conversation, in a tab of that
+        // conversation's Companion. "Open items in" governs the destination
+        // and a stored "Open diffs in Hanabi" off still wins; Cmd-click
+        // (Ctrl in scripts) always means the browser.
+        const char entityKind =
+            id.rfind(hanabi::links::kProjectPrefix, 0) == 0 ? 'P' : id[0];
+        if ((entityKind == 'T' || entityKind == 'D' || entityKind == 'P') && app->client &&
+            app->client->supports_graphql()) {
+            const auto where = companion_container::route(
+                entityKind, Settings::get().get_open_items_in(),
+                Settings::get().get_native_diffs_choice(), hanabi::keys::cmd_or_ctrl_down());
+            Pane* owner = painting_pane();
+            if (where != companion_container::Destination::Browser && owner != nullptr &&
+                owner->openSession) {
+                companion_open::open(
+                    *app, owner->openSession->summary.id,
+                    companion_container::entity_payload(
+                        entityKind, entityKind == 'P'
+                                        ? id.substr(hanabi::links::kProjectPrefix.size())
+                                        : id.substr(1)),
+                    where == companion_container::Destination::Overlay
+                        ? companion_container::Posture::Overlay
+                        : companion_container::Posture::Split,
+                    companion_container::kSplitWidth);
+                return;
+            }
+            if (where != companion_container::Destination::Browser) return;
         }
         if (id.rfind(tp, 0) == 0) {
             // A thread this client holds opens in a tab, as a sidebar click
@@ -4645,7 +4717,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             hanabi::status_mark::draw(rc, glyph, theme::header(), failed);
                     })
                     .with_debug_name("pane_header_mark"));
-        const float actionsW = 24.0f * 4.0f + 8.0f * 3.0f + (running ? 76.0f : 0.0f);
+        const float actionsW = 24.0f * 5.0f + 8.0f * 4.0f + (running ? 76.0f : 0.0f);
         div(ctx, mk(band.ent(), 2),
             ComponentConfig{}
                 .with_label(fmtutil::display_title(sum.title))
@@ -4713,6 +4785,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         };
         if (action(4, "search", "pane_header_search", "Search in thread"))
             pane.findOpen = true;
+        if (action(8, "layers", "pane_header_companion", "Companion")) {
+            // The composer strip prices its chips by width and sheds them;
+            // the header is where a reader can always reach what the
+            // conversation produced.
+            app.companionRosterOpen = true;
+        }
         if (action(5, "network", "pane_header_link", "Copy link"))
             hanabi::clipboard::set_text(link_url(app, sum.id));
         if (action(6, "sliders", "pane_header_menu", "Thread menu")) {
@@ -13355,6 +13433,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             auto& ld = ent.addComponentIfMissing<ecs::LineDrawState>();
             ld.text = raw;
             ld.query = findQuery;
+            ld.findCached = messageIndex >= 0;
             if (const auto* hits = paint_offsets_for(messageIndex, findLine + static_cast<std::size_t>(li)))
                 ld.findOffsets = *hits;
             else
@@ -13366,7 +13445,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 hanabi::text_select::draw(ldp->id, r, ldp->text, fontPx);
                 if (!ldp->query.empty())
                     hanabi::find_highlight::draw(r, ldp->text, ldp->query, fontPx,
-                                                 &ldp->findOffsets);
+                                                 ldp->findCached ? &ldp->findOffsets : nullptr);
             });
             auto el = div(ctx, ep, cfg);
             selectable_text(ctx, el.ent(), raw, fontPx);
@@ -15607,6 +15686,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto& ld = headingEnt.addComponentIfMissing<ecs::LineDrawState>();
         ld.text = text;
         ld.query = findQuery;
+            ld.findCached = messageIndex >= 0;
         if (const auto* hits = paint_offsets_for(messageIndex, findLine))
             ld.findOffsets = *hits;
         else
@@ -15617,7 +15697,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::text_select::draw(ldp->id, r, ldp->text, fontPx);
             if (!ldp->query.empty())
                 hanabi::find_highlight::draw(r, ldp->text, ldp->query, fontPx,
-                                             &ldp->findOffsets);
+                                             ldp->findCached ? &ldp->findOffsets : nullptr);
         });
         auto el = div(ctx, ep, cfg);
         selectable_text(ctx, el.ent(), text, fontPx);
@@ -15657,6 +15737,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     }
                     app->viewerImagePath = path;
                     app->viewerImageName = hanabi::md_image::name(im);
+                    app->viewerPreviewKind = "document";
+                    app->viewerPreviewBytes = 0;
+                    app->viewerArtifact = api::ArtifactRef{};
+                    app->viewerSessionId.clear();
+                    app->viewerWebUrl.clear();
+                    app->viewerTruncated = false;
+                    app->viewerFindOpen = false;
                 }
             }
             return;
@@ -16024,6 +16111,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 auto& ld = lineEnt.addComponentIfMissing<ecs::LineDrawState>();
                 ld.text = ip.visible;
                 ld.query = findQuery;
+            ld.findCached = messageIndex >= 0;
                 if (const auto* hits =
                         paint_offsets_for(messageIndex, thisFindLine))
                     ld.findOffsets = *hits;
@@ -16040,7 +16128,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     if (!ldp->query.empty())
                         hanabi::find_highlight::draw(r, ldp->text, ldp->query,
                                                      theme::type::BODY,
-                                                     &ldp->findOffsets,
+                                                     ldp->findCached ? &ldp->findOffsets : nullptr,
                                                      ldp->lead);
                 });
                 // The underline goes OVER the glyphs' own row, so it is drawn
@@ -18683,7 +18771,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             append(std::to_string(m.artifact().file_count) + " files, first shown");
         if (m.artifact().hidden) append("hidden");
         else switch (m.artifact().fetch) {
-            case api::ArtifactFetch::Idle:
+            case api::ArtifactFetch::Idle: break;  // a name to click, not a wait
             case api::ArtifactFetch::Pending: append("fetching\xe2\x80\xa6"); break;
             case api::ArtifactFetch::Unavailable:
                 append("unavailable: " + m.artifact().unavailable_reason);
@@ -18710,39 +18798,62 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("artifact_head"));
-        // Cmd+click opens the artifact on the WEB app's own page for it, at
-        // this row's version (the reference's 0.8.9). Only Cmd: a plain click keeps
-        // doing what it did (an image opens full size from its picture), and
-        // with no web base configured there is nowhere to send it.
-        if (app.pane().openSession) {
+        // A plain click opens the artifact here, whatever it turns out to
+        // be: a report to read, a notebook, a PDF with its exits. The bytes
+        // aren't fetched until now (artifact_policy.h), so a first click
+        // usually marks the row wanted and the preview opens when the read
+        // lands, a frame or a network later. Cmd+click still opens the web
+        // app's own page at this row's version (the reference's 0.8.9).
+        if (Pane* owner = painting_pane(); owner != nullptr && owner->openSession &&
+                                           !m.artifact().hidden) {
+            const std::string sessionId = owner->openSession->summary.id;
             const std::string webUrl = model::artifact_web_url_for(
-                app.webBaseUrl, app.pane().openSession->summary.id,
-                m.artifact().id, m.artifact().version);
-            const std::string previewKind =
-                m.artifact().fetch == api::ArtifactFetch::Ready && !m.artifact().local_path.empty()
-                    ? hanabi::artifact_policy::preview_kind(m.artifact().media_type, m.artifact().file)
-                    : std::string();
-            if (!webUrl.empty() || !previewKind.empty()) {
-                Entity& headEnt = head.ent();
-                headEnt.addComponentIfMissing<afterhours::ui::HasClickListener>(
-                    [](Entity&) {});
-                if (!previewKind.empty() && headEnt.has<afterhours::ui::HasCursor>())
-                    headEnt.get<afterhours::ui::HasCursor>().cursor = afterhours::ui::CursorType::Pointer;
-                const bool pressed = headEnt.get<afterhours::ui::HasClickListener>().down;
-                if (pressed && hanabi::keys::cmd_or_ctrl_down() && !webUrl.empty()) {
-                    hanabi::links::open(webUrl);
-                } else if (pressed && !previewKind.empty()) {
-                    if (app.viewerImagePath.empty()) {
-                        app.viewerFocusBefore = hanabi::native_menu::viewer_focus_before(
-                            static_cast<long long>(ctx.focus_id), static_cast<long long>(headEnt.id),
-                            app.focusBeforeLastPress);
-                        app.viewerOpenerEntity = static_cast<long long>(headEnt.id);
-                    }
-                    app.viewerImagePath = m.artifact().local_path;
-                    app.viewerImageName = name;
-                    app.viewerPreviewKind = previewKind;
-                    app.viewerPreviewBytes = m.artifact().size_bytes;
+                app.webBaseUrl, sessionId, m.artifact().id, m.artifact().version);
+            const std::string key = hanabi::artifact_policy::key_of(m.artifact());
+            Entity& headEnt = head.ent();
+            const auto open_now = [&]() {
+                if (app.viewerImagePath.empty() && !app.companion.open) {
+                    app.viewerFocusBefore = hanabi::native_menu::viewer_focus_before(
+                        static_cast<long long>(ctx.focus_id), static_cast<long long>(headEnt.id),
+                        app.focusBeforeLastPress);
+                    app.viewerOpenerEntity = static_cast<long long>(headEnt.id);
                 }
+                app.artifactWanted.insert(key);
+                // A report opens over the conversation and docks on request.
+                // Docking it unasked would take 520pt from a window that may
+                // only have 800 to give, and the reader asked to read it,
+                // not to rearrange the room.
+                static const std::string kDemoPosture = [] {
+                    const char* v = std::getenv("HANABI_COMPANION_POSTURE");
+                    return v != nullptr ? std::string(v) : std::string();
+                }();
+                companion_open::open(
+                    app, sessionId, companion_container::artifact_payload(m.artifact(), name),
+                    kDemoPosture.empty() ? companion_container::Posture::Overlay
+                                         : companion_container::posture_of(kDemoPosture),
+                    companion_container::kDockedWidth);
+            };
+            headEnt.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
+            if (headEnt.has<afterhours::ui::HasCursor>())
+                headEnt.get<afterhours::ui::HasCursor>().cursor =
+                    afterhours::ui::CursorType::Pointer;
+            // HANABI_ARTIFACT_OPEN=<file>: the screenshot scenes open one
+            // artifact without a hand. It goes through the click's own path,
+            // fetch included, so a capture can't show a state a reader
+            // couldn't reach.
+            static const std::string kDemoOpen = [] {
+                const char* v = std::getenv("HANABI_ARTIFACT_OPEN");
+                return v != nullptr ? std::string(v) : std::string();
+            }();
+            static bool demoOpenSeeded = false;
+            const bool demo = !demoOpenSeeded && !kDemoOpen.empty() &&
+                              (kDemoOpen == m.artifact().file || kDemoOpen == name);
+            if (demo) demoOpenSeeded = true;
+            const bool pressed = headEnt.get<afterhours::ui::HasClickListener>().down || demo;
+            if (pressed && hanabi::keys::cmd_or_ctrl_down() && !webUrl.empty() && !demo) {
+                hanabi::links::open(webUrl);
+            } else if (pressed) {
+                open_now();
             }
         }
 
@@ -18856,8 +18967,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         app.focusBeforeLastPress);
                     app.viewerOpenerEntity = static_cast<long long>(img.ent().id);
                 }
-                app.viewerImagePath = ip;
-                app.viewerImageName = name;
+                if (Pane* owner = painting_pane(); owner != nullptr && owner->openSession)
+                    companion_open::open(
+                        app, owner->openSession->summary.id,
+                        companion_container::artifact_payload(m.artifact(), name),
+                        companion_container::Posture::Overlay,
+                        companion_container::kDockedWidth);
             }
             return;
         }

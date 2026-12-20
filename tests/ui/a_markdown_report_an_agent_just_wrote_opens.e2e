@@ -1,0 +1,33 @@
+# The daily pain: production serves a Markdown report as text/plain, and a
+# client that trusts the header shows "unsupported type" for it. The bytes
+# decide here, the row fetches on the click rather than on the thread
+# opening, and the transcript's own renderer draws the headings, the table
+# and the fence. Code and plain text are the same fetch with other bytes.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=report HANABI_OPEN=t1
+require_thread t1
+wait_frames 12
+expect_text "report.md"
+expect_no_text "unsupported type"
+expect_no_text "fetching"
+click_text "report.md"
+expect_text_drawn "Pricing shadow report" within=120
+assert_ui artifact_preview hidden=false
+expect_text "Markdown"
+expect_text "What changed"
+expect_text "Largest delta"
+expect_text "4,812 accounts"
+key ESCAPE
+wait_frames 6
+expect_no_ui artifact_preview
+click_text "reconcile.py"
+expect_text_drawn "Python" within=120
+expect_text "def prorate"
+key ESCAPE
+wait_frames 6
+click_text "notes.txt"
+expect_text_drawn "Shadow run notes" within=120
+expect_text "the account"
+key ESCAPE
+wait_frames 6
+expect_no_ui artifact_preview

@@ -3109,7 +3109,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // the ring-at-rest premise only; the Enter collision it causes is ours.)
     static bool right_pressed_in(UIContext<InputAction>& ctx, const AppComponent& app, Entity& e) {
         if (!ctx.mouse.right_just_pressed) return false;
-        if (app.rowMenuOpen || app.messageMenuOpen || app.paletteOpen || app.renameOpen ||             app.companion.open || !app.viewerImagePath.empty() || app.showShortcuts || app.showBugReport)
+        if (app.rowMenuOpen || app.messageMenuOpen || app.paletteOpen || app.renameOpen ||             app.companionCovers || app.showShortcuts || app.showBugReport)
             return false;
         if (!e.has<afterhours::ui::UIComponent>()) return false;
         const RectangleType r = afterhours::ui::detail::apply_ancestor_transform(

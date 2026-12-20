@@ -1,0 +1,13 @@
+{
+  "type": "decision",
+  "title": "Retry the reconcile batch, or stop?",
+  "question": "How many times should a failed payout batch retry before it asks a person?",
+  "recommendation": "Retry once",
+  "rationale": "One retry covers a transient failure. More than that turns a real outage into a quiet loop, and the batch is money.",
+  "status": "open",
+  "options": [
+    {"label": "Retry once", "detail": "Covers the transient case, then stops and says so.", "recommended": true},
+    {"label": "Retry five times", "detail": "Fewer pages at night, and a longer window where nobody knows."},
+    {"label": "Never retry", "detail": "Every blip becomes a person's job."}
+  ]
+}
