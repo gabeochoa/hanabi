@@ -14691,7 +14691,7 @@ CLASS: GRAPHICS / WRONG
 
 **What was wanted.** `contains_arabic` decoding in place (a byte scan: Arabic code points have distinctive UTF-8 lead bytes, and the full decode is only needed once one is found), and a visited mark that does not allocate per entity — a frame stamp on `UIComponent`, or a reused flat vector.
 
-**Hanabi reference.** None available; both costs are inside per-frame library systems. The gate stays knowingly red, now by much more.
+**Hanabi reference.** No workaround in `src/main.cpp`; both costs are inside per-frame library systems. The gate stays knowingly red, now by much more.
 
 CLASS: PERF / WRONG
 
@@ -14703,7 +14703,7 @@ CLASS: PERF / WRONG
 
 **What was wanted.** No default, or a default of none: a missing backend is a build error naming the choice, not a guess.
 
-**Hanabi reference.** `build.zig` passes `-DAFTER_HOURS_USE_NONE` to the unit and perf compiles.
+**Hanabi reference.** `scripts/source_checks.sh` runs beside it; build.zig passes `-DAFTER_HOURS_USE_NONE` to the unit and perf compiles.
 
 CLASS: BUILD / FOOTGUN
 

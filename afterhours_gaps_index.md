@@ -29,7 +29,7 @@ that do not exist, and `make source-checks` runs it.
 | Numbered headings parsed by the reference checker | **288** (recount at 7fd3276 + #603 + #605 + #606 + #607 + #608 + #609 + #610 + #611 + #612 + #613 + #614 + #615; the number 604 is unused) |
 | Distinct numeric gap numbers | **283** (271 at 7fd3276 + #603 + #605 + #606 + #607 + #608 + #609 + #610 + #611 + #612 + #613 + #614 + #615; several numbers are used twice, #31 three times - §5) |
 | Plus the `AN-8`…`AN-12` animation sub-series | **5** |
-| **Rows in the triage table (§6)** | **286** rows, **286** unique identifiers - includes index-only ids with no detailed entry |
+| **Rows in the triage table (§6)** | **291** rows, **291** unique identifiers - includes index-only ids with no detailed entry |
 | Standalone live asks | not recounted; see §6 verdicts |
 | **Live with NO app-side workaround** (status pass 2026-10-02) | **6** — #36 #54 #92 #155 #212 #336, each judged not app-fixable (migration risk / library seam / vendor renderer / library-level); every other live row's status now names what Hanabi does instead (app workaround, proof patch, negative result, or perf finding) |
 | Live but subsumed into a family canonical | **56** (§3) |
