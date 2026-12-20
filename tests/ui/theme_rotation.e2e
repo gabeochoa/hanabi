@@ -21,7 +21,7 @@ wait_frames 8
 # Composer come first, as in the reference); scroll the pane before them.
 hover_ui settings_pane_scroll
 wait_frames 2
-scroll_wheel 0 -400
+scroll_wheel 0 -8
 wait_frames 6
 expect_text "Rotate theme"
 

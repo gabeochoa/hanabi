@@ -119,19 +119,39 @@ inline std::optional<Event> native_event(
     return events.front();
 }
 
-// The chime is a cue, not a notification: a reader who switched banners off may
-// still want to hear a run land. It answers to BOTH switches because a chime
-// from an app that promised to stay quiet is the same interruption by another
-// route -- and only to a run that FINISHED, which is what the cue means.
+// The chime is a cue, not a notification, and it does not sit under the
+// notifications master. A copy of the app that cannot hold a notification
+// grant has no banners at all, which makes the chime the only cue its
+// reader has; turning banners off must not take that with it. Quiet hours
+// still silence it, because those are hours the reader named.
 struct Cue {
     bool chime = false;
 };
 
-inline Cue cue_for(const std::optional<Event>& event, bool notifications_on,
-                   bool chime_on) {
-    if (!event.has_value()) return Cue{};
-    if (!notifications_on || !chime_on) return Cue{};
+inline Cue cue_for(const std::optional<Event>& event, bool chime_on) {
+    if (!event.has_value() || !chime_on) return Cue{};
     return Cue{event->kind == Event::Kind::Finished};
+}
+
+// The finished run a cue should sound for, whatever the banner switches
+// say. Muted threads, children the reader did not ask about and routine
+// automation finishes stay silent for the same reasons they raise no
+// banner; a finished run beside a blocked one still chimes, which picking
+// one event for both jobs could never do.
+inline std::optional<Event> finished_event(
+    const Snapshot& previous,
+    const std::vector<std::pair<std::string, Activity>>& current,
+    const std::map<std::string, std::string>& titles,
+    const std::set<std::string>& muted = {},
+    const Children& children = {}, bool subagents = false,
+    const std::set<std::string>& automations = {}) {
+    Wants wants;
+    wants.subagents = subagents;
+    wants.blocked = wants.waiting = false;
+    const auto events =
+        transitions(previous, current, titles, muted, children, wants, automations);
+    if (events.empty()) return std::nullopt;
+    return events.front();
 }
 
 inline Snapshot snapshot(

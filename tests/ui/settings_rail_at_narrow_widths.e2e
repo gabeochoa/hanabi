@@ -19,14 +19,14 @@ wait_frames 8
 assert_ui settings_nav w=96
 expect_no_ui sb_settings_nav
 expect_text "General"
-expect_text "Storage"
-expect_text "Send message with"
+expect_text "Storage & Memory"
+expect_text "Fold unattended work into one line"
 
 click_ui settings_nav_appearance
 wait_frames 8
 # (Appearance is up: its first section title; the Theme rows are below the fold)
 expect_text "Reading width"
-expect_no_text "Send message with"
+expect_no_text "Fold unattended work into one line"
 
 # Wide: the sidebar hosts the list, and the sheet drops its own copy.
 resize 1100 760
@@ -38,11 +38,11 @@ expect_text "Reading width"
 
 click_ui sb_settings_nav_general
 wait_frames 8
-expect_text "Send message with"
+expect_text "Fold unattended work into one line"
 
 # ...and back, so the handoff is proven in both directions.
 resize 600 500
 wait_frames 10
 assert_ui settings_nav w=96
 expect_no_ui sb_settings_nav
-expect_text "Send message with"
+expect_text "Fold unattended work into one line"

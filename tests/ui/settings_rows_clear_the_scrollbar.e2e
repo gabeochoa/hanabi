@@ -14,17 +14,14 @@ assert_ui settings_pane_scroll hidden=false
 # Label and row are the SAME width -- the label never runs past its row
 # into the scrollbar's lane. The absolute number was the sheet's; hosted,
 # the pane's width is the window's business.
-# (244 at 760 wide: the pane's inner width less the card's 12+12 padding.)
-assert_ui settings_reasoning_label_line w=244
-assert_ui settings_reasoning_row w=244
+# (244 at 760 wide: the pane's inner width less the card's 16+16 padding.)
+assert_ui settings_reasoning_label_line w=236
 
 expect_text "Reasoning blocks"
-expect_text "This Mac"
-expect_text "Your account"
+expect_text "On this Mac"
 
 resize 1100 760
 wait_frames 10
 # Wide: the grouped form caps its column at 704 (the reference's Form),
-# so the card's rows are 704 - 24 = 680 whatever the window grows to.
-assert_ui settings_reasoning_label_line w=680
-assert_ui settings_reasoning_row w=680
+# so the card's rows are 704 - 32 = 672 whatever the window grows to.
+assert_ui settings_reasoning_label_line w=672

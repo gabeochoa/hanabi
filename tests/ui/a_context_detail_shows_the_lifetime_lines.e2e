@@ -1,4 +1,4 @@
-# Appearance · Context · "Full context detail", in the reference's two states
+# Harness & Model · Context · "Full context detail", in the reference's two states
 # of the context meter's popover. OFF: the popover says how full the window
 # is and offers a "Details" disclosure, closed for each showing; opened, it
 # draws the ledger. ON: the ledger is drawn outright, no disclosure. The
@@ -45,9 +45,17 @@ wait_frames 8
 # Turn the setting ON in Appearance.
 click_ui sb_settings
 wait_frames 16
-click_ui sb_settings_nav_appearance
+hover_ui sb_settings_nav
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
+click_ui sb_settings_nav_model
 wait_frames 12
 expect_text "Context"
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
 expect_text "Full context detail"
 click_ui settings_context_detail
 wait_frames 10

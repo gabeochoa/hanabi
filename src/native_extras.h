@@ -119,6 +119,15 @@ void native_open_screen_recording_settings(void);
 // remains a no-op. The headless paths never call this function.
 void native_notifications_start(void);
 
+// What macOS has allowed, for Settings > Permissions. Neither probe asks:
+// a pane that raises a system prompt merely by being opened would spend
+// the one prompt macOS offers on a reader who only came to look. Granting
+// is the button beside the row. 0 unknown, 1 allowed, 2 not allowed,
+// 3 not asked yet, 4 this copy cannot hold a grant (unbundled).
+int native_permission_notifications(void);
+int native_permission_screen_recording(void);
+void native_open_notifications_settings(void);
+
 // Queues a modern macOS notification. A first notification waits for the
 // authorization answer instead of being dropped. `sound` controls whether this
 // request carries UNNotificationSound.defaultSound. Clicking it routes

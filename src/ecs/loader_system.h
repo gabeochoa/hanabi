@@ -32,6 +32,7 @@
 #include "ui_imports.h"
 #include "../native_extras.h"
 #include <thread>
+#include "synced_preferences_driver.h"
 
 namespace ecs {
 
@@ -1954,6 +1955,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         drive_outbox(app);
         drive_settings(app);
         drive_settings_sync(app);
+        synced_driver::drive(app);
     }
 
   private:

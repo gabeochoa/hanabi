@@ -206,22 +206,24 @@ static void test_a_muted_subagent_stays_muted_when_asked_for() {
               .empty());
 }
 
-static void test_the_chime_answers_to_both_switches() {
+static void test_the_chime_is_not_under_the_master() {
     const hanabi::notify::Event finished{
         hanabi::notify::Event::Kind::Finished, "t", "t"};
     const hanabi::notify::Event blocked{hanabi::notify::Event::Kind::Blocked,
                                         "t", "t"};
 
-    CHECK(hanabi::notify::cue_for(finished, true, true).chime);
-    // Either switch off silences it, including the master: a chime from an app
-    // that promised to stay quiet is the same interruption by another route.
-    CHECK(!hanabi::notify::cue_for(finished, false, true).chime);
-    CHECK(!hanabi::notify::cue_for(finished, true, false).chime);
-    CHECK(!hanabi::notify::cue_for(finished, false, false).chime);
+    CHECK(hanabi::notify::cue_for(finished, true).chime);
+    CHECK(!hanabi::notify::cue_for(finished, false).chime);
     // Blocked is not a finished run, so it is not this cue.
-    CHECK(!hanabi::notify::cue_for(blocked, true, true).chime);
+    CHECK(!hanabi::notify::cue_for(blocked, true).chime);
     // No event, no cue.
-    CHECK(!hanabi::notify::cue_for(std::nullopt, true, true).chime);
+    CHECK(!hanabi::notify::cue_for(std::nullopt, true).chime);
+    // The cue has its own event: a finished run beside a blocked one still
+    // chimes, and the banner switches do not get a vote.
+    const Snapshot before{{"a", Activity::Other}, {"b", Activity::Other}};
+    const auto cue = hanabi::notify::finished_event(
+        before, {{"a", Activity::Finished}, {"b", Activity::Blocked}}, kTitles);
+    CHECK(cue && cue->id == "a");
 }
 
 static void test_an_automation_finishing_is_quiet_but_blocking_is_not() {
@@ -274,8 +276,8 @@ static void test_each_kind_has_its_own_switch() {
     onlyFinished.waiting = false;
     const auto last = native_event(before, now, kTitles, {}, {}, onlyFinished);
     CHECK(last && last->kind == Event::Kind::Finished && last->id == "a");
-    CHECK(cue_for(last, true, true).chime);
-    CHECK(!cue_for(next, true, true).chime);
+    CHECK(cue_for(last, true).chime);
+    CHECK(!cue_for(next, true).chime);
 }
 
 int main() {
@@ -295,7 +297,7 @@ int main() {
     test_native_delivery_is_suppressed_for_muted_threads();
     test_a_subagent_is_silent_until_the_reader_asks();
     test_a_muted_subagent_stays_muted_when_asked_for();
-    test_the_chime_answers_to_both_switches();
+    test_the_chime_is_not_under_the_master();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

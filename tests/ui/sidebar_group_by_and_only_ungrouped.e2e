@@ -1,4 +1,4 @@
-# Settings > General > Group threads by (the reference's Group by): Space --
+# Settings > Sidebar > Group threads by (the reference's Group by): Space --
 # the default, Metamate Space else workspace folder -- Folder, Status
 # (Pinned and Recents only), Origin (where each thread started) or None (one
 # list); and "only ungrouped", which
@@ -13,6 +13,8 @@ expect_text "SUBSCRIPTIONS"
 expect_text "MONETIZATION"
 click_ui sb_settings
 wait_frames 20
+click_ui sb_settings_nav_sidebar
+wait_frames 10
 
 # Status: the folder sections go; Pinned and Recents remain.
 click_ui settings_group_by_2

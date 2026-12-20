@@ -13,7 +13,7 @@ inline constexpr const char* kFileName = "hanabi-settings.json";
 inline constexpr int kFormat = 1;
 inline constexpr const char* kApp = "hanabi";
 
-inline constexpr std::array<std::string_view, 64> kAllowed{
+inline constexpr std::array<std::string_view, 65> kAllowed{
     "theme", "font", "font_weight", "theme_accent", "theme_highlight", "theme_rotate_secs", "icon_set",
     "text_scale", "user_text_scale", "assistant_text_scale", "user_font", "assistant_font", "line_spacing",
     "transcript_width_choice", "show_timestamps", "show_date_dividers", "show_reasoning", "show_minimap",
@@ -26,7 +26,7 @@ inline constexpr std::array<std::string_view, 64> kAllowed{
     "global_shortcuts_off", "shortcuts", "shortcuts_off", "capture_hotkey", "composer_templates",
     "default_model", "default_effort", "cache_cap_bytes", "thread_colours", "session_theme",
     "background", "background_dim", "compress_runs",
-    "sound_override", "send_usage_data"};
+    "sound_override", "send_usage_data", "experiments"};
 
 inline bool is_allowed(std::string_view key) {
     for (std::string_view k : kAllowed)
@@ -112,6 +112,39 @@ inline std::string preview_line(const std::vector<std::string>& keys, std::strin
     }
     if (keys.size() > 4) out += " and " + std::to_string(keys.size() - 4) + " more";
     out += ". Apply replaces those; everything else stays.";
+    return out;
+}
+
+// One line of the preview: what this Mac holds, what the file would put
+// there, and whether that replaces a choice or adds one nobody made here.
+// Values are spelled short -- a shortcut map is not a sentence anyone reads
+// in a preview, so it says how much it carries instead.
+struct Change {
+    std::string key;
+    std::string current;
+    std::string incoming;
+    bool replace = false;
+};
+
+inline std::string short_value(const nlohmann::json& v) {
+    if (v.is_string()) return v.get<std::string>();
+    if (v.is_boolean()) return v.get<bool>() ? "on" : "off";
+    if (v.is_number()) return v.dump();
+    if (v.is_object()) return std::to_string(v.size()) + " entries";
+    if (v.is_array()) return std::to_string(v.size()) + " items";
+    return "nothing";
+}
+
+inline std::vector<Change> changes(const nlohmann::json& current,
+                                   const nlohmann::json& incoming) {
+    std::vector<Change> out;
+    for (const auto& [k, v] : incoming.items()) {
+        if (!is_allowed(k)) continue;
+        const bool held = current.is_object() && current.contains(k);
+        if (held && current[k] == v) continue;  // already says it
+        out.push_back({k, held ? short_value(current[k]) : std::string(),
+                       short_value(v), held});
+    }
     return out;
 }
 

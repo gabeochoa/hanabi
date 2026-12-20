@@ -16,5 +16,9 @@
 expect_text "Notifications"
 click_ui sb_settings_nav_notifications
 wait_frames 8
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
 expect_text "Quiet hours"
 expect_text "10pm-8am"

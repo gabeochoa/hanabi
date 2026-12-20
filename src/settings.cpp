@@ -94,6 +94,15 @@ bool Settings::load_save_file() {
         escape_stops_ = j.value("escape_stops", escape_stops_);
         inbox_triage_ = j.value("inbox_triage", inbox_triage_);
         send_chords_ = j.value("send_chords", send_chords_);
+        experiments_.clear();
+        if (j.contains("experiments") && j["experiments"].is_object())
+            for (const auto& [k, v] : j["experiments"].items())
+                if (v.is_boolean()) experiments_[k] = v.get<bool>();
+        // Send chords predates the registry and kept its own key. The
+        // registry's key wins once it exists; until then the old key is the
+        // choice, so moving the switch to Labs cannot reset a reader.
+        if (const auto at = experiments_.find("sendChords"); at != experiments_.end())
+            send_chords_ = at->second;
         changed_file_rows_ = j.value("changed_file_rows", changed_file_rows_);
         diff_cards_ = j.value("diff_cards", diff_cards_);
         triage_bindings_.clear();
@@ -112,6 +121,10 @@ bool Settings::load_save_file() {
             j.value("minimap_hidden_marks", minimap_hidden_marks_);
         user_font_ = j.value("user_font", user_font_);
         assistant_font_ = j.value("assistant_font", assistant_font_);
+        // This file existed, so this install did too. Kinds it does not
+        // name keep the on they always had here; only a reader with no file
+        // at all gets the fresh-install default (settings.h).
+        notify_finished_ = notify_blocked_ = notify_waiting_ = notify_updates_ = true;
         notifications_enabled_ =
             j.value("notifications_enabled", notifications_enabled_);
         run_chime_ = j.value("run_chime", run_chime_);
@@ -405,6 +418,7 @@ void Settings::write_save_file() {
     j["escape_stops"] = escape_stops_;
     j["inbox_triage"] = inbox_triage_;
     j["send_chords"] = send_chords_;
+    j["experiments"] = experiments_;
     j["changed_file_rows"] = changed_file_rows_;
     j["diff_cards"] = diff_cards_;
     j["triage_bindings"] = triage_bindings_;
@@ -543,7 +557,45 @@ Settings::ImportPreview Settings::import_preview(const std::string& path) const 
         return p;
     }
     p.keys = got.keys;
+    json current = json::object();
+    if (std::ifstream cur(get_settings_path(), std::ios::binary); cur.good()) {
+        current = json::parse(cur, nullptr, false);
+        if (current.is_discarded()) current = json::object();
+    }
+    for (const auto& change : hanabi::settings_transfer::changes(current, got.settings)) {
+        if (change.replace) ++p.replacing;
+        p.changes.push_back(change.replace ? change.key + ": " + change.current +
+                                                  " \xe2\x86\x92 " + change.incoming
+                                            : change.key + ": adds " + change.incoming);
+    }
     return p;
+}
+
+static std::string import_backup_path(const std::string& settings) {
+    return settings + ".before-import";
+}
+
+bool Settings::has_import_undo() const {
+    std::ifstream in(import_backup_path(get_settings_path()), std::ios::binary);
+    return in.good();
+}
+
+std::string Settings::undo_import() {
+    const std::string backup = import_backup_path(get_settings_path());
+    std::ifstream in(backup, std::ios::binary);
+    if (!in.good()) return "there is no import to undo";
+    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    if (json::parse(bytes, nullptr, false).is_discarded())
+        return "the kept copy would not load";
+    std::ofstream out(get_settings_path(), std::ios::binary | std::ios::trunc);
+    if (!out.good()) return "cannot write the settings file";
+    out << bytes;
+    out.close();
+    std::error_code ec;
+    std::filesystem::remove(backup, ec);
+    if (!load_save_file()) return "the settings file would not load";
+    return "";
 }
 
 std::string Settings::import_from(const std::string& path) {
@@ -561,6 +613,16 @@ std::string Settings::import_from(const std::string& path) {
             current = json::parse(cur, nullptr, false);
             if (current.is_discarded()) current = json::object();
         }
+    }
+    // Keep what is about to be replaced, and refuse the import when that
+    // copy cannot be written: an apply with no way back is the failure the
+    // preview exists to prevent.
+    {
+        std::ofstream keep(import_backup_path(get_settings_path()),
+                           std::ios::binary | std::ios::trunc);
+        if (!keep.good()) return "cannot keep a copy of the current settings";
+        keep << current.dump(2);
+        if (!keep.good()) return "cannot keep a copy of the current settings";
     }
     const json merged = hanabi::settings_transfer::merge(current, got.settings);
     std::ofstream out(get_settings_path(), std::ios::binary | std::ios::trunc);
@@ -740,8 +802,25 @@ void Settings::set_changed_file_rows(bool on) {
 }
 bool Settings::get_send_chords() const { return send_chords_; }
 void Settings::set_send_chords(bool on) {
-    if (on == send_chords_) return;
+    if (on == send_chords_ && experiments_.count("sendChords") != 0) return;
     send_chords_ = on;
+    experiments_["sendChords"] = on;
+    if (auto_save_enabled) write_save_file();
+}
+std::optional<bool> Settings::experiment_choice(const std::string& key) const {
+    const auto at = experiments_.find(key);
+    if (at != experiments_.end()) return at->second;
+    if (key == "sendChords") return send_chords_ ? std::optional<bool>(true) : std::nullopt;
+    return std::nullopt;
+}
+void Settings::set_experiment_choice(const std::string& key, bool on) {
+    if (key == "sendChords") {
+        set_send_chords(on);
+        return;
+    }
+    const auto at = experiments_.find(key);
+    if (at != experiments_.end() && at->second == on) return;
+    experiments_[key] = on;
     if (auto_save_enabled) write_save_file();
 }
 bool Settings::get_inbox_triage() const { return inbox_triage_; }

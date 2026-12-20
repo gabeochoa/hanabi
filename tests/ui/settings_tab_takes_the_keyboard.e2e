@@ -15,7 +15,7 @@ wait_frames 6
 type "them"
 wait_frames 10
 expect_no_text "Rotate theme"
-expect_text "Send message with"
+expect_text "Fold unattended work into one line"
 
 key DOWN
 wait_frames 6

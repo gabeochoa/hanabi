@@ -93,9 +93,18 @@ struct Settings {
     struct ImportPreview {
         std::string error;
         std::vector<std::string> keys;
+        // "theme: dark -> light" lines, and how many replace a choice this
+        // Mac already made. A preview that names four keys and counts the
+        // rest is not something a reader can press Apply on.
+        std::vector<std::string> changes;
+        int replacing = 0;
     };
     ImportPreview import_preview(const std::string& path) const;
     std::string import_from(const std::string& path);
+    // The file as it was before the last import, kept beside it. Applying
+    // an import is only safe to press when it can be taken back.
+    bool has_import_undo() const;
+    std::string undo_import();
 
     int get_window_width() const;
     int get_window_height() const;
@@ -197,6 +206,14 @@ struct Settings {
     void set_changed_file_rows(bool on);
     bool get_send_chords() const;
     void set_send_chords(bool on);
+    // The experiment registry's stored choices (ui/experiments.h), by case
+    // key. Absent is "never chose", which is not the same as the default:
+    // a lane that changes a default should move readers who never picked,
+    // and only those readers. The map lives here because Settings owns the
+    // file; the registry itself is its own header, so a lane adding a case
+    // does not need this one.
+    std::optional<bool> experiment_choice(const std::string& key) const;
+    void set_experiment_choice(const std::string& key, bool on);
     bool get_inbox_triage() const;
     void set_inbox_triage(bool on);
     std::string get_triage_binding(const std::string& key) const;
@@ -397,9 +414,10 @@ struct Settings {
     // the app is fully usable offline. The loader's `update_settings` push
     // (a camelCase JSON body) goes ONLY to the legacy HTTP backend's
     // configured `settings_update_path`; it is not a contract of agentcloud,
-    // whose user preferences live behind the WWW GraphQL
-    // `xfb_agentcloud_user_preference_patch` (snake_case default_model /
-    // default_effort) and are not written by this client. The launch
+    // whose shared choices live in the synced preferences document
+    // (api/synced_preferences.h) and move through its own driver, one
+    // top-level key at a time. The slots below are not among them, which is
+    // why their Settings rows say On this Mac. The launch
     // defaults (default model / effort) reach agentcloud through the create
     // command's own `options.llm` -- see AppComponent::request_kickoff.
 
@@ -652,6 +670,7 @@ struct Settings {
     bool escape_stops_ = false;
     bool inbox_triage_ = false;
     bool send_chords_ = false;
+    std::map<std::string, bool> experiments_;
     bool changed_file_rows_ = true;
     bool diff_cards_ = true;
     std::map<std::string, std::string> triage_bindings_;
@@ -662,11 +681,16 @@ struct Settings {
     std::string minimap_hidden_marks_;
     bool notifications_enabled_ = true;
     bool run_chime_ = false;
-    bool notify_subagents_ = false;
-    bool notify_finished_ = true;
-    bool notify_blocked_ = true;
-    bool notify_waiting_ = true;
-    bool notify_updates_ = true;
+    bool notify_subagents_ = true;
+    // A fresh install does not interrupt. The web starts its session kinds
+    // off, and Hanabi starting them on meant a new reader's first afternoon
+    // was banners nobody asked for. An install that already existed keeps
+    // them: load_save_file turns them back on when a settings file predates
+    // the keys, so this default only reaches people who never had one.
+    bool notify_finished_ = false;
+    bool notify_blocked_ = false;
+    bool notify_waiting_ = false;
+    bool notify_updates_ = false;
     bool send_usage_data_ = true;
     std::string export_dir_;  // empty = the built-in default
     bool sidebar_collapsed_ = false;

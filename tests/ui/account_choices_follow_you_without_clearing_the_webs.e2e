@@ -1,0 +1,32 @@
+# The account's choices reach this Mac, and a switch moved here writes the
+# whole object back -- including the fields Hanabi does not model, because
+# the route replaces what a write names and a partial object would clear
+# the web's meeting reminder and in-app cards.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"notifications","notify_finished":false,"run_chime":false,"session_sort_order":"activity"}
+# env: HANABI_TEST_OVERLAY=settings HANABI_MOCK_SYNCED_SOUND=soft-chime HANABI_MOCK_SYNCED_TURN=open HANABI_MOCK_SYNCED_SORT=oldest HANABI_MOCK_SYNCED_QR=1 HANABI_MOCK_AUTOCOMPACT=75
+
+wait_frames 30
+# Adopted from the account, whatever this Mac had stored.
+expect_notify_kind finished on
+expect_text "On your MM3 account"
+
+# Moving the chime here writes it back with everything else intact. The
+# level stays "open" rather than flattening to a default.
+click_ui settings_run_chime
+wait_frames 20
+expect_overlay_write preferences {notifications:{inAppWaiting:false,meetingReminderLead:10,sound:off,turnComplete:open}}
+
+# Labs follows the web's switches and draws no toggle for them.
+click_ui settings_search
+wait_frames 6
+type "qr code"
+wait_frames 10
+key DOWN
+wait_frames 6
+key ENTER
+wait_frames 12
+expect_text "Send chords"
+expect_text "Show QR code"
+expect_text "On for your account in agentcloud"
+expect_text "not in Hanabi yet"
