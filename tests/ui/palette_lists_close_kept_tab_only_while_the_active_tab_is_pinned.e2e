@@ -1,14 +1,17 @@
+# The palette ranks the live menu (sheet 06), so rows carry menu titles
+# ("Toggle Sidebar", "Keyboard Shortcuts") and the field shows only its
+# placeholder -- the panel is the box, with no title or field box.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t6","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=palette
 require_thread t6
 wait_frames 12
-expect_text "Command palette"
-expect_text "Show or hide the sidebar"
-expect_text "Keyboard shortcuts"
+expect_text "Search Hanabi or start a session"
+expect_text "Toggle Sidebar"
+expect_text "Keyboard Shortcuts"
 expect_no_text "Close Kept Tab"
 key ESCAPE
 wait_frames 8
-expect_no_text "Command palette"
+expect_no_text "Search Hanabi or start a session"
 right_click_ui tab_active
 wait_frames 10
 expect_text "Pin"
@@ -18,22 +21,26 @@ expect_tab t6 pinned
 expect_open t6
 key CMD+K
 wait_frames 10
-expect_text "Command palette"
+expect_text "Search Hanabi or start a session"
 expect_text "Close Kept Tab"
 click_ui palette_input
 wait_frames 4
 type "close kept"
 wait_frames 8
 expect_text "Close Kept Tab"
-expect_no_text "Show or hide the sidebar"
+expect_no_text "Toggle Sidebar"
+# A plain query puts Start session before the remaining ranked rows
+# (sheet 06 §6.1), so the command is the second row, not the selection.
+key DOWN
+wait_frames 4
 key ENTER
 wait_frames 16
-expect_no_text "Command palette"
+expect_no_text "Search Hanabi or start a session"
 expect_tab t6 absent
 expect_open t2
 expect_tab t2 kept
 assert_ui folder_head_Pinned hidden=false
 key CMD+K
 wait_frames 10
-expect_text "Command palette"
+expect_text "Search Hanabi or start a session"
 expect_no_text "Close Kept Tab"

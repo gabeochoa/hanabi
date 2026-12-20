@@ -4,7 +4,9 @@
 # env: HANABI_STRESS_SESSIONS=500 HANABI_TEST_OVERLAY=palette
 
 wait_frames 30
-expect_text "9 of 673"
+# 674 = the 673 this fixture pinned at d84935c8 plus Search Sessions,
+# the one live-menu command 09cfd415 added. Nine visible is sheet 06's cap.
+expect_text "9 of 674"
 expect_text "New conversation"
 assert_ui palette_row_8 hidden=false
 expect_no_ui palette_row_9

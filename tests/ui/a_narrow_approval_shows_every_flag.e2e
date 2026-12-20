@@ -2,8 +2,8 @@
 #
 # The card measured its height with wrapped_line_count(), which leaves an
 # over-long word on a line of its own, and drew with the span pass, which
-# breaks it. A command line is nothing but over-long words, so at 340x620 the
-# fixture reserved 8 rows for a command that wraps to 20: render_ask_wrapped()
+# breaks it. A command line is nothing but over-long words, so the fixture reserved 8 rows
+# for a command that wraps far past them: render_ask_wrapped()
 # ellipsised at row 8 and the last twelve rows were never built.
 #
 # What that hid was the whole tail of the command --- --out=, --notify=,
@@ -11,18 +11,24 @@
 # approval exists to ask about. The head still said "bash may write outside
 # the workspace" while the only evidence of it was off the card.
 #
-# settings: {"window_width":340,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_ASK_DEMO=longapproval HANABI_WIN_W=340 HANABI_WIN_H=620
+# The floor is a 140pt pane: sheet 01 gives split children the larger
+# of a tenth and 140, and no sheet states a window minimum, so 140 is
+# the narrowest pane the design actually asks for. A 480 pane-group
+# fixture would prove little, while the old 340 window left 116 -- under
+# every stated floor. This fixture reaches 140 with the 34pt collapsed
+# rail in a 198 window (8 + 34 + 8 + 140 + 8) rather than a split,
+# because a split whose focused pane should be t2 draws no ask card at
+# all right now; the pane arithmetic is the split child's either way.
+# Card: 140 - 14 - 14 = 112, less 12 padding either side is 88, less
+# the scrollbar's 10 when the body scrolls is 78.
+# settings: {"window_width":198,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","sidebar_collapsed":true}
+# env: HANABI_ASK_DEMO=longapproval HANABI_WIN_W=198 HANABI_WIN_H=620
 
-# Break points re-pinned at afterhours 1ac6db2: upstream 82145f9 measures text
-# by advance instead of the ink box, so the same column packs one more
-# glyph per row (16 rather than 15) and the command is 19 rows, not 20.
-# Inspected at 340x620: every row whole, nothing clipped.
 require_thread t2
 expect_text "The agent needs approval  ·  bash"
-expect_text "bash may write"
+expect_text "bash may"
 
-# Twenty rows reserved, twenty rows built. Under the old measure the row list
+# At 78pt the command is 22 rows, and all 22 are reserved and built. Under the old measure the row list
 # stopped at eight and this element did not exist, so this line times out on a
 # revert.
 # Every flag present and in order -- the whole command reassembles from the
@@ -46,4 +52,4 @@ expect_no_text "settled.csv…"
 # can split -- the flag word itself, not a Roboto-era fragment of a path)
 # while the last flag is not.
 expect_text "--ledger="
-expect_no_text "--allow-outside-"
+expect_no_text "--allow-outsi"

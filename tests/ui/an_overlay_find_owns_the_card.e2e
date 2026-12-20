@@ -17,9 +17,14 @@
 # and requires it to submit. Delete the Enter presses and that arm fails.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_ASK_DEMO=1 HANABI_TEST_OVERLAY=find
+# env: HANABI_ASK_DEMO=1
 
 require_thread t2
+# Open find the way a reader does. Cmd+F sets findFocusPending, so the bar
+# takes the caret; the capture hook only flips findOpen and leaves focus
+# parked on the sidebar, which is not the premise this script tests.
+key CMD+F
+wait_frames 12
 expect_text "The agent is asking"
 expect_text "Answer any one of these to submit"
 

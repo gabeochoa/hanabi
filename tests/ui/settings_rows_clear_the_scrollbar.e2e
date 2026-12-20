@@ -14,8 +14,13 @@ assert_ui settings_pane_scroll hidden=false
 # Label and row are the SAME width -- the label never runs past its row
 # into the scrollbar's lane. The absolute number was the sheet's; hosted,
 # the pane's width is the window's business.
-# (244 at 760 wide: the pane's inner width less the card's 16+16 padding.)
-assert_ui settings_reasoning_label_line w=236
+# 176 at 760 wide. The sidebar takes 760 - 480 - 24 = 256 so the pane
+# group keeps its 480 floor (sheet 02 §2.1); from that pane come 24+24 of
+# sheet padding, the 186 pane list the pane draws itself at this width,
+# 24 before the form, the 14 scrollbar lane, and 16+16 of card padding:
+# 480 - 48 - 186 - 24 - 14 - 32 = 176. The scrollbar lane is in that
+# subtraction, which is the claim.
+assert_ui settings_reasoning_label_line w=176
 
 expect_text "Reasoning blocks"
 expect_text "On this Mac"
