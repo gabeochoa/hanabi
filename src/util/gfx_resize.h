@@ -78,19 +78,25 @@ inline void begin_frame() {
             static_cast<int>(afterhours::graphics::get_screen_width()),
             static_cast<int>(afterhours::graphics::get_screen_height()), false};
     };
+    // A windowed resize applied on an earlier boundary may only have
+    // reached the NSWindow since (the library queues it on the main
+    // queue), so finish its observation here, before any new request.
+    static bool observePending = false;
+    if (observePending && !afterhours::graphics::window_resize_pending()) {
+        observePending = false;
+        observe();
+    }
     bool readAfterOpen = false;
     if (PendingResize& p = pending_resize(); p.armed) {
         p.armed = false;
         afterhours::window_manager::set_window_size(p.width, p.height);
         ++applied_resize_count();
-        // Only the HEADLESS backend parks the size until the frame opens; a
-        // real window reports it at once, so it is read here as before.
-        // (8802b01 blamed the later read for resize_drive_gate's selftest
-        // passing its planted regression; that selftest was flaky on its own
-        // at the default 8 ms mouse -- ac14293 -- so the split is caution,
-        // not a measured need.)
+        // Neither backend reports the new size synchronously any more:
+        // headless parks it until the frame opens, and a real window
+        // applies it on the main queue after this frame (cc889090's
+        // window_macos.h, which replaced the app's own setFrame).
         if (afterhours::graphics::is_headless()) readAfterOpen = true;
-        else observe();
+        else observePending = true;
     }
     afterhours::graphics::begin_frame();
     if (readAfterOpen) observe();

@@ -26,11 +26,9 @@
 namespace hanabi::fonts {
 namespace {
 
-// Real font files the manager can hold: preload adds three (the bundled
-// regular, mono, hyperlegible); each applied family adds up to four (regular,
-// medium, semibold, bold), de-duplicated by name -- three family switches in
-// one run is the most the slot count allows.
-static_assert(3 + 3 * 4 <= afterhours::graphics::metal_detail::MAX_FONTS);
+// No slot budget to assert any more: the sokol backend tracks loaded faces
+// in a vector (the 16-font cap and MAX_FONTS are gone at cc889090), so
+// switching families repeatedly cannot run out of font slots.
 static_assert(std::string_view(kDefaultFontName) ==
               std::string_view(afterhours::ui::UIComponent::DEFAULT_FONT));
 

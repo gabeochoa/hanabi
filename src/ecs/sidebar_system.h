@@ -407,6 +407,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 keep, keepKey);
             app->automationCount = buckets_.automation_count();
             folderNames_ = buckets_.folders();
+            // An empty web folder has no member to discover it by, but it is
+            // still a place the reader made: list its header too.
+            if (grouping == model::Grouping::Folder && q.empty())
+                for (const auto& f : app->webFolders.folders) {
+                    const std::string key = "folder:" + f.id;
+                    if (std::find(folderNames_.begin(), folderNames_.end(), key) ==
+                        folderNames_.end())
+                        folderNames_.push_back(key);
+                }
             // Space sections first, in the Space list's own order (pinned,
             // then Metamate's rank, then name); then workspace folders by
             // name.
@@ -5264,18 +5273,22 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_click_activation(ClickActivationMode::Release)
                 .with_roundness(0.0f)
                 .with_debug_name("chat_row"));
-        // The row's SESSION identity for a script, as a zero-size marker at
+        // The row's SESSION identity for a script, as a 2px marker at
         // the row's centre: `click_ui chat_row_id_t2` lands on the row it
         // means whatever the title is drawn as (the title ellipsises by
         // measured width, and a display string is not an identity). A marker
         // rather than a per-session row name, so every exact reader of
         // `chat_row` -- expect_no_ui, hover_ui, the soak ledger's per-name
-        // widget counts -- keeps one name for one kind of row.
+        // widget counts -- keeps one name for one kind of row. It carries a
+        // real (transparent, pointer-blind) size because e2e lookups now
+        // click the visible centre of a clipped rect, and a zero-size rect
+        // has none.
         div(ctx, mk(row.ent(), 97),
             ComponentConfig{}
                 .with_absolute_position()
                 .with_translate(panelW * 0.5f, kRowHeight * 0.5f)
-                .with_size(ComponentSize{pixels(0), pixels(0)})
+                .with_size(ComponentSize{pixels(2), pixels(2)})
+                .with_ignore_pointer_events()
                 .with_transparent_bg()
                 .with_debug_name("chat_row_id_" + s.id));
         if (Settings::get().get_thread_colours()) {

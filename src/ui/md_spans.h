@@ -34,7 +34,7 @@ inline void push_run(Spans& out, std::string_view run,
         out.spans.back().text.append(run);
     else
         out.spans.push_back(
-            afterhours::ui::TextSpan{std::string(run), color});
+            afterhours::ui::TextSpan{.text = std::string(run), .color = color});
 }
 
 }  // namespace detail

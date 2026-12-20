@@ -52,9 +52,9 @@
 //     [start of the output line, end of the word being tested) -- the pending
 //     whitespace between the last word and this one is inside that range, and
 //     a break drops it by moving the start to the new word.
-//   * the first word of an output line is accepted without being measured,
-//     which is what puts an over-long word on a line of its own instead of
-//     splitting it.
+//   * a word wider than the column breaks between grapheme clusters (the
+//     wrapper's change at cc889090; it used to overflow on a line of its
+//     own), and the remainder can still take the words after it.
 //
 // Because a candidate is a contiguous range, no string has to be built to
 // name one: one scratch buffer, assigned from the source, serves every probe
@@ -100,6 +100,8 @@
 #include <string>
 #include <vector>
 
+#include <afterhours/src/plugins/ui/text_units.h>
+
 #include "prof.h"
 
 namespace hanabi::text {
@@ -125,8 +127,8 @@ namespace hanabi::text {
 // transcript_render_cache.h is the case where nothing overflowed -- hi is
 // infinite and lo is the widest whole-line probe.
 //
-// A hard line of one word is never probed and constrains nothing, which is
-// right: it is one line at every width.
+// A hard line that fits whole is probed once, so its interval starts at
+// that width rather than constraining nothing.
 // ---------------------------------------------------------------------------
 struct FitInterval {
     // Empty by default (lo > hi): an interval nobody recorded holds nowhere.
@@ -197,36 +199,123 @@ inline void split_words(const std::string& text, std::size_t begin,
 
 }  // namespace wrapdetail
 
-// Lines `text` occupies when wrapped to `max_width` by afterhours' greedy
-// wrapper, probing the same prefixes in the same order. `measure(s)` is the
-// width of a single line in the same units as `max_width`.
-template <class Measure>
-inline int wrapped_line_count_linear(const std::string& text, float max_width,
-                                     Measure&& measure) {
-    if (text.empty() || max_width <= 0.0f) return 1;
-    auto& words = wrapdetail::word_scratch();
-    auto& probe = wrapdetail::probe_scratch();
+namespace wrapdetail {
 
-    int lines = 0;
+// One core for the counters and the spans, so the interval recorded off the
+// fast counter's probes is an interval for the spans too: they are the same
+// computation, differing only in what an emitted line does. `fast` bisects
+// the word boundary; the linear form probes the prefixes the library probes,
+// in its order, so it agrees with wrap_ranges under any metric. A word wider
+// than the column breaks between graphemes in both, by the library's own
+// bisection over its own split_graphemes.
+template <class Measure, class Emit>
+inline void wrap_impl(const std::string& text, float max_width,
+                      Measure&& measure, Emit&& emit, bool fast) {
+    if (text.empty() || max_width <= 0.0f) {
+        emit(0, text.size());
+        return;
+    }
+    auto& words = word_scratch();
+    auto& probe = probe_scratch();
+    static std::vector<afterhours::ui::UnitSpan> graphemes;
+    const auto width = [&](std::size_t b, std::size_t e) {
+        probe.assign(text, b, e - b);
+        return measure(probe);
+    };
+
     std::size_t lineStart = 0;
     while (true) {
         const std::size_t nl = text.find('\n', lineStart);
         const std::size_t lineEnd = (nl == std::string::npos) ? text.size() : nl;
-        wrapdetail::split_words(text, lineStart, lineEnd, words);
-        ++lines;
-        if (!words.empty()) {
-            std::size_t cur = lineStart;
-            for (std::size_t k = 1; k < words.size(); ++k) {
-                probe.assign(text, cur, words[k].second - cur);
-                if (measure(probe) > max_width) {
-                    ++lines;
-                    cur = words[k].first;
+        // The wrapper measures the whole source line first, so a line that
+        // fits costs one probe and a dipping metric cannot break it.
+        if (width(lineStart, lineEnd) <= max_width) {
+            emit(lineStart, lineEnd);
+        } else {
+            split_words(text, lineStart, lineEnd, words);
+            if (words.empty()) {
+                emit(lineStart, lineEnd);
+            } else {
+                std::size_t cur = lineStart;
+                std::size_t first = 0;
+                const std::size_t last = words.size() - 1;
+                while (true) {
+                    if (width(cur, words[first].second) > max_width) {
+                        const std::size_t base = cur;
+                        const std::size_t wordEnd = words[first].second;
+                        afterhours::ui::split_graphemes(
+                            std::string_view(text).substr(base, wordEnd - base),
+                            graphemes);
+                        std::size_t g = 0;
+                        while (width(base + graphemes[g].begin, wordEnd) >
+                               max_width) {
+                            std::size_t lo = g + 1;
+                            std::size_t hi = graphemes.size();
+                            while (lo < hi) {
+                                const std::size_t mid = lo + (hi - lo + 1) / 2;
+                                if (width(base + graphemes[g].begin,
+                                          base + graphemes[mid - 1].end) <=
+                                    max_width)
+                                    lo = mid;
+                                else
+                                    hi = mid - 1;
+                            }
+                            if (lo == graphemes.size()) break;
+                            emit(base + graphemes[g].begin,
+                                 base + graphemes[lo - 1].end);
+                            g = lo;
+                        }
+                        cur = base + graphemes[g].begin;
+                    }
+                    std::size_t lo = first;
+                    if (fast) {
+                        if (first < last) {
+                            if (width(cur, words[last].second) <= max_width) {
+                                lo = last;
+                            } else {
+                                std::size_t hi = last;
+                                while (hi - lo > 1) {
+                                    const std::size_t mid = lo + (hi - lo) / 2;
+                                    if (width(cur, words[mid].second) <= max_width)
+                                        lo = mid;
+                                    else
+                                        hi = mid;
+                                }
+                            }
+                        }
+                    } else {
+                        for (std::size_t k = first + 1; k <= last; ++k) {
+                            if (width(cur, words[k].second) > max_width) break;
+                            lo = k;
+                        }
+                    }
+                    if (lo == last) {
+                        emit(cur, lineEnd);
+                        break;
+                    }
+                    emit(cur, words[lo].second);
+                    first = lo + 1;
+                    cur = words[first].first;
                 }
             }
         }
         if (nl == std::string::npos) break;
         lineStart = nl + 1;
     }
+}
+
+}  // namespace wrapdetail
+
+// Lines `text` occupies when wrapped to `max_width` by afterhours' greedy
+// wrapper, probing the same prefixes in the same order. `measure(s)` is the
+// width of a single line in the same units as `max_width`.
+template <class Measure>
+inline int wrapped_line_count_linear(const std::string& text, float max_width,
+                                     Measure&& measure) {
+    int lines = 0;
+    wrapdetail::wrap_impl(text, max_width, measure,
+                          [&](std::size_t, std::size_t) { ++lines; },
+                          /*fast=*/false);
     return lines;
 }
 
@@ -235,76 +324,11 @@ inline int wrapped_line_count_linear(const std::string& text, float max_width,
 template <class Measure>
 inline int wrapped_line_count_fast(const std::string& text, float max_width,
                                    Measure&& measure) {
-    if (text.empty() || max_width <= 0.0f) return 1;
-    auto& words = wrapdetail::word_scratch();
-    auto& probe = wrapdetail::probe_scratch();
-
     int lines = 0;
-    std::size_t lineStart = 0;
-    while (true) {
-        const std::size_t nl = text.find('\n', lineStart);
-        const std::size_t lineEnd = (nl == std::string::npos) ? text.size() : nl;
-        wrapdetail::split_words(text, lineStart, lineEnd, words);
-        ++lines;
-        if (!words.empty()) {
-            std::size_t cur = lineStart;
-            std::size_t first = 0;
-            const std::size_t last = words.size() - 1;
-            const auto fits = [&](std::size_t k) {
-                probe.assign(text, cur, words[k].second - cur);
-                return measure(probe) <= max_width;
-            };
-            while (first < last) {
-                // The whole remainder first: a source line that fits costs one
-                // measure whatever its word count, which is the common case.
-                if (fits(last)) break;
-                // lo fits by construction (the first word of a line is taken
-                // unmeasured), hi does not. Bisect to the last one that does.
-                std::size_t lo = first;
-                std::size_t hi = last;
-                while (hi - lo > 1) {
-                    const std::size_t mid = lo + (hi - lo) / 2;
-                    if (fits(mid)) lo = mid; else hi = mid;
-                }
-                ++lines;
-                first = lo + 1;
-                cur = words[first].first;
-            }
-        }
-        if (nl == std::string::npos) break;
-        lineStart = nl + 1;
-    }
+    wrapdetail::wrap_impl(text, max_width, measure,
+                          [&](std::size_t, std::size_t) { ++lines; },
+                          /*fast=*/true);
     return lines;
-}
-
-template <class Measure>
-inline void break_long_spans(
-    const std::string& text, float max_width, Measure&& measure,
-    std::vector<std::pair<std::size_t, std::size_t>>& out) {
-    auto& probe = wrapdetail::probe_scratch();
-    std::vector<std::pair<std::size_t, std::size_t>> split;
-    split.reserve(out.size());
-    for (const auto& span : out) {
-        std::size_t b = span.first;
-        const std::size_t e = span.second;
-        while (b < e) {
-            probe.assign(text, b, e - b);
-            if (measure(probe) <= max_width) break;
-            std::size_t fit = b;
-            for (std::size_t at = wrapdetail::next_char(text, b, e); at < e;
-                 at = wrapdetail::next_char(text, at, e)) {
-                probe.assign(text, b, at - b);
-                if (measure(probe) > max_width) break;
-                fit = at;
-            }
-            if (fit == b) fit = wrapdetail::next_char(text, b, e);
-            if (fit >= e) break;
-            split.emplace_back(b, fit);
-            b = fit;
-        }
-        split.emplace_back(b, e);
-    }
-    out.swap(split);
 }
 
 // The same wrap, reported as BYTE RANGES into `text` rather than as strings.
@@ -321,53 +345,18 @@ inline void break_long_spans(
 // SOURCE line's leading whitespace only when it is the first one (a break
 // eats the whitespace it broke at), and the last line of a source line keeps
 // the source's TRAILING whitespace, which has width and would otherwise make
-// a hug two spaces narrow.
+// a hug two spaces narrow. There is no break_long_words switch any more: the
+// library breaks an over-wide word itself, so the app's second splitter and
+// the callers that opted into it are gone.
 template <class Measure>
 inline void wrapped_line_spans(
     const std::string& text, float max_width, Measure&& measure,
-    std::vector<std::pair<std::size_t, std::size_t>>& out,
-    bool break_long_words = false) {
+    std::vector<std::pair<std::size_t, std::size_t>>& out) {
     out.clear();
-    if (text.empty() || max_width <= 0.0f) {
-        out.emplace_back(0, text.size());
-        return;
-    }
-    std::vector<std::pair<std::size_t, std::size_t>> words;
-    auto& probe = wrapdetail::probe_scratch();
-
-    std::size_t lineStart = 0;
-    while (true) {
-        const std::size_t nl = text.find('\n', lineStart);
-        const std::size_t lineEnd = (nl == std::string::npos) ? text.size() : nl;
-        wrapdetail::split_words(text, lineStart, lineEnd, words);
-        if (words.empty()) {
-            out.emplace_back(lineStart, lineEnd);
-        } else {
-            std::size_t cur = lineStart;
-            std::size_t first = 0;
-            const std::size_t last = words.size() - 1;
-            const auto fits = [&](std::size_t k) {
-                probe.assign(text, cur, words[k].second - cur);
-                return measure(probe) <= max_width;
-            };
-            while (first < last) {
-                if (fits(last)) break;
-                std::size_t lo = first;
-                std::size_t hi = last;
-                while (hi - lo > 1) {
-                    const std::size_t mid = lo + (hi - lo) / 2;
-                    if (fits(mid)) lo = mid; else hi = mid;
-                }
-                out.emplace_back(cur, words[lo].second);
-                first = lo + 1;
-                cur = words[first].first;
-            }
-            out.emplace_back(cur, lineEnd);
-        }
-        if (nl == std::string::npos) break;
-        lineStart = nl + 1;
-    }
-    if (break_long_words) break_long_spans(text, max_width, measure, out);
+    wrapdetail::wrap_impl(
+        text, max_width, measure,
+        [&](std::size_t b, std::size_t e) { out.emplace_back(b, e); },
+        /*fast=*/true);
 }
 
 inline bool verify_wrap_enabled() {

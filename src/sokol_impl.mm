@@ -48,20 +48,18 @@ static id g_hanabi_window_activity_observer = nil;
 static std::atomic<bool> g_hanabi_in_frame{false};
 static std::atomic<unsigned> g_hanabi_sync_draws{0};
 
-// HANABI_RESIZE_SYNC_DRAW: draw the frame for a live-resize step INSIDE the
-// step, from windowDidResize, instead of on the next display-link tick.
-// Read once. Default on; "0" turns it off (the A/B arm).
-static bool hanabi_resize_sync_draw_enabled(void) {
-    static const bool on = [] {
-        const char* v = std::getenv("HANABI_RESIZE_SYNC_DRAW");
-        return v == nullptr || *v == '\0' || std::strcmp(v, "0") != 0;
-    }();
-    return on;
-}
+// The same-step live-resize draw used to live here. The library installs
+// its own now (backends/sokol/window_macos.h, gap #595 closed at cc889090),
+// and running both drew every resize step twice, so the observer below only
+// records activity and metal_sync_draw_count() reports the library's count.
 
 extern "C" void metal_mark_frame_begin(void) { g_hanabi_in_frame.store(true); }
 extern "C" void metal_mark_frame_end(void) { g_hanabi_in_frame.store(false); }
-extern "C" unsigned metal_sync_draw_count(void) { return g_hanabi_sync_draws.load(); }
+extern "C" int metal_live_resize_draw_count(void);
+extern "C" unsigned metal_sync_draw_count(void) {
+    return g_hanabi_sync_draws.load() +
+           static_cast<unsigned>(metal_live_resize_draw_count());
+}
 
 // Drive ONE app frame synchronously -- the same `[MTKView draw]` the live
 // resize path uses when the display link is starved. Returns 1 when a frame
@@ -87,26 +85,8 @@ extern "C" int metal_drive_one_frame(void) {
 
 @implementation HanabiWindowActivityObserver
 - (void)resized:(NSNotification*)note {
+    (void)note;
     g_hanabi_window_resize.store(true);
-    // A live-resize step is AppKit's tracking loop calling setFrame; the
-    // window's new frame is committed to the window server with a fence that
-    // waits for the layer's contents. Left to the display link, the content
-    // for this size arrives one tick later, and the next step waits for it:
-    // two ticks per step. Drawing here puts the content in the same step.
-    // Measured with the in-process driver at 1100x760: steps applied every
-    // 15.4 ms p50 / 36.5 p95 without it, [see resize_drive_gate.sh] with.
-    // Never from inside a frame (a programmatic setFrame during one would
-    // re-enter the renderer), never outside a live resize (a zoom or a
-    // restore is one setFrame and the tick is fine), and never for a window
-    // that is not the Metal view's.
-    if (!hanabi_resize_sync_draw_enabled()) return;
-    NSWindow* window = [note object];
-    if (![window isKindOfClass:[NSWindow class]] || ![window inLiveResize]) return;
-    if (g_hanabi_in_frame.load()) return;
-    NSView* view = [window contentView];
-    if (![view isKindOfClass:[MTKView class]]) return;
-    g_hanabi_sync_draws.fetch_add(1);
-    [(MTKView*)view draw];
 }
 - (void)exposed:(NSNotification*)note {
     (void)note;
@@ -142,62 +122,10 @@ extern "C" unsigned metal_take_window_activity(void) {
 }
 
 
-extern "C" void metal_set_window_size(int width, int height) {
-    @autoreleasepool {
-        NSWindow* window = [NSApp mainWindow];
-        if (!window) {
-            window = [NSApp keyWindow];
-        }
-        if (!window) {
-            NSArray<NSWindow*>* windows = [NSApp windows];
-            for (NSWindow* w in windows) {
-                if ([w isVisible]) {
-                    window = w;
-                    break;
-                }
-            }
-        }
-        if (!window) {
-            NSLog(@"metal_set_window_size: no window available");
-            return;
-        }
-
-        // Get the current frame and compute the new one.
-        // Keep the top-left corner anchored (macOS uses bottom-left origin).
-        NSRect frame = [window frame];
-        CGFloat titleBarHeight = frame.size.height - [[window contentView] frame].size.height;
-        CGFloat newHeight = (CGFloat)height + titleBarHeight;
-        CGFloat newWidth = (CGFloat)width;
-
-        // Dark window background so any area exposed during a resize doesn't
-        // flash white before the app redraws it.
-        window.backgroundColor = [NSColor colorWithSRGBRed:0.1176
-                                                     green:0.1176
-                                                      blue:0.1176
-                                                     alpha:1.0];
-
-        // CRITICAL: pin the Metal view's layer to the top-left corner (no scale)
-        // for this resize. Sokol renders into an MTKView whose layerContentsPlacement
-        // defaults to a *scaling* value, so on a programmatic setFrame AppKit
-        // stretches the last-drawn frame (sidebar included) to fill the new bounds
-        // until the next frame is drawn — that's the sidebar "moving/resizing".
-        // Anchoring top-left keeps the old frame 1:1 where the sidebar lives; the
-        // newly exposed strip just shows the dark bg until the next redraw.
-        // (Same workaround sokol applies for user drags; see sokol #700/#727.)
-        NSView* contentView = [window contentView];
-        if (contentView.layer) {
-            contentView.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
-        }
-
-        // Anchor top-left: adjust origin.y so the top edge stays put.
-        // Instant (animate:NO): the animated variant desyncs from the Metal
-        // drawable, causing a white flash on grow and content-snap on shrink.
-        CGFloat deltaH = newHeight - frame.size.height;
-        NSRect newFrame = NSMakeRect(frame.origin.x, frame.origin.y - deltaH,
-                                     newWidth, newHeight);
-        [window setFrame:newFrame display:YES animate:NO];
-    }
-}
+// metal_set_window_size is the library's now (window_macos.h, included
+// through capture_impl.h above): top-left anchored, layer pinned top-left,
+// applied on the main queue. The copy that lived here was the same frame
+// maths, applied synchronously.
 
 // Constrain the window to the screen's VISIBLE frame (below the menu bar, above
 // the Dock) so its bottom edge — where the composer + status bar live — is

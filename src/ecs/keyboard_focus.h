@@ -105,19 +105,24 @@ inline void drive_caret_clocks(float dt) {
 }
 
 inline bool any_text_field_focused() {
-    for (const auto& e :
-         afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
-        if (!e) continue;
-        if (e->has<afterhours::text_input::HasTextAreaState>()) {
-            if (e->get<afterhours::text_input::HasTextAreaState>().is_focused)
-                return true;
-            continue;
-        }
-        if (!e->has<afterhours::text_input::HasTextInputState>()) continue;
-        if (e->get<afterhours::text_input::HasTextInputState>().is_focused)
-            return true;
-    }
-    return false;
+    // Read off the live focus id, not the widgets' is_focused flags: a field
+    // whose surface closed keeps its flag until retirement, and that ghost
+    // counted as editing -- Space on a focused ask row went unread after
+    // session search closed.
+    auto* ctx = afterhours::EntityHelper::get_singleton_cmp<
+        afterhours::ui::UIContext<InputAction>>();
+    if (ctx == nullptr) return false;
+    auto focused = afterhours::ui::UICollectionHolder::getEntityForID(ctx->focus_id);
+    if (!focused.valid()) return false;
+    if (focused->has<afterhours::text_input::HasTextInputState>() ||
+        focused->has<afterhours::text_input::HasTextAreaState>())
+        return true;
+    if (!focused->has<afterhours::ui::UIComponent>()) return false;
+    auto owner = afterhours::ui::UICollectionHolder::getEntityForID(
+        focused->get<afterhours::ui::UIComponent>().parent);
+    return owner.valid() &&
+           (owner->has<afterhours::text_input::HasTextInputState>() ||
+            owner->has<afterhours::text_input::HasTextAreaState>());
 }
 
 // Is the CARET in the composer, as opposed to some other field?

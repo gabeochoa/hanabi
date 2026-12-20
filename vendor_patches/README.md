@@ -1,10 +1,10 @@
 # Vendored afterhours patches (proven in hanabi, ready for the maintainer)
 
 `vendor/afterhours` is the pinned afterhours submodule
-(`d1d7f0ecc96d0fb1264cb4310ccee94d82f02913`: upstream main `d1d7f0e`, 2026-10-12; the local Metal build fix of
+(`cc889090382f9ae400c6e482c0bc13dba476aadf`: upstream main `cc889090`, 2026-12-19; the local Metal build fix of
 afterhours_gaps.md #607 that the `60b0b92` pin carried is upstream as
 `62bc429`, so the gitlink names an upstream revision; the proof patches
-below were written against the earlier pin `d90db15`; at `d1d7f0e`, as at
+below were written against the earlier pin `d90db15`; at `cc889090`, as at
 `65d5292`, `266` still passes `git apply --check` and `265`, `305`, `22`,
 `25`, `30` do not -- not applying is not evidence of landing, so all stay). This directory contains both
 older Hanabi-proven fixes and proof patches that are applied only to temporary

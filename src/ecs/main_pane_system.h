@@ -6103,12 +6103,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The approval body reserves height for exactly the spans that will be
     // DRAWN, by asking the same wrapper the draw asks.
     //
-    // count_lines() answers a different question: it is
-    // wrapped_line_count(), which puts an over-long word on a line of its own
-    // rather than splitting it (src/util/wrap_count.h says so -- "the first
-    // word of an output line is accepted without being measured"). The draw
-    // path goes through ask_wrap_spans(), which passes break_long_words=true.
-    // A command line is nothing BUT over-long words, so the two disagreed by
+    // Count and spans share one core now (the library breaks an over-wide
+    // word itself at cc889090), but the history is why this asks for the
+    // spans: count_lines() used to leave an over-long word whole while the
+    // draw split it. A command line is nothing BUT over-long words, so the
+    // two disagreed by
     // a factor of two: at 340x620 the longapproval fixture reserved 8 lines
     // and the span list had 16, so render_ask_wrapped() ellipsised at line 8
     // and `--allow-outside-workspace` was never on screen -- with Approve
@@ -6143,7 +6142,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                            theme::type::SM)
                     .x;
             },
-            out, /*break_long_words=*/true);
+            out);
         memo.put(text, textW, theme::type::SM, out);
         hanabi::prof::gauge("cache.ask_spans_entries", memo.size());
     }
@@ -8912,7 +8911,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The keystroke that started this message, typed before the field had
         // the caret (ecs/focus_routing.h). Only the pane it was typed at
         // adopts it: in a split the other composer must not grow a letter.
-        if (!app.typedSeed.empty() &&
+        // Hold the seed while a thread switch is pending: this pane still
+        // shows the old thread on that frame, and the run was typed at the
+        // new one.
+        if (!app.typedSeed.empty() && app.requestOpenTab.empty() && !ctx.mouse.just_released &&
             composerTarget.pane_index == app.clamp_pane(app.focusedPane)) {
             replyDraft += app.typedSeed;
             app.typedSeed.clear();
@@ -10347,7 +10349,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // on an open surface puts the caret back in the field. Only the pane
         // the request was made for answers it -- in a split, the other half
         // must not steal the keyboard.
-        if (app.composer_focus_wanted() &&
+        // A strip popover outranks the request while it is up: the pane
+        // click that opened it also offered the caret, and serving that
+        // offer now would move focus out of the panel and dismiss it.
+        if (app.composer_focus_wanted() && !composer_strip_surface_up(app) &&
             composerTarget.pane_index == app.clamp_pane(app.focusedPane)) {
             app.composerFocusServed = app.composerFocusRequest;
             ctx.set_focus(focusable_field(inputRes.ent()));

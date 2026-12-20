@@ -2466,10 +2466,21 @@ struct HandleExpectResizesAppliedCommand
 inline bool latency_target_present(hanabi::latency::Outcome outcome,
                                    const std::string& target) {
     using hanabi::latency::Outcome;
-    if (outcome == Outcome::UiAppears || outcome == Outcome::UiDisappears)
-        return afterhours::testing::ui_commands::find_component_center<
-                   InputAction>(target)
-            .has_value();
+    if (outcome == Outcome::UiAppears || outcome == Outcome::UiDisappears) {
+        // Rendered, not clickable: find_component_center requires a visible
+        // clipped centre now, and a row below a scroll fold has appeared
+        // without having one.
+        for (const auto& handle :
+             afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
+            if (!handle || !handle->has<afterhours::ui::UIComponentDebug>() ||
+                !handle->has<afterhours::ui::UIComponent>())
+                continue;
+            if (handle->get<afterhours::ui::UIComponentDebug>().name() == target &&
+                handle->get<afterhours::ui::UIComponent>().was_rendered_to_screen)
+                return true;
+        }
+        return false;
+    }
     if (outcome == Outcome::TextAppears || outcome == Outcome::TextDisappears)
         return afterhours::testing::VisibleTextRegistry::instance().contains(
             target);
@@ -2527,6 +2538,8 @@ inline bool latency_input_command(std::string_view name) {
         "mouse_move",     "hover_ui",
         "mouse_down_ui",  "focus_ui",
         "select_all",     "action",
+        "click_top_ui",   "hover_top_ui",
+        "mouse_down_top_ui",
         "click_link",     "resize",
         "enter",          "tab",
         "escape",
@@ -2546,10 +2559,26 @@ inline void stamp_queued_latency_event() {
         hanabi::latency::active()->phase !=
             hanabi::latency::Phase::AwaitingEvent)
         return;
-    for (const auto& handle : afterhours::EntityHelper::get_temp()) {
+    // The runner merges a dispatched command straight away now, so it is
+    // in the collection rather than in temp when this runs.
+    for (const auto& handle : afterhours::EntityHelper::get_entities()) {
         if (!handle || !handle->has<afterhours::testing::PendingE2ECommand>())
             continue;
         const auto& cmd = handle->get<afterhours::testing::PendingE2ECommand>();
+        // A lookup command waits for a render checkpoint before it injects
+        // anything; that frame is the harness's, not the app's, so the event
+        // stamps when the checkpoint clears.
+        static constexpr std::string_view checkpointed[] = {
+            "click_ui", "right_click_ui", "right_click_text", "click_text",
+            "focus_ui", "toggle_checkbox"};
+        if (std::find(std::begin(checkpointed), std::end(checkpointed),
+                      cmd.name) != std::end(checkpointed) &&
+            cmd.seen_render >= 0 &&
+            cmd.seen_render == static_cast<long long>(
+                                   afterhours::testing::VisibleTextRegistry::
+                                       instance()
+                                           .generation()))
+            continue;
         if (!cmd.is_consumed() && latency_input_command(cmd.name)) {
             (void) hanabi::latency::event_queued();
             return;
@@ -5501,7 +5530,152 @@ struct HandleExpectInkTextCommand
     }
 };
 
+
+// A debug name here is a KIND, not an identity: the bounds baseline and the
+// soak ledger count widgets by it, so rows do not get per-session names just
+// to please a script. The library's lookups refuse an ambiguous name now
+// (rightly -- first-in-id-order tested whatever happened to be first), so a
+// script that means the kind says which quantifier it means:
+//   assert_all_ui <name> <props>  every rendered one satisfies them
+//   assert_any_ui <name> <props>  at least one does (a text= pick, a y=)
+//   click_top_ui / hover_top_ui / mouse_down_top_ui <name>
+//                                 the topmost clickable one, then leftmost
+// All of them resolve through the library's own candidate and property
+// code, so they cannot drift from assert_ui.
+struct HandleUiKindCommands
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        namespace uc = afterhours::testing::ui_commands;
+        const bool assertAll = cmd.is("assert_all_ui");
+        const bool assertAny = cmd.is("assert_any_ui");
+        const bool click = cmd.is("click_top_ui");
+        const bool hover = cmd.is("hover_top_ui");
+        const bool down = cmd.is("mouse_down_top_ui");
+        if (cmd.is_consumed() || !(assertAll || assertAny || click || hover || down))
+            return;
+        if (!cmd.has_args(1)) {
+            cmd.fail(std::format("{} requires <name>", cmd.name));
+            return;
+        }
+        if (afterhours::testing::render_checkpoint_pending(cmd)) return;
+        const std::string name = cmd.arg(0);
+        auto candidates = uc::resolve_ui_candidates(
+            name, -1, uc::UIMatchKind::DebugName,
+            (assertAll || assertAny) ? uc::UIVisibility::Rendered
+                                     : uc::UIVisibility::Clickable);
+        if (candidates.empty()) {
+            if (cmd.frames_alive < kGiveUpFrame) {
+                cmd.retry();
+                return;
+            }
+            cmd.fail(std::format("{}: no widget named '{}'", cmd.name, name));
+            return;
+        }
+        if (assertAll || assertAny) {
+            std::string firstError;
+            int satisfying = 0;
+            for (auto& entity : candidates) {
+                std::string error;
+                for (std::size_t i = 1; i < cmd.args.size() && error.empty(); ++i) {
+                    std::string prop, expected;
+                    if (!uc::parse_prop_assertion(cmd.args[i], prop, expected)) {
+                        cmd.fail(std::format("{}: malformed assertion '{}'",
+                                             cmd.name, cmd.args[i]));
+                        return;
+                    }
+                    error = uc::check_ui_property(entity, prop, expected);
+                }
+                if (error.empty()) ++satisfying;
+                else if (firstError.empty()) firstError = error;
+            }
+            const bool ok = assertAll
+                                ? satisfying == static_cast<int>(candidates.size())
+                                : satisfying > 0;
+            if (ok) {
+                cmd.consume();
+                return;
+            }
+            cmd.retry_with(std::format("{} '{}': {} of {} satisfy it ({})",
+                                       cmd.name, name, satisfying,
+                                       candidates.size(), firstError));
+            return;
+        }
+        afterhours::Entity* best = nullptr;
+        RectangleType bestRect{};
+        for (auto& entity : candidates) {
+            const RectangleType r = uc::get_screen_rect(entity);
+            if (best == nullptr || r.y < bestRect.y - 0.5f ||
+                (std::fabs(r.y - bestRect.y) <= 0.5f && r.x < bestRect.x)) {
+                best = &entity.get();
+                bestRect = r;
+            }
+        }
+        const auto centre = uc::visible_center(*best);
+        if (click) {
+            afterhours::testing::test_input::simulate_click(centre->x, centre->y);
+        } else {
+            afterhours::testing::platform_input::set_mouse_position(centre->x,
+                                                                     centre->y);
+            if (down) {
+                auto& m = afterhours::testing::input_injector::detail::mouse;
+                m.left_down = true;
+                m.just_pressed = true;
+                m.press_frames = 0;
+                m.auto_release = false;
+                m.active = true;
+            }
+        }
+        cmd.consume();
+    }
+};
+
+
+// expect_live_input_text <name> "<text>": expect_input_text for the copy
+// the most recent build produced. The library resolves inputs at Any
+// visibility, so a composer retired in grace (90 frames) still matches its
+// old name and the lookup reads ambiguous; scoping can't help a script
+// either, because the parser refuses an argument after quoted text.
+struct HandleExpectLiveInputTextCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_live_input_text")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_live_input_text requires <name> <text>");
+            return;
+        }
+        const std::string want = joined_args(cmd, 1);
+        std::optional<std::string> actual;
+        for (const auto& e :
+             afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
+            if (!e || !e->has<afterhours::ui::UIComponentDebug>() ||
+                e->get<afterhours::ui::UIComponentDebug>().name() != cmd.arg(0) ||
+                !built_last_frame(e->id))
+                continue;
+            if (e->has<afterhours::text_input::HasTextInputState>())
+                actual = e->get<afterhours::text_input::HasTextInputState>().text();
+            else if (e->has<afterhours::text_input::HasTextAreaState>())
+                actual = e->get<afterhours::text_input::HasTextAreaState>().text();
+        }
+        if (actual.has_value() && *actual == want) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("expect_live_input_text '{}': live text is '{}', expected '{}'",
+                             cmd.arg(0), actual.value_or("<none>"), want));
+    }
+};
+
 inline void register_hanabi_commands(afterhours::SystemManager& sm) {
+    sm.register_update_system(std::make_unique<HandleUiKindCommands>());
+    sm.register_update_system(std::make_unique<HandleExpectLiveInputTextCommand>());
     sm.register_update_system(std::make_unique<HandleWatchInkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectInkTextCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLatencyCommand>());

@@ -228,16 +228,18 @@ struct System : afterhours::System<> {
 
         if (app->shortcutRecording >= 0) return;
         for (const auto& item : hanabi::shortcuts::kDefinitions) {
-            if (!Settings::get().get_shortcut_enabled(item.command)) continue;
-            if (!menubar_command_enabled(static_cast<int>(item.command))) continue;
             const auto bound = Settings::get().get_shortcut(item.command);
             if (bound.empty()) continue;
             const auto alias = hanabi::shortcuts::shifted_alias(item.command, bound);
-            if (hanabi::keys::shortcut_pressed(bound) ||
-                (alias && hanabi::keys::shortcut_pressed(*alias))) {
-                dispatch(item.command, *app, layout);
-                break;
-            }
+            // Poll before the enabled checks: a switched-off or currently
+            // unavailable chord is read and refused, not invisible.
+            const bool pressed = hanabi::keys::shortcut_pressed(bound) ||
+                                 (alias && hanabi::keys::shortcut_pressed(*alias));
+            if (!pressed) continue;
+            if (!Settings::get().get_shortcut_enabled(item.command)) continue;
+            if (!menubar_command_enabled(static_cast<int>(item.command))) continue;
+            dispatch(item.command, *app, layout);
+            break;
         }
     }
 

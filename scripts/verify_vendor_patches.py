@@ -14,12 +14,12 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor" / "afterhours"
 PROBES = ROOT / "tests" / "vendor_probes"
-# The pin is upstream main d1d7f0e (2026-10-12), an upstream revision; the
+# The pin is upstream main cc889090 (2026-12-19), an upstream revision; the
 # local Metal build fix 60b0b92 (afterhours_gaps.md #607) was dropped at the
 # 65d5292 pin because upstream 62bc429 qualifies the same four shader-mode
 # calls with ::afterhours::. The PIN is the gitlink.
-BASE = "d1d7f0ecc96d0fb1264cb4310ccee94d82f02913"
-PIN = "d1d7f0ecc96d0fb1264cb4310ccee94d82f02913"
+BASE = "cc889090382f9ae400c6e482c0bc13dba476aadf"
+PIN = "cc889090382f9ae400c6e482c0bc13dba476aadf"
 CXX = shlex.split(os.environ.get("CXX", "clang++"))
 # 210 and 255 are gone: both landed upstream between 9ff9079 and 1ac6db2
 # (865c4e6 checks the sampler and sizes its pool; 7208d0c exposes

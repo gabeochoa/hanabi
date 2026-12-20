@@ -51,7 +51,17 @@ struct FocusRoutingSystem : afterhours::System<UIContext<InputAction>> {
         // box the reader is not looking at, the next time they open one.
         if (model::is_surface_tab(app->pane().selectedId)) return;
 
-        if (!model::composer_takes_typing(in)) return;
+        // A row click has asked for another thread and the tab system has
+        // not consumed it yet: characters typed in that gap belong to the
+        // thread the reader is going to, so park them for its composer even
+        // though the old field still has the caret.
+        if (app->requestOpenTab.empty() && !ctx.mouse.just_released &&
+            !model::composer_takes_typing(in))
+            return;
+        if ((!app->requestOpenTab.empty() || ctx.mouse.just_released) &&
+            (in.modifierHeld || !in.typingLive || !in.chatView ||
+             (in.textFieldFocused && !caretInComposer)))
+            return;
 
         model::TypedRun run;
         for (int c = afterhours::input::get_char_pressed(); c > 0;

@@ -6,14 +6,12 @@
 // TWO THINGS HAVE TO LINE UP, and only one of them fails loudly.
 //
 // 1. THE ENUMERATOR NAME. afterhours' text_input guards every editing feature
-//    on `if constexpr (magic_enum::enum_contains<InputAction>("TextWordLeft"))`
-//    (text_input/component.h). The name is the opt-in: an enum without the
-//    enumerator compiles fine and the whole feature is simply not in the
-//    binary. That is how word motion and word delete were missing here — the
-//    library has had them the whole time, and this enum stopped at
-//    TextSelectAll, so `if constexpr` deleted them at compile time with no
-//    error, no warning and nothing to grep for. Adding a name here turns code
-//    on; removing one turns it silently off again.
+//    by name. The name used to be the opt-in, which is how word motion and
+//    word delete were missing here: the library had them the whole time and
+//    this enum stopped at TextSelectAll. At cc889090 a missing name falls
+//    back to the library's default chord instead, so naming an action here
+//    now means the table below (or another hanabi system, for the unbound
+//    edit verbs) owns it.
 //
 // 2. THE BINDING. Naming the action is not enough — ctx.pressed() reads the
 //    mapping below, and an action with no entry never fires. TextSelectAll was
@@ -60,6 +58,17 @@ enum class InputAction {
     // modifiers (afterhours_gaps.md #608), so without this the Next Tab chord
     // would also move the focus ring.
     TabChordGuard,
+    // Deliberately UNBOUND. The library falls back to its own default chords
+    // for a name the host enum lacks (cc889090), and hanabi already owns
+    // these verbs -- image paste, transcript copy and the menu all route
+    // through text_edit_chords_system.h -- so the defaults ran every verb a
+    // second time (an undo stepped twice). Naming them here with no row in
+    // the table keeps the one owner.
+    TextUndo,
+    TextRedo,
+    TextCopy,
+    TextCut,
+    TextPaste,
     // Will be extended by T040 (keyboard navigation)
 };
 

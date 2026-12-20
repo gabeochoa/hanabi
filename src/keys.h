@@ -137,10 +137,12 @@ inline bool shortcut_pressed(hanabi::shortcuts::Shortcut shortcut) {
         if (shift_down()) raw |= hanabi::shortcuts::ShiftModifier;
         if (option_down()) raw |= hanabi::shortcuts::OptionModifier;
         if (ctrl_down()) raw |= hanabi::shortcuts::ControlModifier;
-        return shortcut.modifiers == raw && pressed(shortcut.key);
+        return pressed(shortcut.key) && shortcut.modifiers == raw;
     }
 #endif
-    return shortcut.modifiers == shortcut_modifiers() && pressed(shortcut.key);
+    // The key first: a chord whose modifiers do not match was still polled,
+    // which is what an e2e unread-press check can see.
+    return pressed(shortcut.key) && shortcut.modifiers == shortcut_modifiers();
 }
 
 inline std::optional<hanabi::shortcuts::Shortcut> capture_shortcut() {

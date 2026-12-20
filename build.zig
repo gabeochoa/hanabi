@@ -875,14 +875,17 @@ fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
     const includes = b.dupeStrings(&.{ "-isystem", b.pathFromRoot("vendor"), "-I", b.pathFromRoot(".") });
     var f = std.ArrayList([]const u8).empty;
     var link = std.ArrayList([]const u8).empty;
+    // Unit/perf tests link no graphics backend. The library's config.h
+    // defaults an undeclared backend to raylib now (cc889090), so the
+    // backend-less shape these tests always had has to be said out loud.
     switch (spec.kind) {
         .unit => {
-            f.appendSlice(b.allocator, &.{ cxx_std, "-g", "-O0" }) catch @panic("oom");
+            f.appendSlice(b.allocator, &.{ cxx_std, "-g", "-O0", "-DAFTER_HOURS_USE_NONE" }) catch @panic("oom");
             f.appendSlice(b.allocator, &test_warnings) catch @panic("oom");
             if (opts.werror) f.append(b.allocator, "-Werror") catch @panic("oom");
         },
         .perf => {
-            f.appendSlice(b.allocator, &.{ cxx_std, "-O2" }) catch @panic("oom");
+            f.appendSlice(b.allocator, &.{ cxx_std, "-O2", "-DAFTER_HOURS_USE_NONE" }) catch @panic("oom");
             f.appendSlice(b.allocator, &test_warnings) catch @panic("oom");
             if (opts.werror) f.append(b.allocator, "-Werror") catch @panic("oom");
         },
