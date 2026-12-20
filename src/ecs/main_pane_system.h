@@ -77,6 +77,7 @@
 #include "composer_strip.h"
 #include "surface_tabs.h"
 #include "search_panel.h"
+#include "catalog_boards_pane.h"
 #include "../ui/accessibility.h"
 #include "../ui/act_on_press.h"
 #include "../ui/control_state.h"
@@ -4956,8 +4957,24 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // parity (the commit message says what that costs a reader).
 
         if (model::is_reserved_tab(pane.selectedId) && !model::is_settings_tab(pane.selectedId)) {
-            if (model::surface_of(pane.selectedId) == model::Surface::Search)
+            const auto surface = model::surface_of(pane.selectedId);
+            // A board whose catalog hasn't landed says so rather than
+            // drawing an empty board that looks like an answer.
+            if (surface && model::surface_def(*surface).needsCatalog &&
+                *surface != model::Surface::Search &&
+                app.listState != LoadState::Loaded)
+                panel_placeholder(ctx, parent, app, pane.selectedId);
+            else if (surface == model::Surface::Search)
                 render_search_panel(ctx, parent, app, pane.selectedId, paneW, paneH);
+            else if (surface == model::Surface::Spaces)
+                render_spaces_pane(ctx, parent, app, paneW, paneH);
+            else if (surface == model::Surface::Space)
+                render_space_pane(ctx, parent, app, pane.selectedId, paneW, paneH);
+            else if (surface == model::Surface::Nodes)
+                render_nodes_pane(ctx, parent, app, pane_index(app, pane), paneW, paneH);
+            else if (surface == model::Surface::Subagents)
+                render_roster_pane(ctx, parent, app, pane.selectedId,
+                                   pane_index(app, pane), paneW, paneH);
             else
                 panel_placeholder(ctx, parent, app, pane.selectedId);
             return;
@@ -9534,7 +9551,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         else if (!app.nodeRosterError.empty()) note = app.nodeRosterError;
         else if (roster.empty()) note = "No node is announcing";
         else if (!app.nodeAttachError.empty()) note = app.nodeAttachError;
-        const size_t rows = roster.size() + (note.empty() ? 0 : 1);
+        // The allocation board's door, drawn only while the board holds a
+        // node -- announcing, or held by a thread in the catalog.
+        const bool boardDoor = nodes_hold_data(app);
+        const size_t rows = roster.size() + (note.empty() ? 0 : 1) +
+                            (boardDoor ? 1 : 0);
         const float popH = kRowH * static_cast<float>(rows) + 8.0f;
         const RectangleType anchor =
             anchorEnt.get<afterhours::ui::UIComponent>().rect();
@@ -9626,6 +9647,28 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         app.nodePopoverOpen = false;
                     }
                 });
+        }
+        if (boardDoor) {
+            auto door = button(ctx, mk(pop.ent(), 901),
+                ComponentConfig{}
+                    .with_label("See every nodeâ¦")
+                    .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                    .with_custom_background(theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_roundness(0.0f)
+                    .with_render_layer(8)
+                    .with_debug_name("node_popover_board"));
+            door.ent().get<afterhours::ui::HasLabel>().text_x_offset = 21.0f;
+            if (door) {
+                app.nodePopoverOpen = false;
+                app.requestOpenTab = model::surface_tab_id(model::Surface::Nodes);
+                app.requestOpenTabKeep = true;
+                app.view = SmartView::Chat;
+            }
         }
     }
 
@@ -10735,11 +10778,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (subChip.ent().has<afterhours::ui::HasLabel>())
                 subChip.ent().get<afterhours::ui::HasLabel>().text_x_offset =
                     kStripChipTextX - kLabelInset;
-            // the reference opens the sub-agent roster; hanabi's roster is the
-            // sub-agent sidebar, so the chip opens (or closes) that.
+            // The roster lands beside the conversation rather than over it:
+            // the lanes are what the reader is about to talk about in there.
             if (subChip) {
-                app.subagentSidebarOpen = !app.subagentSidebarOpen;
-                Settings::get().set_subagent_sidebar_open(app.subagentSidebarOpen);
+                app.focusedPane = paneIndex;
+                app.requestSplitOpen = model::surface_tab_id(
+                    model::Surface::Subagents, stripSession->summary.id);
+                app.view = SmartView::Chat;
             }
         }
         {

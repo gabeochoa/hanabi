@@ -1,0 +1,10 @@
+# No fake rows: with an answered empty Spaces list the sidebar draws no
+# Spaces row at all, rather than a door onto an empty board.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_SPACES=0
+
+wait_frames 30
+expect_text "Home"
+expect_text "Automations"
+expect_no_text "Spaces"

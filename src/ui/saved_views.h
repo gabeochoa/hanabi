@@ -106,9 +106,10 @@ inline constexpr std::string_view kSpacesId = "spaces";
 // The panel registry, in the reference's declaration order, limited to the
 // surfaces this client actually has. Artifacts, Calendar, Birdwatch and
 // chat aren't rows here: there's no pane behind them yet, and a row that
-// opens a placeholder lies about what the app can do. Automations and
-// Spaces do have the data, so their panels carve the list (automation-born
-// roots, and the Space grouping) until panes exist for them.
+// opens a placeholder lies about what the app can do. Spaces opens its
+// board and draws only while the Spaces list holds one; Automations still
+// carves the catalog's automation-born roots, because that board's wire
+// isn't something this client can read yet.
 inline const std::vector<SavedView>& built_ins() {
     const auto make = [](std::string_view id, const char* name,
                          const char* glyph, Scope scope, Attention attention,

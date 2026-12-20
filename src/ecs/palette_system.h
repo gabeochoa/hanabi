@@ -585,6 +585,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             rows.push_back(std::move(r));
         }
         for (const auto& v : Settings::get().saved_views().shelves()) {
+            if (v.id == "spaces" && !spaces_hold_data(app)) continue;
             Row r;
             r.kind = Kind::View;
             r.id = "view:" + v.id;

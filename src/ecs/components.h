@@ -53,6 +53,8 @@
 #include "layout_tree.h"
 #include "inbox_sync_driver.h"
 #include "../ui/snooze_custom_flow.h"
+#include "../ui/catalog_boards.h"
+#include "../ui/scroll_memory.h"
 #include "transcript_cache.h"
 #include "search_index_state.h"
 #include "warm_state.h"
@@ -93,6 +95,7 @@ enum class EscapeIntent {
     None,
     CloseArtifactViewer,
     ClosePalette,
+    CloseBoardPanel,
     SidebarSearch,
     CloseContextMenu,
     CloseRename,
@@ -125,6 +128,7 @@ enum class ActivateIntent {
     Ask,
     ListCursor,
     ContextMenu,
+    BoardPanel,
 };
 
 // What Up/Down mean on THIS frame. Read once by ArrowSystem (arrow_system.h)
@@ -1144,6 +1148,10 @@ struct AppComponent : public afterhours::BaseComponent {
     std::vector<api::spaces::Space> spaces;
     std::uint64_t spacesRevision = 0;
     bool spacesRequested = false;
+    // Answered, as against not asked or refused: only an answered list may
+    // say a Space left it or that there are no Spaces at all.
+    bool spacesLoaded = false;
+    std::string spacesError;
     std::future<api::Result<std::vector<api::spaces::Space>>> spacesFuture;
     std::string memoryNewKeyDraft;
     int settingsFocusZone = 0;  // 0 search, 1 nav/results, 2 content
@@ -1243,6 +1251,39 @@ struct AppComponent : public afterhours::BaseComponent {
         std::vector<std::string> hitIds;
     };
     std::map<std::string, SearchPanel> searchPanels;
+    // The catalog boards (ui/catalog_boards.h). One cached derivation for
+    // every board, keyed by everything it read, because the menu asks
+    // whether Catch Up and Live Agents hold anything on every frame and a
+    // catalog of thousands isn't a per-frame scan. The rows inside are
+    // pointers into the catalogs, safe for exactly as long as the revisions
+    // in the key stand.
+    struct CatalogBoards {
+        std::string key;
+        hanabi::boards::Options options;
+        std::vector<hanabi::boards::Stop> catchQueue;
+        std::vector<hanabi::boards::LiveRow> live;
+        std::vector<hanabi::boards::SpaceCard> spaces;
+        std::vector<hanabi::boards::NodeRow> nodes;
+        // The two floating panels. Neither is modal: catching up happens
+        // in the thread the walk opens, so opening one hands the keyboard
+        // to the thread and leaves the panel exactly where it was.
+        bool catchOpen = false;
+        bool liveOpen = false;
+        bool catchKeyboard = false;
+        bool liveKeyboard = false;
+        hanabi::boards::Walk walk;
+        struct RosterState {
+            std::string key;
+            hanabi::boards::Roster roster;
+            bool finishedOpen = false;
+        };
+        std::map<std::string, RosterState> rosters;  // by conversation
+        hanabi::ui::ScrollMemory spacesScroll;
+        hanabi::ui::ScrollMemory spaceScroll;
+        hanabi::ui::ScrollMemory nodesScroll;
+        hanabi::ui::ScrollMemory rosterScroll;
+    };
+    CatalogBoards boards;
     // The custom view editor sheet. The query text is the one state: chips
     // and filter rows are a view of it, never separate state that can drift.
     struct ViewEditor {
@@ -1549,6 +1590,8 @@ struct AppComponent : public afterhours::BaseComponent {
     std::vector<api::NodeInfo> nodeRoster;
     bool nodeRosterLoaded = false;
     std::string nodeRosterError;
+    std::uint64_t nodeRosterRevision = 0;
+    std::int64_t nodeRosterReadAt = 0;  // unix seconds; 0 = never answered
     std::future<api::Result<std::vector<api::NodeInfo>>> nodeRosterFuture;
     // The deployment's model menu (the `models` command): see model_menu_cache.h.
     model::ModelMenuCache modelMenu;

@@ -78,6 +78,7 @@
 #include "ecs/layout_import.h"
 #include "ecs/auth_system.h"
 #include "ecs/new_thread.h"
+#include "ecs/catalog_board_data.h"
 #include "ecs/command_system.h"
 #include "ecs/palette_system.h"
 #include "ecs/view_editor.h"
@@ -612,6 +613,9 @@ static void setup_app_state() {
         !sv.empty() && Settings::get().saved_views().find(sv) != nullptr)
         app.savedViewId = sv;
     app.sidebarPanel = Settings::get().get_sidebar_panel();
+    // Spaces is a pane now rather than a carve, so a stored Spaces panel
+    // from an older build lands on Home instead of lighting nothing.
+    if (app.sidebarPanel == "spaces") app.sidebarPanel = "home";
     for (const auto& key : Settings::get().get_collapsed_sections())
         app.collapsedFolders.insert(key);
     // WARM-OPEN the restored active thread from the disk cache RIGHT NOW,
@@ -996,23 +1000,7 @@ static void post_frame_work() {
             ecs::model::VisibilityRules alertRules;
             alertRules.showHidden = Settings::get().get_show_hidden_sessions();
             alertRules.hidePattern = Settings::get().get_hide_sessions_matching();
-            // Threads a snooze still parks, under the wake rules the row menu
-            // reads. The store is small, so this runs per frame and the counts
-            // key below notices a wake without waiting for a catalog poll.
-            const auto parked_snoozes = [&] {
-                std::set<std::string> out;
-                const std::int64_t inboxNow = capture_clock::inbox_now();
-                for (const auto& [id, entry] : app.inbox.store.entries()) {
-                    const api::SessionSummary* sum = app.find_summary(id);
-                    if (hanabi::snooze_wake::due_at(
-                            entry.snoozed_until, entry.snoozed_at, inboxNow,
-                            sum != nullptr ? sum->last_run_complete_unix_ms : std::nullopt,
-                            sum != nullptr ? sum->last_event_unix_ms : std::nullopt))
-                        out.insert(id);
-                }
-                return out;
-            };
-            const std::set<std::string> snoozedNow = parked_snoozes();
+            const std::set<std::string> snoozedNow = ecs::parked_snoozes(app);
             // A question parking mid-run doesn't move the catalog row, so the
             // asks carry their own signature into every key below. Open
             // threads only, which keeps this cheap.
@@ -2120,10 +2108,15 @@ static void apply_test_knobs(ecs::AppComponent* app) {
         std::string vs(v);
         if (vs == "starred") vs = "pinned";
         static const char* kPanels[] = {"home", "blocked", "review", "pinned",
-                                        "archived", "snoozed", "automations", "spaces"};
+                                        "archived", "snoozed", "automations"};
         bool panel = false;
         for (const char* id : kPanels) panel = panel || vs == id;
-        if (panel) {
+        if (vs == "spaces" && ecs::spaces_hold_data(*app)) {
+            app->requestOpenTab =
+                ecs::model::surface_tab_id(ecs::model::Surface::Spaces);
+            app->requestOpenTabKeep = true;
+            app->view = ecs::SmartView::Chat;
+        } else if (panel) {
             app->sidebarPanel = vs;
             app->savedViewId.clear();
             app->view = ecs::SmartView::Home;

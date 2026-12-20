@@ -9,6 +9,7 @@
 #include "../settings.h"
 #include "../text_zoom.h"
 #include "components.h"
+#include "catalog_board_data.h"
 #include "bug_report_open.h"
 #include "surface_tabs.h"
 #include "thread_model.h"
@@ -58,6 +59,13 @@ inline void select_view(AppComponent& app, LayoutComponent* layout,
     const auto* view = Settings::get().saved_views().find(id);
     if (view == nullptr) return;
     if (view->builtIn) {
+        if (id == "spaces") {
+            if (!spaces_hold_data(app)) return;
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Spaces);
+            app.requestOpenTabKeep = true;
+            app.view = SmartView::Chat;
+            return;
+        }
         if (id == "settings") {
             app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
             app.requestOpenTabKeep = true;
@@ -79,6 +87,12 @@ inline void select_view(AppComponent& app, LayoutComponent* layout,
 }
 
 inline std::string current_view_id(const AppComponent& app) {
+    // A board leaves the sidebar selection alone, so the pane is what says
+    // the reader is on Spaces. Without this, stepping forward landed on
+    // Spaces for good.
+    const auto showing = model::surface_of(app.pane().selectedId);
+    if (showing == model::Surface::Spaces || showing == model::Surface::Space)
+        return "spaces";
     return app.savedViewId.empty() ? app.sidebarPanel : app.savedViewId;
 }
 

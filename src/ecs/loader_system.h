@@ -1451,10 +1451,12 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             if (r.ok) {
                 app.nodeRoster = std::move(r.value);
                 app.nodeRosterError.clear();
+                app.nodeRosterReadAt = capture_clock::inbox_now();
             } else {
                 app.nodeRoster.clear();
                 app.nodeRosterError = r.error;
             }
+            ++app.nodeRosterRevision;
         }
         if (app.nodeAttachFuture.valid() &&
             app.nodeAttachFuture.wait_for(std::chrono::seconds(0)) ==
