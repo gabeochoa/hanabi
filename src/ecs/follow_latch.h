@@ -100,6 +100,7 @@ struct FollowMemory {
     float prevOffset = -1.0f;  // -1 = no previous frame yet
     float prevTarget = -1.0f;
     float prevMaxScroll = -1.0f;
+    bool streaming = false;    // a local turn was streaming here last frame
 };
 
 // This frame's scroll state, read off HasScrollView.
@@ -155,6 +156,40 @@ inline FollowVerdict step_follow_latch(FollowMemory& mem,
 
     v.follow = mem.follow;
     return v;
+}
+
+// Whether this frame pins to the bottom at all.
+//
+// Streaming is deliberately not a term here. It used to be one outright, and
+// that made the latch irrelevant for the whole of a local turn: a reader
+// couldn't scroll up to reread while a reply arrived, in the pane that sent
+// it or in an unfocused pane showing the same thread. An explicit scroll --
+// Jump to Start, a find match, a page key, a day step -- outranks the pin in
+// the same way, because the latch is stepped against last frame's offset and
+// a reader sitting at the bottom re-arms it on the very frame their jump
+// replaces the anchor. Without the override term, Jump to Start did nothing
+// from the position readers are usually in.
+struct PinInput {
+    bool findDriving = false;
+    bool scrollOverride = false;
+    bool wantOpenBottom = false;
+    bool follow = false;
+};
+inline bool pin_to_bottom(const PinInput& in) {
+    return !in.findDriving && !in.scrollOverride &&
+           (in.wantOpenBottom || in.follow);
+}
+
+// A send starting arms the latch once, so the turn the reader just asked for
+// still brings its pane to the bottom. Only the pane that owns the stream,
+// only on the rising edge, and never over an explicit scroll in the same
+// frame: after that the latch is the reader's again, and scrolling up during
+// the reply breaks it like any other scroll.
+inline void note_streaming(FollowMemory& mem, bool streaming, bool ownsStream,
+                           bool scrollOverride) {
+    if (streaming && !mem.streaming && ownsStream && !scrollOverride)
+        mem.follow = true;
+    mem.streaming = streaming;
 }
 
 // The pane pinned itself to the end this frame and wrote both fields. Record

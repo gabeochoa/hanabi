@@ -266,6 +266,57 @@ static void test_a_short_thread_is_always_at_the_end() {
     CHECK(std::fabs(m::follow_end({0.0f, 0.0f, 600.0f, 200.0f})) < 0.001f);
 }
 
+// Jump to Start from the bottom, which is where readers usually are. The
+// header breaks the latch and replaces the anchor, then the latch steps
+// against an offset that is still at the end and re-arms itself -- so the
+// pin has to let the explicit scroll win, or the button does nothing.
+static void test_an_explicit_jump_outranks_the_pin() {
+    std::printf("test_an_explicit_jump_outranks_the_pin\n");
+    m::FollowMemory mem;
+    mem.follow = false;  // the header's half of Jump to Start
+    const auto v = m::step_follow_latch(mem, {kEnd, kEnd, kViewH, kContentH});
+    CHECK(v.follow);     // re-armed off last frame's offset, as it must be
+    CHECK(!m::pin_to_bottom({false, true, false, mem.follow}));
+    CHECK(!m::pin_to_bottom({false, true, true, true}));
+    CHECK(!m::pin_to_bottom({true, false, true, true}));
+    CHECK(m::pin_to_bottom({false, false, true, false}));
+    CHECK(m::pin_to_bottom({false, false, false, true}));
+    CHECK(!m::pin_to_bottom({false, false, false, false}));
+}
+
+// A send arms the latch once. The reply arriving after it doesn't, so a
+// reader who scrolls up during the turn stays scrolled up -- and a pane
+// that didn't send the turn is never armed at all.
+static void test_a_send_arms_the_latch_once_and_the_stream_does_not_hold_it() {
+    std::printf("test_a_send_arms_the_latch_once_and_the_stream_does_not_hold_it\n");
+    m::FollowMemory mem;
+    mem.follow = false;  // reading history when the send starts
+    m::note_streaming(mem, true, true, false);
+    CHECK(mem.follow);
+    // The reader wheels up while it streams.
+    m::step_follow_latch(mem, {kEnd, kEnd, kViewH, kContentH});
+    const auto up = m::step_follow_latch(
+        mem, {kEnd - 300.0f, kEnd - 300.0f, kViewH, kContentH});
+    CHECK(!up.follow);
+    m::note_streaming(mem, true, true, false);
+    CHECK(!mem.follow);
+    CHECK(!m::pin_to_bottom({false, false, false, mem.follow}));
+    // The next send is a new rising edge.
+    m::note_streaming(mem, false, true, false);
+    m::note_streaming(mem, true, true, false);
+    CHECK(mem.follow);
+
+    m::FollowMemory neighbour;
+    neighbour.follow = false;
+    m::note_streaming(neighbour, true, false, false);
+    CHECK(!neighbour.follow);
+
+    m::FollowMemory jumping;
+    jumping.follow = false;
+    m::note_streaming(jumping, true, true, true);
+    CHECK(!jumping.follow);
+}
+
 int main() {
     std::printf("=== follow latch ===\n");
     test_a_fresh_thread_opens_following();
@@ -278,6 +329,8 @@ int main() {
     test_a_direct_offset_write_breaks_the_latch();
     test_jitter_does_not_break_the_latch();
     test_a_short_thread_is_always_at_the_end();
+    test_an_explicit_jump_outranks_the_pin();
+    test_a_send_arms_the_latch_once_and_the_stream_does_not_hold_it();
 
     if (g_failures) {
         std::printf("%d failed\n", g_failures);

@@ -5600,8 +5600,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         //     (newest message). This is driven by pane.scrollBottomPending, set
         //     ONLY in the new-tab open path (switching to an already-open tab
         //     does NOT set it, so that tab keeps its scroll position).
-        //   * While a thread is streaming here, or the user is already AT the
-        //     bottom, keep them pinned as new messages arrive.
+        //   * While the reader is following the bottom, keep them pinned as
+        //     new messages arrive. A send starting arms that latch once; the
+        //     stream itself doesn't hold it.
         //   * If the user scrolled UP, leave their position alone.
         // scrollBottomPending is cleared only once we've actually pinned
         // against REAL laid-out content (content_size known) — the first render
@@ -5723,14 +5724,27 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
 
-        // Pin to bottom on a first-open, while streaming here, or whenever the
-        // follow-latch is engaged (user hasn't scrolled up).
+        // An explicit scroll also breaks the latch here, rather than leaving
+        // next frame's step to infer it from the offset drop: that step
+        // refuses to break on a shrinking thread, and measuring the rows at
+        // the top of a jump can shrink the total by more than the jitter
+        // band. The pane then pinned itself back to the bottom one frame
+        // after Jump to Start had apparently worked.
+        if (s_scrollOverride) s_follow = false;
+        // The send's rising edge, read in the scroll path rather than the
+        // composer's: this is the frame that knows whether an explicit
+        // scroll replaced the anchor first (follow_latch.h).
+        model::note_streaming(latch, streamingHere,
+                              pane_index(app, pane) == app.streamPaneIndex,
+                              s_scrollOverride);
+        // Pin to bottom on a first-open, or whenever the follow-latch is
+        // engaged (the reader hasn't scrolled up).
         const bool atBottom = s_follow || nearEnd;
         // Find owns the scroll while it is open with a query: the bottom-pin
         // would drag the view back off the match the moment it landed.
         const bool findDriving = pane.findOpen && !findQ.text.empty();
-        const bool pinBottom =
-            !findDriving && (wantOpenBottom || streamingHere || s_follow);
+        const bool pinBottom = model::pin_to_bottom(
+            {findDriving, s_scrollOverride, wantOpenBottom, s_follow});
         if (pinBottom && n > 0) {
             // Following: a BOTTOM anchor on the last row, resolved after the
             // row is measured this frame, so a token that grows it keeps its
