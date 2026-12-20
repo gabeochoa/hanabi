@@ -2195,8 +2195,8 @@ static void test_launch_policy_admits_only_the_headless_e2e_entry() {
         CHECK(!b.admitted && b.reason.find(std::string("'") + bad + "'") != std::string::npos);
     }
 }
-static void test_artifact_sniff_names_only_drawable_types() {
-    std::printf("test_artifact_sniff_names_only_drawable_types\n");
+static void test_artifact_sniff_names_what_the_bytes_are() {
+    std::printf("test_artifact_sniff_names_what_the_bytes_are\n");
     namespace sn = hanabi::artifact_sniff;
     CHECK(sn::media_type(std::string("\x89PNG\r\n\x1a\n....", 12)) == "image/png");
     CHECK(sn::media_type("\xFF\xD8\xFF\xE0tail") == "image/jpeg");
@@ -2205,7 +2205,7 @@ static void test_artifact_sniff_names_only_drawable_types() {
     CHECK(sn::media_type("RIFF....WAVEfmt ") == "audio/wav");
     CHECK(sn::media_type("ID3\x04....") == "audio/mpeg");
     CHECK(sn::media_type("....ftypM4A ") == "audio/mp4");
-    CHECK(sn::media_type("%PDF-1.7") == "");
+    CHECK(sn::media_type("%PDF-1.7") == "application/pdf");
     CHECK(sn::media_type("") == "");
     CHECK(sn::usable("image/png") && !sn::usable("application/octet-stream") &&
           !sn::usable("text/plain") && !sn::usable(""));
@@ -2499,7 +2499,7 @@ int main() {
     test_export_title_is_the_catalog_title_else_eight_id_characters();
     test_export_payload_is_absent_for_a_detached_target_even_with_cache_and_another_pane_live();
     test_launch_policy_admits_only_the_headless_e2e_entry();
-    test_artifact_sniff_names_only_drawable_types();
+    test_artifact_sniff_names_what_the_bytes_are();
     test_copy_and_export_keep_the_artifact_line_hidden_or_not();
     test_access_follows_every_attach_even_when_the_slot_snapshot_is_older();
     test_mock_create_records_the_launch_tuning_and_send_ignores_it();
