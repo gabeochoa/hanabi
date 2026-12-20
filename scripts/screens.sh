@@ -715,6 +715,23 @@ capture 164_companion_roster_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=report HANABI
 capture_sized 165_companion_task_light "1440 x 900" '{"window_width":1440,"window_height":900,"open_tabs":["t1"],"active_tab":"t1","theme":"light"}' HANABI_WIN_W=1440 HANABI_WIN_H=900 HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion-task
 capture_sized 166_companion_task_split_1440_dark "1440 x 900" '{"window_width":1440,"window_height":900,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}' HANABI_WIN_W=1440 HANABI_WIN_H=900 HANABI_OPEN=t1 HANABI_TEST_OVERLAY=companion-task
 
+# The message fixture (api/message_fixture.h) at a 720pt pane, tall enough
+# for the whole transcript: flat ground for shape, the backdrop for the
+# metadata halo, and runs uncompressed so the collapsed thinking and tool
+# rows are in frame.
+MSG_FLAT_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_FLAT_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","visual_migration":1,"fold_long_messages":false}'
+MSG_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","visual_migration":1,"fold_long_messages":false}'
+MSG_WORK_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","compress_runs":false,"visual_migration":1,"fold_long_messages":false}'
+MSG_WORK_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","compress_runs":false,"visual_migration":1,"fold_long_messages":false}'
+capture_sized 167_messages_flat_dark "1024 x 1750" "$MSG_FLAT_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 168_messages_flat_light "1024 x 1750" "$MSG_FLAT_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 169_messages_backdrop_dark "1024 x 1750" "$MSG_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 170_messages_backdrop_light "1024 x 1750" "$MSG_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 171_messages_work_dark "1024 x 1750" "$MSG_WORK_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 172_messages_work_light "1024 x 1750" "$MSG_WORK_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+
 listing && exit 0
 
 echo

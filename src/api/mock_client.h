@@ -4,6 +4,7 @@
 #include "create_title.h"
 #include "mock_faults.h"
 #include "mock_journal.h"
+#include "message_fixture.h"
 #include "mock_scale.h"
 #include "drafts_wire.h"
 
@@ -3323,7 +3324,7 @@ class MockClient : public Client {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
         "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO",   "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
-        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_DATES_DEMO",
+        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_DATES_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_FOLDER_DEMO",
@@ -5366,6 +5367,49 @@ class MockClient : public Client {
                 {"rw8",Role::Assistant,"Nothing about the cap changed. The helper still stops at 30 seconds, and the narrow suite passed.",hrs_ago(1),""}};
             r.messages.back().run_outcome="completed";
             v.push_back(std::move(r));
+        }
+
+        // MESSAGE FIXTURE: the one synthetic transcript in
+        // api/message_fixture.h, seeded only when a capture asks for it.
+        // Stamps walk forward from three hours ago in the capture's own
+        // frame, so footers and the run header read the same on every run.
+        if (const char* mf = std::getenv("HANABI_MESSAGE_FIXTURE_DEMO");
+            mf && *mf && std::string(mf) != "0") {
+            namespace fix = hanabi::message_fixture;
+            const int64_t t0 = hrs_ago(3);
+            Session s;
+            s.summary = calm("rmessages", fix::kTitle, t0 + 5400, "active",
+                             ThreadState::Unknown, "message fixture");
+            Message think{"mf4", Role::Assistant, fix::kThinking, t0 + 1800,
+                          "thinking"};
+            think.kind = EventKind::Thinking;
+            think.thinking_duration_ms = 8000;
+            Message a{"mf5", Role::Tool, fix::kToolRead, t0 + 1860, "read"};
+            a.kind = EventKind::ToolCall;
+            a.tool_result = fix::kToolReadOut;
+            a.tool_status = "completed";
+            a.tool_duration_ms = 1200;
+            a.tool_intent_ms = a.created_at * 1000;
+            a.tool_settled_ms = a.tool_intent_ms + 1200;
+            Message b{"mf6", Role::Tool, fix::kToolBash, t0 + 1920, "bash"};
+            b.kind = EventKind::ToolCall;
+            b.tool_result = fix::kToolBashOut;
+            b.tool_status = "completed";
+            b.tool_duration_ms = 4200;
+            b.tool_node = "cli:harvest";
+            b.tool_intent_ms = b.created_at * 1000;
+            b.tool_settled_ms = b.tool_intent_ms + 4200;
+            s.messages = {
+                {"mf1", Role::User, fix::kUserShort, t0, ""},
+                {"mf2", Role::Assistant, fix::kReplyShort, t0 + 600, ""},
+                {"mf3", Role::User, fix::kUserQuote, t0 + 1200, ""},
+                think, a, b,
+                {"mf7", Role::Assistant, fix::kReplyLong, t0 + 3600, ""},
+                {"mf8", Role::User, fix::kUserThanks, t0 + 4800, ""},
+                {"mf9", Role::Assistant, fix::kReplyLast, t0 + 5400, ""},
+            };
+            s.messages.back().run_outcome = "completed";
+            v.push_back(std::move(s));
         }
 
         // DATE FIXTURE: a thread worked across three calendar days, seeded
