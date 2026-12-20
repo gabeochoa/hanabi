@@ -347,7 +347,10 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     app.backendEndpointId = id;
     app.backendError.clear();
     app.backend_label = app.client ? app.client->backend_label() : "none";
-    app.webBaseUrl = endpoint != nullptr ? endpoint->web_base_url : std::string{};
+    // An endpoint's own base, empty included; Mock falls back to the
+    // configured one because it has no endpoint record of its own.
+    app.webBaseUrl = endpoint != nullptr ? endpoint->web_base_url
+                                         : app.backendBaseConfig.web_base_url;
     Settings::get().set_backend_endpoint(id);
 #ifndef AFTER_HOURS_ENABLE_E2E_TESTING
     api::knots::runner_override() =
