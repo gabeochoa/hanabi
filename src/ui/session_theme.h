@@ -10,35 +10,56 @@ namespace hanabi::session_theme {
 struct Choice {
     std::string mode;    // "", "light", "dark"
     std::string accent;  // "", or an accent swatch key
-    [[nodiscard]] bool inherits() const { return mode.empty() && accent.empty(); }
+    std::string palette; // "", "classic", "win95" -- the palettes this
+                         // client actually files; named themes it doesn't
+                         // carry can't be invented from two rows of a table
+    [[nodiscard]] bool inherits() const {
+        return mode.empty() && accent.empty() && palette.empty();
+    }
     bool operator==(const Choice&) const = default;
 };
 
 inline bool is_mode(std::string_view s) { return s == "light" || s == "dark"; }
+inline bool is_palette(std::string_view s) { return s == "classic" || s == "win95"; }
 
 inline std::string serialize(const Choice& c) {
     if (c.inherits()) return "";
-    if (c.accent.empty()) return c.mode;
-    if (c.mode.empty()) return c.accent;
-    return c.mode + "+" + c.accent;
+    std::string out;
+    for (const std::string& part : {c.palette, c.mode, c.accent}) {
+        if (part.empty()) continue;
+        if (!out.empty()) out += "+";
+        out += part;
+    }
+    return out;
 }
 
 inline Choice parse(std::string_view s) {
     Choice c;
     if (s.empty() || s == "inherit") return c;
-    const std::size_t plus = s.find('+');
-    const std::string_view a = s.substr(0, plus);
-    const std::string_view b = plus == std::string_view::npos ? std::string_view{} : s.substr(plus + 1);
-    for (std::string_view part : {a, b}) {
-        if (part.empty()) continue;
-        if (is_mode(part)) c.mode = std::string(part);
-        else c.accent = std::string(part);
+    std::size_t at = 0;
+    while (at <= s.size()) {
+        const std::size_t plus = s.find('+', at);
+        const std::string_view part =
+            s.substr(at, plus == std::string_view::npos ? plus : plus - at);
+        if (!part.empty()) {
+            if (is_mode(part)) c.mode = std::string(part);
+            else if (is_palette(part)) c.palette = std::string(part);
+            else c.accent = std::string(part);
+        }
+        if (plus == std::string_view::npos) break;
+        at = plus + 1;
     }
     return c;
 }
 
 inline Choice with_mode(Choice c, std::string_view mode) {
     c.mode = std::string(mode);
+    c.palette.clear();
+    return c;
+}
+inline Choice with_palette(Choice c, std::string_view palette) {
+    c.palette = std::string(palette);
+    c.mode = "light";
     return c;
 }
 
@@ -50,6 +71,7 @@ inline Choice with_accent(Choice c, std::string_view accent) {
 struct Resolved {
     bool light = false;
     std::string accent;
+    std::string palette;
     bool own = false;
 };
 
@@ -57,6 +79,8 @@ inline Resolved resolve(const Choice& session, bool appLight, std::string_view a
     Resolved r;
     r.light = session.mode.empty() ? appLight : session.mode == "light";
     r.accent = session.accent.empty() ? std::string(appAccent) : session.accent;
+    r.palette = session.palette;
+    if (!r.palette.empty()) r.light = true;
     r.own = !session.inherits();
     return r;
 }
@@ -74,6 +98,7 @@ inline std::optional<std::string> picked_key(std::string_view action) {
 inline Choice apply_pick(const Choice& current, std::string_view key) {
     if (key == "inherit") return Choice{};
     if (is_mode(key)) return with_mode(current, key);
+    if (is_palette(key)) return with_palette(current, key);
     if (key == "accent-inherit") return with_accent(current, "");
     return with_accent(current, key);
 }
@@ -81,9 +106,10 @@ inline Choice apply_pick(const Choice& current, std::string_view key) {
 inline std::string label(const Choice& c, std::string_view accentName) {
     if (c.inherits()) return "Theme: Default";
     std::string out = "Theme: ";
-    if (!c.mode.empty()) out += c.mode == "light" ? "Light" : "Dark";
+    if (!c.palette.empty()) out += c.palette == "win95" ? "Windows 95" : "Classic";
+    else if (!c.mode.empty()) out += c.mode == "light" ? "Light" : "Dark";
     if (!c.accent.empty()) {
-        if (!c.mode.empty()) out += " \xc2\xb7 ";
+        if (!c.mode.empty() || !c.palette.empty()) out += " \xc2\xb7 ";
         out += accentName;
     }
     return out;

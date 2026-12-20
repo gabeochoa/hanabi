@@ -44,6 +44,11 @@ int main() {
     r = st::resolve(st::parse("light+green"), false, "violet");
     CHECK(r.light && r.accent == "green");
 
+    CHECK(st::parse("win95").palette == "win95");
+    CHECK(st::serialize(st::apply_pick(none, "win95")) == "win95+light");
+    CHECK(st::resolve(st::parse("win95"), false, "violet").light);
+    CHECK(st::apply_pick(st::parse("win95+light"), "dark") == st::parse("dark"));
+    CHECK(st::label(st::parse("win95"), "") == "Theme: Windows 95");
     CHECK(st::label(none, "") == "Theme: Default");
     CHECK(st::label(st::parse("dark"), "") == "Theme: Dark");
     CHECK(st::label(st::parse("amber"), "Amber") == "Theme: Amber");

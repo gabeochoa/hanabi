@@ -832,13 +832,20 @@ inline const std::string& accent_choice() { return g_accent_choice; }
 
 class PaneScope {
    public:
-    PaneScope(Mode m, const std::string& accent)
-        : savedMode_(g_mode), savedAccent_(g_accent_choice), savedTokens_(t),
+    PaneScope(Mode m, const std::string& accent,
+              const std::string& palette = "")
+        : savedMode_(g_mode), savedPalette_(g_palette),
+          savedAccent_(g_accent_choice), savedTokens_(t),
           savedInPane_(g_in_pane),
-          active_(m != g_mode || accent != g_accent_choice) {
+          wantedPalette_(palette == "win95"     ? Palette::Win95
+                         : palette == "classic" ? Palette::Classic
+                         : g_palette),
+          active_(m != g_mode || accent != g_accent_choice ||
+                  wantedPalette_ != g_palette) {
         g_in_pane = true;
         if (!active_) return;
         g_mode = m;
+        g_palette = wantedPalette_;
         g_accent_choice = accent;
         t = tokens_for(m, g_palette);
         apply_custom();
@@ -847,6 +854,7 @@ class PaneScope {
         g_in_pane = savedInPane_;
         if (!active_) return;
         g_mode = savedMode_;
+        g_palette = savedPalette_;
         g_accent_choice = savedAccent_;
         t = savedTokens_;
     }
@@ -856,9 +864,11 @@ class PaneScope {
 
    private:
     Mode savedMode_;
+    Palette savedPalette_;
     std::string savedAccent_;
     Tokens savedTokens_;
     bool savedInPane_;
+    Palette wantedPalette_;
     bool active_;
 };
 
