@@ -2,12 +2,12 @@
 # folder tool's wire spelling.
 #
 # The registry (src/api/tool_kinds.h) is pinned by its own unit test; this is
-# the other half, that the row actually DRAWS what it classified. The harness
-# cannot see a glyph, so the mark's debug name carries the kind: reaching
-# tool_icon_read IS the assertion that the call was read as a read and drawn
-# with the page mark. A folder tool is named by its kind's word or, unknown,
-# spelled as words; a bare name stays what the fleet calls it (bash is bash).
-# An unknown tool keeps the plain wrench (tool_icon, no suffix). A pile of mixed kinds gives each card its own mark.
+# the other half, that the row actually DRAWS what it classified. It draws no
+# per-tool type icon any more -- the name in mono at full ink already says
+# what the call was, and a list or pencil glyph between the outcome and that
+# name only shuffled every subject right. A folder tool is named by its
+# kind's word or, unknown, spelled as words; a bare name stays what the
+# fleet calls it (bash is bash).
 #
 # settings: {"window_width":1100,"window_height":1400,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TOOLS_DEMO=1 HANABI_OPEN=rtools
@@ -16,10 +16,10 @@ require_thread rtools
 
 # The transcript opens at its foot: the later calls first.
 expect_text "Done."
-assert_ui tool_icon_grep hidden=false
-assert_ui tool_icon_glob hidden=false
-assert_ui tool_icon_agent hidden=false
-assert_ui tool_icon_web hidden=false
+assert_any_ui tool_name text="grep"
+assert_any_ui tool_name text="glob"
+expect_no_ui tool_icon_grep
+expect_no_ui tool_icon_web
 expect_no_text "subagent__inspect"
 expect_no_text "web__fetch"
 assert_any_ui tool_name text="agent"
@@ -27,18 +27,18 @@ expect_text "child 9f1e"
 assert_any_ui tool_name text="web"
 expect_text "https://docs.rs/backoff"
 
-# Unknown stays generic, spelled as words.
-assert_all_ui tool_icon hidden=false
+# Unknown stays generic, spelled as words, with no wrench in front of it.
+expect_no_ui tool_icon
 expect_no_text "weather__forecast_daily"
 expect_text "weather forecast daily"
 
-# The mixed pile folds behind a bare run header with no wrench of its own;
-# opening it gives each full-column card its own mark.
+# The mixed pile folds behind a bare run header; opening it gives each
+# full-column card its own name and outcome.
 click_text "3 steps"
 wait_frames 6
-assert_any_ui tool_icon_read hidden=false
-assert_any_ui tool_icon_shell hidden=false
-assert_any_ui tool_icon_edit hidden=false
+assert_any_ui tool_name text="read"
+assert_any_ui tool_name text="bash"
+assert_any_ui tool_name text="edit"
 
 # Then the earlier calls, above the window.
 mouse_move 700 500
@@ -47,9 +47,8 @@ wait_frames 10
 scroll_wheel 0 400
 wait_frames 10
 expect_text "wire the retry budget into the worker"
-assert_ui tool_icon_read hidden=false
-assert_ui tool_icon_edit hidden=false
-assert_ui tool_icon_write hidden=false
-assert_ui tool_icon_shell hidden=false
+assert_any_ui tool_name text="read"
+assert_any_ui tool_name text="write"
+assert_any_ui tool_name text="bash"
 expect_no_text "MultiEdit"
 assert_any_ui tool_name text="multiedit"

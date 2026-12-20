@@ -9,9 +9,10 @@
 require_thread rmessagelive
 wait_frames 20
 assert_any_ui pane_header_working hidden=false
-expect_text "Working for"
+expect_text "Working for 1m 20s"
 expect_text "4 steps"
-assert_any_ui tool_streaming_dot hidden=false
+assert_any_ui tool_chev hidden=false
+assert_any_ui run_chev hidden=false
 expect_text "taking a while"
 expect_no_ui stream_caret
 expect_no_text "The recount is landing"

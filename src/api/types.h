@@ -425,6 +425,11 @@ struct Message {
     int64_t tool_duration_ms = 0;
     std::string tool_node;
     int64_t thinking_duration_ms = 0;
+    // The reasoning block is still open. Rows can land after it -- a call
+    // the model made while the block was still arriving -- so "nothing
+    // came after it" was never the fact, and inferring it from a running
+    // call would animate settled reasoning in an ordinary run.
+    bool thinking_streaming = false;
     bool tool_background = false;
     int64_t tool_timeout_ms = 0;
     int64_t tool_check_ms = 0;

@@ -25,8 +25,22 @@ assert_any_ui tool_name text="bash"
 assert_any_ui tool_outcome_completed hidden=false
 assert_any_ui tool_outcome_failed hidden=false
 assert_any_ui tool_outcome_running hidden=false
-assert_any_ui tool_streaming_dot hidden=false
+assert_any_ui tool_chev hidden=false
+assert_any_ui run_chev hidden=false
 expect_text "taking a while"
+# The reply below closes the run's header, the finished calls price what
+# came back, and the read earns its Open chip. No red "failed" restates
+# the circled cross, and no type icon stands in front of a name.
+expect_text "Worked for 16s"
+expect_text "23 chars"
+expect_text "51 chars"
+assert_any_ui tool_open_chip hidden=false
+assert_any_ui thinking_streaming_dot hidden=false
+assert_any_ui thinking_elapsed hidden=false
+expect_no_ui tool_icon_read
+expect_text "--field north --late --watch"
+# A reply that's still arriving keeps its time footer.
+assert_any_ui msg_time hidden=false
 expect_text "The recount is landing where the ledger said it would"
 assert_any_ui md_table_cell text="Before noon"
 expect_text "late rows: 21 and count"

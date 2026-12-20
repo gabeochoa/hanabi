@@ -213,6 +213,37 @@ inline float spinner_angle(double seconds, bool reduce_motion = false) {
     return -90.0f + static_cast<float>(turn * 360.0);
 }
 
+// The live marks. A row that's still arriving wears a 3x3 dot grid in
+// the slot its outcome will take, and a row that's only waiting for a
+// page wears three dots in a line. Both are measured off the reference
+// film: 2pt dots on a 4pt pitch for the grid, 4pt dots on a 6pt pitch
+// for the ellipsis. Centres are offsets from the mark's own centre, so
+// a caller can't put the grid in the wrong slot by arithmetic.
+struct DotCentre { float x = 0.0f; float y = 0.0f; };
+inline constexpr float kDotGridPitch = 4.0f;
+inline constexpr float kDotGridRadius = 1.0f;
+inline constexpr DotCentre kDotGrid[9] = {
+    {-4, -4}, {0, -4}, {4, -4}, {-4, 0}, {0, 0},
+    {4, 0},   {-4, 4}, {0, 4},  {4, 4}};
+inline constexpr float kEllipsisPitch = 6.0f;
+inline constexpr float kEllipsisRadius = 2.0f;
+inline constexpr DotCentre kEllipsis[3] = {{-6, 0}, {0, 0}, {6, 0}};
+
+// One dot's share of the pulse, 0..1. The wave runs diagonally across
+// the grid (and along the ellipsis), and a frozen capture phase or
+// Reduce Motion leaves every dot at the same resting share, which is
+// what the reference film caught.
+inline float dot_pulse(DotCentre c, double seconds, bool reduce_motion = false) {
+    if (reduce_motion || seconds == 0.0) return 0.5f;
+    return 0.5f + 0.5f * static_cast<float>(
+                      std::sin(seconds * 4.0 - (c.x + c.y) * 0.35));
+}
+
+// Which tool outcomes change under MM3. Only success does, and it takes
+// the small smile; a failure keeping its circled cross is the point,
+// because a face in the alarm ink would say less than the cross does.
+inline bool mm3_outcome(Outcome o) { return o == Outcome::Completed; }
+
 // Element icons the atlas doesn't honestly carry. Calendar was a clock,
 // person was a hand, warning and error shared a no-entry sign, and
 // delete, edit, undo and reopen all drew the same X.

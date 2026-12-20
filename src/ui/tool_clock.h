@@ -11,6 +11,7 @@
 // screenshot someone has to catch at the right second.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -84,6 +85,41 @@ inline std::string caption(const Timing& t, std::int64_t now_ms) {
     if (t.timeout_ms > 0 && elapsed > t.timeout_ms) {
         if (!out.empty()) out += " \xc2\xb7 ";
         out += "past its " + limit_label(t.timeout_ms) + " limit";
+    }
+    return out;
+}
+
+// Characters, not bytes: a result in another script shouldn't claim
+// three characters for every letter it holds.
+inline std::size_t character_count(std::string_view text) {
+    std::size_t n = 0;
+    for (const unsigned char c : text)
+        if ((c & 0xc0u) != 0x80u) ++n;
+    return n;
+}
+inline std::string grouped(std::size_t n) {
+    const std::string digits = std::to_string(n);
+    std::string out;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        if (i > 0 && (digits.size() - i) % 3 == 0) out += ',';
+        out += digits[i];
+    }
+    return out;
+}
+
+// A settled call's trailing detail: how much came back, then how long
+// it took, in that order. Either fact stands alone when the wire
+// only carried one, and neither is invented -- an empty result with no
+// duration leaves the slot quiet rather than claiming "0 chars".
+inline std::string settled_detail(std::string_view result,
+                                  std::int64_t duration_ms) {
+    std::string out;
+    if (const std::size_t chars = character_count(result); chars > 0)
+        out = grouped(chars) + (chars == 1 ? " char" : " chars");
+    if (duration_ms > 0) {
+        if (!out.empty()) out += " \xc2\xb7 ";
+        out += duration_ms < 1000 ? std::to_string(duration_ms) + "ms"
+                                  : duration(duration_ms);
     }
     return out;
 }

@@ -12,6 +12,8 @@
 // and link cards. Those four had four opinions about what "failed" looks
 // like, and two of them had none.
 
+#include <cstddef>
+
 #include "icons.h"
 #include "status_glyph.h"
 #include "theme.h"
@@ -155,6 +157,29 @@ inline void draw(Shape shape, float cx, float cy, float size, theme::Color c,
             return;
         }
     }
+}
+
+// The dot grid and the ellipsis, in one muted ink. The pulse moves a
+// dot's radius a little rather than its colour, because a primitive
+// can't alpha-blend here and the caller would otherwise have to name
+// the ground under every live row.
+inline void draw_dots(const DotCentre* centres, std::size_t n, float cx,
+                      float cy, float radius, theme::Color c, double seconds,
+                      bool reduce_motion = false) {
+    const float u = viewport::px(1.0f);
+    for (std::size_t i = 0; i < n; ++i) {
+        const float r = radius * (0.78f + 0.44f * dot_pulse(centres[i], seconds, reduce_motion));
+        afterhours::draw_ring_segment(cx + centres[i].x * u, cy + centres[i].y * u,
+                                      0.0f, r * u, 0.0f, 360.0f, 16, c);
+    }
+}
+inline void draw_dot_grid(float cx, float cy, theme::Color c, double seconds,
+                          bool reduce_motion = false) {
+    draw_dots(kDotGrid, 9, cx, cy, kDotGridRadius, c, seconds, reduce_motion);
+}
+inline void draw_ellipsis(float cx, float cy, theme::Color c, double seconds,
+                          bool reduce_motion = false) {
+    draw_dots(kEllipsis, 3, cx, cy, kEllipsisRadius, c, seconds, reduce_motion);
 }
 
 // The one spinner: a quiet track with an accent arc travelling it. Frames

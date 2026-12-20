@@ -92,6 +92,37 @@ int main() {
         CHECK(ws::wake_header(none).empty());
     }
 
+    {
+        // The live run the film caught: thinking at -80s, a read and an
+        // edit that settled, a command that started at -64s and hasn't.
+        // On its own the run is working and its clock runs from its first
+        // row; once a reply lands below it the header closes through the
+        // moment the last call started. Summing calls said 1m 10s in both
+        // frames, which was wrong twice.
+        ws::Facts f;
+        f.runs = 1; f.steps = 4; f.errors = 1;
+        f.active_ms = 70'000; f.streaming = true; f.has_running = true;
+        f.first_ms = 0; f.last_start_ms = 16'000; f.now_ms = 80'000;
+        // first_ms 0 is "no stamp" in the facts, so the fixture stands on
+        // a real instant the way a transcript does.
+        f.first_ms = 1'000'000; f.last_start_ms += f.first_ms; f.now_ms += f.first_ms;
+        CHECK(ws::run_line(f) == "Working for 1m 20s \xe2\x80\x94 4 steps \xc2\xb7 1 error");
+        f.closed = true;
+        CHECK(ws::run_line(f) == "Worked for 16s \xe2\x80\x94 4 steps \xc2\xb7 1 error");
+        // A settled run keeps its active sum, boundary or not: an hour of
+        // gaps between two quick calls isn't an hour of work.
+        ws::Facts g;
+        g.runs = 1; g.steps = 3; g.active_ms = 2'000; g.closed = true;
+        g.first_ms = 1'000'000; g.last_start_ms = g.first_ms + 3'600'000;
+        g.now_ms = g.last_start_ms + 60'000;
+        CHECK(ws::run_line(g) == "Worked for 2s \xe2\x80\x94 3 steps");
+        // A closed wait isn't waiting any more.
+        g.waiting_ms = 90'000;
+        CHECK(ws::run_line(g).starts_with("Worked"));
+        g.closed = false;
+        CHECK(ws::run_line(g).starts_with("Waiting"));
+    }
+
     if (failures == 0) std::printf("OK\n");
     else std::printf("%d FAILURE(S)\n", failures);
     return failures == 0 ? 0 : 1;

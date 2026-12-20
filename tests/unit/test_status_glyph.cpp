@@ -91,6 +91,24 @@ int main() {
     CHECK(icons.size() == 8);
     CHECK(!sg::drawn_icon("search"));  // the atlas carries it honestly
 
+    // The live marks share one geometry: nine dots on a 4pt pitch, three
+    // on a 6pt pitch, every dot at its resting share in a capture or
+    // under Reduce Motion.
+    CHECK(sg::kDotGrid[0].x == -4.0f && sg::kDotGrid[8].x == 4.0f);
+    CHECK(sg::kDotGrid[4].x == 0.0f && sg::kDotGrid[4].y == 0.0f);
+    CHECK(sg::kEllipsis[0].x == -6.0f && sg::kEllipsis[2].x == 6.0f);
+    for (const auto c : sg::kDotGrid) {
+        CHECK(sg::dot_pulse(c, 0.0) == 0.5f);
+        CHECK(sg::dot_pulse(c, 1.7, true) == 0.5f);
+    }
+    CHECK(sg::dot_pulse(sg::kDotGrid[0], 1.0) != sg::dot_pulse(sg::kDotGrid[8], 1.0));
+    // MM3 moves success and nothing else. The pane header used to be the
+    // one thing that changed, which is exactly backwards.
+    CHECK(sg::mm3_outcome(sg::Outcome::Completed));
+    CHECK(!sg::mm3_outcome(sg::Outcome::Failed));
+    CHECK(!sg::mm3_outcome(sg::Outcome::Running));
+    CHECK(!sg::mm3_outcome(sg::Outcome::Cancelled));
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

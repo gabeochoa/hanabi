@@ -51,6 +51,18 @@ int main(){
  CHECK(!tc::failed("bash","failed","nope\n[exit code: 1]"));
  CHECK(tc::failed("bash","failed","[timed out]"));
  CHECK(tc::failed("read","failed","[exit code: 1]"));
+ // A settled call's trailing detail is the film's, character for
+ // character. The results here are the fixture's own, so a byte count
+ // or a duration-only row can't pass by accident.
+ CHECK(tc::settled_detail("north = 412\nsouth = 268",4000)=="23 chars \xc2\xb7 4s");
+ CHECK(tc::settled_detail("notes/harvest-ledger.md is read-only\n[exit code: 1]",2000)=="51 chars \xc2\xb7 2s");
+ CHECK(tc::settled_detail("",4000)=="4s");
+ CHECK(tc::settled_detail("abc",0)=="3 chars");
+ CHECK(tc::settled_detail("",0).empty());
+ CHECK(tc::settled_detail("x",240)=="1 char \xc2\xb7 240ms");
+ CHECK(tc::character_count("\xc3\xa9\xc3\xa9")==2);
+ CHECK(tc::grouped(1234567)=="1,234,567");
+ CHECK(tr::kToolHeaderH==29 && tr::kThinkingHeaderH==27);
 
  api::AskFacts a; a.kind="approval";
  CHECK(api::ask_history::head(a)=="Waiting for approval");

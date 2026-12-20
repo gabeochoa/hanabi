@@ -5646,11 +5646,9 @@ class MockClient : public Client {
                                  "message fixture, live");
                 s.messages = {
                     {"mfl1", Role::User, fix::kLiveUser, now - 90, ""},
-                    // The run starts at -83. Its thinking is still the
-                    // newest reasoning there is, but rows have landed
-                    // after it, and Hanabi has no shape for thinking that
-                    // streams behind a tool call -- the durable row is
-                    // what a capture honestly gets.
+                    // The run starts at -83. Its thinking block is still
+                    // open even though calls have landed after it, which
+                    // the row itself says below.
                     thinking("mfl2", fix::kLiveThinking, now - 80, 0),
                     tool("mfl3", "read", fix::kToolRead, now - 76, now - 72,
                          "completed", fix::kToolReadOut),
@@ -5661,6 +5659,7 @@ class MockClient : public Client {
                     tool("mfl5", "bash", fix::kLiveBash, now - 64, 0,
                          "running", fix::kLiveBashOut),
                 };
+                s.messages[1].thinking_streaming = true;
                 if (live == "reply")
                     s.messages.push_back({"mfl6", Role::Assistant,
                                           fix::kLiveReply, now - 4, ""});
