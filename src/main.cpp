@@ -1165,11 +1165,16 @@ static void app_frame_body() {
             const auto event = hanabi::notify::native_event(
                 lastSeen, now, titles, muted, children, wants, automations);
             const bool quiet = in_quiet_hours_now();
+            // Its own event, because the chime is not under the banner
+            // switches and a finished run beside a blocked one still lands.
+            const auto finished = hanabi::notify::finished_event(
+                lastSeen, now, titles, muted, children, wants.subagents,
+                automations);
             const std::optional<hanabi::session_sound::Tone> tone =
-                event.has_value() ? Settings::get().chime_for(event->id) : std::nullopt;
+                finished.has_value() ? Settings::get().chime_for(finished->id)
+                                     : std::nullopt;
             const auto cue = hanabi::notify::cue_for(
-                quiet ? std::nullopt : event,
-                Settings::get().get_notifications_enabled(), tone.has_value());
+                quiet ? std::nullopt : finished, tone.has_value());
             if (cue.chime && tone) play_tone(*tone);
             if (event.has_value() && !quiet &&
                 Settings::get().get_notifications_enabled()) {
@@ -3304,8 +3309,7 @@ int main(int argc, char* argv[]) {
                                   "probe", "probe"};
         const std::optional<hanabi::session_sound::Tone> tone =
             Settings::get().chime_for(event->id);
-        const auto cue = hanabi::notify::cue_for(
-            event, Settings::get().get_notifications_enabled(), tone.has_value());
+        const auto cue = hanabi::notify::cue_for(event, tone.has_value());
         if (cue.chime && tone) play_tone(*tone);
         printf("%s notifications=%d chime=%d from=%s\n",
                cue.chime ? "chime" : "silent",

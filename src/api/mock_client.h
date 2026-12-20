@@ -218,6 +218,9 @@ class MockClient : public Client {
         // HANABI_MOCK_WEB_PIN_ORDER=<csv> the stored order.
         std::set<std::string> pinned, known;
         std::vector<std::string> pin_order;
+        // The account's synced preferences document, sparse as the route
+        // holds it. Seeded by the HANABI_MOCK_SYNCED_* variables below.
+        nlohmann::json synced = nlohmann::json::object();
     };
     static std::vector<std::string> csv_env(const char* name) {
         std::vector<std::string> out;
@@ -247,6 +250,26 @@ class MockClient : public Client {
         for (const auto& id : csv_env("HANABI_MOCK_WEB_PINS")) m.pinned.insert(id);
         for (const auto& id : csv_env("HANABI_MOCK_WEB_PINS_KNOWN")) m.known.insert(id);
         m.pin_order = csv_env("HANABI_MOCK_WEB_PIN_ORDER");
+        // HANABI_MOCK_AUTOCOMPACT=<n>, HANABI_MOCK_SYNCED_SOUND=<id|off>,
+        // HANABI_MOCK_SYNCED_TURN=<off|background|open>,
+        // HANABI_MOCK_SYNCED_SORT=<order>, HANABI_MOCK_SYNCED_QR=1. The
+        // notifications object also carries fields Hanabi does not model,
+        // because those are what a careless write would clear.
+        using nlohmann::json;
+        if (const char* ac = std::getenv("HANABI_MOCK_AUTOCOMPACT"); ac && *ac)
+            m.synced[pins::kAutocompactKey] = std::atoi(ac);
+        const char* sound = std::getenv("HANABI_MOCK_SYNCED_SOUND");
+        const char* turn = std::getenv("HANABI_MOCK_SYNCED_TURN");
+        if ((sound && *sound) || (turn && *turn)) {
+            json notes{{"meetingReminderLead", 10}, {"inAppWaiting", false}};
+            if (sound && *sound) notes["sound"] = sound;
+            if (turn && *turn) notes["turnComplete"] = turn;
+            m.synced["notifications"] = notes;
+        }
+        if (const char* sort = std::getenv("HANABI_MOCK_SYNCED_SORT"); sort && *sort)
+            m.synced["listView"] = {{"sortOrder", sort}, {"density", "compact"}};
+        if (const char* qr = std::getenv("HANABI_MOCK_SYNCED_QR"); qr && *qr == '1')
+            m.synced["gateOverrides"] = {{"show-qr-code", true}};
         return m;
     }
     static MockFolders& mock_folders() {
@@ -305,26 +328,44 @@ class MockClient : public Client {
             }
             return Result<WebReply>::success({200, json{{"drafts", rows}, {"limit", 50}}.dump()});
         }
+        if (method == "GET" && path == "/api/experiments/catalog") {
+            // Both web-owned rows offered; what the person switched lives in
+            // the synced document below.
+            json rows = json::array();
+            for (const char* slug : {"chief-of-staff", "show-qr-code"})
+                rows.push_back({{"slug", slug},
+                                {"href", std::string("/?settings=experiments&experiment=") + slug}});
+            return Result<WebReply>::success({200, json{{"experiments", rows}}.dump()});
+        }
         if (method == "GET" && path == pins::kPreferencesPath) {
             if (std::getenv("HANABI_MOCK_WEB_PREFS_FAIL") != nullptr)
                 return Result<WebReply>::success({500, R"({"error":"preferences unavailable"})"});
             json reply{{"exists", true}, {"preferences", {{pins::kOrderKey, m.pin_order}}}};
-            // HANABI_MOCK_AUTOCOMPACT=<n>: the account's synced compaction
-            // boundary (the web's Session Defaults).
-            if (const char* ac = std::getenv("HANABI_MOCK_AUTOCOMPACT"); ac && *ac)
-                reply["synced"] = {{pins::kAutocompactKey, std::atoi(ac)}};
+            reply["synced"] = m.synced;
+            reply["synced"][pins::kOrderKey] = m.pin_order;
             return Result<WebReply>::success({200, reply.dump()});
         }
         if (method == "PUT" && path == pins::kPreferencesPath) {
             const json b = json::parse(body.empty() ? "{}" : body, nullptr, false);
-            std::vector<std::string> ids;
-            if (b.is_object() && b.contains(pins::kOrderKey) && b[pins::kOrderKey].is_array())
+            if (!b.is_object()) return Result<WebReply>::success({400, "{}"});
+            // A shallow merge at the top level, exactly as the route does
+            // it: an object a write names is replaced whole.
+            for (const auto& [k, v] : b.items()) m.synced[k] = v;
+            if (b.contains(pins::kOrderKey) && b[pins::kOrderKey].is_array()) {
+                std::vector<std::string> ids;
                 for (const auto& v : b[pins::kOrderKey])
                     if (v.is_string()) ids.push_back(v.get<std::string>());
-            m.pin_order = ids;
-            std::string csv;
-            for (const auto& id : ids) csv += (csv.empty() ? "" : ",") + id;
-            overlay_writes().push_back("order " + csv);
+                m.pin_order = ids;
+                std::string csv;
+                for (const auto& id : ids) csv += (csv.empty() ? "" : ",") + id;
+                overlay_writes().push_back("order " + csv);
+            } else {
+                // Quotes out: a script's arguments cannot carry them, and the
+                // whole body is the claim a script needs to make.
+                std::string flat = b.dump();
+                std::erase(flat, '"');
+                overlay_writes().push_back("preferences " + flat);
+            }
             return Result<WebReply>::success({200, "{}"});
         }
         const json b = json::parse(body.empty() ? "{}" : body, nullptr, false);
