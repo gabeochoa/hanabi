@@ -83,6 +83,21 @@ enum class EventKind {
     Artifact = 13,
     Element = 14,
     RunOutcome = 15,
+    // A question or approval, kept where it arrived. The dock owns
+    // answering while it's pending; this row is the record, and it
+    // outlives the resolution.
+    Ask = 16,
+};
+
+struct AskFacts {
+    std::string kind;    // "approval", or a form
+    std::string tool;
+    std::string action;  // accept / decline / cancel, empty while pending
+    std::string by;      // who settled it, as the wire named them
+    std::string answer;
+    std::string child_session;
+    std::int64_t settled_at = 0;
+    bool operator==(const AskFacts&) const = default;
 };
 
 struct ElementFacts {
@@ -378,6 +393,12 @@ struct Message {
     bool tool_background = false;
     int64_t tool_timeout_ms = 0;
     int64_t tool_check_ms = 0;
+    // The server's own stamps for this call (ui/tool_clock.h). Zero means
+    // the wire didn't carry that fact, never that it happened at the epoch.
+    int64_t tool_intent_ms = 0;
+    int64_t tool_dispatched_ms = 0;
+    int64_t tool_detached_ms = 0;
+    int64_t tool_settled_ms = 0;
     //   tool_input         — the call's raw JSON arguments, kept ONLY for an
     //                        edit or a write (api/session_changes.h folds them
     //                        into the files-changed panel); empty otherwise, so
@@ -425,10 +446,19 @@ struct Message {
     // this line silently reinterprets every one of those literals.
     EventKind kind = EventKind::Text;
     std::string local_id;
+    // Who wrote a user row, when the journal names someone. Empty is the
+    // ordinary case and means the reader; a name without an id still gets
+    // initials, and an id without a name never becomes a letter.
+    std::string author_id;
+    std::string author_name;
+    std::string notice_info;  // a notice's info bag, as written
+    std::string wake_detail;  // the rest of a wake, for its tooltip
     std::vector<Attachment> attachments;
 
     const ArtifactRef& artifact() const { return extras_ ? extras_->artifact : empty_extras().artifact; }
     const ElementFacts& element() const { return extras_ ? extras_->element : empty_extras().element; }
+    const AskFacts& ask() const { return extras_ ? extras_->ask : empty_extras().ask; }
+    AskFacts& ask_mut() { return own_extras().ask; }
     ArtifactRef& artifact_mut() { return own_extras().artifact; }
     ElementFacts& element_mut() { return own_extras().element; }
     bool has_artifact() const { return extras_ && !extras_->artifact.id.empty(); }
@@ -438,6 +468,7 @@ private:
     struct Extras {
         ArtifactRef artifact;
         ElementFacts element;
+        AskFacts ask;
     };
     static const Extras& empty_extras() {
         static const Extras e;
@@ -901,10 +932,13 @@ struct ModelMenuEntry {
     bool is_default = false;    // the model the server runs when a create omits one
     std::string effort_default; // selecting it == not setting effort
     std::vector<std::string> efforts;  // weakest first
+    bool fast = false;
     bool operator==(const ModelMenuEntry&) const = default;
 };
 struct ModelMenuHarness {
     std::string harness;  // HarnessKind token
+    bool offered = true;
+    bool automatic = false;
     std::vector<ModelMenuEntry> models;
     bool operator==(const ModelMenuHarness&) const = default;
 };
@@ -965,8 +999,10 @@ struct SessionOptionsPatch {
     std::optional<std::optional<std::string>> model;
     std::optional<std::optional<std::string>> effort;
     std::optional<std::optional<int>> autocompact_pct;
+    std::string selection;
+    std::optional<bool> fast;
     [[nodiscard]] bool empty() const {
-        return !model.has_value() && !effort.has_value() && !autocompact_pct.has_value();
+        return !model.has_value() && !effort.has_value() && !autocompact_pct.has_value() && selection.empty() && !fast;
     }
     static SessionOptionsPatch set_autocompact(int pct) {
         SessionOptionsPatch p;
@@ -981,6 +1017,7 @@ struct SessionOptionsPatch {
     static SessionOptionsPatch set_model(std::string id) {
         SessionOptionsPatch p;
         p.model = std::optional<std::string>{std::move(id)};
+        p.selection = "manual";
         return p;
     }
     static SessionOptionsPatch unset_model() {
@@ -998,6 +1035,11 @@ struct SessionOptionsPatch {
         p.effort = std::optional<std::string>{};
         return p;
     }
+    static SessionOptionsPatch automatic() {
+        SessionOptionsPatch p; p.selection="automatic";
+        p.model=std::optional<std::string>{}; p.effort=std::optional<std::string>{}; return p;
+    }
+    static SessionOptionsPatch set_fast(bool on){SessionOptionsPatch p;p.fast=on;return p;}
     bool operator==(const SessionOptionsPatch&) const = default;
 };
 
@@ -1084,6 +1126,8 @@ struct Session {
         // attach did not say. Read-only for the session's whole life.
         std::string harness;
         int autocompact_pct = 0;
+        std::string selection;
+        bool fast = false;
     };
     ServingModel model;
 

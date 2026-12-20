@@ -1715,6 +1715,7 @@ class MockClient : public Client {
         ModelMenu menu;
         ModelMenuHarness row;
         row.harness = "native";
+        row.automatic = true;
         for (const auto& key : served_model_keys()) {
             ModelMenuEntry e;
             e.key = key;
@@ -5046,6 +5047,38 @@ class MockClient : public Client {
                  hrs_ago(1), ""},
             };
             v.push_back(std::move(w));
+
+            Session r;
+            r.summary = calm("rwork", "check the retry budget", hrs_ago(1),
+                             "active", ThreadState::Unknown, "work rows fixture");
+            Message user{"rw1", Role::User,
+                "Can you check the retry budget and tell me what changed?", hrs_ago(2), ""};
+            user.attachments.push_back(Attachment{"", "notes.pdf", "application/pdf", "", 0});
+            Message think{"rw2", Role::Assistant,
+                "I should read the helper first, then run the narrow suite.\nThe cap is probably the whole story.",
+                hrs_ago(2)+60, "thinking"};
+            think.kind = EventKind::Thinking; think.thinking_duration_ms = 8000;
+            Message a{"rw3", Role::Tool, "src/retry.cpp", hrs_ago(2)+120, "read"};
+            a.kind=EventKind::ToolCall; a.tool_result="cap = 30000"; a.tool_status="completed";
+            a.tool_duration_ms=1200; a.tool_intent_ms=a.created_at*1000; a.tool_settled_ms=a.tool_intent_ms+1200;
+            Message b{"rw4", Role::Tool, "zig build test", hrs_ago(2)+180, "bash"};
+            b.kind=EventKind::ToolCall; b.tool_result="all suites passed\n[exit code: 0]"; b.tool_status="completed";
+            b.tool_duration_ms=4200; b.tool_node="cli:aspen"; b.tool_intent_ms=b.created_at*1000; b.tool_settled_ms=b.tool_intent_ms+4200;
+            Message notice{"rw5", Role::System,
+                "Memory wasn't loaded for this session, so the agent is working from the conversation alone.\nThe store answered after the attach finished.",
+                hrs_ago(2)+240, "memory_not_loaded"};
+            notice.kind=EventKind::Notice;
+            Message wake{"rw6", Role::System, "The probe finished cleanly.", hrs_ago(2)+300,
+                         "sub-agent 'retry probe' finished (completed)"};
+            wake.kind=EventKind::Delivery; wake.wake_detail="subscription: sub-3\nkind: child";
+            Message ask{"rw7", Role::System, "Which cap should the helper keep?", hrs_ago(2)+360, "AskUserQuestion"};
+            ask.kind=EventKind::Ask; ask.ask_mut().kind="question"; ask.ask_mut().tool="AskUserQuestion";
+            ask.ask_mut().action="accept"; ask.ask_mut().by="user"; ask.ask_mut().answer="Keep 30 seconds.";
+            ask.ask_mut().settled_at=hrs_ago(2)+420;
+            r.messages={user,think,a,b,notice,wake,ask,
+                {"rw8",Role::Assistant,"Nothing about the cap changed. The helper still stops at 30 seconds, and the narrow suite passed.",hrs_ago(1),""}};
+            r.messages.back().run_outcome="completed";
+            v.push_back(std::move(r));
         }
 
         // DATE FIXTURE: a thread worked across three calendar days, seeded

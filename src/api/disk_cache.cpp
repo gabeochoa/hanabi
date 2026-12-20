@@ -366,6 +366,26 @@ json to_json(const Message& m) {
                 // query, and answered it as a VALID query, so no hint said
                 // why. docs/SEARCH.md S4.
                 {"tool_status", m.tool_status},
+                {"tool_result", m.tool_result},
+                {"tool_duration_ms", m.tool_duration_ms},
+                {"tool_node", m.tool_node},
+                {"tool_background", m.tool_background},
+                {"tool_timeout_ms", m.tool_timeout_ms},
+                {"tool_intent_ms", m.tool_intent_ms},
+                {"tool_dispatched_ms", m.tool_dispatched_ms},
+                {"tool_detached_ms", m.tool_detached_ms},
+                {"tool_settled_ms", m.tool_settled_ms},
+                {"author_id", m.author_id},
+                {"author_name", m.author_name},
+                {"notice_info", m.notice_info},
+                {"wake_detail", m.wake_detail},
+                {"ask", json{{"kind", m.ask().kind},
+                             {"tool", m.ask().tool},
+                             {"action", m.ask().action},
+                             {"by", m.ask().by},
+                             {"answer", m.ask().answer},
+                             {"child_session", m.ask().child_session},
+                             {"settled_at", m.ask().settled_at}}},
                 {"element", element_to_json(m.element())},
                 {"run_outcome", m.run_outcome},
                 {"run_note", m.run_note},
@@ -399,6 +419,26 @@ Message message_from_json(const json& j) {
     // means to tool_state_of, so an old file degrades to the old answer
     // rather than to a wrong one.
     m.tool_status = j.value("tool_status", "");
+    m.tool_result = j.value("tool_result", "");
+    m.tool_duration_ms = j.value("tool_duration_ms", (int64_t)0);
+    m.tool_node = j.value("tool_node", "");
+    m.tool_background = j.value("tool_background", false);
+    m.tool_timeout_ms = j.value("tool_timeout_ms", (int64_t)0);
+    m.tool_intent_ms = j.value("tool_intent_ms", (int64_t)0);
+    m.tool_dispatched_ms = j.value("tool_dispatched_ms", (int64_t)0);
+    m.tool_detached_ms = j.value("tool_detached_ms", (int64_t)0);
+    m.tool_settled_ms = j.value("tool_settled_ms", (int64_t)0);
+    m.author_id = j.value("author_id", "");
+    m.author_name = j.value("author_name", "");
+    m.notice_info = j.value("notice_info", "");
+    m.wake_detail = j.value("wake_detail", "");
+    if (j.contains("ask") && j.at("ask").is_object()) {
+        const json& a = j.at("ask");
+        m.ask_mut() = AskFacts{a.value("kind", ""), a.value("tool", ""),
+                               a.value("action", ""), a.value("by", ""),
+                               a.value("answer", ""), a.value("child_session", ""),
+                               a.value("settled_at", (int64_t)0)};
+    }
     m.kind = static_cast<EventKind>(
         j.value("kind", static_cast<int>(EventKind::Text)));
     if (j.contains("element") && j.at("element").is_object())

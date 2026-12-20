@@ -1169,7 +1169,7 @@ static void test_every_event_class_gets_a_row() {
     CHECK(row_of(rows, api::EventKind::Status, "working") != nullptr);
     CHECK(row_of(rows, api::EventKind::Plan, "") != nullptr);
     CHECK(row_of(rows, api::EventKind::Goal, "") != nullptr);
-    CHECK(row_of(rows, api::EventKind::Delivery, "child") != nullptr);
+    CHECK(row_of(rows, api::EventKind::Delivery, "sub-agent 'vis: tab strip, reopened' finished (completed)") != nullptr);
 
     // A node row says WHICH node and WHAT happened to it -- three node events
     // that all read "node" would be no better than dropping two of them.
