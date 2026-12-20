@@ -9,8 +9,8 @@
 // diff or task number -- ranked in palette_rank.h, where the score and the
 // orders are unit-tested. The eight-command cap and the selection that
 // walked off screen were defects, and neither survives: the local list is
-// uncapped, the window follows the cursor, and selection follows a row's
-// identity as results change.
+// uncapped, the results scroll for real under nine rows' worth of panel,
+// and selection follows a row's identity as results change.
 //
 // Afterhours has one window, so this cannot be the reference's
 // nonactivating floating panel that joins full-screen apps: it's the panel
@@ -62,7 +62,10 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         const bool justOpened = app->paletteOpen && !wasOpen_;
         wasOpen_ = app->paletteOpen;
         if (!app->paletteOpen) return;
-        if (justOpened) focusFrames_ = 3;
+        if (justOpened) {
+            focusFrames_ = 3;
+            centerPending_ = true;
+        }
         if (app->escape == EscapeIntent::ClosePalette) {
             close(*app);
             return;
@@ -77,6 +80,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             index = std::clamp(index + app->arrowDelta, 0,
                                static_cast<int>(rows.size()) - 1);
             app->paletteCursorId = rows[static_cast<std::size_t>(index)].id;
+            centerPending_ = true;
         }
         app->paletteIndex = index;
         if (app->activate == ActivateIntent::Palette && !rows.empty()) {
@@ -103,7 +107,10 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                                    : 0.0f;
         float x = contentX + (sw - contentX - kPanelW) * 0.5f;
         x = std::clamp(x, 8.0f, std::max(8.0f, sw - kPanelW - 8.0f));
-        const float y = std::max(8.0f, sh * 0.2f - panelH * 0.18f);
+        // The top a fifth of the way down, clamped inside the window.
+        // The old -18% of the panel had no source and drifted with height.
+        const float y = std::clamp(sh * 0.2f, 8.0f,
+                                   std::max(8.0f, sh - panelH - 8.0f));
         const hanabi::surface::Rect rect{x, y, std::min(kPanelW, sw - 16.0f), panelH};
 
         auto backdrop = button(ctx, mk(uiRoot, 8300),
@@ -179,28 +186,90 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             ctx.set_focus(focusable_field(input.ent()));
         }
         ctx.theme.focus_ring_thickness = 0.0f;  // the panel is the box
-        if (app->paletteQuery != before) {
+        const bool queryChanged = app->paletteQuery != before;
+        if (queryChanged) {
             app->paletteCursorId.clear();
             app->paletteIndex = 0;
+            // Not this frame: `rows` still ranks the old query, so
+            // centring now would aim at a selection about to be replaced.
+            centerPending_ = true;
         }
         divider_line(ctx, panel.ent(), slot++, rect.width);
 
-        // The window follows the cursor, centred where it can be.
-        std::size_t first = 0;
-        if (rows.size() > kVisible) {
-            const long wanted = static_cast<long>(index) - 4;
-            first = static_cast<std::size_t>(std::clamp(
-                wanted, 0L, static_cast<long>(rows.size() - kVisible)));
-        }
+        // A real scroller over the uncapped list, nine rows tall.
+        //
+        // d84935c8 made this a nine-row window that only arrows could
+        // move, and dropped the fades with it: a wheel did nothing and
+        // nothing said more rows waited. The panel height didn't change
+        // -- 9 x 38 = 342, fewer rows at count x 38 + 8 -- but the
+        // content under it is the whole list now. Two spacers stand in
+        // for the rows not built, so the content size, the clamp and
+        // where a row lands are what building 9,000 rows would give,
+        // at the cost of the screenful (the sidebar's row_window rule).
         auto list = div(ctx, mk(panel.ent(), slot++),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(rect.width), pixels(listH)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
+                .with_overflow(Overflow::Scroll, Axis::Y)
                 .with_padding(Padding{.top = pixels(visible == kVisible ? 0.0f : 4.0f),
                                   .bottom = pixels(visible == kVisible ? 0.0f : 4.0f)})
                 .with_transparent_bg()
                 .with_debug_name("palette_results"));
+        hanabi::apply_scroll_prefs(list.ent());
+        hanabi::surface::edge_fades(ctx, panel.ent(), slot++, list.ent(),
+                                    theme::header(), 12, "palette_fades");
+
+        // Selection scrolls to centre, but only when the selection is
+        // what moved -- an arrow, a new query, the open itself. Doing it
+        // every frame is the old window again, with the wheel fighting
+        // the cursor for the same offset.
+        float offset = 0.0f;
+        float target = 0.0f;
+        const float contentH = static_cast<float>(rows.size()) * kRowH;
+        if (list.ent().has<afterhours::ui::HasScrollView>()) {
+            auto& sv = list.ent().get<afterhours::ui::HasScrollView>();
+            if (centerPending_ && !queryChanged) {
+                centerPending_ = false;
+                const float centred =
+                    (static_cast<float>(index) - 4.0f) * kRowH;
+                const float want = std::clamp(
+                    centred, 0.0f, std::max(0.0f, contentH - listH));
+                sv.scroll_offset.y = want;
+                hanabi::set_scroll_target_y(sv, want);
+            }
+            offset = std::clamp(sv.scroll_offset.y, 0.0f,
+                                std::max(0.0f, contentH - listH));
+            // The build runs before ease_scroll, so cover where the
+            // offset is headed as well as where it is -- bounded, or a
+            // fling across the catalog builds the catalog.
+            target = std::clamp(sv.scroll_target.y,
+                                offset - 12.0f * kRowH,
+                                offset + 12.0f * kRowH);
+            target = std::clamp(target, 0.0f,
+                                std::max(0.0f, contentH - listH));
+        }
+        const float builtTop = std::min(offset, target);
+        const float builtBottom = std::max(offset, target) + listH;
+        const std::size_t first = rows.empty() ? 0 : std::min(
+            rows.size() - 1,
+            static_cast<std::size_t>(builtTop / kRowH));
+        const std::size_t last = std::min(
+            rows.size(),
+            static_cast<std::size_t>(
+                (builtBottom + kRowH - 0.01f) / kRowH));
+        const auto spacer = [&](int id, std::size_t count) {
+            if (count == 0) return;
+            div(ctx, mk(list.ent(), id),
+                ComponentConfig{}
+                    .with_size(ComponentSize{
+                        percent(1.0f),
+                        pixels(static_cast<float>(count) * kRowH)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name("palette_row_spacer"));
+        };
+        spacer(2, first);
         if (rows.empty()) {
             div(ctx, mk(list.ent(), 1),
                 ComponentConfig{}
@@ -214,7 +283,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_render_layer(11)
                     .with_debug_name("palette_empty"));
         }
-        for (std::size_t i = first; i < rows.size() && i < first + kVisible; ++i) {
+        for (std::size_t i = first; i < last; ++i) {
             const auto& r = rows[i];
             const bool selected = static_cast<int>(i) == index;
             auto row = div(ctx, mk(list.ent(), 100 + static_cast<int>(i - first)),
@@ -327,6 +396,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                 return;
             }
         }
+        spacer(3, rows.size() - last);
         divider_line(ctx, panel.ent(), slot++, rect.width);
         auto footer = div(ctx, mk(panel.ent(), slot++),
             ComponentConfig{}
@@ -657,6 +727,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     bool wasOpen_ = false;
+    bool centerPending_ = false;
     int focusFrames_ = 0;
     std::string cacheKey_;
     std::vector<hanabi::palette::Row> cache_;
