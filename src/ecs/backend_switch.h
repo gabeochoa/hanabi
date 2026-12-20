@@ -176,6 +176,9 @@ inline void clear_backend_state(AppComponent& app) {
     app.spaces.clear();
     ++app.spacesRevision;
     app.spacesRequested = false;
+    app.spacesLoaded = false;
+    app.spacesError.clear();
+    app.boards = {};
     reset(app.spacesFuture);
     app.paletteOpen = false;
     app.paletteQuery.clear();
@@ -207,6 +210,8 @@ inline void clear_backend_state(AppComponent& app) {
     app.nodeRoster.clear();
     app.nodeRosterLoaded = false;
     app.nodeRosterError.clear();
+    ++app.nodeRosterRevision;
+    app.nodeRosterReadAt = 0;
     reset(app.nodeRosterFuture);
     reset(app.nodeAttachFuture);
     app.nodeAttachSession.clear();

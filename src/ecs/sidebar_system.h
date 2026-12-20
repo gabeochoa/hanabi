@@ -87,6 +87,7 @@
 #include "shell_chrome.h"
 #include "bug_report_open.h"
 #include "snooze_wake.h"
+#include "catalog_board_data.h"
 #include "../ui/field_chrome.h"
 #include "ui_imports.h"
 
@@ -1945,7 +1946,23 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         return picked;
     }
 
+    // A board row appears only while the board holds real data. The Spaces
+    // list is that data here; every other panel carves the catalog itself,
+    // empty catalog included, because an empty list is its answer.
+    static bool panel_draws(const AppComponent& app, const std::string& id) {
+        return id != "spaces" || spaces_hold_data(app);
+    }
+
     void select_panel(AppComponent& app, const std::string& id) {
+        if (id == "spaces") {
+            // A board, not a carve: the pane opens and the sidebar selection
+            // stays exactly where it was.
+            if (!spaces_hold_data(app)) return;
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Spaces);
+            app.requestOpenTabKeep = true;
+            app.view = SmartView::Chat;
+            return;
+        }
         if (id == "settings") {
             app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
             app.requestOpenTabKeep = true;
@@ -3052,23 +3069,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (id == "automations") return "gears";
         if (id == "spaces") return "people";
         return "sliders";
-    }
-
-    // Threads a snooze still parks, under the wake rules the row menu
-    // already reads: due, a message after the snooze, or a settled run
-    // after it all wake the thread back into the live lists.
-    std::set<std::string> parked_snoozes(const AppComponent& app) const {
-        std::set<std::string> out;
-        const std::int64_t now = capture_clock::inbox_now();
-        for (const auto& [id, entry] : app.inbox.store.entries()) {
-            const api::SessionSummary* sum = indexed_summary(id);
-            if (hanabi::snooze_wake::due_at(
-                    entry.snoozed_until, entry.snoozed_at, now,
-                    sum != nullptr ? sum->last_run_complete_unix_ms : std::nullopt,
-                    sum != nullptr ? sum->last_event_unix_ms : std::nullopt))
-                out.insert(id);
-        }
-        return out;
     }
 
     model::VisibilityRules visibility_rules(const AppComponent& app) const {
@@ -4425,8 +4425,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::unordered_map<std::string, int> sectionPages_;
 
     // The locked panels, in the store's order. A panel click carves the
-    // list below it and leaves the main pane where it was; Settings is the
-    // one row that opens a tab, and it's hidden on a fresh install.
+    // list below it and leaves the main pane where it was, except the rows
+    // that are boards: Settings and Spaces open a tab, and Spaces draws
+    // only while the Spaces list actually holds one.
     void render_smart_views(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, bool folded, float panelW) {
         rebuild_parent_index(app);
@@ -4443,7 +4444,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("smart_views"));
         int idx = 1;
         for (const auto& v : Settings::get().saved_views().shelves()) {
-            if (!v.builtIn) continue;
+            if (!v.builtIn || !panel_draws(app, v.id)) continue;
             const int count = v.id == "home" ? counts.home
                               : v.id == "blocked" ? counts.blocked
                               : v.id == "review"  ? counts.review
@@ -4456,10 +4457,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void panel_item(UIContext<InputAction>& ctx, Entity& parent, int idx,
                     const hanabi::views::SavedView& v, int count,
                     AppComponent& app, bool folded, float panelW) {
+        // A board row never lights: it left the sidebar selection alone
+        // when it opened, and two lit rows would say the reader is in two
+        // places. The tab is where the board says it's showing.
         const bool active = v.id == "settings"
                                 ? app.showSettings
-                                : (!app.showSettings && app.savedViewId.empty() &&
-                                   app.sidebarPanel == v.id && !app.subagentSidebarOpen);
+                                : v.id != "spaces" && !app.showSettings &&
+                                      app.savedViewId.empty() &&
+                                      app.sidebarPanel == v.id &&
+                                      !app.subagentSidebarOpen;
         const theme::Color selectedFill = theme::chrome::selected_on(theme::chrome::sidebar());
         const theme::Color ground = active ? selectedFill : theme::chrome::sidebar();
         auto row = div(ctx, mk(parent, 100 + idx),
@@ -4946,7 +4952,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     float measure_column(const AppComponent& app, bool settingsMode) {
         int panels = 0;
         for (const auto& v : Settings::get().saved_views().shelves())
-            if (v.builtIn) ++panels;
+            if (v.builtIn && panel_draws(app, v.id)) ++panels;
         const bool searching =
             !settingsMode &&
             app.searchQuery.find_first_not_of(" \t") != std::string::npos;

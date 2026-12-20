@@ -1,0 +1,22 @@
+# The sub-agent roster pane: the composer chip opens it beside the
+# conversation rather than over it, working lanes stand open, and finished
+# work waits collapsed behind its own count until the reader asks.
+#
+# settings: {"window_width":1180,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 30
+click_ui composer_subagents
+wait_frames 16
+assert_ui roster_pane hidden=false
+expect_text "WORKING (1)"
+assert_ui roster_row_t2s1 hidden=false
+expect_text "Ledger diff scan"
+expect_no_ui roster_row_t2s2
+# The conversation is still there beside it.
+expect_text "needs a decision"
+
+click_ui roster_finished_toggle
+wait_frames 10
+assert_ui roster_row_t2s2 hidden=false
+expect_text "Duplicate-payout check"

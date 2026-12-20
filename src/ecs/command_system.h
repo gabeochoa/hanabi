@@ -9,6 +9,7 @@
 #include "../settings.h"
 #include "../text_zoom.h"
 #include "components.h"
+#include "catalog_board_data.h"
 #include "bug_report_open.h"
 #include "surface_tabs.h"
 #include "thread_model.h"
@@ -58,6 +59,13 @@ inline void select_view(AppComponent& app, LayoutComponent* layout,
     const auto* view = Settings::get().saved_views().find(id);
     if (view == nullptr) return;
     if (view->builtIn) {
+        if (id == "spaces") {
+            if (!spaces_hold_data(app)) return;
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Spaces);
+            app.requestOpenTabKeep = true;
+            app.view = SmartView::Chat;
+            return;
+        }
         if (id == "settings") {
             app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
             app.requestOpenTabKeep = true;
@@ -79,6 +87,12 @@ inline void select_view(AppComponent& app, LayoutComponent* layout,
 }
 
 inline std::string current_view_id(const AppComponent& app) {
+    // A board leaves the sidebar selection alone, so the pane is what says
+    // the reader is on Spaces. Without this, stepping forward landed on
+    // Spaces for good.
+    const auto showing = model::surface_of(app.pane().selectedId);
+    if (showing == model::Surface::Spaces || showing == model::Surface::Space)
+        return "spaces";
     return app.savedViewId.empty() ? app.sidebarPanel : app.savedViewId;
 }
 
@@ -433,6 +447,24 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             // was a chord two apps disagreed about.
             open_bug_report(app, "capture");
             break;
+        case Command::CatchUp:
+            // The command is disabled while the queue is empty, and this
+            // re-checks so a stale chord can't open an empty board. A walk
+            // already under way keeps its place; a fresh open starts one.
+            if (catch_up_holds_data(app)) {
+                if (!app.boards.catchOpen) app.boards.walk.start();
+                app.boards.catchOpen = true;
+                app.boards.catchKeyboard = true;
+                app.boards.liveKeyboard = false;
+            }
+            break;
+        case Command::LiveAgents:
+            if (live_agents_holds_data(app)) {
+                app.boards.liveOpen = true;
+                app.boards.liveKeyboard = true;
+                app.boards.catchKeyboard = false;
+            }
+            break;
         case Command::Count:
             break;
         default: {
@@ -528,6 +560,10 @@ struct System : afterhours::System<> {
             enable(C::SelectPreviousWorkspace,
                    app->workspaces.valid(app->workspaces.previousIndex) &&
                        app->workspaces.previousIndex != app->workspaces.activeIndex);
+            // A board with nothing in it isn't a command that can act, so
+            // the menu greys it and the palette leaves it out entirely.
+            enable(C::CatchUp, catch_up_holds_data(*app));
+            enable(C::LiveAgents, live_agents_holds_data(*app));
             const auto shelves = Settings::get().saved_views().shelves();
             for (int slot = 1; slot <= 9; ++slot)
                 enable(hanabi::shortcuts::command_for_view_slot(slot),

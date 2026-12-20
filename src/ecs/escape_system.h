@@ -48,6 +48,10 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseArtifactViewer;
         else if (app->paletteOpen)
             app->escape = EscapeIntent::ClosePalette;
+        else if (!any_text_field_focused() &&
+                 ((app->boards.catchOpen && app->boards.catchKeyboard) ||
+                  (app->boards.liveOpen && app->boards.liveKeyboard)))
+            app->escape = EscapeIntent::CloseBoardPanel;
         else if (app->rowMenuOpen || app->messageMenuOpen ||
                  (find_singleton<TabStripComponent>() &&
                   find_singleton<TabStripComponent>()->menuOpen))

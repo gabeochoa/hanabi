@@ -476,7 +476,10 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             std::to_string(Settings::get().shortcut_revision()) + ":" +
             std::to_string(app.subagentSidebarOpen) + ":" +
             std::to_string(app.showAutomation) + ":" +
-            std::to_string(Settings::get().saved_views().shelves().size()) + "\x1f" +
+            std::to_string(Settings::get().saved_views().shelves().size()) + ":" +
+            std::to_string(catch_up_holds_data(app)) +
+            std::to_string(live_agents_holds_data(app)) +
+            std::to_string(spaces_hold_data(app)) + "\x1f" +
             app.paletteQuery;
         if (key == cacheKey_) return cache_;
         cacheKey_ = key;
@@ -585,6 +588,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             rows.push_back(std::move(r));
         }
         for (const auto& v : Settings::get().saved_views().shelves()) {
+            if (v.id == "spaces" && !spaces_hold_data(app)) continue;
             Row r;
             r.kind = Kind::View;
             r.id = "view:" + v.id;

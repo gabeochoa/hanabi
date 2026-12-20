@@ -1,0 +1,44 @@
+# Catch Up, from the palette the menu feeds: the longest-waiting stop first
+# with its reason and the agent's own headline, Next and Back stepping the
+# live queue, and Open handing the reader the thread while the panel stays
+# up with the next stop already on the card.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_OVERLAY=palette
+
+wait_frames 20
+click_ui palette_input
+type "catch up"
+wait_frames 10
+expect_text "Catch Up"
+expect_text "View"
+key DOWN
+wait_frames 4
+key ENTER
+wait_frames 12
+assert_ui catch_up_panel hidden=false
+expect_text "row 133 banyan diff gate"
+expect_text "Failed"
+expect_text "the gate failed, nothing landed"
+
+click_ui catch_up_next
+wait_frames 8
+expect_text "import failed twice"
+click_ui catch_up_back
+wait_frames 8
+expect_text "row 133 banyan diff gate"
+
+# Reading a stop puts the next one up on its own, and the panel doesn't
+# close for the click that mattered.
+click_ui catch_up_open
+wait_frames 30
+require_thread r9
+assert_ui catch_up_panel hidden=false
+expect_text "import failed twice"
+
+# The panel's own controls take the keyboard back, and then Escape is its.
+click_ui catch_up_next
+wait_frames 8
+key ESCAPE
+wait_frames 8
+expect_no_ui catch_up_panel

@@ -106,6 +106,11 @@ enum class Command : int {
     ResizePaneDownFine,
     SelectPreviousWorkspace,
     CaptureToKnots,
+    // View > Catch Up… / Live Agents…, unassigned on purpose: the reference
+    // gives neither a chord, because a chord is a claim on the reader's
+    // hands a board the palette lists by name hasn't earned.
+    CatchUp,
+    LiveAgents,
     Count,
 };
 
@@ -598,6 +603,16 @@ inline constexpr std::array<Definition,
          "Capture to Knots",
          "Help",
          {afterhours::keys::F, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
+        {Command::CatchUp,
+         "catch_up",
+         "Catch Up\xe2\x80\xa6",
+         "View",
+         {},},
+        {Command::LiveAgents,
+         "live_agents",
+         "Live Agents\xe2\x80\xa6",
+         "View",
+         {},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty
@@ -606,7 +621,8 @@ inline constexpr bool unassigned_by_default(Command command) {
     return command == Command::ArchiveCurrentConversation ||
            command == Command::ReportBug || command == Command::SearchThreads ||
            command == Command::About || command == Command::ToggleCompanion ||
-           command == Command::DockCompanion;
+           command == Command::DockCompanion || command == Command::CatchUp ||
+           command == Command::LiveAgents;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;

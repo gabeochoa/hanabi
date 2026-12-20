@@ -1,0 +1,35 @@
+# Spaces is a board, not a carve: the sidebar row opens the grid and leaves
+# the sidebar selection where it was, a card opens that Space's page in its
+# own tab with the chats the filing index filed in it, and Back returns to
+# the grid. The counts are the filing's own -- no chat nobody filed appears.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360,t5:2200000000000001
+
+wait_frames 30
+click_text "Spaces" under=sidebar
+wait_frames 12
+assert_ui spaces_pane hidden=false
+expect_text "2 Spaces"
+assert_ui space_card_1593993452358360 hidden=false
+assert_ui space_card_1593993452358360_pinned hidden=false
+expect_text "1 chat"
+expect_text "Admin"
+expect_text "Private"
+expect_text "Infra notes"
+# The sidebar still shows Home: a board doesn't carve the list under it.
+assert_ui sb_panel_selected_home hidden=false
+
+click_ui space_card_1593993452358360_open
+wait_frames 12
+assert_ui space_pane hidden=false
+assert_ui space_chat_t9 hidden=false
+expect_text "kicker-tick"
+expect_no_ui space_chat_t5
+
+click_ui space_back
+wait_frames 12
+assert_ui spaces_pane hidden=false
+click_ui space_card_2200000000000001_settings
+wait_frames 20
+expect_text "Space settings"

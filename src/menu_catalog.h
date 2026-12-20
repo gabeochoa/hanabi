@@ -19,8 +19,8 @@
 //
 // What isn't here isn't an oversight. New Conversation in New Window, Move
 // Tab to New Window, Close Window, mini windows and terminals need windows
-// this client doesn't have; Catch Up, Live Agents, Chat List, Birdwatch,
-// Chief of Staff and the composer lock need their surfaces. A menu item over
+// this client doesn't have; Chat List, Birdwatch, Chief of Staff and the
+// composer lock need their surfaces. A menu item over
 // nothing would be a promise the app can't keep, so those arrive with their
 // commands.
 
@@ -97,7 +97,8 @@ inline const std::vector<Menu>& menus() {
                         cmd(Command::FindPrevious), sep(), cmd(Command::PreviousDay),
                         cmd(Command::NextDay), sep(), cmd(Command::ChooseModel)}});
         Menu view{"View",
-                  {cmd(Command::OpenPalette), cmd(Command::SearchSessions),
+                  {cmd(Command::OpenPalette), cmd(Command::CatchUp),
+                   cmd(Command::LiveAgents), cmd(Command::SearchSessions),
                    cmd(Command::SearchThreads), sep(),
                    cmd(Command::PreviousConversation), cmd(Command::NextConversation),
                    cmd(Command::PreviousUnread), cmd(Command::NextUnread), sep(),

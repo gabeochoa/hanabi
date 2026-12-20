@@ -3,6 +3,7 @@
 #include "../keys.h"
 #include "../ui/activation.h"
 #include "components.h"
+#include "keyboard_focus.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -25,6 +26,11 @@ inline hanabi::activate::Surfaces activate_surfaces(const AppComponent& app,
                  app.planPopoverOpen || app.foldPopoverOpen ||
                  app.nodePopoverOpen || app.changesPopoverOpen;
     out.askFocused = app.askFocused;
+    // A board panel holds the keyboard only while no text field does:
+    // opening a stop hands it to the thread, which is where catching up
+    // actually happens.
+    out.boardPanel = (app.boards.catchOpen && app.boards.catchKeyboard) &&
+                     !any_text_field_focused();
     return out;
 }
 
@@ -69,6 +75,9 @@ struct ActivateSystem : afterhours::System<UIContext<InputAction>> {
                 break;
             case hanabi::activate::Intent::ContextMenu:
                 app->activate = ActivateIntent::ContextMenu;
+                break;
+            case hanabi::activate::Intent::BoardPanel:
+                app->activate = ActivateIntent::BoardPanel;
                 break;
         }
     }

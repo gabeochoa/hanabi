@@ -1,0 +1,24 @@
+# The Nodes allocation tab, from the composer chip's popover: leased compute
+# first, then boxes threads hold that the roster doesn't name, then the rest.
+# A holder is a real catalog row and opens beside the board.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_FOLDER_DEMO=1
+
+require_thread t2
+wait_frames 20
+click_ui composer_nodes
+wait_frames 12
+assert_ui node_popover_board hidden=false
+click_ui node_popover_board
+wait_frames 12
+assert_ui nodes_pane hidden=false
+expect_text "COMPUTE"
+expect_text "devvm48270"
+expect_text "od-7f3a"
+expect_text "NOT ON THE ROSTER"
+expect_text "devvm-aspen"
+expect_text "boulder-mac"
+expect_text "Read at"
+assert_ui nodes_refresh hidden=false
+assert_ui nodes_scope hidden=false

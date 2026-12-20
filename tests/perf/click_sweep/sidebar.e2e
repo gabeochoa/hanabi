@@ -149,7 +149,7 @@ expect_text "Needs me"
 click_text "Home" under=sidebar
 wait_frames 8
 
-# Every panel. Each one recarves the list under it.
+# Every panel. The carves recarve the list under them; Spaces opens its board.
 perf_begin panel_blocked
 click_text "Blocked" under=sidebar
 wait_frames 8
@@ -184,7 +184,7 @@ perf_begin panel_spaces
 click_text "Spaces" under=sidebar
 wait_frames 8
 perf_end
-assert_ui sb_panel_selected_spaces hidden=false
+assert_ui spaces_pane hidden=false
 perf_begin panel_home
 click_text "Home" under=sidebar
 wait_frames 8

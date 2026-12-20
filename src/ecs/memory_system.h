@@ -757,8 +757,12 @@ struct MemorySystem : afterhours::System<AppComponent> {
             auto r = app.spacesFuture.get();
             if (r.ok) {
                 app.spaces = std::move(r.value);
-                ++app.spacesRevision;
+                app.spacesLoaded = true;
+                app.spacesError.clear();
+            } else {
+                app.spacesError = r.error;
             }
+            ++app.spacesRevision;
         }
     }
 };
