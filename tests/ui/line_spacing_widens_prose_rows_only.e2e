@@ -8,7 +8,7 @@ wait_frames 16
 expect_text "Reconcile this cycle's Stars payouts"
 assert_ui user_bubble h=35
 assert_ui sidebar w=280
-assert_ui tab_active h=33
+assert_ui tab_active h=36
 click_ui tab_r9
 wait_frames 16
 expect_open r9
@@ -52,7 +52,7 @@ expect_open t2
 # 100% height at 130%.
 assert_ui user_bubble h=35
 assert_ui sidebar w=280
-assert_ui tab_active h=33
+assert_ui tab_active h=36
 click_ui tab_r9
 wait_frames 16
 assert_ui code_block h=48

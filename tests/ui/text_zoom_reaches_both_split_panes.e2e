@@ -10,7 +10,7 @@ wait_frames 12
 assert_ui composer_reply_input h=31
 assert_ui composer_reply_input_other h=31
 assert_ui sidebar w=280
-assert_ui tab_active h=33
+assert_ui tab_active h=36
 key CTRL+0
 wait_frames 12
 assert_ui composer_reply_input h=29

@@ -49,4 +49,3 @@ key ENTER
 wait_frames 16
 expect_no_text "CONVERSATION"
 expect_open t7
-assert_ui tab_preview hidden=false

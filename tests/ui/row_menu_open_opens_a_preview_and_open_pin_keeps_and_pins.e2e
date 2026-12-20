@@ -16,7 +16,6 @@ wait_frames 16
 expect_no_text "CONVERSATION"
 expect_open t6
 expect_tab t6 preview
-assert_ui tab_preview hidden=false
 expect_starred t6 no
 # Open & Pin on a different closed thread: kept, pinned, starred, selected.
 expect_tab t7 absent

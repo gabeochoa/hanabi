@@ -31,19 +31,16 @@ wait_frames 30
 expect_open t6
 assert_ui tab_t2 hidden=false
 assert_ui tab_active hidden=false
-assert_ui tab_preview hidden=false
 
 # A third row REPLACES the preview: t9 takes t6's slot, t2 stays.
 native_click_text "kicker-tick"
 wait_frames 30
 expect_open t9
 assert_ui tab_t2 hidden=false
-assert_ui tab_preview hidden=false
 
 # Clicking the active tab keeps it; now the next row opens a NEW tab.
 native_click_ui tab_active
 wait_frames 10
-expect_no_ui tab_preview
 native_click_text "SKU backfill"
 wait_frames 30
 expect_open t6

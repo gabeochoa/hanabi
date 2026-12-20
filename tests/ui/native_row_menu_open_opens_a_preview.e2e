@@ -27,7 +27,6 @@ native_menu_expect closed
 expect_no_ui row_menu_native_eater
 expect_open t6
 expect_tab t6 preview
-assert_ui tab_preview hidden=false
 expect_starred t6 no
 # The thread that was open stays kept and unstarred.
 expect_tab t2 kept

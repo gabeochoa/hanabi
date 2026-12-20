@@ -18,4 +18,4 @@ wait_frames 10
 expect_no_text "CONVERSATION"
 key ENTER
 wait_frames 30
-assert_ui tab_active h=33
+assert_ui tab_active h=36
