@@ -2407,8 +2407,7 @@ static std::string hold_note(const ecs::AppComponent& app) {
                   findEntries, ecs::model::transcript_ledgers().slots(),
                   ecs::model::transcript_ledgers().total_rows(),
                   app.outboxRetry.size(), app.pendingSendQueue.size(),
-                  app.streamQueue.size() -
-                      std::min(app.streamCursor, app.streamQueue.size()),
+                  app.streamQueue ? app.streamQueue->pending() : 0,
                   app.streamBuffer.size(),
                   afterhours::EntityHelper::get_entities().size(),
                   hanabi::inline_image::cached_count(),
@@ -2517,7 +2516,10 @@ static int run_mem_ladder(afterhours::SystemManager& sm) {
         app->streamPhase = ecs::AppComponent::StreamPhase::Streaming;
         app->streamMsgIndex = app->panes[0].openSession->messages.size() - 1;
         app->streamBuffer.assign(64 * 1024, 's');
-        app->streamQueue.assign(128, std::string(256, 'q'));
+        app->streamQueue = std::make_shared<ecs::model::StreamQueue>();
+        for (int q = 0; q < 128; ++q)
+            app->streamQueue->push(
+                {ecs::model::StreamItem::Kind::Text, std::string(256, 'q'), "", 0});
     }
     app->searchQuery = "retry";
     pump(static_cast<int>(catalogSize / 8) + 4);
@@ -2534,7 +2536,7 @@ static int run_mem_ladder(afterhours::SystemManager& sm) {
     app->streamDemoHold = false;
     app->streamSessionId.clear();
     app->streamBuffer.clear();
-    app->streamQueue.clear();
+    app->streamQueue.reset();
     app->requestSplitClose = true;
     pump(8);
     ladder.mark("- transient holders released");

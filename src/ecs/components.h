@@ -59,6 +59,7 @@
 #include "search_index_state.h"
 #include "warm_state.h"
 #include "transcript_ledger.h"
+#include "stream_queue.h"
 
 #include "surface_tabs.h"
 #include "workspace_switcher.h"
@@ -1788,11 +1789,12 @@ struct AppComponent : public afterhours::BaseComponent {
     // supports_stream(), the transcript composer routes Send through here
     // instead of the synchronous sendFuture path above (the two are mutually
     // exclusive per turn). One-shot request flag (mirrors requestSendPrompt),
-    // serviced by LoaderSystem. On start the loader appends a User bubble + an
-    // empty Assistant bubble, seeds the token queue from the mock's stream
-    // plan, then drains a few tokens PER FRAME into streamBuffer and rewrites
-    // the live Assistant message's text. On done it finalizes + refreshes the
-    // cache. Deterministic + offline for the mock: no worker thread, no timers.
+    // serviced by LoaderSystem. The loader appends the reader's bubble and an
+    // empty live bubble before it launches the worker, so the thinking row is
+    // on screen while nothing has arrived; the worker's sink pushes deltas
+    // and activity into streamQueue as it hears them, and each frame the
+    // loader drains that queue into the live row. On done it settles the rows
+    // and asks for the authoritative refetch.
     enum class StreamPhase { Idle, Thinking, Streaming, Done };
     std::optional<api::OutgoingMessage> requestStream;
     bool streamActive = false;         // a stream is in flight.
@@ -1809,26 +1811,37 @@ struct AppComponent : public afterhours::BaseComponent {
     // "thinking" state was unphotographable and unscriptable for months. Set
     // only by the headless knob in main.cpp; false in every real run.
     bool streamDemoHold = false;
-    std::string streamBuffer;          // the in-progress assistant text so far.
-    std::vector<std::string> streamQueue;  // remaining ordered text chunks.
-    size_t streamCursor = 0;           // index of the next chunk to drain.
+    std::string streamBuffer;  // the in-progress assistant text so far.
+    // Deltas and activity the worker has heard and the frame has not taken
+    // yet (ecs/stream_queue.h). Shared, because the sink outlives any one
+    // frame and a backend swap must not leave the worker writing into state
+    // the app has thrown away.
+    std::shared_ptr<model::StreamQueue> streamQueue;
+    std::size_t streamTextDrained = 0;  // text deltas taken; the demo cap's count
+    bool streamHasText = false;
+    // What the turn is doing between text deltas: empty while it is thinking,
+    // otherwise the tool label the sink last reported. The live bubble draws
+    // it, so a long tool call does not look like a stalled reply.
+    std::string streamActivity;
     // Index of the live (in-progress) Assistant message inside
-    // openSession->messages, so the loader can rewrite its text each frame.
+    // openSession->messages, for the renderer. The loader re-finds the row by
+    // streamLiveId every frame before it trusts this: a refetch, a prepend
+    // or a pruned queue row can all move an index, and none of them can move
+    // an id.
     size_t streamMsgIndex = 0;
-    // The fully-assembled final Message, remembered so the loader can stamp its
-    // final id/created_at when the drain completes.
-    api::Message streamFinal;
-    // The streamed reply is COLLECTED on a worker thread (not the UI thread) so
-    // a slow-network send never beach-balls the app. The future yields the
-    // ordered text chunks + the final Message; the loader polls it per frame
-    // (non-blocking wait_for(0)) and only begins the visible drain once it is
-    // ready. Mirrors the sendFuture/transcriptFuture async pattern.
-    struct CompactionMarker {
-        std::string id;       // the durable frame's seq; "" on a pre-seq mock
-        std::string summary;
-    };
+    std::string streamLiveId;  // the live bubble's row id, synthetic until settled
+    std::string streamUserId;  // the optimistic user bubble's row id
+    // The row the transcript ended on when the send went out, in the pane
+    // that sent it. Settlement looks for the server's copy of this turn
+    // after it, so an older message with the same words cannot stand in for
+    // this one.
+    std::string streamBaseTailId;
+    // The worker still runs off the UI thread, so a slow-network send never
+    // beach-balls the app. Its future yields what only the end of the turn
+    // knows -- the final message, the failure, the asks and modes it
+    // reported. The reply itself does not wait for it: that rides
+    // streamQueue. Mirrors the sendFuture/transcriptFuture async pattern.
     struct StreamCollected {
-        std::vector<std::string> chunks;
         api::Message finalMsg;
         std::string error;
         api::SendFailureKind failureKind = api::SendFailureKind::Retryable;
@@ -1843,10 +1856,6 @@ struct AppComponent : public afterhours::BaseComponent {
         std::optional<std::vector<std::string>> controlModes;
         bool controlModesUnreadable = false;
         bool controlModesSeen = false;
-        // Every compaction marker the turn journaled, in order: each lands as
-        // its own divider row between the echo and the reply when the drain
-        // begins, the same place the server put it, under the server's id.
-        std::vector<CompactionMarker> compactions;
         // compact_requested keys seen on this stream (with the seq each
         // named): the gesture they answer is settled when the collection
         // lands on the main thread.
@@ -1876,9 +1885,27 @@ struct AppComponent : public afterhours::BaseComponent {
     };
     std::shared_ptr<TransferShared> transfer;
     std::future<StreamCollected> streamCollectFuture;
-    bool streamCollecting = false;      // a worker is gathering the reply.
+    bool streamCollecting = false;  // the worker has not finished the turn yet.
+    // What the worker handed back, held until the queue in front of it has
+    // drained. A demo cap can hold the drain long after the turn ends, and
+    // settling early would photograph a finished reply under a live caret.
+    std::optional<StreamCollected> streamCollected;
     api::OutgoingMessage streamPendingMessage;
     std::string streamPendingSession;   // session the collection targets.
+    // A settled turn whose rows are still synthetic, waiting for the
+    // refetch that carries the server's own. The live socket does not always
+    // name the rows it streamed, so reconcile cannot find them by id and
+    // would append the durable turn under its own preview. The first
+    // refetch that actually contains this turn takes the synthetic pair out
+    // before it lands; until then they are the only copy the reader has.
+    struct StreamSettle {
+        std::string sessionId;
+        std::string userId;
+        std::string liveId;
+        std::string userText;
+        std::string baseTailId;
+    };
+    std::vector<StreamSettle> streamSettles;
 
     // Phase AUTH (device-code login). The flow lives here as an optional so
     // the whole app is unchanged when auth is not configured (authFlow stays

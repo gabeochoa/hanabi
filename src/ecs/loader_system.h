@@ -17,6 +17,7 @@
 #include "../util/prof.h"
 #include "../api/attachments.h"
 #include "../api/compaction.h"
+#include "../api/tool_kinds.h"
 #include "../api/create_outcome.h"
 #include "../api/disk_cache.h"
 #include "../ui/open_fetch.h"
@@ -627,6 +628,56 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         }
     }
 
+    // Take a settled stream's synthetic rows out of this pane when `fresh`
+    // finally carries the server's own turn. The socket does not always name
+    // the rows it streamed, so reconcile cannot match them by id: without
+    // this it appends the durable user, thinking, tool and reply rows under
+    // the preview of themselves. A refetch that has not caught up changes
+    // nothing, because the synthetic pair is still the only copy on screen.
+    static void prune_settled_stream(AppComponent& app, Pane& pane,
+                                     const api::Session& fresh) {
+        if (!pane.openSession || pane.openSession->summary.id != fresh.summary.id)
+            return;
+        for (auto it = app.streamSettles.begin();
+             it != app.streamSettles.end();) {
+            if (it->sessionId != fresh.summary.id) { ++it; continue; }
+            // This turn is the one after the row the transcript ended on at
+            // send time. An older message with the same words is not it, and
+            // a window that no longer reaches that row is searched whole: by
+            // then the turn is the recent one.
+            std::size_t from = 0;
+            for (std::size_t i = 0; i < fresh.messages.size(); ++i)
+                if (!it->baseTailId.empty() &&
+                    fresh.messages[i].id == it->baseTailId)
+                    from = i + 1;
+            bool landed = false;
+            for (std::size_t i = from; i < fresh.messages.size(); ++i)
+                if (fresh.messages[i].role == api::Role::User &&
+                    fresh.messages[i].text == it->userText)
+                    landed = true;
+            if (!landed) { ++it; continue; }
+            auto& msgs = pane.openSession->messages;
+            const std::size_t before = msgs.size();
+            std::erase_if(msgs, [&](const api::Message& m) {
+                return !m.id.empty() &&
+                       (m.id == it->userId || m.id == it->liveId);
+            });
+            if (msgs.size() != before) pane.note_transcript_reset();
+            // Another pane may hold its own copy of the same rows; the settle
+            // stays until no pane does.
+            bool held = false;
+            for (std::size_t i = 0; i < app.active_pane_count(); ++i) {
+                const Pane& other = app.panes[i];
+                if (!other.openSession) continue;
+                for (const auto& m : other.openSession->messages)
+                    if (!m.id.empty() &&
+                        (m.id == it->userId || m.id == it->liveId))
+                        held = true;
+            }
+            it = held ? it + 1 : app.streamSettles.erase(it);
+        }
+    }
+
     // ---- One pane's transcript, from request to painted ---------------------
     // Everything a pane needs done for it each frame: service its open
     // request, poll its disk read, poll its network fetch. It takes the PANE,
@@ -811,6 +862,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                         hanabi::switch_probe::print_fresh(*o);
                 }
                 if (r.ok) {
+                    prune_settled_stream(app, pane, r.value);
                     reconcile_optimistic(pane, r.value);
                     // A fresh attach IS the reconciliation an unconfirmed
                     // options change waits for: the server's own tuning
@@ -2585,6 +2637,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     pane.openSession->summary.id != id)
                     continue;
                 api::Session fresh = r.value;
+                prune_settled_stream(app, pane, fresh);
                 reconcile_optimistic(pane, fresh);
                 // The optimistic carry must not resurrect a queued row as
                 // a bubble; land_refetch prunes by queue id.
@@ -2785,6 +2838,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         }
 
         if (!model::load_older_completion_matches(pane, *completion)) return;
+        prune_settled_stream(app, pane, completion->result.value);
         reconcile_optimistic(pane, completion->result.value);
         app.transcriptCache.put(completion->result.value);
         save_and_trim(app, completion->result.value);
@@ -3369,7 +3423,16 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             // 1) Kick a refetch when this thread's worker flagged activity,
             //    it's not already fetching, and it is due: shown, past the
             //    debounce or just come on screen; hidden, past the catch-up.
-            const bool due = ls.refetch_due(now);
+            // A turn this client is streaming does not also refetch itself.
+            // The socket is already delivering the reply into the live
+            // bubble, and the durable rows behind it would arrive as a
+            // second copy of the same words, in pieces, under the first.
+            // The dirty flag stays up, so the refetch the turn owes at the
+            // end still happens -- that is when thinking and tool rows land
+            // in their real places.
+            const bool streamingThis =
+                app.streamActive && app.streamSessionId == id;
+            const bool due = ls.refetch_due(now) && !streamingThis;
             ls.wasShown = ls.shown;
             if (due) {
                 ls.dirty->store(false);
@@ -3413,7 +3476,10 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 auto r = ls.future.get();
                 ls.pending = false;
                 if (r.refused) app.apply_attach_refusal(id, r.error);
-                if (r.ok) {
+                // Kicked before the send, landed during it: same rule as the
+                // kick above, and the thread stays dirty for the end.
+                if (streamingThis) ls.dirty->store(true);
+                if (r.ok && !streamingThis) {
                     app.clear_attach_refusal(id);
                     bool landedOnPane = false;
                     for (std::size_t paneIndex = 0; paneIndex < app.active_pane_count(); ++paneIndex) {
@@ -3450,6 +3516,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             pane.loadingOlder)
                             continue;
                         api::Session fresh = r.value;
+                        prune_settled_stream(app, pane, fresh);
                         reconcile_optimistic(pane, fresh);
                         apply_local_overlay(fresh.summary);
                         adopt_attach_brakes(app, fresh, /*authoritative=*/true);
@@ -3581,58 +3648,163 @@ struct LoaderSystem : afterhours::System<AppComponent> {
 
     // ---- Streaming reply (Phase STREAM) ----------------------------------
     //
-    // The visible payoff: an assistant reply that fills in token-by-token. The
-    // frame-tick idiom mirrors the async futures above, but the "work" here is
-    // draining a pre-built chunk queue a few tokens PER FRAME — deterministic,
-    // offline for the mock, no worker thread and no timers.
+    // The live bubble exists from the moment the reader sends, and the reply
+    // fills it as the socket delivers it.
     //
-    // START (a streamed send was requested): append a User bubble + an EMPTY
-    // Assistant bubble to the open transcript immediately, then collect the
-    // reply's ordered text chunks up front via send_message_streaming (a sink
-    // that captures deltas into a queue). This keeps the loader backend-generic
-    // — any client that streams (or the default fallback that delivers one
-    // delta) fills the same queue; only the DELIVERY granularity differs.
+    // That was not what this code did for a long time. The worker collected
+    // the whole turn into a vector only its future could hand back,
+    // streamActive turned on after the collect, and the loader then drained
+    // two chunks a frame -- so a real turn showed nothing in the transcript
+    // while it ran and replayed itself once it was over. The thinking phase
+    // could not render at all outside the demos, because the drain ran in
+    // the same call that set it, and the sink dropped thinking and tool
+    // events on the floor.
     //
-    // DRAIN (each subsequent frame): move up to kTokensPerFrame chunks from the
-    // queue into streamBuffer and rewrite the live Assistant message's text, so
-    // the bubble grows. When the queue empties, finalize the message (stamp the
-    // real id/created_at), refresh the cache, and mark the phase Done.
-    void drive_stream(AppComponent& app) {
-        // How many chunks to reveal per frame. >1 so a long reply doesn't take
-        // hundreds of frames, but small enough that the growth is visibly
-        // incremental. A screenshot demo can cap the drain (see below).
-        constexpr size_t kTokensPerFrame = 2;
+    // START: append the reader's bubble and an empty live bubble, then launch
+    // the worker. Its sink pushes every delta and activity event into a
+    // shared queue (ecs/stream_queue.h) as it hears it.
+    //
+    // DRAIN (every frame): take everything the queue holds and fold it into
+    // the live row. A real frame takes the whole queue; pacing the drain
+    // would put the replay back. Only the demo token cap holds any of it.
+    //
+    // FINISH: the future yields what only the end of the turn knows. It is
+    // held until the queue in front of it has drained, then the synthetic
+    // rows settle and the thread owes itself the authoritative refetch --
+    // which is where thinking and tool rows land in their real places, and
+    // where a synthetic pair the socket never named is pruned
+    // (prune_settled_stream).
+    static std::optional<std::size_t> find_stream_row(const Pane& pane,
+                                                      const std::string& id) {
+        if (!pane.openSession || id.empty()) return std::nullopt;
+        const auto& msgs = pane.openSession->messages;
+        for (std::size_t i = msgs.size(); i > 0; --i)
+            if (msgs[i - 1].id == id) return i - 1;
+        return std::nullopt;
+    }
 
-        // --- START (kick): collect the reply on a WORKER THREAD ---
-        // A streamed send used to call send_message_streaming() directly here,
-        // on the UI thread — which blocks the whole app (beachball) for the
-        // entire network round-trip on a real backend. Instead we launch the
-        // collection async and poll it below; the UI stays responsive while the
-        // reply is gathered. The sink captures deltas into a queue; a
-        // non-streaming backend simply yields one delta.
+    static void erase_stream_row(Pane& pane, const std::string& id) {
+        const auto at = find_stream_row(pane, id);
+        if (!at) return;
+        pane.openSession->messages.erase(pane.openSession->messages.begin() +
+                                         static_cast<std::ptrdiff_t>(*at));
+        pane.note_transcript_reset();
+    }
+
+    // The reader's bubble and the live bubble, in this pane, whatever the
+    // transcript has been through since the send. A reader who switched away
+    // and back gets them again with the text so far, because the buffer --
+    // not the pane -- is where the reply lives while it arrives.
+    static bool ensure_stream_rows(AppComponent& app, Pane& pane) {
+        if (!pane.openSession ||
+            pane.openSession->summary.id != app.streamSessionId)
+            return false;
+        const std::size_t first = pane.openSession->messages.size();
+        if (!find_stream_row(pane, app.streamUserId)) {
+            api::Message user;
+            user.role = api::Role::User;
+            user.id = app.streamUserId;
+            user.local_id = app.streamPendingMessage.local_id;
+            user.text = app.streamPendingMessage.text;
+            user.attachments = app.streamPendingMessage.attachments;
+            user.created_at = app.streamStartedAt;
+            user.sync = api::SyncState::Persisting;
+            pane.openSession->messages.push_back(std::move(user));
+        }
+        if (!find_stream_row(pane, app.streamLiveId)) {
+            api::Message live;
+            live.role = api::Role::Assistant;
+            live.id = app.streamLiveId;
+            live.text = app.streamBuffer;
+            live.created_at = app.streamStartedAt;
+            // Locally minted, like the bubble above it: the seq cursor skips
+            // it, and a refetch that has not caught up carries it forward
+            // instead of dropping the reply the reader is watching.
+            live.sync = api::SyncState::Persisting;
+            pane.openSession->messages.push_back(std::move(live));
+        }
+        if (pane.openSession->messages.size() != first)
+            pane.note_transcript_append(
+                first, pane.openSession->messages.size() - first);
+        app.streamMsgIndex = find_stream_row(pane, app.streamLiveId).value_or(0);
+        return true;
+    }
+
+    // What a tool call reads as in the live bubble. The real socket names the
+    // tool, an http endpoint may send a whole label, and neither spelling
+    // belongs on screen untouched.
+    static std::string stream_tool_label(const std::string& payload) {
+        if (payload.empty()) return "Working\xe2\x80\xa6";
+        if (payload.find(' ') != std::string::npos) return payload;
+        return "Running " + api::tool_kinds::display_name(payload) +
+               "\xe2\x80\xa6";
+    }
+
+    void drive_stream(AppComponent& app) {
+        // --- START: the rows first, then the worker ---
+        // send_message_streaming() still runs off the UI thread -- on it, the
+        // whole app beach-balls for the length of the turn. What changed is
+        // that the worker no longer keeps what it hears to itself.
         if (app.requestStream && !app.streamActive &&
             !app.streamCollecting && app.client &&
             !app.requestStream->target.session_id.empty()) {
             api::OutgoingMessage message = std::move(*app.requestStream);
             const std::string id = message.target.session_id;
             app.requestStream.reset();
-            (void)claim_outbox_dispatch(app, id, message);
+            const bool fromOutbox = claim_outbox_dispatch(app, id, message);
             api::disk_cache::outbox_begin_delivery(id, message);
+            const int ownerIndex = app.clamp_pane(message.target.pane_index);
+            Pane& streamPane = app.panes[static_cast<std::size_t>(ownerIndex)];
+            const bool here = streamPane.openSession &&
+                              streamPane.openSession->summary.id == id;
+
+            app.streamActive = true;
             app.streamCollecting = true;
+            app.streamSessionId = id;
             app.streamPendingMessage = message;
             app.streamPendingSession = id;
-            app.streamPaneIndex = app.clamp_pane(message.target.pane_index);
+            app.streamPaneIndex = ownerIndex;
             app.streamPhase = AppComponent::StreamPhase::Thinking;
-            app.streamStartedAt = static_cast<int64_t>(std::time(nullptr));
+            app.streamStartedAt = capture_clock::now();
+            app.streamBuffer.clear();
+            app.streamQueue = std::make_shared<model::StreamQueue>();
+            app.streamTextDrained = 0;
+            app.streamHasText = false;
+            app.streamActivity.clear();
+            app.streamCollected.reset();
+            app.streamBaseTailId =
+                here && !streamPane.openSession->messages.empty()
+                    ? streamPane.openSession->messages.back().id
+                    : std::string();
+            const std::string key = message.local_id.empty()
+                                        ? id + "-" +
+                                              std::to_string(app.streamStartedAt)
+                                        : message.local_id;
+            app.streamUserId = "__stream_user__:" + key;
+            app.streamLiveId = "__stream_live__:" + key;
+            // A retry takes over the bubble already holding its words rather
+            // than painting the prompt a second time.
+            if (here && fromOutbox) {
+                std::string adopted;
+                if (adopt_local_bubble(streamPane, message, adopted))
+                    app.streamUserId = adopted;
+            }
+            hanabi::test_hooks::rearm_stream_demo();
+            if (here) {
+                ensure_stream_rows(app, streamPane);
+                streamPane.scrollBottomPending = id;
+                sync_stream_transcript(app, ownerIndex);
+            }
             app.transfer = std::make_shared<AppComponent::TransferShared>();
             std::shared_ptr<AppComponent::TransferShared> transfer = app.transfer;
+            std::shared_ptr<model::StreamQueue> queue = app.streamQueue;
             std::shared_ptr<api::Client> c = app.client;
             app.streamCollectFuture = std::async(
-                std::launch::async, [c, id, message, transfer]() {
+                std::launch::async, [c, id, message, transfer, queue]() {
                     AppComponent::StreamCollected out;
                     api::StreamSink sink;
-                    sink.on_delta = [&out](const std::string& d) {
-                        out.chunks.push_back(d);
+                    sink.on_delta = [queue](const std::string& d) {
+                        queue->push({model::StreamItem::Kind::Text, d, "", 0});
                     };
                     sink.on_done = [&out](const api::Message& m) {
                         out.finalMsg = m;
@@ -3648,11 +3820,22 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                         transfer->sentBytes.store(p.sent_bytes);
                         transfer->totalBytes.store(p.total_bytes);
                     };
-                    sink.on_accepted = [&out](std::uint64_t input) {
+                    sink.on_accepted = [&out, queue](std::uint64_t input) {
                         out.acceptedInput = input;
+                        queue->push({model::StreamItem::Kind::Accepted, "", "",
+                                     input});
                     };
                     sink.is_cancelled = [transfer] { return transfer->cancel.load(); };
-                    sink.on_event = [&out, transfer](const api::StreamEvent& ev) {
+                    sink.on_event = [&out, transfer, queue](const api::StreamEvent& ev) {
+                        // Reasoning and tool calls are what the turn is doing
+                        // between its words. They used to be dropped here, so
+                        // a turn that spent minutes in tools looked stalled.
+                        if (ev.kind == api::StreamEventKind::Thinking)
+                            queue->push({model::StreamItem::Kind::Thinking,
+                                         ev.payload, "", 0});
+                        if (ev.kind == api::StreamEventKind::ToolCall)
+                            queue->push({model::StreamItem::Kind::ToolCall,
+                                         ev.payload, "", 0});
                         if (ev.kind == api::StreamEventKind::AsksChanged)
                             out.asksJson = ev.payload;
                         if (ev.kind == api::StreamEventKind::ModelFallback) {
@@ -3687,7 +3870,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                         }
                         // The summarizer's liveness signal goes straight to
                         // the shared atomics: the frame reads them while this
-                        // collect is still open, which is the only time the
+                        // turn is still open, which is the only time the
                         // running divider means anything. A re-stage keeps
                         // the fields it omits.
                         if (ev.kind == api::StreamEventKind::Compacting) {
@@ -3706,7 +3889,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             transfer->compacting.store(true);
                         }
                         if (ev.kind == api::StreamEventKind::Compacted) {
-                            AppComponent::CompactionMarker marker;
+                            model::StreamItem marker;
+                            marker.kind = model::StreamItem::Kind::Compaction;
                             const auto p = nlohmann::json::parse(
                                 ev.payload, nullptr, false);
                             if (p.is_object()) {
@@ -3714,12 +3898,12 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                                     marker.id = p["id"].get<std::string>();
                                 if (p.contains("summary") &&
                                     p["summary"].is_string())
-                                    marker.summary =
+                                    marker.text =
                                         p["summary"].get<std::string>();
                             } else {
-                                marker.summary = ev.payload;
+                                marker.text = ev.payload;
                             }
-                            out.compactions.push_back(std::move(marker));
+                            queue->push(std::move(marker));
                             transfer->compacting.store(false);
                         }
                         if (ev.kind == api::StreamEventKind::CompactionRetracted)
@@ -3750,192 +3934,32 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 });
         }
 
-        // --- START (collect done): the worker finished gathering the reply ---
+        if (!app.streamActive) return;
+        // The worker's answer, held until the queue in front of it drains.
         if (app.streamCollecting && app.streamCollectFuture.valid() &&
             app.streamCollectFuture.wait_for(std::chrono::seconds(0)) ==
                 std::future_status::ready) {
-            AppComponent::StreamCollected got = app.streamCollectFuture.get();
+            app.streamCollected = app.streamCollectFuture.get();
             app.streamCollecting = false;
-            const std::string id = app.streamPendingSession;
-            api::OutgoingMessage message = std::move(app.streamPendingMessage);
-            app.streamPendingMessage = {};
-            app.streamPendingSession.clear();
-            app.transfer.reset();
-            const int ownerIndex = app.clamp_pane(app.streamPaneIndex);
-            Pane& streamPane = app.panes[static_cast<std::size_t>(ownerIndex)];
-
-            const bool accepted = got.acceptedInput != 0 || got.error.empty();
-            if (got.servingModel && streamPane.openSession &&
-                streamPane.openSession->summary.id == id) {
-                auto& m = streamPane.openSession->model;
-                if (got.servingFallback) {
-                    if (m.requested.empty()) m.requested = m.serving;
-                    m.serving = *got.servingModel;
-                    m.fallback = true;
-                } else {
-                    m.requested = got.servingModel->empty() ? m.harness_default
-                                                            : *got.servingModel;
-                    m.serving = m.requested;
-                    m.fallback = false;
-                }
-            }
-            if (got.ownHalted && streamPane.openSession &&
-                streamPane.openSession->summary.id == id) {
-                streamPane.openSession->halted = *got.ownHalted;
-                app.halt_observed(id,
-                                  hanabi::halt::Observation::from_state(
-                                      id, streamPane.openSession->halted,
-                                      streamPane.openSession->halted_by,
-                                      streamPane.openSession->halted_reason),
-                                  hanabi::halt::Serializer::Source::Frame);
-            }
-            if (got.controlModesSeen) {
-                app.apply_control_modes(
-                    id, {got.controlModes, got.controlModesUnreadable});
-                if (disk_cache_enabled(app))
-                    api::disk_cache::note_control_modes(
-                        id, got.controlModes, got.controlModesUnreadable);
-            }
-            const bool restoreDraft =
-                got.failureKind == api::SendFailureKind::Cancelled ||
-                got.failureKind == api::SendFailureKind::Rejected;
-            if (accepted) {
-                api::disk_cache::outbox_remove_message(id, message.local_id);
-                app.outboxRetry.confirmed(id, message);
-                release_sent_attachments(
-                    message,
-                    streamPane.openSession &&
-                            streamPane.openSession->summary.id == id
-                        ? &streamPane
-                        : nullptr);
-            } else if (restoreDraft) {
-                api::disk_cache::outbox_remove_message(id, message.local_id);
-                app.outboxRetry.confirmed(id, message);
-                restore_to_composer(
-                    ownerIndex, id, message,
-                    got.failureKind == api::SendFailureKind::Cancelled
-                        ? "Upload cancelled. Your draft is unchanged."
-                        : got.error);
-            } else {
-                note_outbox_failure(app, id, message, got.failureKind);
-            }
-            adopt_turn_asks(app, id, got.asksJson, app.next_ask_load_stamp());
-            if (!streamPane.openSession || streamPane.openSession->summary.id != id) {
-                app.streamPhase = AppComponent::StreamPhase::Idle;
-            } else if (!got.error.empty()) {
-                streamPane.transcriptError = got.error;
-                app.streamPhase = AppComponent::StreamPhase::Idle;
-                if (accepted) {
-                    drop_local_prompt(streamPane, message);
-                    api::Message user;
-                    user.role = api::Role::User;
-                    user.id = std::to_string(got.acceptedInput);
-                    user.local_id = message.local_id;
-                    user.text = message.text;
-                    user.attachments = message.attachments;
-                    user.created_at = static_cast<int64_t>(std::time(nullptr));
-                    user.sync = api::SyncState::Synced;
-                    const std::size_t first = streamPane.openSession->messages.size();
-                    streamPane.openSession->messages.push_back(std::move(user));
-                    streamPane.note_transcript_append(first, 1);
-                } else if (restoreDraft) {
-                    drop_local_prompt(streamPane, message);
-                } else {
-                    mark_local_prompt(streamPane, message,
-                                      api::SyncState::Failed);
-                }
-                sync_stream_transcript(app, ownerIndex);
-            } else {
-                drop_local_prompt(streamPane, message);
-                api::Message um;
-                um.role = api::Role::User;
-                um.id = got.acceptedInput == 0
-                            ? id + "-u" +
-                                  std::to_string(streamPane.openSession->messages.size())
-                            : std::to_string(got.acceptedInput);
-                um.local_id = message.local_id;
-                um.text = message.text;
-                um.attachments = message.attachments;
-                um.created_at = got.finalMsg.created_at;
-                const std::size_t first =
-                    streamPane.openSession->messages.size();
-                streamPane.openSession->messages.push_back(std::move(um));
-
-                // The turn's compaction markers land between the echo and
-                // the reply, where the server journaled them: the summary
-                // stands in for what came BEFORE this reply.
-                // Under the server's own id, so the refetch that follows
-                // finds this row and refreshes it in place instead of
-                // appending its copy (transcript_reconcile.h keys on id).
-                // The stream's compact_requested keys, consumed on the main
-                // thread: ours settles the gesture; a foreign key does not.
-                for (const auto& [key, seq] : got.compactRequestKeys) {
-                    (void)seq;
-                    app.settle_compaction_if_key(streamPane.openSession->summary.id, key);
-                }
-                // The boundary took a queued compaction up: the pane's copy of
-                // the slot is cleared here, on the main thread -- but ONLY when
-                // the applied event names THIS slot's request; an older
-                // applied event (out of order, or replayed) must not erase a
-                // newer queued request.
-                for (const std::int64_t req : got.compactAppliedRequests)
-                    AppComponent::clear_pending_slot_if_applied(*streamPane.openSession, req);
-                for (const AppComponent::CompactionMarker& c : got.compactions) {
-                    api::Message marker;
-                    marker.id = c.id;
-                    marker.role = api::Role::System;
-                    marker.kind = api::EventKind::Compaction;
-                    marker.text = c.summary;
-                    marker.created_at = got.finalMsg.created_at;
-                    streamPane.openSession->messages.push_back(std::move(marker));
-                }
-
-                api::Message assistant = got.finalMsg;
-                assistant.text.clear();  // starts empty; fills as we drain.
-                streamPane.openSession->messages.push_back(assistant);
-                streamPane.note_transcript_append(first,
-                                                  2 + got.compactions.size());
-                app.streamMsgIndex = streamPane.openSession->messages.size() - 1;
-                sync_stream_transcript(app, ownerIndex);
-
-                app.streamActive = true;
-                app.streamSessionId = id;
-                app.streamBuffer.clear();
-                hanabi::test_hooks::rearm_stream_demo();
-                app.streamQueue = std::move(got.chunks);
-                app.streamCursor = 0;
-                app.streamFinal = got.finalMsg;
-                app.streamPhase = app.streamQueue.empty()
-                                      ? AppComponent::StreamPhase::Done
-                                      : AppComponent::StreamPhase::Thinking;
-            }
         }
-
-        if (!app.streamActive) return;
         if (app.streamDemoHold) return;
         const int ownerIndex = app.clamp_pane(app.streamPaneIndex);
         Pane& streamPane = app.panes[static_cast<std::size_t>(ownerIndex)];
+        // The thread may not be on screen in its pane any more. The reply
+        // still accumulates; the rows come back when the reader does.
+        const bool here = ensure_stream_rows(app, streamPane);
 
-        // If the open thread changed out from under an in-flight stream, drop
-        // it cleanly rather than writing into the wrong transcript.
-        if (!streamPane.openSession ||
-            streamPane.openSession->summary.id != app.streamSessionId ||
-            app.streamMsgIndex >= streamPane.openSession->messages.size()) {
-            reset_stream(app);
-            return;
-        }
-
-        // --- DRAIN a few chunks this frame ---
-        // Screenshot affordance: HANABI_STREAM_DEMO_MAXTOKENS=<K> freezes the
-        // drain after K chunks so a headless capture can photograph a genuine
-        // MID-STREAM bubble (partial text + caret). K=0 (explicitly set) HOLDS
-        // at the THINKING phase (no chunks drained) so the thinking indicator
-        // can be captured. Ignored when unset; real rendered output, not a mock.
+        // --- DRAIN what the worker has heard ---
+        // Screenshot affordance: HANABI_STREAM_DEMO_MAXTOKENS=<K> holds the
+        // drain after K text deltas so a capture can photograph a genuine
+        // mid-stream bubble. Activity in front of the held delta still
+        // lands, so K=0 shows the thinking or tool row the turn reached.
+        // Ignored when unset, and a real frame drains the whole queue.
         static const bool kDemoCapSet = [] {
             const char* v = std::getenv("HANABI_STREAM_DEMO_MAXTOKENS");
             return v && *v;
         }();
-        static const size_t kDemoCap = [] () -> size_t {
+        static const size_t kDemoCap = []() -> size_t {
             if (const char* v = std::getenv("HANABI_STREAM_DEMO_MAXTOKENS");
                 v && *v) {
                 long n = std::atol(v);
@@ -3943,57 +3967,273 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             }
             return 0;
         }();
-        if (kDemoCapSet && !hanabi::test_hooks::stream_demo_released() &&
-            app.streamCursor >= kDemoCap) {
-            // Held for the demo capture. At K==0 keep the phase THINKING (no
-            // tokens yet → thinking indicator shows); at K>0 keep it Streaming
-            // so the mid-stream caret shows.
-            app.streamPhase = (kDemoCap == 0)
-                                  ? AppComponent::StreamPhase::Thinking
-                                  : AppComponent::StreamPhase::Streaming;
+        const std::size_t budget =
+            kDemoCapSet && !hanabi::test_hooks::stream_demo_released()
+                ? (kDemoCap > app.streamTextDrained
+                       ? kDemoCap - app.streamTextDrained
+                       : 0)
+                : std::numeric_limits<std::size_t>::max();
+        bool changed = false;
+        bool structural = false;
+        if (app.streamQueue) {
+            for (model::StreamItem& item : app.streamQueue->take(budget)) {
+                using Kind = model::StreamItem::Kind;
+                switch (item.kind) {
+                    case Kind::Text:
+                        app.streamBuffer += item.text;
+                        ++app.streamTextDrained;
+                        app.streamHasText = true;
+                        app.streamActivity.clear();
+                        changed = true;
+                        break;
+                    case Kind::Thinking:
+                        // Reasoning itself lands as its own durable row on
+                        // the refetch, with the setting that governs it.
+                        // Here it is the fact that the turn is working.
+                        if (!app.streamActivity.empty()) changed = true;
+                        app.streamActivity.clear();
+                        break;
+                    case Kind::ToolCall:
+                        app.streamActivity = stream_tool_label(item.text);
+                        changed = true;
+                        break;
+                    case Kind::Accepted:
+                        if (here && item.input != 0) {
+                            if (const auto at =
+                                    find_stream_row(streamPane, app.streamUserId)) {
+                                api::Message& user =
+                                    streamPane.openSession->messages[*at];
+                                user.id = std::to_string(item.input);
+                                user.sync = api::SyncState::Synced;
+                                app.streamUserId = user.id;
+                                streamPane.note_transcript_update(*at);
+                                structural = true;
+                            }
+                        }
+                        break;
+                    case Kind::Compaction:
+                        // Between the echo and the reply, where the server
+                        // journaled it, and under the server's own id so the
+                        // refetch finds it in place.
+                        if (here && !find_stream_row(streamPane, item.id)) {
+                            api::Message marker;
+                            marker.id = item.id.empty()
+                                            ? "__stream_compaction__:" +
+                                                  app.streamLiveId
+                                            : item.id;
+                            marker.role = api::Role::System;
+                            marker.kind = api::EventKind::Compaction;
+                            marker.text = item.text;
+                            marker.created_at = app.streamStartedAt;
+                            const std::size_t at =
+                                find_stream_row(streamPane, app.streamLiveId)
+                                    .value_or(
+                                        streamPane.openSession->messages.size());
+                            streamPane.openSession->messages.insert(
+                                streamPane.openSession->messages.begin() +
+                                    static_cast<std::ptrdiff_t>(at),
+                                std::move(marker));
+                            streamPane.note_transcript_reset();
+                            structural = true;
+                        }
+                        break;
+                }
+            }
+        }
+        app.streamPhase = app.streamHasText
+                              ? AppComponent::StreamPhase::Streaming
+                              : AppComponent::StreamPhase::Thinking;
+        if (here) {
+            app.streamMsgIndex =
+                find_stream_row(streamPane, app.streamLiveId).value_or(0);
+            if (changed || structural) {
+                streamPane.openSession->messages[app.streamMsgIndex].text =
+                    app.streamBuffer;
+                streamPane.note_transcript_update(app.streamMsgIndex);
+                if (structural)
+                    sync_stream_transcript(app, ownerIndex);
+                else
+                    sync_stream_message(app, ownerIndex, app.streamMsgIndex);
+            }
+        }
+
+        if (app.streamCollected &&
+            (!app.streamQueue || app.streamQueue->pending() == 0))
+            finish_stream(app);
+    }
+
+    // The turn is over and everything it said is on screen. Settle the rows
+    // the send minted, answer for the outbox, and owe the thread the refetch
+    // that carries the server's own version of the turn.
+    void finish_stream(AppComponent& app) {
+        AppComponent::StreamCollected got = std::move(*app.streamCollected);
+        app.streamCollected.reset();
+        const std::string id = app.streamSessionId;
+        api::OutgoingMessage message = app.streamPendingMessage;
+        const int ownerIndex = app.clamp_pane(app.streamPaneIndex);
+        Pane& streamPane = app.panes[static_cast<std::size_t>(ownerIndex)];
+        const bool here = streamPane.openSession &&
+                          streamPane.openSession->summary.id == id;
+
+        const bool accepted = got.acceptedInput != 0 || got.error.empty();
+        if (got.servingModel && here) {
+            auto& m = streamPane.openSession->model;
+            if (got.servingFallback) {
+                if (m.requested.empty()) m.requested = m.serving;
+                m.serving = *got.servingModel;
+                m.fallback = true;
+            } else {
+                m.requested = got.servingModel->empty() ? m.harness_default
+                                                        : *got.servingModel;
+                m.serving = m.requested;
+                m.fallback = false;
+            }
+        }
+        if (got.ownHalted && here) {
+            streamPane.openSession->halted = *got.ownHalted;
+            app.halt_observed(id,
+                              hanabi::halt::Observation::from_state(
+                                  id, streamPane.openSession->halted,
+                                  streamPane.openSession->halted_by,
+                                  streamPane.openSession->halted_reason),
+                              hanabi::halt::Serializer::Source::Frame);
+        }
+        if (got.controlModesSeen) {
+            app.apply_control_modes(
+                id, {got.controlModes, got.controlModesUnreadable});
+            if (disk_cache_enabled(app))
+                api::disk_cache::note_control_modes(
+                    id, got.controlModes, got.controlModesUnreadable);
+        }
+        const bool restoreDraft =
+            got.failureKind == api::SendFailureKind::Cancelled ||
+            got.failureKind == api::SendFailureKind::Rejected;
+        if (accepted) {
+            api::disk_cache::outbox_remove_message(id, message.local_id);
+            app.outboxRetry.confirmed(id, message);
+            release_sent_attachments(message, here ? &streamPane : nullptr);
+        } else if (restoreDraft) {
+            api::disk_cache::outbox_remove_message(id, message.local_id);
+            app.outboxRetry.confirmed(id, message);
+            restore_to_composer(
+                ownerIndex, id, message,
+                got.failureKind == api::SendFailureKind::Cancelled
+                    ? "Upload cancelled. Your draft is unchanged."
+                    : got.error);
+        } else {
+            note_outbox_failure(app, id, message, got.failureKind);
+        }
+        adopt_turn_asks(app, id, got.asksJson, app.next_ask_load_stamp());
+        if (!here) {
+            app.queueRefreshOwed.insert(id);
+            app.streamPhase = AppComponent::StreamPhase::Idle;
+            reset_stream(app, /*keepPhase=*/true);
             return;
         }
 
-        size_t drained = 0;
-        while (app.streamCursor < app.streamQueue.size() &&
-               drained < kTokensPerFrame) {
-            app.streamBuffer += app.streamQueue[app.streamCursor];
-            ++app.streamCursor;
-            ++drained;
-        }
-        if (drained > 0)
-            app.streamPhase = AppComponent::StreamPhase::Streaming;
-
-        api::Message& live =
-            streamPane.openSession->messages[app.streamMsgIndex];
-        live.text = app.streamBuffer;
-
-        if (app.streamCursor >= app.streamQueue.size()) {
-            live.text = app.streamFinal.text;
-            if (!app.streamFinal.id.empty()) live.id = app.streamFinal.id;
-            if (app.streamFinal.created_at != 0)
-                live.created_at = app.streamFinal.created_at;
-            streamPane.note_transcript_update(app.streamMsgIndex);
-            sync_stream_message(app, ownerIndex, app.streamMsgIndex);
-            app.transcriptCache.put(*streamPane.openSession);
-            app.streamPhase = AppComponent::StreamPhase::Done;
-            app.queueRefreshOwed.insert(app.streamSessionId);
+        if (!got.error.empty()) {
+            streamPane.transcriptError = got.error;
+            // A reply that never arrived does not keep its bubble. The words
+            // the reader sent stay, marked for what became of them.
+            erase_stream_row(streamPane, app.streamLiveId);
+            if (accepted) {
+                if (const auto at = find_stream_row(streamPane, app.streamUserId)) {
+                    api::Message& user = streamPane.openSession->messages[*at];
+                    if (got.acceptedInput != 0)
+                        user.id = std::to_string(got.acceptedInput);
+                    user.sync = api::SyncState::Synced;
+                    streamPane.note_transcript_update(*at);
+                }
+                app.queueRefreshOwed.insert(id);
+            } else if (restoreDraft) {
+                erase_stream_row(streamPane, app.streamUserId);
+            } else if (const auto at =
+                           find_stream_row(streamPane, app.streamUserId)) {
+                streamPane.openSession->messages[*at].sync =
+                    api::SyncState::Failed;
+                streamPane.note_transcript_update(*at);
+            }
+            sync_stream_transcript(app, ownerIndex);
+            app.streamPhase = AppComponent::StreamPhase::Idle;
             reset_stream(app, /*keepPhase=*/true);
-        } else {
-            streamPane.note_transcript_update(app.streamMsgIndex);
-            sync_stream_message(app, ownerIndex, app.streamMsgIndex);
+            return;
         }
+
+        // The stream's compact_requested keys, consumed on the main thread:
+        // ours settles the gesture; a foreign key does not.
+        for (const auto& [key, seq] : got.compactRequestKeys) {
+            (void)seq;
+            app.settle_compaction_if_key(streamPane.openSession->summary.id, key);
+        }
+        // The boundary took a queued compaction up: the pane's copy of the
+        // slot is cleared here, on the main thread -- but ONLY when the
+        // applied event names THIS slot's request; an older applied event
+        // (out of order, or replayed) must not erase a newer queued request.
+        for (const std::int64_t req : got.compactAppliedRequests)
+            AppComponent::clear_pending_slot_if_applied(*streamPane.openSession, req);
+
+        if (const auto at = find_stream_row(streamPane, app.streamUserId)) {
+            api::Message& user = streamPane.openSession->messages[*at];
+            if (got.acceptedInput != 0) {
+                user.id = std::to_string(got.acceptedInput);
+                app.streamUserId = user.id;
+            }
+            user.attachments = message.attachments;
+            if (got.finalMsg.created_at != 0)
+                user.created_at = got.finalMsg.created_at;
+            user.sync = api::SyncState::Synced;
+            streamPane.note_transcript_update(*at);
+        }
+        std::string settledLiveId;
+        if (got.finalMsg.text.empty() && app.streamBuffer.empty()) {
+            // A turn that only ran tools, or only raised a card. Its rows
+            // arrive on the refetch; an empty bubble is not one of them.
+            erase_stream_row(streamPane, app.streamLiveId);
+        } else if (const auto at = find_stream_row(streamPane, app.streamLiveId)) {
+            api::Message& live = streamPane.openSession->messages[*at];
+            live.text = got.finalMsg.text.empty() ? app.streamBuffer
+                                                  : got.finalMsg.text;
+            if (!got.finalMsg.id.empty()) live.id = got.finalMsg.id;
+            if (got.finalMsg.created_at != 0)
+                live.created_at = got.finalMsg.created_at;
+            live.subtitle = got.finalMsg.subtitle;
+            live.sync = api::SyncState::Synced;
+            settledLiveId = live.id;
+            app.streamMsgIndex = *at;
+            streamPane.note_transcript_update(*at);
+        }
+        // Rows the socket named reconcile by id. Rows it did not name are
+        // remembered here, so the refetch that carries the real turn can
+        // take the preview out in the same breath.
+        if (got.finalMsg.id.empty() || got.acceptedInput == 0)
+            app.streamSettles.push_back({id, app.streamUserId, settledLiveId,
+                                         message.text, app.streamBaseTailId});
+        sync_stream_transcript(app, ownerIndex);
+        app.transcriptCache.put(*streamPane.openSession);
+        app.streamPhase = AppComponent::StreamPhase::Done;
+        app.queueRefreshOwed.insert(id);
+        reset_stream(app, /*keepPhase=*/true);
     }
 
     // Clear the transient stream fields. keepPhase leaves streamPhase alone so
     // a just-completed stream can stay Done for the render this frame.
     void reset_stream(AppComponent& app, bool keepPhase = false) {
         app.streamActive = false;
+        app.streamCollecting = false;
         app.streamSessionId.clear();
-        app.streamQueue.clear();
-        app.streamCursor = 0;
+        app.streamPendingSession.clear();
+        app.streamPendingMessage = {};
+        app.streamQueue.reset();
+        app.streamCollected.reset();
+        app.transfer.reset();
+        app.streamTextDrained = 0;
+        app.streamHasText = false;
+        app.streamActivity.clear();
         app.streamBuffer.clear();
         app.streamMsgIndex = 0;
+        app.streamLiveId.clear();
+        app.streamUserId.clear();
+        app.streamBaseTailId.clear();
         if (!keepPhase) app.streamPhase = AppComponent::StreamPhase::Idle;
     }
 };

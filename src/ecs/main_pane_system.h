@@ -13693,15 +13693,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     // What the assistant turn's meta row has to say, if anything. The relative
-    // time that used to lead this row is gone (Puffin stamps no turn), so the
-    // row now carries only STATE — the run subtitle and, while a turn is
-    // arriving, "streaming…". Empty means the row is not drawn at all.
+    // time that used to lead this row is gone, so the row carries the run
+    // subtitle and nothing else. It also used to say "streaming…" while a
+    // turn arrived, but only when the turn showed an author row, so a
+    // continuation lost the one sign it was live. The bubble says it itself
+    // now, with the thinking row before its words and the caret after them.
+    // Empty means the row is not drawn at all.
     static std::string turn_meta_text(const api::Message& m, bool isLive) {
-        std::string s = m.subtitle;
-        const std::string live = isLive ? "streaming\xe2\x80\xa6" : std::string();
-        if (live.empty()) return s;
-        return s.empty() ? live : (s + "  \xc2\xb7  " + live);
+        (void)isLive;
+        return m.subtitle;
     }
+    // The tool a live turn is running between its words, when this row is
+    // that turn. Empty while it is thinking, and for every settled row.
+    static std::string live_activity(const api::Message& m) {
+        AppComponent* app = app_singleton();
+        if (app == nullptr || !app->streamActive) return {};
+        if (!app->streamLiveId.empty() && m.id != app->streamLiveId) return {};
+        return app->streamActivity;
+    }
+    static constexpr float kStreamActivityGap = 6.0f;
 
     // THE ONE predicate for "does this turn have an author row". bubble_height,
     // the body's start-Y and the draw all ask it, so the measure and the draw
@@ -14675,13 +14685,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // (bullets / rules) via strip_inline_md.
         r.body = raw ? redact_secrets(m.text) : strip_inline_md(drawn_source());
         if (!rich && !raw) r.body = strip_inline_markers(r.body);
-        if (isLive) {
-            if (r.body.empty() ||
-                phase == AppComponent::StreamPhase::Thinking)
-                r.body = "thinking\xe2\x80\xa6";
-            else
-                r.body += " |";
-        }
+        // Nothing is written into a live body to say it is live. The old
+        // placeholder word sized the bubble the thinking row then overflowed,
+        // and the old " |" caret was source text: it landed inside code
+        // lines and table rows, and the code block's Copy carried it to the
+        // clipboard. The row and the caret are drawn as shapes instead.
+        (void)phase;
         // Every width-dependent term of the count and the height below goes
         // through count_lines (tables, code blocks and blank lines are flat
         // in the width; see rich_body_h), so the widths this entry holds at
@@ -14697,6 +14706,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             r.wrap_w = textW;
             r.height = rich ? rich_body_h(r.body, textW)
                             : flat_body_h(r.body, textW);
+        }
+        if (isLive && r.body.empty()) {
+            // The thinking row stands in for one line of prose.
+            r.line_count = 1;
+            r.height = body_text_h(1);
+        } else if (isLive && !live_activity(m).empty()) {
+            // A tool running after some words draws its row under them.
+            r.height += kStreamActivityGap + body_text_h(1);
         }
         r.fit_lo = holds.lo;
         r.fit_hi = holds.hi;
@@ -16294,12 +16311,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     // "In progress / thinking" indicator: a pulsing accent dot + a muted label
-    // + an elapsed timer, shown on a live assistant turn while it's THINKING
-    // (before any tokens stream). Matches the reference Gabe shared (a soft
-    // glowing dot beside "Laying the groundwork · 32s"). The status word is
-    // "Thinking…" (a backend free-text step label like "Laying the groundwork"
-    // needs a status SSE field we don't parse yet — logged as an API ask); the
-    // dot pulse + elapsed timer are fully client-side.
+    // + an elapsed timer, shown on a live assistant turn while it has no
+    // words yet, and again under them while a tool runs. The label is
+    // "Thinking…" or the tool the sink last reported; the dot pulse and the
+    // elapsed timer are fully client-side.
     //
     // WHAT IT IS ANCHORED TO, which is the whole of its geometry: this row is
     // the PLACEHOLDER for the assistant's first line of prose. render_rich_body
@@ -16321,8 +16336,23 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     //     fixed one pane over) puts the row's children on the text column.
     static constexpr float kDotInk = 14.0f;    // the halo's own max diameter
     static constexpr float kDotLabelGap = 8.0f;  // dot ink -> first glyph
-    void render_thinking_indicator(UIContext<InputAction>& ctx, Entity& parent,
-                                   AppComponent* app) {
+    static constexpr float kThinkingTimerGap = 8.0f;
+    // The indicator's own parts, measured once and used twice: the hug sizes
+    // the bubble from them, and the draw hands each label the width it was
+    // measured at. The hug used to price the placeholder word "thinking…"
+    // instead, so the bubble came out 60pt wide around 122pt of dot, label
+    // and timer, and the row painted straight through its right edge.
+    struct ThinkingParts {
+        std::string label;
+        std::string timer;
+        float labelW = 0.0f;
+        float timerW = 0.0f;
+        float textW = 0.0f;  // the bubble text width the whole row needs
+    };
+    static ThinkingParts thinking_parts(AppComponent* app,
+                                        const std::string& activity) {
+        ThinkingParts parts;
+        parts.label = activity.empty() ? "Thinking\xe2\x80\xa6" : activity;
         // Elapsed seconds since the turn began. During a headless capture the
         // clock is frozen, so this subtracts two readings of the same instant
         // and the photographed number is the one the demo asked for.
@@ -16332,12 +16362,30 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             elapsed = now - app->streamStartedAt;
             if (elapsed < 0) elapsed = 0;
         }
-        std::string timer = std::to_string(elapsed) + "s";
-
+        parts.timer = std::to_string(elapsed) + "s";
+        const float inset = 2.0f * afterhours::ui::kTextInset;
+        parts.labelW =
+            std::ceil(theme::text_px(parts.label, theme::type::BODY)) + inset;
+        parts.timerW =
+            std::ceil(theme::text_px(parts.timer, theme::type::SM)) + inset;
+        // The row's left padding, the dot and its margin, both labels and
+        // the gap between them, and the same inset the text column keeps on
+        // the right of a hugged line.
+        parts.textW = kLabelInsetX + kDotInk + (kDotLabelGap - kLabelInsetX) +
+                      parts.labelW + kThinkingTimerGap + parts.timerW +
+                      kLabelInsetX;
+        return parts;
+    }
+    void render_thinking_indicator(UIContext<InputAction>& ctx, Entity& parent,
+                                   AppComponent* app,
+                                   const std::string& activity = {},
+                                   float topGap = 0.0f) {
+        const ThinkingParts parts = thinking_parts(app, activity);
         auto row = div(ctx, mk(parent, 2),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f),
                                          pixels(body_text_h(1))})
+                .with_margin(Margin{.top = pixels(topGap)})
                 .with_padding(Padding{.left = pixels(kLabelInsetX)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
@@ -16397,23 +16445,24 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // "in progress" feel.)
         div(ctx, mk(row.ent(), 2),
             ComponentConfig{}
-                .with_label("Thinking\xe2\x80\xa6")
+                .with_label(parts.label)
                 // kLinePitch, so the placeholder's text box is the box the
-                // line it stands in for will have.
-                .with_size(ComponentSize{children(), pixels(line_pitch())})
+                // line it stands in for will have. The width is the one the
+                // hug measured (thinking_parts), not a second answer.
+                .with_size(ComponentSize{pixels(parts.labelW), pixels(line_pitch())})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
                 .with_font_size(theme::type::BODY)
                 .with_alignment(TextAlignment::Left)
-                .with_margin(Margin{.right = pixels(8)})
+                .with_margin(Margin{.right = pixels(kThinkingTimerGap)})
                 .with_roundness(0.0f)
                 .with_debug_name("thinking_label"));
 
         // Elapsed timer — fainter, trailing.
         div(ctx, mk(row.ent(), 3),
             ComponentConfig{}
-                .with_label(timer)
-                .with_size(ComponentSize{children(), pixels(line_pitch())})
+                .with_label(parts.timer)
+                .with_size(ComponentSize{pixels(parts.timerW), pixels(line_pitch())})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::SM)
@@ -17716,8 +17765,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const std::string shown =
             folded ? first_n_lines(mr.body, textW, kFoldLines) : mr.body;
         const float laneTextW = textW;
-        if (!bare_replies() && m.image_path.empty() && m.attachments.empty())
-            textW = asst_hug_text_w(shown, laneTextW);
+        // Words held back whole -- a table header without its separator --
+        // leave the bubble with nothing to draw, so the thinking row stands
+        // in for them too.
+        const bool liveThinking =
+            isLive && (streamPhase == AppComponent::StreamPhase::Thinking ||
+                       shown.empty());
+        const std::string activity = isLive ? live_activity(m) : std::string();
+        if (!bare_replies() && m.image_path.empty() && m.attachments.empty()) {
+            if (liveThinking) {
+                // The row the bubble will actually draw, priced from its own
+                // parts (thinking_parts).
+                textW = std::min(laneTextW,
+                                 thinking_parts(app, activity).textW);
+            } else {
+                textW = asst_hug_text_w(shown, laneTextW);
+                if (isLive) {
+                    // Room for the caret after the last glyph, and for a tool
+                    // row under a short reply.
+                    textW = std::min(laneTextW, textW + 8.0f);
+                    if (!activity.empty())
+                        textW = std::max(
+                            textW,
+                            std::min(laneTextW,
+                                     thinking_parts(app, activity).textW));
+                }
+            }
+        }
 
         auto turn = div(ctx, mk(parent, 200 + index * 10),
             ComponentConfig{}
@@ -17804,8 +17878,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // + an elapsed timer, instead of the plain "thinking…" body text. Once
         // real tokens stream in (phase Streaming), fall through to the normal
         // document render so the text takes over.
-        if (isLive && streamPhase == AppComponent::StreamPhase::Thinking) {
-            render_thinking_indicator(ctx, asstBubble.ent(), app);
+        if (liveThinking) {
+            render_thinking_indicator(ctx, asstBubble.ent(), app, activity);
         } else if (raw) {
             div(ctx, mk(asstBubble.ent(), 6), ComponentConfig{}
                 .with_label(mr.body)
@@ -17825,6 +17899,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                              winBot, bodyStartY, paint_query_for(index), index);
             liveBody_ = false;
             richTitleLabels_.clear();
+            // Words, then a tool: the row goes under the words rather than
+            // replacing them, at the height measured() promised.
+            if (isLive && !activity.empty())
+                render_thinking_indicator(ctx, asstBubble.ent(), app, activity,
+                                          kStreamActivityGap);
         }
 
         // Inline image (agent surface): if the message carries a decodable

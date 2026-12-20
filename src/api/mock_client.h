@@ -1296,10 +1296,9 @@ class MockClient : public Client {
     //     it proves the chunks reassemble into the exact one-shot reply, with
     //     no timers and no network.
     //
-    //   * the LOADER wants to drain a few chunks PER FRAME so the bubble fills
-    //     over multiple ticks. It calls prepare_stream() to append the turn +
-    //     get the chunk vector up front, then feeds chunks to its own sink as
-    //     it ticks (no worker thread, no sleep). See loader_system.h.
+    //   * the LOADER drains whatever the sink has pushed into its shared
+    //     queue each frame, so the bubble fills as the worker delivers.
+    //     See loader_system.h.
     //
     // The reply text is identical to synth_reply() (the synchronous mock), so a
     // streamed and a non-streamed send read the same — only the DELIVERY
@@ -1401,6 +1400,8 @@ class MockClient : public Client {
             return;
         }
         sink.emit_event(StreamEvent{StreamEventKind::Thinking, ""});
+        if (prompt.rfind("show the rich stream", 0) == 0)
+            sink.emit_event(StreamEvent{StreamEventKind::ToolCall, "bash"});
         if (const char* ask = std::getenv("HANABI_ASK_DEMO");
             ask != nullptr && std::string_view(ask) == "child")
             sink.emit_event(
@@ -1473,7 +1474,21 @@ class MockClient : public Client {
                 compaction_marker_payload(
                     markerId, s ? compaction_summary_of(*s) : std::string())});
         }
-        for (const auto& c : plan.chunks) sink.emit_delta(c);
+        // HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=<K> holds the worker after K
+        // text deltas, with the turn still in flight. A cap on the drain
+        // cannot prove the transcript streams -- the old collect-then-replay
+        // satisfied one perfectly -- but words on screen while this worker
+        // is still waiting can only have arrived live.
+        const int holdAfter = [] {
+            const char* v = std::getenv("HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS");
+            return v && *v ? std::atoi(v) : -1;
+        }();
+        if (holdAfter == 0) wait_stream_release();
+        int sent = 0;
+        for (const auto& c : plan.chunks) {
+            sink.emit_delta(c);
+            if (++sent == holdAfter) wait_stream_release();
+        }
         sink.emit_done(plan.final);
     }
 
@@ -1492,6 +1507,10 @@ class MockClient : public Client {
         static bool b = false;
         return b;
     }
+    static void wait_stream_release() {
+        std::unique_lock<std::mutex> hl(stream_hold_mu());
+        stream_hold_cv().wait(hl, [] { return stream_released(); });
+    }
     static void release_streams() {
         {
             std::lock_guard<std::mutex> lk(stream_hold_mu());
@@ -1503,8 +1522,7 @@ class MockClient : public Client {
                                 const OutgoingMessage& message,
                                 const StreamSink& sink) override {
         if (const char* h = std::getenv("HANABI_MOCK_STREAM_HOLD"); h != nullptr && *h == '1') {
-            std::unique_lock<std::mutex> hl(stream_hold_mu());
-            stream_hold_cv().wait(hl, [] { return stream_released(); });
+            wait_stream_release();
         }
         if (message.interrupt()) {
             pendingFacts_ = OutgoingFacts{message.attachments.size(), message.local_id};
@@ -3087,6 +3105,20 @@ class MockClient : public Client {
         if (prompt.empty()) return "Got it \xe2\x80\x94 what would you like me to do?";
         if (prompt.rfind("show the python helper", 0) == 0)
             return "Here is the helper:\n\n```python\ndef backoff(attempt, cap_ms=5000):\n    # doubles from 200ms\n    return min(cap_ms, 200 * 2 ** attempt)\n```\n\nIt caps at five seconds.";
+        // One reply with every shape a stream has to survive arriving in
+        // pieces: a heading, bold, a link, a table and a fence. The demo
+        // token cap and the mock hold can both stop inside any of them,
+        // which is what makes a mid-stream capture -- and a test for one --
+        // possible at all.
+        if (prompt.rfind("show the rich stream", 0) == 0)
+            return "## Ledger check\n\nThe **settlement total** matches, and "
+                   "[the full report](https://example.com/ledger) names every row.\n\n"
+                   "| Check | Count | Status |\n| --- | --- | --- |\n"
+                   "| call sites | 3 | open |\n| retries | 12 | done |\n\n"
+                   "```python\ndef backoff(attempt, cap_ms=5000):\n"
+                   "    # doubles from 200ms\n"
+                   "    return min(cap_ms, 200 * 2 ** attempt)\n```\n\n"
+                   "Nothing else needs you.";
         std::string p = one_line(prompt);
         if (p.size() > 80) p = p.substr(0, 77) + "...";
         return "Got it \xe2\x80\x94 working on: " + p +
@@ -3333,7 +3365,7 @@ class MockClient : public Client {
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
         "HANABI_MODEL_DEMO",       "HANABI_COMPACT_DEMO",
         "HANABI_ARTIFACT_DEMO",    "HANABI_MOCK_ARTIFACT_FAIL_ONCE",
-        "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
+        "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
         "HANABI_ELEMENTS_DEMO", "HANABI_ELEMENTS_KINDS", "HANABI_ELEMENTS_CHART", "HANABI_ELEMENTS_TREE",
         "HANABI_MOCK_SNOOZES",     "HANABI_MOCK_INBOX_GET", "HANABI_MOCK_INBOX_POST",
         "HANABI_MOCK_ROW_CLOCKS",    "HANABI_MOCK_JOURNAL",

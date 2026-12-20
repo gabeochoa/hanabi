@@ -1,0 +1,20 @@
+# The sink used to drop thinking and tool events, so a turn that spent its
+# time in tools looked stalled. The worker is held before its first word,
+# after it has reported the tool, and the live bubble has to say so.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=0
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 20
+assert_ui thinking_row hidden=false
+expect_text "Running bash"
+expect_children_inside thinking_row
+expect_ui_rel thinking_timer inside asst_bubble
+mock_release_stream
+wait_frames 80
+expect_text "Nothing else needs you"
+expect_no_ui thinking_row
