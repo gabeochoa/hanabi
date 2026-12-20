@@ -15125,3 +15125,35 @@ CLASS: E2E / PERF
 **Cost of the workaround.** None that holds up. A precompiled header for the standard library barely moved a heavy unit, and `-O1` for the test twin would mean testing different codegen than the app ships.
 
 CLASS: BUILD / PERF
+
+<a id="gap-649"></a>
+
+### #649 — `imm::default_component_size` is a namespace-scope static in a header, so every translation unit gets its own copy
+
+**Class:** BUILD / FOOTGUN (cc889090. `plugins/ui/styling_defaults.h:24` declares `static Vector2Type default_component_size = {200.f, 50.f};` at namespace scope. It's the only mutable internal-linkage data symbol in the library's UI headers: across Hanabi's finished system objects, it was the one duplicated `__DATA` symbol, present in every unit that draws anything.)
+
+**What happens.** Nothing, today, and that's the problem with it. A consumer that splits its own code into units gets a separate default size per unit, so the first code that ever writes it — an app setting a house default at startup, say — would appear to work in the unit that set it and be ignored everywhere else. No link error, no warning, and the source reads like one shared variable. Hanabi found it by auditing the library before splitting its systems, which is more diligence than a consumer should need for a size constant.
+
+**What was wanted.** `inline` instead of `static`, which is one definition program-wide however many units include the header, or `inline constexpr` if it isn't meant to be written at all. The rest of the library already writes shared state the safe way, in inline functions, so this is one word catching up with the house style.
+
+**Hanabi reference.** `src/ecs/system_units.h` records the audit and names this as its one exception, `scripts/check_header_state.py` holds the same rule over Hanabi's own headers, and `docs/perf/BUILD_SPEED.md` has what the split found.
+
+**Cost of the workaround.** None while nobody writes it. The cost lands on whoever writes it first, and it'll look like a layout bug rather than a linkage one.
+
+CLASS: BUILD / FOOTGUN
+
+<a id="gap-650"></a>
+
+### #650 — the shared floor a unit pays before its own first line, measured header by header
+
+**Class:** BUILD / PERF (cc889090. This is the evidence #648 didn't have. Hanabi split its systems into their own units, which meant pricing what a unit that draws nothing still costs, with clang's `-ftime-trace` on an Apple M4 Max at `-O2`.)
+
+**What happens.** A file including nothing but Hanabi's system prelude — the library's UI layer, the app's components and theme, and the aliases over them — traced at 8,045 ms, and 7,299 ms of that was frontend. Parsing was 4,652 ms of it and pending template instantiations were another 2,565 ms, because inline functions in the headers call templates and an inline function instantiates what it calls in every unit that includes it, used or not. Inside the parse, the library's share was `plugins/ui.h` at 767 ms, `plugins/input_system.h` at 550 ms, `core/system.h` at 512 ms, `plugins/ui/immediate.h` at 508 ms, the sokol drawing helpers at 366 ms inside 392 ms for `drawing_helpers.h`, `plugins/autolayout.h` at 391 ms, `plugins/ui/component_config.h` at 218 ms, `plugins/ui/components.h` at 205 ms and `plugins/ui/rendering.h` at 107 ms. The backend then charges again for the same code: a 716-line palette system traced at 14,496 ms with 9,345 ms in the backend and 3,719 ms in the inliner alone, and the transcript unit put roughly three quarters of its compile in the backend with the inliner its largest single pass. Registering the library's own systems is part of it, too. `register_render_systems<InputAction>` was about 120 ms of frontend by itself in units that register nothing, because Hanabi's wrappers were inline; the library can't fix Hanabi's wrappers, but a consumer shouldn't have to know that lesson to avoid paying for a renderer it never asks for.
+
+**What was wanted.** What #648 asked for, now with a price attached: a compiled core or explicit instantiation seams for the parts that aren't genuinely templated on app types — layout solving, text measurement and wrap, hit resolution, draw list building, and the immediate-mode builders for a given input action type. Short of that, a documented prelude the library itself maintains for precompiling would help, since every consumer who splits their code will otherwise invent one and get its contents slightly wrong.
+
+**Hanabi reference.** `src/ecs/system_prelude.h` is that prelude, `build.zig` (`precompiledPrelude`) compiles it once per flag set with templates instantiated, and `docs/perf/BUILD_SPEED.md` has the before and after: an ordinary edit went from 71 seconds to 4.2 in the dev build, and without the precompiled prelude most of that wouldn't have happened.
+
+**Cost of the workaround.** A precompiled header of about 190 MB per flag set, a serial step at the front of a clean build, and a rule somebody has to keep by hand — nothing goes into the prelude that a system doesn't already read, or units start rebuilding for edits they never saw. It also doesn't touch the backend, which is where most of an optimised unit's time is. The library's code is still inlined into every unit that draws, and the optimizer still works through it there.
+
+CLASS: BUILD / PERF
