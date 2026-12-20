@@ -119,8 +119,8 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(rect.width), pixels(rect.height)})
                 .with_absolute_position()
                 .with_translate(rect.x, rect.y)
-                .with_custom_background(theme::panel_bg())
-                .with_border(theme::hairline_on(theme::panel_bg()), pixels(1.0f))
+                .with_custom_background(theme::header())
+                .with_border(theme::hairline_on(theme::header()), pixels(1.0f))
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_soft_shadow(0.0f, 6.0f, 24.0f,
@@ -173,11 +173,12 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_render_layer(11),
             "palette_input", theme::type::LG,
-            "Search Hanabi or start a session");
+            "Search Hanabi or start a session", false);
         if (focusFrames_ > 0) {
             --focusFrames_;
             ctx.set_focus(focusable_field(input.ent()));
         }
+        ctx.theme.focus_ring_thickness = 0.0f;  // the panel is the box
         if (app->paletteQuery != before) {
             app->paletteCursorId.clear();
             app->paletteIndex = 0;
@@ -224,9 +225,9 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
                     .with_padding(Padding{.left = pixels(6), .right = pixels(6)})
-                    .with_custom_background(selected ? theme::hover_over(theme::panel_bg())
+                    .with_custom_background(selected ? theme::selected_on(theme::header())
                                                      : theme::Color{0, 0, 0, 0})
-                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
+                    .with_custom_hover_bg(theme::hover_over(theme::header()))
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_corner_radius(6.0f)
                     .with_render_layer(11)
@@ -300,8 +301,8 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                             .with_label(cap.text)
                             .with_size(ComponentSize{pixels(std::max(20.0f, 10.0f + static_cast<float>(cap.text.size()) * 7.0f)), pixels(18)})
                             .with_margin(Margin{.left = pixels(3)})
-                            .with_custom_background(theme::hover_over(theme::panel_bg()))
-                            .with_border(theme::hairline_on(theme::panel_bg()), pixels(1.0f))
+                            .with_custom_background(theme::hover_over(theme::header()))
+                            .with_border(theme::hairline_on(theme::header()), pixels(1.0f))
                             .with_custom_text_color(theme::text_secondary())
                             .with_font_size(theme::type::CAPTION)
                             .with_alignment(TextAlignment::Center)
@@ -369,7 +370,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         div(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(w), pixels(1)})
-                .with_custom_background(theme::hairline_on(theme::panel_bg()))
+                .with_custom_background(theme::hairline_on(theme::header()))
                 .with_roundness(0.0f)
                 .with_render_layer(11)
                 .with_debug_name("palette_rule"));

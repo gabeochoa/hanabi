@@ -33,7 +33,8 @@ template <typename Ctx>
 inline afterhours::ui::imm::ElementResult edged_text_input(
     Ctx& ctx, afterhours::ui::imm::EntityParent ep, std::string& value,
     afterhours::ui::imm::ComponentConfig chrome, const std::string& name,
-    float fontPx, const std::string& placeholder = {}) {
+    float fontPx, const std::string& placeholder = {},
+    bool focusEdge = true) {
     using namespace afterhours::ui;
     using afterhours::ui::imm::ComponentConfig;
 
@@ -73,8 +74,15 @@ inline afterhours::ui::imm::ElementResult edged_text_input(
     // theme::accent(), which is a different blue -- and the field's own copy
     // is cleared, or the two sit adjacent as concentric rings.
     hanabi::ui::field_chrome::clear_focus_border(field.ent().id);
-    hanabi::ui::field_chrome::apply_focus_edge(wrap.ent().id, focused,
-                                               ctx.theme.accent);
+    if (!focusEdge && field.ent().template has<afterhours::ui::UIComponent>())
+        for (const auto child :
+             field.ent().template get<afterhours::ui::UIComponent>().children)
+            hanabi::ui::field_chrome::clear_focus_border(child);
+    // A field inside a panel that is itself the box (the palette) wears
+    // no edge of its own.
+    if (focusEdge)
+        hanabi::ui::field_chrome::apply_focus_edge(wrap.ent().id, focused,
+                                                   ctx.theme.accent);
     if (edited && !field) return afterhours::ui::imm::ElementResult{true, field.ent()};
     return field;
 }
