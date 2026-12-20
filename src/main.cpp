@@ -2004,9 +2004,13 @@ static void request_test_opens(ecs::AppComponent* app) {
 }
 
 
-// HANABI_SHELL_DEMO=nested|multiplex builds that tree from the open tabs
-// through the document's own operations, so a capture photographs the real
-// renderer. HANABI_QUEUE_DEMO=1 seeds the server queue and a send in flight.
+// HANABI_SHELL_DEMO=nested|multiplex[:<first>[,<second>]] builds that tree
+// from the open tabs through the document's own operations, so a capture
+// photographs the real renderer. The threads default to t6 and t1, which is
+// what every shell state in scripts/screens.sh has always shown; naming
+// them is how a fixture thread gets a pane in context instead of only ever
+// standing alone. HANABI_QUEUE_DEMO=1 seeds the server queue and a send in
+// flight.
 static void apply_shell_demo(ecs::AppComponent* app) {
     if (app == nullptr) return;
     namespace M = ecs::model;
@@ -2043,21 +2047,32 @@ static void apply_shell_demo(ecs::AppComponent* app) {
     static bool done = false;
     if (done) return;
     done = true;
+    const std::string spec(demo);
+    const std::size_t colon = spec.find(':');
+    const std::string shape = spec.substr(0, colon);
+    std::string first = "t6", second = "t1";
+    if (colon != std::string::npos) {
+        const std::string named = spec.substr(colon + 1);
+        const std::size_t comma = named.find(',');
+        if (!named.substr(0, comma).empty()) first = named.substr(0, comma);
+        if (comma != std::string::npos && !named.substr(comma + 1).empty())
+            second = named.substr(comma + 1);
+    }
     M::sync_layout_from_ui(*strip, *app);
     auto panes = [&] { return M::layout_panes(*app->layoutDocument.live_window()); };
-    if (std::string(demo) == "nested") {
+    if (shape == "nested") {
         if (panes().size() == 1)
-            M::layout_split_beside(app->layoutDocument, "t6", panes()[0].tabs,
+            M::layout_split_beside(app->layoutDocument, first, panes()[0].tabs,
                                    M::LayoutDirection::Right);
         if (panes().size() >= 2)
-            M::layout_split_beside(app->layoutDocument, "t1", panes()[1].tabs,
+            M::layout_split_beside(app->layoutDocument, second, panes()[1].tabs,
                                    M::LayoutDirection::Down);
-    } else if (std::string(demo) == "multiplex") {
+    } else if (shape == "multiplex") {
         std::string group;
-        if (M::layout_convert_to_group(app->layoutDocument, "t6", "Multiplex view", &group)) {
+        if (M::layout_convert_to_group(app->layoutDocument, first, "Multiplex view", &group)) {
             const auto cells = M::shell_cell_leaves(app->layoutDocument.live_window()->root);
             if (!cells.empty())
-                M::layout_move_to_tabs(app->layoutDocument, "t1", cells.front()->id);
+                M::layout_move_to_tabs(app->layoutDocument, second, cells.front()->id);
             M::layout_select(app->layoutDocument, group);
             M::layout_set_grid(app->layoutDocument, group, 2, 2);
             M::layout_select(app->layoutDocument, group);
