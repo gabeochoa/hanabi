@@ -467,6 +467,26 @@ static void a_sidebar_fold_starts_on_the_next_frame() {
     }
 }
 
+static void callback_jitter_does_not_halve_the_active_cadence() {
+    // 120 Hz callbacks arriving a millisecond early or late in turns.
+    // With the interval at exactly two periods this read about 46 fps in
+    // the windowed loop; it has to read sixty.
+    FrameActivityPolicy policy;
+    int frames = 0;
+    FrameSignals s;
+    s.backdrop = true;
+    for (int i = 0; i < 1200; ++i) {
+        const std::uint64_t now = static_cast<std::uint64_t>(i) * 8333 +
+                                  (i % 2 == 0 ? 1200 : 0);
+        if (policy.decide(now, s).render) {
+            ++frames;
+            policy.rendered(now);
+        }
+    }
+    std::printf("jittered 120 Hz: %d frames in ten seconds\n", frames);
+    CHECK(frames >= 580);
+}
+
 int main() {
     startup_draws_immediately();
     fully_idle_draws_two_safety_frames_per_second();
@@ -487,6 +507,7 @@ int main() {
     a_hovered_tooltip_reveals_on_the_windowed_cadence();
     an_animated_backdrop_gets_the_active_cadence();
     a_sidebar_fold_starts_on_the_next_frame();
+    callback_jitter_does_not_halve_the_active_cadence();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

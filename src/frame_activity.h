@@ -170,7 +170,14 @@ class FrameActivityTransitions {
 
 class FrameActivityPolicy {
   public:
-    static constexpr std::uint64_t kActiveIntervalUs = 16666;
+    // Not 16666: that's exactly two 120 Hz display periods, so ordinary
+    // callback jitter pushed about half the frames to the third callback
+    // and the active cadence measured 46 presented fps with a 25 ms
+    // median gap rather than 60 at 17. A couple of milliseconds of
+    // headroom can't admit the first callback (8.3 ms) and reliably
+    // admits the second, which is the whole job. Pulse already worked
+    // this way, at 33 ms rather than 33.3.
+    static constexpr std::uint64_t kActiveIntervalUs = 14500;
     static constexpr std::uint64_t kPulseIntervalUs = 33000;  // four 120 Hz callbacks, two 60 Hz ones
     static constexpr std::uint64_t kPeriodicIntervalUs = 100000;
     static constexpr std::uint64_t kIdleIntervalUs = 500000;
