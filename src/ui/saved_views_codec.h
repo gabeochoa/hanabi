@@ -35,6 +35,7 @@ inline constexpr std::string_view kUnreadableKey = "saved_views_unreadable";
         case Scope::Pinned: return "pinned";
         case Scope::Archived: return "archived";
         case Scope::Settings: return "settings";
+        case Scope::Pane: return "pane";
     }
     return "catalog";
 }
@@ -44,6 +45,7 @@ inline constexpr std::string_view kUnreadableKey = "saved_views_unreadable";
     if (s == "pinned") return Scope::Pinned;
     if (s == "archived") return Scope::Archived;
     if (s == "settings") return Scope::Settings;
+    if (s == "pane") return Scope::Pane;
     return std::nullopt;
 }
 
@@ -74,6 +76,7 @@ inline constexpr std::string_view kUnreadableKey = "saved_views_unreadable";
         {"built_in", v.builtIn},
     };
     if (!v.workspace.empty()) j["workspace"] = v.workspace;
+    if (!v.surface.empty()) j["surface"] = v.surface;
     return j;
 }
 
@@ -102,6 +105,7 @@ inline constexpr std::string_view kUnreadableKey = "saved_views_unreadable";
     }
     if (j.contains("workspace") && j["workspace"].is_string())
         v.workspace = j["workspace"].get<std::string>();
+    if (j.contains("surface") && j["surface"].is_string()) v.surface = j["surface"].get<std::string>();
     if (j.contains("query") && j["query"].is_string()) v.query = j["query"].get<std::string>();
     if (j.contains("built_in") && j["built_in"].is_boolean()) v.builtIn = j["built_in"].get<bool>();
     return v;

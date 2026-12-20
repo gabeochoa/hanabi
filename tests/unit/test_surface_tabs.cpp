@@ -10,6 +10,7 @@
 
 #include "../../src/ecs/surface_tabs.h"
 #include "../../src/ecs/thread_model.h"
+#include "../../src/ui/saved_views_codec.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                          \
@@ -39,10 +40,66 @@ int main() {
         CHECK(!S::is_settings_tab(other));
     }
 
-    // A name the vocabulary does not have is not a surface either: an id
-    // from a newer build must not open a blank pane here.
-    CHECK(!S::is_surface_tab("hanabi:surface/companion"));
-    CHECK(!S::surface_of("hanabi:surface/welcome").has_value());
+    // The whole vocabulary round trips, and the spellings a stored layout
+    // may carry for a surface that already has a name read as that surface.
+    for (const S::SurfaceDef& def : S::kSurfaceDefs) {
+        CHECK(S::surface_of(S::surface_tab_id(def.surface)) == def.surface);
+        CHECK(!S::surface_title(def.surface).empty());
+    }
+    CHECK(S::surface_of("hanabi:surface/chiefofstaff") == S::Surface::ChiefOfStaff);
+    CHECK(S::surface_of("hanabi:surface/agenttree") == S::Surface::AgentTree);
+
+    // A payload makes two Spaces two tabs, and it survives the characters
+    // that would end the value.
+    const std::string space = S::surface_tab_id(S::Surface::Space, "a&b=c+d?e#f g%h");
+    CHECK(space.find('&') == std::string::npos);
+    CHECK(S::surface_ref_of(space)->payload == "a&b=c+d?e#f g%h");
+    CHECK(S::surface_tab_id(S::Surface::Space, "") == "hanabi:surface/space");
+    CHECK(S::surface_tab_id(S::Surface::Space, "one") !=
+          S::surface_tab_id(S::Surface::Space, "two"));
+    CHECK(S::decode_surface_payload(std::string(900, 'x')).size() == S::kMaxSurfacePayload);
+    // The cap counts characters and stops on a boundary.
+    std::string wide;
+    for (int i = 0; i < 600; ++i) wide += "\xc3\xa9";
+    CHECK(S::decode_surface_payload(S::encode_surface_payload(wide)).size() ==
+          S::kMaxSurfacePayload * 2);
+
+    // A kind this build does not know is still reserved: the loader must never
+    // dial it as though it named a thread, and the pane says why it is blank.
+    CHECK(S::is_surface_tab("hanabi:surface/hologram"));
+    CHECK(!S::surface_of("hanabi:surface/hologram").has_value());
+    CHECK(S::is_unknown_tab("hanabi:surface/hologram"));
+    CHECK(S::panel_placeholder("hanabi:surface/hologram", true)->body ==
+          "This part of your layout uses a newer format.");
+    for (const char* reserved : {"new:3", "hanabi:group/group-1", "hanabi:empty/cell-1",
+                                 "hanabi:unknown/node-1"})
+        CHECK(S::is_reserved_tab(reserved));
+    CHECK(S::reserved_tab_title("new:3") == "New Conversation");
+    CHECK(S::panel_placeholder(S::surface_tab_id(S::Surface::Spaces), false)->title ==
+          "Catalog unavailable");
+    CHECK(!S::panel_placeholder(S::surface_tab_id(S::Surface::Spaces), true).has_value());
+
+    // Presentation, tear-off and the shelf divider live on the surface, so no
+    // entrance can forget them.
+    CHECK(S::surface_presentation(S::Surface::Companion) == S::Presentation::OwnWindow);
+    CHECK(!S::can_tear_off(S::surface_tab_id(S::Surface::Companion)));
+    CHECK(S::can_tear_off(S::surface_tab_id(S::Surface::Calendar)));
+    CHECK(S::can_tear_off("t2"));
+    CHECK(!S::can_tear_off("hanabi:empty/cell-1"));
+    CHECK(S::shelf_activation("birdwatch") == S::ShelfActivation::OpenPane);
+    CHECK(S::shelf_activation("spaces") == S::ShelfActivation::OpenPane);
+    CHECK(S::shelf_activation("calendar") == S::ShelfActivation::SelectAndSwapList);
+    CHECK(S::shelf_activation("home") == S::ShelfActivation::CarveList);
+
+    // A pane shelf names the reserved id it opens, and it round trips.
+    hanabi::views::SavedView board;
+    board.id = "automations";
+    board.name = "Automations";
+    board.scope = hanabi::views::Scope::Pane;
+    board.surface = S::surface_tab_id(S::Surface::Automations);
+    const auto read = hanabi::views::view_from_json(hanabi::views::to_json(board));
+    CHECK(read && read->scope == hanabi::views::Scope::Pane && read->surface == board.surface);
+    CHECK(!board.shows_threads());
 
     // The sidebar's age column, in the reference's ladder: now / Nm / Nh /
     // Nd, and days never roll over into weeks, months or a date.
