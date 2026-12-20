@@ -898,38 +898,186 @@ static void app_init() {
     fflush(stdout);
 }
 
-static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
-    static const int seconds = [] {
+// The windowed frame diagnostic. HANABI_IDLE_DIAG_SECS=<n> measures n
+// seconds of the real loop after HANABI_IDLE_DIAG_WARMUP_SECS (default 0)
+// have let launch settle, then quits. It reports presented drawables
+// beside rendered frames, because the pair is the whole question for an
+// animated backdrop: a fast frame behind a texture that steps twice a
+// second still reads as a slideshow, and a rendered count on its own
+// can't tell the two apart. Backdrop counters come from the profiler, so
+// run it with HANABI_PROF=1 to see them.
+//
+// HANABI_IDLE_DIAG_TOGGLE_AT=1,3 also folds the sidebar at those seconds
+// of the measured window, the way a click does -- the state flips at the
+// end of a rendered frame, settings write included, with no synthetic
+// input afterwards to rescue the animation -- and prints every frame for
+// a second after each flip. The scripted harness can't answer this one:
+// it forces full cadence, so a fold the frame policy never wakes for
+// looks smooth there and nowhere else.
+struct IdleDiagnostic {
+    int seconds = 0;
+    double warmup = 0.0;
+    std::vector<double> toggles;
+    bool armed = false;
+    bool measuring = false;
+    std::uint64_t firstUs = 0, startUs = 0;
+    unsigned long long startCpu = 0, startAllocs = 0;
+    unsigned long long callbacks = 0, frames = 0;
+    std::size_t presentedAtStart = 0;
+    hanabi::prof::Snapshot countersAtStart;
+    unsigned long long frameCpu0 = 0;
+    double frameCpuMs = 0.0, worstFrameMs = 0.0;
+    double toggleAt = -1.0;  // measured seconds of the latest flip
+    std::size_t nextToggle = 0;
+};
+
+static IdleDiagnostic& idle_diagnostic() {
+    static IdleDiagnostic d = [] {
+        IdleDiagnostic out;
         const char* value = std::getenv("HANABI_IDLE_DIAG_SECS");
-        return value != nullptr && *value != '\0' ? std::atoi(value) : 0;
+        out.seconds = value != nullptr && *value != '\0' ? std::atoi(value) : 0;
+        if (const char* w = std::getenv("HANABI_IDLE_DIAG_WARMUP_SECS"); w && *w)
+            out.warmup = std::atof(w);
+        if (const char* t = std::getenv("HANABI_IDLE_DIAG_TOGGLE_AT"); t && *t) {
+            std::string spec(t);
+            std::size_t i = 0;
+            while (i < spec.size()) {
+                std::size_t j = spec.find(',', i);
+                if (j == std::string::npos) j = spec.size();
+                out.toggles.push_back(std::atof(spec.substr(i, j - i).c_str()));
+                i = j + 1;
+            }
+        }
+        return out;
     }();
-    if (seconds <= 0) return;
+    return d;
+}
 
-    static const std::uint64_t startUs = nowUs;
-    static const unsigned long long startCpu = hanabi::prof::cpu_nanos();
-    static const unsigned long long startAllocs = hanabi::prof::alloc_count();
-    static unsigned long long callbacks = 0;
-    static unsigned long long frames = 0;
-    ++callbacks;
-    if (rendered) ++frames;
+static double idle_diag_seconds(const IdleDiagnostic& d, std::uint64_t nowUs) {
+    return static_cast<double>(nowUs - d.startUs) / 1000000.0;
+}
 
-    const double elapsed = static_cast<double>(nowUs - startUs) / 1000000.0;
-    if (elapsed < static_cast<double>(seconds)) return;
-    const double cpuMs = static_cast<double>(hanabi::prof::cpu_nanos() - startCpu) /
+static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
+    IdleDiagnostic& d = idle_diagnostic();
+    if (d.seconds <= 0) return;
+    if (!d.armed) {
+        d.armed = true;
+        d.firstUs = nowUs;
+        hanabi::resize_drive::presented_probe_install();
+    }
+    if (!d.measuring) {
+        if (static_cast<double>(nowUs - d.firstUs) / 1000000.0 < d.warmup) return;
+        d.measuring = true;
+        d.startUs = nowUs;
+        d.startCpu = hanabi::prof::cpu_nanos();
+        d.startAllocs = hanabi::prof::alloc_count();
+        d.presentedAtStart = hanabi::resize_drive::presented_ms().size();
+        d.countersAtStart = hanabi::prof::snapshot();
+    }
+    ++d.callbacks;
+    if (rendered) {
+        ++d.frames;
+        d.frameCpu0 = hanabi::prof::cpu_nanos();
+    }
+
+    const double elapsed = idle_diag_seconds(d, nowUs);
+    if (elapsed < static_cast<double>(d.seconds)) return;
+    // Let the drawables already handed over reach the screen, so the
+    // presented count isn't short by whatever was in flight.
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    const std::vector<double> presentedAll = hanabi::resize_drive::presented_ms();
+    std::vector<double> gaps;
+    const std::size_t presented =
+        presentedAll.size() > d.presentedAtStart
+            ? presentedAll.size() - d.presentedAtStart
+            : 0;
+    for (std::size_t i = d.presentedAtStart + 1; i < presentedAll.size(); ++i)
+        gaps.push_back(presentedAll[i] - presentedAll[i - 1]);
+    std::sort(gaps.begin(), gaps.end());
+    const auto pct = [&gaps](double q) {
+        if (gaps.empty()) return 0.0;
+        return gaps[static_cast<std::size_t>(q * static_cast<double>(gaps.size() - 1))];
+    };
+    const double cpuMs = static_cast<double>(hanabi::prof::cpu_nanos() - d.startCpu) /
                          1000000.0;
     const unsigned long long allocations =
-        hanabi::prof::alloc_count() - startAllocs;
+        hanabi::prof::alloc_count() - d.startAllocs;
+    const auto counter = [&d](const char* label) {
+        const auto now = hanabi::prof::table().find(label);
+        const auto then = d.countersAtStart.find(label);
+        return (now == hanabi::prof::table().end() ? 0ULL : now->second.calls) -
+               (then == d.countersAtStart.end() ? 0ULL : then->second.calls);
+    };
     std::printf("IdleActivity: wall=%.3fs callbacks=%llu frames=%llu "
                 "cpu_ms_per_sec=%.3f allocs_per_sec=%.1f "
                 "cpu_ms_per_frame=%.4f allocs_per_frame=%.1f\n",
-                elapsed, callbacks, frames, cpuMs / elapsed,
+                elapsed, d.callbacks, d.frames, cpuMs / elapsed,
                 static_cast<double>(allocations) / elapsed,
-                frames == 0 ? 0.0 : cpuMs / static_cast<double>(frames),
-                frames == 0 ? 0.0
-                            : static_cast<double>(allocations) /
-                                  static_cast<double>(frames));
+                d.frames == 0 ? 0.0 : cpuMs / static_cast<double>(d.frames),
+                d.frames == 0 ? 0.0
+                              : static_cast<double>(allocations) /
+                                    static_cast<double>(d.frames));
+    std::printf("Presented: presented=%zu presented_fps=%.2f gap_p50_ms=%.1f "
+                "gap_p95_ms=%.1f gap_max_ms=%.1f backdrop_installed=%llu "
+                "backdrop_async=%llu backdrop_sync=%llu\n",
+                presented, static_cast<double>(presented) / elapsed, pct(0.5),
+                pct(0.95), gaps.empty() ? 0.0 : gaps.back(),
+                counter("smoke.installed"), counter("smoke.async_regen"),
+                counter("smoke.sync_regen"));
+    std::printf("FrameCpu: mean_ms=%.3f worst_ms=%.3f callback_cpu_ms_per_sec=%.3f\n",
+                d.frames == 0 ? 0.0 : d.frameCpuMs / static_cast<double>(d.frames),
+                d.worstFrameMs, (cpuMs - d.frameCpuMs) / elapsed);
     std::fflush(stdout);
     afterhours::graphics::request_quit();
+}
+
+// The end of a rendered frame, for the diagnostic above: file the frame
+// while a fold is being watched, then flip the sidebar if one is due.
+// Flipping here, after the systems and the post-frame work, leaves the
+// layout exactly where a click leaves it -- LayoutSystem already ran, so
+// the tween hasn't started and the next callback's signals are the real
+// ones.
+static void idle_diagnostic_frame_end() {
+    IdleDiagnostic& d = idle_diagnostic();
+    if (d.seconds <= 0 || !d.measuring) return;
+    const auto nowUs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+    const double t = idle_diag_seconds(d, nowUs);
+    const double frameMs =
+        static_cast<double>(hanabi::prof::cpu_nanos() - d.frameCpu0) / 1.0e6;
+    d.frameCpuMs += frameMs;
+    d.worstFrameMs = std::max(d.worstFrameMs, frameMs);
+    auto* layout = ecs::find_singleton<ecs::LayoutComponent>();
+    if (layout == nullptr) return;
+    if (d.toggleAt >= 0.0 && t - d.toggleAt <= 1.0) {
+        std::printf("[frame-diag] frame t=%.3f cpu_ms=%.3f sidebar_w=%.1f "
+                    "anim_t=%.3f collapsed=%d\n",
+                    t,
+                    frameMs,
+                    static_cast<double>(layout->sidebarAnimWidth),
+                    static_cast<double>(layout->sidebarAnimT),
+                    layout->sidebarCollapsed ? 1 : 0);
+        std::fflush(stdout);
+    }
+    if (d.nextToggle >= d.toggles.size() || t < d.toggles[d.nextToggle]) return;
+    ++d.nextToggle;
+    const unsigned long long cpu0 = hanabi::prof::cpu_nanos();
+    const auto wall0 = std::chrono::steady_clock::now();
+    layout->sidebarCollapsed = !layout->sidebarCollapsed;
+    Settings::get().set_sidebar_collapsed(layout->sidebarCollapsed);
+    d.toggleAt = t;
+    std::printf("[frame-diag] toggle t=%.3f collapsed=%d flip_cpu_ms=%.3f "
+                "flip_wall_ms=%.3f sidebar_w=%.1f anim_t=%.3f\n",
+                t, layout->sidebarCollapsed ? 1 : 0,
+                static_cast<double>(hanabi::prof::cpu_nanos() - cpu0) / 1.0e6,
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - wall0)
+                    .count(),
+                static_cast<double>(layout->sidebarAnimWidth),
+                static_cast<double>(layout->sidebarAnimT));
+    std::fflush(stdout);
 }
 
 extern "C" void metal_mark_frame_begin(void);
@@ -1795,6 +1943,7 @@ static void app_frame_body() {
 
     hanabi::click_sweep::plant_if_asked();
     post_frame_work();
+    idle_diagnostic_frame_end();
     hanabi::resize_drive::post_end();
     hanabi::click_sweep::step_end();
 }

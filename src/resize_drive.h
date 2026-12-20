@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 // A LIVE window resize, driven from inside the process.
 //
 // A person resizing the window puts AppKit into its resize tracking loop:
@@ -73,6 +75,14 @@ void layout_sample(float view_w, float view_h, float res_w, float res_h,
 // True once the pattern has run out and the summary is printed; the frame
 // loop quits on it.
 bool finished();
+
+// The presented-drawable probe on its own, for diagnostics that aren't a
+// resize. A rendered frame is a hope; the presented handler is what the
+// display actually showed, and this is the one swizzle that hears it, so
+// other instruments borrow it instead of installing a second one.
+void presented_probe_install();
+// Milliseconds since the probe went in, one entry per drawable shown.
+std::vector<double> presented_ms();
 
 }  // namespace hanabi::resize_drive
 

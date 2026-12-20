@@ -883,6 +883,27 @@ bool finished() {
     return s.finished;
 }
 
+void presented_probe_install() {
+    State& s = st();
+    NSWindow* win = the_window();
+    if (!win) return;
+    if (!s.installed) {
+        // Only the probe is wanted, not the driver: the clock and the
+        // installed flag are what probed_next_drawable reads, and every
+        // driving entry point checks armed() first.
+        s.installed = true;
+        s.t0 = std::chrono::steady_clock::now();
+        s.t0_uptime = [[NSProcessInfo processInfo] systemUptime];
+    }
+    install_presented_probe(win);
+}
+
+std::vector<double> presented_ms() {
+    State& s = st();
+    std::lock_guard<std::mutex> g(s.times_mu);
+    return s.presented_t;
+}
+
 }  // namespace hanabi::resize_drive
 
 // ---------------------------------------------------------------------------
