@@ -1635,6 +1635,7 @@ static void apply_test_knobs(ecs::AppComponent* app) {
         else if (os == "palette") app->paletteOpen = true;
         else if (os == "search") app->sessionSearchOpen = true;
         else if (os == "model") app->modelPopoverOpen = true;
+        else if (os.rfind("model:",0)==0) { app->modelPopoverOpen=true; app->modelMenuPage=os.substr(6); }
         else if (os == "effort") app->modelPopoverOpen = true;  // one panel now
         else if (os == "plan") app->planPopoverOpen = true;
         else if (os == "changes") app->changesPopoverOpen = true;

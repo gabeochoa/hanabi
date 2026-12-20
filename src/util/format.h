@@ -108,6 +108,22 @@ inline std::string clock_time(int64_t epoch) {
     return std::string(buf);
 }
 
+// A message footer's stamp: the clock alone today, the day named once it
+// isn't. The reference prints "3:44 AM" beside a fresh reply and
+// "May 28, 2026 at 1:43 PM" beside an old one.
+inline std::string footer_time(int64_t epoch, int64_t now);
+inline std::string clock_time_12(int64_t epoch) {
+    if (epoch <= 0) return "";
+    const std::time_t t = static_cast<std::time_t>(epoch);
+    std::tm tm{};
+    if (localtime_r(&t, &tm) == nullptr) return "";
+    const int hour = tm.tm_hour % 12 == 0 ? 12 : tm.tm_hour % 12;
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%d:%02d %s", hour, tm.tm_min,
+                  tm.tm_hour < 12 ? "AM" : "PM");
+    return std::string(buf);
+}
+
 // Two stamps falling on the same LOCAL calendar day. Not (a - b) < 24h: two
 // messages eleven hours apart can be on either side of midnight, and the
 // reader thinks in days, not in elapsed seconds. DST is handled for free —
@@ -145,6 +161,23 @@ inline std::string day_label(int64_t epoch, int64_t now) {
 }
 inline std::string day_label(int64_t epoch) {
     return day_label(epoch, capture_clock::display_now());
+}
+
+inline std::string footer_time(int64_t epoch, int64_t now) {
+    if (epoch <= 0) return "";
+    const std::string clock = clock_time_12(epoch);
+    if (clock.empty() || same_local_day(epoch, now)) return clock;
+    if (same_local_day(epoch, now - kDaySecs)) return "Yesterday at " + clock;
+    const std::time_t t = static_cast<std::time_t>(epoch);
+    std::tm tm{};
+    if (localtime_r(&t, &tm) == nullptr) return clock;
+    char month[16];
+    if (std::strftime(month, sizeof(month), "%b", &tm) == 0) return clock;
+    return std::string(month) + " " + std::to_string(tm.tm_mday) + ", " +
+           std::to_string(1900 + tm.tm_year) + " at " + clock;
+}
+inline std::string footer_time(int64_t epoch) {
+    return footer_time(epoch, capture_clock::display_now());
 }
 
 // A count as a short human figure: 940, 4.2k, 130k, 1.5M.

@@ -14,6 +14,7 @@
 #include "tool_kinds.h"
 #include "wire_envelope.h"
 #include "wire_vocabulary.h"
+#include "wake_detail.h"
 #include "live_socket_policy.h"
 
 #include <algorithm>
@@ -2268,22 +2269,19 @@ bool is_silent_wire_event(const std::string& type) {
         "working_context_changed", "node_lease_renewed", "node_lease_expiring",
         "node_lease_close_noticed", "node_grant_issued", "harness_bound",
         "harness_unbound", "harness_tuning_delivered", "harness_transcript",
-        "subscription_added", "subscription_removed", "subscription_checkpoint",
-        "subscription_hook_intent", "subscription_hook_settled",
+        "subscription_removed", "subscription_checkpoint",
         "outbound_enqueued", "outbound_settled", "channel_message_received",
         "channel_reply_delivered", "compact_requested", "compact_applied",
         "artifact_metadata_updated", "noop", "block_delta",
         "tool_output", "compaction_started", "usage_delta", "telemetry",
         "reply_handled", "session_halted", "session_resumed",
-        "elicitation_requested", "elicitation_resolved",
         "option_defaults_changed", "child_elicitation_notice", "confinement_changed",
         "control_mode_changed", "channel_replies_paused",
         "channel_replies_resumed", "tool_checkpoint",
         "elicitation_notice_settled", "child_elicitation_update",
         "admin_action", "refs_discovered", "container_changed",
         "session_archived", "session_unarchived",
-        "legacy_archive_authority_consumed", "task_dispatched",
-        "halt_mark_arrived", "checkpoint_chunk", "options.harness_config_set",
+        "legacy_archive_authority_consumed", "halt_mark_arrived", "checkpoint_chunk", "options.harness_config_set",
         "options.harness_config_resolved", "task_progress",
         // The server's own bookkeeping lane (its classifier, policy 32, as
         // the reference's generated lane carried it on 2026-12-19), for the
@@ -2507,6 +2505,8 @@ void apply_serving_model_from_state(const json& state, Session& out) {
     m.requested_effort = llm_effort_of(obj_at(state, "options"));
     m.autocompact_pct = llm_autocompact_of(obj_at(state, "options"));
     m.harness = str_or(state, "harness", "");
+    m.selection = str_or(obj_at(obj_at(state,"options"),"llm"), "selection", "");
+    m.fast = bool_or(obj_at(obj_at(state,"options"),"llm"), "fast", false);
     if (m.requested.empty()) m.requested = m.harness_default;
     const json& fb = obj_at(state, "model_fallback");
     const std::string to = str_or(fb, "to", "");
@@ -2531,6 +2531,8 @@ ModelMenu parse_models_reply(const std::string& msg_json) {
         if (!h.is_object()) continue;
         ModelMenuHarness row;
         row.harness = str_or(h, "harness", "");
+        row.offered = bool_or(h, "offered", true);
+        row.automatic = bool_or(h, "automatic", bool_or(h, "automatic_routing", bool_or(h, "routing", false)));
         if (h.contains("models") && h["models"].is_array()) {
             for (const json& m : h["models"]) {
                 if (!m.is_object()) continue;
@@ -2540,6 +2542,7 @@ ModelMenu parse_models_reply(const std::string& msg_json) {
                 e.name = str_or(m, "friendly_name", e.key);
                 if (e.name.empty()) e.name = e.key;
                 e.is_default = bool_or(m, "default", false);
+                e.fast = bool_or(m, "fast", bool_or(m, "fast_available", false));
                 const json& eff = obj_at(m, "effort");
                 e.effort_default = str_or(eff, "default", "");
                 if (eff.contains("supported") && eff["supported"].is_array())
@@ -2838,6 +2841,9 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
     std::unordered_map<int64_t, int> declared_calls;
     std::unordered_map<int64_t, int> dispatched_calls;
     std::unordered_map<int64_t, size_t> first_row_of_run;
+    std::unordered_map<std::string, size_t> row_for_call_id;
+    std::unordered_map<int64_t, json> subscriptions;
+    std::unordered_map<int64_t, size_t> row_for_ask_seq;
 
     for (const json& f : msg["frames"]) {
         if (!f.is_object()) continue;
@@ -2846,7 +2852,8 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
         const int64_t seq = int_or(f, "seq", 0);
         // Every history frame carries a real wall-clock stamp, unlike the
         // session list. Milliseconds on the wire, seconds in Message.
-        const int64_t created = int_or(f, "created_at_unix_ms", 0) / 1000;
+        const int64_t created_ms = int_or(f, "created_at_unix_ms", 0);
+        const int64_t created = created_ms / 1000;
 
         const auto push = [&](Role role, std::string text) -> Message& {
             Message m;
@@ -2887,6 +2894,16 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
                 continue;
             }
             Message& user = push(Role::User, std::move(text));
+            // A shared session can name who actually wrote the row. The
+            // shapes are read tolerantly and only when present: an absent
+            // author is the reader, not a stranger with no name.
+            {
+                const json& author = obj_at(e, "author");
+                user.author_id = str_or(author, "fbid", str_or(author, "id", str_or(e, "author_fbid", "")));
+                if (user.author_id.empty() && int_or(author, "fbid", 0) > 0)
+                    user.author_id = std::to_string(int_or(author, "fbid", 0));
+                user.author_name = str_or(author, "name", str_or(e, "author_name", ""));
+            }
             for (const json& file : files) {
                 if (!file.is_object()) continue;
                 Attachment attachment;
@@ -2920,13 +2937,30 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
                     if (created > 0 && began > 0 && created >= began)
                         m.thinking_duration_ms = (created - began) * 1000;
                 }
+            } else if (kind == "tool_use" && !str_or(b, "call_id", "").empty()) {
+                // The announcement stands as the row until the intent folds
+                // into it. If no intent ever arrives, the clock can finally
+                // say the call was not executed instead of the row vanishing.
+                Message& m = push(Role::Tool, readable_tool_input(str_or(b, "tool", ""),
+                                                                   str_or(b, "input", "")));
+                m.kind = EventKind::ToolCall;
+                m.subtitle = str_or(b, "tool", "");
+                row_for_call_id[str_or(b, "call_id", "")] = out.size() - 1;
             }
         } else if (type == "tool_intent") {
-            Message& m = push(Role::Tool,
-                              readable_tool_input(str_or(e, "tool", ""),
-                                                  str_or(e, "input", "")));
+            Message* row = nullptr;
+            if (const auto found = row_for_call_id.find(str_or(e, "call_id", ""));
+                found != row_for_call_id.end() && !str_or(e, "call_id", "").empty()) {
+                row = &out[found->second];
+                row->text = readable_tool_input(str_or(e, "tool", ""), str_or(e, "input", ""));
+            }
+            Message& m = row != nullptr ? *row
+                                        : push(Role::Tool,
+                                               readable_tool_input(str_or(e, "tool", ""),
+                                                                   str_or(e, "input", "")));
             m.kind = EventKind::ToolCall;
             m.subtitle = str_or(e, "tool", "");
+            m.tool_intent_ms = created_ms;
             if (const auto k = tool_kinds::classify(m.subtitle);
                 k == tool_kinds::Kind::Edit || k == tool_kinds::Kind::Write || k == tool_kinds::Kind::Step)
                 m.tool_input = str_or(e, "input", "");
@@ -2936,7 +2970,7 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
                 m.tool_timeout_ms = int_or(task, "timeout_ms", 0);
                 m.tool_check_ms = int_or(task, "check_ms", 0);
             }
-            row_for_intent_seq[seq] = out.size() - 1;
+            row_for_intent_seq[seq] = static_cast<size_t>(&m - out.data());
             if (const std::string call = str_or(e, "call_id", ""); call.rfind("tool_run:", 0) == 0) {
                 const std::size_t colon = call.find(':', 9);
                 if (colon != std::string::npos) {
@@ -2944,9 +2978,16 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
                     if (run > 0) ++dispatched_calls[run];
                 }
             }
+        } else if (type == "task_dispatched") {
+            const int64_t task = int_or(e, "task", int_or(e, "intent", 0));
+            auto it = row_for_intent_seq.find(task);
+            if (it != row_for_intent_seq.end()) out[it->second].tool_dispatched_ms = created_ms;
         } else if (type == "task_detached") {
             auto it = row_for_intent_seq.find(int_or(e, "task", 0));
-            if (it != row_for_intent_seq.end()) out[it->second].tool_background = true;
+            if (it != row_for_intent_seq.end()) {
+                out[it->second].tool_background = true;
+                out[it->second].tool_detached_ms = created_ms;
+            }
         } else if (type == "tool_node_selected") {
             // Which host the call actually ran on, and it arrives as its own
             // frame after the intent -- so like tool_result it is folded back
@@ -2966,7 +3007,10 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             m.tool_result = str_or(obj_at(outcome, "content"), "text", "");
             // The row's own stamp stays the intent's: a tool row belongs where
             // the call was made, not where the answer landed.
-            if (created > 0 && m.created_at > 0)
+            m.tool_settled_ms = created_ms;
+            if (created_ms > 0 && m.tool_intent_ms > 0)
+                m.tool_duration_ms = created_ms - m.tool_intent_ms;
+            else if (created > 0 && m.created_at > 0)
                 m.tool_duration_ms = (created - m.created_at) * 1000;
         } else if (type == "skill_invoked") {
             // The skill's own body is the whole SKILL.md and is prompt
@@ -3004,13 +3048,34 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             // The verb, stripped of its prefix: "attached", "detached", …
             push_event(EventKind::Node, str_or(e, "node_id", ""),
                        type.substr(std::string("node_").size()));
+        } else if (type == "subscription_added" || type == "subscription_hook_intent" ||
+                   type == "subscription_hook_settled") {
+            // Kept for the delivery that later names it; never a row itself.
+            const int64_t id = int_or(e, "subscription", int_or(e, "id", seq));
+            if (type == "subscription_added") subscriptions[id] = e;
+            else {
+                json& held = subscriptions[id];
+                if (!held.is_object()) held = json::object();
+                held["hook_outcome"] = str_or(obj_at(e, "outcome"), "outcome",
+                                              str_or(e, "outcome", type));
+            }
         } else if (type == "subscription_delivered") {
             // How everything the platform puts INTO a session arrives: a
             // child settling, a timer firing, a peer session speaking. The
-            // key says which; the body is what was delivered.
-            push_event(EventKind::Delivery,
-                       str_or(obj_at(e, "key"), "kind", "subscription"),
-                       str_or(e, "body", ""));
+            // subscription and any child title on the page join here, so the
+            // head names the source rather than only its kind.
+            const int64_t id = int_or(e, "subscription", 0);
+            const json empty = json::object();
+            const auto held = subscriptions.find(id);
+            std::string child_title;
+            if (const auto child = row_for_child_id.find(str_or(obj_at(e, "key"), "child", ""));
+                child != row_for_child_id.end())
+                child_title = out[child->second].subtitle;
+            const wake::Detail wake_detail = wake::from_delivery(
+                e, held == subscriptions.end() ? empty : held->second, child_title);
+            Message& m = push_event(EventKind::Delivery, wake_detail.label,
+                                    str_or(e, "body", ""));
+            m.wake_detail = wake_detail.tooltip;
         } else if (type == "message_enqueued") {
             Message& m = push_event(EventKind::Delivery,
                                     "to " + str_or(e, "to", ""),
@@ -3023,8 +3088,46 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             out[it->second].tool_status =
                 str_or(obj_at(e, "outcome"), "outcome", "");
         } else if (type == "notice") {
-            push_event(EventKind::Notice, str_or(e, "kind", ""),
-                       str_or(e, "message", ""));
+            Message& m = push_event(EventKind::Notice, str_or(e, "kind", ""),
+                                    str_or(e, "message", ""));
+            if (e.contains("info") && !e.at("info").is_null())
+                m.notice_info = e.at("info").is_string() ? e.at("info").get<std::string>()
+                                                         : e.at("info").dump(2);
+        } else if (type == "elicitation_requested") {
+            Message& m = push_event(EventKind::Ask, str_or(e, "tool", ""),
+                                    str_or(e, "message", ""));
+            AskFacts& ask = m.ask_mut();
+            ask.kind = str_or(e, "kind", "");
+            ask.tool = str_or(e, "tool", "");
+            ask.child_session = str_or(e, "session", "");
+            // The questions themselves belong to the dock; the record keeps
+            // the message and, when the schema names prompts plainly, those
+            // prompts under it rather than a JSON schema nobody can read.
+            for (const auto& q : elicitation::parse_schema(str_or(e, "requested_schema", ""), {})) {
+                if (q.prompt.empty()) continue;
+                if (!m.text.empty()) m.text += "\n";
+                m.text += q.prompt;
+            }
+            if (m.text.empty()) m.text = ask.tool;
+            row_for_ask_seq[seq] = out.size() - 1;
+        } else if (type == "elicitation_resolved") {
+            const int64_t ask_seq = int_or(e, "elicitation", 0);
+            auto it = row_for_ask_seq.find(ask_seq);
+            if (it == row_for_ask_seq.end()) {
+                // The request was off this page. The settlement still
+                // happened here, so it gets its own record.
+                Message& m = push_event(EventKind::Ask, "", "");
+                m.id = std::to_string(ask_seq > 0 ? ask_seq : seq);
+                it = row_for_ask_seq.emplace(ask_seq, out.size() - 1).first;
+            }
+            AskFacts& ask = out[it->second].ask_mut();
+            ask.action = str_or(e, "action", "cancel");
+            ask.by = str_or(obj_at(e, "by"), "by", str_or(e, "by", ""));
+            ask.settled_at = created;
+            if (e.contains("content"))
+                ask.answer = elicitation::answered_summary(
+                    e.at("content").is_string() ? e.at("content").get<std::string>()
+                                                : e.at("content").dump());
         } else if (type == "status_reported") {
             push_event(EventKind::Status, str_or(e, "state", ""),
                        str_or(e, "headline", ""));
@@ -4394,6 +4497,31 @@ Result<Client::WebReply> AgentcloudClient::web_call(const std::string& method,
     return Result<WebReply>::success(WebReply{res->status, res->body});
 }
 
+Result<Client::WebReply> AgentcloudClient::fetch_web_image(const std::string& path) {
+    if (path.rfind("/api/attachments/view",0)!=0 && path.rfind("/api/phabricator-file-image",0)!=0)
+        return Result<WebReply>::failure("not a first-party picture route");
+    if (!supports_inbox_state()) return Result<WebReply>::failure("the web app is not addressable");
+    const auto& cfg = web_auth_.config();
+    std::string auth_error; const auto token = web_auth_.get(&auth_error);
+    if (token.empty()) return Result<WebReply>::failure(auth_error);
+    httplib::Client client(("http://" + cfg.host).c_str());
+    if (!cfg.proxy_host.empty() && cfg.proxy_port > 0) client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
+    client.set_follow_location(false);
+    client.set_payload_max_length(16ull*1024*1024);
+    client.set_connection_timeout(5,0); client.set_read_timeout(20,0);
+    httplib::Headers headers{{"Cookie", std::string(inbox_state::kAuthCookieName)+"="+token.value},
+        {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
+        {"Accept","image/png,image/jpeg,image/gif,image/webp"}};
+    if (agentcloud::is_app_id(cfg.app_id)) headers.emplace(agentcloud::kAppIdHeader,cfg.app_id);
+    auto res = client.Get(path,headers);
+    if (!res) return Result<WebReply>::failure("the picture was unreachable");
+    if (res->status==401||res->status==403) web_auth_.invalidate();
+    if (res->status!=200) return Result<WebReply>::failure("the picture route answered "+std::to_string(res->status));
+    const std::string type=res->get_header_value("Content-Type");
+    if (type.rfind("image/",0)!=0) return Result<WebReply>::failure("the picture route didn't return an image");
+    return Result<WebReply>::success(WebReply{res->status,res->body});
+}
+
 // The web sidebar's pin: POST /api/session-overlay {sessionId, isPinned},
 // on the same origin, cookie and CSRF header as the inbox state route.
 // Never the Inbox star (inbox_session_state.starred_at): that is the Inbox's
@@ -4616,6 +4744,8 @@ json session_options_patch_json(const SessionOptionsPatch& patch) {
     if (patch.autocompact_pct.has_value())
         llm["autocompact_pct"] =
             patch.autocompact_pct->has_value() ? json(**patch.autocompact_pct) : json(nullptr);
+    if (!patch.selection.empty()) llm["selection"] = patch.selection;
+    if (patch.fast) llm["fast"] = *patch.fast;
     return json{{"llm", llm}};
 }
 

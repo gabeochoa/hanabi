@@ -999,6 +999,12 @@ class Client {
         (void)body;
         return Result<WebReply>::failure("This backend has no web app.");
     }
+    // One first-party picture, capped before it reaches memory and never
+    // following a redirect with the credential attached.
+    virtual Result<WebReply> fetch_web_image(const std::string& path) {
+        (void)path;
+        return Result<WebReply>::failure("This backend serves no pictures.");
+    }
 
     // Move a thread into a Metamate Space, or out of every Space (empty
     // `space_id`): the reference's refile (spec 573), over an attach with

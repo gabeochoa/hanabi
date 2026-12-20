@@ -57,7 +57,7 @@ click_ui slash_item_0
 wait_frames 8
 # /effort opens the one model panel at its Effort section (the reference's
 # shape: effort is a section of the model panel).
-assert_ui model_popover_title hidden=false
+assert_ui model_popover hidden=false
 expect_text "Effort"
 click_ui effort_row_low
 wait_frames 12

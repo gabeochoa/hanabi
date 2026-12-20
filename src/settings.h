@@ -476,6 +476,11 @@ struct Settings {
     bool get_show_timestamps() const;
     void set_show_timestamps(bool on);  // auto-persists
 
+    // Agent replies without bubbles. Off fresh, the way the reference has
+    // it; on, a reply takes the whole column as bare text.
+    bool get_bare_replies() const;
+    void set_bare_replies(bool on);
+
     // Chat · Find: Cmd+F lands on the NEWEST match of a fresh search, and
     // Cmd+G walks toward older ones (the reference's "Start from the newest
     // match", the reference's 0.8.4). Default off. Auto-persists.
@@ -751,6 +756,7 @@ struct Settings {
     int auto_archive_days_ = 5;
     bool notification_sound_ = true;
     bool show_timestamps_ = true;
+    bool bare_replies_ = false;
     bool find_newest_first_ = false;
     bool auto_name_threads_ = true;
     std::string sort_order_ = "activity";

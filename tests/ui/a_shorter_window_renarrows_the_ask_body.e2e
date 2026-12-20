@@ -11,10 +11,11 @@
 # env: HANABI_ASK_DEMO=approval HANABI_WIN_W=760 HANABI_WIN_H=620
 
 require_thread t2
+# The sidebar now leaves this pane 412pt for the body.
 # Tall enough that the body fits: full column, no gutter reserved.
-assert_ui ask_body_content w=472
+assert_ui ask_body_content w=412
 
 resize 760 300
 wait_frames 20
 # Short enough that it must scroll: the column gives up the scrollbar's 10px.
-assert_ui ask_body_content w=462
+assert_ui ask_body_content w=402

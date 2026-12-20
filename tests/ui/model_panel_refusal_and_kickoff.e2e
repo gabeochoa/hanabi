@@ -10,13 +10,15 @@ wait_frames 16
 expect_text "What can I help with?"
 click_ui composer_model
 wait_frames 8
-assert_ui model_popover_title hidden=false
+assert_ui model_popover hidden=false
 expect_text "Start the conversation to change its model."
+click_ui model_family_GPT
+wait_frames 8
 click_ui model_row_gpt-5.5
 wait_frames 10
 # Still open, nothing asked of anyone -- the rows carry no listener here,
 # and the screen reader is refused the press too.
-assert_ui model_popover_title hidden=false
+assert_ui model_popover hidden=false
 expect_mock_outbound_calls 0
 expect_a11y "GPT-5.5, unavailable" role=AXButton
 expect_a11y_press_refused "GPT-5.5, unavailable"
@@ -29,6 +31,8 @@ click_ui chat_row_id_t2
 wait_frames 20
 expect_open t2
 click_ui composer_model
+wait_frames 8
+click_ui model_family_GPT
 wait_frames 8
 click_ui model_row_gpt-5.5
 wait_frames 14

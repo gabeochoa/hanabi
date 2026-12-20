@@ -19,15 +19,9 @@ require_thread rfold
 
 # Tool rows keep to the 75% work lane (D122693862), so the count and the
 # status cluster sit at the lane's trailing edge, not the column's.
-assert_any_ui tool_count x=567 w=82
-assert_any_ui tool_status_cluster x=746 w=122
-
-expect_text "wc -l cache/evict.rs"
-expect_text "bash"
-expect_text "500ms"
-expect_text "completed"
-expect_text "49s"
-expect_text "failed"
+assert_any_ui run_head hidden=false
+expect_text "steps"
+expect_no_text "wc -l cache/evict.rs"
 expect_no_text "182 cache/evict.rs"
 expect_no_text "lru_drops_the_oldest_entry_first"
 
@@ -59,4 +53,4 @@ click_ui fold_row_0
 wait_frames 10
 expect_no_text "182 cache/evict.rs"
 expect_no_text "lru_drops_the_oldest_entry_first"
-expect_text "wc -l cache/evict.rs"
+expect_no_text "wc -l cache/evict.rs"

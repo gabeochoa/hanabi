@@ -11,45 +11,48 @@ expect_text "needs a decision"
 expect_backend_tuning t2 - -
 click_ui composer_model
 wait_frames 8
-assert_ui model_popover_title hidden=false
-expect_text "Model"
+assert_ui model_popover w=320
+expect_text "Automatic"
+expect_text "Claude"
 expect_text "Effort"
-expect_text "Opus 5"
+expect_text "Harness"
+expect_no_ui model_row_default
+click_ui model_family_Claude
+wait_frames 8
+assert_ui model_back hidden=false
 expect_text "Sonnet 5"
-expect_text "GPT-5.5"
 assert_ui model_row_default hidden=false
-assert_ui effort_row_default hidden=false
-# No pins: the header wears the `default` capsule and the effort `default`
-# row names the level that runs.
-assert_ui model_popover_default_capsule hidden=false
-expect_text "high"
 expect_no_ui model_popover_restriction
 
 # Pick a model: the panel closes, the backend holds the pin, the chip says it.
 click_ui model_row_claude-sonnet-5
 wait_frames 12
-expect_no_ui model_popover_title
+expect_no_ui model_popover
 expect_backend_tuning t2 claude-sonnet-5 -
 expect_text "Sonnet 5"
 # Pinned now: the header's `default` capsule is gone and the model `default`
 # row names what unpinning would resolve to only when the attach said so.
 click_ui composer_model
 wait_frames 8
-expect_no_ui model_popover_default_capsule
+assert_ui model_family_Claude hidden=false
 key ESCAPE
 wait_frames 8
 
 # Pick an effort: only the effort knob moves; the model pin stays.
 click_ui composer_model
 wait_frames 8
+click_ui effort_section
+wait_frames 8
 click_ui effort_row_xhigh
 wait_frames 12
-expect_no_ui model_popover_title
+expect_no_ui model_popover
 expect_backend_tuning t2 claude-sonnet-5 xhigh
 expect_text "Sonnet 5 (xhigh)"
 
 # Unpin the model through its `default` row: the effort pin is untouched.
 click_ui composer_model
+wait_frames 8
+click_ui model_family_Claude
 wait_frames 8
 click_ui model_row_default
 wait_frames 12
@@ -59,6 +62,8 @@ expect_no_text "Sonnet 5 (xhigh)"
 # Unpin the effort the same way: back to nothing pinned.
 click_ui composer_model
 wait_frames 8
+click_ui effort_section
+wait_frames 8
 click_ui effort_row_default
 wait_frames 12
 expect_backend_tuning t2 - -
@@ -66,13 +71,13 @@ expect_backend_tuning t2 - -
 # Escape and an outside click close the panel without sending anything.
 click_ui composer_model
 wait_frames 8
-assert_ui model_popover_title hidden=false
+assert_ui model_popover hidden=false
 key ESCAPE
 wait_frames 8
-expect_no_ui model_popover_title
+expect_no_ui model_popover
 click_ui composer_model
 wait_frames 8
 click 900 200
 wait_frames 8
-expect_no_ui model_popover_title
+expect_no_ui model_popover
 expect_backend_tuning t2 - -

@@ -179,4 +179,39 @@ inline std::string display_line(std::string_view wire, const std::string& messag
     return heading + " \xe2\x80\x94 " + message;
 }
 
+// The folded line: the first non-blank line, at most 120 characters.
+// Characters, not bytes -- a notice in another script shouldn't fold at
+// forty letters because each one took three bytes to say.
+inline std::string one_line(std::string_view text) {
+    std::string_view line;
+    std::size_t at = 0;
+    while (at <= text.size()) {
+        const std::size_t nl = text.find('\n', at);
+        std::string_view candidate =
+            text.substr(at, nl == std::string_view::npos ? text.size() - at : nl - at);
+        while (!candidate.empty() && (candidate.front() == ' ' || candidate.front() == '\t' ||
+                                      candidate.front() == '\r'))
+            candidate.remove_prefix(1);
+        while (!candidate.empty() && (candidate.back() == ' ' || candidate.back() == '\t' ||
+                                      candidate.back() == '\r'))
+            candidate.remove_suffix(1);
+        if (!candidate.empty()) { line = candidate; break; }
+        if (nl == std::string_view::npos) break;
+        at = nl + 1;
+    }
+    std::size_t chars = 0, cut = line.size();
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        if ((static_cast<unsigned char>(line[i]) & 0xc0u) == 0x80u) continue;
+        if (++chars == 121) { cut = i; break; }
+    }
+    if (chars <= 120) return std::string(line);
+    // 119 characters and the ellipsis make the 120.
+    chars = 0;
+    for (std::size_t i = 0; i < cut; ++i) {
+        if ((static_cast<unsigned char>(line[i]) & 0xc0u) == 0x80u) continue;
+        if (++chars == 120) { cut = i; break; }
+    }
+    return std::string(line.substr(0, cut)) + "\xe2\x80\xa6";
+}
+
 }  // namespace api::notice_kinds

@@ -15,40 +15,31 @@
 # env: HANABI_OPEN=t2 HANABI_TEST_OVERLAY=model HANABI_MOCK_MODELS=claude-opus-5,claude-sonnet-5,gpt-5.6-sol
 require_thread t2
 wait_frames 12
-# imm::popover keeps the caller's panel name now (gap #600 closed).
-assert_ui model_popover w=259 h=365
-assert_ui model_popover_column w=259 h=365
-assert_ui model_popover_title w=235 h=21
-assert_ui model_popover_default_capsule hidden=false
-assert_ui model_popover_info w=14 h=14
-assert_ui model_popover_rule_a w=235 h=15
-# Three served models + default, on a 20pt pitch. No pin: the resolved
-# model (Opus 5, the harness default) AND `default` are lit; `default` names
-# the resolution at the right.
-assert_ui model_row_claude-opus-5 w=235 h=20
-assert_ui model_row_claude-sonnet-5 w=235 h=20
-assert_ui model_row_gpt-5.6-sol w=235 h=20
-expect_no_ui model_row_gpt-5.5
-assert_ui model_row_default w=235 h=20
-assert_ui model_row_default_detail hidden=false
-expect_text "Opus 5"
-assert_ui model_popover_rule_b w=235 h=15
-assert_ui effort_section w=235 h=17
-assert_ui effort_meter w=28 h=8
-assert_ui effort_row_low w=235 h=20
-assert_ui effort_row_max w=235 h=20
-assert_ui effort_row_default w=235 h=20
-# No effort pin: the level rows are not lit; `default` is, and names the
-# level it resolves to at the right.
-assert_ui effort_row_default_detail hidden=false
-expect_text "high"
-assert_ui model_popover_rule_c w=235 h=15
-assert_ui harness_section w=235 h=21
-assert_ui harness_locked_capsule hidden=false
-expect_text "Locked"
-assert_ui harness_row w=235 h=18
-expect_text "Native"
+assert_ui model_popover w=320
+assert_ui model_popover_column w=320
+assert_ui model_row_automatic w=288 h=23
+assert_ui model_family_GPT w=288
+assert_ui model_family_Claude w=288 h=35
+assert_ui model_popover_rule_b w=288 h=15
+assert_ui effort_section w=288 h=35
+assert_ui harness_section w=288 h=35
+click_ui harness_section
+wait_frames 8
+assert_ui harness_row w=288 h=23
 expect_text "The harness owns this session's runtime, so it can't change"
-expect_text "after the first message. Choose it when you start a session."
-# The lit rows carry the selected state for a screen reader; nothing else.
-expect_text "Opus 5, selected"
+click_ui model_back
+wait_frames 8
+click_ui model_family_Claude
+wait_frames 8
+assert_ui model_back w=288
+assert_ui model_row_claude-opus-5 w=288 h=23
+assert_ui model_row_claude-sonnet-5 w=288 h=23
+assert_ui model_row_default w=288 h=23
+expect_text "Opus 5"
+click_ui model_back
+wait_frames 8
+click_ui effort_section
+wait_frames 8
+assert_ui effort_meter w=28 h=8
+assert_ui effort_row_low w=288 h=23
+assert_ui effort_row_default w=288 h=23

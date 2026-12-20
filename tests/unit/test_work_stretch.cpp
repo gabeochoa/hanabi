@@ -76,7 +76,7 @@ int main() {
         ws::Facts onlyWakes;
         onlyWakes.wakes = 3;
         CHECK(ws::line(onlyWakes) == "Woke up 3 times");
-        CHECK(ws::line(f) == ws::summary(f));
+        CHECK(ws::line(f).starts_with("Woke up 15 times"));
     }
 
     if (failures == 0) std::printf("OK\n");

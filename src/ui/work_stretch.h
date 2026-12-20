@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -63,9 +64,12 @@ struct Facts {
     int runs = 0;
     int steps = 0;
     int wakes = 0;
+    int attributed_wakes = 0;  // runs with a wake of their own
     int errors = 0;
-    std::int64_t active_ms = 0;   // the tools' own durations, summed
+    int cancelled = 0;
+    std::int64_t active_ms = 0;   // run spans, waits excluded
     std::int64_t span_ms = 0;     // newest stamp minus oldest, wall clock
+    std::int64_t waiting_ms = 0;  // age of an unfinished wait, 0 = not waiting
     bool streaming = false;
 };
 
@@ -76,7 +80,8 @@ inline std::string duration_label(std::int64_t ms) {
     const std::int64_t m = s / 60;
     if (m < 60) {
         const std::int64_t rs = s % 60;
-        return rs ? std::to_string(m) + "m " + std::to_string(rs) + "s" : std::to_string(m) + "m";
+        return std::to_string(m) + "m " + (rs < 10 ? "0" : "") +
+               std::to_string(rs) + "s";
     }
     const std::int64_t h = m / 60;
     const std::int64_t rm = m % 60;
@@ -88,22 +93,57 @@ inline std::string count(int n, const char* one, const char* many) {
     return std::to_string(n) + " " + (n == 1 ? one : many);
 }
 
+inline std::string trouble(const Facts& f) {
+    std::string out;
+    if (f.errors > 0) out += " \xc2\xb7 " + count(f.errors, "error", "errors");
+    if (f.cancelled > 0) out += " \xc2\xb7 " + std::to_string(f.cancelled) + " cancelled";
+    return out;
+}
+
+// One run's header, in the tense it's actually in. A run inside an
+// unfinished wait says "Waiting" with the wait's age, because claiming
+// the run worked for that long would be a lie about a call that's asleep.
+inline std::string run_line(const Facts& f) {
+    if (f.waiting_ms > 0)
+        return "Waiting \xc2\xb7 " + duration_label(f.waiting_ms) + " \xe2\x80\x94 " +
+               count(f.steps, "step", "steps") + trouble(f);
+    std::string text = f.streaming ? "Working" : "Worked";
+    if (f.active_ms > 0) text += " for " + duration_label(f.active_ms);
+    else if (f.span_ms > 0) text += " for " + duration_label(f.span_ms);
+    return text + " \xe2\x80\x94 " + count(f.steps, "step", "steps") + trouble(f);
+}
+
 inline std::string summary(const Facts& f) {
-    std::string text = "Worked";
+    std::string text = f.streaming ? "Working" : "Worked";
     const bool haveActive = f.active_ms > 0;
     if (haveActive) text += " for " + duration_label(f.active_ms);
-    if (f.span_ms > 0) text += std::string(haveActive ? " across " : " for ") + duration_label(f.span_ms);
+    if (f.span_ms > f.active_ms && f.span_ms > 0)
+        text += std::string(haveActive ? " across " : " for ") + duration_label(f.span_ms);
     std::string counts;
     if (f.wakes > 0) counts += count(f.wakes, "wake", "wakes") + " \xc2\xb7 ";
     counts += count(f.runs, "run", "runs") + " \xc2\xb7 " + count(f.steps, "step", "steps");
-    if (f.errors > 0) counts += " \xc2\xb7 " + count(f.errors, "error", "errors");
-    return text + " \xe2\x80\x94 " + counts;
+    return text + " \xe2\x80\x94 " + counts + trouble(f);
 }
 
+// A stretch with wake rows -- or no steps at all -- reads as wakes, with
+// the runs as the floor: a wake the page didn't carry still happened, and
+// the run it started is the evidence. "For N subagents" is earned only
+// when every run has a wake attributed to it.
 inline std::string wake_header(const Facts& f) {
-    if (f.steps > 0 || f.wakes == 0) return {};
-    std::string text = "Woke up " + count(f.wakes, "time", "times");
-    if (f.errors > 0) text += " \xc2\xb7 " + count(f.errors, "error", "errors");
+    if (f.wakes == 0 && f.steps > 0) return {};
+    const int n = std::max(f.wakes, f.runs);
+    if (n == 0) return {};
+    std::string text =
+        f.runs > 0 && f.attributed_wakes >= f.runs
+            ? "Woke up for " + count(n, "subagent", "subagents")
+            : "Woke up " + count(n, "time", "times");
+    if (!f.streaming && f.span_ms > 0) text += " across " + duration_label(f.span_ms);
+    if (f.steps > 0)
+        text += " \xe2\x80\x94 " + count(f.runs, "run", "runs") + " \xc2\xb7 " +
+                count(f.steps, "step", "steps");
+    text += trouble(f);
+    if (f.streaming && f.active_ms > 0)
+        text += " \xc2\xb7 working for " + duration_label(f.active_ms);
     return text;
 }
 

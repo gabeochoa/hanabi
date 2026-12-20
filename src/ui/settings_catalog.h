@@ -275,7 +275,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 82> kRows{{
+inline constexpr std::array<Row, 83> kRows{{
     // General is down to what belongs to the app itself. The eleven rows
     // that used to sit here are filed under the pane a reader would look in.
     {"compress_runs", Pane::General, "Fold unattended work into one line",
@@ -343,6 +343,8 @@ inline constexpr std::array<Row, 82> kRows{{
 
     {"timestamps", Pane::Chat, "Show timestamps",
      "time clock when sent stamp date", Origin::Device, "Reading"},
+    {"bare_replies", Pane::Chat, "Agent replies without bubbles",
+     "bare replies bubbles plain text column assistant", Origin::Device, "Reading"},
     {"diff_cards", Pane::Chat, "Draw diffs as cards",
      "diff patch unified card code block red green hunks", Origin::Device, "Reading"},
     {"reasoning", Pane::Chat, "Reasoning blocks",

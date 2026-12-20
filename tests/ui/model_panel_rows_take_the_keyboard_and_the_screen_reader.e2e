@@ -15,13 +15,15 @@ expect_backend_tuning t2 - -
 # Keyboard: focus Sonnet's row and press Enter.
 click_ui composer_model
 wait_frames 8
-assert_ui model_popover_title hidden=false
+assert_ui model_popover hidden=false
+click_ui model_family_Claude
+wait_frames 8
 focus_ui model_row_claude-sonnet-5
 wait_frames 6
 expect_focused model_row_claude-sonnet-5
 key ENTER
 wait_frames 14
-expect_no_ui model_popover_title
+expect_no_ui model_popover
 expect_backend_tuning t2 claude-sonnet-5 -
 expect_text "Sonnet 5"
 
@@ -31,9 +33,15 @@ expect_text "Sonnet 5"
 # disabled; the rows that CANNOT act refuse, below.)
 click_ui composer_model
 wait_frames 8
+click_ui model_family_Claude
+wait_frames 8
 expect_a11y "Sonnet 5, selected" role=AXButton
+click_ui model_back
+wait_frames 8
+click_ui effort_section
+wait_frames 8
 a11y_press "low"
 wait_frames 14
-expect_no_ui model_popover_title
+expect_no_ui model_popover
 expect_backend_tuning t2 claude-sonnet-5 low
 expect_text "Sonnet 5 (low)"
