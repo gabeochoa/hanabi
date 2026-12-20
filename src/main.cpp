@@ -1080,19 +1080,21 @@ static void idle_diagnostic_frame_end() {
     std::fflush(stdout);
 }
 
-extern "C" void metal_mark_frame_begin(void);
+extern "C" bool metal_mark_frame_begin(void);
 extern "C" void metal_mark_frame_end(void);
 extern "C" unsigned metal_sync_draw_count(void);
 extern "C" void metal_live_resize_frame_begin(void);
 extern "C" void metal_live_resize_frame_capture(void);
 extern "C" void metal_live_resize_frame_end(void);
 
-// The frame callback, with the "inside a frame" mark around it so a
-// live-resize step that arrives while one is drawing is not drawn re-entrantly
-// (see sokol_impl.mm).
+// The frame callback. A draw that arrives while a frame is already running
+// -- AppKit's zoom animation pumping a nested run loop inside a system, say
+// -- is refused here rather than opening a second Sokol pass inside the
+// first (see sokol_impl.mm). This is the choke point every synchronous draw
+// goes through, including the library's resize draw.
 static void app_frame_body();
 static void app_frame() {
-    metal_mark_frame_begin();
+    if (!metal_mark_frame_begin()) return;
     app_frame_body();
     metal_mark_frame_end();
 }
