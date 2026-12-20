@@ -146,7 +146,7 @@ that do not exist, and `make source-checks` runs it.
 | Numbered headings parsed by the reference checker | **307** (288 through #615, then #616–#634; the number 604 is unused) |
 | Distinct numeric gap numbers | **302** (283 through #615, then #616–#634; several numbers are used twice, #31 three times - §5) |
 | Plus the `AN-8`…`AN-12` animation sub-series | **5** |
-| **Rows in the triage table (§6)** | **305** rows, **305** unique identifiers - includes index-only ids with no detailed entry |
+| **Rows in the triage table (§6)** | **314** rows, **314** unique identifiers - includes index-only ids with no detailed entry |
 | Standalone live asks | not recounted; see §6 verdicts |
 | **Live with NO app-side workaround** (status pass 2026-10-02) | **6** — #36 #54 #92 #155 #212 #336, each judged not app-fixable (migration risk / library seam / vendor renderer / library-level); every other live row's status now names what Hanabi does instead (app workaround, proof patch, negative result, or perf finding) |
 | Live but subsumed into a family canonical | **56** (§3) |
@@ -1041,6 +1041,15 @@ correction narrows them rather than closing them.
 | 632 | `toggle_switch` hard-codes a 52x28 track, its own grey and a white knob; a smaller box is one the track overflows | UI / MISSING | MED | S | live - oversized settings switches recoloured by child-walking, plus a hand-drawn switch |
 | 633 | No filled path: splines stroke and fans fill triangles, so a concave quadratic fillet is hand-tessellated | GRAPHICS / MISSING | MED | M | live - curve maths copied per shape, outside the renderer's clip |
 | 634 | `HasHitExpand` exists but no config can ask for it, so a preset can't give a 20pt button a 24pt hit box | UI / FOOTGUN | LOW | XS | live - every caller owes the component |
+| 635 | Live-resize drawing presents asynchronously: nothing sets `presentsWithTransaction` and no command buffer is exposed, so the window frame and its content land in different transactions | GRAPHICS / WINDOWING | HIGH | S | live - app drives Apple's transaction sequence through a private sokol field |
+| 636 | End-of-frame cleanup returns early when nothing is focused, so a press on a disabled widget keeps the pointer and every later click is a no-op | UI / WRONG | HIGH | XS | live - app runs the skipped cleanup itself at `ROOT`/`FAKE` |
+| 637 | Click edges come from the button's level on rendered frames, not the backend's edges, so a tap between frames isn't a click | INPUT / WRONG | HIGH | S | live - app latch queues transitions and presents one per frame |
+| 638 | Visible text knows clipping but not occlusion: no layer or occluder on an entry, so `expect_text` passes on words a popover covers | TESTING / WRONG | MED | S | live - no assertion workaround; scripts prove the covering surface closed another way |
+| 639 | A scrollbar's track and thumb aren't configuration, and the geometry has one shape: full-extent track flush with the edge, thumb at the track's thickness | UI / FOOTGUN | MED | S | live - every scroll site pokes the component after building it |
+| 640 | A dashed border can't follow a rounded corner or state its pattern: `BorderStyle` is solid/dotted and both render paths draw four straight runs | GRAPHICS / FIDELITY | MED | S | live - two app dash implementations, outside the renderer's clip |
+| 641 | `UIComponentDebug::name()` returns a string by value, so a view into it dangles and every name lookup copies | UI / FOOTGUN | HIGH | XS | live - ASan caught the fingerprint hashing freed heap; it reads the field now |
+| 642 | `gen_image_value_noise` hashes in signed arithmetic and overflows at x=6, so ordinary images abort under UBSan | GRAPHICS / WRONG | MED | XS | live - nothing here calls it; the app's own hash went unsigned |
+| 643 | Profiling zones are wall clock, and the library places none of its own inside a frame, so layout and text stay one remainder | PERF / MISSING | MED | M | live - app profiler on thread CPU time |
 | 550–559 | Session-lifecycle audit: no new framework gaps; existing #112/#458 and #326/#420 apply | NOT A GAP | — | — | unassigned |
 ---
 

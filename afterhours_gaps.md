@@ -14929,3 +14929,115 @@ CLASS: GRAPHICS / WINDOWING
 **Cost of the workaround.** Hanabi has to know which parts of the library's frame ending are public and safe to repeat, and the stand-in will silently become redundant if upstream fixes the gate. It also can't be the proof upstream needs on its own; the test above is.
 
 CLASS: UI / WRONG
+
+<a id="gap-637"></a>
+
+### #637 — click edges come from the button's level on rendered frames, so a tap that starts and ends between frames isn't a click
+
+**Class:** INPUT / WRONG (cc889090. `plugins/ui/mouse_pointer.h:116` derives `just_pressed` and `just_released` by comparing this rendered frame's `is_mouse_button_down` with last frame's, for all three buttons. The sokol backend does record real edges — `mouse_pressed` and `mouse_released` in `backends/sokol/backend.h` — but the UI pointer never reads them, and `mouse_edges.h` samples levels the same way.)
+
+**What happens.** A press and its release both delivered before the next frame samples the level leave no trace: the level never reads down, so neither edge fires and the button does nothing. That's a trackpad tap, or any click that lands inside one slow frame, which means the failure gets more likely exactly when the app is already struggling. Scripted clicks can't show it, because injected clicks write the UI's own state and hold the button across frames on purpose.
+
+**What was wanted.** The UI consuming the backend's edge queue, presenting at most one transition per button per rendered frame. A tap becomes a press frame followed by a release frame, an ordinary click is unchanged, and a drag keeps every level it had.
+
+**Hanabi reference.** `src/util/click_latch.h` (`ClickLatch`) sits between the backend and the frame loop and does exactly that; `src/main.cpp` (`clickLatch.observe`) feeds it.
+
+**Cost of the workaround.** The app reaches into the backend's input state and writes levels back into it, so anything else reading that state between `observe` and `present` sees a half-delivered click by design.
+
+CLASS: INPUT / WRONG
+
+<a id="gap-638"></a>
+
+### #638 — visible text doesn't know what's painted over it, so `expect_text` passes on words a popover covers
+
+**Class:** TESTING / WRONG (cc889090. `plugins/e2e_testing/visible_text.h:55` `register_text_in_clip` keeps text that intersects its clip, and its `TextEntry` at :135 carries the text, a rect and a fully-visible flag — no render layer, no entity, no occluder. `contains` and `contains_fully_visible` therefore answer about clipping only.)
+
+**What happens.** Text under an opaque popover, a modal or a card counts as visible, and fully visible at that. A script asserting a surface closed, or that a row can be read, passes on the words underneath whatever is covering them. Clipping and occlusion aren't the same question, and only the first one has an answer here.
+
+**What was wanted.** The registry carrying render layer and entity, with opaque draws recorded as occluders, so a query can ask whether any part of an entry survives what's painted above it. Partial coverage should stay a distinct answer from full, the way the clip test already separates them.
+
+**Hanabi reference.** `src/ui/overlay_lifecycle.h` (`publish_occluder`) keeps the app's own occluder list for scrollbar suppression, and `src/ecs/scrollbar_occlusion_system.h` (`ScrollbarOcclusionSystem`) is its only reader. Nothing connects it to text assertions.
+
+**Cost of the workaround.** There isn't one for assertions. Scripts that care have to prove the covering surface is gone some other way, usually by naming a widget that only exists while it's open.
+
+CLASS: TESTING / WRONG
+
+<a id="gap-639"></a>
+
+### #639 — a scrollbar's track and thumb aren't configuration, and their geometry has one shape
+
+**Class:** UI / FOOTGUN (cc889090. `plugins/ui/components.h:791` puts thickness, minimum thumb and both colours on `HasScrollView`, while `ComponentConfig` offers only `with_scrollbar_gutter`. `scrollbar_geometry` at :855 then fixes the rest: the track runs the view's full extent flush with its edge, and the thumb takes the track's own thickness with no inset of its own.)
+
+**What happens.** A preset can't state a scrollbar, so every scroll panel that needs one gets built first and poked afterwards, the same shape as #634. Past that, an app can't inset a thumb inside a wider track, shorten a track past a header, fade a bar that isn't being used, or widen a thumb under the pointer, because none of those are inputs to the geometry. The reference's transcript bar is a full-height slot at 8% text colour, which this can draw; a macOS-style overlay bar isn't reachable.
+
+**What was wanted.** `with_scrollbar(...)` on the config, carrying thickness, minimum thumb, both colours, track insets, thumb inset and a visibility rule, with `scrollbar_geometry` reading those rather than deciding them. The drag in `systems.h` already reads the same geometry, so the two can't drift if the inputs move together.
+
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`sv.scrollbar_thickness`) sets the transcript's bar on the component after building the panel, and `src/util/scroll_prefs.h` (`apply_scroll_prefs`) does the same for direction and smoothing at every scroll site.
+
+**Cost of the workaround.** Small at each site and unenforceable across them. A scroll panel that forgets the poke still looks like a scroll panel.
+
+CLASS: UI / FOOTGUN
+
+<a id="gap-640"></a>
+
+### #640 — a dashed border can't follow a rounded corner, and it can't state its pattern
+
+**Class:** GRAPHICS / FIDELITY (cc889090. `plugins/ui/components.h:470` gives `BorderStyle` two values, `Solid` and `Dotted`, with no pattern beside them. Both render paths say what they do about it in as many words — `rendering.h:2231` and :2932, "dotted ignores rounded corners (four straight dashed sides)" — and both derive the dash and the gap from twice the thickness.)
+
+**What happens.** A dashed card draws four straight runs over corners that are round everywhere else, and the runs restart at each side, so a dash straddling a corner can't stay one dash. A stated pattern isn't expressible either: the reference's queued bubble is dash [3,3] at one point on a 10pt radius, and element cards ask for [6,4], [1,3] and dash-dot [6,3,1,3]. `plugins/polyline.h` `draw_dashed` already walks arc length across vertices correctly; the border just doesn't use it.
+
+**What was wanted.** A border style carrying an on/off pattern, drawn as one dashed polyline around the rounded outline the fill and the solid stroke already share. Per-side borders can keep their straight runs, since a single side has no corner to follow.
+
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`A dashed rounded edge, sampled here`) samples the bubble's arcs and carries the phase across segments, and `src/ecs/element_renderer.h` (`border_style`) hand-rolls the card patterns a second time, straight sides and all.
+
+**Cost of the workaround.** Two dash implementations in one app, drawn from `on_draw_fg` where they don't get the renderer's clip, opacity or border insets.
+
+CLASS: GRAPHICS / FIDELITY
+
+<a id="gap-641"></a>
+
+### #641 — `UIComponentDebug::name()` returns a string by value, so a view into it dangles and every lookup copies
+
+**Class:** UI / FOOTGUN (cc889090. `plugins/ui/components.h:78` returns `std::string`, copying `name_value` for a custom or auto-derived name and building the enum's spelling otherwise. The stored name is right there in the component; the accessor just won't lend it.)
+
+**What happens.** AddressSanitizer caught Hanabi hashing freed heap on the first tab drag it was pointed at, because an accessibility fingerprint had kept a `string_view` into the return value. That's an app bug and it's fixed, but it's the bug this signature invites: a name reads like a stored field, and binding a view or a reference to a field is ordinary. The quieter cost runs every frame, since anything that identifies a widget by name — a lookup, a fingerprint, a dump — copies a heap string per candidate it examines.
+
+**What was wanted.** `std::string_view name() const`, with the enum spellings as static storage, which `magic_enum::enum_name` already hands back as a view. Nothing about the component's own storage has to change.
+
+**Hanabi reference.** `src/ecs/publish_accessibility_system.h` (`returns a std::string by value`) says why that fingerprint reads the component's field instead, and `docs/SANITIZERS.md` (`What it found first`) records the catch.
+
+**Cost of the workaround.** Callers that know reach past the accessor for `name_value` and lose the enum spelling; callers that don't know pay the copy.
+
+CLASS: UI / FOOTGUN
+
+<a id="gap-642"></a>
+
+### #642 — `gen_image_value_noise` hashes in signed arithmetic, so ordinary images are undefined behaviour
+
+**Class:** GRAPHICS / WRONG (cc889090. `src/image.h:570` computes `x * 374761393 + y * 668265263` in `int` and only then casts to `std::uint32_t`. The first product alone passes `INT_MAX` at x = 6, so this isn't an edge case a caller reaches by asking for something exotic.)
+
+**What happens.** Any image whose lattice gets six cells out — which is to say any image — runs signed overflow, and a build with UndefinedBehaviorSanitizer and recovery off stops there rather than producing noise. Without sanitizers it wraps in practice and looks fine, which is why it survived.
+
+**What was wanted.** The hash in unsigned arithmetic from the first multiplication: cast the coordinates, not the result. The bytes it produces stay the ones it produces today, since wrapping is what the hardware was already doing.
+
+**Hanabi reference.** `src/ui/smoke.h` (`hash2`) evaluates its own field rather than calling this, and its hash was moved to unsigned for the same reason when the sanitized build caught it.
+
+**Cost of the workaround.** None here, since nothing calls it. It's filed because a sanitized consumer who does call it gets an abort from a noise function, and the fix is one line.
+
+CLASS: GRAPHICS / WRONG
+
+<a id="gap-643"></a>
+
+### #643 — profiling zones are wall clock and the library puts none of its own inside a frame
+
+**Class:** PERF / MISSING (cc889090. `core/system_timing.h:32` fixes `Clock` to `std::chrono::steady_clock`, and `plugins/profiling.h:386` defines `AFTERHOURS_PROFILE_ZONE`, which nothing in the library calls. Systems get timed whole through the profile hook, so layout, text measurement, hit resolution and draw arrive as one number per system.)
+
+**What happens.** Two things, and they're separate. Wall clock on a contended laptop measures the laptop: Hanabi measured the same fixture at 4.5 ms in its best bucket and 10.6 ms at its median, and an A/B came out with the faster binary 50% slower, so no threshold built on these zones can gate anything. And a consumer who wants to know whether a frame went on layout or on text has nowhere to put a zone, because that code is the library's. The click sweep found its stalls in app systems, but it still can't say what the post-layout bridge cost inside one.
+
+**What was wanted.** Thread CPU time as the clock a collector can ask for, and zones the library places itself — layout passes, text measure and wrap, hit resolution, render command build and draw. Nesting would help, since a flat name-and-phase table double counts a zone inside a system, but the clock and the placement are what block a gate.
+
+**Hanabi reference.** `src/util/prof.h` (`CLOCK_THREAD_CPUTIME_ID`) is the app's own profiler on thread CPU time, with counters and gauges beside the timers, and `docs/perf/CLICKS.md` carries what it measured.
+
+**Cost of the workaround.** A second profiler in the app, and a permanent remainder where the library's own work sits.
+
+CLASS: PERF / MISSING
