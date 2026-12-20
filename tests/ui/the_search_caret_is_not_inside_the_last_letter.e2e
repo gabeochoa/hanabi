@@ -1,0 +1,57 @@
+# A single-line field's caret sits after its text, not the text inset
+# inside it.
+#
+# The widget offsets its label by the padding less a hard-coded 5, saying
+# the total is the padding, and then places the caret as though the
+# renderer had drawn at the offset rather than the inset inside it. Every
+# case below read dx=-4.80 before src/ui/field_caret.h, and -5.20 once a
+# long query had scrolled, with the selection band out by the same amount
+# at both edges (afterhours_gaps.md #644). In a capture that's the caret
+# standing through the right stem of the last letter.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+
+wait_frames 12
+click_ui sb_search_text
+wait_frames 6
+expect_caret_aligned sb_search_text
+type "Align HHHHH"
+wait_frames 10
+expect_caret_aligned sb_search_text
+select_all
+wait_frames 8
+expect_caret_aligned sb_search_text with_selection
+
+# Multi-byte text, then text zoom, which the chrome doesn't follow -- the
+# field keeps its size and the caret keeps to the glyphs either way.
+type "café 你好 🚀 HH"
+wait_frames 10
+expect_caret_aligned sb_search_text
+key CTRL+-
+wait_frames 12
+click_ui sb_search_text
+wait_frames 6
+expect_caret_aligned sb_search_text
+key CTRL+0
+wait_frames 12
+
+# A query far wider than the field, at the end where the scroll rests and
+# back at the start where it lets go.
+select_all
+wait_frames 4
+type "scrolling search text scrolling search text scrolling search text scrolling search text scrolling search text scrolling search text scrolling search text scrolling search text"
+wait_frames 12
+expect_caret_aligned sb_search_text
+key HOME
+wait_frames 10
+expect_caret_aligned sb_search_text
+
+# A click on the glyph edge before a narrow letter landed two bytes late.
+select_all
+wait_frames 4
+type "iiiiiiiiiiii"
+wait_frames 10
+click_text_byte sb_search_text 5
+wait_frames 10
+expect_input_selection sb_search_text 5 5
+expect_caret_aligned sb_search_text

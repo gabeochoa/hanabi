@@ -1,0 +1,88 @@
+# The composer's caret belongs on the line it's editing, and a click on a
+# glyph edge belongs on that edge.
+#
+# expect_caret_aligned reads the draw calls the frame actually painted --
+# the line's glyphs and the caret rectangle -- and numbers the distance in
+# every log line, so this fails as a measurement rather than as somebody's
+# reading of a screenshot. Before src/ui/field_caret.h, every case below
+# read dx=+0.00 dy=+4.90 at this window: the multiline widget counts the
+# field's padding twice on the way down, and never adds the text inset the
+# renderer put inside the line. Sideways the two happen to cancel here,
+# which is why the wide-window script exists beside this one
+# (afterhours_gaps.md #644).
+#
+# The cases are the ones that would tell a real cause from a plausible one.
+# A face measured against another face grows with the text, and a byte
+# offset read as a codepoint grows with the accents; the error read the
+# same for an empty draft, a kerning pair, CJK, emoji and a line that
+# wrapped, because an origin is all it ever was.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 12
+click_ui composer_reply_input
+wait_frames 6
+
+# Empty, then plain text at the end and in the middle of a word.
+expect_caret_aligned composer_reply_input
+type "Alignment HHHHH"
+wait_frames 10
+expect_caret_aligned composer_reply_input
+key LEFT
+wait_frames 2
+key LEFT
+wait_frames 2
+key LEFT
+wait_frames 8
+expect_caret_aligned composer_reply_input
+
+# The selection band comes from the same arithmetic, so it's held to both
+# of its edges as well as its own height.
+select_all
+wait_frames 8
+expect_caret_aligned composer_reply_input with_selection
+
+# Accents, kerning, CJK and emoji in one draft, with the caret walked back
+# through the multi-byte characters.
+type "café AVAV résumé"
+wait_frames 10
+expect_caret_aligned composer_reply_input
+select_all
+wait_frames 4
+type "你好世界 こんにちは 🚀✨ HHH"
+wait_frames 10
+expect_caret_aligned composer_reply_input
+key LEFT
+wait_frames 2
+key LEFT
+wait_frames 2
+key LEFT
+wait_frames 2
+key LEFT
+wait_frames 8
+expect_caret_aligned composer_reply_input
+
+# A line long enough to wrap, and a token with nowhere to break but
+# between its characters.
+select_all
+wait_frames 4
+type "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog"
+wait_frames 14
+expect_caret_aligned composer_reply_input
+select_all
+wait_frames 4
+type "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+wait_frames 14
+expect_caret_aligned composer_reply_input
+
+# A click on the glyph edge before a narrow letter. Out by the text inset,
+# the widget put this caret on byte 7.
+select_all
+wait_frames 4
+type "iiiiiiiiiiii"
+wait_frames 10
+click_text_byte composer_reply_input 5
+wait_frames 10
+expect_input_selection composer_reply_input 5 5
+expect_caret_aligned composer_reply_input

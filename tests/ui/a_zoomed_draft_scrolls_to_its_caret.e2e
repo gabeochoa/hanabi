@@ -1,0 +1,71 @@
+# Text zoom moves the composer's type and its line height together, and a
+# draft past the dock's ceiling scrolls to the row the caret is on.
+#
+# The ceiling is the half nothing asserted. The field stood 134 tall inside
+# a 120 box at six rows, so the widget saw a viewport every row fitted and
+# the last row painted under the toolbar -- at 130% the caret's whole line
+# was gone, and this script's probe found no glyphs to measure at all.
+# composer_box_grows_with_the_draft pins the box's heights; this pins that
+# the text a person is typing is inside it.
+#
+# The zoom cases read dy=+4.10 at 90% and +4.30 at 130% before the fix,
+# which is what a padding counted twice looks like when the line under it
+# changes height (afterhours_gaps.md #644).
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 12
+click_ui composer_reply_input
+wait_frames 6
+type "Alignment HHHHH"
+wait_frames 10
+expect_caret_aligned composer_reply_input
+
+# 90%, then back through 100% to 130%.
+key CTRL+-
+wait_frames 12
+expect_caret_aligned composer_reply_input
+assert_ui composer_input_wrap h=50
+key CTRL+0
+wait_frames 12
+expect_caret_aligned composer_reply_input
+key CTRL+=
+wait_frames 6
+key CTRL+=
+wait_frames 6
+key CTRL+=
+wait_frames 12
+expect_caret_aligned composer_reply_input
+
+# Six rows at 130% can't fit the ceiling, so the field has to scroll. The
+# caret's row is the one that has to be on screen.
+select_all
+wait_frames 4
+type "row 0 HHHHH"
+key SHIFT+ENTER
+wait_frames 8
+type "row 1 HHHHH"
+key SHIFT+ENTER
+wait_frames 8
+type "row 2 HHHHH"
+key SHIFT+ENTER
+wait_frames 8
+type "row 3 HHHHH"
+key SHIFT+ENTER
+wait_frames 8
+type "row 4 HHHHH"
+key SHIFT+ENTER
+wait_frames 8
+type "last café HHH"
+wait_frames 16
+assert_ui composer_input_wrap h=120
+expect_text "last café HHH"
+expect_caret_aligned composer_reply_input
+
+# And back at 100%, where six rows still don't fit.
+key CTRL+0
+wait_frames 16
+assert_ui composer_input_wrap h=120
+expect_text "last café HHH"
+expect_caret_aligned composer_reply_input

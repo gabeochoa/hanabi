@@ -1,0 +1,45 @@
+# The palette's field is the same single-line widget the search field is,
+# at a larger size and inside a panel that owns the box, so it carries the
+# same inset error and gets the same correction through the edged-field
+# wrapper every other field goes through.
+#
+# Before the fix: dx=-4.80 on short queries, -5.20 on a 1,427px query that
+# had scrolled 878px, and a click on a narrow letter's edge a byte late.
+# The long case is the one that rules out a face -- a measurement taken in
+# another face would be out by a share of 1,427px, not by 5
+# (afterhours_gaps.md #644).
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_OVERLAY=palette
+
+wait_frames 12
+click_ui palette_input
+wait_frames 6
+expect_caret_aligned palette_input
+type "Alignment HHHHH"
+wait_frames 10
+expect_caret_aligned palette_input
+select_all
+wait_frames 8
+expect_caret_aligned palette_input with_selection
+type "café 你好 🚀 HHH"
+wait_frames 10
+expect_caret_aligned palette_input
+
+select_all
+wait_frames 4
+type "palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query"
+wait_frames 12
+expect_caret_aligned palette_input
+key HOME
+wait_frames 10
+expect_caret_aligned palette_input
+
+select_all
+wait_frames 4
+type "iiiiiiiiiiii"
+wait_frames 10
+click_text_byte palette_input 5
+wait_frames 10
+expect_input_selection palette_input 5 5
+expect_caret_aligned palette_input

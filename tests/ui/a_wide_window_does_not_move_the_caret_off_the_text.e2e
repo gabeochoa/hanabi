@@ -1,0 +1,32 @@
+# The composer's caret error isn't a constant, because the field's padding
+# is a share of the window and the text inset beside it isn't.
+#
+# At the suite's 1100x760 the two cancel sideways and the caret only sits
+# low, which is how this survived: dx=+0.00 dy=+4.90 there, dx=+3.00
+# dy=+6.90 at 1728x1117, and dx=-1.00 dy=+3.90 at 820x600. A person on a
+# real window sees the sideways half as well, so the regression has to
+# stand at a size a person uses (afterhours_gaps.md #644).
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WIN_W=1728 HANABI_WIN_H=1117 HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+
+require_thread t2
+wait_frames 12
+click_ui composer_reply_input
+wait_frames 6
+type "Alignment café 你好 HHHHH"
+wait_frames 10
+expect_caret_aligned composer_reply_input
+select_all
+wait_frames 8
+expect_caret_aligned composer_reply_input with_selection
+
+# A draft that wraps at this width, then the search field beside it.
+type "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox"
+wait_frames 14
+expect_caret_aligned composer_reply_input
+click_ui sb_search_text
+wait_frames 6
+type "Align HHHHH"
+wait_frames 10
+expect_caret_aligned sb_search_text

@@ -1,0 +1,43 @@
+# At a ui scale of 2 the widgets hand resolved pixels to pixels(), and
+# adaptive layout multiplies them again.
+#
+# This is the supersampled capture's knob rather than anything a windowed
+# run sets, and it's worth a script anyway: the composer's caret drew
+# 176.50px right of its text, 37.60 low and twice as tall as its line,
+# and the search field's sat 115.40 right with a doubled height. A
+# correction that only nudged the widget's own numbers by the inset would
+# have left almost all of that standing, which is why field_caret.h places
+# the caret outright (afterhours_gaps.md #644).
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_UI_SCALE=2.0 HANABI_WIN_W=2200 HANABI_WIN_H=1520
+
+require_thread t2
+wait_frames 12
+click_ui composer_reply_input
+wait_frames 6
+type "Alignment HHH"
+wait_frames 10
+expect_caret_aligned composer_reply_input
+select_all
+wait_frames 8
+expect_caret_aligned composer_reply_input with_selection
+type "iiiiiiiiiiii"
+wait_frames 10
+click_text_byte composer_reply_input 5
+wait_frames 10
+expect_input_selection composer_reply_input 5 5
+
+click_ui sb_search_text
+wait_frames 6
+type "Align HHH"
+wait_frames 10
+expect_caret_aligned sb_search_text
+select_all
+wait_frames 4
+type "iiiiiiiiiiii"
+wait_frames 10
+click_text_byte sb_search_text 5
+wait_frames 10
+expect_input_selection sb_search_text 5 5
+expect_caret_aligned sb_search_text
