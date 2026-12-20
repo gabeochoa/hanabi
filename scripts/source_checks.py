@@ -31,6 +31,7 @@ CHECKS = [
     "scripts/check_copied_counts.py", "scripts/focus_edge_gate.py",
     "scripts/attachment_route_gate.py", "scripts/check_build_graph.py",
     "scripts/check_e2e_sources.py", "scripts/check_build_switches.py",
+    "scripts/check_header_state.py",
 ]
 
 
@@ -68,6 +69,7 @@ def main(argv):
         *[["python3", check] for check in CHECKS],
         ["python3", "scripts/compare.py", "--selftest"],
         ["python3", "scripts/check_build_switches.py", "--selftest"],
+        ["python3", "scripts/check_header_state.py", "--selftest"],
         # The icon ink table must match the committed atlas
         # (afterhours_gaps.md #114).
         ["python3", "scripts/gen_icon_ink.py", "--check"],
