@@ -125,6 +125,7 @@ extern "C" void metal_activate_app(void);
 extern "C" void metal_set_window_size(int width, int height);
 extern "C" void metal_constrain_window_to_screen(void);
 extern "C" void metal_frame_activity_install(void);
+extern "C" void metal_configure_shell_window(void);
 extern "C" unsigned metal_take_window_activity(void);
 
 static unsigned frame_input_activity() {
@@ -706,6 +707,7 @@ static void app_frame() {
 
 static void app_frame_body() {
     hanabi::resize_drive::callback();
+    metal_configure_shell_window();
     // Every frame gets a pool, because Metal hands back autoreleased objects
     // and a render loop is not a Cocoa run loop: six per frame, ~2.5 KB, never
     // freed. See util/autorelease.h for the measurement.
@@ -1418,6 +1420,58 @@ static void request_test_opens(ecs::AppComponent* app) {
         app->requestSplitOpen = sid;
         app->requestSplitOpenKeepsFocus = true;
     }
+}
+
+
+// HANABI_SHELL_DEMO=nested|multiplex builds that tree from the open tabs
+// through the document's own operations, so a capture photographs the real
+// renderer. HANABI_QUEUE_DEMO=1 lines two sends up behind the focused pane.
+static void apply_shell_demo(ecs::AppComponent* app) {
+    if (app == nullptr) return;
+    namespace M = ecs::model;
+    auto* strip = ecs::find_singleton<ecs::TabStripComponent>();
+    if (strip == nullptr) return;
+    if (const char* q = std::getenv("HANABI_QUEUE_DEMO"); q && *q && std::string(q) != "0") {
+        const std::string id = app->pane().selectedId;
+        if (!id.empty() && app->pending_send_count(id) == 0) {
+            for (const char* text : {"can you look into storage usage and fix it",
+                                     "yes, install it"})
+                app->enqueue_send(id, [&] {
+                    api::OutgoingMessage m;
+                    m.text = text;
+                    return m;
+                }());
+            if (!app->pendingSendQueue.empty())
+                app->queuedEditing[0] = app->pendingSendQueue.front().qid;
+        }
+    }
+    const char* demo = std::getenv("HANABI_SHELL_DEMO");
+    if (demo == nullptr || !*demo) return;
+    static bool done = false;
+    if (done) return;
+    done = true;
+    M::sync_layout_from_ui(*strip, *app);
+    auto panes = [&] { return M::layout_panes(*app->layoutDocument.live_window()); };
+    if (std::string(demo) == "nested") {
+        if (panes().size() == 1)
+            M::layout_split_beside(app->layoutDocument, "t6", panes()[0].tabs,
+                                   M::LayoutDirection::Right);
+        if (panes().size() >= 2)
+            M::layout_split_beside(app->layoutDocument, "t1", panes()[1].tabs,
+                                   M::LayoutDirection::Down);
+    } else if (std::string(demo) == "multiplex") {
+        std::string group;
+        if (M::layout_convert_to_group(app->layoutDocument, "t6", "Multiplex view", &group)) {
+            const auto cells = M::shell_cell_leaves(app->layoutDocument.live_window()->root);
+            if (!cells.empty())
+                M::layout_move_to_tabs(app->layoutDocument, "t1", cells.front()->id);
+            M::layout_select(app->layoutDocument, group);
+            M::layout_set_grid(app->layoutDocument, group, 2, 2);
+            M::layout_select(app->layoutDocument, group);
+        }
+    }
+    M::materialize_layout(*strip, *app);
+    app->view = ecs::SmartView::Chat;
 }
 
 // HANABI_THINK_DEMO=1 forces the live "thinking" indicator (pulsing dot +
@@ -2493,6 +2547,14 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
                 sm.run(1.0f / 60.0f);
                 graphics::end_frame();
             }
+        }
+        apply_shell_demo(appForWait);
+        for (int p = 0; p < 8; ++p) {
+            const hanabi::AutoreleaseFrame framePool;
+            hanabi::gfx::begin_frame();
+            graphics::clear_background(theme::window_bg());
+            sm.run(1.0f / 60.0f);
+            graphics::end_frame();
         }
         apply_stream_demo(appForWait);
         if (std::getenv("HANABI_THINK_DEMO")) {

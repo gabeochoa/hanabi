@@ -635,6 +635,20 @@ WIDE_DARK='{"window_width":1920,"window_height":1080,"open_tabs":["rwide"],"acti
 capture_sized 100_transcript_wide_fit_dark "1920 x 1080" "$WIDE_DARK" \
     HANABI_WIN_W=1920 HANABI_WIN_H=1080 HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rwide
 
+# Shell evidence: nested tree, Multiplex, flat backdrop-off probes, queue,
+# slash. Fresh-install defaults apart from the state each name says.
+FLAT_DARK='{"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t1"],"active_tab":"t2","theme":"dark","background":"off"}'
+FLAT_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t1"],"active_tab":"t2","theme":"light","background":"off"}'
+capture 121_shell_nested_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_SHELL_DEMO=nested
+capture 122_shell_nested_light "$TABS_LIGHT" HANABI_OPEN=t2 HANABI_SHELL_DEMO=nested
+capture 123_shell_multiplex_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_SHELL_DEMO=multiplex
+capture 124_shell_multiplex_light "$TABS_LIGHT" HANABI_OPEN=t2 HANABI_SHELL_DEMO=multiplex
+capture 125_shell_flat_dark "$FLAT_DARK" HANABI_OPEN=t2 HANABI_SPLIT=t6
+capture 126_shell_flat_light "$FLAT_LIGHT" HANABI_OPEN=t2 HANABI_SPLIT=t6
+capture 127_composer_queue_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_QUEUE_DEMO=1
+capture 128_slash_menu_dark "$TABS_DARK" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash
+capture 129_slash_menu_light "$TABS_LIGHT" HANABI_OPEN=t2 HANABI_TEST_OVERLAY=slash
+
 listing && exit 0
 
 echo

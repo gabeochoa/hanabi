@@ -37,6 +37,7 @@
 #include "tab_groups.h"
 #include "tab_groups_json.h"
 #include "layout_json.h"
+#include "shell_layout.h"
 #include "tab_keep_flash.h"
 #include "ui_clock.h"
 #include "../resize_drive.h"
@@ -652,13 +653,47 @@ inline void materialize_layout(TabStripComponent& strip, AppComponent& app, bool
         else if (refresh && pane.openSession && panes[i].selected == app.restoreActiveId)
             pane.requestOpenId = panes[i].selected;
     }
-    for (std::size_t i = panes.size(); i < app.panes.size(); ++i) release_pane(app.panes[i]);
+    // The cells of every selected Multiplex, after the top leaves and in
+    // the order shell_layout.h numbers them. A cell keeps its pane across
+    // materialisations by its strip's node id, so a tab switch elsewhere
+    // doesn't reload the mini window.
+    const std::vector<const LayoutNode*> cells = shell_cell_leaves(window->root);
+    while (app.panes.size() < panes.size() + cells.size()) app.panes.emplace_back();
+    for (std::size_t i = 0; i < panes.size(); ++i) app.panes[i].layoutTabs = panes[i].tabs;
+    for (std::size_t k = 0; k < cells.size(); ++k) {
+        const std::size_t at = panes.size() + k;
+        // Find the pane that drew this cell before, wherever it sat.
+        for (std::size_t j = panes.size(); j < app.panes.size(); ++j)
+            if (j != at && app.panes[j].layoutTabs == cells[k]->id) {
+                std::swap(app.panes[at], app.panes[j]);
+                break;
+            }
+        Pane& pane = app.panes[at];
+        pane.layoutTabs = cells[k]->id;
+        const LayoutNode* shown = layout_selected_child(*cells[k]);
+        const std::string selected = shown != nullptr ? layout_tab_id(*shown) : std::string();
+        if (selected.empty() || is_empty_cell(selected)) reset_pane_to(pane, selected);
+        else if (pane.selectedId != selected) retarget_split_pane(pane, selected);
+        else if (!pane.openSession && pane.requestOpenId.empty() &&
+                 pane.transcriptLoadingId.empty())
+            retarget_split_pane(pane, selected);
+    }
+    app.visiblePaneCount = static_cast<int>(panes.size() + cells.size());
+    for (std::size_t i = panes.size() + cells.size(); i < app.panes.size(); ++i) {
+        release_pane(app.panes[i]);
+        app.panes[i].layoutTabs.clear();
+    }
 
     const int previousFocus = app.focusedPane;
     app.focusedPane = static_cast<int>(layout_focused_pane(*window));
+    // A reader working in a mini cell stays there while the cell does.
+    if (previousFocus >= static_cast<int>(panes.size()) &&
+        previousFocus < app.visiblePaneCount)
+        app.focusedPane = previousFocus;
     if (app.focusedPane != previousFocus) app.paneFocusPending = app.focusedPane;
     if (auto* old = active_tab_entity()) old->removeComponent<ActiveTab>();
-    const std::string& shown = panes[static_cast<std::size_t>(app.focusedPane)].selected;
+    const std::string& shown =
+        panes[static_cast<std::size_t>(std::min(app.focusedPane, static_cast<int>(panes.size()) - 1))].selected;
     for (const auto id : strip.tabOrder) {
         auto opt = afterhours::EntityHelper::getEntityForID(id);
         if (opt.valid() && opt->has<Tab>() && opt->get<Tab>().sessionId == shown) {
@@ -775,11 +810,22 @@ inline bool open_in_split(TabStripComponent& strip, AppComponent& app, const std
     for (const auto tabId : strip.tabOrder) {
         auto opt = afterhours::EntityHelper::getEntityForID(tabId);
         if (!opt.valid() || !opt->has<Tab>() || opt->get<Tab>().sessionId != id) continue;
-        if (!keepFocus) {
-            keep_tab(opt.asE());
-            switch_to_tab(app, opt.asE());
-        }
-        return false;
+        // Already a tab: splitting it means moving that tab beside the
+        // focused pane, which is what a drag onto the pane does. Returning
+        // here left every split of an open thread a silent no-op.
+        sync_layout_from_ui(strip, app);
+        const std::vector<LayoutPane> panes =
+            layout_panes(*app.layoutDocument.live_window());
+        const std::size_t at = static_cast<std::size_t>(std::clamp(
+            app.focusedPane, 0, static_cast<int>(panes.size()) - 1));
+        if (panes[at].selected == id) return false;
+        const int focusWas = app.focusedPane;
+        if (!layout_split_beside(app.layoutDocument, id, panes[at].tabs,
+                                 LayoutDirection::Right))
+            return false;
+        materialize_layout(strip, app);
+        if (keepFocus) app.focusedPane = focusWas;
+        return true;
     }
     if (strip.tabOrder.empty()) {
         open_session_in_tab(strip, app, id);

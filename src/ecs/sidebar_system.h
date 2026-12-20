@@ -78,6 +78,8 @@
 #include "../keys.h"
 #include "../util/latency.h"
 #include "text_edit_actions.h"
+#include "shell_chrome.h"
+#include "../ui/field_chrome.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -215,13 +217,78 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         Entity& uiRoot = ui_imm::getUIRootEntity();
         const auto& r = layout->sidebar;
         bool folded = layout->sidebarCollapsed;
+        // The window bed, under everything. This system runs first, so it
+        // owns the one drawing every card stands on.
+        shell::thread_id() = app->pane().selectedId;
+        div(ctx, mk(uiRoot, 999),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(hanabi::viewport::width()),
+                                         pixels(hanabi::viewport::height())})
+                .with_absolute_position()
+                .with_translate(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_render_layer(0)
+                .with_on_draw_bg([](RectangleType rect) { shell::draw_bed(rect); })
+                .with_debug_name("window_bed"));
+        if (!layout->sidebarShown) {
+            render_row_menu(ctx, uiRoot, *app);
+            return;
+        }
+        // The sidebar card: its shadow, then the filed tab ground at the
+        // derived opacity over the smoke (solid with no backdrop).
+        {
+            const RectangleType card{r.x, r.y, r.width, r.height};
+            const double ground = shell::backdrop_on() ? theme::grounds().sidebar : 1.0;
+            div(ctx, mk(uiRoot, 998),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(r.width), pixels(r.height)})
+                    .with_absolute_position()
+                    .with_translate(r.x, r.y)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(0)
+                    .with_on_draw_bg([card, ground](RectangleType) {
+                        shell::draw_shadow(card, theme::radius::kWindowFrame,
+                                           theme::shadow::kWindowCard);
+                        theme::Color fill = theme::chrome::sidebar();
+                        fill.a = static_cast<unsigned char>(std::lround(ground * 255.0));
+                        shell::draw_rounded(card, theme::radius::kWindowFrame, fill);
+                    })
+                    .with_debug_name("sidebar_card"));
+            div(ctx, mk(uiRoot, 997),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(r.width), pixels(r.height)})
+                    .with_absolute_position()
+                    .with_translate(r.x, r.y)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(7)
+                    .with_on_draw_fg([card](RectangleType) {
+                        shell::cut_corners(card, theme::radius::kWindowFrame);
+                    })
+                    .with_debug_name("sidebar_corners"));
+            if (hanabi::ui_clock::headless_run())
+                div(ctx, mk(uiRoot, 996),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(84), pixels(48)})
+                        .with_absolute_position()
+                        .with_translate(0.0f, 0.0f)
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_render_layer(8)
+                        .with_on_draw_fg([](RectangleType) {
+                            shell::draw_traffic_lights();
+                        })
+                        .with_debug_name("traffic_lights"));
+        }
 
         auto panel = div(ctx, mk(uiRoot, 1000),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(r.width), pixels(r.height)})
                 .with_absolute_position()
                 .with_translate(r.x, r.y)
-                .with_custom_background(theme::chrome::sidebar())
+                .with_transparent_bg()
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_roundness(0.0f)
@@ -230,12 +297,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                        : 1)
                 .with_debug_name("sidebar"));
 
-        render_header(ctx, panel.ent(), *layout, folded);
+        render_header(ctx, panel.ent(), *layout, *app, folded);
         // Children by parent, rebuilt only when the sub-agent catalog's
         // revision moves -- no pass over the main catalog is added.
         childIndex_.sync(app->subagentSessions, app->subagentCatalogRevision);
 
-        render_rail_divider(ctx, uiRoot, *layout);
 
         if (folded) {
             render_smart_views(ctx, panel.ent(), *app, folded, r.width);
@@ -255,10 +321,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // Unfolded: the measured order — traffic-light gap, VIEWS strip,
         // view rows, rule, then EITHER the settings pane list or the search
         // and the conversations.
-        views_header(ctx, panel.ent(), *app, *layout, r.width);
-        const bool viewsOpen = app->collapsedFolders.count(kViewsKey) == 0;
-        if (viewsOpen) render_smart_views(ctx, panel.ent(), *app, folded, r.width);
-        section_rule(ctx, panel.ent());
+        const bool viewsOpen = true;
 
         // Settings swaps the LOWER HALF of the column and nothing above it.
         // This used to replace the whole sidebar, which took the way out
@@ -270,6 +333,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // view.
         if (app->showSettings && hosts_settings(r.width)) {
             render_settings_search(ctx, panel.ent(), *app, r.width);
+            render_smart_views(ctx, panel.ent(), *app, folded, r.width);
             spacer(ctx, panel.ent(), 9, kSbListGap);
             // The pane list scrolls inside what is left above the footer:
             // eleven panes and four headings outgrow a 760-pt window.
@@ -285,6 +349,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         app->bulkVisibleOrder.clear();
         if (app->bulk.selecting) render_bulk_bar(ctx, panel.ent(), *app, r.width);
         else render_search(ctx, panel.ent(), *app, r.width);
+        render_smart_views(ctx, panel.ent(), *app, folded, r.width);
         // The 4px the list is offset by, as a real child so the column keeps
         // stacking (afterhours has no margin-collapse to lean on).
         spacer(ctx, panel.ent(), 9, kSbListGap);
@@ -313,7 +378,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 // ScrollPanels don't hit this because they hold a SINGLE
                 // content child; only this many-direct-children panel wraps.)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_custom_background(theme::chrome::sidebar())
+                .with_transparent_bg()
                 .with_debug_name("sidebar_scroll"));
         // Match the OS "natural scrolling" setting (see util/scroll_prefs.h).
         hanabi::apply_scroll_prefs(scroll.ent());
@@ -2160,10 +2225,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // column stacks in exactly this order, and the sum is the list's top edge:
     //   kSbTitlebarH 36 | kSbStripH 28 | views 4 + 6*32 | rule 4 | search 32 |
     //   kSbListGap 4  ->  list at y=300, first glyph centre y=316
-    static constexpr float kSbTitlebarH = 36.0f;
-    static constexpr float kSbStripH = 28.0f;
-    static constexpr float kSbViewsTopPad = 4.0f;
-    static constexpr float kSbViewRowH = theme::chrome::ROW;
+    static constexpr float kSbTitlebarH = 32.0f;
+    static constexpr float kSbStripH = 0.0f;
+    static constexpr float kSbViewsTopPad = 8.0f;
+    static constexpr float kSbViewRowH = 31.0f;
     // The selected fill is shorter than the pitch and rounded; both measured
     // off the reference (fill y69..97 inside a row starting at 68, first row
     // x3..276 against a middle of x0..278).
@@ -2182,14 +2247,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // this constant ALSO sets where the session list starts, and a fractional
     // pitch moved every row of the list a pixel down: sidebar 10.89% -> 13.01%,
     // list 14.25% -> 17.18%. Six view rows are not worth twenty list rows.
-    static constexpr float kSbViewFillRadius = 5.0f;
+    static constexpr float kSbViewFillRadius = 6.0f;
     static constexpr int kSbViewRows = 6;
     static constexpr float kSbRuleH = theme::chrome::SPACE_1;
-    static constexpr float kSbSearchH = hanabi::control::kComfortableHitTarget + 14.0f;
-    static constexpr float kSbFieldH = hanabi::control::kComfortableHitTarget + 6.0f;
-    static constexpr float kSbListGap = theme::chrome::SPACE_1;
+    static constexpr float kSbSearchH = 37.0f;
+    static constexpr float kSbFieldH = 27.0f;
+    static constexpr float kSbListGap = 8.0f;
     static constexpr float kSbFooterH = theme::chrome::HIT;
-    static constexpr float kSbInset = 9.0f;
+    static constexpr float kSbInset = 8.0f;
     // ---- shared count-column geometry (gap #18: afterhours has no flex-grow)
     // The view rows and the session rows both show a right-aligned count. To
     // land every count at the SAME right-edge x, we reserve one count-column
@@ -2202,7 +2267,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // header collapse toggle AND every smart-view icon, so glyphs (which
     // draw_fg centers in their slot) line up on ONE flush-left vertical line.
     // Inset ~ the unfolded content's left padding; slot = the toggle btn box.
-    static constexpr float kRailIconInset = 14.0f;
+    static constexpr float kRailIconInset = 3.0f;
     static constexpr float kRailIconSlot = 28.0f;
     // Defect #2: cap the rows shown in an expanded group at kBucketCap; beyond
     // that a "Show N more…" expander row is rendered instead of the full wall,
@@ -2328,11 +2393,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // scroll extent and the rendered rows can never disagree about where the
     // list is — the previous hand-maintained constant drifted from the widgets.
     static float scroll_top_offset(bool viewsOpen) {
-        return kSbTitlebarH + kSbStripH +
+        return kSbTitlebarH + kSbSearchH +
                (viewsOpen ? kSbViewsTopPad +
                                 kSbViewRowH * static_cast<float>(kSbViewRows)
                           : 0.0f) +
-               kSbRuleH + kSbSearchH + kSbListGap;
+               kSbListGap;
     }
     // ---- text helpers ----
 
@@ -2686,32 +2751,124 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     //
     // FOLDED: unchanged — the thin rail keeps its single expand toggle.
     void render_header(UIContext<InputAction>& ctx, Entity& parent,
-                       LayoutComponent& layout, bool folded) {
-        if (!folded) {
-            spacer(ctx, parent, 1, kSbTitlebarH);
+                       LayoutComponent& layout, AppComponent& app, bool folded) {
+        if (folded) {
+            auto header = div(ctx, mk(parent, 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{percent(1.0f), pixels(32)})
+                    .with_flex_direction(FlexDirection::Column)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::FlexStart)
+                    .with_justify_content(JustifyContent::FlexStart)
+                    .with_padding(Padding{.top = pixels(2), .right = pixels(3),
+                                          .bottom = pixels(2),
+                                          .left = pixels(kRailIconInset)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name("sb_header"));
+            auto collapseBtn = button(ctx, mk(header.ent(), 4),
+                icon_btn_sprite("panel_left", "\xc2\xbb")
+                    .with_transparent_bg()
+                    .with_debug_name("sb_collapse"));
+            hanabi::a11y::set_name(collapseBtn.ent(), "Expand the sidebar");
+            if (collapseBtn) {
+                layout.sidebarCollapsed = !layout.sidebarCollapsed;
+                Settings::get().set_sidebar_collapsed(layout.sidebarCollapsed);
+            }
             return;
         }
-        auto header = div(ctx, mk(parent, 1),
+        // The brand row: 32 tall, centred on the traffic lights, with its
+        // content 76 in from the card so the app icon lands at window x 84,
+        // clear of the lights. The wordmark drops below a 244 column.
+        const float panelW = layout.sidebar.width;
+        auto row = div(ctx, mk(parent, 1),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(40)})
-                .with_flex_direction(FlexDirection::Column)
+                .with_size(ComponentSize{percent(1.0f), pixels(kSbTitlebarH)})
+                .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                // Folded rail: LEFT-align the collapse toggle (cross-axis =
-                // horizontal for a Column) so it sits at the same left inset as
-                // the smart-view icons below, forming one flush-left column.
-                .with_align_items(AlignItems::FlexStart)
-                .with_justify_content(JustifyContent::FlexStart)
-                .with_padding(Padding{.top = pixels(7), .right = pixels(8),
-                                      .bottom = pixels(5),
-                                      .left = pixels(kRailIconInset)})
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.right = pixels(8), .left = pixels(76)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_debug_name("sb_header"));
-
-        // Folded rail: a single expand toggle in the header column.
-        auto collapseBtn = button(ctx, mk(header.ent(), 4),
-            icon_btn_sprite("sidebar_open", "\xc2\xbb")
-                .with_debug_name("sb_collapse"));
+                .with_debug_name("sb_brand"));
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(25), pixels(25)})
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_on_draw_bg([](RectangleType rc) {
+                    shell::draw_rounded(rc, 6.0f, theme::accent_fill());
+                    hanabi::icons::draw_at("brand", rc.x + rc.width * 0.5f,
+                                           rc.y + rc.height * 0.5f, 16.0f,
+                                           theme::Color{255, 255, 255, 255});
+                })
+                .with_debug_name("sb_brand_icon"));
+        const bool wordmark = panelW >= theme::geometry::window::kWordmarkMinColumnWidth;
+        const float actionsW = 28.0f * 4.0f;
+        if (wordmark)
+            div(ctx, mk(row.ent(), 2),
+                ComponentConfig{}
+                    .with_label(product_branding::kAppName)
+                    .with_size(ComponentSize{
+                        pixels(std::max(20.0f, panelW - 76.0f - 8.0f - 25.0f - 8.0f - actionsW)),
+                        pixels(20)})
+                    .with_margin(Margin{.left = pixels(3)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_font_weight(theme::type::EMPHASIS)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name("sb_brand_name"));
+        else
+            spacer_x(ctx, row.ent(), 2,
+                     std::max(0.0f, panelW - 76.0f - 8.0f - 25.0f - actionsW));
+        const theme::Color tint = theme::text_secondary();
+        const auto quiet = [&](int id, const char* icon, const char* dbg, float px) {
+            return button(ctx, mk(row.ent(), id),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(28), pixels(28)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_skip_tabbing(true)
+                    .with_corner_radius(6.0f)
+                    .with_on_draw_fg(hanabi::icons::draw_fg(icon, "", tint, px))
+                    .with_debug_name(dbg));
+        };
+        // Save-view and the sub-agent list used to ride a VIEWS strip the
+        // reference no longer draws; they keep their names here until the
+        // list spine gives them their real places.
+        auto saveViewBtn = quiet(5, "plus", "sb_save_view", 13.0f);
+        hanabi::a11y::set_name(saveViewBtn.ent(), "Save the current filter as a view");
+        if (saveViewBtn) {
+            const auto& store = Settings::get().saved_views();
+            const hanabi::views::SavedView& current = store.resolve(
+                app.savedViewId.empty()
+                    ? std::optional<std::string_view>{}
+                    : std::optional<std::string_view>{app.savedViewId});
+            app.renameSessionId = model::kSaveViewPrompt;
+            app.renameDraft = hanabi::views::derived_name(
+                current, app.currentWorkspace, app.searchQuery);
+            app.renameError.clear();
+            app.renameOpen = true;
+        }
+        auto subagentsBtn = quiet(3, "subagents", "sb_subagents_toggle", 14.0f);
+        hanabi::a11y::set_name(subagentsBtn.ent(),
+                               "Show sessions spawned by another session");
+        if (subagentsBtn) {
+            app.subagentSidebarOpen = !app.subagentSidebarOpen;
+            Settings::get().set_subagent_sidebar_open(app.subagentSidebarOpen);
+            app.requestSubagentRefresh = app.subagentSidebarOpen;
+        }
+        auto newBtn = quiet(6, "list_plus", "sb_new_chat", 14.0f);
+        hanabi::a11y::set_name(newBtn.ent(), "New Chat");
+        if (newBtn) app.requestNewThread = true;
+        auto collapseBtn = quiet(4, "panel_left", "sb_collapse", 16.0f);
         hanabi::a11y::set_name(collapseBtn.ent(), "Collapse the sidebar");
         if (collapseBtn) {
             layout.sidebarCollapsed = !layout.sidebarCollapsed;
@@ -2849,163 +3006,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("sb_settings_header"));
-    }
-
-    void views_header(UIContext<InputAction>& ctx, Entity& parent,
-                      AppComponent& app, LayoutComponent& layout,
-                      float panelW) {
-        const bool collapsed = app.collapsedFolders.count(kViewsKey) > 0;
-        auto strip = div(ctx, mk(parent, 2),
-            ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(kSbStripH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                // 6, not the sidebar's usual kSbInset of 9: the strip's own
-                // chevron sits further left than every row below it. Measured
-                // -- the reference's chevron spans x9..16 where a 9px inset
-                // puts hanabi's at x12..18.
-                .with_padding(Padding{.right = pixels(5),
-                                      .left = pixels(7)})
-                .with_custom_background(theme::chrome::sidebar())
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                // Clickable but NOT a keyboard-focus stop: afterhours parks
-                // initial focus on the first focusable element and paints its
-                // focus ring at rest, so whatever sits first in the sidebar
-                // wears a blue box in every screenshot (FRICTION_LOG).
-                .with_skip_tabbing(true)
-                .with_roundness(0.0f)
-                .with_debug_name("sb_views_head"));
-        strip.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
-            [](Entity&) {});
-        if (pointer_click(ctx, strip.ent())) {
-            if (collapsed) app.collapsedFolders.erase(kViewsKey);
-            else app.collapsedFolders.insert(kViewsKey);
-        }
-
-        // The strip's ink is the same blue-tinted grey as the view labels
-        // below it, not theme::text_faint: measured, the reference's VIEWS
-        // peaks at (151,151,176) where text_faint is (100,100,112).
-        const theme::Color tint = theme::text_faint();
-        div(ctx, mk(strip.ent(), 1),
-            ComponentConfig{}
-                .with_label(" ")
-                // 10 wide: the chevron is centred in it and the label follows
-                // it in flow, so this one number sets both. 7 + 10 + the 5px
-                // text inset nothing can turn off (gap #75) puts the label's
-                // ink on the reference's x=22, and the chevron on its x9..16.
-                .with_size(ComponentSize{pixels(10), pixels(18)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_on_draw_fg([collapsed, tint](RectangleType rect) {
-                    draw_chevron(rect, collapsed, tint);
-                })
-                .with_debug_name("sb_views_chevron"));
-        // Fixed pixel width (gap #18: no flex-grow) so the toggle that follows
-        // lands on the measured right edge instead of packing mid-strip.
-        // Three 28-px buttons follow the label: save-view (+), sub-agents,
-        // collapse -- the reference's header carries "+" and the sidebar
-        // toggle; the sub-agents toggle is hanabi's.
-        float labelW = panelW - 7.0f - 5.0f - 10.0f -
-                       hanabi::control::kComfortableHitTarget * 3.0f;
-        if (labelW < 20.0f) labelW = 20.0f;
-        div(ctx, mk(strip.ent(), 2),
-            ComponentConfig{}
-                .with_label("VIEWS")
-                .with_size(ComponentSize{pixels(labelW), pixels(18)})
-                .with_transparent_bg()
-                .with_custom_text_color(tint)
-                .with_font_size(views_head_px())
-                .with_letter_spacing(0.8f)
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("sb_views_label"));
-        // "Save the current filter as a view" -- the reference's "+" on the
-        // Views header (SmartViewSidebar.saveCurrentButton). It opens the
-        // name prompt with a name derived from the lit shelf, the workspace
-        // and the words in the search box; the prompt's Save adds the view,
-        // selects it and clears the search.
-        auto saveViewBtn =
-            button(ctx, mk(strip.ent(), 5),
-                   ComponentConfig{}
-                       .with_label(" ")
-                       .with_size(ComponentSize{pixels(28), pixels(28)})
-                       .with_transparent_bg()
-                       .with_custom_hover_bg(
-                           theme::hover_over(theme::chrome::sidebar()))
-                       .with_cursor(afterhours::ui::CursorType::Pointer)
-                       .with_click_activation(ClickActivationMode::Press)
-                       .with_skip_tabbing(true)
-                       .with_roundness(0.3f)
-                       .with_on_draw_fg(
-                           hanabi::icons::draw_fg("plus", "+", tint, 14.0f))
-                       .with_debug_name("sb_save_view"));
-        hanabi::a11y::set_name(saveViewBtn.ent(),
-                               "Save the current filter as a view");
-        if (saveViewBtn) {
-            const auto& store = Settings::get().saved_views();
-            const hanabi::views::SavedView& current = store.resolve(
-                app.savedViewId.empty()
-                    ? std::optional<std::string_view>{}
-                    : std::optional<std::string_view>{app.savedViewId});
-            app.renameSessionId = model::kSaveViewPrompt;
-            app.renameDraft = hanabi::views::derived_name(
-                current, app.currentWorkspace, app.searchQuery);
-            app.renameError.clear();
-            app.renameOpen = true;
-        }
-        auto subagentsBtn =
-            button(ctx, mk(strip.ent(), 3),
-                   ComponentConfig{}
-                       .with_label(" ")
-                       .with_size(ComponentSize{pixels(28), pixels(28)})
-                       .with_custom_background(app.subagentSidebarOpen
-                                                   ? theme::selected_bg()
-                                                   : theme::chrome::sidebar())
-                       .with_custom_hover_bg(
-                           theme::hover_over(theme::chrome::sidebar()))
-                       .with_cursor(afterhours::ui::CursorType::Pointer)
-                       .with_click_activation(ClickActivationMode::Press)
-                       .with_skip_tabbing(true)
-                       .with_roundness(0.3f)
-                       .with_on_draw_fg(
-                           hanabi::icons::draw_fg("brand", "*", tint, 15.0f))
-                       .with_debug_name("sb_subagents_toggle"));
-        hanabi::a11y::set_name(subagentsBtn.ent(),
-                               "Show sessions spawned by another session");
-        if (subagentsBtn) {
-            app.subagentSidebarOpen = !app.subagentSidebarOpen;
-            Settings::get().set_subagent_sidebar_open(app.subagentSidebarOpen);
-            app.requestSubagentRefresh = app.subagentSidebarOpen;
-            // The catalog stays when the mode closes: the children folded
-            // under their parents in the main list read it too.
-        }
-        // Panel toggle: the collapse affordance the removed brand row carried.
-        auto collapseBtn = button(
-            ctx, mk(strip.ent(), 4),
-            ComponentConfig{}
-                .with_label(" ")
-                .with_size(ComponentSize{pixels(28), pixels(28)})
-                .with_transparent_bg()
-                .with_custom_hover_bg(
-                    theme::hover_over(theme::chrome::sidebar()))
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_skip_tabbing(true)
-                .with_roundness(0.3f)
-                // panel_left, at 17: the reference's toggle is SF
-                // `sidebar.leading`, a panel outline with its leading column
-                // filled -- not the arrowed bracket `sidebar_close` draws. It
-                // spans x255..270, which is 16px of ink.
-                .with_on_draw_fg(hanabi::icons::draw_fg(
-                    "panel_left", "\xc2\xab", tint, 17.0f))
-                .with_debug_name("sb_collapse"));
-        hanabi::a11y::set_name(collapseBtn.ent(), "Collapse the sidebar");
-        if (collapseBtn) {
-            layout.sidebarCollapsed = !layout.sidebarCollapsed;
-            Settings::get().set_sidebar_collapsed(layout.sidebarCollapsed);
-        }
     }
 
     // ---- footer ----
@@ -3177,6 +3177,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                                              : "  ring off";
             version += focus_target_text(ctx.visual_focus_id);
         }
+        div(ctx, mk(parent, 10),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(r.width), pixels(kSbFooterH)})
+                .with_absolute_position()
+                .with_translate(0.0f, top)
+                .with_custom_background(theme::header())
+                .with_roundness(0.0f)
+                .with_render_layer(2)
+                .with_debug_name("sb_footer"));
         div(ctx, mk(parent, 11),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(r.width), pixels(1)})
@@ -3281,7 +3290,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
              14.0f},
         };
         for (int k = 0; k < 3; ++k) {
-            const float cx = r.width - 78.0f + 28.0f * static_cast<float>(k);
+            const float cx = r.width - 10.0f - 20.0f * static_cast<float>(2 - k) - 10.0f;
             // The target is the band's full height; the hover CHIP is drawn
             // 2 pt inside it on both axes, the reference's
             // hoverHighlight(inset: 2, vertical: 2, cornerRadius: 4). One
@@ -3294,16 +3303,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             auto hit = button(ctx, ep,
                 ComponentConfig{}
                     .with_label(" ")
-                    .with_size(ComponentSize{
-                        pixels(hanabi::control::kComfortableHitTarget),
-                        pixels(hanabi::control::kComfortableHitTarget)})
+                    .with_size(ComponentSize{pixels(20), pixels(24)})
                     .with_absolute_position()
-                    .with_translate(cx - 14.0f, top)
+                    .with_translate(cx - 10.0f, top + 2.0f)
                     .with_transparent_bg()
                     .with_custom_hover_bg(theme::Color{0, 0, 0, 0})
                     .with_on_draw_bg([hovered, chip](RectangleType rr) {
                         if (!hovered) return;
-                        constexpr float kInset = 2.0f, kCorner = 4.0f;
+                        constexpr float kInset = 0.0f, kCorner = 6.0f;
                         const RectangleType c{rr.x + kInset, rr.y + kInset,
                                               rr.width - 2.0f * kInset,
                                               rr.height - 2.0f * kInset};
@@ -3655,8 +3662,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         theme::Color fieldFill =
             searchHot ? theme::hover_over(theme::chrome::raised())
                       : theme::chrome::raised();
-        theme::Color fieldBorder =
-            searchFocused ? theme::focus_ring() : fieldFill;
+        theme::Color fieldBorder = searchFocused
+                                       ? theme::focus_ring()
+                                       : theme::field_border_on(theme::chrome::sidebar());
         // Field width in pixels: the wrap's content box minus the filter
         // button that follows it (gap #18 again — the field cannot simply
         // take "the rest").
@@ -3681,29 +3689,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_corner_radius(theme::chrome::RADIUS)
                 .with_debug_name("sb_search"));
         s_searchFieldId = field.ent().id;
-        spacer_x(ctx, field.ent(), 9, 6.0f);
-        div(ctx, mk(field.ent(), 1),
-            ComponentConfig{}
-                .with_label(" ")
-                // The magnifier's slot is 7 wide with a 6px spacer in front of
-                // it, and the two numbers are locked together: the glyph is
-                // centred in its slot and the hint follows the slot in flow,
-                // so the only way to move the glyph WITHOUT moving the hint is
-                // to trade spacer for slot at a constant sum. 6 + 7 == the 13
-                // that puts the hint on the reference's x=33, and it centres
-                // the glyph on 21.5 where a bare 13 centred it on 18.5. The
-                // glyph is 11px in a 7px box, which overhangs by 2 each side --
-                // on_draw_fg paints into the widget rect and is not clipped to
-                // it.
-                .with_size(ComponentSize{pixels(7), pixels(18)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                // 11px, not 13: the reference's magnifier is 10px wide
-                // (x 17..26) where hanabi's was 12.
-                .with_on_draw_fg(hanabi::icons::draw_fg(
-                    "search", "\xf0\x9f\x94\x8d", theme::text_faint(), 12.0f,
-                    -1.0f))
-                .with_debug_name("sb_search_icon"));
 
         // Editable field bound to app.searchQuery. text_input() reads/writes
         // the std::string reference and drains typed chars while focused
@@ -3753,7 +3738,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 // sidebar of conversations.
                 .with_placeholder("Search")
                 .with_debug_name("sb_search_text"));
-        s_searchInputId = searchRes.ent().id;
+        s_searchInputId = focusable_field(searchRes.ent());
+        hanabi::ui::field_chrome::clear_focus_border(s_searchInputId);
         // The rail's search glyph opened the sidebar to type here.
         if (focusSearchNext_) {
             ctx.set_focus(focusable_field(searchRes.ent()));
@@ -3986,7 +3972,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             theme::chrome::selected_on(theme::chrome::sidebar());
         auto row = div(ctx, mk(parent, 100 + idx),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(kSbViewRowH)})
+                .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(kSbViewRowH - 2.0f)})
+                .with_margin(Margin{.top = pixels(1), .right = pixels(8), .bottom = pixels(1), .left = pixels(8)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -3994,8 +3981,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                       .right = pixels(kCountRightPad),
                                       .bottom = pixels(5),
                                       .left = pixels(kSbInset)})
-                .with_custom_background(active ? selectedFill
-                                               : theme::chrome::sidebar())
+                .with_custom_background(active ? selectedFill : theme::Color{0, 0, 0, 0})
                 .with_custom_hover_bg(active ? selectedFill
                                              : theme::hover_over(theme::chrome::sidebar()))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
@@ -4037,7 +4023,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         div(ctx, mk(row.ent(), 2),
             ComponentConfig{}
                 .with_label(v.name)
-                .with_size(ComponentSize{pixels(panelW - kSbInset - 18.0f -
+                .with_size(ComponentSize{pixels(panelW - 16.0f - kSbInset - 18.0f -
                                                 kViewLabelGap - kCountRightPad),
                                          pixels(22)})
                 .with_transparent_bg()
@@ -4064,10 +4050,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const bool active = app.showSettings;
         const theme::Color settingsFill =
             active ? theme::chrome::selected_on(theme::chrome::sidebar())
-                   : theme::chrome::sidebar();
+                   : theme::Color{0, 0, 0, 0};
         auto row = div(ctx, mk(parent, 100 + idx),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(kSbViewRowH)})
+                .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(kSbViewRowH - 2.0f)})
+                .with_margin(Margin{.top = pixels(1), .right = pixels(8), .bottom = pixels(1), .left = pixels(8)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -4135,7 +4122,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // a real spacer rather than an inert padding (gap #85), the reference's
         // 16.8px rather than BODY, and its blue-tinted ink.
         spacer_x(ctx, row.ent(), 7, kViewLabelGap);
-        float labelW = panelW - kSbInset - kCountRightPad - 16.0f -
+        float labelW = panelW - 16.0f - kSbInset - kCountRightPad - 16.0f -
                        kViewLabelGap;
         if (labelW < 20.0f) labelW = 20.0f;
         div(ctx, mk(row.ent(), 2),
@@ -4175,7 +4162,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 // which keeps every later row on the 32px grid while leaving
                 // 1px of window colour above the fill and 2px below.
                 .with_size(ComponentSize{
-                    percent(1.0f),
+                    pixels(folded ? 28.0f : panelW - 16.0f),
                     pixels(folded ? 30.0f : kSbViewRowH - kSbViewFillInset)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
@@ -4197,16 +4184,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                       .left = pixels(folded ? 0.0f
                                                             : kSbInset)})
                 .with_margin(Margin{.top = pixels(kSvFillTop),
-                                    .right = pixels(0),
+                                    .right = pixels(folded ? 0.0f : 8.0f),
                                     // Whatever the pitch has left under the
                                     // fill once its top margin is taken.
                                     .bottom = pixels(folded
                                                          ? 1.0f
                                                          : kSbViewFillInset -
                                                                kSvFillTop),
-                                    .left = pixels(0)})
-                .with_custom_background(active ? selectedFill
-                                               : theme::chrome::sidebar())
+                                    .left = pixels(folded ? 0.0f : 8.0f)})
+                .with_custom_background(active ? selectedFill : theme::Color{0, 0, 0, 0})
                 .with_custom_hover_bg(active ? selectedFill
                                              : theme::hover_over(
                                                    theme::chrome::sidebar()))
@@ -4329,7 +4315,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // in from a box already wider than the digit needed. Both errors are
         // on the same side, which is why every badge in this sidebar has been
         // landing left of where Puffin draws it.
-        const float kSvContent = panelW - kSbInset - kBadgeRightPad;
+        const float kSvContent = panelW - 16.0f - kSbInset - kBadgeRightPad;
         const float kSvLabelMin = 30.0f;
         const std::string countText = std::to_string(count);
         // A capsule, not a fixed circle: the reference pads its digits by 5pt

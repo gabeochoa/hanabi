@@ -5,8 +5,8 @@
 
 namespace hanabi::slash_row {
 
-inline constexpr float kRowInset = 32.0f;
-inline constexpr float kPad = 10.0f;
+inline constexpr float kRowInset = 0.0f;
+inline constexpr float kPad = 8.0f;
 inline constexpr float kCommandW = 106.0f;
 inline constexpr float kCommandMin = 52.0f;
 inline constexpr float kStatusW = 78.0f;

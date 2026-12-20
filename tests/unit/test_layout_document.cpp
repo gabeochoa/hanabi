@@ -15,6 +15,7 @@
 
 #include "../../src/ecs/layout_geometry.h"
 #include "../../src/ecs/layout_json.h"
+#include "../../src/ecs/shell_layout.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                            \
@@ -476,6 +477,38 @@ static void test_split_sessions() {
     CHECK_EQ(shown(doc), "c,z");
 }
 
+
+static void test_the_shell_frame_is_the_tree_in_points() {
+    // A column in a row: exact 8pt gutters at both depths.
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
+    const auto panes0 = M::layout_panes(*doc.live_window());
+    CHECK(M::layout_split_beside(doc, "c", panes0[1].tabs, LayoutDirection::Down));
+    const M::ShellFrame f = M::shell_frame(doc, *doc.live_window(),
+                                           {296, 20, 796, 732}, 37);
+    CHECK(f.leaves.size() == 3 && f.dividers.size() == 2);
+    CHECK(f.leaves[0].rect.x == 296 && f.leaves[0].rect.y == 20);
+    CHECK(f.dividers[0].gutter.width == 8 || f.dividers[1].gutter.width == 8);
+    CHECK(f.dividers[0].gutter.height == 8 || f.dividers[1].gutter.height == 8);
+    CHECK(f.leaves[1].rect.x == f.leaves[2].rect.x);
+    CHECK(f.leaves[2].rect.y == f.leaves[1].rect.y + f.leaves[1].rect.height + 8);
+    // A Multiplex: stage below the 37 strip, mini 4 in, cells after tops.
+    M::LayoutDocument g = chats({"a", "b", "c"});
+    std::string group;
+    CHECK(M::layout_convert_to_group(g, "b", "Multiplex view", &group));
+    CHECK(M::layout_select(g, group));
+    CHECK(M::layout_set_grid(g, group, 2, 2));
+    CHECK(M::layout_select(g, group));
+    const M::ShellFrame m = M::shell_frame(g, *g.live_window(), {296, 20, 796, 732}, 37);
+    CHECK(m.stages.size() == 1);
+    CHECK(m.stages[0].stage.y == 57);
+    CHECK(m.stages[0].mini.x == m.stages[0].stage.x + 4);
+    CHECK(m.stages[0].mini.width == m.stages[0].stage.width - 8);
+    CHECK(m.leaves.size() == 5);  // one top leaf, four cells
+    CHECK(m.leaves[1].pane == 1 && m.leaves[1].mini);
+    CHECK(m.leaves[2].rect.x == m.leaves[1].rect.x + m.leaves[1].rect.width + 8);
+}
+
 int main() {
     test_one_preview_for_the_whole_document();
     test_splits_nest_in_either_axis();
@@ -492,6 +525,7 @@ int main() {
     test_migration_from_the_flat_model();
     test_geometry_and_drops();
     test_split_sessions();
+    test_the_shell_frame_is_the_tree_in_points();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

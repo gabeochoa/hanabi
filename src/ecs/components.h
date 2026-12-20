@@ -186,6 +186,7 @@ inline const std::string& more_key(std::string_view key, std::string& scratch) {
 //     per THREAD, in the bounded LRU at ecs/pane_state.h -- which is keyed by
 //     pane AND thread, so two panes on one thread keep their own.
 struct Pane {
+    std::string layoutTabs;  // the strip node this pane draws, when it has one
     // The thread this pane is showing, and its transcript.
     std::string selectedId;
     // Where Escape goes back to when the new-thread surface is showing over a
@@ -440,6 +441,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // everything.
     bool layoutDocumentPending = false;
     int groupCount = 1;
+    int visiblePaneCount = 1;  // top leaves plus selected Multiplex cells
     int groupCountGrown = 1;
     model::SplitAxis splitAxis = model::SplitAxis::Horizontal;
     int focusedPane = 0;
@@ -484,8 +486,9 @@ struct AppComponent : public afterhours::BaseComponent {
     }
     // How many panes are actually showing: one, or all of them when split.
     size_t active_pane_count() const {
-        if (!splitOpen) return 1u;
-        return groupCount > 1 ? static_cast<size_t>(groupCount) : 2u;
+        // Cells of a selected Multiplex are live panes too: they load,
+        // stream and take composers exactly as a top-level pane does.
+        return std::min(panes.size(), static_cast<size_t>(std::max({visiblePaneCount, groupCount, splitOpen ? 2 : 1})));
     }
 
     // Which main-pane view is showing.
@@ -2766,7 +2769,10 @@ struct LayoutComponent : public afterhours::BaseComponent {
         float x = 0, y = 0, width = 0, height = 0;
     };
     Rect sidebar;
-    Rect tabStrip;  // tab strip across the top of the main pane
+    Rect workspace;  // every card, below the 20pt drag band
+    Rect tabStrip;  // the first strip's rect, for callers that need one
+    float dragBandH = 20.0f;
+    bool sidebarShown = true;
     Rect main;      // transcript / smart-view content (below the tab strip)
     Rect composer;  // chat input strip, pinned at the main pane's floor
     Rect composerCapsule;  // kt-xuit: detached capsule inside `composer`
@@ -2776,18 +2782,17 @@ struct LayoutComponent : public afterhours::BaseComponent {
     // frame with a smoothstep ease (mirrors floatinghotel's approach).
     bool sidebarCollapsed = false;
     float sidebarWidth = 280.0f;      // full, unfolded
-    float sidebarRailWidth = 52.0f;   // folded thin rail
+    float sidebarRailWidth = 34.0f;   // folded thin rail
     float sidebarAnimWidth = 280.0f;  // current tweened width
     float sidebarAnimT = 1.0f;        // 0..1 progress of the current tween
     float sidebarAnimFrom = 280.0f;
     float sidebarAnimTarget = 280.0f;
 
-    // The strip is taller than the tabs it holds: the tabs sit at its BOTTOM
-    // edge and the band above them is the window-drag / traffic-light zone the
-    // frameless window leaves clear (Puffin: tabs occupy y=32..65 of a 67px
-    // strip, and the content plane starts at 67). tabStripTabHeight is the tab
-    // itself; the difference is the clear band.
-    float tabStripHeight = 67.0f;
+    // The workspace starts 20pt down -- one fixed drag band over the tabs
+    // only -- while the sidebar card keeps the full height and the lights
+    // sit inside it. Over a backdrop the outer strip is 37, so content
+    // starts at 57; a painted strip keeps 41 and content starts at 61.
+    float tabStripHeight = 37.0f;
     float tabStripTabHeight = 37.0f;  // the selected tab; the rest are 33
     // Station layout (kt-4m8b): two extra rows above the tabs.
     static constexpr float kStationWorkspaceRowH = 26.0f;

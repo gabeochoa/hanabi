@@ -278,10 +278,15 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
 
-        auto panel = div(
-            ctx, mk(uiRoot, 8010),
-            hanabi::surface::sheet(panelRect, 11)
-                .with_debug_name("settings_panel"));
+        auto panelCfg = hanabi::surface::sheet(panelRect, hostedInTab ? 2 : 11)
+                .with_debug_name("settings_panel");
+        if (hostedInTab)
+            // The card under it already drew Settings at 0.88 over the
+            // smoke; an opaque sheet here would bury that.
+            panelCfg.with_transparent_bg()
+                .with_border(theme::Color{0, 0, 0, 0}, pixels(0.0f))
+                .with_roundness(0.0f);
+        auto panel = div(ctx, mk(uiRoot, 8010), panelCfg);
 
         render_header(ctx, panel.ent(), *app);
         const float bodyW = std::max(120.0f, panelRect.width - kPadH * 2.0f);

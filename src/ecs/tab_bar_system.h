@@ -37,6 +37,8 @@
 #include "../shortcuts.h"
 #include "surface_tabs.h"
 #include "../keys.h"
+#include "shell_chrome.h"
+#include "shell_layout.h"
 #include "ui_imports.h"
 
 #include "../ui/accessibility.h"
@@ -52,6 +54,9 @@
 #include "../ui/transcript_copy.h"
 #include "thread_model.h"
 
+extern "C" void metal_window_drag(int phase);
+extern "C" void metal_window_zoom(void);
+
 namespace ecs {
 
 // The strip's palette lives in tab_colors.h so tests can reach it.
@@ -59,35 +64,103 @@ namespace ecs {
 struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
     struct StripRun {
         std::vector<afterhours::EntityID> ids;
-        LayoutComponent::Rect rect;
+        LayoutComponent::Rect rect;       // the strip
+        LayoutComponent::Rect card;       // the whole leaf
         std::size_t start = 0;
         int group = 0;
+        std::string tabs;
+        std::string selected;
+        bool groupSelected = false;
+        bool firstTop = false;
     };
 
-    static std::vector<StripRun> strip_runs(const AppComponent& app, const TabStripComponent& strip,
-                                            const LayoutComponent::Rect& whole) {
-        const bool tiled = app.view == SmartView::Chat && app.splitOpen && app.groupCount > 1 &&
-                           model::split_fits(whole.width - model::kDividerW);
-        if (!tiled) return {StripRun{strip.tabOrder, whole, 0, 0}};
-        const std::vector<float> widths = model::pane_widths(
-            app.groupCount, hanabi::clamp_split_ratio(app.splitRatio), app.paneShares, whole.width);
-        const std::vector<float> origins = model::pane_origins(widths, whole.x);
-        std::vector<StripRun> runs(static_cast<std::size_t>(app.groupCount));
-        for (std::size_t g = 0; g < runs.size(); ++g) {
-            runs[g].rect = LayoutComponent::Rect{origins[g], whole.y, widths[g], whole.height};
-            runs[g].group = static_cast<int>(g);
+    model::ShellFrame shellFrame_;
+    std::string gridMenuGroup_;
+    float gridMenuX_ = 0.0f, gridMenuY_ = 0.0f;
+
+    model::ShellFrame build_frame(const AppComponent& app,
+                                  const LayoutComponent& layout) const {
+        if (const auto* window = app.layoutDocument.live_window())
+            return model::shell_frame(
+                app.layoutDocument, *window,
+                model::LayoutRect{layout.workspace.x, layout.workspace.y,
+                                  layout.workspace.width, layout.workspace.height},
+                layout.tabStripHeight);
+        return {};
+    }
+
+    std::vector<StripRun> strip_runs(const AppComponent& app, const TabStripComponent& strip,
+                                     const LayoutComponent& layout) {
+        shellFrame_ = build_frame(app, layout);
+        const auto& whole = layout.tabStrip;
+        if (app.view != SmartView::Chat || shellFrame_.leaves.empty()) {
+            StripRun one{strip.tabOrder, whole, layout.workspace, 0, app.focusedPane};
+            one.firstTop = true;
+            one.selected = app.pane().selectedId;
+            return {one};
         }
-        for (std::size_t i = 0; i < strip.tabOrder.size(); ++i) {
-            auto opt = EntityHelper::getEntityForID(strip.tabOrder[i]);
-            const int group =
-                opt.valid() && opt->has<Tab>()
-                    ? std::clamp(opt->get<Tab>().group, 0, app.groupCount - 1)
-                    : 0;
-            StripRun& run = runs[static_cast<std::size_t>(group)];
-            if (run.ids.empty()) run.start = i;
-            run.ids.push_back(strip.tabOrder[i]);
+        std::vector<StripRun> runs;
+        for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
+            if (leaf.mini) continue;
+            StripRun run;
+            run.card = {static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),
+                        static_cast<float>(leaf.rect.width), static_cast<float>(leaf.rect.height)};
+            run.rect = {run.card.x, run.card.y, run.card.width, layout.tabStripHeight};
+            run.group = leaf.pane;
+            run.tabs = leaf.tabs;
+            run.selected = leaf.selected;
+            run.groupSelected = leaf.group_selected;
+            run.firstTop = leaf.first_top;
+            for (std::size_t i = 0; i < strip.tabOrder.size(); ++i) {
+                auto opt = EntityHelper::getEntityForID(strip.tabOrder[i]);
+                if (!opt.valid() || !opt->has<Tab>() || opt->get<Tab>().group != leaf.pane)
+                    continue;
+                if (run.ids.empty()) run.start = i;
+                run.ids.push_back(strip.tabOrder[i]);
+            }
+            runs.push_back(std::move(run));
         }
         return runs;
+    }
+
+    // Where a held tab would land: the document's own resolver over this
+    // frame's strips and panels, mini cells included. Quarters split,
+    // the middle joins, a strip takes it at the gap.
+    model::LayoutDrop held_drop(const AppComponent& app, const TabStripComponent& strip,
+                                const LayoutComponent& layout,
+                                const std::vector<StripRun>& runs) const {
+        (void)runs;
+        if (!strip.dragging) return {};
+        const auto dragged = EntityHelper::getEntityForID(strip.dragCandidate);
+        if (!dragged.valid() || !dragged->has<Tab>()) return {};
+        const std::string id = dragged->get<Tab>().sessionId;
+        const model::LayoutPlace place = model::layout_place_of(app.layoutDocument, id);
+        std::vector<model::LayoutStripFrame> strips;
+        std::vector<model::LayoutPanelFrame> panels;
+        for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
+            const double sh = leaf.mini ? 36.0 : layout.tabStripHeight;
+            model::LayoutStripFrame sf;
+            sf.tabs = leaf.tabs;
+            sf.rect = {leaf.rect.x, leaf.rect.y, leaf.rect.width, sh};
+            // Headers at uniform slots are enough for the gap index; the
+            // drawn strip owns the exact widths.
+            if (const auto* window = app.layoutDocument.live_window())
+                if (const model::LayoutNode* node = model::layout_find(window->root, leaf.tabs)) {
+                    const double w = node->children.empty() ? 0.0
+                        : std::min(212.0, leaf.rect.width / static_cast<double>(node->children.size()));
+                    for (std::size_t i = 0; i < node->children.size(); ++i)
+                        sf.headers.push_back({node->children[i].id,
+                                              {leaf.rect.x + 9.0 + i * (w + 6.0), leaf.rect.y, w, sh}});
+                }
+            strips.push_back(std::move(sf));
+            model::LayoutPanelFrame pf;
+            pf.tabs = leaf.tabs;
+            pf.node = leaf.selected;
+            pf.rect = leaf.rect;
+            panels.push_back(std::move(pf));
+        }
+        return model::layout_resolve_drop(strip.dragCurX, strip.dragCurY, strips, panels,
+                                          place.node);
     }
 
     static std::vector<afterhours::EntityID> focused_run(const TabStripComponent& strip,
@@ -102,20 +175,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         return run;
     }
 
-    // Where a tab dragged out of the strip would split: below the strip by
-    // a margin, over the half of the pane the pointer is in.
     static constexpr float kSplitDropMargin = 24.0f;
-    static model::DropZone split_drop_zone(const TabStripComponent& strip, float tabY, float tabH,
-                                           const std::vector<StripRun>& runs) {
-        if (!(strip.dragCurY > tabY + tabH + kSplitDropMargin)) return {};
-        std::vector<float> widths;
-        std::vector<float> origins;
-        for (const StripRun& run : runs) {
-            widths.push_back(run.rect.width);
-            origins.push_back(run.rect.x);
-        }
-        return model::pane_drop_zone(widths, origins, strip.dragCurX);
-    }
 
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
         auto* layoutP = find_singleton<LayoutComponent>();
@@ -285,7 +345,31 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         const auto& whole = layout.tabStrip;
         if (whole.height <= 0.0f || whole.width <= 0.0f) return;
         Entity& uiRoot = ui_imm::getUIRootEntity();
-        const std::vector<StripRun> runs = strip_runs(app, strip, whole);
+        // The 20pt band over the tabs drags the window; a double-click zooms.
+        {
+            static bool bandDrag = false;
+            static double bandLast = -1.0;
+            const RectangleType band{layout.workspace.x, 0.0f, layout.workspace.width,
+                                     layout.dragBandH};
+            if (ctx.mouse.just_pressed && afterhours::ui::is_mouse_inside(ctx.mouse.pos, band)) {
+                const double now = hanabi::ui_clock::now_seconds();
+                if (bandLast >= 0.0 && now - bandLast < 0.4) {
+                    metal_window_zoom();
+                    bandLast = -1.0;
+                } else {
+                    bandLast = now;
+                    bandDrag = true;
+                    metal_window_drag(0);
+                }
+            } else if (bandDrag && ctx.mouse.left_down) {
+                metal_window_drag(1);
+            } else if (bandDrag) {
+                bandDrag = false;
+                metal_window_drag(2);
+            }
+        }
+        const std::vector<StripRun> runs = strip_runs(app, strip, layout);
+        (void)whole;
         for (std::size_t runIndex = 0; runIndex < runs.size(); ++runIndex) {
             const StripRun& run = runs[runIndex];
             const auto& r = run.rect;
@@ -295,8 +379,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // A strip derives from the selected pane's canvas, falling back to
             // the app theme when the selection isn't a conversation. The bed
             // under it doesn't follow, which theme::chrome_shell() is for.
-            const int paneIndex =
-                runs.size() == 1 ? app.focusedPane : run.group;
+            const int paneIndex = run.group;
             const std::string& shown =
                 app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))]
                     .selectedId;
@@ -316,9 +399,19 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(r.width), pixels(r.height)})
                     .with_absolute_position()
                     .with_translate(r.x, r.y)
-                    .with_custom_background(tab_colors::strip_bg())
-                    .with_border_bottom(tab_colors::border(), pixels(1))
+                    .with_transparent_bg()
                     .with_roundness(0.0f)
+                    .with_on_draw_bg([r, flush = run.groupSelected](RectangleType) {
+                        (void)flush;
+                        if (shell::backdrop_on())
+                            shell::draw_rounded(RectangleType{r.x, r.y, r.width, r.height},
+                                                theme::radius::kWindowFrame,
+                                                tab_colors::strip_bg());
+                        else
+                            afterhours::draw_rectangle(
+                                RectangleType{r.x, r.y, r.width, r.height},
+                                tab_colors::strip_bg());
+                    })
                     .with_render_layer(6)
                     .with_debug_name(runIndex == 0 ? std::string("tab_strip")
                                          : "tab_strip_" + std::to_string(runIndex + 1)));
@@ -462,7 +555,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // bottom edge sits ON the strip's hairline so the hairline reads as the
             // shelf the tabs stand on.
             const float tabH = std::min(layout.tabStripTabHeight, r.height);
-            const float tabY = r.y + r.height - tabH - 1.0f;
+            const float tabY = r.y + r.height - tabH;
             // The December strip: 212 at most, 6 between tabs, and the run
             // starts a foot's reach in so the first selected tab's foot lands
             // on the pane's edge.
@@ -470,7 +563,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             const float maxWCap = model::kTabMaxWidth;
             const float gap = model::kTabGap;
             // The strip's own left inset: the first tab does not touch the divider.
-            const float stripPadL = model::kTabStripInset;
+            const float stripPadL =
+                run.firstTop && (!layout.sidebarShown || layout.sidebarCollapsed)
+                    ? std::max(model::kTabStripInset, 84.0f - r.x)
+                    : model::kTabStripInset;
             // Room reserved at the right end for the new-tab (+) button, so a full
             // strip of tabs never runs underneath it.
             const float kNewTabW = model::kNewTabColumnW;
@@ -661,23 +757,19 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 const std::string draggedId =
                     draggedTab.valid() && draggedTab->has<Tab>() ? draggedTab->get<Tab>().sessionId
                                                                   : std::string();
-                const model::DropZone zone = split_drop_zone(strip, tabY, tabH, runs);
-                int overStrip = -1;
-                for (const StripRun& other : runs)
-                    if (other.group != run.group && afterhours::ui::is_mouse_inside(
-                                                         ctx.mouse.pos,
-                                                         RectangleType{other.rect.x, other.rect.y,
-                                                                       other.rect.width,
-                                                                       other.rect.height}))
-                        overStrip = other.group;
-                if (strip.dragging && zone.valid && !draggedId.empty() &&
-                    !model::is_surface_tab(draggedId)) {
-                    model::split_tab_beside(strip, app, strip.dragCandidate, zone.group,
-                                            zone.before);
-                    app.view = SmartView::Chat;
-                    ctx.mouse.just_pressed = false;
-                } else if (strip.dragging && overStrip >= 0 && !draggedId.empty()) {
-                    model::move_tab_to_group(strip, app, strip.dragCandidate, overStrip);
+                strip.dragCurX = ctx.mouse.pos.x;
+                strip.dragCurY = ctx.mouse.pos.y;
+                const model::LayoutDrop drop =
+                    app.view == SmartView::Chat ? held_drop(app, strip, layout, runs)
+                                                : model::LayoutDrop{};
+                const bool ownStrip = drop.kind == model::LayoutDrop::Kind::Strip &&
+                                      drop.tabs == run.tabs;
+                if (strip.dragging && drop.valid() && !ownStrip && !draggedId.empty()) {
+                    model::sync_layout_from_ui(strip, app);
+                    if (model::layout_apply_drop(app.layoutDocument, draggedId, drop)) {
+                        model::materialize_layout(strip, app);
+                        app.view = SmartView::Chat;
+                    }
                     ctx.mouse.just_pressed = false;
                 } else if (strip.dragging && from < nTabs && nTabs > 1) {
                     // Center-x of the dragged tab follows the cursor, clamped so it
@@ -716,28 +808,35 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 }
                 strip.clear_drag();
             }
-            // While a tab is held over the split drop zone, the zone says so: the
-            // half of the pane the pointer is over, tinted with the accent.
-            const model::DropZone heldZone = runIndex == 0 && strip.dragging && ctx.mouse.left_down
-                                                 ? split_drop_zone(strip, tabY, tabH, runs)
-                                                 : model::DropZone{};
-            if (heldZone.valid) {
-                const auto dragged = EntityHelper::getEntityForID(strip.dragCandidate);
-                if (dragged.valid() && dragged->has<Tab>() &&
-                    !model::is_surface_tab(dragged->get<Tab>().sessionId)) {
-                    const float top = tabY + tabH;
-                    theme::Color tint = theme::accent();
-                    tint.a = 46;
-                    div(ctx, mk(uiRoot, 8650 + idBase),
+            // The drop preview: exactly the half a quarter would take, the
+            // whole panel for a join, a 2pt line at the strip gap.
+            if (runIndex == 0 && strip.dragging && ctx.mouse.left_down &&
+                app.view == SmartView::Chat) {
+                const model::LayoutDrop drop = held_drop(app, strip, layout, runs);
+                if (drop.valid()) {
+                    const RectangleType pv{static_cast<float>(drop.preview.x),
+                                           static_cast<float>(drop.preview.y),
+                                           static_cast<float>(drop.preview.width),
+                                           static_cast<float>(drop.preview.height)};
+                    const bool line = drop.kind == model::LayoutDrop::Kind::Strip;
+                    div(ctx, mk(uiRoot, 8650),
                         ComponentConfig{}
-                            .with_size(ComponentSize{pixels(heldZone.width),
-                                                     pixels(hanabi::viewport::height() - top)})
+                            .with_size(ComponentSize{pixels(pv.width), pixels(pv.height)})
                             .with_absolute_position()
-                            .with_translate(heldZone.x, top)
-                            .with_custom_background(tint)
-                            .with_border(theme::accent(), pixels(2.0f))
+                            .with_translate(pv.x, pv.y)
+                            .with_transparent_bg()
                             .with_roundness(0.0f)
                             .with_render_layer(9)
+                            .with_on_draw_fg([pv, line](RectangleType) {
+                                if (line) {
+                                    afterhours::draw_rectangle(pv, theme::accent());
+                                    return;
+                                }
+                                theme::Color tint = theme::accent();
+                                tint.a = 46;
+                                shell::draw_rounded(pv, theme::radius::kWindowFrame, tint);
+                                shell::draw_focus_ring(pv, theme::radius::kWindowFrame);
+                            })
                             .with_debug_name("tab_split_drop_zone"));
                 }
             }
@@ -856,8 +955,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 auto& tab = tabEntity.get<Tab>();
                 bool isActive = tabEntity.has<ActiveTab>();
                 const bool shownInPane =
-                    isActive || (app.groupCount > 1 && run.group < static_cast<int>(app.panes.size()) &&
-                                 app.panes[static_cast<std::size_t>(run.group)].selectedId == tab.sessionId);
+                    run.group < static_cast<int>(app.panes.size()) &&
+                    app.panes[static_cast<std::size_t>(run.group)].selectedId == tab.sessionId;
                 bool isDragged = dragging && i == dragFrom;
                 const bool isPreview = !tab.keptOpen;
                 (void)isPreview;  // the slot behaves; it no longer looks different
@@ -893,6 +992,32 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     if (tabX < runLeft) clipped = true;
                 }
 
+                const bool flushFirst = shownInPane && i == 0 && !isDragged &&
+                                        shell::backdrop_on() &&
+                                        stripPadL == model::kTabStripInset && scrollOff == 0.0f;
+                if (flushFirst) { tabW += model::kTabStripInset; tabX = r.x; }
+                // One separator in the gap, touching neither selected nor hovered.
+                if (i > 0 && !shownInPane && !dragging) {
+                    auto prevOpt = EntityHelper::getEntityForID(ids[i - 1]);
+                    const bool prevShown = prevOpt.valid() && prevOpt->has<Tab>() &&
+                        prevOpt->get<Tab>().sessionId ==
+                            app.panes[static_cast<std::size_t>(run.group)].selectedId;
+                    const float gapX = baseX + slotStride * static_cast<float>(i) - gap * 0.5f;
+                    const bool nearMouse = ctx.mouse.pos.y >= tabY && ctx.mouse.pos.y < tabY + tabH &&
+                                           ctx.mouse.pos.x > gapX - uniformW && ctx.mouse.pos.x < gapX + uniformW;
+                    if (!prevShown && !nearMouse && gapX > runLeft && gapX < stripRight) {
+                        const float sepH = theme::geometry::tabs::kInactiveSeparatorH;
+                        div(ctx, mk(uiRoot, 9400 + static_cast<int>(i) + idBase),
+                            ComponentConfig{}
+                                .with_size(ComponentSize{pixels(1), pixels(sepH)})
+                                .with_absolute_position()
+                                .with_translate(gapX, ownY + (ownH - sepH) * 0.5f)
+                                .with_custom_background(tab_colors::tab_separator())
+                                .with_roundness(0.0f)
+                                .with_render_layer(6)
+                                .with_debug_name("tab_separator"));
+                    }
+                }
                 // The dragged tab lifts above the others (higher render layer +
                 // its distinct fill), so it visually floats while being moved.
                 int baseLayer = isDragged ? 9 : 6;
@@ -908,8 +1033,11 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                hanabi::test_hooks::force_hover("tab:" +
                                                                tab.sessionId);
 
-                afterhours::Color bg = shownInPane ? tab_colors::tab_active()
-                                                   : tab_colors::tab_silhouette(hovered);
+                afterhours::Color bg =
+                    shownInPane ? (run.groupSelected ? tab_colors::tab_stage()
+                                                     : tab_colors::tab_active())
+                    : hovered ? tab_colors::tab_silhouette(true)
+                              : afterhours::Color{0, 0, 0, 0};
                 afterhours::Color txt = shownInPane ? tab_colors::tab_text_act()
                                                     : tab_colors::tab_text();
 
@@ -997,13 +1125,22 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_padding(Padding{.left = pixels(padL),
                                               .right = pixels(showClose ? 24 : 8)})
                         .with_click_activation(ClickActivationMode::Press)
-                        .with_corner_radius(tab_colors::kTabCorner)
+                        .with_corner_radius(flushFirst ? theme::radius::kWindowFrame
+                                                       : tab_colors::kTabCorner)
                         .with_rounded_corners(
                             tab_colors::tab_corners_top_round_bottom_square())
-                        .with_border(shownInPane ? bg : tab_colors::tab_hairline(false),
-                                                 pixels(tab_colors::kTabBorderPx))
+                        .with_border(afterhours::Color{0, 0, 0, 0}, pixels(0.0f))
                         .with_render_layer(baseLayer)
-                        .with_on_draw_fg([shownInPane, bg](RectangleType box) {
+                        .with_on_draw_fg([shownInPane, bg, flushFirst, themed = !Settings::get().get_session_theme(tab.sessionId).empty()](RectangleType box) {
+                            if (themed) {
+                                // 45-degree theme stripes across the top 5.
+                                theme::Color ink = theme::accent();
+                                for (float x = box.x - 5.0f; x < box.x + box.width; x += 10.0f)
+                                    afterhours::draw_line_ex(
+                                        afterhours::vec2{std::max(box.x, x), box.y + 5.0f},
+                                        afterhours::vec2{std::min(box.x + box.width, x + 5.0f), box.y},
+                                        3.5f, ink);
+                            }
                             if (!shownInPane) return;
                             // Concave feet into the pane below, and the one
                             // top hairline a selected tab gets. A quadratic
@@ -1011,7 +1148,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                             // primitive to ask for one.
                             const float reach = tab_colors::kTabFootReach;
                             const float bottom = box.y + box.height;
-                            for (int side = 0; side < 2; ++side) {
+                            for (int side = flushFirst ? 1 : 0; side < 2; ++side) {
                                 const float edge = side == 0 ? box.x : box.x + box.width;
                                 const float dir = side == 0 ? -1.0f : 1.0f;
                                 afterhours::vec2 previous{edge + dir * reach, bottom};
@@ -1027,11 +1164,6 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                     previous = point;
                                 }
                             }
-                            afterhours::draw_rectangle(
-                                RectangleType{box.x + tab_colors::kTabCorner, box.y,
-                                              std::max(0.0f, box.width - 2 * tab_colors::kTabCorner),
-                                              1.0f},
-                                tab_colors::tab_hairline(true));
                         })
                         // The ACTIVE tab carries a fixed name: "which tab is
                         // current" is a thing tests need to assert, and the accent
@@ -1168,7 +1300,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                 .with_render_layer(baseLayer + 1)
                                 .with_on_draw_fg([status, bg,
                                                   failed = statusOf->tag == api::ThreadTag::Failed](RectangleType rc) {
-                                    hanabi::status_mark::draw(rc, status, bg, failed);
+                                    hanabi::status_mark::draw(rc, status, bg.a == 0 ? tab_colors::strip_bg() : bg, failed);
                                 })
                                 .with_debug_name("tab_status_" + tab.sessionId));
                     hanabi::a11y::set_name(
@@ -1312,14 +1444,14 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                               : "tab_new_" + std::to_string(runIndex + 1)));
                 hanabi::a11y::set_name(plusBtn.ent(), "New tab");
                 if (plusBtn) {
-                    if (app.groupCount > 1) {
-                        app.focusedPane = run.group;
-                        app.paneFocusPending = run.group;
-                    }
+                    app.focusedPane = run.group;
+                    app.paneFocusPending = run.group;
                     app.requestNewThread = true;
                 }
             }
         }
+
+        render_mini_strips(ctx, uiRoot, strip, app);
 
         // ---- Right-click context menu (render + act) ----------------------
         // A small overlay anchored at the right-click cursor with per-tab
@@ -1333,6 +1465,261 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             } else {
                 render_tab_menu(ctx, uiRoot, strip, app, menuOpt.asE());
             }
+        }
+    }
+
+    // A mini window's strips, straight from the document: 36 high, tabs
+    // 30/28 at radius 8, the grid chip on the first strip and a + on each.
+    void render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoot,
+                            TabStripComponent& strip, AppComponent& app) {
+        const auto* window = app.layoutDocument.live_window();
+        if (window == nullptr || app.view != SmartView::Chat) return;
+        namespace mini = theme::geometry::tabs::mini;
+        for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
+            if (!leaf.mini) continue;
+            const model::LayoutNode* node = model::layout_find(window->root, leaf.tabs);
+            if (node == nullptr) continue;
+            const RectangleType card{static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),
+                                     static_cast<float>(leaf.rect.width), static_cast<float>(leaf.rect.height)};
+            const RectangleType rail{card.x, card.y, card.width, mini::kStripHeight};
+            div(ctx, mk(uiRoot, 30000 + leaf.pane),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(rail.width), pixels(rail.height)})
+                    .with_absolute_position().with_translate(rail.x, rail.y)
+                    .with_transparent_bg().with_roundness(0.0f).with_render_layer(6)
+                    .with_on_draw_bg([rail](RectangleType) {
+                        shell::draw_rounded(rail, theme::radius::kTile, tab_colors::strip_bg());
+                    })
+                    .with_debug_name("mini_strip_" + std::to_string(leaf.pane)));
+            const float toolW = leaf.first_in_group ? mini::kToolWidth : 0.0f;
+            const float right = card.x + card.width - mini::kToolWidth - toolW;
+            float x = card.x + 9.0f;
+            for (std::size_t i = 0; i < node->children.size(); ++i) {
+                const std::string id = model::layout_tab_id(node->children[i]);
+                const bool shown = id == leaf.selected;
+                const float w = shown ? mini::kSelectedWidth : mini::kUnselectedWidth;
+                if (x >= right) break;
+                const float drawW = std::min(w, right - x);
+                const float h = shown ? mini::kSelectedHeight : mini::kUnselectedHeight;
+                const float y = card.y + mini::kStripHeight - h;
+                const bool flush = shown && i == 0 && shell::backdrop_on();
+                const float tx = flush ? card.x : x;
+                const float tw = flush ? drawW + 9.0f : drawW;
+                const bool hovered = afterhours::ui::is_mouse_inside(
+                    ctx.mouse.pos, RectangleType{x, y, drawW, h});
+                const theme::Color bg = shown ? tab_colors::tab_active()
+                                        : hovered ? tab_colors::tab_silhouette(true)
+                                                  : theme::Color{0, 0, 0, 0};
+                if (i > 0 && !shown && !hovered &&
+                    model::layout_tab_id(node->children[i - 1]) != leaf.selected) {
+                    const float sepH = theme::geometry::tabs::kInactiveSeparatorMiniH;
+                    div(ctx, mk(uiRoot, 31000 + leaf.pane * 100 + static_cast<int>(i)),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{pixels(1), pixels(sepH)})
+                            .with_absolute_position()
+                            .with_translate(x - mini::kSpacing * 0.5f, y + (h - sepH) * 0.5f)
+                            .with_custom_background(tab_colors::tab_separator())
+                            .with_roundness(0.0f).with_render_layer(6)
+                            .with_debug_name("mini_tab_separator"));
+                }
+                const std::string title = model::tab_label_for(app, id);
+                auto btn = button(ctx, mk(uiRoot, 32000 + leaf.pane * 100 + static_cast<int>(i)),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(tw), pixels(h)})
+                        .with_absolute_position().with_translate(tx, y)
+                        .with_custom_background(bg)
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_align_items(AlignItems::Center)
+                        .with_padding(Padding{.left = pixels(4), .right = pixels(20)})
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(flush ? theme::radius::kTile : 8.0f)
+                        .with_rounded_corners(tab_colors::tab_corners_top_round_bottom_square())
+                        .with_render_layer(6)
+                        .with_on_draw_fg([shown, bg, flush](RectangleType box) {
+                            if (!shown) return;
+                            const float reach = mini::kFootReach;
+                            const float bottom = box.y + box.height;
+                            for (int side = flush ? 1 : 0; side < 2; ++side) {
+                                const float edge = side == 0 ? box.x : box.x + box.width;
+                                const float dir = side == 0 ? -1.0f : 1.0f;
+                                afterhours::vec2 prev{edge + dir * reach, bottom};
+                                for (int step = 1; step <= 8; ++step) {
+                                    const float t = static_cast<float>(step) / 8.0f;
+                                    const float u = 1.0f - t;
+                                    const afterhours::vec2 pt{
+                                        u * u * (edge + dir * reach) + 2 * u * t * edge + t * t * edge,
+                                        u * u * bottom + 2 * u * t * bottom + t * t * (bottom - reach)};
+                                    afterhours::draw_triangle(
+                                        afterhours::vec2{edge, bottom}, prev, pt, bg);
+                                    prev = pt;
+                                }
+                            }
+                        })
+                        .with_debug_name("mini_tab_" + id));
+                div(ctx, mk(btn.ent(), 1),
+                    ComponentConfig{}
+                        .with_label(title)
+                        .with_size(ComponentSize{percent(1.0f), pixels(h)})
+                        .with_transparent_bg()
+                        .with_padding(Padding{.top = pixels(0), .left = pixels(0),
+                                              .bottom = pixels(0), .right = pixels(0)})
+                        .with_custom_text_color(shown ? tab_colors::tab_text_act()
+                                                      : tab_colors::tab_text())
+                        .with_font_size(theme::type::CHROME_BODY)
+                        .with_font_weight(shown ? theme::type::EMPHASIS
+                                                : afterhours::colors::FontWeight::Regular)
+                        .with_alignment(TextAlignment::Left)
+                        .with_text_overflow(TextOverflow::Ellipsis)
+                        .with_roundness(0.0f).with_render_layer(6)
+                        .with_debug_name("mini_tab_label"));
+                if (btn) {
+                    app.focusedPane = leaf.pane;
+                    if (!shown) {
+                        model::sync_layout_from_ui(strip, app);
+                        model::layout_select(app.layoutDocument, id);
+                        model::materialize_layout(strip, app);
+                        app.focusedPane = leaf.pane;
+                    }
+                    return;
+                }
+                if ((shown || hovered) && drawW > 40.0f) {
+                    auto close = button(ctx, mk(uiRoot, 33000 + leaf.pane * 100 + static_cast<int>(i)),
+                        ComponentConfig{}
+                            .with_label(" ")
+                            .with_size(ComponentSize{pixels(14), pixels(14)})
+                            .with_absolute_position()
+                            .with_translate(tx + tw - 20.0f, y + (h - 14.0f) * 0.5f)
+                            .with_transparent_bg()
+                            .with_click_activation(ClickActivationMode::Press)
+                            .with_corner_radius(4.0f).with_render_layer(7)
+                            .with_on_draw_fg(hanabi::icons::draw_fg(
+                                "close", "\xc3\x97", tab_colors::close_ink(), 8.0f))
+                            .with_debug_name("mini_tab_close_" + id));
+                    if (close) {
+                        model::sync_layout_from_ui(strip, app);
+                        if (model::layout_close(app.layoutDocument, id))
+                            model::materialize_layout(strip, app);
+                        return;
+                    }
+                }
+                x += w + mini::kSpacing;
+            }
+            if (leaf.first_in_group) {
+                const float gx = card.x + card.width - mini::kToolWidth * 2.0f;
+                auto grid = button(ctx, mk(uiRoot, 34000 + leaf.pane),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(23), pixels(20)})
+                        .with_absolute_position()
+                        .with_translate(gx + 2.0f, card.y + (mini::kStripHeight - 20.0f) * 0.5f)
+                        .with_custom_background(theme::over_opacity(
+                            theme::roles().tab_ink, tab_colors::strip_bg(), 0.08))
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(6.0f).with_render_layer(7)
+                        .with_on_draw_fg(hanabi::icons::draw_fg(
+                            "folder_grid", "", tab_colors::tab_text(), 13.0f))
+                        .with_debug_name("multiplex_grid_menu"));
+                hanabi::a11y::set_name(grid.ent(), "Multiplex grid");
+                if (grid) {
+                    gridMenuGroup_ = gridMenuGroup_ == leaf.group_tab ? std::string() : leaf.group_tab;
+                    gridMenuX_ = gx - 120.0f;
+                    gridMenuY_ = card.y + mini::kStripHeight + 4.0f;
+                }
+            }
+            auto plus = button(ctx, mk(uiRoot, 35000 + leaf.pane),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(mini::kToolWidth), pixels(mini::kStripHeight)})
+                    .with_absolute_position()
+                    .with_translate(card.x + card.width - mini::kToolWidth, card.y)
+                    .with_transparent_bg()
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_roundness(0.0f).with_render_layer(7)
+                    .with_on_draw_fg(hanabi::icons::draw_fg("plus", "+", tab_colors::tab_text(), 14.0f))
+                    .with_debug_name("mini_tab_new"));
+            if (plus) {
+                app.focusedPane = leaf.pane;
+                app.requestNewThread = true;
+            }
+        }
+        render_grid_menu(ctx, uiRoot, strip, app);
+    }
+
+    void render_grid_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
+                          TabStripComponent& strip, AppComponent& app) {
+        if (gridMenuGroup_.empty()) return;
+        namespace mx = theme::geometry::multiplex;
+        const float side = mx::kGridPickerPadding * 2 + 4 * mx::kGridCell + 3 * mx::kGridGap;
+        const RectangleType panel{std::clamp(gridMenuX_, 8.0f,
+                                             hanabi::viewport::width() - side - 8.0f),
+                                  gridMenuY_, side, side + 34.0f};
+        if (ctx.mouse.just_pressed && !afterhours::ui::is_mouse_inside(ctx.mouse.pos, panel)) {
+            gridMenuGroup_.clear();
+            return;
+        }
+        div(ctx, mk(uiRoot, 36000),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(panel.width), pixels(panel.height)})
+                .with_absolute_position().with_translate(panel.x, panel.y)
+                .with_transparent_bg().with_roundness(0.0f).with_render_layer(12)
+                .with_on_draw_bg([panel](RectangleType) {
+                    shell::draw_shadow(panel, 12.0f, theme::shadow::kPopover);
+                    shell::draw_rounded(panel, 12.0f, theme::surface());
+                })
+                .with_debug_name("grid_picker"));
+        // Hover picks the extent, the way a table picker does.
+        int hx = 0, hy = 0;
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c) {
+                const RectangleType cell{panel.x + mx::kGridPickerPadding + c * (mx::kGridCell + mx::kGridGap),
+                                         panel.y + mx::kGridPickerPadding + r * (mx::kGridCell + mx::kGridGap),
+                                         mx::kGridCell, mx::kGridCell};
+                if (afterhours::ui::is_mouse_inside(ctx.mouse.pos, cell)) { hx = c + 1; hy = r + 1; }
+            }
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c) {
+                const RectangleType cell{panel.x + mx::kGridPickerPadding + c * (mx::kGridCell + mx::kGridGap),
+                                         panel.y + mx::kGridPickerPadding + r * (mx::kGridCell + mx::kGridGap),
+                                         mx::kGridCell, mx::kGridCell};
+                const bool lit = c < hx && r < hy;
+                auto btn = button(ctx, mk(uiRoot, 36100 + r * 4 + c),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(cell.width), pixels(cell.height)})
+                        .with_absolute_position().with_translate(cell.x, cell.y)
+                        .with_custom_background(lit ? theme::over_opacity(theme::accent(), theme::surface(), 0.25)
+                                                    : theme::over_opacity(theme::roles().tab_ink, theme::surface(), 0.08))
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(6.0f).with_render_layer(13)
+                        .with_debug_name("grid_cell_" + std::to_string(c + 1) + "x" + std::to_string(r + 1)));
+                if (btn) {
+                    model::sync_layout_from_ui(strip, app);
+                    if (model::layout_set_grid(app.layoutDocument, gridMenuGroup_, c + 1, r + 1))
+                        model::materialize_layout(strip, app);
+                    gridMenuGroup_.clear();
+                    return;
+                }
+            }
+        auto ungroup = button(ctx, mk(uiRoot, 36200),
+            ComponentConfig{}
+                .with_label("Ungroup Multiplex")
+                .with_size(ComponentSize{pixels(panel.width - 20.0f), pixels(24)})
+                .with_absolute_position().with_translate(panel.x + 10.0f, panel.y + side + 2.0f)
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(theme::surface()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f).with_render_layer(13)
+                .with_debug_name("grid_ungroup"));
+        if (ungroup) {
+            model::sync_layout_from_ui(strip, app);
+            if (model::layout_ungroup(app.layoutDocument, gridMenuGroup_))
+                model::materialize_layout(strip, app);
+            gridMenuGroup_.clear();
         }
     }
 
@@ -1397,7 +1784,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         enum Act {
             CloseTab, CloseOthers, CloseRight, Divider, Rename, CopyTitle,
             CopyWeblink, CopyDeeplink, CopyId, OpenWeb, ExportClipboard, Halt, HaltSubtree,
-            Resume, Pin, Mute, Snooze, Archive, ArchiveClose, Split
+            Resume, Pin, Mute, Snooze, Archive, ArchiveClose, Split, Multiplex, Ungroup
         };
         std::vector<hanabi::surface::MenuItem> items;
         std::vector<Act> actions;
@@ -1431,6 +1818,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // the thread word, and a surface can never reach the shelf.
             add(tab.pinned ? "Stop Keeping Open" : "Keep Tab Open", "tab_menu_keep",
                 Pin, false, false, tab.pinned ? "unkeep" : "keep");
+            if (model::is_group_tab(keepId))
+                add("Ungroup Multiplex", "tab_menu_ungroup", Ungroup);
         } else {
             // The reference's groups, for the actions Hanabi implements:
             // Close trio | Rename | Copy Title / link / Session ID / Open in
@@ -1494,6 +1883,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     false, "archive_close");
             divider("tab_menu_divider_archive");
             add("Open in split", "tab_menu_split", Split);
+            add("Convert to Multiplex", "tab_menu_multiplex", Multiplex);
         }
 
         hanabi::surface::MenuMetrics metrics;
@@ -1637,6 +2027,18 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     }
                     app.view = SmartView::Chat;
                     break;
+                case Multiplex:
+                    model::sync_layout_from_ui(strip, app);
+                    if (model::layout_convert_to_group(app.layoutDocument, keepId,
+                                                       "Multiplex view"))
+                        model::materialize_layout(strip, app);
+                    app.view = SmartView::Chat;
+                    break;
+                case Ungroup:
+                    model::sync_layout_from_ui(strip, app);
+                    if (model::layout_ungroup(app.layoutDocument, keepId))
+                        model::materialize_layout(strip, app);
+                    break;
                 case Halt:
                     app.request_halt(keepId, hanabi::halt::Intent::Halt, app.focusedPane);
                     break;
@@ -1694,14 +2096,6 @@ struct TabFlowSystem : afterhours::System<AppComponent> {
                 model::move_pane(*groupStrip, app, -1);
             else if (tile == model::TileRequest::MovePaneRight)
                 model::move_pane(*groupStrip, app, 1);
-        }
-        if (app.groupCount > app.groupCountGrown && app.groupCount > 2) {
-            if (const auto* groupLayout = find_singleton<LayoutComponent>()) {
-                const int needed = static_cast<int>(std::ceil(model::window_extent_needed(
-                    app.groupCount, model::kDividerW, model::kPaneMinWidth, groupLayout->main.x)));
-                if (static_cast<int>(hanabi::viewport::width()) < needed)
-                    hanabi::gfx::request_resize(needed, static_cast<int>(hanabi::viewport::height()));
-            }
         }
         app.groupCountGrown = app.groupCount;
         // Restore persisted tabs once the session list is available.

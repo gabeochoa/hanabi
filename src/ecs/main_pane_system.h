@@ -106,6 +106,9 @@
 #include "../ui/chart_spec.h"
 #include "../text_zoom.h"
 #include "text_edit_actions.h"
+#include "shell_chrome.h"
+#include "shell_layout.h"
+#include "tab_model.h"
 #include "ui_imports.h"
 #include "../ui/context_menu.h"
 #include "../ui/transcript_copy.h"
@@ -133,6 +136,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // four sections cannot drift apart again.
     static constexpr size_t kMaxSection = 20;
     static constexpr float kPageHeaderH = 46.0f;
+    model::ShellFrame shellFrame_;
+    std::vector<float> composerHeights_;
 
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override {
         hanabi::audio::advance(dt);
@@ -173,47 +178,31 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
         Entity& uiRoot = ui_imm::getUIRootEntity();
         const auto& r = layout->main;
-        const bool splitView = app->view == SmartView::Chat &&
-                               app->splitOpen &&
-                               split_fits(r.width - kDividerW);
-        const float contentH =
-            r.height + (splitView ? layout->composer.height : 0.0f);
-
+        const bool chat = app->view == SmartView::Chat;
+        const bool splitView = chat && app->groupCount > 1;
+        const float contentH = r.height;
+        // The tree's frame for this frame: every card, cell, stage and
+        // gutter in window coordinates. The tab bar rebuilds the same
+        // frame from the same inputs, so strips and bodies cannot disagree.
+        if (const auto* window = app->layoutDocument.live_window()) {
+            const auto& ws = layout->workspace;
+            shellFrame_ = model::shell_frame(
+                app->layoutDocument, *window,
+                model::LayoutRect{ws.x, ws.y, ws.width, ws.height},
+                layout->tabStripHeight);
+        } else {
+            shellFrame_ = {};
+        }
         auto panelCfg = ComponentConfig{}
                 .with_size(ComponentSize{pixels(r.width), pixels(contentH)})
                 .with_absolute_position()
                 .with_translate(r.x, r.y)
-                .with_custom_background(theme::chrome::content())
+                .with_transparent_bg()
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_roundness(0.0f)
                 .with_render_layer(1)
                 .with_debug_name("main_pane");
-        if (const auto preset = background_pane::preset();
-            preset != hanabi::background::Preset::Off && app->view == SmartView::Chat) {
-            const Pane& fp = app->pane();
-            const bool running = fp.openSession &&
-                                 fp.openSession->summary.state == api::ThreadState::Running;
-            const bool attention = fp.openSession &&
-                                   fp.openSession->summary.state == api::ThreadState::Attention;
-            const bool toolActive = fp.openSession && !fp.openSession->messages.empty() &&
-                                    fp.openSession->messages.back().role == api::Role::Tool &&
-                                    app->sending_for(fp.selectedId);
-            const auto& mo = hanabi::status_mark::mm3_motion();
-            const auto u = background_pane::uniforms(
-                LayoutComponent::Rect{r.x, r.y, r.width, contentH}, ctx.mouse.pos.x,
-                ctx.mouse.pos.y, mo.appActive, mo.reduceMotion, running ? 1 : attention ? 2 : 0,
-                toolActive, app->sending_for(fp.selectedId) ? 1.0f : 0.0f, 0.0f,
-                fp.selectedId, attention ? 1.0f : 0.0f);
-            const auto scene = hanabi::background::scene_for(preset, u);
-            const theme::Color base = theme::chrome::content();
-            const float scrim = hanabi::background::scrim_alpha(
-                hanabi::background::dim_from_key(Settings::get().get_background_dim()));
-            panelCfg.with_transparent_bg().with_on_draw_bg(
-                [scene, base, scrim](RectangleType rect) {
-                    background_pane::draw(rect, scene, base, scrim);
-                });
-        }
         auto panel = div(ctx, mk(uiRoot, 2000), panelCfg);
 
         // The composer ALWAYS renders (Gabe: "it should just always render …
@@ -298,56 +287,41 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The composer row is one height for both split panes: the taller of
         // the two attachment strips, so neither pane's chips are clipped.
         const int paneCount = static_cast<int>(app->active_pane_count());
-        float attachH = attachments_h(*app);
-        size_t splitRows = 1;
-        if (splitView) {
-            attachH = 0.0f;
-            for (int i = 0; i < paneCount; ++i) {
-                attachH = std::max(attachH, attachments_h(*app, app->composer_target_for(i)));
-                splitRows = std::max(splitRows, composerRows_[static_cast<size_t>(i)]);
-            }
-        }
-        const size_t rows = splitView
-                                ? splitRows
-                                : composerRows_[static_cast<size_t>(
-                                      app->clamp_pane(app->focusedPane))];
-        app->lastComposerChromeH = kComposerBaseH + attachH +
-                                   composer_extra_h(rows);
-        // Settings is a tab, and a tab showing Settings has no composer:
-        // there is nothing to write to. The row's height goes to zero so the
-        // pane owns the whole content area, exactly as any other tab's
-        // content would.
-        // Which pane, if any, is showing the Settings surface -- either of
-        // them, in a split. -1 for none.
         const int settingsPane = [&]() -> int {
             if (app->view != SmartView::Chat) return -1;
-            if (splitView) {
-                for (int i = 0; i < paneCount; ++i)
-                    if (model::is_settings_tab(app->panes[static_cast<std::size_t>(i)].selectedId))
-                        return i;
-                return -1;
-            }
-            return model::is_settings_tab(app->pane().selectedId)
-                       ? app->clamp_pane(app->focusedPane)
-                       : -1;
+            for (int i = 0; i < paneCount && i < static_cast<int>(app->panes.size()); ++i)
+                if (model::is_settings_tab(app->panes[static_cast<std::size_t>(i)].selectedId))
+                    return i;
+            return -1;
         }();
-        const bool settingsTab = settingsPane >= 0 && !splitView;
-        // Any reserved pane has nothing to write to, not just Settings.
-        const bool reservedTab = !splitView && app->view == SmartView::Chat &&
+        const bool settingsTab = settingsPane >= 0 && app->groupCount <= 1;
+        const bool reservedTab = app->groupCount <= 1 && app->view == SmartView::Chat &&
                                  model::is_reserved_tab(app->pane().selectedId);
         app->showSettings = settingsPane >= 0;
         if (settingsPane < 0) app->settingsHostW = 0.0f;
-        layout->composerHeight =
-            reservedTab ? 0.0f
-                        : app->lastComposerChromeH + ask_card_h(*app);
-        // Reply mode iff a real thread is open in Chat; otherwise kickoff (start
-        // a new session). Split view still replies to its primary open thread.
-        // A pane showing a SURFACE is neither a reply nor a kickoff: it has
-        // no openSession, so this rule alone called it kickoff, and every
-        // path that asks "what is the composer aimed at" -- a dropped file,
-        // a keystroke with no field focused -- would quietly aim at the
-        // new-thread composer instead of refusing. Said here once, rather
-        // than left to the two places that skip the draw.
+        // One dock height per pane. Panes in a column don't share a floor,
+        // so a tall draft in one must not shorten the transcript in another.
+        composerHeights_.assign(static_cast<std::size_t>(std::max(paneCount, 1)), 0.0f);
+        for (int i = 0; i < paneCount; ++i) {
+            const std::string& id = app->panes[static_cast<std::size_t>(app->clamp_pane(i))].selectedId;
+            if (chat && (model::is_reserved_tab(id) || model::is_empty_cell(id))) continue;
+            const float own = kComposerBaseH +
+                              attachments_h(*app, app->composer_target_for(i)) +
+                              composer_extra_h(composerRows_[static_cast<std::size_t>(i)]) +
+                              queue_h(*app, i);
+            composerHeights_[static_cast<std::size_t>(i)] = own;
+        }
+        const int focused = app->clamp_pane(app->focusedPane);
+        if (focused < paneCount && composerHeights_[static_cast<std::size_t>(focused)] > 0.0f)
+            composerHeights_[static_cast<std::size_t>(focused)] += ask_card_h(*app);
+        app->lastComposerChromeH =
+            kComposerBaseH + attachments_h(*app) +
+            composer_extra_h(composerRows_[static_cast<std::size_t>(focused)]);
+        layout->composerHeight = reservedTab ? 0.0f
+                                             : composerHeights_.empty()
+                                                   ? kComposerBaseH
+                                                   : composerHeights_[static_cast<std::size_t>(std::min(focused, paneCount - 1))];
+        if (!chat) layout->composerHeight = kComposerBaseH + attachments_h(*app);
         const bool composerKickoff =
             !(app->view == SmartView::Chat && app->pane().openSession) &&
             !model::is_surface_tab(app->pane().selectedId);
@@ -389,24 +363,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             app->activate == ActivateIntent::ListCursor)
             app->requestOpenTab = app->listCursorId;
 
+        if (!chat) {
+            const auto& ws = layout->workspace;
+            shell_card(ctx, uiRoot, 2100,
+                       RectangleType{ws.x, ws.y, ws.width, ws.height},
+                       layout->tabStripHeight, false, false);
+        }
         switch (app->view) {
             case SmartView::Chat:
-                if (splitView) {
-                    render_split(ctx, content.ent(), *app, r.width, contentH,
-                                 layout->composer.height);
-                } else if (settingsTab) {
-                    // The settings pane draws itself (settings_system.h); it
-                    // is handed this pane's rect and fills it. Nothing else
-                    // goes in the content area -- no transcript behind it,
-                    // no scrim over the window: it is the tab's content.
-                    app->settingsHostX = r.x;
-                    app->settingsHostY = r.y;
-                    app->settingsHostW = r.width;
-                    app->settingsHostH = contentH;
-                } else {
-                    render_transcript(ctx, content.ent(), *app, app->pane(),
-                                      r.width, contentH);
-                }
+                render_shell(ctx, uiRoot, *app, settingsPane);
                 break;
             case SmartView::Home:
                 render_home(ctx, content.ent(), *app, r.width, contentH);
@@ -460,31 +425,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             for (int i = 0; i < yieldIn.paneCount; ++i)
                 yieldIn.ids[static_cast<size_t>(i)] = composerIdsLast_[static_cast<size_t>(i)];
             composerYield_.reconcile(yieldIn);
-            // In split view the composer belongs to the FOCUSED pane, and it
-            // sits UNDER that pane: full-width under two panes gave no clue
-            // which conversation you were typing into, and a composer nailed
-            // to the left pane meant the right one could never be replied to.
-            if (splitView) {
-                // One composer UNDER EACH pane (the reference draws one per
-                // pane): each targets its own pane's thread and keeps its own
-                // draft; the focused pane's is the active one.
-                // The ask card is drawn by the focused pane's composer only,
-                // and the row is sized for it; the other pane's composer is
-                // that much shorter and sits at the bottom, not floating at
-                // the row's top with the card's space empty beneath it.
-                const float askH = ask_card_h(*app);
-                for (int i = 0; i < paneCount; ++i) {
-                    // No composer over a surface: there is nothing to write
-                    // to, and its pane gives the row's height back.
-                    if (i == settingsPane ||
-                        model::is_reserved_tab(app->panes[static_cast<std::size_t>(i)].selectedId))
-                        continue;
-                    const RectangleType pr = pane_screen_rect(*app, i);
-                    const bool focusedHere = i == app->clamp_pane(app->focusedPane);
-                    const float ownH = focusedHere ? cr.height : cr.height - askH;
-                    render_composer(ctx, uiRoot, *app, i, pr.width, ownH,
-                                    composerKickoff, pr.x,
-                                    cr.y + (cr.height - ownH));
+            if (chat) {
+                for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
+                    if (leaf.group_selected) continue;
+                    const int i = leaf.pane;
+                    if (i < 0 || i >= paneCount) continue;
+                    const float ownH = composerHeights_[static_cast<std::size_t>(i)];
+                    if (ownH <= 0.0f) continue;
+                    const RectangleType lr{static_cast<float>(leaf.rect.x),
+                                           static_cast<float>(leaf.rect.y),
+                                           static_cast<float>(leaf.rect.width),
+                                           static_cast<float>(leaf.rect.height)};
+                    render_composer(ctx, uiRoot, *app, i, lr.width, ownH,
+                                    composerKickoff, lr.x,
+                                    lr.y + lr.height - ownH);
                 }
             } else if (!reservedTab) {
                 render_composer(ctx, uiRoot, *app, app->focusedPane, cr.width,
@@ -1105,15 +1059,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // band below is written against it (the box is y=884..930 on
     // ref/01_home.png), so it is the anchor and growth is added to it rather
     // than derived through the field.
-    static constexpr float kComposerBoxH1 = 46.0f;
+    static constexpr float kComposerBoxH1 = 56.0f;
 
     static constexpr size_t composer_rows_clamped(size_t rows) {
         return rows < 1 ? 1 : rows > kComposerMaxRows ? kComposerMaxRows : rows;
     }
     static float composer_box_h(size_t rows) {
-        return kComposerBoxH1 - kComposerLineHPt +
-               static_cast<float>(composer_rows_clamped(rows)) *
-                   composer_line_h();
+        return std::clamp(static_cast<float>(composer_rows_clamped(rows)) *
+                                  composer_line_h() + 12.0f,
+                          kComposerBoxH1, 120.0f);
     }
     static float composer_extra_h(size_t rows) {
         return composer_box_h(rows) - kComposerBoxH1;
@@ -3119,6 +3073,300 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kDividerW = model::kDividerW;
     static constexpr float kMinimumPaneW = model::kMinimumPaneW;
 
+    static float queue_h(const AppComponent& app, int paneIndex) {
+        const std::string& id =
+            app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))].selectedId;
+        const std::size_t n = std::min<std::size_t>(app.pending_send_count(id), 8);
+        return n == 0 ? 0.0f : 8.0f + static_cast<float>(n) * 34.0f +
+                                    static_cast<float>(n - 1) * 5.0f + 4.0f;
+    }
+
+    // One card's ground: the shadow, then the pane body below its strip.
+    // The strip itself belongs to the tab bar, which paints the solid rail.
+    void shell_card(UIContext<InputAction>& ctx, Entity& uiRoot, int id,
+                    RectangleType card, float stripH, bool mini,
+                    bool settings) {
+        div(ctx, mk(uiRoot, id),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(card.width), pixels(card.height)})
+                .with_absolute_position()
+                .with_translate(card.x, card.y)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_render_layer(0)
+                .with_on_draw_bg([card, stripH, mini, settings](RectangleType) {
+                    if (!mini)
+                        shell::draw_shadow(card, theme::radius::kWindowFrame,
+                                           theme::shadow::kWindowCard);
+                    const RectangleType body{card.x, card.y + stripH, card.width,
+                                             std::max(0.0f, card.height - stripH)};
+                    shell::draw_field(body);
+                    if (settings && shell::backdrop_on()) {
+                        // Settings sits over the smoke at its derived ground,
+                        // the way the sidebar does.
+                        theme::Color ground = theme::canvas();
+                        ground.a = static_cast<unsigned char>(
+                            std::lround(theme::grounds().settings * 255.0));
+                        afterhours::draw_rectangle(body, ground);
+                    }
+                })
+                .with_debug_name("shell_card_" + std::to_string(id)));
+    }
+
+    void render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
+                      AppComponent& app, int settingsPane) {
+        const auto* layout = find_singleton<LayoutComponent>();
+        if (layout == nullptr) return;
+        const float outerStrip = layout->tabStripHeight;
+        const float miniStrip = shell::strip_height(true);
+        // Stages first, so a mini window's shadow lands on its stage and
+        // not under the card beside it.
+        for (const model::ShellStage& st : shellFrame_.stages) {
+            const RectangleType leaf{static_cast<float>(st.leaf.x), static_cast<float>(st.leaf.y),
+                                     static_cast<float>(st.leaf.width), static_cast<float>(st.leaf.height)};
+            const RectangleType stage{static_cast<float>(st.stage.x), static_cast<float>(st.stage.y),
+                                      static_cast<float>(st.stage.width), static_cast<float>(st.stage.height)};
+            const RectangleType mini{static_cast<float>(st.mini.x), static_cast<float>(st.mini.y),
+                                     static_cast<float>(st.mini.width), static_cast<float>(st.mini.height)};
+            div(ctx, mk(uiRoot, 2200 + st.pane),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(leaf.width), pixels(leaf.height)})
+                    .with_absolute_position()
+                    .with_translate(leaf.x, leaf.y)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(0)
+                    .with_on_draw_bg([leaf, stage, mini](RectangleType) {
+                        shell::draw_shadow(leaf, theme::radius::kWindowFrame,
+                                           theme::shadow::kWindowCard);
+                        afterhours::draw_rectangle(stage, theme::chrome::stage());
+                        shell::draw_shadow(mini, theme::radius::kMini,
+                                           theme::shadow::kMiniWindow);
+                        // The mini window's own bed: its gutters show the
+                        // smoke under the same veil the window's do.
+                        shell::draw_bed(mini);
+                    })
+                    .with_debug_name("multiplex_stage_" + std::to_string(st.pane)));
+        }
+        for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
+            const RectangleType card{static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),
+                                     static_cast<float>(leaf.rect.width), static_cast<float>(leaf.rect.height)};
+            const float stripH = leaf.mini ? miniStrip : outerStrip;
+            if (!leaf.group_selected)
+                shell_card(ctx, uiRoot, 2100 + leaf.pane, card, stripH, leaf.mini,
+                           leaf.pane == settingsPane);
+        }
+        for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
+            if (leaf.group_selected) continue;
+            const int i = leaf.pane;
+            if (i < 0 || i >= static_cast<int>(app.panes.size())) continue;
+            Pane& pane = app.panes[static_cast<std::size_t>(i)];
+            const RectangleType card{static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),
+                                     static_cast<float>(leaf.rect.width), static_cast<float>(leaf.rect.height)};
+            const float stripH = leaf.mini ? miniStrip : outerStrip;
+            const float ownH = i < static_cast<int>(composerHeights_.size())
+                                   ? composerHeights_[static_cast<std::size_t>(i)]
+                                   : 0.0f;
+            const float bodyH = std::max(0.0f, card.height - stripH - ownH);
+            // Clicking anywhere in a pane focuses it, cells included.
+            const auto* strip = find_singleton<TabStripComponent>();
+            const bool menuOwnsPress = app.menuOpenAtFrameStart || app.rowMenuOpen ||
+                                       (strip != nullptr && strip->menuOpen);
+            if (ctx.mouse.just_pressed && app.focusedPane != i && !menuOwnsPress &&
+                afterhours::ui::is_mouse_inside(ctx.mouse.pos, card)) {
+                app.focusedPane = i;
+                app.paneFocusPending = i;
+            }
+            auto col = div(ctx, mk(uiRoot, 2300 + i),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(card.width), pixels(bodyH)})
+                    .with_absolute_position()
+                    .with_translate(card.x, card.y + stripH)
+                    .with_flex_direction(FlexDirection::Column)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_overflow(Overflow::Hidden)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(1)
+                    .with_debug_name(i == 0 && !leaf.mini ? std::string("main_content")
+                                     : leaf.mini ? "mini_pane_" + std::to_string(i)
+                                     : i == 1 ? std::string("split_right")
+                                              : "split_pane_" + std::to_string(i)));
+            if (model::is_empty_cell(pane.selectedId)) {
+                render_empty_cell(ctx, col.ent(), app, i, card.width, bodyH);
+            } else if (i == settingsPane) {
+                app.settingsHostX = card.x;
+                app.settingsHostY = card.y + stripH;
+                app.settingsHostW = card.width;
+                app.settingsHostH = bodyH;
+            } else {
+                render_transcript(ctx, col.ent(), app, pane, card.width, bodyH);
+            }
+        }
+        // Gutters, with their grab bars. One divider at every depth.
+        for (std::size_t d = 0; d < shellFrame_.dividers.size(); ++d)
+            shell_divider(ctx, uiRoot, app, shellFrame_.dividers[d], static_cast<int>(d));
+        // Corners, then the focus ring over the cut.
+        for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
+            if (leaf.mini) continue;
+            const RectangleType card{static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),
+                                     static_cast<float>(leaf.rect.width), static_cast<float>(leaf.rect.height)};
+            div(ctx, mk(uiRoot, 2700 + leaf.pane),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(card.width), pixels(card.height)})
+                    .with_absolute_position()
+                    .with_translate(card.x, card.y)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(7)
+                    .with_on_draw_fg([card](RectangleType) {
+                        shell::cut_corners(card, theme::radius::kWindowFrame);
+                    })
+                    .with_debug_name("shell_corners_" + std::to_string(leaf.pane)));
+        }
+        for (const model::ShellStage& st : shellFrame_.stages) {
+            const RectangleType mini{static_cast<float>(st.mini.x), static_cast<float>(st.mini.y),
+                                     static_cast<float>(st.mini.width), static_cast<float>(st.mini.height)};
+            const theme::Color stage = theme::chrome::stage();
+            div(ctx, mk(uiRoot, 2750 + st.pane),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(mini.width), pixels(mini.height)})
+                    .with_absolute_position()
+                    .with_translate(mini.x, mini.y)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(7)
+                    .with_on_draw_fg([mini, stage](RectangleType) {
+                        shell::cut_corners(mini, theme::radius::kMini, 0xf, &stage);
+                    })
+                    .with_debug_name("mini_corners_" + std::to_string(st.pane)));
+        }
+        if (const model::ShellLeaf* leaf = shellFrame_.leaf_for_pane(app.focusedPane);
+            leaf != nullptr && !leaf->group_selected && (shellFrame_.leaves.size() > 1 || leaf->mini)) {
+            const RectangleType card{static_cast<float>(leaf->rect.x), static_cast<float>(leaf->rect.y),
+                                     static_cast<float>(leaf->rect.width), static_cast<float>(leaf->rect.height)};
+            const float radius = leaf->mini ? theme::radius::kTile : theme::radius::kWindowFrame;
+            div(ctx, mk(uiRoot, 2790),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(card.width), pixels(card.height)})
+                    .with_absolute_position()
+                    .with_translate(card.x, card.y)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(8)
+                    .with_on_draw_fg([card, radius](RectangleType) {
+                        shell::draw_focus_ring(card, radius);
+                    })
+                    .with_debug_name("pane_focus_ring"));
+        }
+    }
+
+    void render_empty_cell(UIContext<InputAction>& ctx, Entity& parent,
+                           AppComponent& app, int paneIndex, float w, float h) {
+        auto card = div(ctx, mk(parent, 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(std::max(0.0f, w - 20.0f)),
+                                         pixels(std::max(0.0f, h - 20.0f))})
+                .with_absolute_position()
+                .with_translate(10.0f, 10.0f)
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_on_draw_bg([](RectangleType r) {
+                    theme::Color fill = theme::surface();
+                    fill.a = static_cast<unsigned char>(std::lround(0.45 * 255.0));
+                    shell::draw_rounded(r, 10.0f, fill);
+                    theme::Color ink = theme::text_secondary();
+                    ink.a = static_cast<unsigned char>(std::lround(0.35 * 255.0));
+                    // A [5,4] dash around the card.
+                    for (float x = r.x + 10.0f; x < r.x + r.width - 10.0f; x += 9.0f) {
+                        afterhours::draw_rectangle(RectangleType{x, r.y, 5.0f, 1.0f}, ink);
+                        afterhours::draw_rectangle(RectangleType{x, r.y + r.height - 1.0f, 5.0f, 1.0f}, ink);
+                    }
+                    for (float y = r.y + 10.0f; y < r.y + r.height - 10.0f; y += 9.0f) {
+                        afterhours::draw_rectangle(RectangleType{r.x, y, 1.0f, 5.0f}, ink);
+                        afterhours::draw_rectangle(RectangleType{r.x + r.width - 1.0f, y, 1.0f, 5.0f}, ink);
+                    }
+                })
+                .with_debug_name("empty_cell_" + std::to_string(paneIndex)));
+        div(ctx, mk(card.ent(), 1),
+            ComponentConfig{}
+                .with_label("Nothing here yet")
+                .with_size(ComponentSize{pixels(160), pixels(20)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Center)
+                .with_roundness(0.0f)
+                .with_debug_name("empty_cell_label"));
+        auto create = button(ctx, mk(card.ent(), 2),
+            ComponentConfig{}
+                .with_label("Create new chat")
+                .with_size(ComponentSize{pixels(128), pixels(24)})
+                .with_margin(Margin{.top = pixels(10)})
+                .with_custom_background(theme::surface())
+                .with_border(theme::hairline_on(theme::surface()), pixels(1.0f))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("empty_cell_create"));
+        if (create) {
+            app.focusedPane = paneIndex;
+            app.requestNewThread = true;
+        }
+    }
+
+    void shell_divider(UIContext<InputAction>& ctx, Entity& uiRoot,
+                       AppComponent& app, const model::ShellDivider& d, int which) {
+        const RectangleType gutter{static_cast<float>(d.gutter.x), static_cast<float>(d.gutter.y),
+                                   static_cast<float>(d.gutter.width), static_cast<float>(d.gutter.height)};
+        const bool dragging = app.splitDragging;
+        auto widget = divider(ctx, mk(uiRoot, 2600 + which), d.row ? Axis::X : Axis::Y,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(gutter.width), pixels(gutter.height)})
+                .with_absolute_position()
+                .with_translate(gutter.x, gutter.y)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_render_layer(6)
+                .with_on_draw_fg([gutter, d, dragging](RectangleType) {
+                    shell::draw_grab(gutter, d.row, dragging);
+                })
+                .with_debug_name(which == 0 ? std::string("split_divider")
+                                            : "split_divider_" + std::to_string(which + 1)));
+        const bool down = widget.ent().template has<afterhours::ui::HasDragListener>() &&
+                          widget.ent().template get<afterhours::ui::HasDragListener>().down;
+        app.splitDragging = (which == 0 ? false : app.splitDragging) || down;
+        if (!widget || d.pair_extent <= 1.0 || d.pair_fraction <= 0.0) return;
+        // Neighbours only, floored at the larger of a tenth and 140 where
+        // that fits. The document takes the fraction; the flat shares are
+        // read back from it so nothing later adopts a stale row.
+        const double usable = (d.row ? d.split_rect.width : d.split_rect.height) -
+                              model::kLayoutGutter;
+        const double floor = std::min(std::max(0.1 * usable, model::kLayoutMinPane),
+                                      d.pair_extent / 2.0);
+        const double first = std::clamp(d.first_extent + widget.template as<float>(),
+                                        floor, d.pair_extent - floor);
+        if (model::layout_resize_split(app.layoutDocument, d.split, d.index,
+                                       d.pair_fraction * first / d.pair_extent)) {
+            if (const auto* window = app.layoutDocument.live_window()) {
+                const auto panes = model::layout_panes(*window);
+                app.paneShares.clear();
+                for (const auto& pane : panes)
+                    app.paneShares.push_back(static_cast<float>(pane.share));
+                if (panes.size() == 2)
+                    app.splitRatio = static_cast<float>(panes.front().share);
+            }
+        }
+    }
+
     void render_split(UIContext<InputAction>& ctx, Entity& parent,
                       AppComponent& app, float paneW, float paneH,
                       float composerH) {
@@ -3268,25 +3516,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Where a pane sits on SCREEN, for the hit tests that cannot ask the
     // widget tree (the click-to-focus above runs before the pane is built, and
     // afterhours hands out no rect until layout has run).
-    static RectangleType pane_screen_rect(const AppComponent& app, int index) {
+    RectangleType pane_screen_rect(const AppComponent& app, int index) const {
+        (void)app;
+        if (const model::ShellLeaf* leaf = shellFrame_.leaf_for_pane(index))
+            return RectangleType{static_cast<float>(leaf->rect.x), static_cast<float>(leaf->rect.y),
+                                 static_cast<float>(leaf->rect.width),
+                                 static_cast<float>(leaf->rect.height)};
         auto* layout = find_singleton<LayoutComponent>();
         if (layout == nullptr) return RectangleType{0, 0, 0, 0};
-        const auto& r = layout->main;
-        // The whole column, composer row included: a click in a pane's
-        // composer is a click in that pane (each pane has its own now).
-        (void)index;
-        const float paneH = r.height + layout->composer.height;
-        if (app.active_pane_count() > 2) {
-            const std::vector<float> widths = pane_widths(app, r.width);
-            const std::size_t at = static_cast<std::size_t>(std::clamp(index, 0, static_cast<int>(widths.size()) - 1));
-            float x = r.x;
-            for (std::size_t j = 0; j < at; ++j) x += widths[j] + kDividerW;
-            return RectangleType{x, r.y, widths[at], paneH};
-        }
-        const float leftW = split_left_width(app, r.width);
-        if (index == 0) return RectangleType{r.x, r.y, leftW, paneH};
-        return RectangleType{r.x + leftW + kDividerW, r.y,
-                             r.width - leftW - kDividerW, paneH};
+        const auto& ws = layout->workspace;
+        return RectangleType{ws.x, ws.y, ws.width, ws.height};
     }
 
     // The divider, and the drag along it.
@@ -4294,6 +4533,104 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return theme::PaneScope(r.light ? theme::Mode::Light : theme::Mode::Dark, r.accent);
     }
 
+
+    // The pane header: a 40pt band stacked above the transcript, solid in
+    // the pane's filed header so the tab opens into its own header. No fade
+    // below it and no resting/scrolled shares -- content clips at the
+    // transcript's top.
+    void render_pane_header(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app, Pane& pane, float paneW) {
+        const auto& sum = pane.openSession->summary;
+        const bool running = sum.state == api::ThreadState::Running;
+        auto band = div(ctx, mk(parent, 40),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(paneW), pixels(40)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.top = pixels(8), .right = pixels(16),
+                                      .bottom = pixels(8), .left = pixels(16)})
+                .with_custom_background(theme::header())
+                .with_roundness(0.0f)
+                .with_render_layer(2)
+                .with_debug_name("pane_header_" + std::to_string(pane_index(app, pane))));
+        const theme::Color dot = running ? theme::Color{252, 108, 5, 255}
+                                         : theme::text_secondary();
+        div(ctx, mk(band.ent(), 1),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(14), pixels(24)})
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_on_draw_fg([dot, running](RectangleType rc) {
+                    if (running)
+                        afterhours::draw_circle_v(
+                            afterhours::vec2{rc.x + 4.0f, rc.y + rc.height * 0.5f},
+                            3.5f, dot);
+                })
+                .with_debug_name("pane_header_mark"));
+        const float actionsW = 24.0f * 4.0f + 8.0f * 3.0f + (running ? 76.0f : 0.0f);
+        div(ctx, mk(band.ent(), 2),
+            ComponentConfig{}
+                .with_label(fmtutil::display_title(sum.title))
+                .with_size(ComponentSize{
+                    pixels(std::max(30.0f, paneW - 32.0f - 14.0f - actionsW)), pixels(24)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("pane_header_title"));
+        if (running)
+            div(ctx, mk(band.ent(), 3),
+                ComponentConfig{}
+                    .with_label("Working")
+                    .with_size(ComponentSize{pixels(68), pixels(22)})
+                    .with_margin(Margin{.right = pixels(8)})
+                    .with_custom_background(theme::over_opacity(
+                        theme::roles().tab_ink, theme::header(), 0.10))
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_alignment(TextAlignment::Center)
+                    .with_justify_content(JustifyContent::Center)
+                    .with_align_items(AlignItems::Center)
+                    .with_corner_radius(11.0f)
+                    .with_debug_name("pane_header_working"));
+        const auto action = [&](int id, const char* icon, const char* dbg,
+                                const char* name) {
+            auto btn = button(ctx, mk(band.ent(), id),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(24), pixels(24)})
+                    .with_margin(Margin{.left = pixels(id == 4 ? 0.0f : 8.0f)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::header()))
+                    .with_corner_radius(6.0f)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_on_draw_fg(hanabi::icons::draw_fg(
+                        icon, "", theme::text_secondary(), 14.0f))
+                    .with_debug_name(dbg));
+            hanabi::a11y::set_name(btn.ent(), name);
+            return btn;
+        };
+        if (action(4, "search", "pane_header_search", "Search in thread"))
+            pane.findOpen = true;
+        if (action(5, "network", "pane_header_link", "Copy link"))
+            hanabi::clipboard::set_text(link_url(app, sum.id));
+        if (action(6, "sliders", "pane_header_menu", "Thread menu")) {
+            app.rowMenuOpen = true;
+            app.rowMenuSessionId = sum.id;
+            app.rowMenuX = ctx.mouse.pos.x;
+            app.rowMenuY = ctx.mouse.pos.y;
+        }
+        if (action(7, "chevron_down", "pane_header_jump", "Jump to latest"))
+            seeded_latch(model::pane_states().touch(
+                model::pane_key(pane_index(app, pane), sum.id))).follow = true;
+    }
+
     void render_transcript(UIContext<InputAction>& ctx, Entity& parent,
                            AppComponent& app, Pane& pane, float paneW,
                            float paneH) {
@@ -4359,7 +4696,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // named zero because three call sites below position overlays relative
         // to the top of the scroll list, and they should keep reading "below
         // whatever the header is" rather than hard-coding 0.
-        constexpr float kHeaderH = 0.0f;
+        constexpr float kHeaderH = 40.0f;
+        render_pane_header(ctx, parent, app, pane, paneW);
         const float listTop = kHeaderH + refusalH;
         float listH = paneH - listTop;
         if (listH < 20.0f) listH = 20.0f;
@@ -5452,8 +5790,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // 147.5; "Harness" 301.5; the Native row 321; the note's two lines
         // 339 and 349.5; panel 365 tall for 3 models. The stack below lands
         // every one of those.
-        constexpr float kPopW = 259.0f;
-        constexpr float kInset = 12.0f;     // left/right
+        constexpr float kPopW = 320.0f;
+        constexpr float kInset = 16.0f;
         constexpr float kPadTop = 8.0f;
         constexpr float kPadBottom = 10.0f;
         constexpr float kRowH = 20.0f;
@@ -8862,8 +9200,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_label(label)
             .with_size(ComponentSize{
                 pixels(textX + theme::text_px(label, theme::type::STRIP_LABEL) + kPad),
-                pixels(hanabi::control::kComfortableHitTarget)})
-            .with_margin(Margin{.right = pixels(6)})
+                pixels(24)})
+            .with_margin(Margin{.right = pixels(10)})
             .with_transparent_bg()
             .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
             .with_custom_text_color(tint)
@@ -8879,6 +9217,79 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_debug_name(debugName);
     }
     static constexpr float kStripChipTextX = 4.0f + 12.0f + 4.0f;
+
+
+    void render_queue(UIContext<InputAction>& ctx, Entity& parent,
+                      AppComponent& app, const std::string& id, float paneW) {
+        const auto queued = app.queued_for(id);
+        const std::size_t n = std::min<std::size_t>(queued.size(), 8);
+        for (std::size_t i = 0; i < n; ++i) {
+            const bool last = i + 1 == n;
+            const theme::Color fill = theme::over_opacity(
+                theme::roles().tab_ink, theme::canvas(), 0.045);
+            auto card = div(ctx, mk(parent, 100 + static_cast<int>(i)),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(std::max(0.0f, paneW - 28.0f)), pixels(34)})
+                    .with_margin(Margin{.top = pixels(i == 0 ? 8.0f : 5.0f), .left = pixels(14)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_padding(Padding{.top = pixels(7), .right = pixels(10),
+                                          .bottom = pixels(7), .left = pixels(10)})
+                    .with_custom_background(fill)
+                    .with_border(theme::hairline_on(fill), pixels(1.0f))
+                    .with_corner_radius(9.0f)
+                    .with_debug_name("queued_card_" + std::to_string(i)));
+            div(ctx, mk(card.ent(), 1),
+                ComponentConfig{}
+                    .with_label(queued[i]->message.text)
+                    .with_size(ComponentSize{
+                        pixels(std::max(30.0f, paneW - 28.0f - 20.0f - (last ? 110.0f : 30.0f))),
+                        pixels(20)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::INPUT)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name("queued_text"));
+            if (last) {
+                auto deliver = button(ctx, mk(card.ent(), 2),
+                    ComponentConfig{}
+                        .with_label("Deliver now")
+                        .with_size(ComponentSize{pixels(82), pixels(20)})
+                        .with_margin(Margin{.left = pixels(10)})
+                        .with_transparent_bg()
+                        .with_custom_hover_bg(theme::hover_over(fill))
+                        .with_custom_text_color(theme::accent())
+                        .with_font_size(theme::type::MICRO)
+                        .with_font_weight(theme::type::EMPHASIS)
+                        .with_alignment(TextAlignment::Right)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(6.0f)
+                        .with_debug_name("queued_deliver_now"));
+                if (deliver) app.requestInterruptId = id;
+            }
+            const std::uint64_t qid = queued[i]->qid;
+            auto remove = button(ctx, mk(card.ent(), 3),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(18), pixels(18)})
+                    .with_transparent_bg()
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(9.0f)
+                    .with_on_draw_fg(hanabi::icons::draw_fg(
+                        "close", "\xc3\x97", theme::text_secondary(), 12.0f))
+                    .with_debug_name("queued_remove"));
+            if (remove) {
+                app.pendingSendQueue.erase(
+                    std::remove_if(app.pendingSendQueue.begin(), app.pendingSendQueue.end(),
+                                   [&](const AppComponent::PendingSend& q) { return q.qid == qid; }),
+                    app.pendingSendQueue.end());
+                return;
+            }
+        }
+    }
 
     void render_composer(UIContext<InputAction>& ctx, Entity& parent,
                          AppComponent& app, int paneIndex, float paneW,
@@ -9200,9 +9611,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // Written as the two constants it came from so the next person reading
         // it can check them against Puffin's source rather than against a
         // downsample.
-        float composerGutter =
-            (paneW - read_column(paneW)) * 0.5f + kComposerColInset;
-        if (composerGutter < kContentInset) composerGutter = kContentInset;
+        const float composerGutter = 14.0f;
+        const float queueH = queue_h(app, paneIndex);
+        const float askH = activeComposer ? ask_card_h(app) : 0.0f;
+        const float attachH = attachments_h(app, composerTarget);
+        const float fieldH = 3.0f + composer_box_h(composerRows_[static_cast<std::size_t>(paneIndex)]);
 
         auto barCfg = ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(composerH)})
@@ -9226,7 +9639,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                       .right = pixels(0),
                                       .bottom = pixels(0),
                                       .left = pixels(0)})
-                .with_custom_background(theme::panel_bg())
+                .with_transparent_bg()
                 .with_roundness(0.0f)
                 // Render ABOVE the content (layer 2 > the content's default/1)
                 // so a transcript whose scroll content overflows its clip can
@@ -9259,23 +9672,49 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         app.lastComposerPaneW = paneW;
         auto bar = div(ctx, mk(parent, 3 + paneIndex * 64), barCfg);
 
-        // A hairline top border sold via a 1px divider row so the composer
-        // reads as a distinct footer strip separated from the message column.
-        // Flush to the top of the strip (the reference's rule is at y=851, the
-        // strip's first pixel); the 9px breathing space belongs to the meter
-        // row below. percent(1.0f) of an UNPADDED bar, so it spans the whole
-        // pane the way Puffin's does — see the padding note above.
+        // The dock's bands, in drawing order. Queue stands above the dock
+        // surface on the smoke; shelf, field, hairline and toolbar are the
+        // opaque dock itself (3 + 56 + 1 + 6 + 24 + 8 = 98 at rest).
+        auto band = [&](int id, float h, theme::Color ground, const char* dbg) {
+            return div(ctx, mk(bar.ent(), id),
+                ComponentConfig{}
+                    .with_size(ComponentSize{percent(1.0f), pixels(h)})
+                    .with_flex_direction(FlexDirection::Column)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_overflow(Overflow::Hidden)
+                    .with_custom_background(ground)
+                    .with_roundness(0.0f)
+                    .with_debug_name(cname(dbg)));
+        };
+        auto queueBand = band(10, queueH, theme::Color{0, 0, 0, 0}, "composer_queue");
+        render_queue(ctx, queueBand.ent(), app, ownPane.selectedId, paneW);
+        const bool wasFocused = composerFocusedLast_[static_cast<std::size_t>(paneIndex)];
+        const theme::Color dockGround = wasFocused
+            ? theme::over_opacity(theme::roles().stripe, theme::roles().dock, 0.02)
+            : theme::color::to_color(theme::roles().dock);
+        const theme::Color fieldGround = wasFocused
+            ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
+            : theme::color::to_color(theme::roles().field);
+        auto shelfBand = band(11, askH + attachH, dockGround, "composer_shelf");
+        if (activeComposer && askH > 0.0f) render_ask_card(ctx, shelfBand, app, composerGutter);
+        auto attachBand = div(ctx, mk(shelfBand.ent(), 90),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), pixels(attachH)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name(cname("composer_attach_band")));
+        auto fieldBand = band(12, fieldH, fieldGround,
+                              "composer_field");
         div(ctx, mk(bar.ent(), 1),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(1)})
-                .with_custom_background(theme::border())
+                .with_custom_background(theme::hairline_on(
+                    theme::color::to_color(theme::roles().dock)))
                 .with_roundness(0.0f)
                 .with_debug_name(cname("composer_divider")));
-
-        // The ask card reads the FOCUSED pane's ask and resolves it there; one
-        // card, under the active composer, until ask ownership is parameterised
-        // by pane.
-        if (activeComposer) render_ask_card(ctx, bar, app, composerGutter);
+        auto toolbarBand = band(13, 38.0f, dockGround,
+                                "composer_toolbar");
 
         // Whether Send is really STEER: the agent is running and the backend
         // can interrupt it. Read here because both the meter row's caption
@@ -9298,13 +9737,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (compactComposer) {
             app.foldPopoverOpen = false;
         }
-        auto meta = div(ctx, mk(bar.ent(), 3),
+        auto meta = div(ctx, mk(toolbarBand.ent(), 3),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    percent(1.0f), pixels(hanabi::control::kComfortableHitTarget)})
-                .with_margin(Margin{.top = pixels(4)})
-                .with_padding(Padding{.right = pixels(composerGutter + 2.0f),
-                                      .left = pixels(composerGutter + 2.0f)})
+                    percent(1.0f), pixels(24)})
+                .with_margin(Margin{.top = pixels(6)})
+                .with_padding(Padding{.right = pixels(composerGutter),
+                                      .left = pixels(composerGutter)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -9318,7 +9757,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto leftMeta = div(ctx, mk(meta.ent(), 1),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    children(), pixels(hanabi::control::kComfortableHitTarget)})
+                    children(), pixels(24)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -9334,7 +9773,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto rightMeta = div(ctx, mk(meta.ent(), 2),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    children(), pixels(hanabi::control::kComfortableHitTarget)})
+                    children(), pixels(24)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -9456,9 +9895,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label(modelText)
                     .with_size(ComponentSize{pixels(run_box(modelText, 0.0f)),
-                                             pixels(hanabi::control::kComfortableHitTarget)})
+                                             pixels(24)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
+                    .with_custom_hover_bg(theme::hover_over(theme::color::to_color(theme::roles().dock)))
                     .with_custom_text_color(fellBack ? theme::status_review()
                                                      : theme::text_secondary())
                     .with_font_size(theme::type::STRIP_LABEL)
@@ -9481,7 +9920,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             app.transfer->phase.load() ==
                 static_cast<int>(api::UploadPhase::Uploading) &&
             app.transfer->sentBytes.load() < app.transfer->totalBytes.load();
-        if (!compactComposer) {
+        {
             // the reference's strip has no attach button: files arrive by drop and
             // paste, which hanabi also takes (AttachmentIntakeSystem). The
             // button stays because it is the one pointer path to the file
@@ -9491,10 +9930,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label("")
                     .with_size(ComponentSize{
-                        pixels(hanabi::control::kComfortableHitTarget),
-                        pixels(hanabi::control::kComfortableHitTarget)})
+                        pixels(24), pixels(24)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
+                    .with_custom_hover_bg(theme::hover_over(dockGround))
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_corner_radius(6.0f)
@@ -9878,7 +10316,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (attachmentState.attachments.empty() ||
             composerH + 0.5f >=
                 kComposerBaseH + attachmentState.attachmentLayoutHeight)
-            render_attachments(ctx, bar.ent(), app, composerGutter,
+            render_attachments(ctx, attachBand.ent(), app, composerGutter,
                                composerTarget, cname("composer_attachments"));
 
         // Puffin's input is an OUTLINED box on the window colour, with a 19px
@@ -9896,8 +10334,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // override at all — at 45px that is a 15.75px left inset the caller
         // cannot change. So the field is given an explicit font size, and the
         // padding is what the widget decides.
-        constexpr float kSendDia = hanabi::control::kComfortableHitTarget;
-        constexpr float kSendGap = 9.0f;
+        constexpr float kSendDia = 24.0f;
         const float sendW = kSendDia;
         const float sendH = kSendDia;
         // 46, not 45: a 1px border draws ON the box edge, so a 45px box paints
@@ -10009,12 +10446,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         } else if (ownsPopovers) {
             app.planPopoverOpen = false;
         }
-        auto row = div(ctx, mk(bar.ent(), 2),
+        auto row = div(ctx, mk(fieldBand.ent(), 2),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(kInputH)})
-                .with_margin(Margin{.top = pixels(6)})
-                .with_padding(Padding{.right = pixels(composerGutter),
-                                      .left = pixels(composerGutter)})
+                .with_margin(Margin{.top = pixels(3)})
+                .with_padding(Padding{.right = pixels(2),
+                                      .left = pixels(2)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -10025,8 +10462,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool stopBeside = steerMode && !brake.refuses_input && hasText &&
                                 !targetKickoff && app.client &&
                                 app.client->supports_interrupt();
-        const float inputRoom = paneW - (composerGutter * 2.0f) - sendW -
-                                kSendGap - (stopBeside ? sendW + kSendGap : 0.0f);
+        const float inputRoom = paneW - 4.0f; (void)stopBeside;
         float inputW = inputRoom < 1.0f ? 1.0f : inputRoom;
 
         auto inputWrap = div(ctx, mk(row.ent(), 1),
@@ -10034,8 +10470,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(inputW), pixels(kInputH)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_justify_content(JustifyContent::Center)
-                .with_margin(Margin{.right = pixels(kSendGap)})
+                .with_justify_content(JustifyContent::FlexStart)
                 // An OUTLINE on the strip colour, not a filled pill: Puffin's
                 // input interior is the window colour and only the 1px border
                 // says where the field is.
@@ -10048,9 +10483,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // first and is 17 levels too bright for the second, which put
                 // ~710px of wrong-coloured edge on four rows — the largest
                 // single term left in this strip once the geometry lined up.
-                .with_custom_background(theme::panel_bg())
-                .with_border(theme::border_soft(), pixels(1.0f))
-                .with_corner_radius(6.0f)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
                 .with_debug_name(cname("composer_input_wrap")));
 
         // text_area paints an opaque Theme::Usage::Secondary fill over its
@@ -10058,8 +10492,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // (afterhours_gaps.md #262); point Secondary/Surface at the strip
         // colour so the field disappears into the outlined box instead of
         // painting a filled panel inside it.
-        ctx.theme.secondary = theme::panel_bg();
-        ctx.theme.surface = theme::panel_bg();
+        ctx.theme.secondary = theme::color::to_color(theme::roles().field);
+        ctx.theme.surface = theme::color::to_color(theme::roles().field);
         ctx.theme.font = theme::text_primary();
         // Re-asserted, not inherited: ctx.theme is one global struct read at
         // render time, so whatever the sidebar left in font_muted is what this
@@ -10201,48 +10635,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(cname("composer_reply_input")));
         ctx.theme.font_muted = savedMuted;
 
-        if (compactComposer) {
-            const float compactY = (kInputH - 20.0f) * 0.5f;
-            auto compactAttach = button(ctx, mk(inputWrap.ent(), 4),
-                ComponentConfig{}
-                    .with_label("+")
-                    .with_size(ComponentSize{
-                        pixels(hanabi::control::kComfortableHitTarget),
-                        pixels(hanabi::control::kComfortableHitTarget)})
-                    .with_absolute_position(inputW - 26.0f, compactY)
-                    .with_custom_background(theme::panel_bg())
-                    .with_border(theme::border_soft(), pixels(1.0f))
-                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
-                    .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::SM)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_alignment(TextAlignment::Center)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_corner_radius(10.0f)
-                    .with_debug_name(cname("composer_attach")));
-            if (compactAttach) native_pick_attachments();
-            if (uploadCancelable) {
-                auto compactCancel = button(ctx, mk(inputWrap.ent(), 5),
-                    ComponentConfig{}
-                        .with_label("×")
-                        .with_size(ComponentSize{
-                        pixels(hanabi::control::kComfortableHitTarget),
-                        pixels(hanabi::control::kComfortableHitTarget)})
-                        .with_absolute_position(inputW - 50.0f, compactY)
-                        .with_custom_background(theme::panel_bg())
-                        .with_border(theme::border_soft(), pixels(1.0f))
-                        .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
-                        .with_custom_text_color(theme::text_secondary())
-                        .with_font_size(theme::type::SM)
-                        .with_cursor(afterhours::ui::CursorType::Pointer)
-                        .with_alignment(TextAlignment::Center)
-                        .with_click_activation(ClickActivationMode::Press)
-                        .with_corner_radius(10.0f)
-                        .with_debug_name(cname("composer_upload_cancel")));
-                if (compactCancel) app.transfer->cancel.store(true);
-            }
-        }
-
         // The two things text_area does to this field that text_input did
         // not, undone: it paints an opaque Theme::Usage::Secondary fill over
         // the caller's with_transparent_bg (gap #262), and it draws no focused
@@ -10343,7 +10735,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_on_draw_fg([placeholder](RectangleType rect) {
                         const float px = theme::type::INPUT;
                         const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
-                        afterhours::draw_text(placeholder, rect.x + 10.0f, ty,
+                        afterhours::draw_text(placeholder, rect.x + 12.0f, ty - 6.0f,
                                               px, theme::text_secondary());
                     })
                     .with_debug_name(cname("composer_placeholder")));
@@ -11339,13 +11731,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                app.client && app.client->supports_interrupt();
         const bool stopping = app.interruptPending;
         if (stopBeside) {
-            auto stopBtn = button(ctx, mk(row.ent(), 3),
+            auto stopBtn = button(ctx, mk(rightMeta.ent(), 30),
                 ComponentConfig{}
                     .with_label("")
                     .with_size(ComponentSize{pixels(sendW), pixels(sendH)})
-                    .with_margin(Margin{.right = pixels(kSendGap)})
-                    .with_custom_background(theme::text_primary())
-                    .with_custom_hover_bg(theme::text_secondary())
+                    .with_margin(Margin{.left = pixels(6), .right = pixels(6)})
+                    .with_custom_background(theme::highlight_fill())
+                    .with_custom_hover_bg(theme::highlight_hover())
                     .with_custom_text_color(theme::window_bg())
                     .with_click_activation(ClickActivationMode::Press)
                     .with_corner_radius(kSendDia * 0.5f)
@@ -11377,13 +11769,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // 4.5:1 where a primary button goes to 5:1, which is why it's the
         // brighter of the two.
         const theme::Color sendFill =
-            sendEnabled ? theme::highlight_fill()
-            : showsStop ? theme::text_primary()
-                        : theme::round_icon_disabled_on(theme::panel_bg());
-        auto send = button(ctx, mk(row.ent(), 2),
+            sendEnabled ? theme::color::to_color(theme::roles().send)
+            : showsStop ? theme::highlight_fill()
+                        : theme::round_icon_disabled_on(dockGround);
+        auto send = button(ctx, mk(rightMeta.ent(), 31),
             ComponentConfig{}
                 .with_label(sendLabel)
                 .with_size(ComponentSize{pixels(sendW), pixels(sendH)})
+                .with_margin(Margin{.left = pixels(6)})
                 .with_custom_background(sendFill)
                 .with_custom_hover_bg(sendEnabled
                                           ? theme::highlight_hover()
@@ -11404,11 +11797,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_on_draw_fg([steerIcon, sending, sendEnabled, showsStop,
                                   stopping](RectangleType rr) {
                     const theme::Color ink =
-                        sendEnabled ? theme::on_accent()
+                        sendEnabled ? theme::color::to_color(theme::roles().send_ink)
                         : showsStop ? theme::window_bg()
                                     : theme::round_icon_disabled_glyph_on(
-                                          theme::round_icon_disabled_on(
-                                              theme::panel_bg()));
+                                          theme::round_icon_disabled_on(theme::color::to_color(theme::roles().dock)));
                     if ((sending && !sendEnabled) || stopping) {
                         afterhours::draw_ring(
                             rr.x + rr.width * 0.5f, rr.y + rr.height * 0.5f,
@@ -11481,14 +11873,46 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (app.serverDrafts.open && app.serverDrafts.pane == paneIndex && absX >= 0.0f && absY >= 0.0f)
             render_drafts_menu(ctx, parent, app, absX, absY, inputW, composerGutter);
         if (slashOpen && absX >= 0.0f && absY >= 0.0f) {
-            constexpr float kRowH = hanabi::surface::kMenuRowH;
-            const float menuH = kRowH * static_cast<float>(slashCount) + 8.0f;
-            auto menuConfig = hanabi::surface::menu(inputW, menuH, 7);
-            menuConfig.with_absolute_position()
-                .with_translate(absX + composerGutter, absY - menuH - 6.0f)
+            // The one autocomplete popover: 26 rows, at most eight plus
+            // headings, 12 content inset, keycap footer.
+            constexpr float kRowH = 26.0f;
+            const int visible = std::min(slashCount, 8);
+            const int firstRow = std::clamp(app.slashMenuIndex - 3, 0,
+                                            std::max(0, slashCount - 8));
+            const auto inWindow = [&](int i) { return i >= firstRow && i < firstRow + visible; };
+            const int groups = (!slashRows.empty()) + (!templateRows.empty()) + (!mentionRows.empty());
+            const auto headingFor = [&](int start) {
+                return groups > 1 && start >= firstRow && start < firstRow + visible;
+            };
+            const int headings = headingFor(0) +
+                headingFor(static_cast<int>(slashRows.size())) +
+                headingFor(static_cast<int>(slashRows.size() + templateRows.size()));
+            const float menuH = 4.0f + kRowH * visible + 20.0f * headings + 4.0f + 26.0f;
+            const float menuW = std::min(paneW, std::max(440.0f, paneW - 14.0f));
+            const float menuX = absX + std::clamp(14.0f, 0.0f, std::max(0.0f, paneW - menuW));
+            auto menuConfig = hanabi::surface::menu(menuW, menuH, 12);
+            menuConfig.with_custom_background(theme::surface())
+                .with_border(theme::hairline_on(theme::surface()), pixels(1.0f))
+                .with_absolute_position()
+                .with_translate(menuX, absY - menuH - 6.0f)
                 .with_debug_name("slash_menu");
             auto menu = div(ctx, mk(parent, 3100), menuConfig);
+            const auto heading = [&](int id, const char* text) {
+                div(ctx, mk(menu.ent(), id),
+                    ComponentConfig{}
+                        .with_label(text)
+                        .with_size(ComponentSize{pixels(menuW - 8.0f), pixels(20)})
+                        .with_padding(Padding{.left = pixels(8)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font_size(theme::type::MICRO)
+                        .with_alignment(TextAlignment::Left)
+                        .with_roundness(0.0f).with_render_layer(13)
+                        .with_debug_name("slash_heading"));
+            };
+            if (headingFor(0) && !slashRows.empty()) heading(900, "BUILT-IN");
             for (size_t i = 0; i < slashRows.size(); ++i) {
+                if (!inWindow(static_cast<int>(i))) continue;
                 const hanabi::slash::Command& c = *slashRows[i];
                 std::string command = "/" + std::string(c.name);
                 if (!c.arg.empty()) command += " " + std::string(c.arg);
@@ -11496,15 +11920,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                       app.slashMenuIndex;
                 auto row = button(
                     ctx, mk(menu.ent(), static_cast<int>(i)),
-                    hanabi::surface::option_row(inputW - 8.0f, kRowH,
-                                                selected, 8)
+                    hanabi::surface::option_row(menuW - 8.0f, kRowH,
+                                                selected, 13, theme::surface())
                         .with_label(" ")
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
                         .with_align_items(AlignItems::Center)
                         .with_debug_name("slash_item_" + std::to_string(i)));
-                const auto slot = hanabi::slash_row::budget(
-                    inputW - 8.0f, c.runnable);
+                hanabi::slash_row::Slots slot;
+                slot.command = std::min(theme::text_px(command, theme::type::SM) + 16.0f,
+                                        (menuW - 8.0f) * 0.48f);
+                slot.status = 64.0f;
+                slot.blurb = std::max(0.0f, menuW - 8.0f - 8.0f - slot.command - slot.status);
                 div(ctx, mk(row.ent(), 1),
                     ComponentConfig{}
                         .with_label(command)
@@ -11535,8 +11962,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (slot.status > 0.0f)
                     div(ctx, mk(row.ent(), 3),
                         ComponentConfig{}
-                            .with_label(hanabi::slash_row::status_label(
-                                slot.status))
+                            .with_label(c.runnable ? "Built-in"
+                                                   : hanabi::slash_row::status_label(slot.status))
                             .with_size(ComponentSize{pixels(slot.status),
                                                      pixels(20)})
                             .with_transparent_bg()
@@ -11551,19 +11978,22 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // The TEMPLATES rows: "/name", the text's first line, and the
             // word "Template" where a built-in verb would say it is
             // unavailable, so the two kinds read apart without a header row.
+            if (headingFor(static_cast<int>(slashRows.size())) && !templateRows.empty())
+                heading(901, "TEMPLATES");
             for (size_t k = 0; k < templateRows.size(); ++k) {
+                if (!inWindow(static_cast<int>(slashRows.size() + k))) continue;
                 const auto& tpl = *templateRows[k];
                 const size_t i = slashRows.size() + k;
                 const bool selected = static_cast<int>(i) == app.slashMenuIndex;
                 auto row = button(
                     ctx, mk(menu.ent(), static_cast<int>(i)),
-                    hanabi::surface::option_row(inputW - 8.0f, kRowH, selected, 8)
+                    hanabi::surface::option_row(menuW - 8.0f, kRowH, selected, 13, theme::surface())
                         .with_label(" ")
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
                         .with_align_items(AlignItems::Center)
                         .with_debug_name("slash_item_" + std::to_string(i)));
-                const auto slot = hanabi::slash_row::budget(inputW - 8.0f, false);
+                const auto slot = hanabi::slash_row::budget(menuW - 8.0f, false);
                 div(ctx, mk(row.ent(), 1),
                     ComponentConfig{}
                         .with_label("/" + tpl.name)
@@ -11604,13 +12034,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // The THREAD rows: the name, and on the right what tells two
             // names apart -- Archived, the age, a check when this draft
             // already points there.
+            if (headingFor(static_cast<int>(slashRows.size() + templateRows.size())) && !mentionRows.empty())
+                heading(902, "THREADS");
             for (size_t k = 0; k < mentionRows.size(); ++k) {
+                if (!inWindow(static_cast<int>(slashRows.size() + templateRows.size() + k))) continue;
                 const auto& m = mentionRows[k];
                 const size_t i = slashRows.size() + templateRows.size() + k;
                 const bool selected = static_cast<int>(i) == app.slashMenuIndex;
                 auto row = button(
                     ctx, mk(menu.ent(), static_cast<int>(i)),
-                    hanabi::surface::option_row(inputW - 8.0f, kRowH, selected, 8)
+                    hanabi::surface::option_row(menuW - 8.0f, kRowH, selected, 13, theme::surface())
                         .with_label(" ")
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
@@ -11625,7 +12058,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // The slash rows' own budget: the row's inset and left pad
                 // come off first, then the tail, the title takes the rest.
                 const float titleW = std::max(
-                    40.0f, inputW - 8.0f - hanabi::slash_row::kRowInset -
+                    40.0f, menuW - 8.0f - hanabi::slash_row::kRowInset -
                                hanabi::slash_row::kPad - kTailW);
                 div(ctx, mk(row.ent(), 1),
                     ComponentConfig{}
@@ -11649,6 +12082,52 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_debug_name("mention_tail_" + std::to_string(k)));
                 if (row) choose_slash(static_cast<int>(i));
+            }
+            {
+                auto foot = div(ctx, mk(menu.ent(), 910),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(menuW - 8.0f), pixels(26)})
+                        .with_margin(Margin{.top = pixels(4), .left = pixels(-4)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_align_items(AlignItems::Center)
+                        .with_padding(Padding{.left = pixels(12), .right = pixels(12)})
+                        .with_border_top(theme::hairline_on(theme::surface()), pixels(1.0f))
+                        .with_transparent_bg().with_roundness(0.0f).with_render_layer(13)
+                        .with_debug_name("slash_footer"));
+                const auto hint = [&](int id, const char* cap, const char* word) {
+                    const float capW = theme::text_px(cap, theme::type::CHROME_BODY) + 10.0f;
+                    div(ctx, mk(foot.ent(), id),
+                        ComponentConfig{}
+                            .with_label(cap)
+                            .with_size(ComponentSize{pixels(capW), pixels(18)})
+                            .with_margin(Margin{.left = pixels(id == 1 ? 0.0f : 14.0f)})
+                            .with_custom_background(theme::over_opacity(
+                                theme::roles().stamp, theme::surface(), 0.12))
+                            .with_border(theme::over_opacity(theme::roles().stamp, theme::surface(), 0.40),
+                                         pixels(1.0f))
+                            .with_custom_text_color(theme::text_secondary())
+                            .with_font_size(theme::type::CHROME_BODY)
+                            .with_alignment(TextAlignment::Center)
+                            .with_justify_content(JustifyContent::Center)
+                            .with_align_items(AlignItems::Center)
+                            .with_corner_radius(4.0f).with_render_layer(13)
+                            .with_debug_name("slash_keycap"));
+                    div(ctx, mk(foot.ent(), id + 10),
+                        ComponentConfig{}
+                            .with_label(word)
+                            .with_size(ComponentSize{pixels(theme::text_px(word, theme::type::CHROME_BODY) + 8.0f), pixels(18)})
+                            .with_margin(Margin{.left = pixels(5)})
+                            .with_transparent_bg()
+                            .with_custom_text_color(theme::text_secondary())
+                            .with_font_size(theme::type::CHROME_BODY)
+                            .with_alignment(TextAlignment::Left)
+                            .with_roundness(0.0f).with_render_layer(13)
+                            .with_debug_name("slash_hint"));
+                };
+                hint(1, "\xe2\x86\x91\xe2\x86\x93", "move");
+                hint(2, "\xe2\x86\xa9", "choose");
+                hint(3, "esc", "close");
             }
         }
         if (inputRes.ent().has<afterhours::text_input::HasTextAreaState>())

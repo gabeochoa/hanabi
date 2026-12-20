@@ -2374,7 +2374,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     }
 
     void drive_send_queue(AppComponent& app) {
-        if (app.pendingSendQueue.empty() || !app.client) return;
+        if (app.pendingSendQueue.empty() || !app.client || std::getenv("HANABI_QUEUE_DEMO")) return;
         // Find the FIRST queued send whose session is free AND not already
         // being dispatched this frame (requestSendPrompt/requestStreamPrompt
         // still unconsumed). Preserve per-session FIFO by scanning front-first.
