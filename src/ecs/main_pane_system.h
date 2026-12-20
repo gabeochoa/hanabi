@@ -55,7 +55,8 @@
 #include "../ui/tool_clock.h"
 #include "../ui/transcript_metrics.h"
 #include "../api/ask_history.h"
-#include "element_renderer.h"
+#include "element_card.h"
+#include "../api/element_ladder.h"
 #include "companion_open.h"
 #include "../util/day_jump.h"
 #include "markdown_host.h"
@@ -19450,7 +19451,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return e && e->parse.ok() ? e : nullptr;
     }
     // The element renderer's host: what only the transcript owns. The
-    // pieces themselves live in element_renderer.h.
+    // pieces themselves live in element_unit.cpp.
     element_ui::Host element_host(int index = -1) {
         element_ui::Host h;
         AppComponent* app = app_singleton();
@@ -19493,9 +19494,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // projection reading below exactly as it was.
         element_ui::Host host = element_host();
         if (const auto plan = element_plan(m, host)) {
-            element_ui::Renderer r(host, m.element(), nullptr);
-            return r.card(*plan, colW - kEventInset - kThinkingInset, {},
-                          theme::panel_bg()) + kThinkingPadBot;
+            return element_ui::card(host, m.element(), nullptr, *plan,
+                                    colW - kEventInset - kThinkingInset,
+                                    nullptr, theme::panel_bg()) +
+                   kThinkingPadBot;
         }
         const std::string prov = api::elements::provenance(m.element());
         float h = event_row_height() + (prov.empty() ? 0.0f : kElementProvenanceH) +
@@ -19544,8 +19546,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                             .left = pixels(kThinkingInset)})
                         .with_transparent_bg().with_roundness(0.0f)
                         .with_debug_name("element_body"));
-                element_ui::Renderer r(h, m.element(), &ctx);
-                r.card(*plan, textW, {&body.ent(), 0.0f, 0.0f}, theme::panel_bg());
+                element_ui::card(h, m.element(), &ctx, *plan, textW,
+                                 &body.ent(), theme::panel_bg());
                 return;
             }
         }

@@ -50,6 +50,7 @@
 #include "../util/text_cache.h"
 #include "../util/wrap_count.h"
 #include "ui_imports.h"
+#include "element_card.h"
 
 namespace ecs::element_ui {
 
@@ -57,23 +58,6 @@ namespace el = api::elements;
 using Weight = afterhours::colors::FontWeight;
 using Color = theme::Color;
 
-struct Host {
-    std::string session_id;
-    std::string
-        session_page;  // the session on the web, for doors and dock links
-    std::string origin;
-    bool advertised = false;  // elements_v1 on this attach
-    bool owner = false;
-    std::shared_ptr<api::Client> client;
-    std::vector<api::Session::ElementSendRecord> sends;
-    std::function<float(const std::string&, float)> markdown_h;
-    std::function<void(UIContext<InputAction>&, Entity&, const std::string&,
-                       float)>
-        markdown;
-    std::function<void()> dirty;
-    std::function<void(const std::string&)> open_url;
-    std::uint64_t frame = 0;
-};
 
 // ---- state that outlives a frame
 // ---------------------------------------------
