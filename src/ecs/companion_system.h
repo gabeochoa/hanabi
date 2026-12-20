@@ -209,7 +209,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             return;
         }
         const api::companion::Project& p = *c.project;
-        line(panel, 2, p.title, 24.0f, theme::text_primary(), theme::type::BODY, "companion_title");
+        line(panel, 2, p.title, 24.0f, theme::text_primary(), theme::type::HEADING, "companion_title");
         std::string meta = p.status;
         if (!p.priority.empty()) meta += (meta.empty() ? "" : "  \xc2\xb7  ") + ("priority " + p.priority);
         if (!p.owner.empty())
@@ -410,7 +410,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 return;
             }
             const auto& d = *c.diff;
-            line(panel.ent(), 2, d.title, 24.0f, theme::text_primary(), theme::type::BODY,
+            line(panel.ent(), 2, d.title, 24.0f, theme::text_primary(), theme::type::HEADING,
                  "companion_title");
             std::string meta = d.status;
             if (!d.repo.empty()) meta += (meta.empty() ? "" : "  \xc2\xb7  ") + d.repo;
@@ -501,7 +501,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             return;
         }
         const auto& t = *c.task;
-        line(panel.ent(), 2, t.title, 24.0f, theme::text_primary(), theme::type::BODY,
+        line(panel.ent(), 2, t.title, 24.0f, theme::text_primary(), theme::type::HEADING,
              "companion_title");
         auto tabs = row(3, "companion_pages");
         if (chip(tabs.ent(), 1, "Overview", c.page == 0, 110, "companion_page_overview"))

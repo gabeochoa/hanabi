@@ -164,7 +164,7 @@ inline theme::Color color_for(Glyph glyph) {
         // which is how Puffin draws the pair too (IconTable gives both an
         // `exclamationmark` and splits them on attention vs success).
         case Glyph::Waiting: return theme::status_review();
-        case Glyph::Done: return theme::status_review();
+        case Glyph::Done: return theme::highlight();  // the review check is violet
         // A brake is not an alarm. Both read as quiet-and-stopped rather
         // than as something wanting the reader.
         case Glyph::Frozen: return theme::text_faint();

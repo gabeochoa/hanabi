@@ -750,8 +750,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{
-                    pixels(hanabi::control::kMinHitTarget),
-                    pixels(hanabi::control::kMinHitTarget)})
+                    pixels(hanabi::control::kComfortableHitTarget),
+                    pixels(hanabi::control::kComfortableHitTarget)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_on_draw_fg([](RectangleType r) {
@@ -815,7 +815,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                          pixels(40)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::BODY)
+                .with_font_size(theme::type::CHROME_BODY)
                 .with_text_overflow(TextOverflow::Wrap)
                 .with_alignment(TextAlignment::Left)
                 .with_debug_name("main_error_body"));
@@ -899,7 +899,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_margin(Margin{.top = pixels(8)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::BODY)
+                .with_font_size(theme::type::CHROME_BODY)
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
@@ -975,7 +975,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(360), pixels(40)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::empty_state_text())
-                .with_font_size(theme::type::BODY)
+                .with_font_size(theme::type::CHROME_BODY)
                 .with_text_overflow(TextOverflow::Wrap)
                 .with_alignment(TextAlignment::Center)
                 .with_roundness(0.0f)
@@ -2227,7 +2227,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{percent(1.0f), pixels(30)})
                     .with_margin(Margin{.top = pixels(2), .right = pixels(0),
                                         .bottom = pixels(6), .left = pixels(2)})
-                    .with_font_size(theme::type::BODY)
+                    .with_font_size(theme::type::CHROME_BODY)
                     .with_alignment(TextAlignment::Left)
                     .with_debug_name("home_caught_up"));
         }
@@ -2265,12 +2265,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                               const std::string& shelfKey) {
         const bool collapsed = app.collapsedShelves.count(shelfKey) != 0;
         list_extent((first ? theme::chrome::SPACE_2 : theme::chrome::SPACE_6) +
-                    hanabi::control::kMinHitTarget + theme::chrome::SPACE_2);
+                    hanabi::control::kComfortableHitTarget + theme::chrome::SPACE_2);
 
         auto row = div(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    percent(1.0f), pixels(hanabi::control::kMinHitTarget)})
+                    percent(1.0f), pixels(hanabi::control::kComfortableHitTarget)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -2408,7 +2408,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // panel). Returns the total height it occupied (for virtualization math).
     // Only shown when the session carries REAL sub-agents — tool activity now
     // has its own dense rows, so we no longer duplicate it here.
-    static constexpr float kSubAgentRowH = hanabi::control::kMinHitTarget;
+    static constexpr float kSubAgentRowH = hanabi::control::kComfortableHitTarget;
     static constexpr float kSubRollupHeadChrome = 34.0f;
     static constexpr float kSubAgentMargin = 8.0f;
     static constexpr float kSubAgentChipH = 26.0f;
@@ -2847,7 +2847,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::gauge("minimap.marks", slots->size());
 
         const float markSlop =
-            std::max(0.0f, hanabi::control::kMinHitTarget -
+            std::max(0.0f, hanabi::control::kComfortableHitTarget -
                                hanabi::minimap::kRailW) *
             0.5f;
         auto marks = button(ctx, mk(rail.ent(), 901),
@@ -2855,7 +2855,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(" ")
                 .with_size(ComponentSize{
                     pixels(std::max(hanabi::minimap::kRailW,
-                                    hanabi::control::kMinHitTarget)),
+                                    hanabi::control::kComfortableHitTarget)),
                     pixels(railH)})
                 .with_absolute_position()
                 .with_translate(-markSlop, 0.0f)
@@ -3092,14 +3092,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label("\xc3\x97")
                 .with_size(ComponentSize{
-                    pixels(hanabi::control::kMinHitTarget),
-                    pixels(hanabi::control::kMinHitTarget)})
+                    pixels(hanabi::control::kComfortableHitTarget),
+                    pixels(hanabi::control::kComfortableHitTarget)})
                 .with_absolute_position()
                 .with_translate(paneW - 30.0f, 8.0f)
                 .with_custom_background(theme::panel_bg_2())
                 .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
                 .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::BODY)
+                .with_font_size(theme::type::CHROME_BODY)
                 .with_alignment(TextAlignment::Center)
                 .with_justify_content(JustifyContent::Center)
                 .with_align_items(AlignItems::Center)
@@ -3337,7 +3337,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     afterhours::draw_line_ex(
                         afterhours::vec2{r.x, cy},
                         afterhours::vec2{r.x + r.width, cy}, 1.0f,
-                        theme::status_blocked());
+                        theme::highlight());
                 })
                 .with_debug_name("new_divider_rule"));
         div(ctx, mk(row.ent(), 2),
@@ -3346,7 +3346,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(lw + 2.0f),
                                          pixels(kNewDividerH)})
                 .with_transparent_bg()
-                .with_custom_text_color(theme::status_blocked())
+                .with_custom_text_color(theme::highlight())
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Right)
                 .with_roundness(0.0f)
@@ -3482,27 +3482,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // between the two arithmetics on the frozen frame.
     static constexpr float kRunOutcomeGapTop = 3.0f;
 
-    // Every rule hanabi draws inside a transcript.
-    //
-    // Puffin draws all three of its own in one colour and one alpha --
-    // `Color(PuffinTheme.Color.mutedText).opacity(0.25)`, at
-    // AgentcloudTranscriptView.swift:919, :2245 and :2250 -- and hanabi was
-    // using `theme::border()` (62,62,72) for them. Over the window ground that
-    // quarter-opacity muted grey resolves to about (53,53,65), and the
-    // reference's own rule peaks at (48,48,62) spread across three rows by the
-    // 2x downsample, which is the same line: summed over the ground, the
-    // reference's three rows carry 30 units of ink and a crisp 1px at (53,53,65)
-    // carries 29. border() carries 39 and reads as a harder line than Puffin's.
-    //
-    // Only the run-outcome rule is scoreable -- it is the one rule in
-    // `ref/02_thread.png` -- but the date and new-message dividers take it too,
-    // because two greys of rule in one pane is a defect a reader sees and a
-    // metric cannot.
+    // Every rule hanabi draws inside a transcript: one hairline over the
+    // pane ground. The quarter-opacity muted grey this used to carry came
+    // from an older reference palette, and two greys of rule in one pane is
+    // still a defect a reader sees and a metric can't.
     static theme::Color transcript_rule() {
-        theme::Color c = theme::text_secondary();
-        c.a = 64;  // Puffin's .opacity(0.25)
-        return c;
+        return theme::hairline_on(theme::panel_bg());
     }
+
 
     // Puffin's `TranscriptGrouping.drawsOutcome`: a completed run is only
     // announced when it is the last thing in the thread. Mid-thread, a
@@ -4385,7 +4372,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{percent(1.0f), pixels(24)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::BODY)
+                    .with_font_size(theme::type::CHROME_BODY)
                     .with_alignment(TextAlignment::Center)
                     .with_roundness(0.0f)
                     .with_debug_name("transcript_empty_body"));
@@ -6002,7 +5989,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static float read_column(float paneW) {
         const std::string& tw = Settings::get().get_transcript_width();
         if (tw == "full") return paneW;
-        if (tw == "wide") return std::min(paneW, 1024.0f);
+        if (tw == "wide") return hanabi::reading_column::fixed(paneW, hanabi::reading_column::kWide);
         if (tw == "comfortable") return std::min(paneW, kComposerReadCol);
         return hanabi::reading_column::fit(paneW);
     }
@@ -7496,8 +7483,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label(" ")
                     .with_size(ComponentSize{
-                        pixels(hanabi::control::kMinHitTarget),
-                        pixels(hanabi::control::kMinHitTarget)})
+                        pixels(hanabi::control::kComfortableHitTarget),
+                        pixels(hanabi::control::kComfortableHitTarget)})
                     .with_custom_background(theme::panel_bg_2())
                     .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
                     .with_custom_text_color(theme::text_secondary())
@@ -8162,7 +8149,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (file == nullptr && Settings::get().get_changed_file_rows()) {
             text_row(1, api::changes::header_label(sum) + "   " +
                             api::changes::counts(sum.additions, sum.deletions),
-                     28.0f, theme::text_primary(), "changes_header", theme::type::BODY);
+                     28.0f, theme::text_primary(), "changes_header", theme::type::CHROME_BODY);
             const auto rows = hanabi::changed_files::rows(files);
             std::optional<hanabi::changed_files::Group> lastGroup;
             int key = 20;
@@ -8237,7 +8224,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (file == nullptr) {
             text_row(1, api::changes::header_label(sum) + "   " +
                             api::changes::counts(sum.additions, sum.deletions),
-                     28.0f, theme::text_primary(), "changes_header", theme::type::BODY);
+                     28.0f, theme::text_primary(), "changes_header", theme::type::CHROME_BODY);
             for (std::size_t i = 0; i < files.size(); ++i) {
                 const auto& f = files[i];
                 std::string label = f.name();
@@ -8490,7 +8477,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{percent(1.0f), pixels(26)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::BODY)
+                .with_font_size(theme::type::CHROME_BODY)
                 .with_alignment(TextAlignment::Left)
                 .with_debug_name("plan_popover_title"));
 
@@ -8804,13 +8791,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return ComponentConfig{}
             .with_label(label)
             .with_size(ComponentSize{
-                pixels(textX + theme::text_px(label, theme::type::SM) + kPad),
-                pixels(hanabi::control::kMinHitTarget)})
+                pixels(textX + theme::text_px(label, theme::type::STRIP_LABEL) + kPad),
+                pixels(hanabi::control::kComfortableHitTarget)})
             .with_margin(Margin{.right = pixels(6)})
             .with_transparent_bg()
             .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
             .with_custom_text_color(tint)
-            .with_font_size(theme::type::SM)
+            .with_font_size(theme::type::STRIP_LABEL)
             .with_cursor(afterhours::ui::CursorType::Pointer)
             .with_alignment(TextAlignment::Left)
             .with_click_activation(ClickActivationMode::Press)
@@ -9244,7 +9231,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto meta = div(ctx, mk(bar.ent(), 3),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    percent(1.0f), pixels(hanabi::control::kMinHitTarget)})
+                    percent(1.0f), pixels(hanabi::control::kComfortableHitTarget)})
                 .with_margin(Margin{.top = pixels(4)})
                 .with_padding(Padding{.right = pixels(composerGutter + 2.0f),
                                       .left = pixels(composerGutter + 2.0f)})
@@ -9261,7 +9248,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto leftMeta = div(ctx, mk(meta.ent(), 1),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    children(), pixels(hanabi::control::kMinHitTarget)})
+                    children(), pixels(hanabi::control::kComfortableHitTarget)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -9277,7 +9264,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto rightMeta = div(ctx, mk(meta.ent(), 2),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    children(), pixels(hanabi::control::kMinHitTarget)})
+                    children(), pixels(hanabi::control::kComfortableHitTarget)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -9300,7 +9287,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // the two cannot drift. See afterhours_gaps.md #91.
         constexpr float kLabelInset = afterhours::ui::kTextInset;
         const auto run_box = [](const std::string& s, float trailing) {
-            return theme::text_px(s, theme::type::SM) + kLabelInset + trailing;
+            return theme::text_px(s, theme::type::STRIP_LABEL) + kLabelInset + trailing;
         };
 
         // The model, as PLAIN TEXT rather than a pill.
@@ -9399,12 +9386,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label(modelText)
                     .with_size(ComponentSize{pixels(run_box(modelText, 0.0f)),
-                                             pixels(hanabi::control::kMinHitTarget)})
+                                             pixels(hanabi::control::kComfortableHitTarget)})
                     .with_transparent_bg()
                     .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
                     .with_custom_text_color(fellBack ? theme::status_review()
                                                      : theme::text_secondary())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(theme::type::STRIP_LABEL)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_alignment(TextAlignment::Left)
                     .with_click_activation(ClickActivationMode::Press)
@@ -9434,8 +9421,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label("")
                     .with_size(ComponentSize{
-                        pixels(hanabi::control::kMinHitTarget),
-                        pixels(hanabi::control::kMinHitTarget)})
+                        pixels(hanabi::control::kComfortableHitTarget),
+                        pixels(hanabi::control::kComfortableHitTarget)})
                     .with_transparent_bg()
                     .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
                     .with_cursor(afterhours::ui::CursorType::Pointer)
@@ -9456,13 +9443,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_label("Cancel upload")
                         .with_size(ComponentSize{
                             pixels(92),
-                            pixels(hanabi::control::kMinHitTarget)})
+                            pixels(hanabi::control::kComfortableHitTarget)})
                         .with_margin(Margin{.left = pixels(4)})
                         .with_transparent_bg()
                         .with_border(theme::border(), pixels(1.0f))
                         .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
                         .with_custom_text_color(theme::text_secondary())
-                        .with_font_size(theme::type::SM)
+                        .with_font_size(theme::type::STRIP_LABEL)
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_alignment(TextAlignment::Center)
                         .with_click_activation(ClickActivationMode::Press)
@@ -9683,7 +9670,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_margin(Margin{.left = pixels(budget > 0 ? 0 : 5)})
                         .with_transparent_bg()
                         .with_custom_text_color(theme::text_secondary())
-                        .with_font_size(theme::type::SM)
+                        .with_font_size(theme::type::STRIP_LABEL)
                         .with_alignment(TextAlignment::Left)
                         .with_debug_name(cname("composer_size")));
             }
@@ -9704,7 +9691,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // pill and the pickers off the right edge of the pane.
             const bool serverSentence = noticeHere && caption == notices.visible();
             const float noticeW = std::min(
-                theme::text_px(caption, theme::type::SM) + kLabelInset,
+                theme::text_px(caption, theme::type::STRIP_LABEL) + kLabelInset,
                 std::max(160.0f, paneW * 0.42f));
             div(ctx, mk(leftMeta.ent(), 11),
                 ComponentConfig{}
@@ -9723,7 +9710,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_custom_text_color(brake.engaged
                                                 ? theme::text_secondary()
                                                 : theme::text_faint())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(theme::type::STRIP_LABEL)
                     .with_alignment(TextAlignment::Left)
                     .with_debug_name(cname("composer_status")));
         }
@@ -9764,7 +9751,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
                     .with_custom_text_color(theme::accent())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(theme::type::STRIP_LABEL)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_alignment(TextAlignment::Left)
                     .with_click_activation(ClickActivationMode::Press)
@@ -9810,7 +9797,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_margin(Margin{.left = pixels(10)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(theme::type::STRIP_LABEL)
                     .with_alignment(TextAlignment::Left)
                     .with_debug_name(cname("composer_selected")));
             if (sel != app.chatSelection) app.chatSelection = sel;
@@ -9839,7 +9826,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // override at all — at 45px that is a 15.75px left inset the caller
         // cannot change. So the field is given an explicit font size, and the
         // padding is what the widget decides.
-        constexpr float kSendDia = hanabi::control::kMinHitTarget;
+        constexpr float kSendDia = hanabi::control::kComfortableHitTarget;
         constexpr float kSendGap = 9.0f;
         const float sendW = kSendDia;
         const float sendH = kSendDia;
@@ -10138,7 +10125,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{percent(1.0f), pixels(kFieldH)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::BODY * static_cast<float>(text_zoom()))
+                .with_font_size(theme::type::INPUT * static_cast<float>(text_zoom()))
                 .with_alignment(TextAlignment::Left)
                 .with_corner_radius(7.0f)
                 .with_debug_name(cname("composer_reply_input")));
@@ -10150,8 +10137,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label("+")
                     .with_size(ComponentSize{
-                        pixels(hanabi::control::kMinHitTarget),
-                        pixels(hanabi::control::kMinHitTarget)})
+                        pixels(hanabi::control::kComfortableHitTarget),
+                        pixels(hanabi::control::kComfortableHitTarget)})
                     .with_absolute_position(inputW - 26.0f, compactY)
                     .with_custom_background(theme::panel_bg())
                     .with_border(theme::border_soft(), pixels(1.0f))
@@ -10169,8 +10156,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     ComponentConfig{}
                         .with_label("×")
                         .with_size(ComponentSize{
-                        pixels(hanabi::control::kMinHitTarget),
-                        pixels(hanabi::control::kMinHitTarget)})
+                        pixels(hanabi::control::kComfortableHitTarget),
+                        pixels(hanabi::control::kComfortableHitTarget)})
                         .with_absolute_position(inputW - 50.0f, compactY)
                         .with_custom_background(theme::panel_bg())
                         .with_border(theme::border_soft(), pixels(1.0f))
@@ -10284,7 +10271,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_roundness(0.0f)
                     .with_render_layer(3)
                     .with_on_draw_fg([placeholder](RectangleType rect) {
-                        const float px = theme::type::BODY;
+                        const float px = theme::type::INPUT;
                         const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
                         afterhours::draw_text(placeholder, rect.x + 10.0f, ty,
                                               px, theme::text_secondary());
@@ -11316,21 +11303,26 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             app.escape = EscapeIntent::None;
         }
         const bool sendPressable = sendEnabled || (showsStop && !stopping);
+        // Send's disc is the highlight fill, not the accent: it deepens to
+        // 4.5:1 where a primary button goes to 5:1, which is why it's the
+        // brighter of the two.
         const theme::Color sendFill =
-            sendEnabled ? theme::button_primary()
+            sendEnabled ? theme::highlight_fill()
             : showsStop ? theme::text_primary()
-                        : theme::disabled_bg();
+                        : theme::round_icon_disabled_on(theme::panel_bg());
         auto send = button(ctx, mk(row.ent(), 2),
             ComponentConfig{}
                 .with_label(sendLabel)
                 .with_size(ComponentSize{pixels(sendW), pixels(sendH)})
                 .with_custom_background(sendFill)
                 .with_custom_hover_bg(sendEnabled
-                                          ? theme::hover_over(theme::button_primary())
+                                          ? theme::highlight_hover()
                                       : showsStop ? theme::text_secondary()
-                                                  : theme::disabled_bg())
-                .with_custom_text_color(sendPressable ? theme::window_bg()
-                                                      : theme::disabled_text())
+                                                  : theme::round_icon_disabled_on(
+                                                        theme::panel_bg()))
+                .with_custom_text_color(sendEnabled   ? theme::on_accent()
+                                        : sendPressable ? theme::window_bg()
+                                                        : theme::disabled_text())
                 .with_font_size(FontSize::Medium)
                 .with_alignment(TextAlignment::Center)
                 .with_justify_content(JustifyContent::Center)
@@ -11341,9 +11333,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                            : afterhours::ui::CursorType::Default)
                 .with_on_draw_fg([steerIcon, sending, sendEnabled, showsStop,
                                   stopping](RectangleType rr) {
-                    const theme::Color ink = (sendEnabled || showsStop)
-                                                 ? theme::window_bg()
-                                                 : theme::disabled_text();
+                    const theme::Color ink =
+                        sendEnabled ? theme::on_accent()
+                        : showsStop ? theme::window_bg()
+                                    : theme::round_icon_disabled_glyph_on(
+                                          theme::round_icon_disabled_on(
+                                              theme::panel_bg()));
                     if ((sending && !sendEnabled) || stopping) {
                         afterhours::draw_ring(
                             rr.x + rr.width * 0.5f, rr.y + rr.height * 0.5f,
@@ -11569,7 +11564,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_margin(Margin{.left = pixels(hanabi::slash_row::kPad)})
                         .with_transparent_bg()
                         .with_custom_text_color(theme::text_primary())
-                        .with_font_size(theme::type::BODY)
+                        .with_font_size(theme::type::CHROME_BODY)
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_debug_name("mention_title_" + std::to_string(k)));
@@ -11637,29 +11632,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         return theme::text_secondary();
     }
-    // Bubble fills, measured off the reference. They live here rather than in
-    // the palette because the palette's transcript tokens are a different
-    // design (a neutral grey user bubble, a green-tinted assistant one) and
-    // that file is being reworked elsewhere; on light they fall back to it.
-    struct chat_colors {
-        static bool dark() { return theme::window_bg().r < 128; }
-        static theme::Color user_bubble() {
-            return dark() ? theme::Color{62, 56, 111, 255}
-                          : theme::bubble_user_bg();
-        }
-        static theme::Color asst_bubble() {
-            return dark() ? theme::Color{33, 33, 54, 255}
-                          : theme::bubble_assistant_bg();
-        }
-    };
-
     // The user's avatar: a filled circle with their initial. Drawn, not a
     // rounded box — see the note at the call site.
     static void draw_user_avatar(RectangleType rc) {
         const float cx = rc.x + rc.width * 0.5f;
         const float cy = rc.y + rc.height * 0.5f;
         afterhours::draw_circle(static_cast<int>(cx), static_cast<int>(cy),
-                                rc.width * 0.5f, chat_colors::user_bubble());
+                                rc.width * 0.5f, theme::bubble_user_bg());
         static const std::string initial = [] {
             const char* u = std::getenv("USER");
             char c = (u != nullptr && *u != '\0')
@@ -11730,7 +11709,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // tighter spacing (Gabe: "the whitespace is still way too high"). 5px reads
     // as a clear paragraph break without the big gap. ONE constant so the
     // measure + render paths can never drift.
-    static constexpr float kBlankPitch = 5.0f;
+    static constexpr float kBlankPitch = theme::type_scale::transcript::kParagraphSpacing;
     // The width afterhours actually wraps within: the label rect less the
     // horizontal inset the renderer applies. (Not wrap_width() above -- that
     // one is the pane's width, a different question.)
@@ -12398,35 +12377,42 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         while (e > b && (line[e] == ' ' || line[e] == '\t')) --e;
         return md_visible(line.substr(b, e - b + 1));
     }
-    // The heading type scale. Not theme::type tokens: those are named for the
-    // places they came from (a smart-view h1, a spotlight input), and a scale
-    // needs its four steps to be chosen against each other — each step has to
-    // be far enough from the next to read as a level, and H4 has to stay
-    // clearly above BODY (13) so the smallest heading is still a heading.
-    static constexpr float kHeadingFont[4] = {20.0f, 17.0f, 15.0f, 13.5f};
+    // The heading type scale, from the tokens: 20/17/15/13, with 4/3/2/0
+    // above each level. Hanabi had its own four numbers here, chosen against
+    // each other, and H4 sat at 13.5 so it would stay above the body — the
+    // reference puts it at the body size and lets the weight say it's a
+    // heading.
+    //
+    // The font goes through theme::type, so it carries the face's point scale
+    // as well as the zoom and the side scale the scope already applied. The
+    // old constants multiplied by the zoom alone, which drew every heading
+    // about a fifth smaller than its point size.
     static float heading_font(int level) {
-        if (level < 1) level = 1;
-        if (level > 4) level = 4;
-        return kHeadingFont[level - 1] * static_cast<float>(text_zoom());
+        return theme::type::transcript_heading(level);
     }
-    // Line pitch as arithmetic on the font size rather than a font measurement:
-    // measure and render must agree even on the first frame, before the font
-    // context exists, and a measured pitch would answer differently then.
+    // Row height is the measured line for the size, not a multiplier on the
+    // fontstash pixel height. Measure and render still agree on the first
+    // frame, because neither one asks the font context.
     static float heading_line_h(int level) {
-        return std::round(heading_font(level) * 1.35f);
+        const int held = level < 1 ? 1 : (level > 4 ? 4 : level);
+        const float pt =
+            theme::type_scale::transcript::kHeading[static_cast<std::size_t>(held - 1)];
+        const float line = theme::type_scale::measured_line_height(
+                               theme::type_scale::MeasuredFace::Chrome, pt)
+                               .value_or(pt * 1.3f);
+        return std::round(line * static_cast<float>(text_zoom() * side_pitch_factor()));
     }
-    // Space above a heading, drawn as its own leading gap. More above than
-    // below so the heading binds to the section it opens instead of floating
-    // between two of them.
-    static constexpr float kHeadingGapTop = 8.0f;
-    static constexpr float kHeadingPadV = 2.0f;  // inside the text row
+    static float heading_gap_top(int level) {
+        const int held = level < 1 ? 1 : (level > 4 ? 4 : level);
+        return theme::type_scale::transcript::kHeadingSpaceAbove[
+            static_cast<std::size_t>(held - 1)];
+    }
     // Total height of a heading segment: the leading gap plus the text row.
     // The ONE place either path gets this number.
     static float heading_seg_h(int level, int lines) {
         if (lines < 1) lines = 1;
-        return kHeadingGapTop + static_cast<float>(lines) *
-                                    heading_line_h(level) +
-               2.0f * kHeadingPadV;
+        return heading_gap_top(level) +
+               static_cast<float>(lines) * heading_line_h(level);
     }
     // Measured height of the heading on `line` when wrapped to `textW`.
     static float heading_seg_h_for(const std::string& line, float textW) {
@@ -13438,7 +13424,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_transparent_bg()
                         .with_custom_text_color(header ? theme::text_primary()
                                                        : theme::text_secondary())
-                        .with_font_size(theme::type::SM)
+                        .with_font_size(header ? theme::type::TABLE_HEADER
+                                               : theme::type::TABLE_BODY)
+                        .with_font_weight(header ? theme::type::EMPHASIS
+                                                 : theme::type::REGULAR)
                         // The separator row's colons (kt-gkph): left, centre
                         // or right per column; left when it says nothing.
                         .with_alignment(hanabi::md_table::at(aligns, ci) == hanabi::md_table::Align::Right
@@ -13483,7 +13472,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             case hanabi::syntax::Tok::Punct: return theme::syntax_punct();
             case hanabi::syntax::Tok::Plain: break;
         }
-        return theme::text_secondary();
+        return theme::syntax_plain();
     }
 
     // Counts of what was coloured, for the HANABI_SYNTAX_AUDIT caption. Filled
@@ -13511,7 +13500,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto plain = [&](size_t from, size_t to) {
             if (to > from)
                 spans.push_back(afterhours::ui::TextSpan{
-                    line.substr(from, to - from), theme::text_primary()});
+                    line.substr(from, to - from), theme::syntax_plain()});
         };
         for (const hanabi::syntax::Run& r : runs) {
             if (r.off >= line.size() || r.len == 0) continue;
@@ -14440,18 +14429,21 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         div(ctx, mk(parent, 20000 + seg),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f),
-                                         pixels(kHeadingGapTop)})
+                                         pixels(heading_gap_top(level))})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("md_heading_gap"));
         const float fontPx = heading_font(level);
-        const float rowH = blockH - kHeadingGapTop;
+        const float rowH = blockH - heading_gap_top(level);
         auto cfg = ComponentConfig{}
                        .with_label(text)
                        .with_size(ComponentSize{percent(1.0f), pixels(rowH)})
                        .with_transparent_bg()
                        .with_custom_text_color(theme::accent())
                        .with_font_size(fontPx)
+                       .with_font_weight(level <= 2
+                                             ? afterhours::colors::FontWeight::Bold
+                                             : theme::type::EMPHASIS)
                        .with_text_overflow(TextOverflow::Wrap)
                        .with_alignment(TextAlignment::Left)
                        .with_roundness(0.0f)
@@ -15462,7 +15454,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(bubbleW), children()})
                     .with_flex_direction(FlexDirection::Column)
                     .with_flex_wrap(FlexWrap::NoWrap)
-                    .with_custom_background(chat_colors::user_bubble())
+                    .with_custom_background(theme::bubble_user_bg())
                     .with_padding(Padding{.top = pixels(kBubblePadTop),
                                           .right = pixels(kBubbleCfgPadX),
                                           .bottom = pixels(kBubblePadBot),
@@ -15593,7 +15585,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                                : m.id,
                                   bubbleW - 2.0f * kBubbleCfgPadX);
             message_actions(ctx, bub.ent(), uturn.ent(), bubbleW,
-                            chat_colors::user_bubble(), index,
+                            theme::bubble_user_bg(), index,
                             m.id.empty() ? ("msg" + std::to_string(index))
                                          : m.id,
                             m.text, m.created_at,
@@ -15707,7 +15699,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                          children()})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_custom_background(chat_colors::asst_bubble())
+                .with_custom_background(theme::bubble_assistant_bg())
                 .with_padding(Padding{.top = pixels(kBubblePadTop),
                                       .right = pixels(kBubbleCfgPadX),
                                       .bottom = pixels(kBubblePadBot),
@@ -15789,7 +15781,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         if (app && !isLive) render_link_strip(ctx, turn.ent(), *app, m, mkey, textW);
         message_actions(ctx, asstBubble.ent(), turn.ent(),
-                        asst_bubble_w(paneWidth), chat_colors::asst_bubble(),
+                        asst_bubble_w(paneWidth), theme::bubble_assistant_bg(),
                         index, mkey, m.text, m.created_at);
     }
 
@@ -16922,9 +16914,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     case api::notice_kinds::Severity::Informational:
                         return {"notice", theme::text_faint()};
                     case api::notice_kinds::Severity::Attention:
-                        return {"notice", theme::role_system()};
+                        return {"notice", theme::warning()};
                 }
-                return {"notice", theme::role_system()};
+                return {"notice", theme::warning()};
             }
             case api::EventKind::Delivery: return {"delivered", theme::accent()};
             case api::EventKind::Unsupported:

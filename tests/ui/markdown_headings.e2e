@@ -7,8 +7,9 @@
 # The two height assertions are the point of this script as much as the text
 # is: the row the renderer builds must be exactly as tall as rich_body_h said
 # it would be, or every virtualization spacer under this message drifts.
-#   md_h1 row = round(20   * 1.35) + 2*2 pad = 31
-#   md_h4 row = round(13.5 * 1.35) + 2*2 pad = 22
+#   md_h1 is 20pt on its measured 25pt line
+#   md_h4 is 13pt on its measured 16pt line; weight, not size, separates it
+#   from the body
 #
 # NOTE: expect_no_text takes a BARE single word — see afterhours_gaps.md upstream 2d6f23d.
 # "##" is that word here: it is on screen only if a heading rendered raw.
@@ -25,8 +26,8 @@ expect_text "Owner"
 
 expect_no_text ##
 
-assert_ui md_h1 h=31
-assert_ui md_h4 h=22
+assert_ui md_h1 h=25
+assert_ui md_h4 h=16
 
 # A hash with no space after it is a ticket number, not a heading: it keeps
 # its hash and stays in body type.

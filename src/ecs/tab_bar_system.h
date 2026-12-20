@@ -46,6 +46,7 @@
 #include "../util/switch_probe.h"
 #include "../ui/icons.h"
 #include "../ui/secondary_surface.h"
+#include "../ui/session_theme.h"
 #include "../ui/status_mark.h"
 #include "../ui/transcript_copy.h"
 #include "thread_model.h"
@@ -294,6 +295,23 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             const std::vector<afterhours::EntityID>& ids = run.ids;
             const int idBase = runIndex == 0 ? 0 : static_cast<int>(runIndex) * 100000;
             TabStripComponent::RunState& st = strip.run_state(runIndex);
+            // A strip derives from the selected pane's canvas, falling back to
+            // the app theme when the selection isn't a conversation. The bed
+            // under it doesn't follow, which theme::chrome_shell() is for.
+            const int paneIndex =
+                runs.size() == 1 ? app.focusedPane : run.group;
+            const std::string& shown =
+                app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))]
+                    .selectedId;
+            const hanabi::session_theme::Resolved paneLook =
+                hanabi::session_theme::resolve(
+                    hanabi::session_theme::parse(
+                        Settings::get().get_session_theme(shown)),
+                    theme::chrome_tokens().resolved.dark == false,
+                    theme::accent_choice());
+            const theme::PaneScope paneTheme(
+                paneLook.light ? theme::Mode::Light : theme::Mode::Dark,
+                paneLook.accent);
 
             // Strip background.
             div(ctx, mk(uiRoot, 900 + idBase),
@@ -1235,7 +1253,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // + is always in the same place. The glyph is a sprite blit, not a
             // typed '+', for the same reason the pin is drawn.
             {
-                const float plusD = hanabi::control::kMinHitTarget;
+                const float plusD = hanabi::control::kComfortableHitTarget;
                 const float plusX = r.x + r.width - 17.0f - plusD * 0.5f;
                 const float plusY = tabY + (tabH - plusD) * 0.5f;
                 bool plusHovered = afterhours::ui::is_mouse_inside(

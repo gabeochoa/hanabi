@@ -229,6 +229,12 @@ inline const char* ink_direction_name(Outcome outcome) {
 }
 
 inline int directional_ink(Outcome outcome, const Difference& difference) {
+    // A press or hover repaints a control that was already ink, so it gains
+    // none. Counting only gained pixels passed while the disabled send disc
+    // sat within tolerance of its ground, and failed when its correct token
+    // made it visible at rest.
+    if (outcome == Outcome::PressHeld || outcome == Outcome::HoverHeld)
+        return difference.changed;
     return ink_direction(outcome) == InkDirection::Gained
                ? difference.ink_gained
                : difference.ink_lost;

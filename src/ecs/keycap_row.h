@@ -11,7 +11,7 @@ namespace ecs::keycap_row {
 
 inline constexpr float kCapH = 20.0f;
 inline constexpr float kCapMinW = 22.0f;
-inline constexpr float kCapGap = 4.0f;
+inline constexpr float kCapGap = theme::control_tokens::kKeycapGap;
 
 inline float cap_width(const hanabi::keycaps::Cap& cap) {
     float w = kCapMinW;
@@ -19,7 +19,7 @@ inline float cap_width(const hanabi::keycaps::Cap& cap) {
             afterhours::ui::FontManager>()) {
         const float tw = afterhours::measure_text(fm->get_font("mono"),
                                                   cap.text.c_str(),
-                                                  theme::type::SM, 1.0f)
+                                                  theme::type::KEYCAP, 1.0f)
                              .x;
         w = std::max(w, tw + 10.0f);
     }
@@ -36,7 +36,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
                 .with_size(ComponentSize{children(), pixels(kCapH)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
+                .with_font_size(theme::type::KEYCAP)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name(name + "_text");
@@ -54,15 +54,19 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
             .with_margin(Margin{.right = pixels(kCapGap)})
             .with_custom_text_color(muted ? theme::text_secondary()
                                           : theme::text_primary())
-            .with_font("mono", theme::type::SM)
+            .with_font("mono", theme::type::KEYCAP)
             .with_alignment(TextAlignment::Center)
             .with_debug_name(name + (isCap ? "_cap" : "_sep") +
                              std::to_string(id - firstId));
         if (layer >= 0) cfg.with_render_layer(layer);
         if (isCap) {
-            cfg.with_custom_background(theme::panel_bg_2())
-                .with_border(theme::border(), pixels(1.0f))
-                .with_roundness(0.35f);
+            cfg.with_custom_background(theme::keycap_fill_on(
+                    theme::panel_bg(), theme::resolved().text_secondary))
+                .with_border(theme::keycap_border_on(
+                                 theme::panel_bg(),
+                                 theme::resolved().text_secondary),
+                             pixels(theme::stroke::kHairline))
+                .with_corner_radius(theme::radius::kKeycap);
         } else {
             cfg.with_transparent_bg().with_roundness(0.0f);
         }

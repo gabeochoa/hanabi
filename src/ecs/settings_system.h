@@ -459,7 +459,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{
                     percent(1.0f),
                     pixels(std::max(kTitleH,
-                                    hanabi::control::kMinHitTarget))})
+                                    hanabi::control::kComfortableHitTarget))})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -482,8 +482,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{
-                    pixels(hanabi::control::kMinHitTarget),
-                    pixels(hanabi::control::kMinHitTarget)})
+                    pixels(hanabi::control::kComfortableHitTarget),
+                    pixels(hanabi::control::kComfortableHitTarget)})
                 .with_margin(Margin{.left = pixels(8)})
                 .with_custom_background(theme::panel_bg())
                 .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
@@ -844,11 +844,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     // pane list now says the same thing the same way.
                     .with_custom_background(
                         isSelected ? theme::chrome::selected_on(rowSurface)
-                                   : (isFocused ? theme::hover_bg()
+                                   : (isFocused ? theme::row_hover_on(rowSurface)
                                                 : rowSurface))
                     .with_custom_hover_bg(isSelected
                                               ? theme::chrome::selected_on(rowSurface)
-                                              : theme::hover_bg())
+                                              : theme::row_hover_on(rowSurface))
                     .with_custom_text_color(isSelected ? theme::text_primary()
                                                        : theme::text_secondary())
                     .with_font_size(theme::type::MD)
@@ -1075,7 +1075,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_align_items(AlignItems::Center)
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_primary())
-                    .with_font_size(theme::type::BODY)
+                    .with_font_size(theme::type::HEADING)
                     .with_font_weight(theme::type::EMPHASIS)
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
@@ -1447,8 +1447,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_custom_background(on ? theme::button_primary()
                                                : theme::button_secondary())
                     .with_custom_hover_bg(on ? theme::button_primary()
-                                             : theme::hover_bg())
-                    .with_custom_text_color(on ? theme::window_bg()
+                                             : theme::button_hover_on(theme::panel_bg_2()))
+                    .with_custom_text_color(on ? theme::on_accent()
                                                : theme::text_primary())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Center)
@@ -1540,8 +1540,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(on ? "On" : "Off")
                 .with_size(ComponentSize{pixels(58), pixels(26)})
                 .with_custom_background(on ? theme::button_primary() : theme::button_secondary())
-                .with_custom_hover_bg(on ? theme::button_primary() : theme::hover_bg())
-                .with_custom_text_color(on ? theme::window_bg() : theme::text_primary())
+                .with_custom_hover_bg(on ? theme::button_primary() : theme::button_hover_on(theme::panel_bg_2()))
+                .with_custom_text_color(on ? theme::on_accent() : theme::text_primary())
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Center)
                 .with_justify_content(JustifyContent::Center)
@@ -1702,8 +1702,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_custom_background(on ? theme::button_primary()
                                                : theme::button_secondary())
                     .with_custom_hover_bg(on ? theme::button_primary()
-                                             : theme::hover_bg())
-                    .with_custom_text_color(on ? theme::window_bg()
+                                             : theme::button_hover_on(theme::panel_bg_2()))
+                    .with_custom_text_color(on ? theme::on_accent()
                                                : theme::text_primary())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Center)
@@ -1807,7 +1807,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label("Cancel")
                     .with_size(ComponentSize{pixels(90), pixels(26)})
                     .with_custom_background(theme::button_secondary())
-                    .with_custom_hover_bg(theme::hover_bg())
+                    .with_custom_hover_bg(theme::button_hover_on(theme::panel_bg_2()))
                     .with_custom_text_color(theme::text_primary())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Center)
@@ -1886,7 +1886,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::BODY)
+                .with_font_size(theme::type::CHROME_BODY)
                 .with_font_weight(theme::type::EMPHASIS)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
@@ -2206,8 +2206,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_custom_background(selected ? theme::button_primary()
                                                  : theme::button_secondary())
                 .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::hover_bg())
-                .with_custom_text_color(selected ? theme::window_bg()
+                                               : theme::button_hover_on(theme::panel_bg_2()))
+                .with_custom_text_color(selected ? theme::on_accent()
                                                  : theme::text_primary())
                 .with_font_size(theme::type::MD)
                 .with_alignment(TextAlignment::Center)
@@ -2345,8 +2345,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_custom_background(selected ? theme::button_primary()
                                                  : theme::button_secondary())
                 .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::hover_bg())
-                .with_custom_text_color(selected ? theme::window_bg()
+                                               : theme::button_hover_on(theme::panel_bg_2()))
+                .with_custom_text_color(selected ? theme::on_accent()
                                                  : theme::text_primary())
                 .with_font_size(theme::type::MD)
                 .with_alignment(TextAlignment::Center)
@@ -2376,8 +2376,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_custom_background(selected ? theme::button_primary()
                                                  : theme::button_secondary())
                 .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::hover_bg())
-                .with_custom_text_color(selected ? theme::window_bg()
+                                               : theme::button_hover_on(theme::panel_bg_2()))
+                .with_custom_text_color(selected ? theme::on_accent()
                                                  : theme::text_primary())
                 .with_font_size(theme::type::MD)
                 .with_alignment(TextAlignment::Center)
@@ -2882,8 +2882,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_custom_background(selected ? theme::button_primary()
                                                      : theme::button_secondary())
                     .with_custom_hover_bg(selected ? theme::button_primary()
-                                                   : theme::hover_bg())
-                    .with_custom_text_color(selected ? theme::window_bg()
+                                                   : theme::button_hover_on(theme::panel_bg_2()))
+                    .with_custom_text_color(selected ? theme::on_accent()
                                                      : theme::text_primary())
                     .with_font_size(theme::type::MD)
                     .with_alignment(TextAlignment::Center)
@@ -2940,7 +2940,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // around it -- so the group is 28 tall and the fill is inset by the
         // pad, not the target shrunk.
         constexpr float kSegPadX = 12.0f;
-        constexpr float kSegH = hanabi::control::kMinHitTarget;
+        constexpr float kSegH = hanabi::control::kComfortableHitTarget;
         constexpr float kGroupPad = 2.0f;
         const int n = static_cast<int>(labels.size());
         float groupW = kGroupPad * 2.0f;
@@ -2970,10 +2970,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(labels[static_cast<size_t>(i)])
                     .with_size(ComponentSize{pixels(widths[static_cast<size_t>(i)]),
                                              pixels(kSegH)})
-                    .with_custom_background(sel ? theme::accent()
+                    .with_custom_background(sel ? theme::button_primary()
                                                 : theme::panel_bg_2())
-                    .with_custom_hover_bg(sel ? theme::accent() : theme::hover_bg())
-                    .with_custom_text_color(sel ? theme::on_fill(theme::accent())
+                    .with_custom_hover_bg(sel ? theme::button_primary() : theme::button_hover_on(theme::panel_bg_2()))
+                    .with_custom_text_color(sel ? theme::on_accent()
                                                 : theme::text_primary())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Center)
@@ -3072,6 +3072,23 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                            rowTitle_ + (value ? ", on" : ", off"),
                                            hanabi::a11y::Role::Checkbox);
                     if (rowFocused_) focusAnchor_ = cid;
+                    // The library derives its own grey and always paints a
+                    // white knob. Recolour the track and knob from the
+                    // tokens: off is the corrected muted track, whose knob
+                    // is black in the dark default.
+                    if (child->has<afterhours::HasColor>())
+                        child->get<afterhours::HasColor>().set(
+                            value ? theme::accent_fill()
+                                  : theme::switch_off_track());
+                    if (child->has<afterhours::ui::UIComponent>())
+                        for (afterhours::EntityID kid :
+                             child->get<afterhours::ui::UIComponent>().children) {
+                            auto knob = afterhours::EntityHelper::getEntityForID(kid);
+                            if (knob.valid() && knob->has<afterhours::HasColor>())
+                                knob->get<afterhours::HasColor>().set(
+                                    value ? theme::on_accent()
+                                          : theme::switch_off_knob());
+                        }
                     // Named per setting, so a script (and a person reading
                     // a focus dump) can tell one switch's track from
                     // another's: every track the library makes is
@@ -3210,7 +3227,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(line)
                     .with_size(ComponentSize{
                         pixels(content_w()),
-                        pixels(hanabi::control::kMinHitTarget)})
+                        pixels(hanabi::control::kComfortableHitTarget)})
                     .with_transparent_bg()
                     .with_custom_text_color(c.runnable ? theme::text_secondary()
                                                        : theme::text_faint())
@@ -3444,7 +3461,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             auto row = div(ctx, mk(parent, 620 + static_cast<int>(i)),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(content_w()),
-                                             pixels(hanabi::control::kMinHitTarget)})
+                                             pixels(hanabi::control::kComfortableHitTarget)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -3578,8 +3595,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_custom_background(sel ? theme::button_primary()
                                                 : theme::button_secondary())
                     .with_custom_hover_bg(sel ? theme::button_primary()
-                                              : theme::hover_bg())
-                    .with_custom_text_color(sel ? theme::window_bg()
+                                              : theme::button_hover_on(theme::panel_bg_2()))
+                    .with_custom_text_color(sel ? theme::on_accent()
                                                 : theme::text_primary())
                     .with_font_size(theme::type::MD)
                     .with_alignment(TextAlignment::Left)
@@ -3897,8 +3914,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name(dbg + "_row"));
         anchor_control(row.ent());
-        constexpr float kBtnW = hanabi::control::kMinHitTarget;
-        constexpr float kH = hanabi::control::kMinHitTarget;
+        constexpr float kBtnW = hanabi::control::kComfortableHitTarget;
+        constexpr float kH = hanabi::control::kComfortableHitTarget;
         constexpr float kGroupPad = 2.0f;
         const float readW = std::ceil(theme::text_px(readout.c_str(), theme::type::SM)) + 16.0f;
         auto group = div(ctx, mk(row.ent(), 90),
@@ -3917,7 +3934,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(glyph)
                     .with_size(ComponentSize{pixels(kBtnW), pixels(kH)})
                     .with_custom_background(theme::panel_bg_2())
-                    .with_custom_hover_bg(enabled ? theme::hover_bg() : theme::panel_bg_2())
+                    .with_custom_hover_bg(enabled ? theme::button_hover_on(theme::panel_bg_2()) : theme::panel_bg_2())
                     .with_custom_text_color(enabled ? theme::text_primary() : theme::text_faint())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Center)
@@ -4019,8 +4036,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_custom_background(selected ? theme::button_primary()
                                                  : theme::button_secondary())
                 .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::hover_bg())
-                .with_custom_text_color(selected ? theme::window_bg()
+                                               : theme::button_hover_on(theme::panel_bg_2()))
+                .with_custom_text_color(selected ? theme::on_accent()
                                                  : theme::text_primary())
                 .with_font_size(theme::type::MD)
                 .with_alignment(TextAlignment::Center)
@@ -4172,8 +4189,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_custom_background(selected ? theme::button_primary()
                                                  : theme::button_secondary())
                 .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::hover_bg())
-                .with_custom_text_color(selected ? theme::window_bg()
+                                               : theme::button_hover_on(theme::panel_bg_2()))
+                .with_custom_text_color(selected ? theme::on_accent()
                                                  : theme::text_primary())
                 .with_font_size(theme::type::MD)
                 .with_alignment(TextAlignment::Center)
@@ -4236,7 +4253,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(answer)
                 .with_size(ComponentSize{
                     pixels(content_w()),
-                    pixels(hanabi::control::kMinHitTarget)})
+                    pixels(hanabi::control::kComfortableHitTarget)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::SM)
@@ -4410,7 +4427,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                                 : preview)
                     .with_custom_hover_bg(sel ? theme::button_primary()
                                               : theme::hover_over(preview))
-                    .with_custom_text_color(sel ? theme::window_bg()
+                    .with_custom_text_color(sel ? theme::on_accent()
                                                 : (entry.light
                                                        ? theme::Color{28, 28,
                                                                       34, 255}
@@ -4471,8 +4488,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
                         .with_margin(Margin{.right = pixels(j == kPerRow - 1 ? 0.0f : kGap)})
                         .with_custom_background(sel ? theme::button_primary() : theme::panel_bg_2())
-                        .with_custom_hover_bg(sel ? theme::button_primary() : theme::hover_bg())
-                        .with_custom_text_color(sel ? theme::window_bg() : theme::text_primary())
+                        .with_custom_hover_bg(sel ? theme::button_primary() : theme::button_hover_on(theme::panel_bg_2()))
+                        .with_custom_text_color(sel ? theme::on_accent() : theme::text_primary())
                         .with_font_size(theme::type::SM)
                         .with_alignment(TextAlignment::Center)
                         .with_justify_content(JustifyContent::Center)
@@ -4527,7 +4544,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_align_items(AlignItems::Center)
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_click_activation(ClickActivationMode::Press)
-                        .with_border(sel ? theme::accent() : theme::border(), pixels(sel ? 2.0f : 1.0f))
+                        .with_border(sel ? theme::button_primary() : theme::border(), pixels(sel ? 2.0f : 1.0f))
                         .with_roundness(0.35f)
                         .with_debug_name(std::string("settings_background_colour_") + e.key));
                 if (btn) Settings::get().set_background_color(e.key);
@@ -4564,7 +4581,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(100), pixels(kSegBtnH)})
                     .with_margin(Margin{.right = pixels(kGap)})
                     .with_custom_background(theme::panel_bg_2())
-                    .with_custom_hover_bg(theme::hover_bg())
+                    .with_custom_hover_bg(theme::button_hover_on(theme::panel_bg_2()))
                     .with_custom_text_color(theme::text_primary())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Center)
@@ -4584,7 +4601,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_label("Clear")
                         .with_size(ComponentSize{pixels(100), pixels(kSegBtnH)})
                         .with_custom_background(theme::panel_bg_2())
-                        .with_custom_hover_bg(theme::hover_bg())
+                        .with_custom_hover_bg(theme::button_hover_on(theme::panel_bg_2()))
                         .with_custom_text_color(theme::text_primary())
                         .with_font_size(theme::type::SM)
                         .with_alignment(TextAlignment::Center)
@@ -4752,8 +4769,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                                 : theme::button_secondary())
                     .with_custom_hover_bg(on && railOn
                                               ? theme::button_primary()
-                                              : theme::hover_bg())
-                    .with_custom_text_color(on && railOn ? theme::window_bg()
+                                              : theme::button_hover_on(theme::panel_bg_2()))
+                    .with_custom_text_color(on && railOn ? theme::on_accent()
                                             : railOn ? theme::text_primary()
                                                      : theme::text_faint())
                     .with_font_size(theme::type::MD)
@@ -4790,7 +4807,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(line)
                 .with_size(ComponentSize{
                     pixels(content_w()),
-                    pixels(hanabi::control::kMinHitTarget)})
+                    pixels(hanabi::control::kComfortableHitTarget)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
                 .with_font_size(theme::type::SM)

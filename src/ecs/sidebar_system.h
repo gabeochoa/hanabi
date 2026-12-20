@@ -1090,7 +1090,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const std::string message = rail_peek_line(app, *s);
         const std::string title = s->title.empty() ? std::string("Untitled") : s->title;
         const float textW = rail::kCardW - 2.0f * rail::kCardPad - rail::kCardArrowDepth;
-        const float titlePx = theme::type::BODY;
+        const float titlePx = theme::type::CHROME_BODY;
         const float msgPx = theme::type::SM;
         const float titleLineH = std::round(titlePx * 1.35f);
         const float msgLineH = std::round(msgPx * 1.4f);
@@ -2185,8 +2185,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kSbViewFillRadius = 5.0f;
     static constexpr int kSbViewRows = 6;
     static constexpr float kSbRuleH = theme::chrome::SPACE_1;
-    static constexpr float kSbSearchH = hanabi::control::kMinHitTarget + 14.0f;
-    static constexpr float kSbFieldH = hanabi::control::kMinHitTarget + 6.0f;
+    static constexpr float kSbSearchH = hanabi::control::kComfortableHitTarget + 14.0f;
+    static constexpr float kSbFieldH = hanabi::control::kComfortableHitTarget + 6.0f;
     static constexpr float kSbListGap = theme::chrome::SPACE_1;
     static constexpr float kSbFooterH = theme::chrome::HIT;
     static constexpr float kSbInset = 9.0f;
@@ -2459,7 +2459,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static float badge_font_px() { return theme::type::SM; }
     static constexpr float kBadgeLift = 2.0f;
     static constexpr float kBadgePadX = 5.0f;
-    static float view_label_px() { return theme::type::BODY; }
+    static float view_label_px() { return theme::type::CHROME_BODY; }
     static constexpr float kViewIconPx = 15.0f;
     static constexpr float kViewLabelGap = theme::chrome::SPACE_2;
     static float views_head_px() { return theme::type::LABEL; }
@@ -2808,7 +2808,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             ctx, searchEp, app.settingsQuery,
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    pixels(textW), pixels(hanabi::control::kMinHitTarget)})
+                    pixels(textW), pixels(hanabi::control::kComfortableHitTarget)})
                 .with_transparent_bg()
                 .with_custom_text_color(hasQuery ? theme::text_primary()
                                                  : theme::text_secondary())
@@ -2908,7 +2908,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // collapse -- the reference's header carries "+" and the sidebar
         // toggle; the sub-agents toggle is hanabi's.
         float labelW = panelW - 7.0f - 5.0f - 10.0f -
-                       hanabi::control::kMinHitTarget * 3.0f;
+                       hanabi::control::kComfortableHitTarget * 3.0f;
         if (labelW < 20.0f) labelW = 20.0f;
         div(ctx, mk(strip.ent(), 2),
             ComponentConfig{}
@@ -3295,8 +3295,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label(" ")
                     .with_size(ComponentSize{
-                        pixels(hanabi::control::kMinHitTarget),
-                        pixels(hanabi::control::kMinHitTarget)})
+                        pixels(hanabi::control::kComfortableHitTarget),
+                        pixels(hanabi::control::kComfortableHitTarget)})
                     .with_absolute_position()
                     .with_translate(cx - 14.0f, top)
                     .with_transparent_bg()
@@ -3722,7 +3722,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const float kSearchSlot = 20.0f;  // per fixed sibling (icon / clear-×)
         float searchInner = fieldW - 8.0f;
         float searchTextW =
-            searchInner - kSearchSlot - hanabi::control::kMinHitTarget;
+            searchInner - kSearchSlot - hanabi::control::kComfortableHitTarget;
         if (hasQuery) searchTextW -= kSearchSlot;
         // Clamp so the text field never exceeds the pill's inner box (else the
         // NoWrap search row overflows + churns solve_violations). Prefer 40px,
@@ -3741,7 +3741,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_size(ComponentSize{
                     pixels(searchTextW),
-                    pixels(hanabi::control::kMinHitTarget)})
+                    pixels(hanabi::control::kComfortableHitTarget)})
                 .with_transparent_bg()
                 .with_custom_text_color(hasQuery ? theme::text_primary()
                                                  : theme::text_secondary())
@@ -4799,7 +4799,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 // was 26 and never noticed, because the catch-all had no
                 // header until the sections landed.
                 .with_size(ComponentSize{percent(1.0f),
-                                         pixels(hanabi::control::kMinHitTarget)})
+                                         pixels(hanabi::control::kComfortableHitTarget)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -5133,7 +5133,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label("Show " + std::to_string(hidden) + " more\xe2\x80\xa6")
                     .with_size(ComponentSize{
                         percent(1.0f),
-                        pixels(hanabi::control::kMinHitTarget)})
+                        pixels(hanabi::control::kComfortableHitTarget)})
                     // V7: align the "Show N more…" label with the thread-row
                     // TITLE text above it, not the row's left edge. A thread
                     // row's title begins after the row left inset (22px) PLUS

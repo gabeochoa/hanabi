@@ -47,9 +47,9 @@ wait_frames 10
 
 assert_ui tab_active x=285
 assert_ui tab_close hidden=false
-assert_ui tab_close x=473
-assert_ui tab_close w=28
-assert_ui tab_close h=28
+assert_ui tab_close x=475
+assert_ui tab_close w=24
+assert_ui tab_close h=24
 click_ui tab_close
 wait_frames 8
 expect_no_text "Tab: PSC daily post generator"
