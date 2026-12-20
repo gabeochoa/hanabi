@@ -43,12 +43,17 @@ def candidates():
     found = []
     for pattern in ("/Applications/Xcode*.app", str(Path.home() / "Applications/Xcode*.app")):
         found.extend(Path(p) / "Contents/Developer" for p in glob.glob(pattern))
-    # Newest-looking first; the probe decides, this only saves time.
-    return sorted(found, reverse=True)
+    # Newest-looking first; the probe decides, this only saves time. The
+    # Command Line Tools go last rather than not at all: a Mac with no
+    # Xcode at all can still have a working runtime in there, and this
+    # script used to tell that Mac to install one it didn't need.
+    return sorted(found, reverse=True) + [Path("/Library/Developer/CommandLineTools")]
 
 
 def probe(developer):
     sdk = developer / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+    if not sdk.exists():
+        sdk = developer / "SDKs/MacOSX.sdk"
     if not sdk.exists():
         return None, "no macOS SDK"
     env = {**os.environ, "DEVELOPER_DIR": str(developer), "SDKROOT": str(sdk)}
