@@ -66,6 +66,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 
 #include <afterhours/src/plugins/clipboard.h>
@@ -87,6 +88,7 @@
 #include "tab_model.h"
 #include "ui_clock.h"
 #include "../resize_drive.h"
+#include "../util/prof.h"
 #include "../test_hooks.h"
 #include "../api/mock_journal.h"
 #include <afterhours/src/plugins/e2e_testing/platform_test_input.h>
@@ -1082,6 +1084,14 @@ struct HandleResizeDeferredCommand
 //                              tracking loop; the window ends (dw, dh) larger
 //   native_key <keycode> [chars] [shift|ctrl|alt|cmd ...]
 //   expect_content_size w h -- the window's CONTENT size as AppKit reports it
+//   note_content_size label / expect_content_size_changed label [points]
+//                           -- a size the script can't name in advance (a zoom
+//                              lands wherever the screen says), held and then
+//                              required to have moved
+//   windowed_smoke_begin / windowed_smoke_expect seconds presented backdrop
+//                           -- presented Metal drawables and backdrop installs
+//                              over a real stretch of the windowed loop, the
+//                              two numbers a headless run can't produce at all
 //
 // Coordinates are content-space logical points, origin top-left of the
 // contentView -- the same space assert_ui reports. Nothing here corrects
@@ -2515,6 +2525,161 @@ struct HandleExpectContentSizeCommand
         }
         cmd.fail(std::format("expect_content_size: window content is {}x{}, not {}x{}",
                              ww, hh, cmd.arg(0), cmd.arg(1)));
+    }
+};
+
+// Sizes and presented drawables for the windowed smoke script
+// (scripts/windowed_smoke_gate.sh). A zoom lands wherever the screen says, so
+// a script can't name the size it should reach -- it notes the size it has and
+// then requires the window to have moved by a real margin, which is what stops
+// a double-click that quietly did nothing from reading as a zoom that worked.
+//
+// The presented count comes from the resize drive's drawable probe, not from
+// frames the app rendered: a rendered frame is a hope, and the defect this
+// gate exists for lived entirely in what the window server and Metal did with
+// the frame afterwards. Backdrop installs ride along so a window that
+// presented a still field for six seconds can't pass as lava running.
+extern "C" unsigned metal_nested_frames_refused(void);
+
+inline std::map<std::string, std::pair<int, int>>& noted_content_sizes() {
+    static std::map<std::string, std::pair<int, int>> sizes;
+    return sizes;
+}
+
+struct WindowedSmokeState {
+    bool begun = false;
+    std::chrono::steady_clock::time_point at{};
+    std::size_t presented = 0;
+    unsigned long long backdrop = 0;
+};
+inline WindowedSmokeState& windowed_smoke_state() {
+    static WindowedSmokeState state;
+    return state;
+}
+inline unsigned long long windowed_smoke_backdrop_installs() {
+    const auto it = hanabi::prof::table().find("smoke.installed");
+    return it == hanabi::prof::table().end() ? 0 : it->second.calls;
+}
+
+struct HandleWindowedSmokeCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        const bool begin = cmd.is("windowed_smoke_begin");
+        const bool note = cmd.is("note_content_size");
+        const bool changed = cmd.is("expect_content_size_changed");
+        const bool expect = cmd.is("windowed_smoke_expect");
+        if (!begin && !note && !changed && !expect) return;
+        if (!hanabi_native_has_window()) {
+            cmd.fail("the windowed smoke commands need a real window: this run "
+                     "is headless, and a headless pass would prove nothing "
+                     "about the passes they measure");
+            return;
+        }
+        if (begin) {
+            if (!hanabi::prof::enabled()) {
+                cmd.fail("windowed_smoke_begin needs HANABI_PROF=1: without it "
+                         "the backdrop counter reads zero however hard the "
+                         "field worked");
+                return;
+            }
+            hanabi::resize_drive::presented_probe_install();
+            WindowedSmokeState& state = windowed_smoke_state();
+            state = {true, std::chrono::steady_clock::now(),
+                     hanabi::resize_drive::presented_ms().size(),
+                     windowed_smoke_backdrop_installs()};
+            noted_content_sizes().clear();
+            cmd.consume();
+            return;
+        }
+        if (note || changed) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("note_content_size/expect_content_size_changed require a label");
+                return;
+            }
+            float w = 0, h = 0;
+            hanabi_native_content_size(&w, &h);
+            const int ww = static_cast<int>(w + 0.5f), hh = static_cast<int>(h + 0.5f);
+            if (note) {
+                noted_content_sizes()[cmd.arg(0)] = {ww, hh};
+                std::printf("[windowed-smoke] size %s=%dx%d\n", cmd.arg(0).c_str(), ww, hh);
+                std::fflush(stdout);
+                cmd.consume();
+                return;
+            }
+            const auto it = noted_content_sizes().find(cmd.arg(0));
+            if (it == noted_content_sizes().end()) {
+                cmd.fail(std::format("expect_content_size_changed: no size noted as '{}'",
+                                     cmd.arg(0)));
+                return;
+            }
+            const int margin = cmd.has_args(2) ? std::max(1, std::atoi(cmd.arg(1).c_str())) : 40;
+            if (std::abs(ww - it->second.first) >= margin ||
+                std::abs(hh - it->second.second) >= margin) {
+                std::printf("[windowed-smoke] moved %s %dx%d -> %dx%d\n",
+                            cmd.arg(0).c_str(), it->second.first, it->second.second, ww, hh);
+                std::fflush(stdout);
+                cmd.consume();
+                return;
+            }
+            if (cmd.frames_alive < kGiveUpFrame) {
+                cmd.retry();
+                return;
+            }
+            cmd.fail(std::format(
+                "expect_content_size_changed {}: the window is {}x{}, noted at {}x{} "
+                "-- it never moved by {} points, so whatever was supposed to resize "
+                "it didn't",
+                cmd.arg(0), ww, hh, it->second.first, it->second.second, margin));
+            return;
+        }
+        // windowed_smoke_expect
+        WindowedSmokeState& state = windowed_smoke_state();
+        if (!state.begun) {
+            cmd.fail("windowed_smoke_expect without windowed_smoke_begin");
+            return;
+        }
+        if (!cmd.has_args(3)) {
+            cmd.fail("windowed_smoke_expect requires seconds presented backdrop_installs");
+            return;
+        }
+        const double want_seconds = std::atof(cmd.arg(0).c_str());
+        const auto want_presented = static_cast<std::size_t>(std::atoi(cmd.arg(1).c_str()));
+        const auto want_backdrop =
+            static_cast<unsigned long long>(std::atoll(cmd.arg(2).c_str()));
+        // Let the drawables already handed over reach the screen.
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        const double elapsed = std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - state.at)
+                                   .count();
+        const std::size_t presented_all = hanabi::resize_drive::presented_ms().size();
+        const std::size_t presented =
+            presented_all > state.presented ? presented_all - state.presented : 0;
+        const unsigned long long backdrop =
+            windowed_smoke_backdrop_installs() - state.backdrop;
+        float w = 0, h = 0;
+        hanabi_native_content_size(&w, &h);
+        std::printf("[windowed-smoke] SUMMARY wall=%.3f presented=%zu "
+                    "presented_fps=%.2f backdrop_installed=%llu "
+                    "nested_frames_refused=%u final=%dx%d\n",
+                    elapsed, presented,
+                    elapsed > 0 ? static_cast<double>(presented) / elapsed : 0.0,
+                    backdrop, metal_nested_frames_refused(),
+                    static_cast<int>(w + 0.5f), static_cast<int>(h + 0.5f));
+        std::fflush(stdout);
+        if (elapsed < want_seconds || presented < want_presented ||
+            backdrop < want_backdrop) {
+            cmd.fail(std::format(
+                "windowed_smoke_expect: {:.3f}s, {} presented drawables and {} "
+                "backdrop installs, wanted at least {:.1f}s, {} and {} -- the "
+                "window wasn't really running",
+                elapsed, presented, backdrop, want_seconds, want_presented,
+                want_backdrop));
+            return;
+        }
+        cmd.consume();
     }
 };
 
@@ -6015,6 +6180,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleNativeDragResizeCommand>());
     sm.register_update_system(std::make_unique<HandleNativeKeyCommand>());
     sm.register_update_system(std::make_unique<HandleExpectContentSizeCommand>());
+    sm.register_update_system(std::make_unique<HandleWindowedSmokeCommand>());
     sm.register_update_system(std::make_unique<HandleCaptureReceiptCommand>());
     sm.register_update_system(std::make_unique<HandleCaptureMarkerCommand>());
     sm.register_update_system(std::make_unique<HandleNativeMenuInjectCommand>());
