@@ -317,6 +317,31 @@ static void test_a_send_arms_the_latch_once_and_the_stream_does_not_hold_it() {
     CHECK(!jumping.follow);
 }
 
+// Content grows by more than the overscan in one frame. The window is
+// already materialised at the new bottom, so the offset has to be the new
+// bottom too: a sentinel clamped against last frame's content size painted
+// the top spacer for a frame, and no scripted assertion can see a single
+// frame because every one of them retries.
+static void test_a_pin_writes_the_new_bottom_not_last_frames() {
+    std::printf("test_a_pin_writes_the_new_bottom_not_last_frames\n");
+    const float lastEnd = kEnd;              // where last frame clamped to
+    const float pinned = lastEnd + 2400.0f;  // a tall result just landed
+    const auto pin = m::transcript_scroll_write(true, false, pinned, pinned,
+                                                lastEnd, lastEnd);
+    CHECK(pin.offset == pinned);
+    CHECK(pin.target == pinned);
+    // An exact scroll lands both fields, wherever the glide was.
+    const auto jump = m::transcript_scroll_write(false, true, 12.0f, pinned,
+                                                 lastEnd, lastEnd - 400.0f);
+    CHECK(jump.offset == 12.0f && jump.target == 12.0f);
+    // A correction above the reader moves the target by the correction, so a
+    // wheel glide in flight keeps exactly the distance it had left.
+    const auto corrected = m::transcript_scroll_write(
+        false, false, 5200.0f, pinned, 5000.0f, 4600.0f);
+    CHECK(corrected.offset == 5200.0f);
+    CHECK(corrected.target == 4800.0f);
+}
+
 int main() {
     std::printf("=== follow latch ===\n");
     test_a_fresh_thread_opens_following();
@@ -331,6 +356,7 @@ int main() {
     test_a_short_thread_is_always_at_the_end();
     test_an_explicit_jump_outranks_the_pin();
     test_a_send_arms_the_latch_once_and_the_stream_does_not_hold_it();
+    test_a_pin_writes_the_new_bottom_not_last_frames();
 
     if (g_failures) {
         std::printf("%d failed\n", g_failures);

@@ -192,6 +192,32 @@ inline void note_streaming(FollowMemory& mem, bool streaming, bool ownsStream,
     mem.streaming = streaming;
 }
 
+// The offset and target a transcript build writes back.
+//
+// A pin writes the ledger's exact bottom, never a sentinel for a clamp to
+// bring home. The sentinel version clamped against LAST frame's content
+// size, while the window had already been materialised at the new bottom,
+// so content growing by more than the overscan in one frame -- a tall tool
+// result landing in a pane nobody is looking at -- painted one frame of
+// top spacer before the measure pass caught up. The measure pass still
+// clamps afterwards, against the content this frame actually laid out.
+//
+// An exact scroll (a jump, or an anchor seeded into a scroll view that was
+// showing something else) writes both fields. Anything else is a correction:
+// the offset takes the derived value and the target moves by the same
+// amount, so a wheel glide in flight keeps its remaining distance.
+struct ScrollWrite {
+    float offset = 0.0f;
+    float target = 0.0f;
+};
+inline ScrollWrite transcript_scroll_write(bool pin, bool exact, float derived,
+                                           float pinned, float offset,
+                                           float target) {
+    if (pin) return {pinned, pinned};
+    if (exact) return {derived, derived};
+    return {derived, target + (derived - offset)};
+}
+
 // The pane pinned itself to the end this frame and wrote both fields. Record
 // that as the new previous frame, so the pin is not read back as a scroll.
 inline void note_follow_pinned(FollowMemory& mem, float offset, float target) {

@@ -696,12 +696,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Floating "jump to bottom" button: a small circular down-chevron pinned
     // to the bottom-right of the transcript pane (just above the composer),
     // shown only when the user has scrolled up. Clicking snaps the transcript
-    // scroll to the newest message (sets the scroll entity's offset to its
-    // content end). paneBottomY = the y of the transcript scroll's bottom edge.
+    // scroll to the newest message. paneBottomY = the y of the transcript
+    // scroll's bottom edge; pinnedY is the ledger's exact bottom this frame,
+    // because a sentinel would clamp against last frame's content size.
     static void jump_to_bottom_button(UIContext<InputAction>& ctx,
                                       Entity& parent, Entity& scrollEnt,
                                       AppComponent& app, Pane& pane,
-                                      float paneW, float paneBottomY) {
+                                      float paneW, float paneBottomY,
+                                      float pinnedY) {
         const float d = 30.0f;
         const float bx = paneW - d - 20.0f;   // right inset
         const float by = paneBottomY - d - 14.0f;  // sit above the composer
@@ -735,11 +737,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("jump_to_bottom"));
         if (btn && scrollEnt.has<afterhours::ui::HasScrollView>()) {
             auto& sv = scrollEnt.get<afterhours::ui::HasScrollView>();
-            sv.scroll_offset.y = 1e9f;
-            hanabi::set_scroll_target_y(sv, 1e9f);  // sync (smooth-scroll patch)
-            sv.clamp_scroll();
+            sv.scroll_offset.y = pinnedY;
+            hanabi::set_scroll_target_y(sv, pinnedY);
             model::FollowMemory& latch = seeded_latch(model::pane_states().touch(
                 model::pane_key(pane_index(app, pane), pane.openSession->summary.id)));
+            latch.follow = true;  // asking for the bottom means following it
             model::note_follow_pinned(latch, sv.scroll_offset.y,
                                       sv.scroll_target.y);
             app.focusedPane = pane_index(app, pane);
@@ -5604,11 +5606,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         //     new messages arrive. A send starting arms that latch once; the
         //     stream itself doesn't hold it.
         //   * If the user scrolled UP, leave their position alone.
-        // scrollBottomPending is cleared only once we've actually pinned
-        // against REAL laid-out content (content_size known) — the first render
-        // frame after an open has no content_size yet, so clearing on frame 0
-        // would clamp 1e9 against a stale height and never reach the true
-        // bottom (the old s_bottomedId bug).
+        // scrollBottomPending is cleared only once the content has really
+        // been laid out. The ledger's bottom is exact before that, but the
+        // request costs nothing to hold for the frame, and clearing it late
+        // is what keeps a fast switch from dropping another thread's open.
         const std::string curId = pane.openSession->summary.id;
         const bool wantOpenBottom = (pane.scrollBottomPending == curId);
 
@@ -5829,19 +5830,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (scroll.ent().has<afterhours::ui::HasScrollView>() && n > 0) {
             auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
             const float derived = ledgerOriginY + led.scroll_for(anchor, viewH);
-            const float correction = derived - sv.scroll_offset.y;
-            if (pinBottom) {
-                sv.scroll_offset.y = 1e9f;
-                hanabi::set_scroll_target_y(sv, 1e9f);
-                sv.unbuilt_content_size.y = 0.0f;
-            } else if (s_scrollOverride) {
-                sv.scroll_offset.y = derived;
-                hanabi::set_scroll_target_y(sv, derived);
-            } else if (correction != 0.0f) {
-                sv.scroll_offset.y = derived;
-                sv.scroll_target.y += correction;
-            }
-            scrollY = pinBottom ? ledgerOriginY + led.pinned_bottom_top(viewH) : derived;
+            const float pinned = ledgerOriginY + led.pinned_bottom_top(viewH);
+            const model::ScrollWrite write = model::transcript_scroll_write(
+                pinBottom, s_scrollOverride, derived, pinned, sv.scroll_offset.y,
+                sv.scroll_target.y);
+            sv.scroll_offset.y = write.offset;
+            hanabi::set_scroll_target_y(sv, write.target);
+            if (pinBottom) sv.unbuilt_content_size.y = 0.0f;
+            scrollY = write.offset;
         }
         if (hanabi::mprobe::on())
             for (std::size_t r = win.first; r < win.last; ++r)
@@ -6012,9 +6008,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
         if (pinBottom && scroll.ent().has<afterhours::ui::HasScrollView>()) {
             auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
-            sv.clamp_scroll();
-            // Both fields, so the next frame does not read our own pin back as
-            // a gesture — on either of the two signals the latch watches.
+            // No clamp here: the scroll view still holds last frame's content
+            // size, and the measure pass after this build clamps against the
+            // content this frame laid out. Both fields, so the next frame
+            // does not read our own pin back as a gesture — on either of the two signals the latch watches.
             model::note_follow_pinned(latch, sv.scroll_offset.y,
                                       sv.scroll_target.y);
         }
@@ -6047,7 +6044,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // absolutely positioned, above the scroll content.)
         if (!pinBottom && !atBottom && contentH > viewH + 40.0f) {
             jump_to_bottom_button(ctx, parent, scroll.ent(), app, pane, paneW,
-                                  46.0f + listH);
+                                  46.0f + listH,
+                                  ledgerOriginY + led.pinned_bottom_top(viewH));
         }
 
         // Top "loading older" pill: a small centered spinner + caption pinned
