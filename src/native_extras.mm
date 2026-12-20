@@ -842,9 +842,21 @@ enum class SpotlightState {
     Indexing,
     Ready,
     Error,
+    PersistentError,
 };
 
 static std::atomic<SpotlightState> g_spotlight_state{SpotlightState::Idle};
+
+// Spotlight's own "never" answers: a malformed item, a wrong client state,
+// a spent quota, or no index on this account. Anything else may pass, so the
+// retry gate only stops for good on these.
+static bool spotlight_refusal_is_persistent(NSError* error) {
+    if (![error.domain isEqualToString:CSIndexErrorDomain]) return false;
+    return error.code == CSIndexErrorCodeInvalidItemError ||
+           error.code == CSIndexErrorCodeInvalidClientStateError ||
+           error.code == CSIndexErrorCodeQuotaExceeded ||
+           error.code == CSIndexErrorCodeIndexingUnsupported;
+}
 
 static NSString* spotlight_manifest_key(void) {
     return [NSString stringWithUTF8String:product_branding::kSpotlightManifestKey];
@@ -878,24 +890,56 @@ void native_spotlight_sync(const NativeSpotlightItem* items, int count) {
             NSString* title = items[i].title == nullptr
                 ? @"Untitled thread"
                 : [NSString stringWithUTF8String:items[i].title];
-            NSString* preview = items[i].preview == nullptr
-                ? @""
-                : [NSString stringWithUTF8String:items[i].preview];
             NSString* url = items[i].url == nullptr
                 ? @""
                 : [NSString stringWithUTF8String:items[i].url];
             CSSearchableItemAttributeSet* attributes =
                 [[[CSSearchableItemAttributeSet alloc]
-                    initWithContentType:UTTypeText] autorelease];
+                    initWithContentType:UTTypeContent] autorelease];
             attributes.title = title;
             attributes.displayName = title;
-            attributes.contentDescription = preview;
+            // A date, never a preview: this is what tells two similarly named
+            // threads apart without putting conversation content in a
+            // system-wide index.
+            if (items[i].updated_at > 0) {
+                NSDateFormatter* formatter = [[[NSDateFormatter alloc] init] autorelease];
+                formatter.dateStyle = NSDateFormatterMediumStyle;
+                formatter.timeStyle = NSDateFormatterShortStyle;
+                attributes.contentDescription = [formatter
+                    stringFromDate:[NSDate dateWithTimeIntervalSince1970:
+                                               static_cast<NSTimeInterval>(items[i].updated_at)]];
+            }
             if (url.length > 0) attributes.contentURL = [NSURL URLWithString:url];
             CSSearchableItem* item = [[[CSSearchableItem alloc]
                 initWithUniqueIdentifier:unique
                         domainIdentifier:spotlight_domain()
                             attributeSet:attributes] autorelease];
             [searchable addObject:item];
+            [current addObject:unique];
+        }
+
+        // The standing result that starts a conversation. It is an action,
+        // so its title says what Return does and its content type is not the
+        // one conversations use. The identifier is reserved in a shape no
+        // session id takes, and it rides every sync so the manifest sweep
+        // cannot retract it.
+        {
+            NSString* unique = [spotlight_domain() stringByAppendingString:@".new-conversation"];
+            CSSearchableItemAttributeSet* attributes =
+                [[[CSSearchableItemAttributeSet alloc]
+                    initWithContentType:UTTypeItem] autorelease];
+            NSString* app = [NSString stringWithUTF8String:product_branding::kAppName];
+            attributes.title = [NSString stringWithFormat:@"New %@ Conversation", app];
+            attributes.displayName = attributes.title;
+            attributes.contentDescription =
+                [NSString stringWithFormat:@"Start a new conversation in %@", app];
+            attributes.keywords = @[ [app lowercaseString], @"agent", @"chat", @"new conversation" ];
+            attributes.contentURL = [NSURL URLWithString:
+                [NSString stringWithFormat:@"%s://new", product_branding::kUrlScheme]];
+            [searchable addObject:[[[CSSearchableItem alloc]
+                                       initWithUniqueIdentifier:unique
+                                               domainIdentifier:spotlight_domain()
+                                                   attributeSet:attributes] autorelease]];
             [current addObject:unique];
         }
 
@@ -911,12 +955,14 @@ void native_spotlight_sync(const NativeSpotlightItem* items, int count) {
         CSSearchableIndex* index = [CSSearchableIndex defaultSearchableIndex];
         dispatch_group_t group = dispatch_group_create();
         auto failed = std::make_shared<std::atomic<bool>>(false);
+        auto persistent = std::make_shared<std::atomic<bool>>(false);
         if (removed.count > 0) {
             dispatch_group_enter(group);
             [index deleteSearchableItemsWithIdentifiers:removed
                                       completionHandler:^(NSError* error) {
                 if (error != nil) {
                     failed->store(true);
+                    if (spotlight_refusal_is_persistent(error)) persistent->store(true);
                     NSLog(@"native_extras: Spotlight delete failed: %@",
                           error.localizedDescription);
                 }
@@ -931,6 +977,7 @@ void native_spotlight_sync(const NativeSpotlightItem* items, int count) {
             [index indexSearchableItems:batch completionHandler:^(NSError* error) {
                 if (error != nil) {
                     failed->store(true);
+                    if (spotlight_refusal_is_persistent(error)) persistent->store(true);
                     NSLog(@"native_extras: Spotlight index failed: %@",
                           error.localizedDescription);
                 }
@@ -939,7 +986,10 @@ void native_spotlight_sync(const NativeSpotlightItem* items, int count) {
         }
         dispatch_group_notify(group, dispatch_get_main_queue(), ^{
             if (failed->load()) {
-                g_spotlight_state.store(SpotlightState::Error);
+                // The manifest stays where it was, so a refused retraction is
+                // still owed on the retry rather than forgotten.
+                g_spotlight_state.store(persistent->load() ? SpotlightState::PersistentError
+                                                           : SpotlightState::Error);
                 return;
             }
             [[NSUserDefaults standardUserDefaults]
@@ -952,6 +1002,26 @@ void native_spotlight_sync(const NativeSpotlightItem* items, int count) {
         dispatch_release(group);
 #endif
     }
+}
+
+int native_spotlight_state(void) {
+    return static_cast<int>(g_spotlight_state.load());
+}
+
+void native_spotlight_clear(void) {
+    if (!hanabi_is_bundled()) return;
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:spotlight_manifest_key()];
+    g_spotlight_state.store(SpotlightState::Indexing);
+    [[CSSearchableIndex defaultSearchableIndex]
+        deleteSearchableItemsWithDomainIdentifiers:@[ spotlight_domain() ]
+                                 completionHandler:^(NSError* error) {
+        g_spotlight_state.store(error == nil ? SpotlightState::Ready
+                                             : (spotlight_refusal_is_persistent(error)
+                                                    ? SpotlightState::PersistentError
+                                                    : SpotlightState::Error));
+        if (error != nil)
+            NSLog(@"native_extras: Spotlight clear failed: %@", error.localizedDescription);
+    }];
 }
 
 static const char* notification_state_text(NotificationState state) {
@@ -973,6 +1043,7 @@ static const char* spotlight_state_text(SpotlightState state) {
         case SpotlightState::Indexing: return "indexing";
         case SpotlightState::Ready: return "ready";
         case SpotlightState::Error: return "error";
+        case SpotlightState::PersistentError: return "refused";
     }
 }
 
@@ -1050,6 +1121,17 @@ static std::string parse_scheme_url(NSString* url, const char* host) {
     return value == nullptr ? std::string() : std::string(value);
 }
 
+static std::atomic<bool> g_pending_open_new{false};
+
+bool native_take_open_new(void) { return g_pending_open_new.exchange(false); }
+
+static bool parse_new_url(NSString* url) {
+    if (url == nil) return false;
+    const std::string s([url UTF8String] ? [url UTF8String] : "");
+    const std::string scheme = product_branding::kUrlScheme;
+    return s == scheme + "://new" || s == scheme + "://new/" || s == scheme + ":new";
+}
+
 static std::mutex g_open_settings_mu;
 static std::string g_pending_open_settings;
 
@@ -1083,6 +1165,11 @@ bool native_take_open_settings(char* out, int cap) {
     (void)reply;
     NSString* urlStr =
         [[event paramDescriptorForKeyword:keyDirectObject] stringValue];
+    if (parse_new_url(urlStr)) {
+        g_pending_open_new.store(true);
+        [NSApp activateIgnoringOtherApps:YES];
+        return;
+    }
     if (std::string pane = parse_scheme_url(urlStr, "settings");
         !pane.empty()) {
         set_pending_open_settings(pane);
@@ -1106,6 +1193,7 @@ static HanabiURLHandler* g_url_handler = nil;
 void native_simulate_open_url(const char* url) {
     if (url == nullptr) return;
     NSString* value = [NSString stringWithUTF8String:url];
+    if (parse_new_url(value)) g_pending_open_new.store(true);
     set_pending_open_settings(parse_scheme_url(value, "settings"));
     set_pending_open_thread(parse_scheme_url(value, "thread"));
 }

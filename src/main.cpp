@@ -752,7 +752,7 @@ static void app_frame_body() {
         }
         if (const char* sid = std::getenv("HANABI_SPOTLIGHT_TEST"); sid && *sid) {
             if (std::string(sid) == "clear") {
-                native_spotlight_sync(nullptr, 0);
+                native_spotlight_clear();
             } else {
                 const std::string url =
                     std::string(product_branding::kUrlScheme) + "://thread/" +
@@ -760,9 +760,7 @@ static void app_frame_body() {
                 const std::string title =
                     std::string(product_branding::kAppName) +
                     " Spotlight verification";
-                const NativeSpotlightItem item{
-                    sid, title.c_str(), "Local-only packaged-app indexing check",
-                    url.c_str()};
+                const NativeSpotlightItem item{sid, title.c_str(), 0, url.c_str()};
                 native_spotlight_sync(&item, 1);
             }
         }
@@ -819,6 +817,16 @@ static void app_frame_body() {
                 a.requestOpenTab =
                     ecs::model::surface_tab_id(ecs::model::Surface::Settings);
                 a.requestOpenTabKeep = true;
+                metal_activate_app();
+            }
+        }
+        if (native_take_open_new()) {
+            nativeWake = true;
+            auto q = afterhours::EntityQuery({.force_merge = true})
+                         .whereHasComponent<ecs::AppComponent>()
+                         .gen();
+            if (!q.empty()) {
+                q[0].get().get<ecs::AppComponent>().requestNewTask = true;
                 metal_activate_app();
             }
         }
@@ -1071,21 +1079,23 @@ static void app_frame_body() {
 
             if (app.listState == ecs::LoadState::Loaded &&
                 app.backend_label != "mock" && app.backend_label != "none") {
-                const auto catalog = hanabi::spotlight::make_catalog(app.sessions);
+                const auto catalog = hanabi::spotlight::make_catalog(
+                    app.sessions, api::disk_cache::known_sensitive_ids());
                 const size_t sig = hanabi::spotlight::signature(catalog);
-                static bool indexed = false;
-                static size_t lastIndexSig = 0;
-                if (!indexed || sig != lastIndexSig) {
+                static hanabi::spotlight::SyncGate gate;
+                if (gate.should_sync(
+                        sig, now_epoch_seconds(),
+                        static_cast<hanabi::spotlight::SyncOutcome>(
+                            native_spotlight_state()))) {
                     std::vector<NativeSpotlightItem> native_items;
                     native_items.reserve(catalog.size());
                     for (const auto& item : catalog) {
                         native_items.push_back({item.id.c_str(), item.title.c_str(),
-                                                item.preview.c_str(), item.url.c_str()});
+                                                static_cast<long long>(item.updated_at),
+                                                item.url.c_str()});
                     }
                     native_spotlight_sync(native_items.data(),
                                           static_cast<int>(native_items.size()));
-                    indexed = true;
-                    lastIndexSig = sig;
                 }
             }
 

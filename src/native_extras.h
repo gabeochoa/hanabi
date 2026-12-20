@@ -29,9 +29,10 @@
 //      immediate-mode core can hold in app state and draw from.
 //
 //   3. Spotlight catalog sync. The bundled app indexes the current bounded
-//      session catalog with title, preview, and hanabi:// deep link metadata,
-//      updates changed rows, and removes identifiers that left the catalog. The
-//      bare developer executable stays a safe no-op.
+//      session catalog by title and date, with a hanabi:// deep link, and
+//      never a preview. It updates changed rows and removes identifiers
+//      that left the catalog, which is also what retracts what an older
+//      build indexed. The bare developer executable stays a safe no-op.
 //
 // -------------------------------------------------------------------------
 // CHOSEN GLOBAL HOTKEY CHORD:  Cmd + Shift + N
@@ -139,14 +140,24 @@ void native_notify(const char* title, const char* body, const char* thread_id,
 typedef struct NativeSpotlightItem {
     const char* id;
     const char* title;
-    const char* preview;
+    long long updated_at;  // unix seconds; drawn as the result's date
     const char* url;
 } NativeSpotlightItem;
 
-// Reconciles the app's complete bounded catalog. Existing identifiers update in
-// place, missing identifiers are deleted, and no network is touched. A bare
-// developer executable remains a no-op.
+// Reconciles the app's complete bounded catalog, plus the standing
+// new-conversation result. Existing identifiers update in place, missing
+// identifiers are deleted, and no network is touched. A bare developer
+// executable remains a no-op.
 void native_spotlight_sync(const NativeSpotlightItem* items, int count);
+
+// Where the last sync stands: 0 idle, 1 not bundled, 2 indexing, 3 ready,
+// 4 refused, 5 refused for good (Spotlight's own "never" answers). The
+// frame loop's retry gate reads this, because a retraction that was refused
+// is still owed.
+int native_spotlight_state(void);
+
+// Retract everything this app indexed, standing result included.
+void native_spotlight_clear(void);
 
 // Copies a one-line bundle / notification / Spotlight status into `out`.
 void native_integration_status(char* out, int cap);
@@ -174,6 +185,9 @@ bool native_take_open_thread(char* out, int cap);
 // A slug this build does not know still opens Settings, on the pane the
 // reader was last on, rather than doing nothing.
 bool native_take_open_settings(char* out, int cap);
+
+// The standing Spotlight result's half: <scheme>://new starts a conversation.
+bool native_take_open_new(void);
 
 // ---- 6. Attachments: clipboard paste + file drop ---------------------------
 //
