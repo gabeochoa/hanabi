@@ -16219,14 +16219,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // by the span builder itself, so what the caption reports is what the draw
     // was handed rather than a second run of the scanner.
     struct SyntaxAudit {
-        int kw = 0, ty = 0, str = 0, com = 0, num = 0;
+        int kw = 0, ty = 0, str = 0, com = 0, num = 0, pr = 0;
         // No spaces: `assert_ui name text=<value>` splits its arguments on
         // whitespace and cannot be given a value that contains any
         // (afterhours_gaps.md #61), so a spaced caption is unassertable.
         std::string summary() const {
             return "kw" + std::to_string(kw) + "/ty" + std::to_string(ty) +
                    "/str" + std::to_string(str) + "/com" +
-                   std::to_string(com) + "/num" + std::to_string(num);
+                   std::to_string(com) + "/num" + std::to_string(num) +
+                   "/pr" + std::to_string(pr);
         }
     };
 
@@ -16255,6 +16256,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     case hanabi::syntax::Tok::String: ++audit->str; break;
                     case hanabi::syntax::Tok::Comment: ++audit->com; break;
                     case hanabi::syntax::Tok::Number: ++audit->num; break;
+                    // A shell variable is its own token now, and the audit
+                    // has to say so: without this the caption only showed
+                    // the string splitting around it, which reads the same
+                    // as a scanner that lost the variable.
+                    case hanabi::syntax::Tok::Property: ++audit->pr; break;
                     default: break;
                 }
             }
@@ -16812,7 +16818,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // to give up its width — a child that overflows a NoWrap row warns
             // every frame, and that spam is a real cost even in a test build.
             const float auditW =
-                hanabi::test_hooks::syntax_audit() ? 110.0f : 0.0f;
+                hanabi::test_hooks::syntax_audit() ? 160.0f : 0.0f;
             const float barContent = (blockW > 0.0f ? blockW : 698.0f) - 10.0f - 20.0f;
             float spacerW = barContent - (diffCard ? 260.0f : 120.0f) - wrapW - copyW - auditW;
             if (spacerW < 0.0f) spacerW = 0.0f;

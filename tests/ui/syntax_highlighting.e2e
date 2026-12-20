@@ -20,14 +20,15 @@ require_thread rcode
 
 expect_text "show me the retry helper"
 
-# JSON: three quoted keys, two numbers, one literal (true), no comments.
-assert_ui code_block_audit_JSON text=kw0/ty1/str3/com0/num2
+# JSON: three quoted keys, two numbers, and true as one of the
+# language's own words rather than a type somebody declared. No comments.
+assert_ui code_block_audit_JSON text=kw1/ty0/str3/com0/num2/pr0
 # ...and colouring it did not eat or reorder a character of it.
 expect_text "cap_ms"
 
 # An unknown language colours NOTHING rather than guessing with another
 # language's keywords.
-assert_ui code_block_audit_WAT text=kw0/ty0/str0/com0/num0
+assert_ui code_block_audit_WAT text=kw0/ty0/str0/com0/num0/pr0
 
 # Home takes the transcript to the top, where the other three blocks are.
 key HOME
@@ -35,11 +36,15 @@ wait_frames 20
 
 # Python: def/return, a # comment, four numbers — and a docstring that opens on
 # one line and closes on the next, which is two string runs.
-assert_ui code_block_audit_PYTHON text=kw2/ty0/str2/com1/num4
+assert_ui code_block_audit_PYTHON text=kw2/ty0/str2/com1/num4/pr0
 
 # C++: three int types beside const/return, and a block comment spanning two
 # lines — two comment runs, same carried state.
-assert_ui code_block_audit_CPP text=kw2/ty3/str0/com2/num2
+assert_ui code_block_audit_CPP text=kw2/ty3/str0/com2/num2/pr0
 
-# Shell: for/in/do/done, a # comment, a quoted argument.
-assert_ui code_block_audit_BASH text=kw4/ty2/str1/com1/num3
+# Shell: for/in/do/done, a # comment, and "$shard" as two string runs
+# around one property. The property count is the point: the reference
+# paints the moving part of a command as itself rather than letting it
+# hide in the string, and a string count alone can't tell that from a
+# variable the scanner dropped.
+assert_ui code_block_audit_BASH text=kw4/ty2/str2/com1/num3/pr1
