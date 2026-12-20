@@ -179,6 +179,33 @@ bool content_matches(const std::string& id, const std::string& lowerQuery);
 void invalidate_content_index();
 std::uint64_t content_generation();
 
+// --- Search digests: words without the transcript ------------------------
+//
+// The backfill reads conversations this Mac never opened so search can
+// find them, and almost none of a journal is worth keeping: tool stdout,
+// images and framing are most of it. What lands here is the searchable
+// text and the cursor it was read through, one small file a session plus
+// an append-only manifest, under the same admission check as a transcript.
+// A session somebody opens still gets the real transcript; this never
+// writes one, because a full copy of a conversation nobody read is disk
+// spent on a screen that may never be drawn.
+struct SearchDigestMark {
+    std::uint64_t cursor = 0;
+    std::int64_t head_seq = 0;
+};
+// Every mark this cache holds, loaded once and kept current in memory.
+std::unordered_map<std::string, SearchDigestMark> search_digest_marks();
+// Whether the digest already covers `id` through `head_seq`.
+bool search_digest_current(const std::string& id, std::int64_t head_seq);
+std::uint64_t search_digest_cursor(const std::string& id);
+// Append the words read since the cursor and record how far the read got.
+// An empty harvest still advances the mark, or a session of pure tool
+// noise is re-fetched on every launch forever. False when storage refuses.
+bool record_search_digest(const SessionSummary& session, const std::string& text,
+                          std::uint64_t cursor, std::int64_t head_seq);
+std::optional<std::string> load_search_digest(const std::string& id);
+void erase_search_digest(const std::string& id);
+
 // --- Introspection / maintenance (for the settings screen) --------------
 // total_bytes(): sum of the byte sizes of every cache file under cache_dir()
 // (sessions.json + every tx_*.json in the ACTIVE namespace). Cheap stat walk,

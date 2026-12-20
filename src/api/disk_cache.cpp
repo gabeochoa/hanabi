@@ -187,6 +187,11 @@ json to_json(const SessionSummary& s) {
     if (s.control_modes) out["control_modes"] = *s.control_modes;
     if (s.last_event_unix_ms) out["last_event_unix_ms"] = *s.last_event_unix_ms;
     if (s.last_run_complete_unix_ms) out["last_run_complete_unix_ms"] = *s.last_run_complete_unix_ms;
+    out["last_seq"] = s.last_seq;
+    if (s.working_descendants) out["working_descendants"] = *s.working_descendants;
+    if (s.parked_descendants) out["parked_descendants"] = *s.parked_descendants;
+    if (!s.parked_wait.empty()) out["parked_wait"] = s.parked_wait;
+    if (s.parked_since_unix_ms) out["parked_since_unix_ms"] = *s.parked_since_unix_ms;
     return out;
 }
 
@@ -226,6 +231,13 @@ SessionSummary summary_from_json(const json& j) {
     }
     s.last_event_unix_ms = wire_clock::read_ms(j, "last_event_unix_ms");
     s.last_run_complete_unix_ms = wire_clock::read_ms(j, "last_run_complete_unix_ms");
+    s.last_seq = j.value("last_seq", (int64_t)0);
+    if (j.contains("working_descendants") && j["working_descendants"].is_number_integer())
+        s.working_descendants = j["working_descendants"].get<int>();
+    if (j.contains("parked_descendants") && j["parked_descendants"].is_number_integer())
+        s.parked_descendants = j["parked_descendants"].get<int>();
+    s.parked_wait = j.value("parked_wait", "");
+    s.parked_since_unix_ms = wire_clock::read_ms(j, "parked_since_unix_ms");
     return s;
 }
 
@@ -678,6 +690,7 @@ std::unordered_set<std::string> known_sensitive_ids() {
 void erase_cached_transcript(const std::string& id) {
     if (id.empty()) return;
     drop_queued_transcript(id);
+    erase_search_digest(id);  // words are content too
     const std::string path = transcript_file(id);
     if (!path.empty()) {
         std::error_code ec;
@@ -1284,6 +1297,144 @@ int export_all_markdown(const std::string& dst) {
     return written;
 }
 
+// ---- search digests (see disk_cache.h) -------------------------------------
+
+namespace {
+
+struct DigestStore {
+    std::mutex mu;
+    std::string dir;
+    std::unordered_map<std::string, SearchDigestMark> marks;
+    bool loaded = false;
+};
+DigestStore& digest_store() {
+    static auto* store = new DigestStore;
+    return *store;
+}
+std::string digest_file(const std::string& id) {
+    const std::string dir = cache_dir();
+    return dir.empty() ? "" : (fs::path(dir) / ("search_" + safe_name(id) + ".txt")).string();
+}
+std::string digest_manifest(const std::string& dir) {
+    return dir.empty() ? "" : (fs::path(dir) / "search_digests.log").string();
+}
+
+// The lock is held. The manifest is one line a record, last line wins, so
+// recording a session is an append rather than a rewrite of every mark
+// the cache holds. It compacts itself on load once the lines outgrow the
+// marks by enough to matter.
+void load_digests_locked(DigestStore& store) {
+    const std::string dir = cache_dir();
+    if (store.loaded && store.dir == dir) return;
+    store.dir = dir;
+    store.marks.clear();
+    store.loaded = true;
+    if (dir.empty()) return;
+    std::ifstream in(digest_manifest(dir));
+    std::string line;
+    std::size_t lines = 0;
+    while (std::getline(in, line)) {
+        ++lines;
+        const json entry = json::parse(line, nullptr, false);
+        if (entry.is_discarded() || !entry.is_object()) continue;
+        const std::string id = entry.value("id", "");
+        if (id.empty()) continue;
+        if (entry.value("gone", false)) { store.marks.erase(id); continue; }
+        store.marks[id] = SearchDigestMark{entry.value("cursor", std::uint64_t{0}),
+                                           entry.value("head", std::int64_t{0})};
+    }
+    if (lines > store.marks.size() * 2 + 1000 && ensure_dir(dir)) {
+        std::string out;
+        for (const auto& [id, mark] : store.marks)
+            out += json{{"id", id}, {"cursor", mark.cursor}, {"head", mark.head_seq}}.dump() + "\n";
+        write_file(digest_manifest(dir), out);
+    }
+}
+
+void append_digest_line_locked(DigestStore& store, const json& entry) {
+    if (store.dir.empty() || !ensure_dir(store.dir)) return;
+    std::ofstream out(digest_manifest(store.dir), std::ios::app);
+    out << entry.dump() << '\n';
+}
+
+}  // namespace
+
+std::unordered_map<std::string, SearchDigestMark> search_digest_marks() {
+    DigestStore& store = digest_store();
+    std::lock_guard<std::mutex> lk(store.mu);
+    load_digests_locked(store);
+    return store.marks;
+}
+
+bool search_digest_current(const std::string& id, std::int64_t head_seq) {
+    DigestStore& store = digest_store();
+    std::lock_guard<std::mutex> lk(store.mu);
+    load_digests_locked(store);
+    const auto it = store.marks.find(id);
+    return it != store.marks.end() && it->second.head_seq >= head_seq;
+}
+
+std::uint64_t search_digest_cursor(const std::string& id) {
+    DigestStore& store = digest_store();
+    std::lock_guard<std::mutex> lk(store.mu);
+    load_digests_locked(store);
+    const auto it = store.marks.find(id);
+    return it == store.marks.end() ? 0 : it->second.cursor;
+}
+
+bool record_search_digest(const SessionSummary& session, const std::string& text,
+                          std::uint64_t cursor, std::int64_t head_seq) {
+    if (session_admission(session) == Admission::Refused) {
+        erase_cached_transcript(session.id);
+        return false;
+    }
+    DigestStore& store = digest_store();
+    std::lock_guard<std::mutex> lk(store.mu);
+    load_digests_locked(store);
+    if (store.dir.empty() || !ensure_dir(store.dir)) return false;
+    if (!text.empty()) {
+        std::ofstream out(digest_file(session.id), std::ios::app);
+        if (!out.good()) return false;
+        out << text;
+        if (text.back() != '\n') out << '\n';
+        note_cache_bytes_written(text.size());
+    }
+    store.marks[session.id] = SearchDigestMark{cursor, head_seq};
+    append_digest_line_locked(
+        store, json{{"id", session.id}, {"cursor", cursor}, {"head", head_seq}});
+    invalidate_content_index();
+    return true;
+}
+
+std::optional<std::string> load_search_digest(const std::string& id) {
+    if (known_sensitive(id)) return std::nullopt;
+    {
+        DigestStore& store = digest_store();
+        std::lock_guard<std::mutex> lk(store.mu);
+        load_digests_locked(store);
+        if (store.marks.count(id) == 0) return std::nullopt;
+    }
+    std::ifstream in(digest_file(id));
+    if (!in.good()) return std::nullopt;
+    return std::string((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+}
+
+void erase_search_digest(const std::string& id) {
+    DigestStore& store = digest_store();
+    {
+        std::lock_guard<std::mutex> lk(store.mu);
+        load_digests_locked(store);
+        if (store.marks.erase(id) != 0)
+            append_digest_line_locked(store, json{{"id", id}, {"gone", true}});
+    }
+    const std::string path = digest_file(id);
+    if (!path.empty()) {
+        std::error_code ec;
+        fs::remove(path, ec);
+    }
+}
+
 // ---- local full-text search (local-first idea #3) -----------------------
 
 // The answer, remembered, because the caller asks this EVERY FRAME.
@@ -1317,12 +1468,14 @@ std::string g_match_query;        // the query g_match_cache holds answers for
 std::uint64_t g_match_gen = 0;    // the generation those answers were taken at
 std::unordered_map<std::string, bool> g_match_cache;
 
+bool scan_digest(const std::string& id, const std::string& lowerQuery);
+
 // Does `id`'s cached transcript contain `lowerQuery`? The uncached body.
 bool scan_transcript(const std::string& id, const std::string& lowerQuery) {
     const std::string path = transcript_file(id);
     if (path.empty()) return false;
     std::ifstream in(path);
-    if (!in.good()) return false;
+    if (!in.good()) return scan_digest(id, lowerQuery);
     // Search the message TEXT, not the document.
     //
     // This used to lowercase the whole file and call find() on it, with the
@@ -1341,7 +1494,28 @@ bool scan_transcript(const std::string& id, const std::string& lowerQuery) {
     // above absorbs the same cost it always did.
     const std::string blob((std::istreambuf_iterator<char>(in)),
                            std::istreambuf_iterator<char>());
-    return hanabi::search::json_field_contains(blob, "text", lowerQuery);
+    if (hanabi::search::json_field_contains(blob, "text", lowerQuery))
+        return true;
+    return scan_digest(id, lowerQuery);
+}
+
+// The backfill's words, for a thread whose transcript this Mac does not
+// hold (or holds only the tail of). Plain text, folded in place.
+bool scan_digest(const std::string& id, const std::string& lowerQuery) {
+    const auto text = load_search_digest(id);
+    if (!text || text->size() < lowerQuery.size()) return false;
+    const auto lower = [](unsigned char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<unsigned char>(c - 'A' + 'a') : c;
+    };
+    for (std::size_t i = 0; i + lowerQuery.size() <= text->size(); ++i) {
+        std::size_t j = 0;
+        while (j < lowerQuery.size() &&
+               lower(static_cast<unsigned char>((*text)[i + j])) ==
+                   static_cast<unsigned char>(lowerQuery[j]))
+            ++j;
+        if (j == lowerQuery.size()) return true;
+    }
+    return false;
 }
 }  // namespace
 
@@ -1389,7 +1563,10 @@ namespace {
 // Used to bound total_bytes()/wipe_all() to OUR files, never anything else a
 // user might have dropped in the dir.
 bool is_cache_file(const std::string& name) {
-    if (name == "sessions.json") return true;
+    if (name == "sessions.json" || name == "search_digests.log") return true;
+    if (name.rfind("search_", 0) == 0 && name.size() > 4 &&
+        name.substr(name.size() - 4) == ".txt")
+        return true;
     return name.rfind("tx_", 0) == 0 && name.size() > 5 &&
            name.substr(name.size() - 5) == ".json";
 }
@@ -1466,6 +1643,13 @@ std::uint64_t epoch() {
 WipeResult wipe_all_report() {
     discard_transcript_writes();  // a queued write must not resurrect what is cleared
     discard_session_writes();
+    {
+        DigestStore& store = digest_store();
+        std::lock_guard<std::mutex> lk(store.mu);
+        store.marks.clear();
+        store.loaded = true;
+        store.dir = cache_dir();
+    }
     g_epoch.fetch_add(1, std::memory_order_relaxed);
     invalidate_content_index();  // the corpus changed under the search memo
     const std::uint64_t before = total_bytes();

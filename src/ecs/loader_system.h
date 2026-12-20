@@ -30,6 +30,8 @@
 #include "transcript_reconcile.h"
 #include "pane_state.h"
 #include "ui_imports.h"
+#include "../native_extras.h"
+#include <thread>
 
 namespace ecs {
 
@@ -957,6 +959,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         if (app.requestListRefresh && !app.listPending) {
             app.requestListRefresh = false;
             app.listPending = true;
+            app.lastCatalogReadBegan = steady_now();
             app.inbox.launch_read(app.client);
             // STALE-WHILE-REVALIDATE: if we don't have a list yet, paint the
             // last-known list from disk IMMEDIATELY so a slow-network launch
@@ -1045,6 +1048,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     app.listError.clear();
                     app.listFailureNoticed = false;
                     app.liveListSeen = true;
+                    on_catalog_landed(app);
                     // Persist the fresh list for the next launch's instant paint.
                     if (disk_cache_enabled(app))
                         api::disk_cache::save_sessions_async(
@@ -1942,6 +1946,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
 
         drive_stream(app);
         drive_load_older(app);
+        drive_catalog_liveness(app);
         sync_subscriptions(app);
         drive_live_events(app);
         drive_ask_refresh(app, dt);
@@ -2578,6 +2583,533 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     // (the visible transcript updates live). Never blocks the UI thread
     // (futures polled here). Subscriptions themselves are opened/reaped by
     // sync_subscriptions().
+    // ---- Catalog liveness, warming and the backfill ------------------------
+    //
+    // The feed carries rows between polls; the poll stays the floor, at a
+    // minute without the feed and ten with it, because a silent feed and a
+    // fleet that has not changed are the same bytes. The feed stops when
+    // the app resigns -- a hidden hour of deltas is more traffic than the
+    // poll it sits in front of -- while the poll keeps running for the
+    // notifications that read the catalog for a reader who is elsewhere.
+    // A landed catalog then sets the speculative readers going, each
+    // behind its own gates and neither on this thread.
+
+    static double steady_now() {
+        return std::chrono::duration<double>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
+    std::unordered_set<std::string> open_tab_ids(AppComponent& app) {
+        std::unordered_set<std::string> open;
+        if (auto* strip = find_singleton<TabStripComponent>())
+            for (auto tabId : strip->tabOrder) {
+                auto opt = afterhours::EntityHelper::getEntityForID(tabId);
+                if (opt.valid() && opt->has<Tab>() &&
+                    !opt->get<Tab>().sessionId.empty())
+                    open.insert(opt->get<Tab>().sessionId);
+            }
+        for (std::size_t i = 0; i < app.active_pane_count(); ++i)
+            if (!app.panes[i].selectedId.empty()) open.insert(app.panes[i].selectedId);
+        return open;
+    }
+
+    void drive_catalog_liveness(AppComponent& app) {
+        if (!app.client || app.client->catalog_poll_seconds() <= 0) {
+            if (app.catalogFeedSub) {
+                std::thread([sub = std::move(app.catalogFeedSub)]() mutable {
+                    sub->stop();
+                }).detach();
+                app.catalogFeed->live.store(false);
+            }
+            return;
+        }
+        const bool active = hanabi::os_app_active();
+        app.client->note_app_active(active);
+        const double now = steady_now();
+        if (app.appActiveKnown && active && !app.appWasActive &&
+            now - app.lastCatalogReadBegan >= 15)
+            app.requestListRefresh = true;  // coming back catches up
+        app.appWasActive = active;
+        app.appActiveKnown = true;
+
+        if (app.catalogFeedSub && app.catalogFeedClient != app.client.get()) {
+            std::thread([sub = std::move(app.catalogFeedSub)]() mutable {
+                sub->stop();
+            }).detach();
+            app.catalogFeed->live.store(false);
+        }
+        if (active && app.client->supports_catalog_feed() && !app.catalogFeedSub) {
+            app.catalogFeedClient = app.client.get();
+            const auto feed = app.catalogFeed;
+            api::CatalogSink sink;
+            sink.on_update = [feed](api::CatalogUpdate update) {
+                std::lock_guard<std::mutex> lock(feed->mu);
+                feed->pending.push_back(std::move(update));
+                feed->has_pending.store(true);
+            };
+            sink.on_live = [feed](bool on) { feed->live.store(on); };
+            app.catalogFeedSub = app.client->subscribe_catalog(std::move(sink));
+        } else if (!active && app.catalogFeedSub) {
+            std::thread([sub = std::move(app.catalogFeedSub)]() mutable {
+                sub->stop();
+            }).detach();
+            app.catalogFeed->live.store(false);
+        }
+
+        std::vector<api::CatalogUpdate> updates;
+        {
+            std::lock_guard<std::mutex> lock(app.catalogFeed->mu);
+            updates = std::move(app.catalogFeed->pending);
+            app.catalogFeed->pending.clear();
+            app.catalogFeed->has_pending.store(false);
+        }
+        for (api::CatalogUpdate& update : updates)
+            apply_catalog_update(app, std::move(update));
+
+        // Due when a whole delay has passed since the last read began,
+        // whoever began it. Skipped rather than queued behind one in
+        // flight, which on a slow network would mean never finishing one.
+        const bool wants = active || Settings::get().get_notifications_enabled();
+        const double delay = app.catalogFeed->live.load()
+                                 ? app.client->catalog_reconcile_seconds()
+                                 : app.client->catalog_poll_seconds();
+        if (wants && app.lastCatalogReadBegan > 0 && !app.listPending &&
+            now - app.lastCatalogReadBegan >= delay)
+            app.requestListRefresh = true;
+
+        if (app.client->supports_transcript_reads()) {
+            const auto open = open_tab_ids(app);
+            std::lock_guard<std::mutex> lock(app.warmState->mu);
+            app.warmState->open = open;
+            if (app.subagentSidebarOpen) app.warmState->sweeps_children = true;
+            app.searchIndexingLine =
+                api::warm::coverage_line(app.warmState->coverage, now);
+        }
+    }
+
+    void apply_catalog_update(AppComponent& app, api::CatalogUpdate update) {
+        apply_local_overlays(update.roots);
+        apply_created_at(app, update.roots);
+        app.overlay_attach_brakes(update.roots);
+        app.overlay_attach_refusals(update.roots);
+        app.overlay_attach_refusals(update.children);
+        app.apply_space_filing(update.roots);
+        app.apply_web_folders(update.roots);
+        if (update.snapshot) {
+            if (update.children.size() > AppComponent::kMaxSubagentSessions)
+                update.children.resize(AppComponent::kMaxSubagentSessions);
+            app.replace_sessions(std::move(update.roots));
+            app.replace_subagent_sessions(std::move(update.children));
+            app.liveListSeen = true;
+            return;
+        }
+        std::vector<api::SessionSummary> alerted;
+        const auto alerting = [](const api::SessionSummary& s) {
+            return s.tag == api::ThreadTag::Blocked ||
+                   s.tag == api::ThreadTag::Waiting ||
+                   s.tag == api::ThreadTag::Done;
+        };
+        for (const std::string& id : update.removed) {
+            std::erase_if(app.sessions,
+                          [&](const auto& s) { return s.id == id; });
+            std::erase_if(app.subagentSessions,
+                          [&](const auto& s) { return s.id == id; });
+        }
+        for (api::SessionSummary& child : update.children) {
+            const auto it = std::find_if(
+                app.subagentSessions.begin(), app.subagentSessions.end(),
+                [&](const auto& s) { return s.id == child.id; });
+            if (it != app.subagentSessions.end()) *it = std::move(child);
+            else {
+                app.subagentSessions.insert(app.subagentSessions.begin(),
+                                            std::move(child));
+                if (app.subagentSessions.size() > AppComponent::kMaxSubagentSessions)
+                    app.subagentSessions.resize(AppComponent::kMaxSubagentSessions);
+            }
+        }
+        for (api::SessionSummary& root : update.roots) {
+            const auto it = std::find_if(app.sessions.begin(), app.sessions.end(),
+                                         [&](const auto& s) { return s.id == root.id; });
+            if (it == app.sessions.end()) {
+                // A thread seen for the first time is not news, so it does
+                // not alert either -- the same rule the banners keep.
+                app.sessions.push_back(std::move(root));
+            } else {
+                if (alerting(root) && !alerting(*it)) alerted.push_back(root);
+                if (!root.last_event_unix_ms) {
+                    root.last_event_unix_ms = it->last_event_unix_ms;
+                    root.last_run_complete_unix_ms = it->last_run_complete_unix_ms;
+                    root.updated_at = it->updated_at;
+                }
+                *it = std::move(root);
+            }
+        }
+        app.note_titles(app.sessions);
+        app.mark_session_catalog_changed();
+        ++app.subagentCatalogRevision;
+        app.liveListSeen = true;
+        if (!alerted.empty()) queue_alert_warms(app, std::move(alerted));
+    }
+
+    void queue_alert_warms(AppComponent& app,
+                           std::vector<api::SessionSummary> alerted) {
+        if (!app.client->supports_transcript_reads() || !disk_cache_enabled(app))
+            return;
+        std::sort(alerted.begin(), alerted.end(),
+                  [](const auto& a, const auto& b) { return a.last_seq > b.last_seq; });
+        {
+            std::lock_guard<std::mutex> lock(app.warmState->mu);
+            model::WarmState& w = *app.warmState;
+            if (w.paused_until && steady_now() < *w.paused_until) return;
+            std::unordered_set<std::string> queued;
+            for (const auto& s : w.alerts) queued.insert(s.id);
+            if (!w.current.empty()) queued.insert(w.current);
+            auto wanted = api::warm::warm_queue(
+                std::move(alerted), w.open, w.warm, queued, {}, steady_now(),
+                api::warm::kMaxAlertWarm);
+            if (wanted.empty()) return;
+            // An alert outranks the sweep: a thread waiting there moves up.
+            std::erase_if(w.recents, [&](const auto& s) {
+                return std::any_of(wanted.begin(), wanted.end(),
+                                   [&](const auto& x) { return x.id == s.id; });
+            });
+            for (auto& s : wanted) w.alerts.push_back(std::move(s));
+        }
+        start_warm_pump(app);
+    }
+
+    void on_catalog_landed(AppComponent& app) {
+        if (!app.client || !app.client->supports_transcript_reads() ||
+            !disk_cache_enabled(app))
+            return;
+        const double now = steady_now();
+        {
+            std::lock_guard<std::mutex> lock(app.warmState->mu);
+            model::WarmState& w = *app.warmState;
+            // The catalog answered, so one probe may end a pause early --
+            // once the base backoff has passed, or a catalog that answers
+            // while transcripts still fail becomes a request a poll.
+            if (w.paused_at && w.paused_until && now < *w.paused_until &&
+                now - *w.paused_at >= api::warm::kWarmBackoffBaseSecs) {
+                w.paused_until.reset();
+                w.paused_at.reset();
+            }
+            if (w.abandoned_at && w.next_attempt && now < *w.next_attempt &&
+                now - *w.abandoned_at >= api::warm::kFirstRoundBackoffSecs)
+                w.next_attempt.reset();
+            w.open = open_tab_ids(app);
+            if (app.subagentSidebarOpen) w.sweeps_children = true;
+        }
+        // The recency arm runs only at idle and never on battery saver:
+        // twenty journals is not work to run under the reader's keystrokes.
+        // The gate is taken at queue time, so a sweep that started idle
+        // drains through and the next poll re-gates.
+        if (!hanabi::os_low_power() && hanabi::os_reader_idle(api::warm::kIdleSecs)) {
+            std::unordered_set<std::string> open;
+            {
+                std::lock_guard<std::mutex> lock(app.warmState->mu);
+                open = app.warmState->open;
+            }
+            auto candidates = api::warm::newest_rows(
+                app.sessions, api::warm::kRecencyLimit,
+                [&](const api::SessionSummary& s) {
+                    return open.count(s.id) != 0 ||
+                           api::session_modes_refuse_storage(s) ||
+                           api::disk_cache::known_sensitive(s.id);
+                });
+            {
+                std::lock_guard<std::mutex> lock(app.warmState->mu);
+                model::WarmState& w = *app.warmState;
+                if (!(w.paused_until && now < *w.paused_until)) {
+                    std::erase_if(w.failed, [&](const auto& e) {
+                        return now - e.second >= api::warm::kWarmFailedCooldownSecs;
+                    });
+                    std::unordered_set<std::string> queued;
+                    for (const auto& s : w.alerts) queued.insert(s.id);
+                    if (!w.current.empty()) queued.insert(w.current);
+                    // Each sweep replaces the waiting one, so the queue
+                    // never holds more than the recency limit.
+                    w.recents = api::warm::warm_queue(
+                        std::move(candidates), w.open, w.warm, queued, w.failed,
+                        now, api::warm::kRecencyLimit);
+                }
+            }
+            start_warm_pump(app);
+        }
+        start_backfill(app);
+    }
+
+    void start_warm_pump(AppComponent& app) {
+        const auto state = app.warmState;
+        int generation = 0;
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            if (state->pump_running ||
+                (state->alerts.empty() && state->recents.empty()))
+                return;
+            state->pump_running = true;
+            generation = ++state->pump_generation;
+        }
+        std::shared_ptr<api::Client> client = app.client;
+        const std::uint64_t cap = Settings::get().get_cache_cap_bytes();
+        // One pump, ever: the politeness pause is a property of the warmer,
+        // and two pumps each pacing themselves is two journals at once. The
+        // pause comes before the next thread is chosen, so an alert that
+        // lands in it is the next one read.
+        std::thread([state, client, cap, generation] {
+            while (true) {
+                std::this_thread::sleep_for(std::chrono::duration<double>(
+                    api::warm::kPolitenessSecs));
+                std::optional<api::SessionSummary> next;
+                {
+                    std::lock_guard<std::mutex> lock(state->mu);
+                    if (generation != state->pump_generation) return;
+                    if (state->paused_until && steady_now() < *state->paused_until) {
+                        state->alerts.clear();
+                        state->recents.clear();
+                    }
+                    auto& queue = !state->alerts.empty() ? state->alerts : state->recents;
+                    if (!queue.empty()) {
+                        next = std::move(queue.front());
+                        queue.erase(queue.begin());
+                        state->current = next->id;
+                    }
+                    if (!next) {
+                        state->pump_running = false;
+                        state->current.clear();
+                        return;
+                    }
+                }
+                auto tail = client->read_transcript_tail(
+                    next->id, api::warm::kHistoryLimit);
+                bool keep = false;
+                {
+                std::lock_guard<std::mutex> lock(state->mu);
+                if (generation != state->pump_generation) return;
+                state->current.clear();
+                if (!tail.ok) {
+                    state->failed[next->id] = steady_now();
+                    if (++state->consecutive_failures >= api::warm::kWarmMaxFailures) {
+                        const double now = steady_now();
+                        const double wait = api::warm::warm_backoff(
+                            state->backoff_level++, 1.0);
+                        state->paused_at = now;
+                        state->paused_until = now + wait;
+                    }
+                } else {
+                state->consecutive_failures = 0;
+                state->backoff_level = 0;
+                state->paused_until.reset();
+                state->paused_at.reset();
+                state->failed.erase(next->id);
+                state->warm[next->id] =
+                    api::warm::WarmRecord{next->last_seq, steady_now()};
+                keep = !tail.value.session.messages.empty() &&
+                       state->open.count(next->id) == 0;
+                }
+                }
+                if (!keep) continue;
+                // Modes the window itself proved outrank the catalog row's;
+                // either way the cache's admission check has the last word.
+                api::Session fresh = std::move(tail.value.session);
+                const auto modes = fresh.summary.control_modes;
+                const bool unreadable = fresh.summary.control_modes_unreadable;
+                fresh.summary = *next;
+                if (modes || unreadable) {
+                    fresh.summary.control_modes = modes;
+                    fresh.summary.control_modes_unreadable = unreadable;
+                }
+                if (api::session_modes_refuse_storage(fresh.summary)) {
+                    api::disk_cache::note_control_modes(next->id, modes, unreadable);
+                    continue;
+                }
+                // Laid over the cached copy rather than written over it:
+                // the slice is shorter than a tail the reader already has.
+                if (auto held = api::disk_cache::load_transcript(next->id)) {
+                    model::reconcile_transcript(held->messages,
+                                                std::move(fresh.messages));
+                    held->summary = fresh.summary;
+                    fresh = std::move(*held);
+                }
+                {
+                    std::lock_guard<std::mutex> lock(state->mu);
+                    if (state->open.count(next->id) != 0) continue;
+                }
+                api::disk_cache::save_transcript_async(fresh, cap);
+            }
+        }).detach();
+    }
+
+    void start_backfill(AppComponent& app) {
+        const auto state = app.warmState;
+        const double now = steady_now();
+        std::vector<api::SessionSummary> candidates;
+        {
+            std::lock_guard<std::mutex> lock(state->mu);
+            if (state->backfill_running) return;
+            if (state->next_attempt && now < *state->next_attempt) return;
+            const auto cutoff = static_cast<std::int64_t>(
+                (std::time(nullptr) - api::warm::kWindowDays * 86400) * 1000);
+            const auto marks = api::disk_cache::search_digest_marks();
+            candidates = api::warm::backfill_candidates(
+                app.sessions, app.subagentSessions, state->sweeps_children,
+                cutoff, state->barren, state->open,
+                [&](const std::string& id, std::int64_t head) {
+                    const auto it = marks.find(id);
+                    return (it != marks.end() && it->second.head_seq >= head) ||
+                           api::disk_cache::known_sensitive(id);
+                });
+            std::erase_if(candidates, [](const api::SessionSummary& s) {
+                return api::session_modes_refuse_storage(s);
+            });
+            state->coverage_ids.clear();
+            state->coverage.indexed = 0;
+            for (const auto& row : app.sessions) {
+                if (!row.last_event_unix_ms || *row.last_event_unix_ms < cutoff ||
+                    api::session_modes_refuse_storage(row) ||
+                    api::disk_cache::known_sensitive(row.id))
+                    continue;
+                state->coverage_ids.insert(row.id);
+                if (auto it = marks.find(row.id);
+                    it != marks.end() && it->second.head_seq >= row.last_seq)
+                    ++state->coverage.indexed;
+            }
+            state->coverage.catalog = state->coverage_ids.size();
+            if (candidates.empty()) return;
+            state->backfill_running = true;
+            state->coverage.running = true;
+            state->coverage.done = 0;
+            state->coverage.total = candidates.size();
+        }
+        std::shared_ptr<api::Client> client = app.client;
+        std::thread([state, client, candidates = std::move(candidates)] {
+            struct Round {
+                std::mutex mu;
+                int failures = 0;
+                bool remint_used = false;
+                bool abandoned = false;
+                std::string abandoned_with;
+                int read_cleanly = 0;
+                int read_nothing = 0;
+            };
+            const auto round = std::make_shared<Round>();
+            std::atomic<std::size_t> next{0};
+            std::atomic<std::size_t> done{0};
+            const auto worker = [&] {
+                while (true) {
+                    {
+                        std::lock_guard<std::mutex> lock(round->mu);
+                        if (round->abandoned) return;
+                    }
+                    const std::size_t at = next.fetch_add(1);
+                    if (at >= candidates.size()) return;
+                    std::this_thread::sleep_for(std::chrono::duration<double>(
+                        api::warm::kPolitenessSecs));
+                    const api::SessionSummary& s = candidates[at];
+                    const std::uint64_t from =
+                        api::disk_cache::search_digest_cursor(s.id);
+                    auto harvest = client->read_search_text(
+                        s.id, from, api::warm::kMaxEventsPerSession);
+                    if (!harvest.ok) {
+                        api::warm::BackfillStep step;
+                        {
+                            std::lock_guard<std::mutex> lock(round->mu);
+                            // A barren refusal is not evidence about the round.
+                            if (!harvest.value.barren) ++round->failures;
+                            step = api::warm::backfill_step(
+                                harvest.value.auth_failure, round->failures,
+                                round->remint_used);
+                            if (step == api::warm::BackfillStep::RemintAndRetry)
+                                round->remint_used = true;
+                            if (step == api::warm::BackfillStep::AbandonRound) {
+                                round->abandoned = true;
+                                round->abandoned_with = harvest.error;
+                            }
+                        }
+                        if (step == api::warm::BackfillStep::RemintAndRetry) {
+                            client->refresh_credential();
+                            harvest = client->read_search_text(
+                                s.id, from, api::warm::kMaxEventsPerSession);
+                            if (!harvest.ok) {
+                                std::lock_guard<std::mutex> lock(round->mu);
+                                if (!harvest.value.barren) ++round->failures;
+                                if (round->failures >= api::warm::kBackfillMaxFailures) {
+                                    round->abandoned = true;
+                                    round->abandoned_with = harvest.error;
+                                }
+                            }
+                        }
+                        if (!harvest.ok) {
+                            if (harvest.value.barren) {
+                                std::lock_guard<std::mutex> lock(state->mu);
+                                state->barren[s.id] =
+                                    std::max(s.last_seq, state->barren[s.id]);
+                            }
+                            done.fetch_add(1);
+                            continue;
+                        }
+                    }
+                    {
+                        std::lock_guard<std::mutex> lock(round->mu);
+                        round->failures = 0;
+                    }
+                    if (!harvest.value.answered) {
+                        // The ask is remembered, or this session is a
+                        // candidate again on the very next poll. Not a digest:
+                        // claiming coverage that does not exist is worse.
+                        std::lock_guard<std::mutex> lock(state->mu);
+                        state->barren[s.id] = std::max(s.last_seq, state->barren[s.id]);
+                    } else {
+                        {
+                            std::lock_guard<std::mutex> lock(round->mu);
+                            ++round->read_cleanly;
+                            if (harvest.value.text.empty()) ++round->read_nothing;
+                        }
+                        api::disk_cache::record_search_digest(
+                            s, harvest.value.text, harvest.value.cursor,
+                            harvest.value.complete
+                                ? s.last_seq
+                                : static_cast<std::int64_t>(harvest.value.cursor));
+                    }
+                    const std::size_t finished = done.fetch_add(1) + 1;
+                    std::lock_guard<std::mutex> lock(state->mu);
+                    state->coverage.done = finished;
+                }
+            };
+            std::vector<std::thread> workers;
+            for (int i = 0; i < api::warm::kBackfillConcurrency; ++i)
+                workers.emplace_back(worker);
+            for (auto& w : workers) w.join();
+            std::lock_guard<std::mutex> lock(state->mu);
+            state->backfill_running = false;
+            state->coverage.running = false;
+            state->read_nothing =
+                round->read_nothing == round->read_cleanly ? round->read_nothing : 0;
+            state->coverage.read_nothing = state->read_nothing;
+            {
+                const auto marks = api::disk_cache::search_digest_marks();
+                state->coverage.indexed = 0;
+                for (const auto& id : state->coverage_ids)
+                    if (marks.count(id) != 0) ++state->coverage.indexed;
+            }
+            if (!round->abandoned) {
+                state->abandoned_rounds = 0;
+                state->abandoned_at.reset();
+                state->next_attempt.reset();
+                state->last_failure.clear();
+            } else {
+                ++state->abandoned_rounds;
+                state->last_failure = round->abandoned_with;
+                state->abandoned_at = steady_now();
+                state->next_attempt = *state->abandoned_at +
+                                      api::warm::round_backoff(state->abandoned_rounds);
+            }
+            state->coverage.next_attempt = state->next_attempt;
+            state->coverage.last_failure = state->last_failure;
+        }).detach();
+    }
+
     void drive_ask_refresh(AppComponent& app, float dt) {
         drain_ask_refresh(app);
         if (!app.askState.busyId.empty()) return;
@@ -2609,7 +3141,16 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             if (due) {
                 ls.dirty->store(false);
                 ls.lastRefetch = now;
-                if (id == app.pane().selectedId) app.requestListRefresh = true;
+                // The feed carries the row by itself. Without it, a shown
+                // thread's activity still asks for the catalog, but event
+                // reads stand at least fifteen seconds apart: six walks in
+                // forty seconds is what a fleet that spawns sub-agents did
+                // to the reference before it learned this.
+                if (id == app.pane().selectedId && !app.catalogFeed->live.load() &&
+                    steady_now() - app.lastEventRefresh >= 15) {
+                    app.lastEventRefresh = steady_now();
+                    app.requestListRefresh = true;
+                }
                 std::shared_ptr<api::Client> c = app.client;
                 std::string sid = id;
                 ls.askLoadStamp = app.next_ask_load_stamp();
@@ -2765,6 +3306,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             std::shared_ptr<std::atomic<bool>> dirty = ls.dirty;
             std::atomic<long long>* stamp = &app.lastEventMs;
             std::shared_ptr<std::atomic<bool>> shown = ls.shownFlag;
+            std::shared_ptr<std::atomic<bool>> dead = ls.dead;
             api::EventSink sink;
             // Worker-thread callback: flip THIS thread's dirty flag, and stamp
             // the last-event time (which wakes a frame) only for a thread a
@@ -2777,6 +3319,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                         std::chrono::steady_clock::now().time_since_epoch())
                         .count());
             };
+            sink.on_error = [dead](const std::string&) { dead->store(true); };
             ls.sub = app.client->subscribe_events(id, std::move(sink));
             // A hidden tab's first catch-up is 15 s out (it was just loaded);
             // a shown one's first event still refetches at once.
@@ -2786,7 +3329,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         // The open thread is "live" iff it has an active subscription.
         app.openThreadLive =
             !app.pane().selectedId.empty() && app.liveSubs.count(app.pane().selectedId) &&
-            app.liveSubs.at(app.pane().selectedId).sub != nullptr;
+            app.liveSubs.at(app.pane().selectedId).sub != nullptr &&
+            !app.liveSubs.at(app.pane().selectedId).dead->load();
     }
 
     // Reap the whole pool off the UI thread (backend swap / shutdown).

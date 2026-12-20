@@ -339,6 +339,13 @@ struct SessionSearchSystem : afterhours::System<UIContext<InputAction>> {
                                 const std::vector<hanabi::search::Hit>& hits) {
         // The rows are their own count; what the line is FOR is the part the
         // rows cannot say — how much of your history was actually read.
+        // Indexing that is paused, running, or broken outranks the
+        // corpus count: "not found" and "not looked" must not look alike.
+        if (!app.searchIndexingLine.empty())
+            return (!app.sessionSearchQuery.empty() && hits.empty()
+                        ? "No matches. "
+                        : "") +
+                   app.searchIndexingLine;
         std::string cov = hanabi::search::coverage_note(c.index().coverage());
         // ...and while the corpus is still arriving, that it is still
         // arriving. A "no matches" over a corpus that is 40% read is a
@@ -396,11 +403,23 @@ struct SessionSearchSystem : afterhours::System<UIContext<InputAction>> {
     // The disk half, called at most kDeepenPerFrame times a frame.
     static std::optional<hanabi::search::Loaded> load_flattened(
         const std::string& id) {
-        auto disk = api::disk_cache::load_transcript(id);
-        if (!disk) return std::nullopt;
+        if (auto disk = api::disk_cache::load_transcript(id)) {
+            hanabi::search::Loaded out;
+            out.body = flatten(*disk);
+            out.windowed = disk->has_more_older;
+            // The digest may reach further than a tail this Mac holds.
+            if (auto digest = api::disk_cache::load_search_digest(id);
+                digest && digest->size() > out.body.size()) {
+                out.body = std::move(*digest);
+                out.windowed = false;
+            }
+            return out;
+        }
+        // Never opened here, but the backfill swept its words.
+        auto digest = api::disk_cache::load_search_digest(id);
+        if (!digest) return std::nullopt;
         hanabi::search::Loaded out;
-        out.body = flatten(*disk);
-        out.windowed = disk->has_more_older;
+        out.body = std::move(*digest);
         return out;
     }
 

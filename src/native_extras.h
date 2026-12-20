@@ -303,6 +303,8 @@ bool macos_reduce_motion(void);
 // seen (not hidden, minimized or fully covered; the screens awake).
 bool macos_app_active(void);
 bool macos_window_visible(void);
+bool macos_reader_idle(double seconds);
+bool macos_low_power(void);
 
 void macos_set_app_appearance(bool dark);
 
@@ -342,6 +344,21 @@ inline bool os_app_active() {
     return macos_app_active();
 #else
     return true;
+#endif
+}
+inline bool os_reader_idle(double seconds) {
+#if defined(__APPLE__)
+    return macos_reader_idle(seconds);
+#else
+    (void)seconds;
+    return false;
+#endif
+}
+inline bool os_low_power() {
+#if defined(__APPLE__)
+    return macos_low_power();
+#else
+    return false;
 #endif
 }
 inline bool os_window_visible() {
