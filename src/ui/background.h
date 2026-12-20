@@ -33,7 +33,9 @@ inline constexpr std::size_t kPresetCount = sizeof(kPresets) / sizeof(kPresets[0
 inline Preset preset_from_key(std::string_view key) {
     for (const Entry& e : kPresets)
         if (key == e.key) return e.preset;
-    return Preset::Off;
+    // A key this build doesn't know gets the default look, not a flat
+    // window nobody asked for.
+    return Preset::Smoke;
 }
 inline const char* key_of(Preset p) {
     for (const Entry& e : kPresets)
@@ -57,11 +59,13 @@ inline Dim dim_from_key(std::string_view key) {
 inline const char* key_of(Dim d) { return kDimKeys[static_cast<int>(d)]; }
 inline float scrim_alpha(Dim d) {
     switch (d) {
-        case Dim::Subtle: return 0.80f;
-        case Dim::Vivid: return 0.34f;
+        case Dim::Subtle: return 0.62f;
+        case Dim::Vivid: return 0.12f;
         case Dim::Balanced: break;
     }
-    return 0.58f;
+    // Bubbles and the dock are opaque now, so the scrim doesn't have to
+    // carry legibility by itself; at the old 0.58 lava read as flat dark.
+    return 0.32f;
 }
 
 struct Rgba {
@@ -257,7 +261,7 @@ inline void lava(const Uniforms& u, Scene& out) {
         const float x = w * (0.5f + 0.38f * std::sin(t * (0.05f + 0.02f * q) + p));
         const float y = h * (0.5f + 0.36f * std::cos(t * (0.04f + 0.015f * q) + p * 0.7f));
         const Rgba c = (k % 3 == 0) ? warm(u) : (k % 3 == 1) ? u.accent : cool(u);
-        const float a = u.light ? 0.16f : 0.26f;
+        const float a = u.light ? 0.30f : 0.68f;
         out.blobs.push_back(Blob{x, y, r * (0.8f + 0.4f * q), with_alpha(c, a), with_alpha(c, 0.0f)});
     }
     out.additive = !u.light;
@@ -305,5 +309,52 @@ inline Scene scene_for(Preset p, const Uniforms& u) {
 }
 
 inline std::size_t primitive_count(const Scene& s) { return s.quads.size() + s.blobs.size(); }
+
+// One scene pixel, evaluated on the CPU. The shell caches these into the
+// same window-sized texture the smoke uses, so a preset runs unbroken
+// through the frame, the gutters and the pane bodies and the cards stand
+// on it. Drawn as immediate primitives instead, the blobs didn't keep
+// the UI's render layers: lava painted giant dark eclipses over panes
+// that were already built, and a pane body had to paint solid canvas
+// because the scene only existed at window size.
+inline Rgba sample_scene(const Scene& scene, float x, float y, Rgba base,
+                         float scrim_alpha) {
+    Rgba c = base;
+    c.a = 1.0f;
+    const auto blend = [&](Rgba src) {
+        const float a = detail::clamp01(src.a);
+        if (scene.additive) {
+            c.r = detail::clamp01(c.r + src.r * a);
+            c.g = detail::clamp01(c.g + src.g * a);
+            c.b = detail::clamp01(c.b + src.b * a);
+        } else {
+            c.r += (src.r - c.r) * a;
+            c.g += (src.g - c.g) * a;
+            c.b += (src.b - c.b) * a;
+        }
+    };
+    for (const Quad& q : scene.quads) {
+        if (x < q.x || y < q.y || x > q.x + q.w || y > q.y + q.h) continue;
+        const float u = q.w > 0.0f ? (x - q.x) / q.w : 0.0f;
+        const float v = q.h > 0.0f ? (y - q.y) / q.h : 0.0f;
+        blend(detail::mix(detail::mix(q.tl, q.tr, u), detail::mix(q.bl, q.br, u), v));
+    }
+    for (const Blob& b : scene.blobs) {
+        const float dx = x - b.x, dy = y - b.y;
+        const float d = std::sqrt(dx * dx + dy * dy);
+        if (b.r <= 0.0f || d >= b.r) continue;
+        // A smooth falloff, not the gradient primitive's hard rim.
+        const float t = 1.0f - d / b.r;
+        Rgba src = detail::mix(b.outer, b.inner, t);
+        src.a = b.inner.a * t * t * (3.0f - 2.0f * t);
+        blend(src);
+    }
+    const float a = detail::clamp01(scrim_alpha);
+    c.r += (base.r - c.r) * a;
+    c.g += (base.g - c.g) * a;
+    c.b += (base.b - c.b) * a;
+    c.a = 1.0f;
+    return c;
+}
 
 }  // namespace hanabi::background

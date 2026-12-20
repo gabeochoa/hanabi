@@ -66,13 +66,13 @@ int main() {
         CHECK(std::string(bg::key_of(e.preset)) == e.key);
         CHECK(std::string(bg::label_of(e.preset)) == e.label);
     }
-    CHECK(bg::preset_from_key("nebula") == bg::Preset::Off);
-    CHECK(bg::preset_from_key("") == bg::Preset::Off);
+    CHECK(bg::preset_from_key("nebula") == bg::Preset::Smoke);
+    CHECK(bg::preset_from_key("") == bg::Preset::Smoke);
     CHECK(bg::dim_from_key("vivid") == bg::Dim::Vivid);
     CHECK(bg::dim_from_key("") == bg::Dim::Balanced);
     CHECK(bg::scrim_alpha(bg::Dim::Subtle) > bg::scrim_alpha(bg::Dim::Balanced));
     CHECK(bg::scrim_alpha(bg::Dim::Balanced) > bg::scrim_alpha(bg::Dim::Vivid));
-    CHECK(bg::scrim_alpha(bg::Dim::Vivid) > 0.25f);
+    CHECK(bg::scrim_alpha(bg::Dim::Vivid) > 0.05f);
 
     CHECK(bg::hash_id("t2x1") == bg::hash_id("t2x1"));
     CHECK(bg::hash_id("t2x1") != bg::hash_id("t2x2"));
@@ -152,6 +152,29 @@ int main() {
         bg::Uniforms none = sample(1.0f);
         none.photo.clear();
         CHECK(bg::scene_for(bg::Preset::Photo, none).empty());
+    }
+
+    // The shell samples scenes into its field texture. A blob lifts its
+    // centre, leaves the far corner on the scrimmed base, and fades
+    // between them instead of ending at a rim.
+    {
+        const bg::Scene lava = bg::scene_for(bg::Preset::Lava, sample(1.0f));
+        const bg::Rgba base{0.07f, 0.10f, 0.14f, 1.0f};
+        bool lifted = false;
+        for (float y = 0; y < 600; y += 20)
+            for (float x = 0; x < 900; x += 20) {
+                const bg::Rgba c = bg::sample_scene(lava, x, y, base, 0.32f);
+                CHECK(c.a == 1.0f && c.r >= 0 && c.r <= 1 && c.b >= 0 && c.b <= 1);
+                if (c.r + c.g + c.b > base.r + base.g + base.b + 0.08f) lifted = true;
+            }
+        CHECK(lifted);
+        bg::Scene one;
+        one.additive = true;
+        one.blobs.push_back(bg::Blob{100, 100, 50, {1, 1, 1, 0.5f}, {1, 1, 1, 0}});
+        const float centre = bg::sample_scene(one, 100, 100, base, 0.0f).r;
+        const float edge = bg::sample_scene(one, 145, 100, base, 0.0f).r;
+        const float outside = bg::sample_scene(one, 200, 100, base, 0.0f).r;
+        CHECK(centre > edge && edge > outside && outside == base.r);
     }
 
     if (failures == 0) std::printf("OK\n");

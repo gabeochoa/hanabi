@@ -1,0 +1,6 @@
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark","background":"lava","visual_migration":1,"split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0}
+# Lava used to paint solid canvas in every pane and drop its blobs over
+# the cards as immediate primitives. It goes through the field texture.
+wait_frames 30
+expect_background lava balanced painted
+expect_open t2

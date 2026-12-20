@@ -96,18 +96,25 @@ inline Rgb field(double x, double y, double height, const Palette& p,
     const Rgb ink = mix(p.foreground, p.accent, 0.40);
     (void)light1;
     if (p.dark) {
-        Rgb c = mix(p.canvas, light2, 0.13 + 0.30 * n);
-        c = mix(c, light3, std::max(0.0, q - 0.55) * 0.45);
-        c = mix(c, p.canvas, tendril * 0.20);
-        c = mix(c, ink, std::pow(std::max(0.0, n - 0.70) / 0.30, 2.0) * 0.14);
+        // Lifted against a real reference window, not a flat probe: the
+        // old weights put the pane ground about fifteen units a channel
+        // under it once the 30% bed veil landed, and the whole window
+        // read murky slate with the smoke on.
+        Rgb c = mix(p.canvas, light2, 0.30 + 0.42 * n);
+        c = mix(c, light3, std::max(0.0, q - 0.55) * 0.35);
+        c = mix(c, p.canvas, tendril * 0.26);
+        c = mix(c, ink, std::pow(std::max(0.0, n - 0.70) / 0.30, 2.0) * 0.12);
         return c;
     }
     // A light theme's shader stays a tint: the bound fits the ink into the
-    // room above the ground rather than clipping it.
-    const Rgb pale = mix(light3, p.canvas, 0.55);
-    Rgb c = mix(p.canvas, pale, 0.25 + 0.65 * n);
-    c = mix(c, mix(light1, p.canvas, 0.62), std::max(0.0, q - 0.50) * 0.7);
-    c = mix(c, p.canvas, tendril * 0.30);
+    // room above the ground rather than clipping it. The tint carries
+    // the accent's blue, though -- mixing mostly toward the canvas made
+    // Day grey where the reference window is pale blue.
+    const Rgb sky = mix(light1, Rgb{1.0, 1.0, 1.0}, 0.58);
+    const Rgb pale = mix(sky, p.canvas, 0.25);
+    Rgb c = mix(p.canvas, pale, 0.25 + 0.55 * n);
+    c = mix(c, mix(sky, p.canvas, 0.35), std::max(0.0, q - 0.50) * 0.8);
+    c = mix(c, p.canvas, tendril * 0.34);
     return c;
 }
 
