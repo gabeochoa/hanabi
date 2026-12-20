@@ -1,0 +1,44 @@
+# Two panes, each with a long transcript. Focus, a tab switch inside a
+# pane, the divider, and splitting further.
+
+wait_frames 40
+
+perf_begin split_frame
+wait_frames 4
+perf_end
+
+perf_begin split_focus_left
+click 600 900
+wait_frames 10
+perf_end
+perf_begin split_focus_right
+click 1300 900
+wait_frames 10
+perf_end
+
+perf_begin split_tab_switch
+click_ui tab_t2
+wait_frames 16
+perf_end
+perf_begin split_tab_switch_back
+click_ui tab_s187
+wait_frames 16
+perf_end
+
+perf_begin split_new_tab_right
+click_ui tab_new_2
+wait_frames 12
+perf_end
+key ESCAPE
+wait_frames 8
+key ESCAPE
+wait_frames 12
+
+perf_begin split_down
+key CMD+ALT+SHIFT+BACKSLASH
+wait_frames 20
+perf_end
+perf_begin split_close_chord
+key CMD+W
+wait_frames 20
+perf_end

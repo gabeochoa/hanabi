@@ -32,6 +32,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "../ui/sidebar_query.h"
@@ -93,6 +94,7 @@ namespace ecs {
 
 struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override {
+        hanabi::prof::Scope _sys("system.sidebar");
         auto* layout = find_singleton<LayoutComponent>();
         auto* app = find_singleton<AppComponent>();
         if (!layout || !app) return;
@@ -506,13 +508,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             // The keyboard order is what is drawn, sections unfolded and
             // all: a visible row cannot be missing from it.
             app->searchDrawnIds.clear();
-            if (!q.empty())
+            if (!q.empty()) {
+                std::unordered_set<std::string_view> seen;
+                seen.reserve(buckets_.total_rows());
                 for (const auto& section : buckets_.sections())
                     for (const auto* row : section.members)
-                        if (std::find(app->searchDrawnIds.begin(),
-                                      app->searchDrawnIds.end(), row->id) ==
-                            app->searchDrawnIds.end())
+                        if (seen.insert(row->id).second)
                             app->searchDrawnIds.push_back(row->id);
+            }
             if (!q.empty()) render_search_notes(ctx, scroll.ent(), *app, r.width);
             app->automationCount = buckets_.automation_count();
             if (options.shelf == "pinned")
@@ -530,6 +533,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     listContentY_ += 36.0f;
                 }
             render_view_sections(ctx, scroll.ent(), *app, r.width);
+            hanabi::prof::Scope _plist("sidebar.list");
             bool firstSection = true;
             for (const auto& section : buckets_.sections()) {
                 if (!firstSection) {
@@ -1946,6 +1950,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // to save the current filter or clear the lit one. Custom views don't
     // draw as panel rows whatever they hold.
     void render_saved_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+        hanabi::prof::Scope _p("sidebar.saved_menu");
         auto& store = Settings::get().saved_views_mut();
         std::vector<hanabi::surface::MenuItem> items;
         {
@@ -1954,19 +1959,32 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         }
         bool any = false;
         const auto hooks = search_hooks(app);
-        for (const auto& v : store.shelves()) {
-            if (v.builtIn || v.hidden) continue;
-            any = true;
-            int count = 0;
+        if (!savedMenuKey_.matches(app.sessionCatalogRevision, hooks.revision,
+                                   store.shelves())) {
+            // Facts once a row, every view judged in that pass. The old
+            // shape enriched the whole catalog once per view on every frame
+            // the menu stood open.
+            savedMenuCounts_.clear();
+            std::vector<const hanabi::views::SavedView*> views;
+            for (const auto& v : store.shelves())
+                if (!v.builtIn && !v.hidden) views.push_back(&v);
+            const auto now = static_cast<std::int64_t>(std::time(nullptr));
             for (const auto& row : app.sessions) {
                 auto facts = model::search_facts(row);
                 if (hooks.enrich) hooks.enrich(row, facts);
-                if (!hanabi::views::keeps(v, row, facts,
-                                          static_cast<std::int64_t>(std::time(nullptr))))
-                    continue;
-                if (v.badge == "unread" && !facts.unread) continue;
-                ++count;
+                for (const auto* v : views) {
+                    if (!hanabi::views::keeps(*v, row, facts, now)) continue;
+                    if (v->badge == "unread" && !facts.unread) continue;
+                    ++savedMenuCounts_[v->id];
+                }
             }
+            savedMenuKey_.store(app.sessionCatalogRevision, hooks.revision,
+                                store.shelves());
+        }
+        for (const auto& v : store.shelves()) {
+            if (v.builtIn || v.hidden) continue;
+            any = true;
+            const int count = savedMenuCounts_[v.id];
             hanabi::surface::MenuItem m{
                 (app.savedViewId == v.id ? "\xe2\x9c\x93 " : "   ") + v.name +
                     (count > 0 ? "   " + std::to_string(count) : ""),
@@ -2131,6 +2149,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // title-shape "scheduled threads" guess the reference doesn't have is
     // gone.
     void render_list_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+        hanabi::prof::Scope _p("sidebar.list_menu");
         const std::string active = hanabi::sidebar_query::last_active_value(app.searchQuery);
         const bool isDate = !active.empty() && active != "today" && active != "yesterday";
         const auto tick = [](std::string label, bool on) {
@@ -2760,20 +2779,24 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // the cache misses over again -- by the time it started, the first had
     // long since evicted the front of a 2000-element catalog.
     //
-    // It is STILL O(catalog) per frame and that is deliberate. The honest
-    // alternative is a cache, and a cache here must be invalidated by every
-    // writer of the sessions vector: the star toggle, the archive toggle, the
-    // mute toggle, the loader's refetch, a toast's undo. A stale count is a
-    // smart view that says 6 and lists 5, which is precisely the class of
-    // regression this work is not allowed to introduce. All the remaining
-    // linear work in this file together measures at ~26ns per session per
-    // frame (docs/perf/SIDEBAR.md) -- 0.05ms at 2000 sessions, under the noise
-    // floor. Halving it is free; risking a wrong number to remove it is not.
+    // The answer now caches on catalog revision, snoozes and visibility
+    // rules. That was not safe to assume when this was one pass, but every
+    // catalog writer -- replacement, star, archive, mute, modes and attach
+    // facts -- bumps the revision, and the buckets already trust it for
+    // the list itself. A badge therefore cannot outlive the rows it counted.
     using ViewCounts = model::PanelCounts;
     ViewCounts view_counts(const AppComponent& app,
                            const std::set<std::string>& snoozed) const {
-        ViewCounts c;
+        hanabi::prof::Scope _p("sidebar.view_counts");
         const auto rules = visibility_rules(app);
+        if (viewCountsValid_ &&
+            viewCountsRevision_ == app.sessionCatalogRevision &&
+            viewCountsSnoozed_ == snoozed &&
+            viewCountsRules_.showHidden == rules.showHidden &&
+            viewCountsRules_.hidePattern == rules.hidePattern &&
+            viewCountsRules_.showAutomation == rules.showAutomation)
+            return viewCounts_;
+        ViewCounts c;
         for (const auto& s : app.sessions) {
             if (model::is_archived(s) || snoozed.count(s.id) > 0) continue;
             if (!model::sidebar_visible(s, rules)) continue;
@@ -2781,9 +2804,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             else if (model::in_review_view(s)) ++c.review;
         }
         c.home = c.blocked + c.review;
+        viewCountsRevision_ = app.sessionCatalogRevision;
+        viewCountsSnoozed_ = snoozed;
+        viewCountsRules_ = rules;
+        viewCounts_ = c;
+        viewCountsValid_ = true;
         return c;
     }
-
     // One vocabulary, shared with the tab strip: ecs::model::StatusGlyph.
     using SidebarGlyph = ecs::model::StatusGlyph;
     static constexpr float kCountTextPad = 6.0f;
@@ -4226,6 +4253,38 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::vector<const api::SessionSummary*> pinnedMembers_;
     std::vector<const api::SessionSummary*> recentMembers_;
     model::SidebarBuckets buckets_;
+    // Catalog answers the sidebar used to recompute every frame. Hooks'
+    // revision covers the content index, Spaces, children, read state and
+    // the calendar day; shelves compare whole, so editing a view cannot
+    // leave yesterday's count or section behind.
+    struct SavedCacheKey {
+        std::uint64_t catalog = 0;
+        std::string hooks;
+        std::vector<hanabi::views::SavedView> shelves;
+        bool valid = false;
+        bool matches(std::uint64_t c, const std::string& h,
+                     const std::vector<hanabi::views::SavedView>& v) const {
+            return valid && catalog == c && hooks == h && shelves == v;
+        }
+        void store(std::uint64_t c, const std::string& h,
+                   const std::vector<hanabi::views::SavedView>& v) {
+            catalog = c; hooks = h; shelves = v; valid = true;
+        }
+    };
+    SavedCacheKey savedMenuKey_;
+    std::unordered_map<std::string, int> savedMenuCounts_;
+    struct SavedSectionAnswer {
+        std::string id;
+        std::vector<const api::SessionSummary*> rows;
+        int unread = 0;
+    };
+    SavedCacheKey savedSectionKey_;
+    std::vector<SavedSectionAnswer> savedSections_;
+    mutable std::uint64_t viewCountsRevision_ = 0;
+    mutable std::set<std::string> viewCountsSnoozed_;
+    mutable model::VisibilityRules viewCountsRules_;
+    mutable ViewCounts viewCounts_;
+    mutable bool viewCountsValid_ = false;
     // The folded rail (kt-9vy8): its dots, scroll, hover card, and the
     // card's last-sent line.
     std::vector<std::string> railSessions_;
@@ -5733,30 +5792,51 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // at a time with the view's own tally.
     void render_view_sections(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app, float panelW) {
+        hanabi::prof::Scope _p("sidebar.view_sections");
         if (!app.searchQuery.empty() || app.sidebarPanel != "home" ||
             !app.savedViewId.empty())
             return;
         const auto hooks = search_hooks(app);
+        const auto& shelves = Settings::get().saved_views().shelves();
+        if (!savedSectionKey_.matches(app.sessionCatalogRevision,
+                                      hooks.revision, shelves)) {
+            savedSections_.clear();
+            std::vector<const hanabi::views::SavedView*> views;
+            for (const auto& v : shelves)
+                if (!v.builtIn && !v.hidden &&
+                    (v.placement == "section" || v.placement == "both")) {
+                    views.push_back(&v);
+                    savedSections_.push_back({v.id, {}, 0});
+                }
+            const auto now = static_cast<std::int64_t>(std::time(nullptr));
+            if (!views.empty())
+                for (const auto& row : app.sessions) {
+                    auto facts = model::search_facts(row);
+                    if (hooks.enrich) hooks.enrich(row, facts);
+                    for (std::size_t i = 0; i < views.size(); ++i) {
+                        if (!hanabi::views::keeps(*views[i], row, facts, now))
+                            continue;
+                        if (facts.unread) ++savedSections_[i].unread;
+                        savedSections_[i].rows.push_back(&row);
+                    }
+                }
+            for (auto& answer : savedSections_)
+                std::sort(answer.rows.begin(), answer.rows.end(),
+                          [](const api::SessionSummary* a,
+                             const api::SessionSummary* b) {
+                              return a->updated_at > b->updated_at;
+                          });
+            savedSectionKey_.store(app.sessionCatalogRevision, hooks.revision,
+                                   shelves);
+        }
         int base = 950;
-        for (const auto& v : Settings::get().saved_views().shelves()) {
-            if (v.builtIn || v.hidden ||
-                (v.placement != "section" && v.placement != "both"))
-                continue;
-            std::vector<const api::SessionSummary*> rows;
-            int unread = 0;
-            for (const auto& row : app.sessions) {
-                auto facts = model::search_facts(row);
-                if (hooks.enrich) hooks.enrich(row, facts);
-                if (!hanabi::views::keeps(v, row, facts,
-                                          static_cast<std::int64_t>(std::time(nullptr))))
-                    continue;
-                if (facts.unread) ++unread;
-                rows.push_back(&row);
-            }
-            std::sort(rows.begin(), rows.end(),
-                      [](const api::SessionSummary* a, const api::SessionSummary* b) {
-                          return a->updated_at > b->updated_at;
-                      });
+        for (const auto& v : shelves) {
+            const auto answer = std::find_if(
+                savedSections_.begin(), savedSections_.end(),
+                [&](const SavedSectionAnswer& a) { return a.id == v.id; });
+            if (answer == savedSections_.end()) continue;
+            const auto& rows = answer->rows;
+            const int unread = answer->unread;
             const int tally = v.badge == "unread" ? unread
                               : v.badge == "total" ? static_cast<int>(rows.size()) : 0;
             div(ctx, mk(parent, base++),

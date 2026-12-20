@@ -27,6 +27,7 @@
 #include "../native_snooze_prompt.h"
 #include "../util/capture_clock.h"
 #include "../settings.h"
+#include "../util/prof.h"
 #include "../util/gfx_resize.h"
 #include "pane_geometry.h"
 #include "tab_colors.h"
@@ -180,6 +181,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kSplitDropMargin = 24.0f;
 
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
+        hanabi::prof::Scope _sys("system.tab_bar");
         auto* layoutP = find_singleton<LayoutComponent>();
         auto* appP = find_singleton<AppComponent>();
         auto* stripP = find_singleton<TabStripComponent>();

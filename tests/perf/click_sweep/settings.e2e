@@ -1,0 +1,136 @@
+# Settings: opening it, then every listed pane. Storage walks the disk
+# cache and Custom Views counts the catalog, so those two are the ones
+# to watch; the rest should be a form.
+
+wait_frames 30
+
+perf_begin settings_open_cold
+click_ui sb_settings
+wait_frames 16
+perf_end
+
+perf_begin settings_general
+click_ui sb_settings_nav_general
+wait_frames 16
+perf_end
+
+perf_begin settings_appearance
+click_ui sb_settings_nav_appearance
+wait_frames 16
+perf_end
+
+perf_begin settings_composer
+click_ui sb_settings_nav_composer
+wait_frames 16
+perf_end
+
+perf_begin settings_chat
+click_ui sb_settings_nav_chat
+wait_frames 16
+perf_end
+
+perf_begin settings_sidebar
+click_ui sb_settings_nav_sidebar
+wait_frames 16
+perf_end
+
+perf_begin settings_custom_views
+click_ui sb_settings_nav_custom-views
+wait_frames 16
+perf_end
+
+perf_begin settings_search
+click_ui sb_settings_nav_search
+wait_frames 16
+perf_end
+
+perf_begin settings_storage
+click_ui sb_settings_nav_storage
+wait_frames 16
+perf_end
+
+perf_begin settings_notifications
+click_ui sb_settings_nav_notifications
+wait_frames 16
+perf_end
+
+perf_begin settings_permissions
+click_ui sb_settings_nav_permissions
+wait_frames 16
+perf_end
+
+perf_begin settings_bug_reporting
+click_ui sb_settings_nav_bug-reporting
+wait_frames 16
+perf_end
+
+perf_begin settings_companion
+click_ui sb_settings_nav_companion
+wait_frames 16
+perf_end
+
+perf_begin settings_connection
+click_ui sb_settings_nav_connection
+wait_frames 16
+perf_end
+
+perf_begin settings_model
+click_ui sb_settings_nav_model
+wait_frames 16
+perf_end
+
+perf_begin settings_memory
+click_ui sb_settings_nav_memory
+wait_frames 16
+perf_end
+
+perf_begin settings_shortcuts
+click_ui sb_settings_nav_shortcuts
+wait_frames 16
+perf_end
+
+perf_begin settings_commands
+click_ui sb_settings_nav_commands
+wait_frames 16
+perf_end
+
+perf_begin settings_labs
+click_ui sb_settings_nav_labs
+wait_frames 16
+perf_end
+
+mouse_move 150 700
+scroll_wheel 0 -10
+wait_frames 10
+perf_begin settings_debug
+click_ui sb_settings_nav_debug
+wait_frames 16
+perf_end
+
+perf_begin settings_about
+click_ui sb_settings_nav_about
+wait_frames 16
+perf_end
+
+perf_begin settings_sync
+click_ui sb_settings_nav_sync
+wait_frames 16
+perf_end
+
+perf_begin settings_search_type
+click_ui settings_search
+type "theme"
+wait_frames 16
+perf_end
+key ESCAPE
+wait_frames 10
+
+perf_begin settings_close_tab
+click_ui tab_close
+wait_frames 16
+perf_end
+
+perf_begin settings_open_warm
+click_ui sb_settings
+wait_frames 16
+perf_end

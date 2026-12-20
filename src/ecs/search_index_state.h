@@ -35,6 +35,7 @@
 #include "../api/disk_cache.h"
 #include "../api/types.h"
 #include "../search/message_index.h"
+#include "../util/prof.h"
 
 namespace ecs::model {
 
@@ -103,11 +104,14 @@ struct SearchIndexState {
                const std::vector<const api::Session*>& held) {
         const std::uint64_t generation = api::disk_cache::content_generation();
         if (revision != revision_ || child_revision != child_revision_ ||
-            (!reading() && generation != generation_ && synced_))
+            (!reading() && generation != generation_ && synced_)) {
+            hanabi::prof::Scope _p("search_index.sync");
             sync(sessions, children, revision, child_revision, open, generation);
+        }
         // Held transcripts are the freshest lines there are; five cached
         // threads and the open panes are cheap to check every frame, and
         // a signature keeps the check from becoming a reindex.
+        hanabi::prof::Scope _pheld("search_index.held");
         for (const api::Session* s : held) {
             if (s == nullptr || s->summary.id.empty()) continue;
             if (refused_.count(s->summary.id) ||
@@ -122,6 +126,8 @@ struct SearchIndexState {
             }
             if (held_[s->summary.id] == sig && sig != 0) continue;
             held_[s->summary.id] = sig;
+            hanabi::prof::tick("search_index.held_reindex");
+            hanabi::prof::tick("search_index.held_messages", s->messages.size());
             auto lines = index_lines_of(*s);
             const auto* doc = index.doc(s->summary.id);
             // A tail never replaces a fuller digest.
@@ -130,7 +136,9 @@ struct SearchIndexState {
                 continue;
             if (!lines.empty()) index.put(s->summary.id, std::move(lines));
         }
+        hanabi::prof::Scope _preads("search_index.reads");
         for (std::size_t n = 0; n < kReadPerFrame && reading(); ++n) {
+            hanabi::prof::tick("search_index.disk_reads");
             const std::string id = queue_[cursor_].first;
             loaded_[id] = queue_[cursor_].second;
             ++cursor_;

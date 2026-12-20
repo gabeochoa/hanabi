@@ -21,6 +21,7 @@
 #include <memory>
 #include <vector>
 #include <unistd.h>
+#include <pthread.h>
 
 #include <afterhours/src/logging.h>
 #include <afterhours/src/plugins/files.h>
@@ -63,6 +64,7 @@
 #include "ui/theme.h"
 #include "ui/theme_config.h"
 #include "util/click_latch.h"
+#include "util/click_sweep.h"
 #include "util/gfx_resize.h"
 
 #include <afterhours/src/ecs.h>
@@ -914,402 +916,14 @@ static void app_frame() {
     metal_mark_frame_end();
 }
 
-static void app_frame_body() {
-    hanabi::resize_drive::callback();
-    metal_configure_shell_window();
-    // Every frame gets a pool, because Metal hands back autoreleased objects
-    // and a render loop is not a Cocoa run loop: six per frame, ~2.5 KB, never
-    // freed. See util/autorelease.h for the measurement.
-    const hanabi::AutoreleaseFrame pool;
-    // Phase G: the menu-bar extra installs on the FIRST windowed frame — by
-    // now sokol has created NSApp + the window (it may not exist yet at
-    // app_init). Idempotent + windowed-only: run_headless_screenshot never
-    // reaches here, so no status item leaks into a capture. Guarded so we only
-    // attempt install once (menubar_install is itself idempotent regardless).
-    static bool menubarInstalled = false;
-    if (!menubarInstalled) {
-        hanabi::appearance::install_sink(
-            [](hanabi::appearance::Scheme s) { macos_set_app_appearance(s == hanabi::appearance::Scheme::Dark); });
-        menubar_install();
-        if (const char* v = std::getenv("HANABI_NATIVE_MENU_DIAGNOSTIC");
-            v && *v && std::string(v) != "0") {
-            char status[512] = {};
-            menubar_diagnostics(status, sizeof(status));
-            std::fprintf(stderr, "[HANABI_NATIVE_MENU] %s\n", status);
-        }
-        // Phase G extras: register the global hotkey (Cmd+Shift+N) on the same
-        // windowed-only, install-once path. Idempotent; headless never reaches
-        // here so no global listener lingers after a --screenshot capture.
-        {
-            const auto reqs = Settings::get().get_global_requests();
-            const auto& nt =
-                reqs[hanabi::globals::index(hanabi::globals::Slot::NewTask)];
-            const auto& pl =
-                reqs[hanabi::globals::index(hanabi::globals::Slot::Palette)];
-            native_set_global_hotkeys(
-                GlobalHotkeyRequest{nt.shortcut.key, nt.shortcut.modifiers,
-                                    nt.enabled},
-                GlobalHotkeyRequest{pl.shortcut.key, pl.shortcut.modifiers,
-                                    pl.enabled});
-        }
-        native_hotkey_install();
-        native_capture_hotkey_set(Settings::get().get_capture_hotkey_enabled());
-        native_notifications_start();
-        // Phase G extra: install the hanabi:// URL / Apple-event handler so a
-        // tapped Spotlight result (hanabi://thread/<id>) opens that thread.
-        // Windowed-only + install-once, same as the hotkey.
-        native_openurl_install();
-        metal_frame_activity_install();
-        hanabi::resize_drive::install();
-        menubarInstalled = true;
-        // Ensure the window fits ON-SCREEN: a restored/dragged frame taller
-        // than the display pushes the bottom (composer + status bar) below the
-        // visible area — the composer renders but is unreachable ("how do I
-        // send a message"). Constrain once on the first frame.
-        metal_constrain_window_to_screen();
-        // Diagnostic (windowed-only, fires once): HANABI_NOTIFY_TEST=<thread-id>
-        // posts a single native notification carrying that id, so the
-        // notification banner + click->open-thread path can be exercised
-        // manually. Ignored when unset; never runs on the headless path.
-        if (const char* nt = std::getenv("HANABI_NOTIFY_TEST");
-            nt && *nt && Settings::get().get_notifications_enabled()) {
-            const std::string title =
-                std::string(product_branding::kAppName) + ": thread needs you";
-            native_notify(title.c_str(), "Click to open this thread", nt,
-                          Settings::get().sound_for(nt));
-        }
-        if (const char* sid = std::getenv("HANABI_SPOTLIGHT_TEST"); sid && *sid) {
-            if (std::string(sid) == "clear") {
-                native_spotlight_clear();
-            } else {
-                const std::string url =
-                    std::string(product_branding::kUrlScheme) + "://thread/" +
-                    hanabi::spotlight::path_segment(sid);
-                const std::string title =
-                    std::string(product_branding::kAppName) +
-                    " Spotlight verification";
-                const NativeSpotlightItem item{sid, title.c_str(), 0, url.c_str()};
-                native_spotlight_sync(&item, 1);
-            }
-        }
-    }
-
-    // Drain menu-bar action flags into ECS state (single-owner: only the frame
-    // loop mutates AppComponent). Show brings the window front; New task opens
-    // the new-thread surface (via requestNewTask, mirrored below into
-    // requestNewThread).
-    // The global hotkey (Cmd+Shift+N) folds into the SAME activate+new-task
-    // path, so a press behaves exactly like the "New task" menu item.
-    bool nativeWake = false;
-    {
-        bool hotkey = native_hotkey_take_triggered();
-        const bool paletteHotkey = native_palette_hotkey_take_triggered();
-        // Screenshot to composer: the press already recorded the app in front.
-        if (NativeCaptureRequest press; native_capture_take_triggered(&press)) {
-            nativeWake = true;
-            auto qc = afterhours::EntityQuery({.force_merge = true}).whereHasComponent<ecs::AppComponent>().gen();
-            if (!qc.empty())
-                qc[0].get().get<ecs::AppComponent>().requestCapture =
-                    ecs::AppComponent::CapturePress{press.pid, press.app};
-        }
-        bool wantShow = menubar_take_show() || hotkey || paletteHotkey;
-        bool wantNewTask = menubar_take_new_task() || hotkey;
-        nativeWake = hotkey || paletteHotkey || wantShow || wantNewTask;
-        if (wantShow) metal_activate_app();
-        if (wantNewTask) {
-            auto q = afterhours::EntityQuery({.force_merge = true})
-                         .whereHasComponent<ecs::AppComponent>()
-                         .gen();
-            if (!q.empty()) q[0].get().get<ecs::AppComponent>().requestNewTask = true;
-        }
-        if (paletteHotkey) {
-            auto q = afterhours::EntityQuery({.force_merge = true})
-                         .whereHasComponent<ecs::AppComponent>()
-                         .gen();
-            if (!q.empty())
-                q[0].get().get<ecs::AppComponent>().paletteOpen = true;
-        }
-        // Phase G extra: a hanabi://thread/<id> open (tapped Spotlight result)
-        // opens + navigates to that thread — same seam a sidebar row click
-        // uses (requestOpenTab), so the tab loader fetches + focuses it.
-        char openId[256];
-        char settingsPane[128] = {};
-        if (native_take_open_settings(settingsPane, sizeof(settingsPane))) {
-            nativeWake = true;
-            auto qs = afterhours::EntityQuery({.force_merge = true})
-                          .whereHasComponent<ecs::AppComponent>()
-                          .gen();
-            if (!qs.empty()) {
-                auto& a = qs[0].get().get<ecs::AppComponent>();
-                a.settingsRoute = settingsPane;
-                a.requestOpenTab =
-                    ecs::model::surface_tab_id(ecs::model::Surface::Settings);
-                a.requestOpenTabKeep = true;
-                metal_activate_app();
-            }
-        }
-        if (native_take_open_new()) {
-            nativeWake = true;
-            auto q = afterhours::EntityQuery({.force_merge = true})
-                         .whereHasComponent<ecs::AppComponent>()
-                         .gen();
-            if (!q.empty()) {
-                q[0].get().get<ecs::AppComponent>().requestNewTask = true;
-                metal_activate_app();
-            }
-        }
-        if (native_take_open_thread(openId, sizeof(openId))) {
-            nativeWake = true;
-            auto q = afterhours::EntityQuery({.force_merge = true})
-                         .whereHasComponent<ecs::AppComponent>()
-                         .gen();
-            if (!q.empty()) {
-                q[0].get().get<ecs::AppComponent>().requestOpenTab = openId;
-                metal_activate_app();
-            }
-        }
-    }
-
-    // The window has to exist before it can be a drag destination, and on the
-    // very first frame it may not — so this is asked every frame rather than
-    // once (it early-returns the moment it is installed). The drops it lets in
-    // are drained by AttachmentIntakeSystem, which runs in the scripted-UI
-    // loop as well as this one.
-    native_filedrop_install();
-    nativeWake = nativeWake || native_dropped_image_pending() ||
-                 menubar_command_pending() ||
-                 menubar_recorded_shortcut_pending();
-
-    static hanabi::FrameActivityPolicy framePolicy = [] {
-        const char* disabled = std::getenv("HANABI_IDLE_DISABLE");
-        return hanabi::FrameActivityPolicy(
-            disabled == nullptr || *disabled == '\0' ||
-            std::string_view(disabled) == "0");
-    }();
-    const auto now = std::chrono::steady_clock::now();
-    const auto nowUs = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            now.time_since_epoch())
-            .count());
-    // A click that began and ended since the last rendered frame is
-    // queued here and presented one transition per rendered frame
-    // below (util/click_latch.h). Without this the UI, which samples
-    // the button's level, never sees a tap at all.
-    static hanabi::ClickLatch clickLatch;
-    const auto latched_buttons = [] {
-        auto& input = afterhours::graphics::metal_detail::input_state();
-        std::array<hanabi::LatchedButton, hanabi::ClickLatch::kButtons> buttons;
-        for (int i = 0; i < hanabi::ClickLatch::kButtons; ++i)
-            buttons[i] = {input.mouse_down[i], input.mouse_pressed[i],
-                          input.mouse_released[i]};
-        return buttons;
-    };
-    const auto write_buttons =
-        [](const std::array<hanabi::LatchedButton,
-                            hanabi::ClickLatch::kButtons>& buttons) {
-            auto& input = afterhours::graphics::metal_detail::input_state();
-            for (int i = 0; i < hanabi::ClickLatch::kButtons; ++i) {
-                input.mouse_down[i] = buttons[i].down;
-                input.mouse_pressed[i] = buttons[i].pressed;
-                input.mouse_released[i] = buttons[i].released;
-            }
-        };
-    {
-        auto buttons = latched_buttons();
-        clickLatch.observe(buttons);
-        write_buttons(buttons);
-    }
-    hanabi::FrameSignals frameSignals;
-    const unsigned inputActivity = frame_input_activity();
-    frameSignals.pointer_input = (inputActivity & 1u) != 0 || clickLatch.pending();
-    frameSignals.key_input = (inputActivity & 2u) != 0;
-    const unsigned windowActivity = metal_take_window_activity();
-    frameSignals.window_resize = (windowActivity & 1u) != 0;
-    frameSignals.window_exposure = (windowActivity & 2u) != 0;
-    frameSignals.native_notification = nativeWake;
-
-    auto appQuery = afterhours::EntityQuery({.force_merge = true})
-                        .whereHasComponent<ecs::AppComponent>()
-                        .gen();
-    if (!appQuery.empty()) {
-        auto& app = appQuery[0].get().get<ecs::AppComponent>();
-        frameSignals.merge_from(hanabi::collect_app_frame_signals(app));
-        static long long lastEventMs = 0;
-        const long long eventMs = app.lastEventMs.load();
-        frameSignals.sse_event = eventMs != 0 && eventMs != lastEventMs;
-        lastEventMs = eventMs;
-    }
-    hanabi::collect_ui_frame_signals(frameSignals);
-    // A windowed e2e script drives the app at full cadence: the runner ticks
-    // once per rendered frame, and an idle cadence would stretch a 60-line
-    // script past the harness's wall clock.
-    if (windowed_e2e_running()) frameSignals.pointer_input = true;
-
-    static const bool fixedTenFps = [] {
-        const char* value = std::getenv("HANABI_IDLE_FIXED_10FPS");
-        return value != nullptr && *value != '\0' &&
-               std::string_view(value) != "0";
-    }();
-    if (fixedTenFps) {
-        frameSignals = {};
-        frameSignals.timer = true;
-    }
-
-    const hanabi::FrameDecision frameDecision =
-        framePolicy.decide(nowUs, frameSignals);
-    record_idle_diagnostic(frameDecision.render, nowUs);
-    if (!frameDecision.render) return;
-    {
-        auto buttons = latched_buttons();
-        clickLatch.present(buttons);
-        write_buttons(buttons);
-    }
-
-    float dt = afterhours::graphics::get_frame_time();
-    if (framePolicy.started()) {
-        dt = static_cast<float>(nowUs - framePolicy.last_frame_us()) / 1000000.0f;
-        // The MM3 faces keep real time across a frame gap the cap would
-        // shorten (a 4.5 s rest is one gap).
-        hanabi::status_mark::mm3_motion().clock += std::max(0.0f, dt - 0.1f);
-        dt = std::min(dt, 0.1f);
-    }
-    framePolicy.rendered(nowUs);
-    windowed_e2e_tick(dt);
-    metal_live_resize_frame_begin();
-    hanabi::resize_drive::frame_begin();
-    const unsigned long long frameCpu0 = hanabi::prof::cpu_nanos();
-    afterhours::graphics::begin_drawing();
-    hanabi::resize_drive::phase(0);
-    afterhours::graphics::clear_background(theme::window_bg());
-    ecs::drive_caret_clocks(dt);
-    app_state::systemManager->run(dt);
-    if (hanabi::resize_drive::armed()) {
-        const auto* layout = ecs::find_singleton<ecs::LayoutComponent>();
-        const auto* res = afterhours::EntityHelper::get_singleton_cmp<
-            afterhours::window_manager::ProvidesCurrentResolution>();
-        float rootW = 0, rootH = 0, panelR = 0, panelB = 0;
-        auto q = afterhours::EntityQuery({.force_merge = true})
-                     .whereHasComponent<afterhours::ui::UIComponent>()
-                     .whereHasComponent<afterhours::ui::UIComponentDebug>()
-                     .gen();
-        for (auto& ref : q) {
-            const std::string& name =
-                ref.get().get<afterhours::ui::UIComponentDebug>().name();
-            const auto r = ref.get().get<afterhours::ui::UIComponent>().rect();
-            if (name == "ui_root") { rootW = r.width; rootH = r.height; }
-            if (name.rfind("shell_corners_", 0) == 0) {
-                panelR = std::max(panelR, r.x + r.width);
-                panelB = std::max(panelB, r.y + r.height);
-            }
-        }
-        if (layout != nullptr)
-            hanabi::resize_drive::layout_sample(
-                hanabi::viewport::width(), hanabi::viewport::height(),
-                res ? static_cast<float>(res->current_resolution.width) : 0,
-                res ? static_cast<float>(res->current_resolution.height) : 0,
-                layout->workspace.x + layout->workspace.width,
-                layout->workspace.y + layout->workspace.height, rootW, rootH,
-                panelR, panelB, layout->sidebarAnimWidth);
-    }
-    hanabi::resize_drive::phase(1);
-    metal_live_resize_frame_capture();
-    afterhours::graphics::end_drawing();
-    metal_live_resize_frame_end();
-    hanabi::resize_drive::phase(2);
-    // The windowed loop is a profiled path too (HANABI_PROF=1, dumped when
-    // the window closes), so a resize drag's phases can be read the way the
-    // soak loop's are.
-    hanabi::prof::frame_cpu(hanabi::prof::cpu_nanos() - frameCpu0);
-    hanabi::prof::frame();
-    hanabi::resize_drive::frame_end();
-    // A context menu the frame queued for AppKit is handed to the run loop
-    // HERE, after rendering -- never popped up inside the frame. No-op when
-    // nothing is queued (every headless frame).
-    hanabi::native_menu::pump_after_frame();
-    hanabi::native_snooze_prompt::pump_after_frame();
-    hanabi::pointer_probe::frame();
-    if (hanabi::resize_drive::finished()) afterhours::graphics::request_quit();
-
-    // Windowed FirstFrame instrumentation — the perf gate's headless
-    // FirstFrame does NOT reflect the real windowed cold launch (no Cocoa
-    // window, no on-screen swap, different Metal pipeline warm-up). This logs
-    // the REAL windowed process-start -> first on-screen frame once, gated so
-    // it only fires the first time. HANABI_QUIT_AFTER_FIRST_FRAME=1 makes the
-    // windowed run self-terminate right after emitting the number, so a
-    // windowed launch can be profiled in a loop without the app running
-    // forever (it otherwise never exits). Both are diagnostic-only: a normal
-    // user launch (neither env set) logs nothing here and runs as before.
-    // HANABI_GPU_WATCH=<n>: print the device's GPU byte total every n frames of
-    // the WINDOWED loop. The only memory instrument that runs on this path --
-    // docs/perf/GATES.md's "Anything only the windowed app does" says every
-    // gate in this repo is headless, and a resize, a menu, a hotkey and the
-    // window-restore path are invisible to all of them. This does not gate
-    // anything; it is the one command that answers "does dragging the real
-    // window leak?" without a profiler.
-    {
-        static const int watch = [] {
-            const char* v = std::getenv("HANABI_GPU_WATCH");
-            return (v != nullptr && *v != '\0') ? std::atoi(v) : 0;
-        }();
-        // HANABI_GPU_WATCH_RESIZE=1 also DRAGS the window, every watch frames,
-        // through metal_set_window_size -- the same NSWindow frame change a
-        // person's drag makes, and the same one set_window_size's windowed
-        // branch calls. That is the only way to answer it for a real window
-        // from inside the process: osascript cannot resize it without
-        // assistive access, which is not a permission to grant on somebody's
-        // daily machine to settle a measurement.
-        static const bool watchResize = [] {
-            const char* v = std::getenv("HANABI_GPU_WATCH_RESIZE");
-            return v != nullptr && *v != '\0' && std::string(v) != "0";
-        }();
-        if (watch > 0) {
-            static long n = 0;
-            if (watchResize && n > 0 && n % watch == 0) {
-                static int step = 0;
-                ++step;
-                metal_set_window_size(900 + (step % 8) * 60,
-                                      700 + (step % 5) * 50);
-            }
-            if (n++ % watch == 0) {
-                const auto [w, h] = std::pair<int, int>{
-                    static_cast<int>(afterhours::graphics::get_screen_width()),
-                    static_cast<int>(afterhours::graphics::get_screen_height())};
-                std::printf("[gpuwatch] frame %6ld  %dx%d  GPU %8llu KB  "
-                            "images %zu (%zu KB)  poolFail %zu\n",
-                            n - 1, w, h, hanabi::gpu::device_bytes() / 1024,
-                            hanabi::inline_image::cached_count(),
-                            hanabi::inline_image::cached_bytes() / 1024,
-                            hanabi::decode_to_fit::pool_exhaustions());
-                std::fflush(stdout);
-            }
-        }
-    }
-
-    static bool firstFrameLogged = false;
-    if (!firstFrameLogged) {
-        firstFrameLogged = true;
-        auto firstFrame = std::chrono::high_resolution_clock::now();
-        auto firstFrameMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                firstFrame - app_state::startTime).count();
-        const bool profFrame = [] {
-            const char* v = std::getenv("HANABI_STARTUP_PROF");
-            return v && *v && std::string(v) != "0";
-        }();
-        const bool quitAfter = [] {
-            const char* v = std::getenv("HANABI_QUIT_AFTER_FIRST_FRAME");
-            return v && *v && std::string(v) != "0";
-        }();
-        if (profFrame || quitAfter) {
-            log_info("WindowedFirstFrame: {} ms (process start -> first "
-                     "on-screen frame — REAL windowed cold launch)",
-                     firstFrameMs);
-            fflush(stdout);
-            fflush(stderr);
-        }
-        if (quitAfter)
-            afterhours::graphics::request_quit();
-    }
-
+// The work that lands after the frame: menu counts, the Spotlight catalog
+// and notification transitions, plus the auth poll and the new-task
+// request the menu bar left. It is a function rather than the tail of
+// app_frame_body so the click sweep can measure a step whole -- the
+// headless loop never ran this work, which is exactly where the resize
+// stall hid (docs/perf/RESIZE.md). The native calls no-op unbundled, so
+// the sweep runs the shipping code rather than a copy of it.
+static void post_frame_work() {
     // Reflect the current blocked count onto the menu-bar title + status row.
     // `ecs::model::in_blocked_view` is the ONE rule -- Blocked OR Failed, the
     // same predicate the sidebar's Blocked badge counts and Puffin's own
@@ -1576,7 +1190,414 @@ static void app_frame_body() {
             }
         }
     }
+}
+
+static void app_frame_body() {
+    hanabi::click_sweep::step_begin();
+    hanabi::resize_drive::callback();
+    metal_configure_shell_window();
+    // Every frame gets a pool, because Metal hands back autoreleased objects
+    // and a render loop is not a Cocoa run loop: six per frame, ~2.5 KB, never
+    // freed. See util/autorelease.h for the measurement.
+    const hanabi::AutoreleaseFrame pool;
+    // Phase G: the menu-bar extra installs on the FIRST windowed frame — by
+    // now sokol has created NSApp + the window (it may not exist yet at
+    // app_init). Idempotent + windowed-only: run_headless_screenshot never
+    // reaches here, so no status item leaks into a capture. Guarded so we only
+    // attempt install once (menubar_install is itself idempotent regardless).
+    static bool menubarInstalled = false;
+    if (!menubarInstalled) {
+        hanabi::appearance::install_sink(
+            [](hanabi::appearance::Scheme s) { macos_set_app_appearance(s == hanabi::appearance::Scheme::Dark); });
+        menubar_install();
+        if (const char* v = std::getenv("HANABI_NATIVE_MENU_DIAGNOSTIC");
+            v && *v && std::string(v) != "0") {
+            char status[512] = {};
+            menubar_diagnostics(status, sizeof(status));
+            std::fprintf(stderr, "[HANABI_NATIVE_MENU] %s\n", status);
+        }
+        // Phase G extras: register the global hotkey (Cmd+Shift+N) on the same
+        // windowed-only, install-once path. Idempotent; headless never reaches
+        // here so no global listener lingers after a --screenshot capture.
+        {
+            const auto reqs = Settings::get().get_global_requests();
+            const auto& nt =
+                reqs[hanabi::globals::index(hanabi::globals::Slot::NewTask)];
+            const auto& pl =
+                reqs[hanabi::globals::index(hanabi::globals::Slot::Palette)];
+            native_set_global_hotkeys(
+                GlobalHotkeyRequest{nt.shortcut.key, nt.shortcut.modifiers,
+                                    nt.enabled},
+                GlobalHotkeyRequest{pl.shortcut.key, pl.shortcut.modifiers,
+                                    pl.enabled});
+        }
+        native_hotkey_install();
+        native_capture_hotkey_set(Settings::get().get_capture_hotkey_enabled());
+        native_notifications_start();
+        // Phase G extra: install the hanabi:// URL / Apple-event handler so a
+        // tapped Spotlight result (hanabi://thread/<id>) opens that thread.
+        // Windowed-only + install-once, same as the hotkey.
+        native_openurl_install();
+        metal_frame_activity_install();
+        hanabi::resize_drive::install();
+        menubarInstalled = true;
+        // Ensure the window fits ON-SCREEN: a restored/dragged frame taller
+        // than the display pushes the bottom (composer + status bar) below the
+        // visible area — the composer renders but is unreachable ("how do I
+        // send a message"). Constrain once on the first frame.
+        metal_constrain_window_to_screen();
+        // Diagnostic (windowed-only, fires once): HANABI_NOTIFY_TEST=<thread-id>
+        // posts a single native notification carrying that id, so the
+        // notification banner + click->open-thread path can be exercised
+        // manually. Ignored when unset; never runs on the headless path.
+        if (const char* nt = std::getenv("HANABI_NOTIFY_TEST");
+            nt && *nt && Settings::get().get_notifications_enabled()) {
+            const std::string title =
+                std::string(product_branding::kAppName) + ": thread needs you";
+            native_notify(title.c_str(), "Click to open this thread", nt,
+                          Settings::get().sound_for(nt));
+        }
+        if (const char* sid = std::getenv("HANABI_SPOTLIGHT_TEST"); sid && *sid) {
+            if (std::string(sid) == "clear") {
+                native_spotlight_clear();
+            } else {
+                const std::string url =
+                    std::string(product_branding::kUrlScheme) + "://thread/" +
+                    hanabi::spotlight::path_segment(sid);
+                const std::string title =
+                    std::string(product_branding::kAppName) +
+                    " Spotlight verification";
+                const NativeSpotlightItem item{sid, title.c_str(), 0, url.c_str()};
+                native_spotlight_sync(&item, 1);
+            }
+        }
+    }
+
+    // Drain menu-bar action flags into ECS state (single-owner: only the frame
+    // loop mutates AppComponent). Show brings the window front; New task opens
+    // the new-thread surface (via requestNewTask, mirrored below into
+    // requestNewThread).
+    // The global hotkey (Cmd+Shift+N) folds into the SAME activate+new-task
+    // path, so a press behaves exactly like the "New task" menu item.
+    bool nativeWake = false;
+    {
+        bool hotkey = native_hotkey_take_triggered();
+        const bool paletteHotkey = native_palette_hotkey_take_triggered();
+        // Screenshot to composer: the press already recorded the app in front.
+        if (NativeCaptureRequest press; native_capture_take_triggered(&press)) {
+            nativeWake = true;
+            auto qc = afterhours::EntityQuery({.force_merge = true}).whereHasComponent<ecs::AppComponent>().gen();
+            if (!qc.empty())
+                qc[0].get().get<ecs::AppComponent>().requestCapture =
+                    ecs::AppComponent::CapturePress{press.pid, press.app};
+        }
+        bool wantShow = menubar_take_show() || hotkey || paletteHotkey;
+        bool wantNewTask = menubar_take_new_task() || hotkey;
+        nativeWake = hotkey || paletteHotkey || wantShow || wantNewTask;
+        if (wantShow) metal_activate_app();
+        if (wantNewTask) {
+            auto q = afterhours::EntityQuery({.force_merge = true})
+                         .whereHasComponent<ecs::AppComponent>()
+                         .gen();
+            if (!q.empty()) q[0].get().get<ecs::AppComponent>().requestNewTask = true;
+        }
+        if (paletteHotkey) {
+            auto q = afterhours::EntityQuery({.force_merge = true})
+                         .whereHasComponent<ecs::AppComponent>()
+                         .gen();
+            if (!q.empty())
+                q[0].get().get<ecs::AppComponent>().paletteOpen = true;
+        }
+        // Phase G extra: a hanabi://thread/<id> open (tapped Spotlight result)
+        // opens + navigates to that thread — same seam a sidebar row click
+        // uses (requestOpenTab), so the tab loader fetches + focuses it.
+        char openId[256];
+        char settingsPane[128] = {};
+        if (native_take_open_settings(settingsPane, sizeof(settingsPane))) {
+            nativeWake = true;
+            auto qs = afterhours::EntityQuery({.force_merge = true})
+                          .whereHasComponent<ecs::AppComponent>()
+                          .gen();
+            if (!qs.empty()) {
+                auto& a = qs[0].get().get<ecs::AppComponent>();
+                a.settingsRoute = settingsPane;
+                a.requestOpenTab =
+                    ecs::model::surface_tab_id(ecs::model::Surface::Settings);
+                a.requestOpenTabKeep = true;
+                metal_activate_app();
+            }
+        }
+        if (native_take_open_new()) {
+            nativeWake = true;
+            auto q = afterhours::EntityQuery({.force_merge = true})
+                         .whereHasComponent<ecs::AppComponent>()
+                         .gen();
+            if (!q.empty()) {
+                q[0].get().get<ecs::AppComponent>().requestNewTask = true;
+                metal_activate_app();
+            }
+        }
+        if (native_take_open_thread(openId, sizeof(openId))) {
+            nativeWake = true;
+            auto q = afterhours::EntityQuery({.force_merge = true})
+                         .whereHasComponent<ecs::AppComponent>()
+                         .gen();
+            if (!q.empty()) {
+                q[0].get().get<ecs::AppComponent>().requestOpenTab = openId;
+                metal_activate_app();
+            }
+        }
+    }
+
+    // The window has to exist before it can be a drag destination, and on the
+    // very first frame it may not — so this is asked every frame rather than
+    // once (it early-returns the moment it is installed). The drops it lets in
+    // are drained by AttachmentIntakeSystem, which runs in the scripted-UI
+    // loop as well as this one.
+    native_filedrop_install();
+    nativeWake = nativeWake || native_dropped_image_pending() ||
+                 menubar_command_pending() ||
+                 menubar_recorded_shortcut_pending();
+
+    static hanabi::FrameActivityPolicy framePolicy = [] {
+        const char* disabled = std::getenv("HANABI_IDLE_DISABLE");
+        return hanabi::FrameActivityPolicy(
+            disabled == nullptr || *disabled == '\0' ||
+            std::string_view(disabled) == "0");
+    }();
+    const auto now = std::chrono::steady_clock::now();
+    const auto nowUs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            now.time_since_epoch())
+            .count());
+    // A click that began and ended since the last rendered frame is
+    // queued here and presented one transition per rendered frame
+    // below (util/click_latch.h). Without this the UI, which samples
+    // the button's level, never sees a tap at all.
+    static hanabi::ClickLatch clickLatch;
+    const auto latched_buttons = [] {
+        auto& input = afterhours::graphics::metal_detail::input_state();
+        std::array<hanabi::LatchedButton, hanabi::ClickLatch::kButtons> buttons;
+        for (int i = 0; i < hanabi::ClickLatch::kButtons; ++i)
+            buttons[i] = {input.mouse_down[i], input.mouse_pressed[i],
+                          input.mouse_released[i]};
+        return buttons;
+    };
+    const auto write_buttons =
+        [](const std::array<hanabi::LatchedButton,
+                            hanabi::ClickLatch::kButtons>& buttons) {
+            auto& input = afterhours::graphics::metal_detail::input_state();
+            for (int i = 0; i < hanabi::ClickLatch::kButtons; ++i) {
+                input.mouse_down[i] = buttons[i].down;
+                input.mouse_pressed[i] = buttons[i].pressed;
+                input.mouse_released[i] = buttons[i].released;
+            }
+        };
+    {
+        auto buttons = latched_buttons();
+        clickLatch.observe(buttons);
+        write_buttons(buttons);
+    }
+    hanabi::FrameSignals frameSignals;
+    const unsigned inputActivity = frame_input_activity();
+    frameSignals.pointer_input = (inputActivity & 1u) != 0 || clickLatch.pending();
+    frameSignals.key_input = (inputActivity & 2u) != 0;
+    const unsigned windowActivity = metal_take_window_activity();
+    frameSignals.window_resize = (windowActivity & 1u) != 0;
+    frameSignals.window_exposure = (windowActivity & 2u) != 0;
+    frameSignals.native_notification = nativeWake;
+
+    auto appQuery = afterhours::EntityQuery({.force_merge = true})
+                        .whereHasComponent<ecs::AppComponent>()
+                        .gen();
+    if (!appQuery.empty()) {
+        auto& app = appQuery[0].get().get<ecs::AppComponent>();
+        frameSignals.merge_from(hanabi::collect_app_frame_signals(app));
+        static long long lastEventMs = 0;
+        const long long eventMs = app.lastEventMs.load();
+        frameSignals.sse_event = eventMs != 0 && eventMs != lastEventMs;
+        lastEventMs = eventMs;
+    }
+    hanabi::collect_ui_frame_signals(frameSignals);
+    // A windowed e2e script drives the app at full cadence: the runner ticks
+    // once per rendered frame, and an idle cadence would stretch a 60-line
+    // script past the harness's wall clock.
+    if (windowed_e2e_running()) frameSignals.pointer_input = true;
+
+    static const bool fixedTenFps = [] {
+        const char* value = std::getenv("HANABI_IDLE_FIXED_10FPS");
+        return value != nullptr && *value != '\0' &&
+               std::string_view(value) != "0";
+    }();
+    if (fixedTenFps) {
+        frameSignals = {};
+        frameSignals.timer = true;
+    }
+
+    const hanabi::FrameDecision frameDecision =
+        framePolicy.decide(nowUs, frameSignals);
+    record_idle_diagnostic(frameDecision.render, nowUs);
+    if (!frameDecision.render) {
+        hanabi::click_sweep::cancel();
+        return;
+    }
+    {
+        auto buttons = latched_buttons();
+        clickLatch.present(buttons);
+        write_buttons(buttons);
+    }
+
+    float dt = afterhours::graphics::get_frame_time();
+    if (framePolicy.started()) {
+        dt = static_cast<float>(nowUs - framePolicy.last_frame_us()) / 1000000.0f;
+        // The MM3 faces keep real time across a frame gap the cap would
+        // shorten (a 4.5 s rest is one gap).
+        hanabi::status_mark::mm3_motion().clock += std::max(0.0f, dt - 0.1f);
+        dt = std::min(dt, 0.1f);
+    }
+    framePolicy.rendered(nowUs);
+    windowed_e2e_tick(dt);
+    metal_live_resize_frame_begin();
+    hanabi::resize_drive::frame_begin();
+    const unsigned long long frameCpu0 = hanabi::prof::cpu_nanos();
+    afterhours::graphics::begin_drawing();
+    hanabi::resize_drive::phase(0);
+    afterhours::graphics::clear_background(theme::window_bg());
+    ecs::drive_caret_clocks(dt);
+    app_state::systemManager->run(dt);
+    hanabi::click_sweep::systems_end();
+    if (hanabi::resize_drive::armed()) {
+        const auto* layout = ecs::find_singleton<ecs::LayoutComponent>();
+        const auto* res = afterhours::EntityHelper::get_singleton_cmp<
+            afterhours::window_manager::ProvidesCurrentResolution>();
+        float rootW = 0, rootH = 0, panelR = 0, panelB = 0;
+        auto q = afterhours::EntityQuery({.force_merge = true})
+                     .whereHasComponent<afterhours::ui::UIComponent>()
+                     .whereHasComponent<afterhours::ui::UIComponentDebug>()
+                     .gen();
+        for (auto& ref : q) {
+            const std::string& name =
+                ref.get().get<afterhours::ui::UIComponentDebug>().name();
+            const auto r = ref.get().get<afterhours::ui::UIComponent>().rect();
+            if (name == "ui_root") { rootW = r.width; rootH = r.height; }
+            if (name.rfind("shell_corners_", 0) == 0) {
+                panelR = std::max(panelR, r.x + r.width);
+                panelB = std::max(panelB, r.y + r.height);
+            }
+        }
+        if (layout != nullptr)
+            hanabi::resize_drive::layout_sample(
+                hanabi::viewport::width(), hanabi::viewport::height(),
+                res ? static_cast<float>(res->current_resolution.width) : 0,
+                res ? static_cast<float>(res->current_resolution.height) : 0,
+                layout->workspace.x + layout->workspace.width,
+                layout->workspace.y + layout->workspace.height, rootW, rootH,
+                panelR, panelB, layout->sidebarAnimWidth);
+    }
+    hanabi::resize_drive::phase(1);
+    metal_live_resize_frame_capture();
+    afterhours::graphics::end_drawing();
+    metal_live_resize_frame_end();
+    hanabi::click_sweep::frame_end();
+    hanabi::resize_drive::phase(2);
+    // The windowed loop is a profiled path too (HANABI_PROF=1, dumped when
+    // the window closes), so a resize drag's phases can be read the way the
+    // soak loop's are.
+    hanabi::prof::frame_cpu(hanabi::prof::cpu_nanos() - frameCpu0);
+    hanabi::prof::frame();
+    hanabi::resize_drive::frame_end();
+    // A context menu the frame queued for AppKit is handed to the run loop
+    // HERE, after rendering -- never popped up inside the frame. No-op when
+    // nothing is queued (every headless frame).
+    hanabi::native_menu::pump_after_frame();
+    hanabi::native_snooze_prompt::pump_after_frame();
+    hanabi::pointer_probe::frame();
+    if (hanabi::resize_drive::finished()) afterhours::graphics::request_quit();
+
+    // Windowed FirstFrame instrumentation — the perf gate's headless
+    // FirstFrame does NOT reflect the real windowed cold launch (no Cocoa
+    // window, no on-screen swap, different Metal pipeline warm-up). This logs
+    // the REAL windowed process-start -> first on-screen frame once, gated so
+    // it only fires the first time. HANABI_QUIT_AFTER_FIRST_FRAME=1 makes the
+    // windowed run self-terminate right after emitting the number, so a
+    // windowed launch can be profiled in a loop without the app running
+    // forever (it otherwise never exits). Both are diagnostic-only: a normal
+    // user launch (neither env set) logs nothing here and runs as before.
+    // HANABI_GPU_WATCH=<n>: print the device's GPU byte total every n frames of
+    // the WINDOWED loop. The only memory instrument that runs on this path --
+    // docs/perf/GATES.md's "Anything only the windowed app does" says every
+    // gate in this repo is headless, and a resize, a menu, a hotkey and the
+    // window-restore path are invisible to all of them. This does not gate
+    // anything; it is the one command that answers "does dragging the real
+    // window leak?" without a profiler.
+    {
+        static const int watch = [] {
+            const char* v = std::getenv("HANABI_GPU_WATCH");
+            return (v != nullptr && *v != '\0') ? std::atoi(v) : 0;
+        }();
+        // HANABI_GPU_WATCH_RESIZE=1 also DRAGS the window, every watch frames,
+        // through metal_set_window_size -- the same NSWindow frame change a
+        // person's drag makes, and the same one set_window_size's windowed
+        // branch calls. That is the only way to answer it for a real window
+        // from inside the process: osascript cannot resize it without
+        // assistive access, which is not a permission to grant on somebody's
+        // daily machine to settle a measurement.
+        static const bool watchResize = [] {
+            const char* v = std::getenv("HANABI_GPU_WATCH_RESIZE");
+            return v != nullptr && *v != '\0' && std::string(v) != "0";
+        }();
+        if (watch > 0) {
+            static long n = 0;
+            if (watchResize && n > 0 && n % watch == 0) {
+                static int step = 0;
+                ++step;
+                metal_set_window_size(900 + (step % 8) * 60,
+                                      700 + (step % 5) * 50);
+            }
+            if (n++ % watch == 0) {
+                const auto [w, h] = std::pair<int, int>{
+                    static_cast<int>(afterhours::graphics::get_screen_width()),
+                    static_cast<int>(afterhours::graphics::get_screen_height())};
+                std::printf("[gpuwatch] frame %6ld  %dx%d  GPU %8llu KB  "
+                            "images %zu (%zu KB)  poolFail %zu\n",
+                            n - 1, w, h, hanabi::gpu::device_bytes() / 1024,
+                            hanabi::inline_image::cached_count(),
+                            hanabi::inline_image::cached_bytes() / 1024,
+                            hanabi::decode_to_fit::pool_exhaustions());
+                std::fflush(stdout);
+            }
+        }
+    }
+
+    static bool firstFrameLogged = false;
+    if (!firstFrameLogged) {
+        firstFrameLogged = true;
+        auto firstFrame = std::chrono::high_resolution_clock::now();
+        auto firstFrameMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                firstFrame - app_state::startTime).count();
+        const bool profFrame = [] {
+            const char* v = std::getenv("HANABI_STARTUP_PROF");
+            return v && *v && std::string(v) != "0";
+        }();
+        const bool quitAfter = [] {
+            const char* v = std::getenv("HANABI_QUIT_AFTER_FIRST_FRAME");
+            return v && *v && std::string(v) != "0";
+        }();
+        if (profFrame || quitAfter) {
+            log_info("WindowedFirstFrame: {} ms (process start -> first "
+                     "on-screen frame — REAL windowed cold launch)",
+                     firstFrameMs);
+            fflush(stdout);
+            fflush(stderr);
+        }
+        if (quitAfter)
+            afterhours::graphics::request_quit();
+    }
+
+    hanabi::click_sweep::plant_if_asked();
+    post_frame_work();
     hanabi::resize_drive::post_end();
+    hanabi::click_sweep::step_end();
 }
 
 static void persist_app_state() {
@@ -1697,6 +1718,7 @@ static void windowed_e2e_register_handlers(afterhours::SystemManager& sm) {
     hanabi::e2e::register_hanabi_commands(sm);
     t::register_unknown_handler(sm);
     t::register_cleanup(sm);
+    sm.register_update_system(std::make_unique<hanabi::e2e::ClickSweepBoundarySystem>());
 }
 static void windowed_e2e_load_script() {
     if (g_windowedScript.empty()) return;
@@ -3495,6 +3517,7 @@ static int run_e2e(const std::string& path, int w, int h) {
     hanabi::e2e::register_hanabi_commands(sm);
     t::register_unknown_handler(sm);
     t::register_cleanup(sm);
+    sm.register_update_system(std::make_unique<hanabi::e2e::ClickSweepBoundarySystem>());
     build_systems(sm);
 
     t::platform_input::set_test_mode(true);
@@ -3559,6 +3582,7 @@ static int run_e2e(const std::string& path, int w, int h) {
             graphics::clear_background(theme::window_bg());
             sm.run(1.0f / 60.0f);
             graphics::end_frame();
+            if (hanabi::click_sweep::enabled()) post_frame_work();
             settleFrames = i + 1;
             if (app != nullptr && contentReady == 0 &&
                 app->listState != ecs::LoadState::Loading &&
@@ -3611,8 +3635,18 @@ static int run_e2e(const std::string& path, int w, int h) {
         auto q = EntityQuery({.force_merge = true})
                      .whereHasComponent<ecs::AppComponent>()
                      .gen();
-        if (!q.empty()) apply_test_knobs(&q[0].get().get<ecs::AppComponent>());
+        if (!q.empty()) {
+            apply_shell_demo(&q[0].get().get<ecs::AppComponent>());
+            apply_test_knobs(&q[0].get().get<ecs::AppComponent>());
+        }
     }
+    // A windowed UI thread runs at user-interactive QoS; a headless CLI
+    // process does not, and the scheduler parks it on an efficiency core
+    // for stretches at a time. Measured, the same idle frame read 10 ms
+    // and then 30 ms with identical allocation counts. The sweep asks for
+    // the QoS the real app has, so its ceilings are about the work.
+    if (hanabi::click_sweep::enabled())
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 
     // reset_frame is the host's job — the library never calls it, and without
     // it a synthetic press stays pressed forever and every later click is
@@ -3621,6 +3655,7 @@ static int run_e2e(const std::string& path, int w, int h) {
     constexpr int kMaxFrames = 60 * 120;  // a script may not run over 2 minutes
     int frames = 0;
     while (!runner.is_finished() && frames++ < kMaxFrames) {
+        hanabi::click_sweep::step_begin();
         t::test_input::reset_frame();
         // The loader owns openSession and replaces it whenever a fetch lands,
         // which takes any injected demo state with it. A demo state has to be
@@ -3645,7 +3680,16 @@ static int run_e2e(const std::string& path, int w, int h) {
         hanabi::gfx::begin_frame();
         graphics::clear_background(theme::window_bg());
         sm.run(kDt);
+        hanabi::click_sweep::systems_end();
         graphics::end_frame();
+        hanabi::click_sweep::frame_end();
+        if (hanabi::click_sweep::enabled()) {
+            hanabi::native_menu::pump_after_frame();
+            hanabi::native_snooze_prompt::pump_after_frame();
+            hanabi::click_sweep::plant_if_asked();
+            post_frame_work();
+        }
+        hanabi::click_sweep::step_end();
         observe_latency_frame();
     }
 

@@ -84,7 +84,7 @@ int main() {
     CHECK(find(b, "archived")->page == 50);
     // The memo: same revision and options keep the answer.
     CHECK(!b.rebuild(1, sessions, "", o, kNone));
-    CHECK(b.rebuild(1, sessions, "thread", o, kNone));  // a query always rebuilds
+    CHECK(b.rebuild(1, sessions, "thread", o, kNone));  // unversioned hooks rebuild a query
     CHECK(find(b, "needs_you") == nullptr);              // and Needs you doesn't draw
 
     // Panels carve. Blocked holds blocked and failed, never archived or
@@ -137,6 +137,10 @@ int main() {
     VisibilityRules bad;
     bad.hidePattern = "[";
     CHECK(!title_is_hidden("anything", bad.hidePattern));  // invalid hides nothing
+    CHECK(title_is_hidden("kicker-1", "^(kicker-|medi_)"));
+    CHECK(!title_is_hidden("plain", "^(kicker-|medi_)"));
+    CHECK(!title_is_hidden("kicker-1", "^other-"));  // pattern change drops verdicts
+    CHECK(title_is_hidden("other-1", "^other-"));
     CHECK(display_title_without_hide_prefix("hide-this-session-x") == "x");
 
     // Groupings: Space keeps empty Spaces and Personal, Node is total over
@@ -271,6 +275,13 @@ int main() {
         CHECK(b.total_rows() == 500);
         b.rebuild(8, big, "is:session", o, hooks);
         CHECK(b.total_rows() == 500);
+        // A versioned query keeps its carve until what it read moves.
+        hooks.revision = "index:1";
+        CHECK(b.rebuild(8, big, "thread", o, hooks));
+        CHECK(!b.rebuild(8, big, "thread", o, hooks));
+        hooks.revision = "index:2";
+        CHECK(b.rebuild(8, big, "thread", o, hooks));
+        CHECK(b.rebuild(8, big, "other", o, hooks));
     }
 
     std::printf("test_sidebar_buckets: %d failures\n", failures);

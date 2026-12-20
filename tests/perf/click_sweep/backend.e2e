@@ -1,0 +1,19 @@
+# The Backend selector: Mock to the dummy endpoint that refuses at once,
+# then back. The switch itself is asynchronous, so what this measures is
+# the worst step while the catalog is dropped and while the mock's 3,606
+# rows land again. Never a real backend.
+
+wait_frames 30
+click_ui sb_settings
+wait_frames 16
+expect_text "Backend"
+
+perf_begin backend_to_dummy
+click_ui settings_endpoint_1
+wait_frames 90
+perf_end
+perf_begin backend_to_mock
+click_ui settings_endpoint_0
+wait_frames 120
+perf_end
+expect_text "Mock"

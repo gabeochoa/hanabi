@@ -419,6 +419,7 @@ struct Settings {
     void set_last_read(const std::string& id, int64_t stamp);  // auto-persists
     int64_t get_read_seq(const std::string& id) const;
     void set_read_seq(const std::string& id, int64_t seq);
+    std::uint64_t read_revision() const;
 
     // The read-stamp map is the ONE per-thread record this app writes without
     // being asked. Star, mute, archive and tool-fold are all a deliberate act
@@ -848,6 +849,7 @@ struct Settings {
         custom_globals_{};
     std::array<bool, hanabi::globals::kSlotCount> global_off_{};
     std::uint64_t shortcut_revision_ = 0;
+    std::uint64_t read_revision_ = 0;
     std::uint64_t font_revision_ = 0;
     // In-memory only: set on any preference change, cleared by the loader
     // after a successful (or best-effort) backend push.

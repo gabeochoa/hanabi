@@ -1,0 +1,29 @@
+# The Multiplex the shell demo builds: its cells, the grid picker, a
+# resize of the grid, and ungrouping it.
+
+wait_frames 40
+
+perf_begin multiplex_frame
+wait_frames 4
+perf_end
+perf_begin multiplex_grid_menu
+click_ui multiplex_grid_menu
+wait_frames 10
+perf_end
+assert_ui grid_picker hidden=false
+perf_begin multiplex_grid_3x2
+click_ui grid_cell_3x2
+wait_frames 16
+perf_end
+click_ui multiplex_grid_menu
+wait_frames 10
+perf_begin multiplex_grid_2x2
+click_ui grid_cell_2x2
+wait_frames 16
+perf_end
+click_ui multiplex_grid_menu
+wait_frames 10
+perf_begin multiplex_ungroup
+click_ui grid_ungroup
+wait_frames 16
+perf_end

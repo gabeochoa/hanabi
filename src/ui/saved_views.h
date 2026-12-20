@@ -217,23 +217,30 @@ inline const std::vector<SavedView>& built_ins() {
         return contains_ci(fmtutil::display_title_view(s.title), trimmed(v.query));
     const std::int64_t at = now > 0 ? now : facts.updatedAt;
     // Parsed once a query a day, not once a row: a carve asks this about
-    // every session in the catalog.
-    static std::vector<std::pair<std::string, sidebar_query::Query>> cache;
-    const std::string key =
-        v.query + "\x1f" + std::to_string(sidebar_query::local_midnight(at, 0));
-    sidebar_query::Query q;
-    const auto hit = std::find_if(cache.begin(), cache.end(),
-                                  [&](const auto& e) { return e.first == key; });
-    if (hit != cache.end()) q = hit->second;
-    else {
-        q = sidebar_query::parse(v.query, at,
-                                 sidebar_query::Availability::in_this_client());
-        if (cache.size() > 64) cache.clear();
-        cache.emplace_back(key, q);
+    // every session in the catalog. The day and the parsed query both stay
+    // cached by reference; localtime/mktime, a Query copy and an in:-filter
+    // erase per row were most of a Saved views opening.
+    struct Day { std::int64_t start = 0, end = 0; };
+    thread_local Day day;
+    if (at < day.start || at >= day.end) {
+        day.start = sidebar_query::local_midnight(at, 0);
+        day.end = sidebar_query::local_midnight(day.start, 1);
     }
-    std::erase_if(q.filters, [](const sidebar_query::Query::Filter& f) {
-        return f.kind == sidebar_query::Query::Kind::In;
-    });
+    static std::vector<std::pair<std::string, sidebar_query::Query>> cache;
+    const std::string key = v.query + "\x1f" + std::to_string(day.start);
+    auto hit = std::find_if(cache.begin(), cache.end(),
+                            [&](const auto& e) { return e.first == key; });
+    if (hit == cache.end()) {
+        auto q = sidebar_query::parse(
+            v.query, at, sidebar_query::Availability::in_this_client());
+        std::erase_if(q.filters, [](const sidebar_query::Query::Filter& f) {
+            return f.kind == sidebar_query::Query::Kind::In;
+        });
+        if (cache.size() > 64) cache.clear();
+        cache.emplace_back(key, std::move(q));
+        hit = std::prev(cache.end());
+    }
+    const sidebar_query::Query& q = hit->second;
     if (!q.admitsRow(facts)) return false;
     return q.text.empty() ||
            contains_ci(fmtutil::display_title_view(s.title), q.text);

@@ -14,6 +14,7 @@
 #include <future>
 
 #include "../settings.h"
+#include "../util/prof.h"
 #include "../api/attachments.h"
 #include "../api/compaction.h"
 #include "../api/create_outcome.h"
@@ -884,6 +885,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     }
 
     void for_each_with(Entity&, AppComponent& app, float dt) override {
+        hanabi::prof::Scope _sys("system.loader");
         {
             const auto* strip = find_singleton<TabStripComponent>();
             app.menuOpenAtFrameStart = app.rowMenuOpen || (strip != nullptr && strip->menuOpen);

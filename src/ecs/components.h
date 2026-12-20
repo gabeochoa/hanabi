@@ -661,12 +661,25 @@ struct AppComponent : public afterhours::BaseComponent {
     }
     // Look up a summary by id (for tab labels, row rendering).
     const api::SessionSummary* find_summary(const std::string& id) const {
-        for (const auto& s : sessions)
-            if (s.id == id) return &s;
-        for (const auto& s : subagentSessions)
-            if (s.id == id) return &s;
-        return nullptr;
+        // Search hits, rail dots, tabs and palette parents all ask this;
+        // a linear scan made a broad cached search quadratic. Revisions
+        // cover replacement, while pointers stay valid for in-place edits.
+        if (summaryIndexSessionRevision_ != sessionCatalogRevision ||
+            summaryIndexChildRevision_ != subagentCatalogRevision) {
+            summaryIndex_.clear();
+            summaryIndex_.reserve(sessions.size() + subagentSessions.size());
+            for (const auto& s : subagentSessions) summaryIndex_[s.id] = &s;
+            for (const auto& s : sessions) summaryIndex_[s.id] = &s;
+            summaryIndexSessionRevision_ = sessionCatalogRevision;
+            summaryIndexChildRevision_ = subagentCatalogRevision;
+        }
+        const auto it = summaryIndex_.find(id);
+        return it == summaryIndex_.end() ? nullptr : it->second;
     }
+    mutable std::unordered_map<std::string_view, const api::SessionSummary*>
+        summaryIndex_;
+    mutable std::uint64_t summaryIndexSessionRevision_ = 0;
+    mutable std::uint64_t summaryIndexChildRevision_ = 0;
 
     // Tab set to restore once the session list has loaded (from Settings).
     std::vector<std::string> restoreTabIds;

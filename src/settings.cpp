@@ -4,6 +4,7 @@
 #include "text_zoom.h"
 #include "line_spacing.h"
 #include "util/acknowledged.h"
+#include "util/prof.h"
 #include <branding.h>
 
 #include <afterhours/src/plugins/files.h>
@@ -430,6 +431,7 @@ bool Settings::load_save_file() {
 }
 
 void Settings::write_save_file() {
+    hanabi::prof::Scope _p("settings.write");
     if (!auto_save_enabled) {
         // Explicit writes still go through; auto_save just gates callers.
     }
@@ -1293,8 +1295,10 @@ void Settings::set_read_seq(const std::string& id, int64_t seq) {
     auto it = read_seq_.find(id);
     if (it != read_seq_.end() && it->second >= seq) return;
     read_seq_[id] = seq;
+    ++read_revision_;
     if (auto_save_enabled) write_save_file();
 }
+std::uint64_t Settings::read_revision() const { return read_revision_; }
 void Settings::set_last_read(const std::string& id, int64_t stamp) {
     if (id.empty() || stamp <= 0) return;
     auto it = last_read_.find(id);

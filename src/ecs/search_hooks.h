@@ -5,6 +5,7 @@
 // promising find a match it cannot paint. The sidebar and the search
 // panel both come through here, so neither can grow a private corpus.
 
+#include <ctime>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -17,14 +18,22 @@
 namespace ecs {
 
 inline void drive_search_index(AppComponent& app) {
+    hanabi::prof::Scope _p("sidebar.search_index");
     std::unordered_set<std::string> open;
     std::vector<const api::Session*> held;
+    std::unordered_set<std::string> heldIds;
     for (const auto& pane : app.panes) {
         if (!pane.selectedId.empty()) open.insert(pane.selectedId);
-        if (pane.openSession) held.push_back(&*pane.openSession);
+        if (pane.openSession && heldIds.insert(pane.openSession->summary.id).second)
+            held.push_back(&*pane.openSession);
     }
+    // One copy a thread, pane first. The cache often holds an older copy
+    // of an open transcript; handing both to the index made their
+    // signatures alternate every frame, so a 3,842-message thread was
+    // fully reindexed on every frame beside whatever the reader clicked.
     for (const std::string& id : app.transcriptCache.order())
-        if (const api::Session* s = app.transcriptCache.peek(id)) held.push_back(s);
+        if (heldIds.insert(id).second)
+            if (const api::Session* s = app.transcriptCache.peek(id)) held.push_back(s);
     app.searchIndex.drive(app.sessions, app.subagentSessions,
                           app.sessionCatalogRevision,
                           app.subagentCatalogRevision, open, held);
@@ -32,6 +41,13 @@ inline void drive_search_index(AppComponent& app) {
 
 inline model::SearchHooks search_hooks(AppComponent& app) {
     model::SearchHooks hooks;
+    hooks.revision =
+        std::to_string(app.searchIndex.index.version()) + ":" +
+        std::to_string(app.spacesRevision) + ":" +
+        std::to_string(app.subagentCatalogRevision) + ":" +
+        std::to_string(Settings::get().read_revision()) + ":" +
+        std::to_string(hanabi::sidebar_query::local_midnight(
+            static_cast<std::int64_t>(std::time(nullptr)), 0));
     hooks.content = [&app](const std::string& id,
                            const hanabi::sidebar_query::Query& q) {
         return app.searchIndex.index.matches(id, q);

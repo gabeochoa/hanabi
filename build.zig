@@ -761,6 +761,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "home-scan-gate", .desc = "Home scan gate (checker, selftest, gate)", .cmds = &.{ &.{ "/usr/bin/python3", "scripts/check_home_scan.py" }, &.{ "bash", "scripts/home_scan_gate.sh", "--selftest" }, &.{ "bash", "scripts/home_scan_gate.sh" } }, .after = need_app },
         .{ .name = "subagent-index-gate", .desc = "Subagent index gate", .cmds = &.{&.{ "bash", "scripts/subagent_index_gate.sh", "output/hanabi.exe" }}, .after = need_app },
         .{ .name = "sidebar-scan-gate", .desc = "Sidebar scan gate (selftest, then the gate)", .cmds = &.{ &.{ "bash", "scripts/sidebar_scan_gate.sh", "--selftest" }, &.{ "bash", "scripts/sidebar_scan_gate.sh", "output/hanabi.exe" } }, .after = need_app },
+        .{ .name = "click-sweep-gate", .desc = "Click sweep: whole-step latency for the reachable controls at measured mock scale (planted post-frame known-bad, then three runs)", .cmds = &.{ &.{ "python3", "scripts/click_sweep_gate.py", "--selftest" }, &.{ "python3", "scripts/click_sweep_gate.py", "--runs", "3" } }, .after = need_ui },
         .{ .name = "bounds-gate", .desc = "Bounds gate", .cmds = &.{&.{ "bash", "scripts/bounds_gate.sh" }}, .after = need_app },
         .{ .name = "validate-screenshots-fast", .desc = "The 10-scene screenshot subset", .cmds = &.{&.{ "bash", "scripts/validate_screenshots.sh", "--fast" }}, .after = need_app },
         .{ .name = "events-gate", .desc = "Events gate", .cmds = &.{&.{ "bash", "scripts/events_gate.sh" }}, .after = need_app },
