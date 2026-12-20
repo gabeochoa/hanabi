@@ -5,6 +5,7 @@
 #include <future>
 
 #include "api/disk_cache.h"
+#include "ui/element_clock.h"
 #include "ui/status_mark.h"
 #include "ecs/components.h"
 #include "ecs/keyboard_focus.h"
@@ -170,6 +171,11 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
     // at all. Only a moving face that actually drew counts for nothing
     // here: a row scrolled away, a still face, or a paused one costs no
     // frames, and neither does a visible one.
+    // An element spinner or timer that drew last frame earns the periodic
+    // cadence, the same one a pending future gets. A piece scrolled away
+    // stops registering, so it stops asking within a frame.
+    s.timer = s.timer ||
+              hanabi::element_clock::fast_due(ecs::pointer_state().frame);
     s.tooltip_dwell = ecs::pending_reveal();
     return s;
 }

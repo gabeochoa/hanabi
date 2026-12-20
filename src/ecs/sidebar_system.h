@@ -565,9 +565,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_margin(Margin{.left = pixels(8), .top = pixels(12)})
                         .with_transparent_bg()
                         .with_on_draw_fg([](RectangleType rc) {
-                            afterhours::draw_ring_segment(
-                                rc.x + 12.0f, rc.y + 12.0f, 5.0f, 7.0f, -49.0f, 240.0f,
-                                28, theme::text_secondary());
+                            hanabi::status_glyph::draw_spinner(
+                                rc.x + rc.width * 0.5f,
+                                rc.y + rc.height * 0.5f, 7.0f,
+                                theme::text_secondary(),
+                                theme::chrome::sidebar(),
+                                capture_clock::anim_time(
+                                    afterhours::graphics::get_time()),
+                                hanabi::status_mark::mm3_motion().reduceMotion);
                         })
                         .with_debug_name("sb_loading"));
                 hanabi::a11y::set_name(spin.ent(), "Loading conversations\xe2\x80\xa6");

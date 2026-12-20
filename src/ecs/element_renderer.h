@@ -45,6 +45,8 @@
 #include "../ui/element_clock.h"
 #include "../ui/element_formats.h"
 #include "../ui/icons.h"
+#include "../ui/status_glyph_draw.h"
+#include "ui_clock.h"
 #include "../util/clipboard.h"
 #include "../util/ellipsize.h"
 #include "../util/text_cache.h"
@@ -2212,17 +2214,15 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
         if (!drawing() || !at.parent) return h;
         Entity* root = box(at, w, h, FlexDirection::Column, "element_spinner");
         box({root, 0, 0}, px, px, FlexDirection::Column, "element_spinner_mark",
-            std::nullopt, 0, std::nullopt, 1, [ground](RectangleType r) {
-                float cx = r.x + r.width / 2, cy = r.y + r.height / 2,
-                      rad = r.width / 2 - 2;
-                double a0 = hanabi::element_clock::fast_now() * 4.0;
-                for (int i = 0; i < 10; i++) {
-                    double a = a0 + i * .45;
-                    afterhours::draw_circle_v(
-                        afterhours::vec2{cx + (float) (rad * std::cos(a)),
-                                         cy + (float) (rad * std::sin(a))},
-                        1.6f, tint(theme::accent(), .3f + .07f * i, ground));
-                }
+            std::nullopt, 0, std::nullopt, 1, [ground, px](RectangleType r) {
+                // The shared arc, on the continuous clock. This read the
+                // whole-seconds timer clock, so the dots jumped four
+                // radians once a second and sat still in between.
+                hanabi::status_glyph::draw_spinner(
+                    r.x + r.width / 2, r.y + r.height / 2, px / 2 - 1.0f,
+                    theme::accent(), ground,
+                    capture_clock::anim_time(afterhours::graphics::get_time()),
+                    hanabi::ui_clock::reduce_motion());
             });
         if (!el::prop_string(p.node, "label").empty())
             text_block(el::prop_string(p.node, "label"), w, supporting(ground),

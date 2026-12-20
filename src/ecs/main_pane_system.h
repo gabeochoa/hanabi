@@ -672,10 +672,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_margin(Margin{.right = pixels(8)})
                 .with_on_draw_fg([](RectangleType r) {
-                    const float cx = r.x + r.width * 0.5f;
-                    const float cy = r.y + r.height * 0.5f;
-                    afterhours::draw_ring(cx, cy, 4.5f, 6.5f, 24,
-                                          theme::accent());
+                    hanabi::status_glyph::draw_spinner(
+                        r.x + r.width * 0.5f, r.y + r.height * 0.5f, 6.5f,
+                        theme::accent(),
+                        theme::over(theme::panel_bg_2(), theme::panel_bg()),
+                        capture_clock::anim_time(
+                            afterhours::graphics::get_time()),
+                        hanabi::status_mark::mm3_motion().reduceMotion);
                 })
                 .with_render_layer(9)
                 .with_debug_name("loading_older_ring"));
@@ -774,10 +777,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_on_draw_fg([](RectangleType r) {
-                    const float cx = r.x + r.width * 0.5f;
-                    const float cy = r.y + r.height * 0.5f;
-                    afterhours::draw_ring(cx, cy, 7.0f, 9.5f, 28,
-                                          theme::accent());
+                    hanabi::status_glyph::draw_spinner(
+                        r.x + r.width * 0.5f, r.y + r.height * 0.5f, 9.5f,
+                        theme::accent(), theme::panel_bg(),
+                        capture_clock::anim_time(
+                            afterhours::graphics::get_time()),
+                        hanabi::status_mark::mm3_motion().reduceMotion);
                 })
                 .with_debug_name("transcript_loading_ring"));
         div(ctx, mk(wrap.ent(), 2),
