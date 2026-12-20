@@ -168,6 +168,30 @@ inline void fix_clicks(Entity& field, float inset, bool area) {
     }
 }
 
+// Where a multiline field's byte 0 glyph starts, measured from the
+// field's own rect: its left padding plus the renderer's text inset.
+// The padding is a share of the window width, so anything painted over
+// an empty field -- the composer's hint -- has to ask for this number
+// rather than state a constant that only agrees at one window size.
+// Reads last frame's computed padding, the same lag every other number
+// in this widget carries on a resize. Zero when the field isn't built.
+inline float area_glyph_origin_x(Entity& root,
+                                 const afterhours::ui::Theme& theme) {
+    Entity* field = child_named(root, "text_area_field");
+    if (field == nullptr || !field->has<afterhours::ui::UIComponent>())
+        return 0.0f;
+    Entity* line = nullptr;
+    for (auto* child : children_of(*field)) {
+        const std::string n = name_of(*child);
+        if (n == "text_area_line" || n == "text_area_placeholder") {
+            line = child;
+            break;
+        }
+    }
+    return field->get<afterhours::ui::UIComponent>().computed_padd[Axis::left] +
+           inset_of(line == nullptr ? field : line, theme);
+}
+
 // A multiline field the widget has just built: the composer, the bug
 // report, the memory editor.
 inline void align_text_area(Entity& root, const afterhours::ui::Theme& theme) {

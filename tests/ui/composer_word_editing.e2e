@@ -7,12 +7,8 @@
 # hanabi's enum stopped at TextSelectAll. So the feature was compiled out with
 # no error to notice. This script is the thing that would have noticed.
 #
-# WHY THE MODIFIERS ARE SPELLED THE WAY THEY ARE. The harness holds ALT itself,
-# so ALT+ chords are the real chord a Mac user presses. It does NOT hold Super:
-# parse_key_combo maps the CMD+ prefix onto Ctrl and drops SUPER+ entirely
-# (afterhours_gaps.md #49, #256). Every Cmd chord hanabi binds is therefore also
-# bound to Ctrl (src/input_mapping.h), which is what makes `key CMD+...` below
-# reach the same action a real Cmd press reaches.
+# The harness holds ALT and real Super itself, so these are the chords a
+# Mac user presses. Control carries Cocoa's emacs set instead of twins.
 #
 # Asserted with expect_input_text, not expect_text: it reads the field's own
 # state, which is the thing under test. (composer_history.e2e explains why the

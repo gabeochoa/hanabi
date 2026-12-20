@@ -19,7 +19,7 @@ expect_no_text "Recurring: kick the pending queue every ten minutes."
 
 # Split. t2 moves to a pane of its own on the right and takes the keyboard;
 # t9 and t1 stay on the left, where t9 is what the left pane shows.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 30
 assert_ui split_right hidden=false
 # December shell: the two groups floor the sidebar at 200, so the workspace
@@ -52,7 +52,7 @@ require_thread t9
 
 # Close the split: every tab comes back to one strip and the pane that had the
 # keyboard keeps its tab.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 30
 expect_groups "t9,t1,t2" 0 "t9"
 # One group again: sidebar 280, so x=296 and 1100 - 296 - 8 = 796.

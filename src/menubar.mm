@@ -50,7 +50,6 @@ static bool g_chip_shown = false;
 static NSMenu* g_main_menu = nil;
 static std::array<NSMenuItem*, hanabi::shortcuts::kDefinitions.size()>
     g_command_items{};
-static NSResponder* g_edit_bridge = nil;
 struct StandardMenuBinding {
     NSMenuItem* item = nil;
     std::string key;
@@ -193,6 +192,35 @@ bool menubar_edit_binding(const char* selector, unsigned short* keyCode,
 }
 @end
 
+// The Edit menu eats Cmd+A/C/V/X/Z whether or not anyone answers them, so
+// this bridge is the only path those chords have in a real window: sokol
+// never sees the keyDown, and the in-app chord readers can't fire. It used
+// to splice into [NSApp keyWindow] once, on the first frame, which is
+// exactly when the app often isn't active yet -- measured active=0,
+// keyWindow=nil, windows=1, with diagnostics still saying "installed"
+// because the object existed. Every Edit chord silently did nothing for
+// that whole launch. So: every ordinary window gets its own bridge (one
+// responder can only sit in one chain), panels and alerts keep theirs, and
+// a window becoming key retries, which covers a window created later.
+static bool edit_bridge_in_chain(NSWindow* window) {
+    for (NSResponder* r = window.contentView; r != nil; r = r.nextResponder)
+        if ([r isKindOfClass:[HanabiEditBridge class]]) return true;
+    return false;
+}
+
+static void ensure_edit_bridges(void) {
+    for (NSWindow* window in [NSApp windows]) {
+        if ([window isKindOfClass:[NSPanel class]]) continue;
+        NSView* content = window.contentView;
+        if (content == nil || edit_bridge_in_chain(window)) continue;
+        HanabiEditBridge* bridge = [[HanabiEditBridge alloc] init];
+        bridge.nextResponder = content.nextResponder;
+        content.nextResponder = bridge;
+        if (std::getenv("HANABI_DBG_EDIT"))
+            std::fprintf(stderr, "[edit] bridge spliced into window %p\n", (void*)window);
+    }
+}
+
 static NSMenuItem* item(NSString* title, SEL action, NSString* key,
                         id target) {
     NSMenuItem* result = [[[NSMenuItem alloc] initWithTitle:title
@@ -317,12 +345,12 @@ static void install_main_menu() {
     [NSApp setMainMenu:g_main_menu];
     g_standard_bindings.clear();
     collect_standard_bindings(g_main_menu);
-    g_edit_bridge = [[HanabiEditBridge alloc] init];
-    NSView* content = [NSApp keyWindow].contentView;
-    if (content != nil) {
-        g_edit_bridge.nextResponder = content.nextResponder;
-        content.nextResponder = g_edit_bridge;
-    }
+    ensure_edit_bridges();
+    [[NSNotificationCenter defaultCenter]
+        addObserverForName:NSWindowDidBecomeKeyNotification
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification*) { ensure_edit_bridges(); }];
     menubar_refresh_shortcuts();
 }
 
@@ -443,7 +471,10 @@ static std::array<std::atomic<int>, hanabi::shortcuts::kDefinitions.size()> g_co
 
 static hanabi::EditVerbQueue g_edit_verbs;
 
-void menubar_push_edit_verb(int verb) { g_edit_verbs.push(verb); }
+void menubar_push_edit_verb(int verb) {
+    if (std::getenv("HANABI_DBG_EDIT")) std::fprintf(stderr, "[edit] bridge verb %d\n", verb);
+    g_edit_verbs.push(verb);
+}
 
 bool menubar_take_edit_verb(int* verb) { return g_edit_verbs.take(verb); }
 
@@ -729,7 +760,12 @@ void menubar_diagnostics(char* out, int cap) {
                   bundled_app() ? "true" : "false",
                   g_main_menu != nil ? "installed" : "absent",
                   hanabi::shortcuts::kDefinitions.size(),
-                  g_edit_bridge != nil ? "installed" : "absent",
+                  ([] {
+                      for (NSWindow* w in [NSApp windows])
+                          if (![w isKindOfClass:[NSPanel class]] && edit_bridge_in_chain(w))
+                              return "installed";
+                      return "absent";
+                  })(),
                   g_recording_command.load(),
                   g_recording_command.load() >= 0 ? "suspended" : "active");
     out[cap - 1] = '\0';

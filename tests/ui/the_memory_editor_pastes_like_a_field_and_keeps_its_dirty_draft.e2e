@@ -1,0 +1,84 @@
+# The memory editor is the one multiline settings field, and it missed
+# the call every edged field makes: nothing applied the pending edit verbs,
+# so Cmd+V queued a paste that the next frame dropped with a log line. The
+# existing memory script types and saves, which passes either way; the
+# paste below is the assertion that can fail, followed by the rest of what
+# a text area owes its reader -- a newline on Enter, backspace, a measured
+# caret, selection replaced by typing and by paste, and an Escape that
+# leaves the tab up with the draft still dirty rather than discarding it.
+# A composer draft seeded first proves none of this leaks behind the tab.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","settings_pane":"memory"}
+require_thread t2
+wait_frames 12
+click_ui composer_reply_input
+wait_frames 6
+type "composer keeps this"
+wait_frames 8
+
+click_ui sb_settings
+wait_frames 16
+expect_text "core_memory.md"
+click_ui settings_memory_file_core_memory.md
+wait_frames 14
+assert_ui settings_memory_editor hidden=false
+
+# A real click focuses it; select-all names what it selected.
+click_ui settings_memory_editor
+wait_frames 6
+expect_focused settings_memory_editor
+key CMD+A
+wait_frames 4
+type "alpha"
+wait_frames 8
+expect_input_text settings_memory_editor "alpha"
+key CMD+A
+wait_frames 4
+expect_selected_text settings_memory_editor "alpha"
+type "beta"
+wait_frames 8
+expect_input_text settings_memory_editor "beta"
+
+# Enter is a newline here, not a save and not a send.
+key ENTER
+wait_frames 6
+type "second line"
+wait_frames 8
+expect_input_text settings_memory_editor "beta\nsecond line"
+key BACKSPACE
+wait_frames 6
+expect_input_text settings_memory_editor "beta\nsecond lin"
+expect_caret_aligned settings_memory_editor
+
+# The paste that did nothing.
+type "e, "
+set_clipboard pasted words
+key CMD+V
+wait_frames 10
+expect_input_text settings_memory_editor "beta\nsecond line, pasted words"
+expect_text "edited"
+
+# Paste over a selection replaces it, newlines included.
+key CMD+A
+wait_frames 4
+expect_selected_text settings_memory_editor "beta\nsecond line, pasted words"
+set_clipboard_escaped kept\nwhole
+key CMD+V
+wait_frames 10
+expect_input_text settings_memory_editor "kept\nwhole"
+
+# Escape releases Settings' focus; the tab stays and the draft stays dirty.
+key ESCAPE
+wait_frames 12
+expect_not_focused settings_memory_editor
+assert_ui settings_memory_editor hidden=false
+expect_input_text settings_memory_editor "kept\nwhole"
+expect_text "edited"
+
+# Discard, leave, and the composer behind the tab never heard any of it.
+click_ui settings_memory_discard
+wait_frames 8
+expect_no_text "edited"
+click_ui tab_close
+wait_frames 16
+require_thread t2
+expect_live_input_text composer_reply_input "composer keeps this"

@@ -127,15 +127,21 @@ inline bool any_text_field_focused() {
 
 // Is the CARET in the composer, as opposed to some other field?
 //
-// The composer is the tree's only text_AREA -- every other field (search, the
-// palette, rename, settings) is a text_input -- and scripts/composer_parity_gate.sh
-// fails the build if a second text_area appears. So "a focused HasTextAreaState"
-// is exactly "the composer has the keyboard", and it stays true by construction
-// rather than by a name comparison that a rename would silently break.
+// The composer is NOT the tree's only text area any more: the bug report
+// and the settings memory editor are text areas too, so the old claim filed
+// both as the composer (an image pasted into either became a composer
+// attachment, and their keyboard claim read as the composer's). Identity
+// is the debug name every composer carries, _other panes included.
+inline bool is_composer_field(Entity& e) {
+    return e.has<afterhours::text_input::HasTextAreaState>() &&
+           e.has<afterhours::ui::UIComponentDebug>() &&
+           e.get<afterhours::ui::UIComponentDebug>().name().rfind("composer_reply_input", 0) == 0;
+}
+
 inline bool composer_field_focused() {
     for (const auto& e :
          afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
-        if (!e || !e->has<afterhours::text_input::HasTextAreaState>()) continue;
+        if (!e || !is_composer_field(*e)) continue;
         if (e->get<afterhours::text_input::HasTextAreaState>().is_focused)
             return true;
     }
@@ -145,12 +151,11 @@ inline bool composer_field_focused() {
 inline bool caret_in_composer(afterhours::EntityID focusId) {
     auto focused = afterhours::ui::UICollectionHolder::getEntityForID(focusId);
     if (!focused.valid()) return false;
-    if (focused->has<afterhours::text_input::HasTextAreaState>()) return true;
+    if (is_composer_field(**focused)) return true;
     if (!focused->has<afterhours::ui::UIComponent>()) return false;
     auto owner = afterhours::ui::UICollectionHolder::getEntityForID(
         focused->get<afterhours::ui::UIComponent>().parent);
-    return owner.valid() &&
-           owner->has<afterhours::text_input::HasTextAreaState>();
+    return owner.valid() && is_composer_field(**owner);
 }
 
 // Is the caret in a field the composer does not own -- the sidebar's search,
@@ -172,12 +177,15 @@ inline bool caret_in_other_field(afterhours::EntityID focusId) {
     if (caret_in_composer(focusId)) return false;
     auto focused = afterhours::ui::UICollectionHolder::getEntityForID(focusId);
     if (!focused.valid()) return false;
-    if (focused->has<afterhours::text_input::HasTextInputState>()) return true;
+    if (focused->has<afterhours::text_input::HasTextInputState>() ||
+        focused->has<afterhours::text_input::HasTextAreaState>())
+        return true;  // a non-composer text area claims the keyboard too
     if (!focused->has<afterhours::ui::UIComponent>()) return false;
     auto owner = afterhours::ui::UICollectionHolder::getEntityForID(
         focused->get<afterhours::ui::UIComponent>().parent);
     return owner.valid() &&
-           owner->has<afterhours::text_input::HasTextInputState>();
+           (owner->has<afterhours::text_input::HasTextInputState>() ||
+            owner->has<afterhours::text_input::HasTextAreaState>());
 }
 
 // The inner field of a text_input: the child that can actually take focus.

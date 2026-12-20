@@ -1,0 +1,35 @@
+# A narrow split pane's composer accepts a click, its first keystroke,
+# editing, and Enter. Narrow is where the strip sheds chips and hint
+# rows around the field, so the field itself needs proving at this
+# width; this script deliberately doesn't assert the hint row's height
+# stays put, which belongs to another lane.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0,"theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_SPLIT=t6 HANABI_WIN_W=820 HANABI_WIN_H=760
+
+require_thread t2
+require_thread t6
+wait_frames 20
+assert_ui composer_reply_input hidden=false
+assert_ui composer_reply_input_other hidden=false
+click_ui composer_reply_input_other
+wait_frames 8
+expect_panes t2 t6 1
+expect_focused composer_reply_input
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder
+type "n"
+wait_frames 6
+expect_input_text composer_reply_input "n"
+expect_input_caret composer_reply_input 1
+expect_caret_aligned composer_reply_input
+type "arrow pane draftx"
+key BACKSPACE
+set_clipboard " pasted"
+key CMD+V
+wait_frames 6
+expect_input_text composer_reply_input "narrow pane draft pasted"
+expect_input_text composer_reply_input_other ""
+key ENTER
+wait_frames 60
+expect_backend_message t6 narrow pane draft pasted
+expect_backend_no_message t2 narrow pane draft pasted

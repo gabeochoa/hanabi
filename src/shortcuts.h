@@ -1022,10 +1022,33 @@ inline Validation validate(Command command, Shortcut candidate,
 
 inline std::string native_key_equivalent(Shortcut shortcut) {
     using namespace afterhours::keys;
+    // AppKit matches the character the key produced, and a lowercase
+    // equivalent claims the unshifted chord whatever the mask says:
+    // Copy Conversation (Shift+Cmd+C, spelled "c") ate plain Cmd+C in a
+    // real window and copied the whole conversation, while Redo never
+    // matched at all. Shift gets the shifted character, everywhere.
+    const bool shift = (shortcut.modifiers & ShiftModifier) != 0;
     if (shortcut.key >= A && shortcut.key <= Z)
-        return std::string(1, static_cast<char>('a' + shortcut.key - A));
+        return std::string(1, static_cast<char>((shift ? 'A' : 'a') + shortcut.key - A));
     if (shortcut.key >= ZERO && shortcut.key <= NINE)
-        return std::string(1, static_cast<char>('0' + shortcut.key - ZERO));
+        return shift ? std::string(1, ")!@#$%^&*("[shortcut.key - ZERO])
+                     : std::string(1, static_cast<char>('0' + shortcut.key - ZERO));
+    if (shift) {
+        switch (shortcut.key) {
+            case APOSTROPHE: return "\"";
+            case COMMA: return "<";
+            case MINUS: return "_";
+            case PERIOD: return ">";
+            case SLASH: return "?";
+            case SEMICOLON: return ":";
+            case EQUAL: return "+";
+            case LEFT_BRACKET: return "{";
+            case BACKSLASH: return "|";
+            case RIGHT_BRACKET: return "}";
+            case GRAVE: return "~";
+            default: break;
+        }
+    }
     switch (shortcut.key) {
         case APOSTROPHE:
             return "'";

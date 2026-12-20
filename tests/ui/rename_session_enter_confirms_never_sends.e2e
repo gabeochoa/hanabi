@@ -1,0 +1,24 @@
+# Rename mode: session. The prompt autofocuses selected, paste replaces,
+# and Enter confirms the rename without sending the composer draft.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
+require_thread t6
+wait_frames 16
+click_ui composer_reply_input
+type "draft keep"
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
+right_click_text "SKU backfill" under=sidebar
+wait_frames 6
+click_ui row_menu_rename
+wait_frames 8
+expect_focused rename_input
+set_clipboard Ship notesx
+key CMD+V
+key BACKSPACE
+expect_input_text rename_input "Ship notes"
+key ENTER
+wait_frames 30
+expect_text "Ship notes"
+expect_input_text composer_reply_input "draft keep"
+expect_backend_no_message t6 draft keep

@@ -19,14 +19,14 @@ expect_caret_aligned palette_input
 type "Alignment HHHHH"
 wait_frames 10
 expect_caret_aligned palette_input
-select_all
+key CMD+A
 wait_frames 8
 expect_caret_aligned palette_input with_selection
 type "café 你好 🚀 HHH"
 wait_frames 10
 expect_caret_aligned palette_input
 
-select_all
+key CMD+A
 wait_frames 4
 type "palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query palette scrolling query"
 wait_frames 12
@@ -35,7 +35,7 @@ key HOME
 wait_frames 10
 expect_caret_aligned palette_input
 
-select_all
+key CMD+A
 wait_frames 4
 type "iiiiiiiiiiii"
 wait_frames 10

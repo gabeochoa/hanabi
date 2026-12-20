@@ -38,7 +38,7 @@ enter
 wait_frames 20
 click_ui composer_reply_input
 wait_frames 8
-key CTRL+V
+key CMD+V
 wait_frames 20
 expect_text "sample.pdf"
 expect_text "sample.md"

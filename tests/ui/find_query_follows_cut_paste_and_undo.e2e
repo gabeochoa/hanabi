@@ -2,7 +2,7 @@
 require_thread t2
 wait_frames 20
 reset_clipboard_probe
-key CTRL+F
+key CMD+F
 wait_frames 16
 expect_input_text find_input ""
 click_ui find_input

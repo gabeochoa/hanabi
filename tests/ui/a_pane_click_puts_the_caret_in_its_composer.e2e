@@ -11,7 +11,7 @@
 require_thread t2
 wait_frames 20
 
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 20
 assert_ui split_right hidden=false
 # December shell: the two groups floor the sidebar at 200, so the workspace

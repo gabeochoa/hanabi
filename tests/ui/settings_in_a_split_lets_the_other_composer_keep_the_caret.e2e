@@ -1,0 +1,62 @@
+# Settings anchored on a row in one pane must not take the caret back from
+# the other pane's composer. The search grab already knew this rule (keep
+# the caret, never take it); the row anchor beside it re-focused its row on
+# every frame that wasn't a press, so one click on the composer lasted
+# exactly one frame and no number of clicks won. This can fail two ways,
+# and both matter: the typed text may never land, or it may land once
+# through the typed-seed path while the caret is already gone, which is
+# why the script also asks who holds focus and types again after a wait.
+#
+# The same split proves the leak direction too: a query typed into the
+# settings search leaves the draft beside it alone.
+# settings: {"window_width":1440,"window_height":900,"open_tabs":["t2","t9"],"active_tab":"t2","split_open":true,"split_ratio":0.5,"split_panes":["t2","t9"],"split_focused_pane":0,"theme":"dark"}
+# env: HANABI_WIN_W=1440 HANABI_WIN_H=900 HANABI_OPEN=t2 HANABI_SPLIT=t9
+require_thread t2
+require_thread t9
+expect_panes t2 t9 0
+
+click_ui composer_reply_input
+wait_frames 8
+type "left draft"
+wait_frames 8
+expect_live_input_text composer_reply_input "left draft"
+
+# Settings takes the right pane; the left composer is the only one left.
+click_ui composer_reply_input_other
+wait_frames 10
+expect_panes t2 t9 1
+click_ui sb_settings
+wait_frames 24
+assert_ui settings_search_row hidden=false
+expect_live_input_text composer_reply_input "left draft"
+
+# Typing in the settings field doesn't leak into the draft beside it.
+click_ui settings_search
+wait_frames 6
+type "them"
+wait_frames 8
+expect_input_text settings_search "them"
+expect_live_input_text composer_reply_input "left draft"
+key ESCAPE
+wait_frames 8
+expect_input_text settings_search ""
+
+# Anchor a settings row: this is the state that stole the caret.
+click_ui sb_settings_nav_appearance
+wait_frames 10
+
+# One click on the other pane's composer, at the end of its draft.
+click_text_byte composer_reply_input 10
+wait_frames 12
+expect_focused composer_reply_input
+type " sticks"
+wait_frames 12
+expect_live_input_text composer_reply_input "left draft sticks"
+expect_focused composer_reply_input
+
+# And it keeps sticking, frames later, without another click.
+wait_frames 30
+type " again"
+wait_frames 12
+expect_live_input_text composer_reply_input "left draft sticks again"
+expect_focused composer_reply_input

@@ -14,9 +14,13 @@ inline hanabi::activate::Surfaces activate_surfaces(const AppComponent& app,
     out.palette = app.paletteOpen;
     out.sidebarSearch = app.searchFieldFocused;
     out.contextMenu = app.rowMenuOpen || app.messageMenuOpen || tabMenuOpen;
-    out.rename = app.renameOpen;
+    // Sheets that own Enter by doing nothing with it: the view editor and
+    // Space settings save through buttons, so Enter must not fall through
+    // to the list or the draft behind them.
+    out.rename = app.renameOpen || app.viewEditor.open || app.spaceSettings.open;
     out.viewer = app.companionCovers;
-    out.recordingShortcut = app.shortcutRecording >= 0;
+    out.recordingShortcut = app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
+                            app.globalRecording >= 0;
     out.shortcuts = app.showShortcuts || app.showBugReport || app.markupOpen;
     out.settings = app.showSettings;
     out.auth = app.showAuth;

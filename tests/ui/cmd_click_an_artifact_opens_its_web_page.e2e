@@ -20,8 +20,8 @@ assert_ui artifact_preview hidden=false
 key ESCAPE
 wait_frames 6
 
-hold_modifier ctrl
+hold_modifier cmd
 click_top_ui artifact_head
 wait_frames 6
-release_modifier ctrl
+release_modifier cmd
 expect_link_opened "https://web.example.test/chat/t1?dock=artifact:art-chart:v1"

@@ -1,0 +1,35 @@
+# "Composer" used to mean "any text area", so an image pasted into the
+# memory editor staged itself onto a conversation the reader wasn't
+# typing into, while the words on the same clipboard went nowhere. The
+# control is the same chord twice: in the editor the text lands and no
+# attachment appears anywhere, and back in the composer the image still
+# stages, which is what stops this passing because image paste broke
+# altogether. Seeded through the paste-image fixture, since the headless
+# clipboard is a probe and never the real pasteboard.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","settings_pane":"memory"}
+# env: HANABI_PASTE_IMAGE_TEST=tests/fixtures/attachments/sample.png
+require_thread t2
+wait_frames 12
+click_ui sb_settings
+wait_frames 16
+click_ui settings_memory_file_core_memory.md
+wait_frames 14
+click_ui settings_memory_editor
+wait_frames 6
+key CMD+A
+wait_frames 4
+set_clipboard words on the clipboard
+key CMD+V
+wait_frames 12
+expect_input_text settings_memory_editor "words on the clipboard"
+expect_no_text "sample.png"
+
+click_ui tab_close
+wait_frames 16
+require_thread t2
+expect_no_text "sample.png"
+click_ui composer_reply_input
+wait_frames 8
+key CMD+V
+wait_frames 16
+expect_text "sample.png"

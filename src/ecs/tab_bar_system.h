@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <map>
 #include <string>
 
 #include "../test_hooks.h"
@@ -106,6 +107,35 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 afterhours::vec2{std::min(box.x + box.width, x + 5.0f), box.y},
                 3.5f, ink);
     }
+
+    // How far a wheel delta moves a tab rail, in the direction every
+    // scroll view in the app uses. The rail used to subtract the delta
+    // outright, so with natural scrolling on a swipe toward the
+    // off-screen tabs pushed the offset into its clamp at zero and
+    // nothing moved (scroll_prefs.h owns why invert follows the OS).
+    // A trackpad's precise deltas arrive divided by ten, so ten pixels
+    // a unit tracks the finger; the old code multiplied them by a whole
+    // tab slot either way, which sent a gentle swipe past the far end.
+    // A notched wheel keeps one tab a detent.
+    static float rail_wheel_px(float delta, float notchPx) {
+        const float direction = hanabi::should_invert_scroll() ? 1.0f : -1.0f;
+        const float speed =
+            afterhours::input::get_mouse_wheel_kind() ==
+                    afterhours::WheelDeltaKind::Precise
+                ? 10.0f
+                : notchPx;
+        return direction * delta * speed;
+    }
+
+    // Mini strips have no RunState of their own (they come straight from
+    // the document), so their scroll lives here, keyed by the tabs node.
+    struct MiniScroll {
+        float x = 0.0f;
+        std::string selected;
+        std::size_t count = 0;
+        float room = -1.0f;
+    };
+    std::map<std::string, MiniScroll> miniScroll_;
 
     model::ShellFrame shellFrame_;
     std::string gridMenuGroup_;
@@ -635,32 +665,38 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 model::compute_max_scroll(runW, nTabs, uniformW, gap);
 
             // ---- Horizontal scroll input --------------------------------------
-            // Chrome hscrolls the strip on native horizontal wheel input and on
-            // vertical wheel input over the strip or while Shift is held. A
-            // positive wheel scrolls left.
+            // The rail scrolls on a horizontal trackpad swipe and on a
+            // vertical wheel over it, the whole strip rather than only
+            // the band the tabs occupy. Only the rail under the pointer
+            // moves: Shift used to scroll every pane's rail at once, and
+            // reading the wheel unconditionally spent it for the scroll
+            // views below in the harness, where a delta is read once.
             {
-                bool shiftDown = hanabi::keys::shift_down();
-                bool overStrip = afterhours::ui::is_mouse_inside(
-                    ctx.mouse.pos, RectangleType{r.x, tabY, r.width, tabH});
-                if (maxScroll > 0.0f) {
-                    auto wheel = afterhours::input::get_mouse_wheel_move_v();
-                    float delta = model::horizontal_scroll_delta(
-                        wheel.x, wheel.y, overStrip, shiftDown);
+                const bool overStrip = afterhours::ui::is_mouse_inside(
+                    ctx.mouse.pos, RectangleType{r.x, r.y, r.width, r.height});
+                if (maxScroll > 0.0f && overStrip) {
+                    const auto wheel = afterhours::input::get_mouse_wheel_move_v();
+                    const float delta = wheel.x != 0.0f ? wheel.x : wheel.y;
                     if (delta != 0.0f)
                         st.scrollX = model::clamp_scroll(
-                            st.scrollX - delta * slotStride, maxScroll);
+                            st.scrollX + rail_wheel_px(delta, slotStride),
+                            maxScroll);
                 }
             }
-            // Keep the ACTIVE tab visible: if selecting a tab pushed it off-screen,
-            // scroll it into view. Also re-clamp scrollX every frame (strip width
-            // or tab count may have changed since last frame).
+            // Keep this pane's SELECTED tab visible when the selection, the
+            // tab count, or the room changes -- a click, the keyboard, a
+            // reopened tab, a resize. The global ActiveTab marker only
+            // names one pane's tab, so it left every other pane's rail
+            // wherever it happened to be. Also re-clamp scrollX every
+            // frame, since the strip or the count may have changed.
             {
                 size_t activeIdx = ids.size();
                 afterhours::EntityID activeId =
                     std::numeric_limits<afterhours::EntityID>::max();
                 for (size_t i = 0; i < ids.size(); ++i) {
                     auto o = EntityHelper::getEntityForID(ids[i]);
-                    if (o.valid() && o->has<ActiveTab>()) {
+                    if (o.valid() && o->has<Tab>() &&
+                        o->get<Tab>().sessionId == run.selected) {
                         activeIdx = i;
                         activeId = ids[i];
                         break;
@@ -793,6 +829,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                                 : model::LayoutDrop{};
                 const bool ownStrip = drop.kind == model::LayoutDrop::Kind::Strip &&
                                       drop.tabs == run.tabs;
+                bool wasClick = !strip.dragging;
                 if (strip.dragging && drop.valid() && !ownStrip && !draggedId.empty()) {
                     model::sync_layout_from_ui(strip, app);
                     if (model::layout_apply_drop(app.layoutDocument, draggedId, drop)) {
@@ -816,11 +853,23 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         std::max(runLeft, stripRight - uniformW));
                     size_t to = model::compute_drop_index(
                         draggedLeftR + uniformW * 0.5f, baseX, slotStride, nTabs);
-                    model::reorder_tab(strip, run.start + from, run.start + to);
-                    // A drag never focuses/switches — consume the press so the
-                    // per-tab click branch below can't also fire.
-                    ctx.mouse.just_pressed = false;
-                } else if (!strip.dragging && from < nTabs) {
+                    // A drag that lands back on its own slot moved
+                    // nothing. Four pixels of wobble latched "dragging"
+                    // for the whole gesture, so this is what an ordinary
+                    // click on another pane's tab usually is; treating
+                    // it as a reorder left the tab and transcript where
+                    // they were. A drag to another slot still never
+                    // switches.
+                    if (to == from) {
+                        wasClick = true;
+                    } else {
+                        model::reorder_tab(strip, run.start + from, run.start + to);
+                        ctx.mouse.just_pressed = false;
+                    }
+                } else if (strip.dragging && from < nTabs && nTabs == 1) {
+                    wasClick = true;  // nowhere valid to drop a lone tab
+                }
+                if (wasClick && from < nTabs) {
                     // Pure click (moved < threshold): preserve click-to-focus, and
                     // treat a click on the tab you are already reading as the
                     // second look that keeps it.
@@ -834,7 +883,20 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         // with the tab still lit.
                         if (o->has<ActiveTab>()) {
                             model::keep_tab(o.asE());
-                            if (app.view != SmartView::Chat)
+                            // The marker can also be stale about where the
+                            // reader is: clicking another pane's body
+                            // never moves it, so this tab can carry it
+                            // while its pane is unfocused or showing
+                            // something else. That click is a way back
+                            // too, not only a keep.
+                            const int group = o->get<Tab>().group;
+                            const bool showing =
+                                group >= 0 &&
+                                group < static_cast<int>(app.panes.size()) &&
+                                app.panes[static_cast<std::size_t>(group)]
+                                        .selectedId == o->get<Tab>().sessionId;
+                            if (app.view != SmartView::Chat ||
+                                group != app.focusedPane || !showing)
                                 switch_to_tab(app, o.asE());
                         } else switch_to_tab(app, o.asE());
                     }
@@ -1553,24 +1615,68 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("mini_strip_" + std::to_string(leaf.pane)));
             const float toolW = leaf.first_in_group ? mini::kToolWidth : 0.0f;
             const float right = card.x + card.width - mini::kToolWidth - toolW;
-            float x = card.x + 9.0f;
+            // A mini rail scrolls like an outer one. It used to stop
+            // drawing at the right edge, so a tab past it wasn't merely
+            // off-screen, it didn't exist to click. Same wheel, same
+            // clamping, and the selected tab comes back into view when
+            // the selection, count, or room changes.
+            const float left = card.x + 9.0f;
+            std::vector<float> starts;
+            float content = 0.0f;
+            float shownLeft = 0.0f, shownRight = 0.0f;
+            for (std::size_t i = 0; i < node->children.size(); ++i) {
+                const bool shown =
+                    model::layout_tab_id(node->children[i]) == leaf.selected;
+                const float w = shown ? mini::kSelectedWidth
+                                      : mini::kUnselectedWidth;
+                starts.push_back(content);
+                if (shown) { shownLeft = content; shownRight = content + w; }
+                content += w + (i + 1 < node->children.size() ? mini::kSpacing
+                                                                : 0.0f);
+            }
+            const float room = std::max(0.0f, right - left);
+            const float maxScroll = std::max(0.0f, content - room);
+            MiniScroll& ms = miniScroll_[leaf.tabs];
+            if (maxScroll > 0.0f &&
+                afterhours::ui::is_mouse_inside(ctx.mouse.pos, rail)) {
+                const auto wheel = afterhours::input::get_mouse_wheel_move_v();
+                const float delta = wheel.x != 0.0f ? wheel.x : wheel.y;
+                if (delta != 0.0f)
+                    ms.x += rail_wheel_px(
+                        delta, mini::kUnselectedWidth + mini::kSpacing);
+            }
+            ms.x = model::clamp_scroll(ms.x, maxScroll);
+            if (ms.selected != leaf.selected ||
+                ms.count != node->children.size() || ms.room != room) {
+                if (shownLeft < ms.x)
+                    ms.x = shownLeft;
+                else if (shownRight > ms.x + room)
+                    ms.x = shownRight - room;
+                ms.x = model::clamp_scroll(ms.x, maxScroll);
+                ms.selected = leaf.selected;
+                ms.count = node->children.size();
+                ms.room = room;
+            }
             for (std::size_t i = 0; i < node->children.size(); ++i) {
                 const std::string id = model::layout_tab_id(node->children[i]);
                 const bool shown = id == leaf.selected;
                 const float w = shown ? mini::kSelectedWidth : mini::kUnselectedWidth;
-                if (x >= right) break;
-                const float drawW = std::min(w, right - x);
+                const float x = left + starts[i] - ms.x;
+                if (x + w <= left || x >= right) continue;
+                const float clippedX = std::max(x, left);
+                const float drawW = std::min(x + w, right) - clippedX;
                 const float h = shown ? mini::kSelectedHeight : mini::kUnselectedHeight;
                 const float y = card.y + mini::kStripHeight - h;
-                const bool flush = shown && i == 0 && shell::backdrop_on();
-                const float tx = flush ? card.x : x;
+                const bool flush = shown && i == 0 && shell::backdrop_on() &&
+                                   ms.x == 0.0f;
+                const float tx = flush ? card.x : clippedX;
                 const float tw = flush ? drawW + 9.0f : drawW;
                 const bool hovered = afterhours::ui::is_mouse_inside(
-                    ctx.mouse.pos, RectangleType{x, y, drawW, h});
+                    ctx.mouse.pos, RectangleType{clippedX, y, drawW, h});
                 const theme::Color bg = shown ? tab_colors::tab_active()
                                         : hovered ? tab_colors::tab_silhouette(true)
                                                   : theme::Color{0, 0, 0, 0};
-                if (i > 0 && !shown && !hovered &&
+                if (i > 0 && !shown && !hovered && x > left &&
                     model::layout_tab_id(node->children[i - 1]) != leaf.selected) {
                     const float sepH = theme::geometry::tabs::kInactiveSeparatorMiniH;
                     div(ctx, mk(uiRoot, 31000 + leaf.pane * 100 + static_cast<int>(i)),
@@ -1665,7 +1771,6 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         return;
                     }
                 }
-                x += w + mini::kSpacing;
             }
             if (leaf.first_in_group) {
                 const float gx = card.x + card.width - mini::kToolWidth * 2.0f;

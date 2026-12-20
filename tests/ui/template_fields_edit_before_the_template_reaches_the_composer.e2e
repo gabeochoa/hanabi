@@ -1,0 +1,92 @@
+# The saved-templates script proves the product loop; it never asserted
+# the fields. This one holds both single-line fields to a field's whole
+# job -- click focus, backspace, a measured caret, paste over a named
+# selection, Enter doing nothing (Save template is a button, and the text
+# field can't hold a newline even though the composer it expands into is
+# multiline), and Escape releasing focus without eating the draft --
+# then takes the saved template into the composer, so the editing above
+# is proven on a template that actually works. The built-in refusal sits
+# in the middle because it's the one state where the fields must keep
+# exactly what was typed.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","settings_pane":"commands"}
+require_thread t2
+wait_frames 12
+click_ui sb_settings
+wait_frames 12
+type "saved templates"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_text "Saved templates"
+
+click_ui settings_template_name
+wait_frames 6
+expect_focused settings_template_name
+type "newX"
+wait_frames 8
+key BACKSPACE
+wait_frames 6
+expect_input_text settings_template_name "new"
+expect_caret_aligned settings_template_name
+
+click_ui settings_template_text
+wait_frames 6
+expect_focused settings_template_text
+type "draft words"
+wait_frames 8
+key CMD+A
+wait_frames 4
+expect_selected_text settings_template_text "draft words"
+set_clipboard Ship the ledger fix today.
+key CMD+V
+wait_frames 8
+expect_input_text settings_template_text "Ship the ledger fix today."
+expect_caret_aligned settings_template_text
+
+# Enter in either field saves nothing.
+key ENTER
+wait_frames 10
+expect_no_ui settings_template_row_new
+expect_input_text settings_template_text "Ship the ledger fix today."
+
+# A built-in verb is refused, and both fields keep their text.
+click_ui settings_template_save
+wait_frames 10
+expect_text "/new is a built-in command."
+expect_input_text settings_template_name "new"
+expect_input_text settings_template_text "Ship the ledger fix today."
+
+# Escape releases focus without eating the draft.
+click_ui settings_template_name
+wait_frames 6
+key ESCAPE
+wait_frames 12
+expect_not_focused settings_template_name
+expect_input_text settings_template_name "new"
+expect_input_text settings_template_text "Ship the ledger fix today."
+
+# Renamed by selection and typing, it saves and the composer can use it.
+click_ui settings_template_name
+wait_frames 6
+key CMD+A
+wait_frames 4
+expect_selected_text settings_template_name "new"
+type "ledger"
+wait_frames 8
+click_ui settings_template_save
+wait_frames 10
+assert_ui settings_template_row_ledger hidden=false
+expect_input_text settings_template_name ""
+
+click_ui tab_close
+wait_frames 16
+require_thread t2
+click_ui composer_reply_input
+wait_frames 6
+type "/le"
+wait_frames 8
+assert_ui slash_template_ledger hidden=false
+key ENTER
+wait_frames 10
+expect_input_text composer_reply_input "Ship the ledger fix today."
+expect_mock_outbound_calls 0

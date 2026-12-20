@@ -28,11 +28,11 @@ expect_input_text composer_reply_input "hello there"
 # A CHORD is not typing. Cmd B folds the sidebar and must not leave a "b"
 # behind in the draft -- the modifier guard is what separates the two, and
 # without it every shortcut would also type its own letter.
-key CTRL+B
+key CMD+B
 wait_frames 16
 expect_input_text composer_reply_input "hello there"
 
-key CTRL+B
+key CMD+B
 wait_frames 16
 
 # An OVERLAY owns the keyboard outright. Settings has its own search field and

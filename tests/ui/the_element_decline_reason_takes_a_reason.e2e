@@ -1,0 +1,29 @@
+# A confirm card's decline reason, reached through the new confirm
+# fixture: Decline opens it, paste and editing work, Back returns, and
+# the reason can be typed again before sending.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ELEMENTS_TREE=confirm HANABI_OPEN=relementtree
+require_thread relementtree
+expect_text "Ship the queue fix?"
+click_ui element_button_decline
+wait_frames 10
+click_ui element_decline_reason
+wait_frames 4
+expect_focused element_decline_reason
+set_clipboard ci is still redx
+key CMD+V
+key BACKSPACE
+wait_frames 8
+expect_input_text element_decline_reason "ci is still red"
+key ENTER
+wait_frames 8
+assert_ui element_decline_reason hidden=false
+key ESCAPE
+wait_frames 8
+expect_not_focused element_decline_reason
+click_ui element_decline_back
+wait_frames 10
+assert_ui element_button_decline hidden=false
+click_ui element_button_decline
+wait_frames 10
+expect_input_text element_decline_reason "ci is still red"

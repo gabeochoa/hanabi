@@ -2,8 +2,7 @@
 #
 # The split is Cmd+\ (command_system.h): it moves the focused tab into a pane
 # of its own on the right, so it needs a second tab to leave behind. The
-# harness cannot hold Super at all and turns its CMD+ prefix into Ctrl (afterhours_gaps.md #49, #256), which
-# is why the chord reads cmd_or_ctrl_down() and why this presses CTRL+.
+# harness holds real Super for CMD+, so this presses the actual chord.
 #
 # What is asserted here is GEOMETRY, by widget name, because that is what a
 # split IS: two transcript columns and a divider between them. The words in
@@ -20,7 +19,7 @@ assert_ui transcript_scroll hidden=false
 assert_ui transcript_scroll x=296 w=796
 
 # Split it.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 20
 
 # Two groups change the sidebar first: its ceiling reserves 480 per group
@@ -95,7 +94,7 @@ assert_ui split_right x=364 w=728
 
 # Close it. The single pane is full width again, and the right pane and
 # ring are gone: one pane has no keyboard ambiguity for a ring to settle.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 20
 assert_ui transcript_scroll x=296 w=796
 expect_no_ui split_right

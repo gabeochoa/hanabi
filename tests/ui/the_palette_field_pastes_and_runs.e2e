@@ -1,0 +1,27 @@
+# The palette autofocuses; paste, backspace and selection replace edit
+# its query, and Enter runs the highlighted row rather than typing.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+key CMD+K
+wait_frames 12
+expect_focused palette_input
+set_clipboard settingx
+key CMD+V
+key BACKSPACE
+type "s"
+wait_frames 10
+expect_input_text palette_input "settings"
+expect_text "Settings"
+key CMD+A
+expect_selected_text palette_input "settings"
+key ESCAPE
+wait_frames 10
+expect_no_ui palette_input
+key CMD+K
+wait_frames 12
+type "decision before"
+wait_frames 10
+key ENTER
+wait_frames 40
+expect_no_ui palette_input
+expect_text "Reconciled 4,812 accounts"

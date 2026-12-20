@@ -1,0 +1,43 @@
+# The new-thread pane's composer differs from Home's kickoff in exactly
+# one way that matters here: Escape on an empty draft closes the pane
+# back to where the reader came from. It still takes ordinary editing
+# first, and the two-step clear has to happen before the closing press,
+# or a reader reaching for Escape would lose both the draft and the
+# page in one keystroke.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 16
+key CMD+N
+wait_frames 20
+expect_text "Thread name (optional)"
+click_ui composer_reply_input
+wait_frames 6
+expect_focused composer_reply_input
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder
+type "a fresh threadx"
+key BACKSPACE
+set_clipboard " pasted"
+key CMD+V
+wait_frames 6
+expect_input_text composer_reply_input "a fresh thread pasted"
+expect_input_caret composer_reply_input 21
+key SHIFT+LEFT
+wait_frames 4
+expect_input_caret composer_reply_input 20 anchor=21
+key RIGHT
+wait_frames 4
+
+# Arm, clear, and only then does Escape close the empty pane.
+key ESCAPE
+wait_frames 6
+expect_input_text composer_reply_input "a fresh thread pasted"
+key ESCAPE
+wait_frames 8
+expect_input_text composer_reply_input ""
+expect_text "Thread name (optional)"
+key ESCAPE
+wait_frames 30
+expect_no_ui new_thread_name
+require_thread t2

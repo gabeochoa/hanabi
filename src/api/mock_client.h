@@ -5068,6 +5068,10 @@ class MockClient : public Client {
                     {"label":"Screenshots","status":"in_progress","detail":"four screens"},
                     {"label":"Land","status":"pending"}]}}
                 ]})JSON", 3);
+            } else if (which == "confirm") {
+                add("ship", "std/Card", R"JSON({"t":"std/Card","i":"ship","o":"Ship it","p":{"title":"Ship it"},"c":[
+                  {"t":"std/Confirm","i":"ship-confirm","o":"Ship the queue fix?","a":true,"p":{"prompt":"Ship the queue fix?","confirmLabel":"Ship","declineLabel":"Not yet"}}
+                ]})JSON", 3);
             } else if (which == "chart") {
                 add("charts", "std/Card", R"JSON({"t":"std/Card","i":"charts","o":"Charts","p":{"title":"Queue depth"},"c":[
                   {"t":"std/Chart","o":"Chart","p":{"title":"Depth by queue","kind":"bar","categories":["Mon","Tue","Wed","Thu","Fri"],"series":[{"name":"deletions","values":[4,7,5,9,6]},{"name":"exports","values":[1,3,2,4,5]}],"references":[{"value":8,"label":"budget"}],"yLabel":"jobs"}},

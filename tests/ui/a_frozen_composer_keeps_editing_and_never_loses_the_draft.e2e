@@ -1,0 +1,45 @@
+# A frozen thread's composer stays editable on purpose, and the draft
+# persisting is the point rather than an accident: the existing brake
+# script says clearing the field for a send that was never made would
+# lose what the reader wrote. This arm fills in the editing around that
+# refusal, so a later change can't quietly disable the field or make
+# Enter, a paste, or a selection eat the words.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["bz1"],"active_tab":"bz1","theme":"dark"}
+# env: HANABI_BRAKES_DEMO=1
+
+require_thread bz1
+wait_frames 12
+click_ui composer_reply_input
+wait_frames 6
+expect_focused composer_reply_input
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder
+type "keep this draftx"
+key BACKSPACE
+set_clipboard " safe"
+key CMD+V
+wait_frames 6
+expect_input_text composer_reply_input "keep this draft safe"
+expect_input_caret composer_reply_input 20
+key SHIFT+LEFT
+wait_frames 4
+key SHIFT+LEFT
+wait_frames 4
+expect_input_caret composer_reply_input 18 anchor=20
+expect_selected_text composer_reply_input "fe"
+key RIGHT
+wait_frames 4
+expect_caret_aligned composer_reply_input
+
+key ENTER
+wait_frames 24
+expect_input_text composer_reply_input "keep this draft safe"
+expect_backend_no_message bz1 keep this draft safe
+
+# Still editable after the refusal, caret and all.
+type "!"
+wait_frames 6
+expect_input_text composer_reply_input "keep this draft safe!"
+key ESCAPE
+wait_frames 6
+expect_input_text composer_reply_input "keep this draft safe!"

@@ -57,11 +57,17 @@ struct ArrowSystem : afterhours::System<UIContext<InputAction>> {
             app->arrow = ArrowIntent::Palette;
         else if (app->searchFieldFocused)
             app->arrow = ArrowIntent::SidebarSearch;
+        else if (any_text_field_focused() &&
+                 (hanabi::keys::pressed(hanabi::keys::kUp) ||
+                  hanabi::keys::pressed(hanabi::keys::kDown)) &&
+                 (hanabi::keys::cmd_down() || hanabi::keys::option_down() ||
+                  hanabi::keys::shift_down()))
+            // Cmd/Option/Shift+Up/Down edit the field (text_edit_chords);
+            // filing them as the plain arrow also walked composer history.
+            app->arrow = ArrowIntent::None;
         else if (any_text_field_focused())
             app->arrow = ArrowIntent::TextField;
-        else if (app->renameOpen || app->showShortcuts || app->showBugReport || app->markupOpen ||
-                 app->companionCovers ||
-                 app->showSettings || app->showAuth)
+        else if (overlay_up(*app) || app->showSettings)
             app->arrow = ArrowIntent::None;
         else if (app->askFocused)
             app->arrow = ArrowIntent::Ask;

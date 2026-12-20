@@ -1889,7 +1889,7 @@ is still no way to ask. The workaround below stays for that reason.
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The harness still cannot hold Super, but the app now ships Ctrl twins/cmd_or_ctrl_down so most Cmd behavior is testable; the original “binding asserted by nobody” claim is stale.
 
-**Hanabi reference.** `src/input_mapping.h` (`WHY THE CTRL TWINS`) — shipping action bindings add Ctrl twins so script CMD+ reaches Cmd-only app actions. `src/keys.h` (`inline bool cmd_or_ctrl_down()`) — raw shortcut reads accept Ctrl as a test-only alias for Cmd. Tests: `tests/ui/composer_line_delete.e2e` (`key CMD+BACKSPACE`) — scripted CMD chords now exercise line-editing behavior through the Ctrl alias.
+**Hanabi reference.** `src/input_mapping.h` (`CONTROL IS NOT A SECOND COMMAND`) — the harness holds Super now, so the twins are gone and Control carries the Cocoa emacs set instead. `src/keys.h` (`inline bool cmd_or_ctrl_down()`) — raw shortcut reads accept Ctrl as a test-only alias for Cmd. Tests: `tests/ui/composer_line_delete.e2e` (`key CMD+BACKSPACE`) — scripted CMD chords now exercise line-editing behavior through the Ctrl alias.
 
 - **What the library could offer instead.** Three lines and a rename:
 
@@ -8511,7 +8511,7 @@ for anything read off the key state, read Ctrl as well as Super. Both are in
 `src/input_mapping.h` and `src/keys.h` with the reason written down.
 
 
-**Hanabi reference.** Current code: `src/input_mapping.h` (`WHY THE CTRL TWINS`) — The keymap binds Ctrl twins because the script CMD+ prefix maps to Ctrl. `src/keys.h::cmd_or_ctrl_down()` — Raw Cmd-only app chords read Ctrl as a test-harness alias. Tests: `tests/unit/test_input_pipeline.cpp::test_line_chords_are_bound_to_command` — Unit tests assert Cmd and Ctrl twins for line-motion chords.
+**Hanabi reference.** Current code: `src/input_mapping.h` (`CONTROL IS NOT A SECOND COMMAND`) — fixed upstream; script CMD+ holds Super and the Ctrl twins were removed. `src/keys.h::cmd_or_ctrl_down()` — Raw Cmd-only app chords read Ctrl as a test-harness alias. Tests: `tests/unit/test_input_pipeline.cpp::test_line_chords_are_bound_to_command` — Unit tests assert Cmd and Ctrl twins for line-motion chords.
 
 
 **Minimal upstream fix.** Hold the modifier that was parsed. Three lines next
@@ -15125,3 +15125,19 @@ CLASS: E2E / PERF
 **Cost of the workaround.** None that holds up. A precompiled header for the standard library barely moved a heavy unit, and `-O1` for the test twin would mean testing different codegen than the app ships.
 
 CLASS: BUILD / PERF
+
+<a id="gap-649"></a>
+
+### #649 — a library default text chord doesn't claim its key, so the host's bare binding fires beside it
+
+**Class:** INPUT / FOOTGUN (vendored pin. `default_text_chord_pressed` in `plugins/ui/text_input/utils.h` reads raw keys, while `suppress_permissive_duplicates` in `plugins/input_system.h` only sees explicit claims in the host's action list. The e2e runner's `select_all` alias also hardcodes `CTRL+A`, which isn't select-all on macOS.)
+
+**What happens.** A host that leaves `TextDeleteLineBack` or `TextSelectLeft` to the library default gets the default and its own bare Backspace or arrow on one press. Measured in Hanabi: Cmd+Backspace in a multiline composer deleted the line and then the newline before it, and Shift+Left in a single-line field selected two characters, because `text_input` handles both `TextSelectLeft` and the Shift-held `WidgetLeft` path in the same call. The text area has only the second path, so the two widgets also disagree about what the same chord does.
+
+**What was wanted.** A default chord should participate in suppression exactly as an explicit host claim does, and `text_input` should have one owner for Shift+Arrow. The e2e `select_all` alias should use the platform's primary modifier.
+
+**Hanabi reference.** `src/input_mapping.h` names all four actions now: line kills bind explicitly, and the select actions stay unbound so both widgets use the Shift-held arrow path alone. `tests/ui/macos_cmd_chords_in_a_multiline_composer.e2e` and `tests/ui/macos_chords_in_sidebar_search.e2e` hold the measurements.
+
+**Cost of the workaround.** Every host has to discover which names the library defaults for and take them over, which is the opposite of what a default is for.
+
+CLASS: INPUT / FOOTGUN

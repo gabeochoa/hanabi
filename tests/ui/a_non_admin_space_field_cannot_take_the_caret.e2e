@@ -1,0 +1,26 @@
+# A non-admin's Space name and icon are disabled widgets, not a scratch
+# copy that shows a caret and eats a character for one frame.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360 HANABI_MOCK_SPACE_ADMIN=0
+wait_frames 30
+mouse_move 140 600
+scroll_wheel 0 -30
+wait_frames 12
+right_click_text "SUBS"
+wait_frames 6
+click_ui space_menu_settings
+wait_frames 20
+expect_text "Members (4)"
+expect_no_ui space_settings_add
+click_ui space_settings_name
+wait_frames 6
+expect_not_focused space_settings_name
+type "zzz"
+wait_frames 8
+expect_input_text space_settings_name "Subs"
+click_ui space_settings_icon
+wait_frames 6
+expect_not_focused space_settings_icon
+key ESCAPE
+wait_frames 8
+expect_no_text "Space settings"

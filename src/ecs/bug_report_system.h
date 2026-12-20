@@ -24,6 +24,8 @@
 #include "../version.h"
 #include "bug_report_open.h"
 #include "components.h"
+#include "keyboard_focus.h"
+#include "text_edit_actions.h"
 #include "knots_system.h"
 #include "ui_imports.h"
 
@@ -119,8 +121,14 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
                                       .bottom = pixels(6), .left = pixels(8)})
                 .with_render_layer(11)
                 .with_debug_name("bug_report_text_wrap"));
+        auto bugEp = mk(box.ent(), 1);
+        if (bugEp.first.get().has<afterhours::text_input::HasTextAreaState>())
+            edit_actions::apply_pending(
+                static_cast<int>(bugEp.first.get().id),
+                bugEp.first.get().get<afterhours::text_input::HasTextAreaState>(),
+                app->bugReportText, edit_actions::app_clipboard());
         auto bugField = afterhours::ui::imm::text_area(
-            ctx, mk(box.ent(), 1), app->bugReportText,
+            ctx, bugEp, app->bugReportText,
             ComponentConfig{}
                 .with_line_height(pixels(18.0f))
                 .with_max_lines(200)
@@ -134,6 +142,10 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
                 .with_render_layer(11)
                 .with_debug_name("bug_report_text"));
         hanabi::ui::field_caret::align_text_area(bugField.ent(), ctx.theme);
+        if (app->bugReportFocusFrames > 0) {
+            --app->bugReportFocusFrames;
+            ctx.set_focus(focusable_field(bugField.ent()));
+        }
 
         // Which board: named by what it is for, not by namespace.
         auto boards = div(ctx, mk(panel.ent(), 4),
