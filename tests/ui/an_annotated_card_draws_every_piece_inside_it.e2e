@@ -1,0 +1,19 @@
+# Annotated element trees draw piece by piece (the reference). Regression:
+# flatten the tree at parse again, or plan only the root, and the nested
+# pieces below go back to one projection line.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ELEMENTS_TREE=card HANABI_OPEN=relementtree
+require_thread relementtree
+expect_text "[Card"
+expect_text "Rollout"
+expect_text "Phase 3 of 3"
+expect_text "80%"
+expect_text "Heads up"
+expect_text "Two diffs have waited on CI for more than an hour."
+expect_text "canary"
+expect_text "queued"
+expect_text "Next check in 10 minutes."
+expect_no_text "projection the tree should replace"
+screenshot /tmp/hanabi_element_card.png
+click_ui element_button_advance
+expect_text "Sent to the agent."
