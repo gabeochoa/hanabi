@@ -77,6 +77,36 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         bool firstTop = false;
     };
 
+    // One thread's own palette, for a strip or a stripe drawn while
+    // another pane's is up.
+    static theme::PaneScope thread_scope(const std::string& id) {
+        const hanabi::session_theme::Resolved look =
+            hanabi::session_theme::resolve(
+                hanabi::session_theme::parse(Settings::get().get_session_theme(id)),
+                theme::chrome_tokens().resolved.dark == false,
+                // The app's accent from the store, since the live one may
+                // already be another pane's.
+                Settings::get().get_accent_choice());
+        return theme::PaneScope(look.light ? theme::Mode::Light : theme::Mode::Dark,
+                                look.accent, look.palette);
+    }
+
+    // A themed chip's diagonals, in that thread's own accent. The ink
+    // arrives resolved because the closure that draws it runs after every
+    // pane scope has ended.
+    static std::optional<theme::Color> stripe_ink(const std::string& id) {
+        if (Settings::get().get_session_theme(id).empty()) return std::nullopt;
+        const theme::PaneScope own = thread_scope(id);
+        return theme::accent();
+    }
+    static void draw_theme_stripe(RectangleType box, theme::Color ink) {
+        for (float x = box.x - 5.0f; x < box.x + box.width; x += 10.0f)
+            afterhours::draw_line_ex(
+                afterhours::vec2{std::max(box.x, x), box.y + 5.0f},
+                afterhours::vec2{std::min(box.x + box.width, x + 5.0f), box.y},
+                3.5f, ink);
+    }
+
     model::ShellFrame shellFrame_;
     std::string gridMenuGroup_;
     float gridMenuX_ = 0.0f, gridMenuY_ = 0.0f;
@@ -387,17 +417,12 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             const std::string& shown =
                 app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))]
                     .selectedId;
-            const hanabi::session_theme::Resolved paneLook =
-                hanabi::session_theme::resolve(
-                    hanabi::session_theme::parse(
-                        Settings::get().get_session_theme(shown)),
-                    theme::chrome_tokens().resolved.dark == false,
-                    theme::accent_choice());
-            const theme::PaneScope paneTheme(
-                paneLook.light ? theme::Mode::Light : theme::Mode::Dark,
-                paneLook.accent, paneLook.palette);
+            const theme::PaneScope paneTheme = thread_scope(shown);
 
-            // Strip background.
+            // Strip background. The colour is taken here, under the
+            // pane's scope, because a draw closure runs after the scope
+            // has ended and would read the app theme back -- which is how
+            // a light conversation kept a dark rail over its light tabs.
             div(ctx, mk(uiRoot, 900 + idBase),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(r.width), pixels(r.height)})
@@ -405,16 +430,16 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_translate(r.x, r.y)
                     .with_transparent_bg()
                     .with_roundness(0.0f)
-                    .with_on_draw_bg([r, flush = run.groupSelected](RectangleType) {
+                    .with_on_draw_bg([r, flush = run.groupSelected, rail = tab_colors::strip_bg()](RectangleType) {
                         (void)flush;
                         if (shell::backdrop_on())
                             shell::draw_rounded(RectangleType{r.x, r.y, r.width, r.height},
                                                 theme::radius::kWindowFrame,
-                                                tab_colors::strip_bg());
+                                                rail);
                         else
                             afterhours::draw_rectangle(
                                 RectangleType{r.x, r.y, r.width, r.height},
-                                tab_colors::strip_bg());
+                                rail);
                     })
                     .with_render_layer(6)
                     .with_debug_name(runIndex == 0 ? std::string("tab_strip")
@@ -1122,6 +1147,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                           : afterhours::colors::FontWeight::Regular);
                               });
 
+                // The stripe wears this thread's accent, not the selected
+                // pane's and not the app's, and it's resolved here for the
+                // same reason the rail is: the closure draws later.
+                const auto stripeInk = stripe_ink(tab.sessionId);
                 auto tabBtn = button(
                     ctx, mk(uiRoot, 910 + static_cast<int>(i) + idBase),
                     ComponentConfig{}
@@ -1145,16 +1174,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                             tab_colors::tab_corners_top_round_bottom_square())
                         .with_border(afterhours::Color{0, 0, 0, 0}, pixels(0.0f))
                         .with_render_layer(baseLayer)
-                        .with_on_draw_fg([shownInPane, bg, flushFirst, themed = !Settings::get().get_session_theme(tab.sessionId).empty()](RectangleType box) {
-                            if (themed) {
-                                // 45-degree theme stripes across the top 5.
-                                theme::Color ink = theme::accent();
-                                for (float x = box.x - 5.0f; x < box.x + box.width; x += 10.0f)
-                                    afterhours::draw_line_ex(
-                                        afterhours::vec2{std::max(box.x, x), box.y + 5.0f},
-                                        afterhours::vec2{std::min(box.x + box.width, x + 5.0f), box.y},
-                                        3.5f, ink);
-                            }
+                        .with_on_draw_fg([shownInPane, bg, flushFirst, stripeInk](RectangleType box) {
+                            if (stripeInk) draw_theme_stripe(box, *stripeInk);
                             if (!shownInPane) return;
                             // Concave feet into the pane below, and the one
                             // top hairline a selected tab gets. A quadratic
@@ -1461,14 +1482,14 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_translate(plusX, tabY)
                         .with_transparent_bg()
                         .with_custom_hover_bg(afterhours::Color{0, 0, 0, 0})
-                        .with_on_draw_bg([plusHovered](RectangleType box) {
+                        .with_on_draw_bg([plusHovered, plateInk = theme::button_hover_on(tab_colors::strip_bg())](RectangleType box) {
                             if (!plusHovered) return;
                             const float plate = hanabi::design::kIconPlate;
                             afterhours::draw_rectangle_rounded(
                                 RectangleType{box.x + (box.width - plate) * 0.5f,
                                               box.y + (box.height - plate) * 0.5f, plate, plate},
                                 hanabi::design::kRadius / (plate * 0.5f), 6,
-                                theme::button_hover_on(tab_colors::strip_bg()), std::bitset<4>().set());
+                                plateInk, std::bitset<4>().set());
                         })
                         .with_on_draw_fg(hanabi::icons::draw_fg(
                             "plus", "+",
@@ -1515,15 +1536,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // A mini pane paints from its own theme, the way an outer one
             // does; without this scope a light conversation in a
             // Multiplex kept a dark rail over its light header.
-            const hanabi::session_theme::Resolved miniLook =
-                hanabi::session_theme::resolve(
-                    hanabi::session_theme::parse(
-                        Settings::get().get_session_theme(leaf.selected)),
-                    theme::chrome_tokens().resolved.dark == false,
-                    theme::accent_choice());
-            const theme::PaneScope miniTheme(
-                miniLook.light ? theme::Mode::Light : theme::Mode::Dark,
-                miniLook.accent, miniLook.palette);
+            const theme::PaneScope miniTheme = thread_scope(leaf.selected);
             const model::LayoutNode* node = model::layout_find(window->root, leaf.tabs);
             if (node == nullptr) continue;
             const RectangleType card{static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),
@@ -1534,8 +1547,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(rail.width), pixels(rail.height)})
                     .with_absolute_position().with_translate(rail.x, rail.y)
                     .with_transparent_bg().with_roundness(0.0f).with_render_layer(6)
-                    .with_on_draw_bg([rail](RectangleType) {
-                        shell::draw_rounded(rail, theme::radius::kTile, tab_colors::strip_bg());
+                    .with_on_draw_bg([rail, fill = tab_colors::strip_bg()](RectangleType) {
+                        shell::draw_rounded(rail, theme::radius::kTile, fill);
                     })
                     .with_debug_name("mini_strip_" + std::to_string(leaf.pane)));
             const float toolW = leaf.first_in_group ? mini::kToolWidth : 0.0f;
@@ -1584,7 +1597,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_corner_radius(flush ? theme::radius::kTile : 8.0f)
                         .with_rounded_corners(tab_colors::tab_corners_top_round_bottom_square())
                         .with_render_layer(6)
-                        .with_on_draw_fg([shown, bg, flush](RectangleType box) {
+                        .with_on_draw_fg([shown, bg, flush, stripeInk = stripe_ink(id)](RectangleType box) {
+                            if (stripeInk) draw_theme_stripe(box, *stripeInk);
                             if (!shown) return;
                             const float reach = mini::kFootReach;
                             const float bottom = box.y + box.height;
