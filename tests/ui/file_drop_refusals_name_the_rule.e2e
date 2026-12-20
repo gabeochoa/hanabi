@@ -1,0 +1,26 @@
+# An unsupported file and an oversize one, dropped one at a time. Each gets
+# its own sentence in the composer instead of the prohibition sign AppKit
+# showed when the destination answered None to anything it didn't take.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 16
+
+drop_files_at 700 400 tests/fixtures/attachments/sample.zip
+wait_frames 12
+expect_no_ui composer_attachments
+expect_text "Choose a PNG, JPEG, GIF, WebP, PDF, Markdown, or plain-text file."
+click_ui composer_notice_dismiss
+wait_frames 10
+expect_no_text "Choose a PNG"
+
+drop_oversize_at 700 400
+wait_frames 12
+expect_no_ui composer_attachments
+expect_text "That file is over the 7 MB limit."
+
+# A refusal doesn't wedge the composer: the next ordinary file stages.
+drop_files_at 700 400 tests/fixtures/attachments/sample.txt
+wait_frames 12
+expect_text "sample.txt"
+assert_ui attach_chip_0 hidden=false

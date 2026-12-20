@@ -475,6 +475,11 @@ struct AppComponent : public afterhours::BaseComponent {
     // for the reason every gesture in this app is: the widget is rebuilt every
     // frame, so the gesture cannot live in it.
     bool splitDragging = false;
+    // A file drag hovering over the window: the pane it would land in, and
+    // whether anything in it could stage (attachment_intake_system.h reads
+    // AppKit's hover each frame; the main pane draws the highlight).
+    int fileDropHoverPane = -1;
+    bool fileDropHoverSupported = true;
 
     // One-shot: open this thread in a new pane beside the focused one (an open
     // thread is just shown). Empty = nothing asked.

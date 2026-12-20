@@ -1,0 +1,46 @@
+# One drop, every kind the message route takes, let go over the transcript
+# midway through the story rather than staged before the first frame.
+#
+# The chips, the removal and the sent bubble were covered before, but always
+# from HANABI_DROP_TEST at frame six -- files that were simply there. This
+# drops them the way a person does, after the thread is open, and then sends
+# against the mock so the backend receipt has to name what survived.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 16
+expect_no_ui composer_attachments
+
+drop_files_at 700 400 tests/fixtures/attachments/sample.png tests/fixtures/attachments/sample.md tests/fixtures/attachments/sample.txt tests/fixtures/attachments/sample.pdf
+wait_frames 12
+expect_text "sample.png"
+expect_text "sample.md"
+expect_text "sample.txt"
+expect_text "sample.pdf"
+expect_text "Ready to send"
+assert_ui composer_attachments hidden=false
+assert_ui attach_chip_0 hidden=false
+assert_ui attach_chip_1 hidden=false
+assert_ui attach_chip_2 hidden=false
+assert_ui attach_chip_3 hidden=false
+assert_ui attach_thumb_0 hidden=false
+
+# Removing one leaves the rest staged, in order.
+click_ui attach_remove_2
+wait_frames 8
+expect_no_text "sample.txt"
+expect_text "sample.pdf"
+
+click_ui composer_reply_input
+type "the picture, the brief and the report"
+key ENTER
+wait_frames 55
+expect_text "the picture, the brief and the report"
+assert_ui message_attachment_0 text="sample.png" hidden=false
+assert_ui message_attachment_1 text="sample.md" hidden=false
+assert_ui message_attachment_2 text="sample.pdf" hidden=false
+expect_no_text "sample.txt"
+expect_no_text "Ready to send"
+expect_backend_attachment t2 sample.png
+expect_backend_attachment t2 sample.md
+expect_backend_attachment t2 sample.pdf
