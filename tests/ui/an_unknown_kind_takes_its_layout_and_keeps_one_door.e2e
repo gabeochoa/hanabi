@@ -8,5 +8,9 @@ expect_text "Capacity"
 expect_text "The real child, standing at the mark."
 expect_text "Its own text still reads"
 expect_text "nested badge"
-expect_text "Answer on the web"
+# The one door, in the reference's plain words. This card asks for an
+# answer, so it reads Answer rather than Open; assert_ui refuses an
+# ambiguous name, which is what makes the count part of the assertion.
+expect_text "Answer in web ↗"
+assert_ui element_door hidden=false
 screenshot /tmp/hanabi_element_ladder.png

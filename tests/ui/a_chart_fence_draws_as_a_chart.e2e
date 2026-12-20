@@ -14,10 +14,16 @@ wait_frames 30
 expect_a11y "Line chart: Ledger, 1 120.5, 2 128.6, 3 131; Computed, 1 116.2, 2 118, 3 127.4"
 expect_text "Chart not drawn: Chart type must be"
 expect_text "Computed"
-# Fit column: pane 796 (1100 less 8+280+8 and the 8 trailing inset), band
-# 779 after the 17 scroller lane, column min(779, 0.75*779+192) = 776.25,
-# content 744.25, reply lane 595, text 583, plot 583-20 = 563.
-assert_any_ui chart_plot w=563 h=220
+# Fit column, with the minimap rail showing. This thread runs well past
+# the viewport, so the rail earns its lane on content alone; the band used
+# to reserve that lane only at sixty messages, which drew the rail over a
+# column that had never made room for it. Pane 796 (1100 less 8+280+8 and
+# the 8 trailing inset), band 759 after the 17 scroller lane and the
+# rail's 20 (its 10pt strip, ending 2pt before the scrollbar's 8), column
+# min(759, 0.75*759+192) = 759, content 727 after the 16 insets, reply
+# lane floor(0.8*727) = 581, text 569, plot 569-20 = 549.
+assert_any_ui minimap_rail hidden=false
+assert_any_ui chart_plot w=549 h=220
 # The bar chart, further up.
 hover_ui chart_reason
 scroll_wheel 0 30
