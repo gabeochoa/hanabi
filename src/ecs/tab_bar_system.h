@@ -781,8 +781,12 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     float draggedLeftR =
                         (origCenter + (strip.dragCurX - strip.dragStartX)) -
                         uniformW * 0.5f;
-                    draggedLeftR = std::clamp(draggedLeftR, runLeft,
-                                              stripRight - uniformW);
+                    // A pane narrower than one tab at its floor inverts
+                    // the interval, and std::clamp with lo > hi is
+                    // undefined rather than merely unhelpful.
+                    draggedLeftR = std::clamp(
+                        draggedLeftR, runLeft,
+                        std::max(runLeft, stripRight - uniformW));
                     size_t to = model::compute_drop_index(
                         draggedLeftR + uniformW * 0.5f, baseX, slotStride, nTabs);
                     model::reorder_tab(strip, run.start + from, run.start + to);
@@ -933,7 +937,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     origCenter + (strip.dragCurX - strip.dragStartX);
                 // Clamp so the dragged tab never leaves the VISIBLE strip.
                 float minLeft = runLeft;
-                float maxLeft = stripRight - uniformW;
+                float maxLeft = std::max(minLeft, stripRight - uniformW);
                 draggedLeft = draggedCenter - uniformW * 0.5f;
                 draggedLeft = std::clamp(draggedLeft, minLeft, maxLeft);
                 dropIndex = model::compute_drop_index(draggedLeft + uniformW * 0.5f,

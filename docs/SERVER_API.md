@@ -1480,6 +1480,12 @@ An artifact becomes known through `artifact_created` or
 {"seq":702,"event":{"type":"artifact_hidden","audience":"to_client","artifact_id":"a_1"}}
 ```
 
+`artifacts.artifact_registered` draws nothing. Registration is the
+store's bookkeeping and carries no audience, so it can't say whether this
+reader was shown anything; `artifact_shown` remains the one event that
+puts a row in the transcript, and a registration that never gets shown
+leaves no trace here.
+
 Only the first file of a version is read for its path, media type, and size,
 though the count is kept. A shown artifact the client never saw created —
 because the creation was off-page — still draws, titled by its file or its id,
@@ -2080,7 +2086,7 @@ looking like a tag nobody has seen. Questions, personal-memory access, and a
 hosted session's in-process agents want real arms of their own rather than a
 generic row.
 
-`artifacts.artifact_registered`, `automation_run_requested`,
+`automation_run_requested`,
 `channels.sensitive_posting_granted`, `context.personal_memory_access_changed`,
 `family.child_spawn_stop_owed`, `family.verdict_recorded`, `handoff_refused`,
 `harness_binding.hosted_view_cursor_recorded`,
@@ -2105,6 +2111,7 @@ real work live or while settling a verb. A queued compaction isn't a
 transcript row, and neither is a rename.
 
 `admin_action`, `artifact_metadata_updated`,
+`artifacts.artifact_registered`,
 `automation_task_semantic_callback_deferred`,
 `automation_task_semantic_callback_invalid_request`,
 `automation_task_semantic_callback_settled`,

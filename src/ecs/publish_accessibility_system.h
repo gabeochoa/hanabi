@@ -130,8 +130,7 @@ struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
         }
         if (!e.has<afterhours::ui::HasClickListener>()) return false;
         if (!e.has<afterhours::ui::UIComponentDebug>()) return false;
-        const std::string& debug =
-            e.get<afterhours::ui::UIComponentDebug>().name();
+        const std::string_view debug = debug_view(e);
         if (debug.empty() || debug == "<unnamed>") return false;
         out.value = label_view(e, debug);
         out.role = e.has<afterhours::text_input::HasTextInputState>() ||
@@ -143,8 +142,27 @@ struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
         return true;
     }
 
+    // The debug name AS THE ENTITY HOLDS IT, never through name().
+    // UIComponentDebug::name() returns a std::string by value, so binding
+    // it to a const reference and handing a string_view of it out of
+    // fingerprint() left the caller hashing freed memory on every frame
+    // a clickable widget had a name too long for the small-string buffer
+    // and no label of its own. AddressSanitizer caught it on the first
+    // tab drag it was pointed at -- a 25-byte name, allocated in
+    // fingerprint(), freed on its return, read by the hash above -- and
+    // unsanitized it is a read of whatever the allocator did next, which
+    // is a segfault waiting for enough churn to unmap the page. Moving
+    // tabs around is exactly that churn.
+    static std::string_view debug_view(const Entity& e) {
+        const auto& debug = e.get<afterhours::ui::UIComponentDebug>();
+        using Type = afterhours::ui::UIComponentDebug::Type;
+        if (debug.type == Type::custom || debug.type == Type::auto_label)
+            return debug.name_value;
+        return "unknown";  // what name() spells for the remaining type
+    }
+
     static std::string_view label_view(const Entity& e,
-                                       const std::string& debug) {
+                                       std::string_view debug) {
         if (e.has<afterhours::ui::HasLabel>()) {
             const std::string& label = e.get<afterhours::ui::HasLabel>().label;
             if (!label.empty() && label != " ") return label;

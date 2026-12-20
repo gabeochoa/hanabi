@@ -26,7 +26,7 @@
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
-#include <array>
+#include <vector>
 #include <string>
 
 #include "pane_layout.h"
@@ -146,11 +146,12 @@ struct CaretYield {
         long long focusIdAtStart = -1;
         bool composerOwnsInput = false;
         int paneCount = 2;
-        std::array<ComposerIds, kMaxPanes> ids;
+        std::vector<ComposerIds> ids;
     };
     void reconcile(const ReconcileInputs& in) {
         if (pane == kNoYieldedPane) return;
-        const int count = std::clamp(in.paneCount, 0, kMaxPanes);
+        const int count = std::min(std::max(in.paneCount, 0),
+                                   static_cast<int>(in.ids.size()));
         for (int i = 0; i < count; ++i)
             if (!composer_draws(in.splitView, i, in.settingsPane, in.settingsTab, in.focusedPane)) pane_gone(i);
         if (pane == kNoYieldedPane) return;

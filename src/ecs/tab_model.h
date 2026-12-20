@@ -230,6 +230,52 @@ inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
             return;
         }
     }
+    // A thread the strip has no entity for is not necessarily closed: a
+    // mini cell's tabs and another window's are in the document alone.
+    // Creating a top-level entity for one put the same conversation in the
+    // window twice and left the bridge to reconcile a duplicate it had
+    // never agreed to. Showing it where it lives is the second look, and
+    // the pane that ends up holding it takes the keyboard.
+    if (!app.layoutDocumentPending && layout_place_of(app.layoutDocument, id).found) {
+        layout_keep(app.layoutDocument, id);
+        layout_select(app.layoutDocument, id);
+        materialize_layout(strip, app);
+        for (std::size_t i = 0; i < app.active_pane_count(); ++i)
+            if (app.panes[i].selectedId == id) {
+                app.focusedPane = static_cast<int>(i);
+                app.paneFocusPending = app.focusedPane;
+                break;
+            }
+        app.view = SmartView::Chat;
+        return;
+    }
+    // The reader is working in a mini cell. That cell's strip is where a
+    // new thread belongs, and it is a strip only the document knows: the
+    // entity path below would stamp the new tab with the cell's pane
+    // index as its group, which names no top-level pane at all, so the
+    // tab drew nowhere and the next sync read the window as having that
+    // many panes. Open it in the document and materialise.
+    if (!app.layoutDocumentPending && group < 0 &&
+        app.focusedPane >= app.groupCount &&
+        app.focusedPane < static_cast<int>(app.panes.size()) &&
+        !app.panes[static_cast<std::size_t>(app.focusedPane)].layoutTabs.empty()) {
+        LayoutOpen how;
+        how.preview = !keep;
+        how.pinned = pinned;
+        how.tabs = app.panes[static_cast<std::size_t>(app.focusedPane)].layoutTabs;
+        if (layout_open(app.layoutDocument, id, how)) {
+            materialize_layout(strip, app);
+            for (std::size_t i = 0; i < app.active_pane_count(); ++i)
+                if (app.panes[i].selectedId == id) {
+                    app.focusedPane = static_cast<int>(i);
+                    app.paneFocusPending = app.focusedPane;
+                    app.panes[i].scrollBottomPending = id;
+                    break;
+                }
+            app.view = SmartView::Chat;
+            return;
+        }
+    }
     // New tab.
     if (auto* old = active_tab_entity()) old->removeComponent<ActiveTab>();
 
@@ -243,7 +289,9 @@ inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
     if (e == nullptr) {
         e = &afterhours::EntityHelper::createEntity();
         e->addComponent<Tab>();
-        e->get<Tab>().group = group >= 0 ? group : (app.groupCount > 1 ? app.focusedPane : 0);
+        e->get<Tab>().group =
+            std::clamp(group >= 0 ? group : app.focusedPane, 0,
+                       std::max(0, app.groupCount - 1));
         strip.tabOrder.push_back(e->id);
     }
     if (std::getenv("HANABI_DUMP"))
@@ -716,15 +764,47 @@ inline void materialize_layout(TabStripComponent& strip, AppComponent& app, bool
 }
 
 // A frame's cheap check that the drawn panes still are the tree's leaves. It
-// only does work when something outside the bridge moved a tab.
+// only does work when something changed the tree without materialising it.
+//
+// A selection is exactly that thing, and it is the common one. Showing a
+// Multiplex brings its cells on screen and hiding one takes them away, but
+// a click, a pin, a sidebar open and a tab chord all reach the document
+// through switch_to_tab, which moves a selection and rebuilds nothing. The
+// check this replaces counted top-level panes and top-level tabs and
+// returned early on a single pane, so it could not see a cell appear or
+// vanish at all: the shell went on numbering mini panes the app had never
+// made, a click on one set focusedPane past the end of the panes, and
+// every composer in between drew from state keyed by a pane that was not
+// there. Measured before the fix, clicking a cell of a Multiplex that was
+// unselected at restore left focusedPane=7 over two panes.
+//
+// So the leaves are compared whole -- top strips, then selected cells, in
+// the order shell_layout.h numbers them -- along with the tab entities'
+// own groups, and a single pane is not a reason to skip it.
 inline void repair_groups(TabStripComponent& strip, AppComponent& app) {
-    if (app.groupCount <= 1) return;
+    if (app.layoutDocumentPending) return;
     const LayoutWindow* window = app.layoutDocument.live_window();
     if (window == nullptr) return;
     const std::vector<LayoutPane> panes = layout_panes(*window);
+    std::vector<std::string> leaves;
+    for (const LayoutPane& pane : panes) leaves.push_back(pane.tabs);
+    for (const LayoutNode* cell : shell_cell_leaves(window->root))
+        leaves.push_back(cell->id);
+    bool same = static_cast<int>(panes.size()) == app.groupCount &&
+                app.visiblePaneCount == static_cast<int>(leaves.size()) &&
+                leaves.size() <= app.panes.size();
+    for (std::size_t i = 0; same && i < leaves.size(); ++i)
+        same = app.panes[i].layoutTabs == leaves[i];
     std::size_t tabs = 0;
     for (const LayoutPane& pane : panes) tabs += pane.tabIds.size();
-    if (static_cast<int>(panes.size()) == app.groupCount && tabs == strip.tabOrder.size()) return;
+    same = same && tabs == strip.tabOrder.size();
+    for (const auto id : strip.tabOrder) {
+        if (!same) break;
+        auto opt = afterhours::EntityHelper::getEntityForID(id);
+        same = opt.valid() && opt->has<Tab>() && opt->get<Tab>().group >= 0 &&
+               opt->get<Tab>().group < std::max(1, app.groupCount);
+    }
+    if (same) return;
     sync_layout_from_ui(strip, app);
     materialize_layout(strip, app, false, false);
 }

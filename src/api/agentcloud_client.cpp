@@ -2353,7 +2353,7 @@ namespace {
 // line the first time it arrives.
 bool is_unsupported_wire_event(const std::string& type) {
     static const std::set<std::string> kUnsupported = {
-        "artifacts.artifact_registered", "automation_run_requested",
+        "automation_run_requested",
         "channels.sensitive_posting_granted", "context.personal_memory_access_changed",
         "family.child_spawn_stop_owed", "family.verdict_recorded", "handoff_refused",
         "harness_binding.hosted_view_cursor_recorded", "harness_binding.subagent_ended",
@@ -2385,7 +2385,16 @@ bool is_silent_wire_event(const std::string& type) {
         "subscription_removed", "subscription_checkpoint",
         "outbound_enqueued", "outbound_settled", "channel_message_received",
         "channel_reply_delivered", "compact_requested", "compact_applied",
-        "artifact_metadata_updated", "noop", "block_delta",
+        "artifact_metadata_updated",
+        // Registration is the artifact store's own bookkeeping, and it
+        // says nothing about whether this reader was shown anything.
+        // artifact_created and artifact_version_added make a version
+        // known, artifact_shown is the one event that puts a row in the
+        // transcript, and a registration that never gets shown must not
+        // invent one. It used to sit with the undecided tags, which drew
+        // its wire name as a muted row and left a drift line beside every
+        // artifact a session made.
+        "artifacts.artifact_registered", "noop", "block_delta",
         "tool_output", "compaction_started", "usage_delta", "telemetry",
         "reply_handled", "session_halted", "session_resumed",
         "option_defaults_changed", "child_elicitation_notice", "confinement_changed",

@@ -66,6 +66,41 @@ int main() {
     s.messages.push_back(plainText);
     CHECK(S::distinct_skills_loaded(s) == 2);
 
+    // The budget: the row from the crash report, added up. A 565.5 pane
+    // gives the strip 537.5 between its gutters; attach, fold and Send are
+    // 155 of it, and the left cluster that used to start that cluster at
+    // 502 now gets what is actually left.
+    S::StripBudget right{537.5f, 0.0f};
+    CHECK(right.claim(30.0f));   // Send
+    CHECK(right.claim(24.0f));   // attach
+    CHECK(right.claim(101.0f));  // the fold chip
+    CHECK(right.used == 155.0f);
+    S::StripBudget left{right.left(), 0.0f};
+    CHECK(left.room == 382.5f);
+    const float tail = S::strip_chip_cost(28.0f);  // the plan, reserved
+    CHECK(left.claim(40.0f, tail));
+    CHECK(left.claim(40.0f, tail));
+    CHECK(left.claim_flexible(90.0f, 32.0f, tail) == 90.0f);  // a long model
+    // The context reading does not fit beside the caption and the plan,
+    // so it is the thing that goes.
+    CHECK(!left.claim(190.0f, tail + 170.0f));
+    // The caption ellipsises into the remainder rather than pushing.
+    const float caption = left.claim_flexible(170.0f, 46.0f, tail);
+    CHECK(caption > 0.0f && caption < 170.0f);
+    CHECK(left.claim(tail));
+    CHECK(left.used <= left.room + 0.5f);
+    // Below its floor a flexible item is shed whole, not drawn as a sliver.
+    S::StripBudget tiny{60.0f, 0.0f};
+    CHECK(tiny.claim_flexible(170.0f, 46.0f, 30.0f) == 0.0f);
+    CHECK(tiny.used == 0.0f);
+    CHECK(!tiny.claim(61.0f));
+    CHECK(tiny.claim(60.0f));
+    // Even a pane too narrow for Send cannot spend Send's room elsewhere.
+    S::StripBudget sliver{24.0f, 0.0f};
+    sliver.claim_required(30.0f);
+    CHECK(!sliver.claim(24.0f));
+    CHECK(sliver.left() < 0.0f);
+
     if (failures == 0) std::printf("OK\n");
     return failures == 0 ? 0 : 1;
 }
