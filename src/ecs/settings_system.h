@@ -1422,6 +1422,14 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             render_notify_kind_row(ctx, parent, 4, "Thread colours",
                                    "settings_thread_colours", Settings::get().get_thread_colours(),
                                    [](bool v) { Settings::get().set_thread_colours(v); });
+        else if (id == "needs_you_first")
+            render_notify_kind_row(ctx, parent, 7, "Needs you first",
+                                   "settings_needs_you_first", Settings::get().get_needs_you_first(),
+                                   [](bool v) { Settings::get().set_needs_you_first(v); });
+        else if (id == "show_hidden")
+            render_notify_kind_row(ctx, parent, 8, "Show hidden sessions",
+                                   "settings_show_hidden", Settings::get().get_show_hidden_sessions(),
+                                   [](bool v) { Settings::get().set_show_hidden_sessions(v); });
         else if (id == "background") render_background_row(ctx, parent, app);
         else if (id == "background_dim") render_background_dim_row(ctx, parent, app);
         else if (id == "reasoning") render_reasoning_row(ctx, parent, app);

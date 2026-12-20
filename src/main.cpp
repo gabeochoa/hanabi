@@ -411,6 +411,9 @@ static void setup_app_state() {
     if (const std::string& sv = Settings::get().get_selected_view();
         !sv.empty() && Settings::get().saved_views().find(sv) != nullptr)
         app.savedViewId = sv;
+    app.sidebarPanel = Settings::get().get_sidebar_panel();
+    for (const auto& key : Settings::get().get_collapsed_sections())
+        app.collapsedFolders.insert(key);
     // WARM-OPEN the restored active thread from the disk cache RIGHT NOW,
     // before the first frame, so a relaunch paints the cached conversation
     // instead of flashing the Home screen until the network list/transcript
@@ -442,6 +445,12 @@ static void setup_app_state() {
     // Restore the persisted sidebar fold state (survives relaunch — see
     // Settings::get_sidebar_collapsed). The toggle writes it back on flip.
     layoutComp.sidebarCollapsed = Settings::get().get_sidebar_collapsed();
+    layoutComp.sidebarWidth = static_cast<float>(std::clamp(
+        app.layoutDocument.sidebar.width, 200.0, 560.0));
+    layoutComp.sidebarAnimWidth = layoutComp.sidebarAnimTarget =
+        layoutComp.sidebarAnimFrom =
+            layoutComp.sidebarCollapsed ? layoutComp.sidebarRailWidth
+                                        : layoutComp.sidebarWidth;
 
     // Tab strip singleton.
     auto& stripEntity = EntityHelper::createEntity();
@@ -1083,7 +1092,13 @@ static void app_frame_body() {
             }
 
             int blocked = 0, needsYou = 0, working = 0;
+            ecs::model::VisibilityRules alertRules;
+            alertRules.showHidden = Settings::get().get_show_hidden_sessions();
+            alertRules.hidePattern = Settings::get().get_hide_sessions_matching();
             for (const auto& s : app.sessions) {
+                if (!ecs::model::sidebar_visible(s, alertRules) ||
+                    ecs::model::is_archived(s))
+                    continue;
                 if (ecs::model::in_blocked_view(s)) ++blocked;
                 const auto g = ecs::model::status_glyph(s);
                 if (g == ecs::model::StatusGlyph::Waiting || g == ecs::model::StatusGlyph::Blocked) ++needsYou;
@@ -1172,8 +1187,15 @@ static void app_frame_body() {
                 titles[s.id] = s.title;
                 if (s.muted) muted.insert(s.id);
                 if (!s.parent_id.empty()) children.insert(s.id);
-                // A pin outranks the automation guess.
-                if (api::is_automation_born(s) && !s.starred) automations.insert(s.id);
+                // One visibility predicate for the list and the alerts: a
+                // hidden, automation-born or archived thread doesn't post,
+                // chime or badge. A pin outranks the automation guess.
+                ecs::model::VisibilityRules rules;
+                rules.showHidden = Settings::get().get_show_hidden_sessions();
+                rules.hidePattern = Settings::get().get_hide_sessions_matching();
+                if (!ecs::model::sidebar_visible(s, rules) ||
+                    ecs::model::is_archived(s))
+                    automations.insert(s.id);
             }
 
             hanabi::notify::Wants wants;
@@ -1534,23 +1556,29 @@ static void apply_test_knobs(ecs::AppComponent* app) {
     // also drop the selection so the smart-view — not a stale transcript —
     // renders. Ignored when unset.
     if (const char* v = std::getenv("HANABI_VIEW")) {
+        // Panels carve the sidebar list; they aren't main-pane destinations.
+        // The knob lights the panel and leaves Home (or the welcome chat)
+        // standing beside it, which is what a click does too.
         std::string vs(v);
-        ecs::SmartView sv = app->view;
-        bool set = true;
-        if (vs == "blocked") sv = ecs::SmartView::Blocked;
-        else if (vs == "review") sv = ecs::SmartView::Review;
-        else if (vs == "starred") sv = ecs::SmartView::Starred;
-        else if (vs == "home") sv = ecs::SmartView::Home;
-        else if (vs == "archived") sv = ecs::SmartView::Archived;
-        else if (vs == "chat") sv = ecs::SmartView::Chat;  // welcome/no-thread
-        else set = false;
-        if (set) {
-            app->view = sv;
+        if (vs == "starred") vs = "pinned";
+        static const char* kPanels[] = {"home", "blocked", "review", "pinned",
+                                        "archived", "snoozed", "automations", "spaces"};
+        bool panel = false;
+        for (const char* id : kPanels) panel = panel || vs == id;
+        if (panel) {
+            app->sidebarPanel = vs;
+            app->savedViewId.clear();
+            app->view = ecs::SmartView::Home;
             app->pane().selectedId.clear();
-            if (sv == ecs::SmartView::Chat) app->pane().openSession.reset();
+        } else if (vs == "chat") {
+            app->view = ecs::SmartView::Chat;
+            app->pane().selectedId.clear();
+            app->pane().openSession.reset();
         }
     }
 
+    if (const char* q = std::getenv("HANABI_TEST_SEARCH"); q && *q)
+        app->searchQuery = q;
     // Screenshot affordance: HANABI_TEST_OVERLAY selects an otherwise
     // keyboard- or pointer-only secondary surface for deterministic capture.
     if (const char* ov = std::getenv("HANABI_TEST_OVERLAY"); ov && *ov) {

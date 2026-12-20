@@ -79,6 +79,8 @@
 #include "../util/latency.h"
 #include "text_edit_actions.h"
 #include "shell_chrome.h"
+#include "bug_report_open.h"
+#include "snooze_wake.h"
 #include "../ui/field_chrome.h"
 #include "ui_imports.h"
 
@@ -298,6 +300,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("sidebar"));
 
         render_header(ctx, panel.ent(), *layout, *app, folded);
+        if (!folded) render_resize_handle(ctx, uiRoot, *layout, *app);
         // Children by parent, rebuilt only when the sub-agent catalog's
         // revision moves -- no pass over the main catalog is added.
         childIndex_.sync(app->subagentSessions, app->subagentCatalogRevision);
@@ -318,10 +321,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         }
         railHover_.close();
 
-        // Unfolded: the measured order — traffic-light gap, VIEWS strip,
-        // view rows, rule, then EITHER the settings pane list or the search
-        // and the conversations.
+        // The reference's column order: brand, search, panels, Multiplexes,
+        // Saved views and Filter, then the list the lit panel carves.
         const bool viewsOpen = true;
+        rebuild_parent_index(*app);
 
         // Settings swaps the LOWER HALF of the column and nothing above it.
         // This used to replace the whole sidebar, which took the way out
@@ -332,6 +335,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // beside an open Settings tab, with Settings marked as the current
         // view.
         if (app->showSettings && hosts_settings(r.width)) {
+            columnTop_ = measure_column(*app, true);
             render_settings_search(ctx, panel.ent(), *app, r.width);
             render_smart_views(ctx, panel.ent(), *app, folded, r.width);
             spacer(ctx, panel.ent(), 9, kSbListGap);
@@ -347,11 +351,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
         app->bulkVisibleOrderShown = std::move(app->bulkVisibleOrder);
         app->bulkVisibleOrder.clear();
+        columnTop_ = measure_column(*app, false);
         if (app->bulk.selecting) render_bulk_bar(ctx, panel.ent(), *app, r.width);
         else render_search(ctx, panel.ent(), *app, r.width);
         render_smart_views(ctx, panel.ent(), *app, folded, r.width);
-        // The 4px the list is offset by, as a real child so the column keeps
-        // stacking (afterhours has no margin-collapse to lean on).
+        render_multiplexes(ctx, panel.ent(), *app, r.width);
+        render_saved_views_row(ctx, panel.ent(), *app, r.width);
+        render_catalog_failure(ctx, panel.ent(), *app, r.width);
         spacer(ctx, panel.ent(), 9, kSbListGap);
 
         // Scrollable region: one flat, activity-ordered session list.
@@ -408,31 +414,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // empty state.
         const std::string q = lower(app->searchQuery);
         int shown = 0;
-        // V6: fill the available vertical space instead of a fixed row cap.
-        // The scroll viewport is scrollH px tall and each row is kRowHeight px.
-        //
-        // TWO viewports, not one. A cap of viewportRows-1 made the panel's
-        // content shorter than the panel by construction, so the sidebar's
-        // ScrollPanel had nothing to scroll: a twenty-session catalog showed
-        // eighteen rows and spent the nineteenth slot on a button saying "Show
-        // 2 more…", which costs a row to save a row. The reference just keeps
-        // going and scrolls — twenty rows, the last one clipped by the footer.
-        // Rendering two viewports' worth restores that for any list up to
-        // ~38 rows while keeping the guard: rendered rows are still bounded by
-        // viewport height and not by list size, which is the only property the
-        // cap was ever protecting.
-        int viewportRows = static_cast<int>(scrollH / kRowHeight);
-        int fillCap = viewportRows * 2;
-        if (fillCap < kBucketCap) fillCap = kBucketCap;
+        rowsRendered_ = 0;
+        rowsMatched_ = 0;
+        rowsFirst_ = 0;
+        listContentY_ = 0.0f;
+        listRowIndex_ = 0;
+        auditFirstSet_ = false;
         if (app->subagentSidebarOpen) {
-            shown +=
-                render_subagent_sidebar(ctx, scroll.ent(), *app, q, r.width);
+            shown += render_subagent_sidebar(ctx, scroll.ent(), *app, q, r.width);
         } else {
-            // A saved (user) view filters the list itself: the store's
-            // `keeps` decides membership, and the view's id is the cache
-            // key so switching views rebuilds. The five built-in views
-            // keep their own paths (they are panes, not filters over this
-            // list).
             const hanabi::views::SavedView* userView =
                 app->savedViewId.empty()
                     ? nullptr
@@ -443,12 +433,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 keep = [userView](const api::SessionSummary& s) {
                     return hanabi::views::keeps(*userView, s);
                 };
-            // The cache key is the view's FILTER RECORD, not its id: an
-            // edit to the query, workspace or attention under the same id
-            // changes membership and must rebuild the buckets too.
             std::string keepKey;
             if (userView != nullptr) {
-                keepKey.reserve(64);
                 keepKey += userView->id;
                 keepKey += '\x1f';
                 keepKey += hanabi::views::scope_name(userView->scope);
@@ -459,101 +445,74 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 keepKey += '\x1f';
                 keepKey += userView->query;
             }
-            const model::Grouping grouping =
+            model::ListOptions options;
+            options.shelf = userView != nullptr ? "custom" : app->sidebarPanel;
+            options.grouping =
                 model::grouping_from(Settings::get().get_session_grouping());
-            buckets_.set_grouping(grouping, Settings::get().get_only_ungrouped());
-            buckets_.set_show_automation(app->showAutomation);
+            options.onlyUngrouped = Settings::get().get_only_ungrouped() &&
+                                    model::grouping_has_ungrouped(options.grouping);
+            options.visibility = visibility_rules(*app);
+            options.sortOrder = Settings::get().get_sort_order();
+            options.needsYouFirst = Settings::get().get_needs_you_first();
+            options.snoozed = parked_snoozes(*app);
+            for (const auto& sp : app->spaces) options.spaceKeys.push_back("space:" + sp.id);
+            for (const auto& f : app->webFolders.folders)
+                options.folderKeys.push_back("folder:" + f.id);
             buckets_.rebuild(
-                app->sessionCatalogRevision, app->sessions, q,
-                app->collapsedFolders.count(kHideAutoKey) > 0,
+                app->sessionCatalogRevision, app->sessions, q, options,
                 [](const std::string& id, const std::string& needle) {
                     return api::disk_cache::content_matches(id, needle);
                 },
                 keep, keepKey);
             app->automationCount = buckets_.automation_count();
-            folderNames_ = buckets_.folders();
-            // An empty web folder has no member to discover it by, but it is
-            // still a place the reader made: list its header too.
-            if (grouping == model::Grouping::Folder && q.empty())
-                for (const auto& f : app->webFolders.folders) {
-                    const std::string key = "folder:" + f.id;
-                    if (std::find(folderNames_.begin(), folderNames_.end(), key) ==
-                        folderNames_.end())
-                        folderNames_.push_back(key);
+            if (options.shelf == "pinned")
+                if (const auto note = app->pinSync.note()) {
+                    div(ctx, mk(scroll.ent(), 899),
+                        ComponentConfig{}
+                            .with_label(*note)
+                            .with_size(ComponentSize{pixels(r.width - 16.0f), pixels(36)})
+                            .with_margin(Margin{.left = pixels(8)})
+                            .with_transparent_bg()
+                            .with_custom_text_color(theme::text_secondary())
+                            .with_font_size(theme::type::CHROME_BODY)
+                            .with_alignment(TextAlignment::Left)
+                            .with_debug_name("sb_pin_sync_note"));
+                    listContentY_ += 36.0f;
                 }
-            // Space sections first, in the Space list's own order (pinned,
-            // then Metamate's rank, then name); then workspace folders by
-            // name.
-            const auto spaceRank = [app](const std::string& key) -> int {
-                if (model::is_web_folder_section(key)) {
-                    // Web folders in the web app's own order.
-                    const std::string id = key.substr(7);
-                    for (std::size_t i = 0; i < app->webFolders.folders.size(); ++i)
-                        if (app->webFolders.folders[i].id == id) return static_cast<int>(i);
-                    return static_cast<int>(app->webFolders.folders.size());
+            bool firstSection = true;
+            for (const auto& section : buckets_.sections()) {
+                if (!firstSection) {
+                    spacer(ctx, scroll.ent(), folder_base(section.key) + 196, 4.0f);
+                    listContentY_ += 4.0f;
                 }
-                if (!model::is_space_section(key)) return -1;
-                const std::string id = key.substr(6);
-                for (std::size_t i = 0; i < app->spaces.size(); ++i)
-                    if (app->spaces[i].id == id) return static_cast<int>(i);
-                return static_cast<int>(app->spaces.size());
-            };
-            const auto noNode = [](const std::string& key) { return key == "node:"; };
-            std::sort(folderNames_.begin(), folderNames_.end(),
-                      [&](const std::string& a, const std::string& b) {
-                          if (noNode(a) != noNode(b)) return noNode(b);
-                          const int ra = spaceRank(a), rb = spaceRank(b);
-                          if ((ra >= 0) != (rb >= 0)) return ra >= 0;
-                          if (ra >= 0 && ra != rb) return ra < rb;
-                          const std::string an = section_display_name(*app, a);
-                          const std::string bn = section_display_name(*app, b);
-                          return an == bn ? a < b : an < bn;
-                      });
-            if (!app->foldersDefaultCollapsedSeeded && !folderNames_.empty()) {
-                for (const auto& folder : folderNames_)
-                    app->collapsedFolders.insert(folder);
-                app->foldersDefaultCollapsedSeeded = true;
+                firstSection = false;
+                const std::string name = section.title.empty()
+                                             ? section_display_name(*app, section.key)
+                                             : section.title;
+                shown += render_folder(ctx, scroll.ent(), folder_base(section.key), name,
+                                       section.key, section.members, *app, q, r.width,
+                                       section.archived, true, section.headerless,
+                                       section.page > 0 ? section.page : kBucketCap,
+                                       &section);
             }
-            for (const auto& folder : folderNames_) {
-                shown += render_folder(
-                    ctx, scroll.ent(), folder_base(folder),
-                    section_display_name(*app, folder), folder,
-                    buckets_.members(folder), *app, q, r.width,
-                    /*archivedStyle=*/false, /*catchAll=*/false,
-                    /*headerless=*/false);
+            // Before the first catalog answer there's a spinner with no
+            // visible words, not an empty list pretending to be an answer.
+            if (!app->liveListSeen && app->listError.empty() && shown == 0) {
+                auto spin = div(ctx, mk(scroll.ent(), 901),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(24), pixels(24)})
+                        .with_margin(Margin{.left = pixels(8), .top = pixels(12)})
+                        .with_transparent_bg()
+                        .with_on_draw_fg([](RectangleType rc) {
+                            afterhours::draw_ring_segment(
+                                rc.x + 12.0f, rc.y + 12.0f, 5.0f, 7.0f, -49.0f, 240.0f,
+                                28, theme::text_secondary());
+                        })
+                        .with_debug_name("sb_loading"));
+                hanabi::a11y::set_name(spin.ent(), "Loading conversations\xe2\x80\xa6");
             }
-            // PINNED then RECENTS, each with its own header and count --
-            // the reference's arrangement (SidebarSection over the list,
-            // "PINNED (7)", "RECENTS (32)"). hanabi drew one unheaded run
-            // of everything, so a pinned thread was findable only by its
-            // star. The two lists come out of the same catch-all bucket, so
-            // the ordering, the cap and the search behaviour are unchanged;
-            // only which of the two a session falls into is new.
-            pinnedMembers_.clear();
-            recentMembers_.clear();
-            // Flat: one list, no Pinned carve (pins still sort first).
-            for (const auto* s : buckets_.recent())
-                (s->starred && grouping != model::Grouping::Flat ? pinnedMembers_
-                                                                  : recentMembers_)
-                    .push_back(s);
-            if (!pinnedMembers_.empty())
-                shown += render_folder(ctx, scroll.ent(), 880000, "Pinned",
-                                       "pinned", pinnedMembers_, *app, q,
-                                       r.width, /*archivedStyle=*/false,
-                                       /*catchAll=*/true,
-                                       /*headerless=*/false,
-                                       /*cap=*/fillCap);
-            shown += render_folder(ctx, scroll.ent(), 900000,
-                                   grouping == model::Grouping::Flat ? "Threads" : "Recents",
-                                   "recent", recentMembers_, *app, q, r.width,
-                                   /*archivedStyle=*/false,
-                                   /*catchAll=*/true, /*headerless=*/false,
-                                   /*cap=*/fillCap);
         }
-
-// (Archived is a smart VIEW in the Views section above, not a list
-        // section. Sending a message to an archived thread unarchives it,
-        // same as the backend behavior.)
 
         // Test-only (HANABI_SNIPPET_AUDIT=1): the bands the previous frame's
         // snippets actually painted. A script can read a label and never a
@@ -1000,16 +959,16 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                           Entity& uiRoot, AppComponent& app,
                           const LayoutComponent::Rect& r) {
         // The list, rebuilt only when the catalog or the switch moves.
-        const bool hideTitles = app.collapsedFolders.count(kHideAutoKey) > 0;
         if (railRevision_ != app.sessionCatalogRevision ||
-            railShowAuto_ != app.showAutomation || railHideTitles_ != hideTitles) {
+            railShowAuto_ != app.showAutomation) {
             railSessions_.clear();
+            rebuild_parent_index(app);
+            const auto snoozed = parked_snoozes(app);
+            const auto rules = visibility_rules(app);
             for (const api::SessionSummary& s : app.sessions)
-                if (rail::shows(s, app.showAutomation, hideTitles))
-                    railSessions_.push_back(s.id);
+                if (rail::shows(s, rules, snoozed)) railSessions_.push_back(s.id);
             railRevision_ = app.sessionCatalogRevision;
             railShowAuto_ = app.showAutomation;
-            railHideTitles_ = hideTitles;
         }
         const std::size_t n = railSessions_.size();
 
@@ -1329,6 +1288,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         }
         if (app.rowMenuViewId.rfind(kFolderMenuPrefix, 0) == 0) {
             render_folder_menu(ctx, uiRoot, app);
+            return;
+        }
+        if (app.rowMenuViewId == kSavedMenuId) {
+            render_saved_menu(ctx, uiRoot, app);
+            return;
+        }
+        if (app.rowMenuViewId == kManageMenuId) {
+            render_manage_menu(ctx, uiRoot, app);
             return;
         }
         if (app.rowMenuViewId == kListMenuId) {
@@ -1833,6 +1800,175 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr const char* kListMenuId = "\x1f" "list";
     static constexpr const char* kBulkMoveMenuId = "\x1f" "bulk-move";
     static constexpr const char* kSpaceMenuPrefix = "\x1f" "space:";
+    static constexpr const char* kSavedMenuId = "\x1f" "saved";
+    static constexpr const char* kManageMenuId = "\x1f" "manage";
+
+    // One menu, native where the platform offers it and drawn where it
+    // doesn't, returning the picked action id. Dismissal closes it here so
+    // callers only act on a pick.
+    std::optional<std::string> run_simple_menu(
+        UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app,
+        const std::string& scope, const char* dbg, const char* title,
+        const std::vector<hanabi::surface::MenuItem>& items, int base = 8895) {
+        hanabi::surface::MenuMetrics metrics;
+        metrics.width = 260.0f;
+        hanabi::surface::MenuResult result;
+        std::string picked;
+        if (!app.rowMenuNativeTried) {
+            app.rowMenuNativeTried = true;
+            app.rowMenuFocusBefore = static_cast<long long>(ctx.focus_id);
+            hanabi::surface::native_menu_open(app.nativeRowMenu, scope, dbg, items,
+                                              app.rowMenuX, app.rowMenuY,
+                                              static_cast<long long>(ctx.focus_id));
+        }
+        if (app.nativeRowMenu.open()) {
+            (void)menu_keys_for(app);
+            result = hanabi::surface::native_menu_frame(ctx, uiRoot, base, dbg,
+                                                        app.nativeRowMenu, scope);
+            if (result.activated != hanabi::surface::kNoMenuRow)
+                picked = app.nativeRowMenu.action_of(result.activated, result.activated_child);
+        } else {
+            result = hanabi::surface::context_menu(
+                ctx, uiRoot, base, metrics, app.rowMenuX, app.rowMenuY, title, dbg,
+                items, app.menuCursor, menu_keys_for(app),
+                hanabi::surface::kContextMenuLayer, std::string_view());
+            if (result.activated != hanabi::surface::kNoMenuRow)
+                picked = result.activated_action.empty()
+                             ? items[result.activated].action_id
+                             : result.activated_action;
+        }
+        if (result.activated == hanabi::surface::kNoMenuRow &&
+            !result.dismissed && !result.cancelled)
+            return std::nullopt;
+        if (!app.nativeRowMenu.open())
+            hanabi::surface::drawn_menu_restore_focus(
+                ctx, app.rowMenuFocusBefore, result.eater_id, result.activated_entity);
+        app.close_row_menu();
+        if (result.activated == hanabi::surface::kNoMenuRow || picked.empty())
+            return std::string();
+        return picked;
+    }
+
+    void select_panel(AppComponent& app, const std::string& id) {
+        if (id == "settings") {
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
+            app.requestOpenTabKeep = true;
+            return;
+        }
+        app.sidebarPanel = id;
+        Settings::get().set_sidebar_panel(id);
+        app.savedViewId.clear();
+        Settings::get().set_selected_view("");
+        app.subagentSidebarOpen = false;
+        if (app.bulk.selecting) {
+            app.bulk.requestEnd = true;
+            app.bulk.endReason = "panel";
+        }
+    }
+
+    // The Saved views dropdown: every view the reader made, then the doors
+    // to save the current filter or clear the lit one. Custom views don't
+    // draw as panel rows whatever they hold.
+    void render_saved_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+        auto& store = Settings::get().saved_views_mut();
+        std::vector<hanabi::surface::MenuItem> items;
+        {
+            hanabi::surface::MenuItem head{"Saved views", "saved_menu_head", false, true};
+            items.push_back(std::move(head));
+        }
+        bool any = false;
+        for (const auto& v : store.shelves()) {
+            if (v.builtIn) continue;
+            any = true;
+            hanabi::surface::MenuItem m{
+                (app.savedViewId == v.id ? "\xe2\x9c\x93 " : "   ") + v.name,
+                "saved_menu_" + v.id, false, false};
+            m.action_id = "view:" + v.id;
+            items.push_back(std::move(m));
+        }
+        if (!any) {
+            hanabi::surface::MenuItem m{"No saved views yet", "saved_menu_empty", false, true};
+            items.push_back(std::move(m));
+        }
+        items.push_back(hanabi::surface::MenuItem::divider("saved_menu_rule"));
+        if (!app.savedViewId.empty()) {
+            hanabi::surface::MenuItem m{"Clear saved view", "saved_menu_clear", false, false};
+            m.action_id = "clear";
+            items.push_back(std::move(m));
+        }
+        {
+            hanabi::surface::MenuItem m{"Save current filter as view\xe2\x80\xa6",
+                                        "saved_menu_save", false, false};
+            m.action_id = "save";
+            items.push_back(std::move(m));
+        }
+        const auto picked = run_simple_menu(ctx, uiRoot, app, "saved", "saved_menu",
+                                            "SAVED VIEWS", items, 8895);
+        if (!picked || picked->empty()) return;
+        if (picked->rfind("view:", 0) == 0) {
+            app.savedViewId = picked->substr(5);
+            Settings::get().set_selected_view(app.savedViewId);
+            // A view stands on the panel it was saved from; selecting one
+            // clears the live search, because the query is in the view now.
+            if (const auto* v = store.find(app.savedViewId)) {
+                const std::string panel =
+                    v->scope == hanabi::views::Scope::Archived ? "archived"
+                    : v->scope == hanabi::views::Scope::Pinned ? "pinned"
+                    : v->scope == hanabi::views::Scope::Snoozed ? "snoozed"
+                    : v->scope == hanabi::views::Scope::Automations ? "automations"
+                    : v->scope == hanabi::views::Scope::Spaces ? "spaces"
+                    : v->attention == hanabi::views::Attention::Blocked ? "blocked"
+                    : v->attention == hanabi::views::Attention::Review ? "review"
+                                                                        : "home";
+                app.sidebarPanel = panel;
+                Settings::get().set_sidebar_panel(panel);
+            }
+            app.searchQuery.clear();
+            app.subagentSidebarOpen = false;
+        } else if (*picked == "clear") {
+            select_panel(app, "home");
+        } else if (*picked == "save") {
+            open_save_view_prompt(app);
+        }
+    }
+
+    void open_save_view_prompt(AppComponent& app) {
+        const auto& store = Settings::get().saved_views();
+        const hanabi::views::SavedView* current = store.find(app.sidebarPanel);
+        if (current == nullptr) current = &store.resolve(std::nullopt);
+        app.renameSessionId = model::kSaveViewPrompt;
+        app.renameDraft =
+            hanabi::views::derived_name(*current, app.currentWorkspace, app.searchQuery);
+        app.renameError.clear();
+        app.renameOpen = true;
+    }
+
+    // Manage, from the hidden line: bring a panel back, or restore the
+    // defaults. Custom hidden views don't raise this count and aren't here.
+    void render_manage_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+        auto& store = Settings::get().saved_views_mut();
+        std::vector<hanabi::surface::MenuItem> items;
+        for (const auto* def : store.hidden_panels()) {
+            hanabi::surface::MenuItem m{"Show " + def->name, "manage_show_" + def->id,
+                                        false, false};
+            m.action_id = "show:" + def->id;
+            items.push_back(std::move(m));
+        }
+        if (store.has_deleted_built_ins()) {
+            items.push_back(hanabi::surface::MenuItem::divider("manage_rule"));
+            hanabi::surface::MenuItem m{"Restore Default Views", "manage_restore", false, false};
+            m.action_id = "restore";
+            items.push_back(std::move(m));
+        }
+        const auto picked = run_simple_menu(ctx, uiRoot, app, "manage", "manage_menu",
+                                            "SIDEBAR PANELS", items, 8896);
+        if (!picked || picked->empty()) return;
+        if (picked->rfind("show:", 0) == 0) {
+            if (store.show_panel(picked->substr(5))) Settings::get().save_views();
+        } else if (*picked == "restore") {
+            if (store.restore_defaults() > 0) Settings::get().save_views();
+        }
+    }
     // A Space header's menu: Space settings… (the reference's header menu).
     void render_space_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
         const std::string spaceId = app.rowMenuViewId.substr(std::string(kSpaceMenuPrefix).size());
@@ -1872,33 +2008,71 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             if (pickedAction == "settings") app.open_space_settings(spaceId);
         }
     }
+    // The one Filter button's menu. Grouping and sorting live here rather
+    // than only in Settings, hidden panels recover from here too, and the
+    // title-shape "scheduled threads" guess the reference doesn't have is
+    // gone.
     void render_list_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
-        const bool hidingAuto = app.collapsedFolders.count(kHideAutoKey) > 0;
         const std::string active = hanabi::sidebar_query::last_active_value(app.searchQuery);
         const bool isDate = !active.empty() && active != "today" && active != "yesterday";
         const auto tick = [](std::string label, bool on) {
             return on ? label + "  \xe2\x9c\x93" : label;
         };
         std::vector<hanabi::surface::MenuItem> items;
-        const auto add = [&](std::string label, const char* dbg, const char* action) {
-            hanabi::surface::MenuItem m{std::move(label), dbg, false, false};
+        const auto add = [&](std::string label, const char* dbg, const std::string& action,
+                             bool disabled = false) {
+            hanabi::surface::MenuItem m{std::move(label), dbg, false, disabled};
             m.action_id = action;
             items.push_back(std::move(m));
         };
-        // Automations (the reference's switch): threads an automation started
-        // are kept off the list by default; the count says what the switch
-        // governs before the click, "none" when there is nothing to show.
+        const auto submenu = [&](const char* label, const char* dbg,
+                                 std::vector<std::pair<std::string, std::string>> leaves) {
+            hanabi::surface::MenuItem m{label, dbg, false, false};
+            m.action_id = dbg;
+            for (auto& [text, action] : leaves) {
+                hanabi::surface::MenuLeaf l;
+                l.label = std::move(text);
+                l.debug_name = std::string(dbg) + "_" + action;
+                l.action_id = std::move(action);
+                m.children.push_back(std::move(l));
+            }
+            items.push_back(std::move(m));
+        };
         add(app.bulk.selecting ? std::string("Done selecting") : std::string("Select threads\xe2\x80\xa6"),
             "list_menu_select", "select");
         items.push_back(hanabi::surface::MenuItem::divider("list_menu_select_rule"));
+        const std::string grouping = Settings::get().get_session_grouping();
+        submenu("Group by", "list_menu_group",
+                {{tick("Nothing (flat list)", grouping == "flat"), "group:flat"},
+                 {tick("Status", grouping == "status"), "group:status"},
+                 {tick("Folder (web app)", grouping == "folder"), "group:folder"},
+                 {tick("Space", grouping == "space"), "group:space"},
+                 {tick("Origin (where it started)", grouping == "origin"), "group:origin"},
+                 {tick("Node (attached machine)", grouping == "node"), "group:node"}});
+        const model::Grouping g = model::grouping_from(grouping);
+        add(tick(g == model::Grouping::Folder ? "Only threads in no folder"
+                 : g == model::Grouping::Node  ? "Only threads on no node"
+                                               : "Only threads in no Space (Personal)",
+                 Settings::get().get_only_ungrouped()),
+            "list_menu_only_ungrouped", "only_ungrouped",
+            !model::grouping_has_ungrouped(g));
+        add(tick("Needs you first", Settings::get().get_needs_you_first()),
+            "list_menu_needs_first", "needs_first");
+        const std::string sort = Settings::get().get_sort_order();
+        submenu("Sort by", "list_menu_sort",
+                {{tick("Recent activity", sort == "activity"), "sort:activity"},
+                 {tick("Oldest first", sort == "oldest"), "sort:oldest"},
+                 {tick("Newest created first", sort == "newest"), "sort:newest"}});
+        items.push_back(hanabi::surface::MenuItem::divider("list_menu_rule"));
         add(tick(app.automationCount == 0
                      ? std::string("Automations \xc2\xb7 none")
                      : "Automations \xc2\xb7 " + std::to_string(app.automationCount),
                  app.showAutomation),
             "list_menu_automations", "automations");
-        // The older, opt-in filter by title shape ("Schedule:" / "-tick").
-        add(tick("Hide scheduled threads", hidingAuto), "list_menu_hide_auto", "hide_auto");
-        items.push_back(hanabi::surface::MenuItem::divider("list_menu_rule"));
+        add(tick("Show sub-agents", app.subagentSidebarOpen), "list_menu_subagents",
+            "subagents");
+        add(tick("Show hidden sessions", Settings::get().get_show_hidden_sessions()),
+            "list_menu_hidden", "hidden");
         {
             hanabi::surface::MenuItem head{"Last active", "list_menu_last_active", false, true};
             items.push_back(std::move(head));
@@ -1908,66 +2082,60 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         add(tick("Yesterday", active == "yesterday"), "list_menu_yesterday", "yesterday");
         add(tick(isDate ? "On " + active + "\xe2\x80\xa6" : std::string("Choose date\xe2\x80\xa6"), isDate),
             "list_menu_choose_date", "date");
-        hanabi::surface::MenuMetrics metrics;
-        metrics.width = hanabi::surface::kContextMenuW;
-        const std::string scope = "list";
-        hanabi::surface::MenuResult result;
-        std::string pickedAction;
-        if (!app.rowMenuNativeTried) {
-            app.rowMenuNativeTried = true;
-            app.rowMenuFocusBefore = static_cast<long long>(ctx.focus_id);
-            hanabi::surface::native_menu_open(app.nativeRowMenu, scope, "list_menu", items, app.rowMenuX,
-                                              app.rowMenuY, static_cast<long long>(ctx.focus_id));
+        auto& store = Settings::get().saved_views_mut();
+        if (!store.hidden_panels().empty()) {
+            items.push_back(hanabi::surface::MenuItem::divider("list_menu_hidden_rule"));
+            std::vector<std::pair<std::string, std::string>> leaves;
+            for (const auto* def : store.hidden_panels())
+                leaves.emplace_back("Show " + def->name, "show:" + def->id);
+            submenu("Hidden views", "list_menu_hidden_views", std::move(leaves));
         }
-        if (app.nativeRowMenu.open()) {
-            (void)menu_keys_for(app);
-            result = hanabi::surface::native_menu_frame(ctx, uiRoot, 8893, "list_menu", app.nativeRowMenu,
-                                                        scope);
-            if (result.activated != hanabi::surface::kNoMenuRow)
-                pickedAction = app.nativeRowMenu.action_of(result.activated);
-        } else {
-            result = hanabi::surface::context_menu(ctx, uiRoot, 8893, metrics, app.rowMenuX, app.rowMenuY,
-                                                   "LIST", "list_menu", items, app.menuCursor,
-                                                   menu_keys_for(app), hanabi::surface::kContextMenuLayer,
-                                                   std::string_view());
-            if (result.activated != hanabi::surface::kNoMenuRow)
-                pickedAction = items[result.activated].action_id;
-        }
-        if (result.activated != hanabi::surface::kNoMenuRow) {
-            namespace sq = hanabi::sidebar_query;
-            if (pickedAction == "select") {
-                if (app.bulk.selecting) {
-                    app.bulk.requestEnd = true;
-                    app.bulk.endReason = "menu";
-                } else {
-                    app.bulk.selecting = true;
-                }
-            } else if (pickedAction == "automations") {
-                app.showAutomation = !app.showAutomation;
-            } else if (pickedAction == "hide_auto") {
-                if (hidingAuto) app.collapsedFolders.erase(kHideAutoKey);
-                else app.collapsedFolders.insert(kHideAutoKey);
-            } else if (pickedAction == "any") {
-                app.searchQuery = sq::with_last_active(app.searchQuery, "");
-            } else if (pickedAction == "today" || pickedAction == "yesterday") {
-                app.searchQuery = sq::with_last_active(app.searchQuery, pickedAction);
-            } else if (pickedAction == "date") {
-                app.renameOpen = true;
-                app.renameSessionId = std::string(model::kLastActiveDatePrompt);
-                app.renameDraft = isDate ? active : std::string();
-                app.renameError.clear();
-            }
-            if (!app.nativeRowMenu.open())
-                hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
-                                                          result.activated_entity);
-            app.close_row_menu();
-            return;
-        }
-        if (result.dismissed || result.cancelled) {
-            if (!app.nativeRowMenu.open())
-                hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
-                                                          result.activated_entity);
-            app.close_row_menu();
+        add("Save Current Filter As\xe2\x80\xa6", "list_menu_save", "save");
+        if (store.has_deleted_built_ins())
+            add("Restore Default Views", "list_menu_restore", "restore");
+
+        const auto picked = run_simple_menu(ctx, uiRoot, app, "list", "list_menu",
+                                            "FILTER", items, 8893);
+        if (!picked || picked->empty()) return;
+        const std::string& a = *picked;
+        namespace sq = hanabi::sidebar_query;
+        if (a == "select") {
+            if (app.bulk.selecting) {
+                app.bulk.requestEnd = true;
+                app.bulk.endReason = "menu";
+            } else app.bulk.selecting = true;
+        } else if (a.rfind("group:", 0) == 0) {
+            Settings::get().set_session_grouping(a.substr(6));
+        } else if (a.rfind("sort:", 0) == 0) {
+            Settings::get().set_sort_order(a.substr(5));
+        } else if (a == "only_ungrouped") {
+            Settings::get().set_only_ungrouped(!Settings::get().get_only_ungrouped());
+        } else if (a == "needs_first") {
+            Settings::get().set_needs_you_first(!Settings::get().get_needs_you_first());
+        } else if (a == "automations") {
+            app.showAutomation = !app.showAutomation;
+        } else if (a == "subagents") {
+            app.subagentSidebarOpen = !app.subagentSidebarOpen;
+            Settings::get().set_subagent_sidebar_open(app.subagentSidebarOpen);
+            app.requestSubagentRefresh = app.subagentSidebarOpen;
+        } else if (a == "hidden") {
+            Settings::get().set_show_hidden_sessions(
+                !Settings::get().get_show_hidden_sessions());
+        } else if (a == "any") {
+            app.searchQuery = sq::with_last_active(app.searchQuery, "");
+        } else if (a == "today" || a == "yesterday") {
+            app.searchQuery = sq::with_last_active(app.searchQuery, a);
+        } else if (a == "date") {
+            app.renameOpen = true;
+            app.renameSessionId = std::string(model::kLastActiveDatePrompt);
+            app.renameDraft = isDate ? active : std::string();
+            app.renameError.clear();
+        } else if (a.rfind("show:", 0) == 0) {
+            if (store.show_panel(a.substr(5))) Settings::get().save_views();
+        } else if (a == "save") {
+            open_save_view_prompt(app);
+        } else if (a == "restore") {
+            if (store.restore_defaults() > 0) Settings::get().save_views();
         }
     }
 
@@ -2066,105 +2234,50 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             app.close_row_menu();
             return;
         }
-        enum class Action { Rename, Delete, SaveCurrent, RestoreDefaults };
-        std::vector<Action> actions;
-        std::vector<hanabi::surface::MenuItem> items;
-        // Stable action ids, resolved against the snapshot on the native arm
-        // (see render_row_menu).
-        const auto add = [&](const char* label, const char* name, Action a,
-                             const char* actionId, bool destructive = false) {
-            hanabi::surface::MenuItem m{label, name, destructive, false};
-            m.action_id = actionId;
-            items.push_back(std::move(m));
-            actions.push_back(a);
-        };
-        if (!target->builtIn)
-            add("Rename\xe2\x80\xa6", "view_menu_rename", Action::Rename, "rename");
-        add("Delete", "view_menu_delete", Action::Delete, "delete", true);
-        add("Save Current Filter As\xe2\x80\xa6", "view_menu_save_current",
-            Action::SaveCurrent, "save_current");
-        if (store.has_deleted_built_ins())
-            add("Restore Default Views", "view_menu_restore_defaults",
-                Action::RestoreDefaults, "restore_defaults");
-
-        hanabi::surface::MenuMetrics metrics;
-        metrics.width = hanabi::surface::kContextMenuW;
         const std::string viewId = target->id;
         const std::string viewName = target->name;
-        const std::string scope = "view:" + viewId;
-        hanabi::surface::MenuResult result;
-        std::string pickedAction;
-        if (!app.rowMenuNativeTried) {
-            app.rowMenuNativeTried = true;
-            app.rowMenuFocusBefore = static_cast<long long>(ctx.focus_id);
-            hanabi::surface::native_menu_open(app.nativeRowMenu, scope, "view_menu", items,
-                                              app.rowMenuX, app.rowMenuY,
-                                              static_cast<long long>(ctx.focus_id));
-        }
-        if (app.nativeRowMenu.open()) {
-            (void)menu_keys_for(app);  // AppKit's keys; see render_row_menu
-            result = hanabi::surface::native_menu_frame(ctx, uiRoot, 8891, "view_menu",
-                                                        app.nativeRowMenu, scope);
-            if (result.activated != hanabi::surface::kNoMenuRow)
-                pickedAction = app.nativeRowMenu.action_of(result.activated);
+        const bool builtIn = target->builtIn;
+        std::vector<hanabi::surface::MenuItem> items;
+        const auto add = [&](std::string label, const char* dbg, const char* action,
+                             bool destructive = false) {
+            hanabi::surface::MenuItem m{std::move(label), dbg, destructive, false};
+            m.action_id = action;
+            items.push_back(std::move(m));
+        };
+        // Built-ins are locked: launch seeding replaces them with the app's
+        // definition, so there's no rename or edit to offer. Hiding one is
+        // real, and the hidden line is the way back.
+        if (!builtIn) add("Rename\xe2\x80\xa6", "view_menu_rename", "rename");
+        if (builtIn) {
+            add("Hide", "view_menu_hide", "hide");
+            add("Move Up", "view_menu_move_up", "move_up");
+            add("Move Down", "view_menu_move_down", "move_down");
         } else {
-            result = hanabi::surface::context_menu(
-                ctx, uiRoot, 8891, metrics, app.rowMenuX, app.rowMenuY, "VIEW",
-                "view_menu", items, app.menuCursor, menu_keys_for(app),
-                hanabi::surface::kContextMenuLayer, std::string_view());
-            if (result.activated != hanabi::surface::kNoMenuRow)
-                pickedAction = items[result.activated].action_id;
+            add("Delete", "view_menu_delete", "delete", true);
         }
+        add(viewId == "home" ? "Save Home as view\xe2\x80\xa6"
+                             : "Save Current Filter As\xe2\x80\xa6",
+            "view_menu_save_current", "save_current");
+        if (store.has_deleted_built_ins())
+            add("Restore Default Views", "view_menu_restore_defaults", "restore_defaults");
 
-        if (result.activated != hanabi::surface::kNoMenuRow) {
-            std::size_t row = hanabi::surface::kNoMenuRow;
-            for (std::size_t i = 0; i < items.size(); ++i)
-                if (!pickedAction.empty() && items[i].action_id == pickedAction) row = i;
-            if (row == hanabi::surface::kNoMenuRow || items[row].disabled) {
-                if (!app.nativeRowMenu.open())
-                hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
-                                                          result.activated_entity);
-            app.close_row_menu();
-                return;
-            }
-            switch (actions[row]) {
-                case Action::Rename:
-                    // The same prompt as a conversation's rename, on the
-                    // view's id; the modal's confirm writes the store.
-                    app.renameOpen = true;
-                    app.renameSessionId =
-                        std::string(model::kRenameViewPrefix) + viewId;
-                    app.renameDraft = viewName;
-                    app.renameError.clear();
-                    break;
-                case Action::Delete:
-                    delete_view(app, store, viewId);
-                    break;
-                case Action::SaveCurrent:
-                    app.renameOpen = true;
-                    app.renameSessionId = model::kSaveViewPrompt;
-                    app.renameDraft = hanabi::views::derived_name(
-                        store.resolve(app.savedViewId.empty()
-                                          ? std::optional<std::string_view>{}
-                                          : std::optional<std::string_view>{app.savedViewId}),
-                        app.currentWorkspace, app.searchQuery);
-                    app.renameError.clear();
-                    break;
-                case Action::RestoreDefaults:
-                    if (store.restore_defaults() > 0) Settings::get().save_views();
-                    break;
-            }
-            if (!app.nativeRowMenu.open())
-                hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
-                                                          result.activated_entity);
-            app.close_row_menu();
-            return;
-        }
-        if (result.dismissed || result.cancelled) {
-            if (!app.nativeRowMenu.open())
-                hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
-                                                          result.activated_entity);
-            app.close_row_menu();
+        const auto picked = run_simple_menu(ctx, uiRoot, app, "view:" + viewId,
+                                            "view_menu", "VIEW", items, 8891);
+        if (!picked || picked->empty()) return;
+        if (*picked == "rename") {
+            app.renameOpen = true;
+            app.renameSessionId = std::string(model::kRenameViewPrefix) + viewId;
+            app.renameDraft = viewName;
+            app.renameError.clear();
+        } else if (*picked == "hide" || *picked == "delete") {
+            delete_view(app, store, viewId);
+        } else if (*picked == "move_up" || *picked == "move_down") {
+            if (store.move_panel(viewId, *picked == "move_up" ? -1 : 1))
+                Settings::get().save_views();
+        } else if (*picked == "save_current") {
+            open_save_view_prompt(app);
+        } else if (*picked == "restore_defaults") {
+            if (store.restore_defaults() > 0) Settings::get().save_views();
         }
     }
 
@@ -2173,30 +2286,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // stays right if Home is gone too (the store's resolve already answers
     // that case; there is no second opinion here). The selection is
     // persisted with the store so a restart lands on the same shelf.
-    static void delete_view(AppComponent& app, hanabi::views::Store& store,
-                            const std::string& viewId) {
+    void delete_view(AppComponent& app, hanabi::views::Store& store,
+                     const std::string& viewId) {
         const hanabi::views::SavedView* v = store.find(viewId);
         if (v == nullptr) return;
-        const bool wasBuiltIn = v->builtIn;
-        const std::optional<SmartView> builtInView =
-            wasBuiltIn ? smart_view_of(viewId) : std::optional<SmartView>{};
+        const bool wasLit = v->builtIn ? (app.savedViewId.empty() && app.sidebarPanel == viewId)
+                                       : app.savedViewId == viewId;
         if (!store.remove(viewId)) return;
         Settings::get().save_views();
-        const bool wasLit = wasBuiltIn
-                                ? (app.savedViewId.empty() && builtInView &&
-                                   app.view == *builtInView)
-                                : app.savedViewId == viewId;
-        if (!wasLit) return;
-        const hanabi::views::SavedView& next = store.resolve(std::nullopt);
-        if (next.builtIn) {
-            app.savedViewId.clear();
-            Settings::get().set_selected_view("");
-            if (const auto sv = smart_view_of(next.id)) app.view = *sv;
-        } else {
-            app.savedViewId = next.id;
-            Settings::get().set_selected_view(next.id);
-            if (app.view != SmartView::Chat) app.view = SmartView::Home;
-        }
+        if (wasLit) select_panel(app, "home");
     }
 
     // The built-in shelf rows are drawn by name; this is the one map from a
@@ -2228,18 +2326,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kSbTitlebarH = 32.0f;
     static constexpr float kSbStripH = 0.0f;
     static constexpr float kSbViewsTopPad = 8.0f;
-    static constexpr float kSbViewRowH = 31.0f;
+    static constexpr float kSbViewRowH = 31.0f;  // 29 wash + 2 gap
     // The selected fill is shorter than the pitch and rounded; both measured
     // off the reference (fill y69..97 inside a row starting at 68, first row
     // x3..276 against a middle of x0..278).
-    static constexpr float kSbViewFillInset = 3.0f;
+    static constexpr float kSbViewFillInset = 2.0f;
     // Where the fill's own box starts inside the pitch, and how far its
     // content is padded from that box's top. They move in opposite directions
     // by design: the fill was a pixel above the reference's while the label,
     // the icon and the row's whole content were exactly on it, so the two have
     // to be adjusted together or a fix to one is a regression in the other.
-    static constexpr float kSvFillTop = 1.0f;
-    static constexpr float kSvPadTop = 6.0f;
+    static constexpr float kSvFillTop = 0.0f;
+    static constexpr float kSvPadTop = 7.0f;
     // The pitch stays 32 even though the reference's own is ~32.2: it is a
     // SwiftUI layout captured at 2x and halved, so its rows sit on fractional
     // rows that no integer pitch matches -- 32 puts Blocked and Review exactly
@@ -2248,7 +2346,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // pitch moved every row of the list a pixel down: sidebar 10.89% -> 13.01%,
     // list 14.25% -> 17.18%. Six view rows are not worth twenty list rows.
     static constexpr float kSbViewFillRadius = 6.0f;
-    static constexpr int kSbViewRows = 6;
+    static constexpr float kSbHiddenH = 26.0f;
+    static constexpr float kSbSavedH = 38.0f;  // 5 + 28 + 5
+    static constexpr float kSbSectionH = 25.0f;
     static constexpr float kSbRuleH = theme::chrome::SPACE_1;
     static constexpr float kSbSearchH = 37.0f;
     static constexpr float kSbFieldH = 27.0f;
@@ -2275,24 +2375,25 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // open. 12 fills a typical viewport-worth of rows while staying scannable.
     // The expander row is given a fixed id offset near the TOP of a group's
     // id slot so it never collides with a capped body row (base+1..base+12).
-    static constexpr int kBucketCap = 12;
+    static constexpr int kBucketCap = 1 << 30;  // ordinary sections are not capped
     static constexpr int kMoreRowIdOffset = 199;
     static constexpr int kSpacerAboveIdOffset = 197;
     static constexpr int kSpacerBelowIdOffset = 198;
-    // The fixed on-screen height of one session row — the MEASURED Puffin
-    // pitch. Used by the fill-the-viewport cap so the list reaches the footer.
-    // 34, from the reference's own measurement of its row
-    // (SessionRowView.measuredHeight: 6pt above, 6 below, and the text's
-    // resolved line height between). hanabi's chrome ROW is 32, which is the
-    // rest of the app's control pitch -- the sidebar row is its own thing.
-    static constexpr float kRowHeight = 34.0f;
+    // One row, measured on the preview crop rather than argued from a
+    // placeholder: the section band is 25, the rows under it pitch at 25,
+    // and a panel wash is 29 with 7 above and below the same 15pt title
+    // line (5 + 15 + 5 here, 7 + 15 + 7 there, 6 + 15 + 6 in the search
+    // field). The reference's measuredHeight of 34 is an estimate for
+    // layout, not the drawn height, and hardcoding it made every row nine
+    // points too tall.
+    static constexpr float kRowHeight = 25.0f;
     // The snippet line a row grows while the list is being searched.
     static constexpr float kSnippetH = 16.0f;
     // A session row's left inset and its leading status-glyph slot. Puffin puts
     // the glyph's centre at x=15.5 and the title's first ink at x=28, so the
     // slot is 13 wide from kSbInset.
     static constexpr float kRowLeftInset = kSbInset;
-    static constexpr float kGlyphW = 13.0f;   // leading status glyph slot
+    static constexpr float kGlyphW = 16.0f;   // leading mark slot
     // kRowTitlePad DOES NOT PLACE THE TITLE, and it is no longer asked to.
     // afterhours draws a label's text from the ELEMENT's own rect plus its
     // private 5px text margin and ignores the element's padding entirely
@@ -2392,13 +2493,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // This is the SUM of the fixed column above it, so the drop-zone line, the
     // scroll extent and the rendered rows can never disagree about where the
     // list is — the previous hand-maintained constant drifted from the widgets.
-    static float scroll_top_offset(bool viewsOpen) {
-        return kSbTitlebarH + kSbSearchH +
-               (viewsOpen ? kSbViewsTopPad +
-                                kSbViewRowH * static_cast<float>(kSbViewRows)
-                          : 0.0f) +
-               kSbListGap;
-    }
+    // Where the scrollable list starts this frame. The column above it is
+    // no longer a fixed six rows -- panels can be hidden, Multiplexes come
+    // and go, a failure card stands or doesn't -- so for_each_with measures
+    // the real stack each frame and this reads that one answer.
+    float columnTop_ = 0.0f;
+    float scroll_top_offset(bool = true) const { return columnTop_; }
     // ---- text helpers ----
 
 
@@ -2501,16 +2601,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // linear work in this file together measures at ~26ns per session per
     // frame (docs/perf/SIDEBAR.md) -- 0.05ms at 2000 sessions, under the noise
     // floor. Halving it is free; risking a wrong number to remove it is not.
-    struct ViewCounts {
-        int blocked = 0;
-        int review = 0;
-    };
-    static ViewCounts view_counts(const AppComponent& app) {
+    using ViewCounts = model::PanelCounts;
+    ViewCounts view_counts(const AppComponent& app,
+                           const std::set<std::string>& snoozed) const {
         ViewCounts c;
+        const auto rules = visibility_rules(app);
         for (const auto& s : app.sessions) {
-            if (ecs::model::in_blocked_view(s)) ++c.blocked;
-            if (s.state == api::ThreadState::Ready) ++c.review;
+            if (model::is_archived(s) || snoozed.count(s.id) > 0) continue;
+            if (!model::sidebar_visible(s, rules)) continue;
+            if (model::in_blocked_view(s)) ++c.blocked;
+            else if (model::in_review_view(s)) ++c.review;
         }
+        c.home = c.blocked + c.review;
         return c;
     }
 
@@ -2519,17 +2621,17 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kCountTextPad = 6.0f;
     // The library's own label inset, by its own name since upstream cc26cbc.
     static constexpr float kAhTextInset = afterhours::ui::kTextInset;
-    static float count_font_px() { return theme::type::SM; }
-    static constexpr float kBadgeD = 16.0f;
-    static float badge_font_px() { return theme::type::SM; }
+    static float count_font_px() { return theme::type::CHROME_BODY; }
+    static constexpr float kBadgeD = 17.0f;
+    static float badge_font_px() { return theme::type::CHROME_BODY; }
     static constexpr float kBadgeLift = 2.0f;
     static constexpr float kBadgePadX = 5.0f;
     static float view_label_px() { return theme::type::CHROME_BODY; }
-    static constexpr float kViewIconPx = 15.0f;
-    static constexpr float kViewLabelGap = theme::chrome::SPACE_2;
+    static constexpr float kViewIconPx = 14.0f;
+    static constexpr float kViewLabelGap = 10.0f;
     static float views_head_px() { return theme::type::LABEL; }
     static float search_px() { return theme::type::ROW; }
-    static constexpr float kBadgeRightPad = theme::chrome::SPACE_3;
+    static constexpr float kBadgeRightPad = 8.0f;
 
     static SidebarGlyph sidebar_glyph(const api::SessionSummary& s) {
         return ecs::model::status_glyph(s);
@@ -2562,6 +2664,158 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                           theme::Color bg, bool failed = false,
                           const hanabi::mm3::Moment& moment = {}) {
         hanabi::status_mark::draw(rect, glyph, bg, failed, moment);
+    }
+
+
+    // The panel and footer glyphs the icon atlas doesn't carry, drawn from
+    // primitives at the reference's slots. The atlas is Lucide; the
+    // reference names system glyphs, and slots, sizes and tints are the
+    // exact targets here while outlines are the closest honest drawing.
+    // `bg` is the ground behind the glyph, which a crescent needs.
+    static void draw_sidebar_glyph(const std::string& name, RectangleType rect,
+                                   theme::Color c, theme::Color bg, float px = 14.0f) {
+        const float cx = rect.x + rect.width * 0.5f;
+        const float cy = rect.y + rect.height * 0.5f;
+        const float u = hanabi::viewport::px(px / 14.0f);
+        const float t = 1.3f * u;
+        const auto line = [&](float x1, float y1, float x2, float y2, float w = 0.0f) {
+            afterhours::draw_line_ex(afterhours::vec2{cx + x1 * u, cy + y1 * u},
+                                     afterhours::vec2{cx + x2 * u, cy + y2 * u},
+                                     w > 0 ? w * u : t, c);
+        };
+        const auto ring = [&](float x, float y, float rad) {
+            afterhours::draw_ring_segment(cx + x * u, cy + y * u, (rad - 1.3f) * u,
+                                          rad * u, 0.0f, 360.0f, 32, c);
+        };
+        const auto disc = [&](float x, float y, float rad, theme::Color ink) {
+            afterhours::draw_ring_segment(cx + x * u, cy + y * u, 0.0f, rad * u,
+                                          0.0f, 360.0f, 32, ink);
+        };
+        if (name == "moon") {
+            disc(-1.0f, 0.5f, 6.0f, c);
+            disc(2.2f, -1.2f, 5.2f, bg);
+            // The two z's the reference's snooze glyph carries.
+            line(3.5f, -6.0f, 6.5f, -6.0f, 1.1f); line(6.5f, -6.0f, 3.5f, -3.2f, 1.1f);
+            line(3.5f, -3.2f, 6.5f, -3.2f, 1.1f);
+            return;
+        }
+        if (name == "gears") {
+            // Two gears: a ring with teeth, and a smaller one meshing it.
+            const auto gear = [&](float x, float y, float rad) {
+                ring(x, y, rad);
+                for (int i = 0; i < 8; ++i) {
+                    const float a = static_cast<float>(i) * 0.785398f;
+                    line(x + std::cos(a) * rad, y + std::sin(a) * rad,
+                         x + std::cos(a) * (rad + 1.6f), y + std::sin(a) * (rad + 1.6f), 1.6f);
+                }
+                disc(x, y, 1.2f, c);
+            };
+            gear(-2.4f, -2.4f, 3.2f);
+            gear(3.4f, 3.4f, 2.5f);
+            return;
+        }
+        if (name == "people") {
+            ring(-2.2f, -2.6f, 2.6f);
+            afterhours::draw_ring_segment(cx - 2.2f * u, cy + 6.4f * u, 3.7f * u, 5.0f * u,
+                                          180.0f, 360.0f, 24, c);
+            ring(3.6f, -2.2f, 2.1f);
+            afterhours::draw_ring_segment(cx + 3.8f * u, cy + 6.2f * u, 2.7f * u, 4.0f * u,
+                                          200.0f, 360.0f, 20, c);
+            return;
+        }
+        if (name == "eye_slash") {
+            afterhours::draw_ring_segment(cx, cy + 2.0f * u, 5.8f * u, 7.0f * u,
+                                          195.0f, 345.0f, 24, c);
+            afterhours::draw_ring_segment(cx, cy - 2.0f * u, 5.8f * u, 7.0f * u,
+                                          15.0f, 165.0f, 24, c);
+            disc(0.0f, 0.0f, 2.0f, c);
+            line(-6.5f, 6.5f, 6.5f, -6.5f, 1.4f);
+            return;
+        }
+        if (name == "bookmark") {
+            line(-4.0f, -6.5f, 4.0f, -6.5f); line(4.0f, -6.5f, 4.0f, 6.5f);
+            line(4.0f, 6.5f, 0.0f, 3.2f); line(0.0f, 3.2f, -4.0f, 6.5f);
+            line(-4.0f, 6.5f, -4.0f, -6.5f);
+            return;
+        }
+        if (name == "square_pencil") {
+            // A rounded square open at the corner the pencil leaves through.
+            line(-6.0f, -3.0f, -6.0f, 5.0f); line(-6.0f, 5.0f, -5.0f, 6.0f);
+            line(-5.0f, 6.0f, 5.0f, 6.0f); line(5.0f, 6.0f, 6.0f, 5.0f);
+            line(6.0f, 5.0f, 6.0f, -1.0f);
+            line(-6.0f, -3.0f, -5.0f, -4.2f); line(-5.0f, -4.2f, 0.5f, -4.2f);
+            line(-1.5f, 3.5f, 4.6f, -2.6f, 1.5f);
+            line(2.8f, -4.4f, 6.4f, -6.8f, 1.5f);
+            line(4.6f, -2.6f, 6.4f, -6.8f, 1.5f);
+            line(-2.5f, 5.0f, -1.5f, 3.5f, 1.5f);
+            return;
+        }
+        if (name == "folder") {
+            line(-6.5f, -4.5f, -1.5f, -4.5f); line(-1.5f, -4.5f, 0.5f, -2.5f);
+            line(0.5f, -2.5f, 6.5f, -2.5f); line(6.5f, -2.5f, 6.5f, 5.5f);
+            line(6.5f, 5.5f, -6.5f, 5.5f); line(-6.5f, 5.5f, -6.5f, -4.5f);
+            return;
+        }
+        if (name == "bug") {
+            ring(0.0f, 1.0f, 4.2f);
+            line(0.0f, -3.2f, 0.0f, 5.2f, 1.1f);
+            line(-2.0f, -4.0f, -4.5f, -6.5f, 1.1f); line(2.0f, -4.0f, 4.5f, -6.5f, 1.1f);
+            for (float y : {-1.5f, 1.5f, 4.0f}) {
+                line(-4.0f, y, -7.0f, y - 1.5f, 1.1f);
+                line(4.0f, y, 7.0f, y - 1.5f, 1.1f);
+            }
+            return;
+        }
+        if (name == "chevrons_updown") {
+            line(-3.2f, -1.5f, 0.0f, -4.5f, 1.4f); line(0.0f, -4.5f, 3.2f, -1.5f, 1.4f);
+            line(-3.2f, 1.5f, 0.0f, 4.5f, 1.4f); line(0.0f, 4.5f, 3.2f, 1.5f, 1.4f);
+            return;
+        }
+        if (name == "multiplex") {
+            line(-6.5f, -6.0f, 6.5f, -6.0f); line(6.5f, -6.0f, 6.5f, 6.0f);
+            line(6.5f, 6.0f, -6.5f, 6.0f); line(-6.5f, 6.0f, -6.5f, -6.0f);
+            line(0.0f, -6.0f, 0.0f, 6.0f, 1.1f); line(-6.5f, 0.0f, 6.5f, 0.0f, 1.1f);
+            return;
+        }
+        (void)hanabi::icons::draw_at(name, cx, cy, px, c);
+    }
+
+    static std::string panel_glyph(const std::string& id) {
+        if (id == "home") return "home";
+        if (id == "settings") return "gear";
+        if (id == "blocked") return "hand";
+        if (id == "review") return "check_circle";
+        if (id == "pinned") return "pin";
+        if (id == "archived") return "archive";
+        if (id == "snoozed") return "moon";
+        if (id == "automations") return "gears";
+        if (id == "spaces") return "people";
+        return "sliders";
+    }
+
+    // Threads a snooze still parks, under the wake rules the row menu
+    // already reads: due, a message after the snooze, or a settled run
+    // after it all wake the thread back into the live lists.
+    std::set<std::string> parked_snoozes(const AppComponent& app) const {
+        std::set<std::string> out;
+        const std::int64_t now = capture_clock::inbox_now();
+        for (const auto& [id, entry] : app.inbox.store.entries()) {
+            const api::SessionSummary* sum = indexed_summary(id);
+            if (hanabi::snooze_wake::due_at(
+                    entry.snoozed_until, entry.snoozed_at, now,
+                    sum != nullptr ? sum->last_run_complete_unix_ms : std::nullopt,
+                    sum != nullptr ? sum->last_event_unix_ms : std::nullopt))
+                out.insert(id);
+        }
+        return out;
+    }
+
+    model::VisibilityRules visibility_rules(const AppComponent& app) const {
+        model::VisibilityRules rules;
+        rules.showHidden = Settings::get().get_show_hidden_sessions();
+        rules.hidePattern = Settings::get().get_hide_sessions_matching();
+        rules.showAutomation = app.showAutomation;
+        return rules;
     }
 
     // ---- MM3 row moments (ui/mm3_marks.h; the reference's SessionRowView,
@@ -2805,7 +3059,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 })
                 .with_debug_name("sb_brand_icon"));
         const bool wordmark = panelW >= theme::geometry::window::kWordmarkMinColumnWidth;
-        const float actionsW = 28.0f * 4.0f;
+        const float actionsW = 28.0f * 2.0f;
         if (wordmark)
             div(ctx, mk(row.ent(), 2),
                 ComponentConfig{}
@@ -2826,66 +3080,45 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             spacer_x(ctx, row.ent(), 2,
                      std::max(0.0f, panelW - 76.0f - 8.0f - 25.0f - actionsW));
         const theme::Color tint = theme::text_secondary();
-        const auto quiet = [&](int id, const char* icon, const char* dbg, float px) {
-            return button(ctx, mk(row.ent(), id),
-                ComponentConfig{}
-                    .with_label(" ")
-                    .with_size(ComponentSize{pixels(28), pixels(28)})
-                    .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_skip_tabbing(true)
-                    .with_corner_radius(6.0f)
-                    .with_on_draw_fg(hanabi::icons::draw_fg(icon, "", tint, px))
-                    .with_debug_name(dbg));
-        };
-        // Save-view and the sub-agent list used to ride a VIEWS strip the
-        // reference no longer draws; they keep their names here until the
-        // list spine gives them their real places.
-        auto saveViewBtn = quiet(5, "plus", "sb_save_view", 13.0f);
-        hanabi::a11y::set_name(saveViewBtn.ent(), "Save the current filter as a view");
-        if (saveViewBtn) {
-            const auto& store = Settings::get().saved_views();
-            const hanabi::views::SavedView& current = store.resolve(
-                app.savedViewId.empty()
-                    ? std::optional<std::string_view>{}
-                    : std::optional<std::string_view>{app.savedViewId});
-            app.renameSessionId = model::kSaveViewPrompt;
-            app.renameDraft = hanabi::views::derived_name(
-                current, app.currentWorkspace, app.searchQuery);
-            app.renameError.clear();
-            app.renameOpen = true;
-        }
-        auto subagentsBtn = quiet(3, "subagents", "sb_subagents_toggle", 14.0f);
-        hanabi::a11y::set_name(subagentsBtn.ent(),
-                               "Show sessions spawned by another session");
-        if (subagentsBtn) {
-            app.subagentSidebarOpen = !app.subagentSidebarOpen;
-            Settings::get().set_subagent_sidebar_open(app.subagentSidebarOpen);
-            app.requestSubagentRefresh = app.subagentSidebarOpen;
-        }
-        auto newBtn = quiet(6, "list_plus", "sb_new_chat", 14.0f);
-        hanabi::a11y::set_name(newBtn.ent(), "New Chat");
+        // Two glyphs, as the reference draws them: New Chat (a square and
+        // pencil at 12, muted, in a 28 box) and the collapse toggle in its
+        // 18 glyph slot. Save-view lives in the Saved views dropdown now
+        // and the sub-agent list in the Filter menu, so the brand row stops
+        // carrying four actions the reference never put there.
+        auto newBtn = button(ctx, mk(row.ent(), 6),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(28), pixels(28)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_on_draw_fg([tint](RectangleType rc) {
+                    draw_sidebar_glyph("square_pencil", rc, tint,
+                                       theme::chrome::sidebar(), 15.0f);
+                })
+                .with_debug_name("sb_new_chat"));
+        hanabi::a11y::set_name(newBtn.ent(), "New Chat (\xe2\x8c\x98N)");
         if (newBtn) app.requestNewThread = true;
-        auto collapseBtn = quiet(4, "panel_left", "sb_collapse", 16.0f);
-        hanabi::a11y::set_name(collapseBtn.ent(), "Collapse the sidebar");
+        auto collapseBtn = button(ctx, mk(row.ent(), 4),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(28), pixels(28)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_on_draw_fg(hanabi::icons::draw_fg("panel_left", "", tint, 16.0f))
+                .with_debug_name("sb_collapse"));
+        hanabi::a11y::set_name(collapseBtn.ent(), "Collapse sidebar");
         if (collapseBtn) {
             layout.sidebarCollapsed = !layout.sidebarCollapsed;
             Settings::get().set_sidebar_collapsed(layout.sidebarCollapsed);
         }
     }
 
-    // ---- VIEWS section header strip ----
-    // Measured: a 28px band filled a shade above the sidebar (#22222D), a
-    // chevron at x=9, the word VIEWS at x=22, and a panel-toggle icon whose
-    // glyph sits at x=255..270. The strip is the ONE filled surface in the
-    // sidebar's chrome; everything else is the window colour.
-    //
-    // Clicking the strip folds the view rows away. That state lives in
-    // collapsedFolders under a sentinel key rather than a new AppComponent
-    // field: several systems share that component and adding to it is a
-    // cross-owner change for what is one boolean.
     // Whether this sidebar is wide enough to leave the sheet a readable
     // column beside it. Mirrors the sheet's own rule; below it the sheet draws
     // its own pane list and owns the window.
@@ -3233,7 +3466,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 // It is here because the reference says so and the eye can,
                 // which is the only warrant a masked rectangle can have.
                 .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
+                .with_font_size(theme::type::CAPTION)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_render_layer(2)
@@ -3270,36 +3503,28 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // reached from the keyboard at all, while the tab strip's identical +
         // could. An entry point a keyboard user cannot reach is not an entry
         // point.
+        // About, Memory, Bug report, Settings -- 20x24 each, caption
+        // glyphs, no session count and no activity dot. About and Memory
+        // are Settings panes in this client, so they route there.
         struct FootBtn {
             const char* icon;
-            const char* fallback;
             const char* name;
             const char* a11y;
             int id;
-            float px;
         };
-        // The names are the ACTION, deliberately not the surface's own title:
-        // an accessible name is registered as visible text for the scripted
-        // matcher, so "Command palette" here would make two scripts' "the
-        // palette is closed" assertions unfalsifiable.
-        const FootBtn btns[3] = {
-            {"plus", "+", "sb_new", "New conversation", 13, 13.0f},
-            {"search", "\xf0\x9f\x94\x8d", "sb_palette", "Open the command palette",
-             14, 13.0f},
-            {"gear", "\xe2\x9a\x99", "sb_settings_footer", "Open settings", 15,
-             14.0f},
+        const FootBtn btns[4] = {
+            {"info", "sb_about", "About", 13},
+            {"folder", "sb_memory", "Memory", 14},
+            {"bug", "sb_bug_report", "Bug report", 16},
+            {"gear", "sb_settings", "Open settings", 15},
         };
-        for (int k = 0; k < 3; ++k) {
-            const float cx = r.width - 10.0f - 20.0f * static_cast<float>(2 - k) - 10.0f;
-            // The target is the band's full height; the hover CHIP is drawn
-            // 2 pt inside it on both axes, the reference's
-            // hoverHighlight(inset: 2, vertical: 2, cornerRadius: 4). One
-            // widget paints its hover at its own rect (afterhours_gaps.md
-            // #111), so the chip is drawn here off last frame's hover.
+        for (int k = 0; k < 4; ++k) {
+            const float cx = r.width - 10.0f - 20.0f * static_cast<float>(3 - k) - 10.0f;
             const auto ep = mk(parent, btns[k].id);
             const bool hovered = ctx.was_hot(ep.first.get().id) || ctx.is_hot(ep.first.get().id) ||
                                  hanabi::test_hooks::force_hover(std::string("footer:") + btns[k].name);
             const theme::Color chip = theme::hover_over(theme::chrome::sidebar());
+            const std::string icon = btns[k].icon;
             auto hit = button(ctx, ep,
                 ComponentConfig{}
                     .with_label(" ")
@@ -3310,38 +3535,29 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_custom_hover_bg(theme::Color{0, 0, 0, 0})
                     .with_on_draw_bg([hovered, chip](RectangleType rr) {
                         if (!hovered) return;
-                        constexpr float kInset = 0.0f, kCorner = 6.0f;
-                        const RectangleType c{rr.x + kInset, rr.y + kInset,
-                                              rr.width - 2.0f * kInset,
-                                              rr.height - 2.0f * kInset};
                         afterhours::draw_rectangle_rounded(
-                            c, kCorner / (0.5f * std::min(c.width, c.height)), 6, chip);
+                            rr, 6.0f / (0.5f * std::min(rr.width, rr.height)), 6, chip);
                     })
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_roundness(0.3f)
                     .with_render_layer(2)
-                    .with_on_draw_fg(hanabi::icons::draw_fg(
-                        btns[k].icon, btns[k].fallback, theme::text_faint(),
-                        btns[k].px))
+                    .with_on_draw_fg([icon](RectangleType rc) {
+                        draw_sidebar_glyph(icon, rc, theme::text_secondary(),
+                                           theme::header(), 13.0f);
+                    })
                     .with_debug_name(btns[k].name));
             hanabi::a11y::set_name(hit.ent(), btns[k].a11y);
             if (!hit) continue;
-            if (k == 0) app.requestNewThread = true;
-            else if (k == 1) app.paletteOpen = true;
-            else {
-                if (std::getenv("HANABI_DUMP"))
-                    std::fprintf(stderr, "settings reopen: footer gear\n");
-                app.requestOpenTab =
-                    model::surface_tab_id(model::Surface::Settings);
+            if (k == 2) {
+                open_bug_report(app, "sidebar");
+            } else {
+                if (k == 0) app.settingsRoute = "about";
+                if (k == 1) app.settingsRoute = "memory";
+                app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
                 app.requestOpenTabKeep = true;
             }
         }
-
-        // The live cluster — activity light + session count — where hanabi's
-        // deleted bottom strip's information now lives. sidebar_footer_status.h.
-        footer_status::render(ctx, parent, app, r.width, top + 1.0f,
-                              kSbFooterH - 1.0f);
     }
 
     // The single hairline parting the sidebar from the main pane.
@@ -3617,7 +3833,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 // kSbSearchH, which also sets where the session list starts --
                 // twenty rows are not worth one.
                 .with_padding(Padding{
-                    .top = pixels(kSbSearchH - kSbFieldH - 1.0f),
+                    .top = pixels(kSbSearchH - kSbFieldH),
                     .right = pixels(kSbInset),
                     .bottom = pixels(0),
                     .left = pixels(kSbInset)})
@@ -3642,11 +3858,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
              (s_searchInputId !=
                   std::numeric_limits<afterhours::EntityID>::max() &&
               ctx.is_hot(s_searchInputId)));
-        const bool searchFocused =
-            s_searchInputId !=
-                std::numeric_limits<afterhours::EntityID>::max() &&
-            ctx.has_focus(s_searchInputId);
-        const bool hidingAuto = app.collapsedFolders.count(kHideAutoKey) > 0;
         // Fill: MEASURED off the reference at (36,36,48) — a step above the
         // window colour, i.e. this one IS a filled control. (The composer's
         // input and chips are outlines on the window colour; the sidebar's
@@ -3659,12 +3870,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // the builder chain; a transparent border colour is not an option
         // either, because the rect fill cannot alpha-blend (gap #13) and would
         // render it as an opaque black outline.
-        theme::Color fieldFill =
-            searchHot ? theme::hover_over(theme::chrome::raised())
-                      : theme::chrome::raised();
-        theme::Color fieldBorder = searchFocused
-                                       ? theme::focus_ring()
-                                       : theme::field_border_on(theme::chrome::sidebar());
+        // The one well's paint: text at 6% over the tab ground with a 1pt
+        // muted 30% border, and no caret edge while focused.
+        theme::Color fieldFill = theme::well_on(theme::chrome::sidebar());
+        (void)searchHot;
+        theme::Color fieldBorder = theme::field_border_on(theme::chrome::sidebar());
         // Field width in pixels: the wrap's content box minus the filter
         // button that follows it (gap #18 again — the field cannot simply
         // take "the rest").
@@ -3683,10 +3893,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_padding(Padding{.top = pixels(3), .right = pixels(4),
                                       .bottom = pixels(3), .left = pixels(4)})
                 .with_custom_background(fieldFill)
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::raised()))
-                .with_border(fieldBorder,
-                             pixels(searchFocused ? 1.5f : 1.0f))
-                .with_corner_radius(theme::chrome::RADIUS)
+                .with_custom_hover_bg(fieldFill)
+                .with_border(fieldBorder, pixels(1.0f))
+                .with_corner_radius(6.0f)
                 .with_debug_name("sb_search"));
         s_searchFieldId = field.ent().id;
 
@@ -3706,16 +3915,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         bool hasQuery = !app.searchQuery.empty();
         const float kSearchSlot = 20.0f;  // per fixed sibling (icon / clear-×)
         float searchInner = fieldW - 8.0f;
-        float searchTextW =
-            searchInner - kSearchSlot - hanabi::control::kComfortableHitTarget;
-        if (hasQuery) searchTextW -= kSearchSlot;
+        float searchTextW = searchInner;
+        if (hasQuery) searchTextW -= 2.0f * kSearchSlot;
         // Clamp so the text field never exceeds the pill's inner box (else the
         // NoWrap search row overflows + churns solve_violations). Prefer 40px,
         // but if the field is genuinely tiny (a sub-usable sidebar width), fall
         // back to the actual remaining width so it still can't overflow.
         if (searchTextW < 40.0f)
-            searchTextW = std::max(12.0f, searchInner - kSearchSlot - 24.0f -
-                                              (hasQuery ? kSearchSlot : 0.0f));
+            searchTextW = std::max(12.0f, searchInner - (hasQuery ? kSearchSlot : 0.0f));
         auto sbSearchEp = mk(field.ent(), 2);
         if (sbSearchEp.first.get().has<afterhours::text_input::HasTextInputState>())
             edit_actions::apply_pending(static_cast<int>(sbSearchEp.first.get().id),
@@ -3769,45 +3976,23 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("sb_search_clear"));
             hanabi::a11y::set_name(clr.ent(), "Clear search");
             if (clr) app.searchQuery.clear();
+            auto save = button(ctx, mk(field.ent(), 5),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(18), pixels(20)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_on_draw_fg([](RectangleType rc) {
+                        draw_sidebar_glyph("bookmark", rc, theme::text_secondary(),
+                                           theme::well_on(theme::chrome::sidebar()), 12.0f);
+                    })
+                    .with_debug_name("sb_save_view"));
+            hanabi::a11y::set_name(save.ent(), "Save as view");
+            if (save) open_save_view_prompt(app);
         }
 
-        // Filter toggle, OUTSIDE the field at the sidebar's right edge (Puffin
-        // puts its glyph at x=260..273). hanabi has no filter model, so this
-        // drives the one filter the list already implies: automated / cron rows
-        // are drawn as quiet metadata, and this hides them outright. The state
-        // rides the collapsedFolders sentinel set for the same reason the VIEWS
-        // fold does — AppComponent is shared and this is one boolean.
-        spacer_x(ctx, field.ent(), 4, 4.0f);
-        auto filt = button(ctx, mk(field.ent(), 5),
-            ComponentConfig{}
-                .with_label(" ")
-                .with_size(ComponentSize{pixels(28), pixels(28)})
-                .with_transparent_bg()
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_skip_tabbing(true)
-                .with_roundness(0.3f)
-                // SF Symbols' `line.3.horizontal.decrease`, which is what
-                // Puffin actually draws here -- `SidebarColumn.searchRow`
-                // names it. hanabi blitted Lucide's `sliders-horizontal`: the
-                // same three rules with a knob on each, which is a settings
-                // control rather than a filter, and 60% more ink than the
-                // reference's (59.6 against 37.2 by coverage). The rules are
-                // drawn rather than atlased because Lucide's `list-filter` is
-                // not this drawing either -- 18/10/4 against the reference's
-                // measured 12/10/7.
-                .with_on_draw_fg([fg = hidingAuto ? theme::accent()
-                                                  : theme::text_faint()](
-                                     RectangleType r) {
-                    hanabi::glyph::filter_rules(r, fg, theme::chrome::raised());
-                })
-                .with_debug_name("sb_search_filter"));
-        hanabi::a11y::set_name(filt.ent(), "List options");
-        if (filt) {
-            const auto r = filt.ent().get<afterhours::ui::UIComponent>().rect();
-            app.open_view_menu(kListMenuId, r.x, r.y + r.height + 2.0f);
-        }
     }
 
     // ---- smart views ----
@@ -3844,7 +4029,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::vector<std::string> railSessions_;
     std::uint64_t railRevision_ = 0;
     bool railShowAuto_ = false;
-    bool railHideTitles_ = false;
     rail::Scroll railScroll_;
     float railColTop_ = 0.0f;
     RectangleType railViewRect_{};
@@ -3883,505 +4067,545 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     int rowsRendered_ = 0;
     int rowsMatched_ = 0;
     int rowsFirst_ = 0;
+    float listContentY_ = 0.0f;
+    int listRowIndex_ = 0;
+    bool auditFirstSet_ = false;
+    std::unordered_map<std::string, int> sectionPages_;
 
+    // The locked panels, in the store's order. A panel click carves the
+    // list below it and leaves the main pane where it was; Settings is the
+    // one row that opens a tab, and it's hidden on a fresh install.
     void render_smart_views(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, bool folded, float panelW) {
-        const SmartView lit = lit_view(app);
+        rebuild_parent_index(app);
+        const auto snoozed = parked_snoozes(app);
+        const ViewCounts counts = view_counts(app, snoozed);
         auto container = div(ctx, mk(parent, 3),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), children()})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                // Folded rail: left inset == the header toggle's, so the icon
-                // column is flush-left in one vertical line. Unfolded: rows are
-                // FULL-BLEED (Puffin's selected row runs edge to edge), so the
-                // inset lives on the row's own padding, not here.
-                .with_padding(Padding{.top = pixels(folded ? 0.0f
-                                                           : kSbViewsTopPad),
-                                      .right = pixels(folded ? 4.0f : 0.0f),
-                                      .bottom = pixels(0),
-                                      .left = pixels(folded ? kRailIconInset
-                                                            : 0.0f)})
+                .with_padding(Padding{.top = pixels(folded ? 8.0f : kSbViewsTopPad)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("smart_views"));
-
-        const ViewCounts counts = view_counts(app);
-        const int review = counts.review;
-        const int blocked = counts.blocked;
-
-        // Home's count is what is WAITING: the blocked rows plus the ones done
-        // and unread. Home itself is a digest, not a filter, so this is the
-        // one view whose number is a sum rather than a membership count. That
-        // is the reference's rule verbatim -- `SmartView.attentionCounts`
-        // returns `[.home: blocked + review, .blocked: blocked, .review:
-        // review]` -- and it is why the reference badges Home with 9 over a
-        // Blocked of 6 and a Review of 3. This comment described the rule
-        // before the row was wired; the row passed -1 and drew nothing.
-        smart_item(ctx, container.ent(), 1, "home", "\xe2\x8c\x82", "Home",
-                   SmartView::Home, blocked + review, app, folded, panelW, lit);
-        // Settings sits between Home and Blocked in Puffin. It is a sheet, not
-        // a view, so it carries no count and never reads as selected.
-        if (!folded)
-            settings_item(ctx, container.ent(), 2, app, panelW);
-        // "hand", not "blocked": the atlas' `blocked` is Lucide's ban sign, a
-        // circle-slash that reads as "forbidden" rather than "waiting on you".
-        // The reference uses SF `hand.raised` (SmartViewSidebar.systemImage),
-        // and the atlas now carries Lucide's hand, which is the same drawing.
-        smart_item(ctx, container.ent(), 3, "hand", "\xe2\x9b\x94",
-                   "Blocked", SmartView::Blocked, blocked, app, folded, panelW,
-                   lit);
-        // The reference's Review glyph is SF `checkmark.circle` -- the check
-        // is INSIDE a ring. The atlas' `review` is a bare check.
-        smart_item(ctx, container.ent(), 4, "check_circle", "\xe2\x9c\x93",
-                   "Review", SmartView::Review, review, app, folded, panelW,
-                   lit);
-        // Pinned and Archived carry NO badge, in either client: the badge
-        // means "this many things are waiting on you", and a pin is a
-        // bookmark, not a queue (`SmartView.showsAttentionBadge` is true for
-        // home/blocked/review and false for pinned/archived/settings). Their
-        // counts are not computed at all: nothing reads them (see
-        // view_counts).
-        // A pin, for the view called Pinned. The star sprite stays in the
-        // atlas because the per-ROW star affordance still uses it -- Puffin
-        // draws the shelf with `pin` and the row action with a star, and the
-        // two are different things wearing one glyph here until now.
-        smart_item(ctx, container.ent(), 5, "pin", "\xf0\x9f\x93\x8c", "Pinned",
-                   SmartView::Starred, -1, app, folded, panelW, lit);
-        smart_item(ctx, container.ent(), 6, "archive", "",
-                   "Archived", SmartView::Archived, -1, app, folded,
-                   panelW, lit);
-        // Views the person SAVED from a filter, after the built-ins, in the
-        // order they were added -- the reference's shelf (SmartViewSidebar
-        // over SavedFilterStore.shelves). Each is a filter over the
-        // conversation list; picking one lights it, clears the built-in
-        // selection, and the list below narrows to what it keeps.
-        int idx = 7;
-        for (const hanabi::views::SavedView& v :
-             Settings::get().saved_views().shelves()) {
-            if (v.builtIn) continue;
-            saved_view_item(ctx, container.ent(), idx++, v, app, folded, panelW);
+        int idx = 1;
+        for (const auto& v : Settings::get().saved_views().shelves()) {
+            if (!v.builtIn) continue;
+            const int count = v.id == "home" ? counts.home
+                              : v.id == "blocked" ? counts.blocked
+                              : v.id == "review"  ? counts.review
+                                                  : -1;
+            panel_item(ctx, container.ent(), idx++, v, count, app, folded, panelW);
         }
+        if (!folded) render_hidden_line(ctx, container.ent(), app, panelW);
     }
 
-    void saved_view_item(UIContext<InputAction>& ctx, Entity& parent, int idx,
-                         const hanabi::views::SavedView& v, AppComponent& app,
-                         bool folded, float panelW) {
-        const bool active = app.savedViewId == v.id;
-        const theme::Color selectedFill =
-            theme::chrome::selected_on(theme::chrome::sidebar());
+    void panel_item(UIContext<InputAction>& ctx, Entity& parent, int idx,
+                    const hanabi::views::SavedView& v, int count,
+                    AppComponent& app, bool folded, float panelW) {
+        const bool active = v.id == "settings"
+                                ? app.showSettings
+                                : (!app.showSettings && app.savedViewId.empty() &&
+                                   app.sidebarPanel == v.id && !app.subagentSidebarOpen);
+        const theme::Color selectedFill = theme::chrome::selected_on(theme::chrome::sidebar());
+        const theme::Color ground = active ? selectedFill : theme::chrome::sidebar();
         auto row = div(ctx, mk(parent, 100 + idx),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(kSbViewRowH - 2.0f)})
-                .with_margin(Margin{.top = pixels(1), .right = pixels(8), .bottom = pixels(1), .left = pixels(8)})
+                // 8 outside the wash and 9 inside it, so the selected wash
+                // ends exactly where the search field ends.
+                .with_size(ComponentSize{pixels(folded ? 28.0f : panelW - 16.0f),
+                                         pixels(29.0f)})
+                .with_margin(Margin{.right = pixels(folded ? 3.0f : 8.0f),
+                                    .bottom = pixels(2),
+                                    .left = pixels(folded ? 3.0f : 8.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.top = pixels(4),
-                                      .right = pixels(kCountRightPad),
-                                      .bottom = pixels(5),
-                                      .left = pixels(kSbInset)})
+                .with_padding(Padding{.top = pixels(7),
+                                      .right = pixels(folded ? 0.0f : 8.0f),
+                                      .bottom = pixels(7),
+                                      .left = pixels(folded ? 5.0f : 9.0f)})
                 .with_custom_background(active ? selectedFill : theme::Color{0, 0, 0, 0})
                 .with_custom_hover_bg(active ? selectedFill
                                              : theme::hover_over(theme::chrome::sidebar()))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_roundness(0.0f)
-                .with_debug_name("sb_view_" + v.id));
-        hanabi::a11y::set_name(row.ent(),
-                               v.name + (active ? ", selected" : ""),
-                               hanabi::a11y::Role::Tab);
-        // A zero-size marker a script can ask for, the way the Settings row
-        // has one: "which shelf row is lit" without reading colours.
+                .with_corner_radius(6.0f)
+                .with_debug_name("smart_item"));
+        hanabi::a11y::set_name(
+            row.ent(), v.name + (count > 0 ? " (" + std::to_string(count) + ")" : "") +
+                           (active ? ", selected" : ""),
+            hanabi::a11y::Role::Tab);
         if (active)
             div(ctx, mk(row.ent(), 9),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(0), pixels(0)})
                     .with_transparent_bg()
-                    .with_debug_name("sb_view_selected_" + v.id));
+                    .with_debug_name(v.id == "settings" ? "sb_settings_selected"
+                                                        : "sb_panel_selected_" + v.id));
         row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
-        if (pointer_click(ctx, row.ent())) {
-            app.savedViewId = v.id;
-            Settings::get().set_selected_view(v.id);
-            // The list is where the filter shows; a saved view is not a pane.
-            if (app.view != SmartView::Chat) app.view = SmartView::Home;
-        }
+        if (pointer_click(ctx, row.ent())) select_panel(app, v.id);
         if (right_pressed_in(ctx, app, row.ent()))
             app.open_view_menu(v.id, ctx.mouse.pos.x, ctx.mouse.pos.y);
+
+        const theme::Color ink = active ? theme::text_primary() : theme::text_secondary();
+        const std::string glyph = panel_glyph(v.id);
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{pixels(18), pixels(18)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_on_draw_fg(hanabi::icons::draw_fg(
-                    "sliders", "", active ? theme::text_primary()
-                                          : theme::text_secondary(), 14.0f))
+                .with_on_draw_fg([glyph, ink, ground](RectangleType rect) {
+                    draw_sidebar_glyph(glyph, rect, ink, ground, 15.0f);
+                })
                 .with_debug_name("sv_icon"));
-        if (folded) return;
+        if (folded) {
+            // The attention pill hangs at the row's top trailing corner,
+            // which is why folded content isn't clipped to the card.
+            if (count > 0) {
+                const std::string text = std::to_string(count);
+                const float w = std::max(14.0f, std::ceil(theme::text_px(
+                                                    text.c_str(), theme::type::CAPTION)) + 8.0f);
+                div(ctx, mk(row.ent(), 3),
+                    ComponentConfig{}
+                        .with_label(text)
+                        .with_size(ComponentSize{pixels(w), pixels(14)})
+                        .with_absolute_position(pixels(28.0f - w + 8.0f), pixels(-1.0f))
+                        .with_custom_background(theme::attention_badge())
+                        .with_custom_text_color(theme::on_fill(theme::attention_badge()))
+                        .with_font_size(theme::type::CAPTION)
+                        .with_font_weight(theme::type::EMPHASIS)
+                        .with_alignment(TextAlignment::Center)
+                        .with_roundness(1.0f)
+                        .with_render_layer(3)
+                        .with_debug_name("sv_count"));
+            }
+            return;
+        }
         spacer_x(ctx, row.ent(), 7, kViewLabelGap);
-        div(ctx, mk(row.ent(), 2),
-            ComponentConfig{}
+        const std::string countText = std::to_string(count);
+        float badgeW = kBadgeD;
+        if (count > 9)
+            badgeW = std::ceil(theme::text_px(countText.c_str(), badge_font_px())) +
+                     2.0f * kBadgePadX + 2.0f;
+        const bool showCount = count > 0;
+        const float labelW = std::max(
+            16.0f, panelW - 16.0f - 9.0f - 18.0f - kViewLabelGap - 8.0f -
+                       (showCount ? badgeW : 0.0f));
+        {
+            ComponentConfig cfg = ComponentConfig{}
                 .with_label(v.name)
-                .with_size(ComponentSize{pixels(panelW - 16.0f - kSbInset - 18.0f -
-                                                kViewLabelGap - kCountRightPad),
-                                         pixels(22)})
+                .with_size(ComponentSize{pixels(labelW), pixels(18)})
                 .with_transparent_bg()
-                .with_custom_text_color(active ? theme::text_primary()
-                                               : theme::text_secondary())
+                .with_custom_text_color(ink)
                 .with_font_size(view_label_px())
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name("sv_label"));
-    }
-
-    // A view-shaped row that opens the Settings sheet. Same geometry as
-    // smart_item so the six rows keep one pitch and one icon column; it keeps
-    // the sb_settings name the old header gear had, so anything addressing
-    // that control still reaches it.
-    void settings_item(UIContext<InputAction>& ctx, Entity& parent, int idx,
-                       AppComponent& app, float panelW) {
-        // Lit while the Settings surface is what the reader is looking at.
-        // The shelf's job is to say where you are, and with Settings open
-        // the answer is Settings -- the reference lights this row and dims
-        // Home (captured at bffecaf6); hanabi kept Home lit, which said the
-        // reader was somewhere they were not.
-        const bool active = app.showSettings;
-        const theme::Color settingsFill =
-            active ? theme::chrome::selected_on(theme::chrome::sidebar())
-                   : theme::Color{0, 0, 0, 0};
-        auto row = div(ctx, mk(parent, 100 + idx),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(kSbViewRowH - 2.0f)})
-                .with_margin(Margin{.top = pixels(1), .right = pixels(8), .bottom = pixels(1), .left = pixels(8)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.top = pixels(4),
-                                      .right = pixels(kCountRightPad),
-                                      .bottom = pixels(5),
-                                      .left = pixels(kSbInset)})
-                .with_custom_background(settingsFill)
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_roundness(0.0f)
-                .with_debug_name("sb_settings"));
-        // A marker a script can assert on: the row's NAME stays stable
-        // (thirty-five scripts click it), so "is it lit" gets its own
-        // zero-width child rather than a second name for the same row.
-        if (active)
-            div(ctx, mk(row.ent(), 9),
-                ComponentConfig{}
-                    .with_size(ComponentSize{pixels(0), pixels(0)})
-                    .with_transparent_bg()
-                    .with_debug_name("sb_settings_selected"));
-        row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
-            [](Entity&) {});
-        if (pointer_click(ctx, row.ent())) {
-            if (std::getenv("HANABI_DUMP")) {
-                const auto nm = [](afterhours::EntityID id) {
-                    auto opt = afterhours::ui::UICollectionHolder::getEntityForID(id);
-                    return opt.valid() && opt.asE().has<afterhours::ui::UIComponentDebug>()
-                               ? opt.asE().get<afterhours::ui::UIComponentDebug>().name()
-                               : std::string("?");
-                };
-                const PointerState& ps = pointer_state();
-                const auto r = row.ent().get<afterhours::ui::UIComponent>().rect();
-                std::fprintf(stderr,
-                             "[f%lu] settings reopen: sidebar row id=%d rect=(%.0f,%.0f %.0fx%.0f) "
-                             "mouse=(%.0f,%.0f) down=%d pressed=%d released=%d left=%d hot=%d(%s) "
-                             "prev_hot=%d(%s) edge_last=%d edge_hot=%d(%s) focus=%lld(%s) "
-                             "active=%d\n",
-                             ps.frame, row.ent().id, r.x, r.y, r.width, r.height, ctx.mouse.pos.x,
-                             ctx.mouse.pos.y, 1, ctx.mouse.just_pressed ? 1 : 0,
-                             ctx.mouse.just_released ? 1 : 0, ctx.mouse.left_down ? 1 : 0,
-                             ctx.hot_id, nm(ctx.hot_id).c_str(), ctx.prev_hot_id,
-                             nm(ctx.prev_hot_id).c_str(), ps.edge_last_frame ? 1 : 0, ps.edge_hot,
-                             nm(ps.edge_hot).c_str(), static_cast<long long>(ctx.focus_id),
-                             nm(ctx.focus_id).c_str(), ctx.active_id);
-            }
-            app.requestOpenTab =
-                model::surface_tab_id(model::Surface::Settings);
-            app.requestOpenTabKeep = true;
+                .with_debug_name("sv_label");
+            if (active) cfg.with_font_weight(theme::type::EMPHASIS);
+            div(ctx, mk(row.ent(), 2), cfg);
         }
-        const theme::Color txt = theme::text_secondary();
-        div(ctx, mk(row.ent(), 1),
-            ComponentConfig{}
-                .with_label(" ")
-                .with_size(ComponentSize{pixels(16), pixels(22)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                // kViewIconFg, not `txt`: same split as smart_item's, and
-                // for the same reason -- a blit reaches its colour, the label
-                // beside it does not.
-                .with_on_draw_fg(hanabi::icons::draw_fg(
-                    "gear", "\xe2\x9a\x99", theme::text_faint(), kViewIconPx, -1.0f))
-                .with_debug_name("sv_icon"));
-        // Same geometry as smart_item's label, for the same measured reasons:
-        // a real spacer rather than an inert padding (gap #85), the reference's
-        // 16.8px rather than BODY, and its blue-tinted ink.
-        spacer_x(ctx, row.ent(), 7, kViewLabelGap);
-        float labelW = panelW - 16.0f - kSbInset - kCountRightPad - 16.0f -
-                       kViewLabelGap;
-        if (labelW < 20.0f) labelW = 20.0f;
-        div(ctx, mk(row.ent(), 2),
-            ComponentConfig{}
-                .with_label("Settings")
-                .with_size(ComponentSize{pixels(labelW), pixels(22)})
-                .with_transparent_bg()
-                .with_custom_text_color(txt)
-                .with_font_size(view_label_px())
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("sv_label"));
-    }
-
-    void smart_item(UIContext<InputAction>& ctx, Entity& parent, int idx,
-                    const std::string& icon_name,
-                    const std::string& fallback_glyph,
-                    const std::string& label, SmartView view, int count,
-                    AppComponent& app, bool folded, float panelW,
-                    SmartView lit) {
-        // A built-in the reader deleted from the shelf draws no row: the
-        // store's removed list is the truth, Restore Default Views the way
-        // back. Settings is a surface row, not a view, and is never removed.
-        const std::string_view builtInId = built_in_id_of(view);
-        if (!builtInId.empty() &&
-            Settings::get().saved_views().find(builtInId) == nullptr)
-            return;
-        // A lit SAVED view means no built-in row is lit -- one place at a time.
-        bool active = lit == view && app.savedViewId.empty();
-        const theme::Color selectedFill =
-            theme::chrome::selected_on(theme::chrome::sidebar());
-        auto row = div(ctx, mk(parent, 100 + idx),
-            ComponentConfig{}
-                // Unfolded: the FILL is shorter than the row's pitch. The
-                // reference's selected fill is 29px inside a 32px pitch, so it
-                // is sized 29 and the missing 3 are given back as margin --
-                // which keeps every later row on the 32px grid while leaving
-                // 1px of window colour above the fill and 2px below.
-                .with_size(ComponentSize{
-                    pixels(folded ? 28.0f : panelW - 16.0f),
-                    pixels(folded ? 30.0f : kSbViewRowH - kSbViewFillInset)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                // Folded rail: no row left-pad — the container's kRailIconInset
-                // already sets the icon column's left edge, and the icon slot
-                // (kRailIconSlot, == the header toggle box) makes the centered
-                // glyph land on the same vertical line as the toggle above.
-                // Unfolded: kSbInset is the ONE left inset the whole sidebar
-                // shares, and kCountRightPad puts every count on one right edge.
-                // 6/4, not 4/5. The fill lost 3px of height above, and the
-                // row's content is centred inside what is left, so the whole
-                // row rode up with it. Re-derived by sweep against the
-                // reference's own label rows: at 6/4 Blocked lands 142..152
-                // and Review 174..184, both exact.
-                .with_padding(Padding{.top = pixels(kSvPadTop),
-                                      .right = pixels(kBadgeRightPad),
-                                      .bottom = pixels(folded ? 4.0f : 4.0f),
-                                      .left = pixels(folded ? 0.0f
-                                                            : kSbInset)})
-                .with_margin(Margin{.top = pixels(kSvFillTop),
-                                    .right = pixels(folded ? 0.0f : 8.0f),
-                                    // Whatever the pitch has left under the
-                                    // fill once its top margin is taken.
-                                    .bottom = pixels(folded
-                                                         ? 1.0f
-                                                         : kSbViewFillInset -
-                                                               kSvFillTop),
-                                    .left = pixels(folded ? 0.0f : 8.0f)})
-                .with_custom_background(active ? selectedFill : theme::Color{0, 0, 0, 0})
-                .with_custom_hover_bg(active ? selectedFill
-                                             : theme::hover_over(
-                                                   theme::chrome::sidebar()))
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                // Puffin's selected row runs the full width -- x0..278, the
-                // whole sidebar -- but its corners are ROUNDED, not square:
-                // measured, the fill's first row spans x3..276 and its middle
-                // x0..278, which is a radius of about 5. The comment that used
-                // to sit here claimed square corners and was simply wrong.
-                //
-                // afterhours takes a FRACTION, not a radius: it resolves to
-                // min(w,h) * 0.5 * roundness, so on a 29px-tall fill 5px is
-                // 5/14.5. Expressed as that division rather than as 0.34, so
-                // it still means 5px if the row height ever changes.
-                .with_roundness(folded ? 0.3f
-                                       : kSbViewFillRadius /
-                                             ((kSbViewRowH - kSbViewFillInset) *
-                                              0.5f))
-                .with_debug_name("smart_item"));
-
-        row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
-            [](Entity&) {});
-        if (pointer_click(ctx, row.ent())) {
-            app.view = view;
-            // A built-in view is what the shelf's five rows ARE; picking one
-            // puts any saved view away. (Home's row is the way back from a
-            // saved view, as it is from Settings.)
-            app.savedViewId.clear();
-            Settings::get().set_selected_view("");
-        }
-        if (!builtInId.empty() && right_pressed_in(ctx, app, row.ent()))
-            app.open_view_menu(std::string(builtInId), ctx.mouse.pos.x,
-                               ctx.mouse.pos.y);
-
-        // kViewLabelFg, not theme::text_secondary: the reference's inactive
-        // view label is blue-tinted, measured by the (pixel - background)
-        // ratio rather than by peak pixel. text_secondary is a neutral grey
-        // and reads visibly duller beside it.
-        // The SELECTED view's label is near-white and slightly violet --
-        // (251,250,255), measured over its own fill rather than the window
-        // colour. theme::text_primary reads 224 at its peak against the
-        // reference's 251. (The reference also draws it semibold; that half is
-        // gap #77 and not available to us.)
-        theme::Color txt = active ? theme::text_primary() : theme::text_secondary();
-
-        // Folded rail: a smart view whose count > 0 gets a small attention dot
-        // at the icon's top-right corner (Blocked = red, others = accent), so
-        // the thin rail still signals "something waits here" without labels —
-        // matching the mock's rail badge.
-        bool railDot = folded && count > 0;
-        theme::Color dotColor = (view == SmartView::Blocked)
-                                    ? theme::tag_blocked_fg()
-                                    : theme::accent();
-        // The Blocked view's icon used to be drawn in-app as a warning
-        // triangle, because the atlas' `blocked` sprite was Lucide's ban sign
-        // -- a circle-slash reading as "forbidden", not "waiting on you" --
-        // and a comment here listed the atlas' contents to show nothing better
-        // existed. That was true when it was written. The atlas now carries
-        // Lucide's `hand`, which is the reference's own glyph, so the override
-        // is gone and the row draws its sprite like every other row.
-        const bool useAttentionIcon = false;
-        const float iconPx = folded ? 18.0f : 16.0f;
-        const theme::Color iconInk = active ? theme::accent() : theme::text_faint();
-        auto attnColor = iconInk;
-        auto iconDraw = hanabi::icons::draw_fg(icon_name, fallback_glyph,
-                                               iconInk, kViewIconPx, -1.0f);
-        // MM3 (Settings > Appearance > Icons): the shelf rows that mirror the
-        // state column wear its faces (ui/mm3_faces.h shelf_face).
-        if (hanabi::mm3::Face face; hanabi::status_mark::mm3_on() &&
-                                    hanabi::mm3::shelf_face(icon_name.c_str(), &face))
-            // Home and Pinned blink calmly (D123182666); the rest are still.
-            iconDraw = [face, iconInk](RectangleType r) {
-                hanabi::status_mark::draw_shelf_face(face, r.x + r.width * 0.5f, r.y + r.height * 0.5f,
-                                                     hanabi::viewport::px(10.0f), iconInk);
-            };
-        div(ctx, mk(row.ent(), 1),
-            ComponentConfig{}
-                .with_label(" ")
-                .with_size(ComponentSize{
-                    pixels(folded ? kRailIconSlot : 16.0f), pixels(22)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_on_draw_fg([iconDraw, attnColor, iconPx,
-                                  railDot, dotColor](RectangleType rect) {
-                    if (useAttentionIcon)
-                        draw_attention_icon(rect, attnColor, iconPx);
-                    else
-                        iconDraw(rect);
-                    if (railDot) {
-                        const float cx = rect.x + rect.width * 0.5f + 8.0f;
-                        const float cy = rect.y + rect.height * 0.5f - 7.0f;
-                        afterhours::draw_circle_v(afterhours::vec2{cx, cy},
-                                                  hanabi::viewport::px(3.2f),
-                                                  dotColor);
-                    }
-                })
-                .with_debug_name("sv_icon"));
-
-        if (folded) return;
-
-        // Label column: explicit pixel width so the count box that follows is
-        // pushed flush to the row's right edge (afterhours has no flex-grow, so
-        // a percent label would leave the count packed mid-row, not aligned).
-        // Row content = panelW − row pad (kSbInset + kCountRightPad).
-        // label = content − icon(16) − the count's own width. Puffin puts the label
-        // ink at x=37: kSbInset 9 + icon 16 + a 12px pad on the label = 37.
-        //
-        // No-overflow (defect: layout-warn spam): if icon+label+count exceed
-        // the row content the NoWrap row overflows every frame (warn +
-        // solve_violations churn). At narrow widths DROP the count rather than
-        // clamp the label into an overflow; the label then takes the full
-        // remaining width. Uses a small label floor so we only keep the count
-        // while it genuinely fits.
-        //
-        // The count slot is sized to its OWN text plus kAhTextInset and then
-        // left-aligned, not a fixed 30px box that is right-aligned: afterhours
-        // insets every alignment by a hardcoded 5px that no caller can reach
-        // (afterhours_gaps.md #84), so a right-aligned count can never be
-        // flush. A fixed 30px box compounded it -- a one-digit count sat 5px
-        // in from a box already wider than the digit needed. Both errors are
-        // on the same side, which is why every badge in this sidebar has been
-        // landing left of where Puffin draws it.
-        const float kSvContent = panelW - 16.0f - kSbInset - kBadgeRightPad;
-        const float kSvLabelMin = 30.0f;
-        const std::string countText = std::to_string(count);
-        // A capsule, not a fixed circle: the reference pads its digits by 5pt
-        // each side, so a two-digit count is wider than it is tall and a fixed
-        // square would clip it. One digit works out to the measured 17x17.
-        float svBadgeW = kBadgeD;
-        if (count > 9)
-            svBadgeW = std::ceil(theme::text_px(countText.c_str(),
-                                                theme::type::SM)) +
-                       2.0f * kBadgePadX;
-        bool svShowCount =
-            count > 0 && (kSvContent - 16.0f - kSvLabelMin) >= svBadgeW;
-        float svLabelW = kSvContent - 16.0f - kViewLabelGap -
-                         (svShowCount ? svBadgeW : 0.0f);
-        if (svLabelW < 16.0f) svLabelW = 16.0f;
-        if (!folded) spacer_x(ctx, row.ent(), 7, kViewLabelGap);
-        div(ctx, mk(row.ent(), 2),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(svLabelW), pixels(22)})
-                .with_transparent_bg()
-                .with_custom_text_color(txt)
-                .with_font_size(view_label_px())
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("sv_label"));
-
-        if (svShowCount) {
-            // ONE colour for every shelf row's count, not one per view: the
-            // reference badges Home, Blocked and Review alike on its single
-            // attention colour (SmartViewSidebar.badgeView takes
-            // PuffinTheme.Chrome.attention, no per-filter branch), deepened
-            // until white digits clear contrast on it. The per-view status
-            // colours stay where the reference also varies them -- the row
-            // glyphs and the transcript -- but a count is a count.
-            const theme::Color countColor = theme::attention_badge();
-            // A FILLED pill, not bare digits: the reference draws a shelf
-            // row's attention count on the attention colour with white
-            // digits (SmartViewSidebar.badgeView -> filledPill, a capsule,
-            // 1pt vertical and 5pt horizontal padding, monospaced). The
-            // count is the thing on this row that asks for something, and a
-            // faint number beside a faint label does not ask.
+        if (showCount) {
+            const theme::Color badge = theme::attention_badge();
             div(ctx, mk(row.ent(), 3),
                 ComponentConfig{}
                     .with_label(countText)
-                    .with_size(ComponentSize{pixels(svBadgeW), pixels(kBadgeD)})
-                    .with_margin(Margin{.top = pixels(0.0f),
-                                        .right = pixels(0.0f),
-                                        .bottom = pixels(kBadgeLift),
-                                        .left = pixels(0.0f)})
-                    .with_custom_background(countColor)
-                    .with_custom_text_color(theme::on_fill(countColor))
+                    .with_size(ComponentSize{pixels(badgeW), pixels(kBadgeD)})
+                    .with_custom_background(badge)
+                    .with_custom_text_color(theme::on_fill(badge))
                     .with_font_size(badge_font_px())
+                    .with_font_weight(theme::type::EMPHASIS)
                     .with_alignment(TextAlignment::Center)
                     .with_roundness(1.0f)
                     .with_debug_name("sv_count"));
         }
     }
 
-    // What a named folder IS (its own section, excluded from the Recent
-    // catch-all) is `ecs::model::is_named_folder`, next to the collection that
-    // sorts sessions into one or the other.
-    // A section's header: a Space by its name (the Space list answers; one
-    // it has not heard of reads "Space"), a folder by its path. Not its
-    // emoji: no loaded face has colour glyphs and a missing one draws
-    // nothing, leaving a blank where the emoji was (afterhours_gaps.md #48).
+    // "N hidden" with Manage, whenever a non-custom panel isn't on screen.
+    void render_hidden_line(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app, float panelW) {
+        const auto hidden = Settings::get().saved_views().hidden_panels();
+        if (hidden.empty()) return;
+        auto row = div(ctx, mk(parent, 190),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(panelW), pixels(kSbHiddenH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.right = pixels(8), .left = pixels(17)})
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("sb_hidden_line"));
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(18), pixels(18)})
+                .with_transparent_bg()
+                .with_on_draw_fg([](RectangleType rect) {
+                    draw_sidebar_glyph("eye_slash", rect, theme::text_secondary(),
+                                       theme::chrome::sidebar(), 13.0f);
+                })
+                .with_debug_name("sb_hidden_icon"));
+        spacer_x(ctx, row.ent(), 7, 10.0f);
+        const std::string manage = "Manage\xe2\x80\xa6";
+        const float manageW = 58.0f;
+        div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_label(std::to_string(hidden.size()) + " hidden")
+                .with_size(ComponentSize{pixels(std::max(30.0f, panelW - 17.0f - 18.0f - 10.0f - manageW - 8.0f)),
+                                         pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_debug_name("sb_hidden_count"));
+        auto btn = button(ctx, mk(row.ent(), 3),
+            ComponentConfig{}
+                .with_label(manage)
+                .with_size(ComponentSize{pixels(manageW), pixels(22)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_debug_name("sb_manage"));
+        if (btn) {
+            const auto rc = btn.ent().get<afterhours::ui::UIComponent>().rect();
+            app.open_view_menu(kManageMenuId, rc.x, rc.y + rc.height + 2.0f);
+        }
+    }
+
+    std::vector<std::pair<std::string, std::string>> multiplex_groups(
+        const AppComponent& app) const {
+        std::vector<std::pair<std::string, std::string>> out;
+        const auto* window = app.layoutDocument.live_window();
+        if (window == nullptr) return out;
+        for (const auto* node :
+             model::layout_nodes_of(window->root, model::LayoutNode::Kind::Group))
+            out.emplace_back(node->id,
+                             node->name.empty() ? "Multiplex view" : node->name);
+        return out;
+    }
+
+    float multiplex_height(const AppComponent& app) const {
+        const std::size_t n = multiplex_groups(app).size();
+        if (n == 0) return 0.0f;
+        // A header and its rows, scrolling in its own bounded scroller past
+        // eight rows and capped at 224.
+        return kSbSectionH + std::min(224.0f, static_cast<float>(n) * kRowHeight) + 4.0f;
+    }
+
+    void render_multiplexes(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app, float panelW) {
+        const auto groups = multiplex_groups(app);
+        if (groups.empty()) return;
+        auto head = div(ctx, mk(parent, 201),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), pixels(kSbSectionH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.left = pixels(8)})
+                .with_custom_background(theme::over_opacity(
+                    theme::roles().tab_ink, theme::chrome::sidebar(), 0.05))
+                .with_roundness(0.0f)
+                .with_debug_name("folder_head_Multiplexes"));
+        div(ctx, mk(head.ent(), 1),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(16), pixels(18)})
+                .with_transparent_bg()
+                .with_on_draw_fg([](RectangleType rect) {
+                    draw_chevron(rect, false, theme::text_secondary());
+                })
+                .with_debug_name("folder_chevron"));
+        div(ctx, mk(head.ent(), 2),
+            ComponentConfig{}
+                .with_label("MULTIPLEXES (" + std::to_string(groups.size()) + ")")
+                .with_size(ComponentSize{pixels(panelW - 32.0f), pixels(18)})
+                .with_margin(Margin{.left = pixels(6)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_debug_name("folder_name"));
+        const float h = std::min(224.0f, static_cast<float>(groups.size()) * kRowHeight);
+        auto scroll = div(ctx, mk(parent, 202),
+            preset::ScrollPanel()
+                .with_size(ComponentSize{percent(1.0f), pixels(h)})
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_debug_name("sb_multiplex_scroll"));
+        hanabi::apply_scroll_prefs(scroll.ent());
+        if (scroll.ent().has<afterhours::ui::HasScrollView>())
+            scroll.ent().get<afterhours::ui::HasScrollView>().show_scrollbar =
+                groups.size() > 8;
+        int i = 0;
+        for (const auto& [id, name] : groups) {
+            auto row = div(ctx, mk(scroll.ent(), 210 + i++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(panelW - 8.0f), pixels(kRowHeight)})
+                    .with_margin(Margin{.left = pixels(4), .right = pixels(4)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_padding(Padding{.left = pixels(8), .right = pixels(8)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_corner_radius(6.0f)
+                    .with_debug_name("sb_multiplex_" + id));
+            row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+                [](Entity&) {});
+            if (pointer_click(ctx, row.ent())) {
+                app.requestOpenTab = std::string(model::kGroupTabPrefix) + id;
+                app.requestOpenTabPane = app.focusedPane;
+                app.requestOpenTabKeep = false;
+            }
+            div(ctx, mk(row.ent(), 1),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(16), pixels(18)})
+                    .with_transparent_bg()
+                    .with_on_draw_fg([](RectangleType rect) {
+                        draw_sidebar_glyph("multiplex", rect, theme::text_secondary(),
+                                           theme::chrome::sidebar(), 13.0f);
+                    })
+                    .with_debug_name("sb_multiplex_icon"));
+            div(ctx, mk(row.ent(), 2),
+                ComponentConfig{}
+                    .with_label(name)
+                    .with_size(ComponentSize{pixels(panelW - 48.0f), pixels(18)})
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_debug_name("sb_multiplex_name"));
+        }
+        spacer(ctx, parent, 203, 4.0f);
+    }
+
+    // Saved views and the one Filter button, on their own row: a plate of
+    // muted text at 10% with a hairline, 28 tall, 6 between them.
+    void render_saved_views_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app, float panelW) {
+        const int filters = filter_count(app);
+        const float filterW = filters == 0 ? 32.0f : filters < 10 ? 52.0f : 60.0f;
+        auto row = div(ctx, mk(parent, 220),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), pixels(kSbSavedH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.top = pixels(5), .right = pixels(8),
+                                      .bottom = pixels(5), .left = pixels(8)})
+                .with_transparent_bg()
+                .with_debug_name("sb_saved_row"));
+        const theme::Color plate = theme::over_opacity(
+            theme::resolved().text_secondary, theme::chrome::sidebar(), 0.10);
+        const float dropW = std::max(64.0f, panelW - 16.0f - 6.0f - filterW);
+        const auto* lit = app.savedViewId.empty()
+                              ? nullptr
+                              : Settings::get().saved_views().find(app.savedViewId);
+        auto drop = div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(dropW), pixels(28)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.left = pixels(8), .right = pixels(6)})
+                .with_custom_background(plate)
+                .with_custom_hover_bg(theme::hover_over(plate))
+                .with_border(theme::hairline_on(theme::chrome::sidebar()), pixels(1.0f))
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_corner_radius(8.0f)
+                .with_debug_name("sb_saved_views"));
+        hanabi::a11y::set_name(drop.ent(), "Saved views");
+        drop.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+            [](Entity&) {});
+        if (pointer_click(ctx, drop.ent())) {
+            const auto rc = drop.ent().get<afterhours::ui::UIComponent>().rect();
+            app.open_view_menu(kSavedMenuId, rc.x, rc.y + rc.height + 2.0f);
+        }
+        div(ctx, mk(drop.ent(), 1),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(16), pixels(18)})
+                .with_transparent_bg()
+                .with_on_draw_fg([plate](RectangleType rect) {
+                    draw_sidebar_glyph("bookmark", rect, theme::attention_badge(), plate, 13.0f);
+                })
+                .with_debug_name("sb_saved_icon"));
+        {
+            ComponentConfig cfg = ComponentConfig{}
+                .with_label(lit != nullptr ? lit->name : "Saved views")
+                .with_size(ComponentSize{pixels(dropW - 16.0f - 18.0f - 14.0f), pixels(18)})
+                .with_margin(Margin{.left = pixels(4)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_debug_name("sb_saved_label");
+            if (lit != nullptr) cfg.with_font_weight(theme::type::EMPHASIS);
+            div(ctx, mk(drop.ent(), 2), cfg);
+        }
+        div(ctx, mk(drop.ent(), 3),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(14), pixels(18)})
+                .with_transparent_bg()
+                .with_on_draw_fg([plate](RectangleType rect) {
+                    draw_sidebar_glyph("chevrons_updown", rect, theme::text_secondary(), plate, 12.0f);
+                })
+                .with_debug_name("sb_saved_chevrons"));
+        spacer_x(ctx, row.ent(), 7, 6.0f);
+        auto filt = div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(filterW), pixels(28)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_custom_background(plate)
+                .with_custom_hover_bg(theme::hover_over(plate))
+                .with_border(theme::hairline_on(theme::chrome::sidebar()), pixels(1.0f))
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_corner_radius(8.0f)
+                .with_debug_name("sb_search_filter"));
+        hanabi::a11y::set_name(filt.ent(), "Filter");
+        filt.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+            [](Entity&) {});
+        if (pointer_click(ctx, filt.ent())) {
+            const auto rc = filt.ent().get<afterhours::ui::UIComponent>().rect();
+            app.open_view_menu(kListMenuId, rc.x, rc.y + rc.height + 2.0f);
+        }
+        div(ctx, mk(filt.ent(), 1),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(20), pixels(28)})
+                .with_transparent_bg()
+                .with_on_draw_fg([](RectangleType rc) {
+                    hanabi::icons::draw_at("sliders", rc.x + rc.width * 0.5f,
+                                           rc.y + rc.height * 0.5f, 14.0f,
+                                           theme::text_secondary());
+                })
+                .with_debug_name("sb_filter_icon"));
+        if (filters > 0) {
+            const std::string text = std::to_string(filters);
+            div(ctx, mk(filt.ent(), 2),
+                ComponentConfig{}
+                    .with_label(text)
+                    .with_size(ComponentSize{pixels(filters < 10 ? 16.0f : 22.0f), pixels(16)})
+                    .with_custom_background(theme::accent_fill())
+                    .with_custom_text_color(theme::on_fill(theme::accent_fill()))
+                    .with_font_size(theme::type::CAPTION)
+                    .with_font_weight(theme::type::EMPHASIS)
+                    .with_alignment(TextAlignment::Center)
+                    .with_roundness(1.0f)
+                    .with_debug_name("sb_filter_count"));
+        }
+    }
+
+    // Distinct filters in force: typed tokens, a last-active choice, a lit
+    // view's attention, and only-ungrouped. Grouping and sorting don't
+    // count, because they aren't filters.
+    static int filter_count(const AppComponent& app) {
+        int n = 0;
+        const std::string& q = app.searchQuery;
+        std::set<std::string> tokens;
+        std::size_t i = 0;
+        while (i < q.size()) {
+            while (i < q.size() && q[i] == ' ') ++i;
+            std::size_t j = q.find(' ', i);
+            if (j == std::string::npos) j = q.size();
+            if (j > i && q.substr(i, j - i).find(':') != std::string::npos)
+                tokens.insert(q.substr(i, j - i));
+            i = j;
+        }
+        n += static_cast<int>(tokens.size());
+        if (Settings::get().get_only_ungrouped()) ++n;
+        if (!app.savedViewId.empty())
+            if (const auto* v = Settings::get().saved_views().find(app.savedViewId);
+                v != nullptr && v->attention != hanabi::views::Attention::Any)
+                ++n;
+        return n;
+    }
+
+    float failure_height(const AppComponent& app) const {
+        return app.listError.empty() ? 0.0f : 64.0f;
+    }
+
+    // A catalog failure is a danger banner card with Retry at the right,
+    // not red words with no card and no way to act on them.
+    void render_catalog_failure(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app, float panelW) {
+        if (app.listError.empty()) return;
+        spacer(ctx, parent, 229, 12.0f);
+        auto card = div(ctx, mk(parent, 230),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(52.0f)})
+                .with_margin(Margin{.left = pixels(8), .right = pixels(8)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.left = pixels(10), .right = pixels(8)})
+                .with_custom_background(theme::over_opacity(
+                    theme::declared().danger, theme::chrome::sidebar(), 0.16))
+                .with_border(theme::over_opacity(theme::declared().danger,
+                                                 theme::chrome::sidebar(), 0.40),
+                             pixels(1.0f))
+                .with_corner_radius(12.0f)
+                .with_debug_name("sb_catalog_failure"));
+        div(ctx, mk(card.ent(), 1),
+            ComponentConfig{}
+                .with_label("Couldn't load your conversations")
+                .with_size(ComponentSize{pixels(panelW - 16.0f - 70.0f), pixels(36)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_debug_name("sb_catalog_failure_text"));
+        auto retry = button(ctx, mk(card.ent(), 2),
+            ComponentConfig{}
+                .with_label("Retry")
+                .with_size(ComponentSize{pixels(52), pixels(24)})
+                .with_custom_background(theme::chrome::sidebar())
+                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_debug_name("sb_catalog_retry"));
+        if (retry) app.requestListRefresh = true;
+    }
+
+    // The fixed column above the list, measured from what's really there.
+    float measure_column(const AppComponent& app, bool settingsMode) {
+        int panels = 0;
+        for (const auto& v : Settings::get().saved_views().shelves())
+            if (v.builtIn) ++panels;
+        float h = kSbTitlebarH + kSbSearchH + kSbViewsTopPad +
+                  static_cast<float>(panels) * kSbViewRowH;
+        if (!Settings::get().saved_views().hidden_panels().empty()) h += kSbHiddenH;
+        if (settingsMode) return h + kSbListGap;
+        h += multiplex_height(app) + kSbSavedH + failure_height(app) + kSbListGap;
+        return h;
+    }
+
     static std::string section_display_name(const AppComponent& app, const std::string& key) {
         if (model::is_web_folder_section(key)) {
             if (const auto* f = app.webFolders.find(key.substr(7))) return f->name;
@@ -4420,10 +4644,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // Which rendered GROUP a session belongs to — the key its manual row order
     // is filed under. A named folder is its own group; everything else lands in
     // the headerless catch-all, which renders under the "recent" key.
-    static std::string group_key_for(const api::SessionSummary& s) {
-        const std::string& section = model::section_of(
-            s, model::grouping_from(Settings::get().get_session_grouping()));
-        return model::is_named_folder(section) ? section : std::string("recent");
+    std::string group_key_for(const api::SessionSummary& s) {
+        for (const auto& section : buckets_.sections())
+            for (const auto* m : section.members)
+                if (m->id == s.id) return section.key;
+        return "recent";
     }
 
     static const std::string& more_key(const std::string& key,
@@ -4507,51 +4732,39 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr int kMaxWindowRows = 190;
     static constexpr int kFlingOverscanRows = 32;
 
-    RowWindow row_window(Entity& parent, int limit, bool uniformHeight) const {
+    // `rowsTop` is where this section's rows start in the scroll content.
+    // Sections used to each window against the raw scroll offset as if they
+    // started the list, which worked only while caps kept one section on
+    // screen; uncapped Pinned, Needs you, Recents and Archived need the
+    // cumulative offset or every section builds the same screenful.
+    RowWindow row_window(Entity& parent, int limit, bool uniformHeight,
+                         float rowsTop = 0.0f) const {
         RowWindow w;
         w.last = limit;
-        // A search result carries a snippet under its row, so the rows are no
-        // longer one height and the arithmetic above does not hold. Searching
-        // is already capped at a viewport by visible_limit, so there is
-        // nothing here to win.
-        if (!uniformHeight) return w;
         if (!parent.has<afterhours::ui::HasScrollView>()) return w;
         const auto& sv = parent.get<afterhours::ui::HasScrollView>();
         const float viewH = sv.viewport_or_zero().y;
-        // Frame one: nothing has been measured yet. Build the lot; the cap
-        // still bounds it, and by frame two there is a viewport to read.
-        if (viewH <= 0.0f) return w;
-
-        // Where the view is ABOUT to be, not only where it is. The offset
-        // eases toward the target after this runs, so the rows between the two
-        // are the ones that would otherwise be missing for a frame. Bounded at
-        // kFlingOverscanRows: a fling of more than a thousand pixels in one
-        // frame is a fling, and one frame of partial fill inside it is not
-        // something a person can see -- whereas a window sized to an unbounded
-        // fling is a fling that costs what the whole list used to.
+        if (viewH <= 0.0f) {
+            // Frame one has no viewport yet. A bounded first screenful is
+            // enough; building the lot is what a 2,000-child parent punishes.
+            w.last = std::min(limit, 60);
+            w.below = static_cast<float>(limit - w.last) * kRowHeight;
+            return w;
+        }
         const float pending =
             std::fabs(sv.scroll_target.y - sv.scroll_offset.y);
         const int overscan =
             kOverscanRows +
             std::min(kFlingOverscanRows,
-                     static_cast<int>(pending / kRowHeight) + 1);
-
-        int first = static_cast<int>(sv.scroll_offset.y / kRowHeight) - overscan;
-        if (first < 0) first = 0;
+                     static_cast<int>(pending / kRowHeight) + 1) +
+            (uniformHeight ? 0 : 6);
+        const float top = sv.scroll_offset.y - rowsTop;
+        int first = static_cast<int>(std::floor(top / kRowHeight)) - overscan;
         int span = static_cast<int>(viewH / kRowHeight) + 2 + 2 * overscan;
         if (span > kMaxWindowRows) span = kMaxWindowRows;
         int last = first + span;
-        if (last > limit) {
-            // At the end of the list the window would otherwise shrink, so the
-            // last screenful of a long list would build fewer rows than every
-            // other screenful of it. Give the span back at the top instead:
-            // the window is then the same size wherever it sits, which is what
-            // makes "how much does a scrolled frame cost" one number and not a
-            // function of where you stopped.
-            last = limit;
-            first = last - span;
-            if (first < 0) first = 0;
-        }
+        first = std::clamp(first, 0, limit);
+        last = std::clamp(last, first, limit);
         w.first = first;
         w.last = last;
         w.above = static_cast<float>(first) * kRowHeight;
@@ -4574,6 +4787,55 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("sb_row_spacer"));
     }
 
+    // The resize handle inside the card's trailing edge: 5 of hit width, a
+    // 1pt line while it's held or focused, arrows moving it 16 (64 with
+    // Shift), and Home returning to 280. The width is the reader's, clamped
+    // by the layout, and it persists in the layout document.
+    bool resizeArmed_ = false;
+    void render_resize_handle(UIContext<InputAction>& ctx, Entity& uiRoot,
+                              LayoutComponent& layout, AppComponent& app) {
+        const auto& r = layout.sidebar;
+        const float x = r.x + r.width - 5.0f;
+        auto handle = button(ctx, mk(uiRoot, 995),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(5), pixels(r.height)})
+                .with_absolute_position()
+                .with_translate(x, r.y)
+                .with_transparent_bg()
+                .with_cursor(afterhours::ui::CursorType::ResizeH)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_roundness(0.0f)
+                .with_render_layer(9)
+                .with_on_draw_fg([this](RectangleType rc) {
+                    if (!resizeArmed_) return;
+                    afterhours::draw_rectangle(
+                        RectangleType{rc.x + 2.0f, rc.y, 1.0f, rc.height},
+                        theme::accent());
+                })
+                .with_debug_name("sb_resize"));
+        hanabi::a11y::set_name(handle.ent(), "Sidebar width");
+        const bool on = ctx.mouse.pos.x >= x && ctx.mouse.pos.x <= x + 5.0f &&
+                        ctx.mouse.pos.y >= r.y && ctx.mouse.pos.y <= r.y + r.height;
+        if (ctx.mouse.just_pressed) resizeArmed_ = on;
+        if (!ctx.mouse.left_down) resizeArmed_ = false;
+        const auto set_width = [&](float wanted) {
+            layout.sidebarWidth = std::clamp(wanted, 200.0f, 560.0f);
+            const float target = LayoutSystem::expanded_sidebar_width(
+                hanabi::viewport::width(), layout.sidebarWidth, app.groupCount);
+            layout.sidebarAnimWidth = layout.sidebarAnimTarget = layout.sidebarAnimFrom = target;
+            layout.sidebarAnimT = 1.0f;
+            app.layoutDocument.sidebar.width = layout.sidebarWidth;
+        };
+        if (resizeArmed_ && ctx.mouse.left_down) set_width(ctx.mouse.pos.x - r.x);
+        if (ctx.has_focus(handle.ent().id)) {
+            const float step = hanabi::keys::shift_down() ? 64.0f : 16.0f;
+            if (hanabi::keys::pressed(hanabi::keys::kLeft)) set_width(layout.sidebarWidth - step);
+            if (hanabi::keys::pressed(hanabi::keys::kRight)) set_width(layout.sidebarWidth + step);
+            if (hanabi::keys::pressed(hanabi::keys::kHome)) set_width(280.0f);
+        }
+    }
+
     // ---- folder group ----
     // Renders a collapsible folder from the members `SidebarBuckets` filed
     // under this key in its single pass over the catalog. Returns the number
@@ -4589,122 +4851,53 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                       const std::vector<const api::SessionSummary*>& collected,
                       AppComponent& app, const std::string& q, float panelW,
                       bool archivedStyle = false, bool catchAll = false,
-                      bool headerless = false, int cap = kBucketCap) {
-        // A copy, because the sort and the manual row order below mutate it
-        // and the bucket is kept across frames. Reused so the copy costs no
-        // allocation once the catalog has been seen at its largest.
+                      bool headerless = false, int cap = kBucketCap,
+                      const model::ListSection* section = nullptr) {
+        (void)catchAll;
         std::vector<const api::SessionSummary*>& members = members_;
         members.assign(collected.begin(), collected.end());
         const model::FolderState folderState = model::folder_state(
-            members, buckets_.hidden(key),
-            model::catalog_read(app.liveListSeen, app.listError));
-        // A folder with no (matching) members. With an active query this is
-        // what drops non-matching folders out of the tree; without one a
-        // named folder keeps its header and the header says why it is bare.
+            members, 0, model::catalog_read(app.liveListSeen, app.listError));
+        const int total = static_cast<int>(members.size());
+        rowsMatched_ += total;
         if (members.empty()) {
-            rowsRendered_ = 0;  // the row audit, below; nothing was drawn
-            rowsMatched_ = 0;
-            rowsFirst_ = 0;
-            if (q.empty() && !catchAll && !headerless)
-                render_group_header(ctx, parent, base, name, key, folderState,
-                                    archivedStyle ? theme::text_faint()
-                                                  : theme::text_secondary(),
-                                    app, q, panelW);
+            if (!headerless) {
+                const bool collapsed = render_group_header(
+                    ctx, parent, base, name, key, folderState,
+                    theme::text_secondary(), app, q, panelW);
+                listContentY_ += kSbSectionH;
+                if (!collapsed && section != nullptr && !section->emptyNote.empty()) {
+                    div(ctx, mk(parent, base + 195),
+                        ComponentConfig{}
+                            .with_label(section->emptyNote)
+                            .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(36)})
+                            .with_margin(Margin{.left = pixels(8), .top = pixels(0)})
+                                                        .with_transparent_bg()
+                            .with_custom_text_color(theme::text_secondary())
+                            .with_font_size(theme::type::CHROME_BODY)
+                            .with_alignment(TextAlignment::Left)
+                            .with_text_overflow(TextOverflow::Ellipsis)
+                            .with_debug_name("sb_empty_note"));
+                    listContentY_ += 36.0f;
+                }
+            }
             return 0;
         }
-        const int total = static_cast<int>(members.size());
-        const int limit = visible_limit(app, key, total, cap);
-
-        // Per Gabe: do NOT day-bucket. Both named folders and the Recent
-        // catch-all render as a single FLAT list, newest-first. (The old
-        // Today/Yesterday/Prev-week time grouping + render_time_groups were
-        // removed — dead per this decision, ponytail types pass 2026-08-03.)
-        if (catchAll) {
-            // Newest first, ties broken by id.
-            //
-            // The tie-break is not cosmetic. `updated_at` is a whole number of
-            // seconds and a real catalog has plenty of rows sharing one, so
-            // without it the order among tied rows is whatever the sort
-            // algorithm happens to leave -- which means the list can reshuffle
-            // for no reason the user can see, and it means the partial sort
-            // below could legitimately render a DIFFERENT set of rows than the
-            // full sort did. With it the order is a total order: one answer,
-            // independent of how it was reached.
-            // model::sidebar_before: starred first, then newest, then id.
-            // The tie-break and the reason the pin lives in the COMPARATOR
-            // rather than in a partition after the sort are both written up
-            // where it is defined -- the short version is that partial_sort
-            // leaves the tail arbitrary, so a partition could only order the
-            // starred rows it found there by nothing.
-            // Settings > General > Sort threads by: Oldest first swaps the
-            // comparator and nothing else -- the pin still lifts, the prefix
-            // argument below holds for any total order.
-            const auto newestFirst =
-                model::sidebar_order_for(Settings::get().get_sort_order());
-            // Sort only as far as the rows that will be drawn. The list is
-            // capped at roughly two viewports, so at a 2000-session catalog a
-            // full sort ordered 2000 rows to show forty of them, every frame.
-            //
-            // Sorting a prefix is safe against the pinned-row pass that
-            // follows, and the argument is worth writing down because it is
-            // the only thing making this legal: apply_row_order moves the
-            // pinned rows to the front while preserving the relative order of
-            // the rest, and at most `limit` rows are then rendered. If P of
-            // them are pinned, the other limit-P come from the non-pinned
-            // sequence -- whose first limit-P entries all lie inside the
-            // sorted prefix, because the prefix holds `limit` rows and lost at
-            // most P of them to the partition.
-            //
-            // The star is INSIDE this sort rather than after it, so the
-            // argument above is untouched: partial_sort still leaves a
-            // correctly-ordered prefix of `limit`, and the rows the star lifts
-            // are lifted by the comparator, not out of the unsorted tail.
-            hanabi::prof::Scope _psort("sidebar.sort");
-            if (limit < total)
-                std::partial_sort(members.begin(), members.begin() + limit,
-                                  members.end(), newestFirst);
-            else
-                std::sort(members.begin(), members.end(), newestFirst);
-            // Hysteresis holds a row against ACTIVITY overtaking it; a creation
-            // order has no overtaking, so it has nothing to hold.
-            if (!Settings::get().sort_uses_created_at()) {
-                std::vector<const api::SessionSummary*> head(
-                    members.begin(), members.begin() + std::min(limit, total));
-                hanabi::sidebar_hysteresis::apply(
-                    head, hysteresis_[key], capture_clock::inbox_now(),
-                    [](const api::SessionSummary* s) { return s->id; },
-                    [](const api::SessionSummary* s) { return s->updated_at; });
-                std::copy(head.begin(), head.end(), members.begin());
-            }
-        } else if (Settings::get().sort_uses_created_at()) {
-            // A named folder keeps the catalog's activity order by default;
-            // the reference's Sort by applies to every section, so Oldest
-            // first orders it too.
-            std::sort(members.begin(), members.end(),
-                      model::sidebar_order_for(Settings::get().get_sort_order()));
+        // Archived pages fifty at a time; ordinary sections are whole.
+        int limit = total;
+        if (cap < total) {
+            const int pages = std::max(1, sectionPages_[key]);
+            limit = std::min(total, cap * pages);
         }
-        // The rows the user has hand-arranged rise to the top of the group in
-        // the order they were left in; everything else keeps the activity order
-        // just established. A folder with no manual order is untouched here.
-        {
-            auto it = app.rowOrder.find(key);
-            if (it != app.rowOrder.end())
-                model::apply_row_order(members, it->second);
-        }
-        // The list AS DRAWN: parents [0, limit) with their unfolded children
-        // beneath them. The virtual window, the spacers, the scroll extent
-        // and the drop mapping all read this sequence, so a child is a row to
-        // every one of them at once. Rebuilt only when something it depends
-        // on moved -- the folder's members, the sub-agent catalog, or which
-        // parents are open -- never per frame.
+        // The carve already ordered the section. A hand-arranged prefix
+        // still wins inside it, and nothing re-sorts (or holds rows
+        // against activity) here.
+        if (auto it = app.rowOrder.find(key); it != app.rowOrder.end())
+            model::apply_row_order(members, it->second);
         const VisibleKey vk{key, buckets_.rebuilds(), app.subagentCatalogRevision,
                             app.expandedRevision, app.rowOrderRevision, limit,
-                            static_cast<int>(members.size()), q,
-                            hysteresis_[key].reorders,
-                            Settings::get().get_sort_order(),
+                            total, q, 0, Settings::get().get_sort_order(),
                             app.createdAtRevision};
-        // One cache per folder: PINNED and RECENTS both draw every frame,
-        // and a single slot would rebuild on every alternation.
         VisibleCache& vc = visibleByFolder_[key];
         if (!(vk == vc.key)) {
             model::flatten_visible(members, limit, childIndex_,
@@ -4712,10 +4905,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             vc.key = vk;
         }
         visible_ = &vc.rows;
+        const float rowsTop = listContentY_ + (headerless ? 0.0f : kSbSectionH);
         return render_group(ctx, parent, base, name, key, members, app, q,
                             panelW, archivedStyle, headerless, cap, limit,
                             row_window(parent, static_cast<int>(vc.rows.size()),
-                                       q.empty()),
+                                       q.empty(), rowsTop),
                             folderState);
     }
 
@@ -4772,65 +4966,45 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                              theme::Color headColor, AppComponent& app,
                              const std::string& q, float panelW) {
         bool collapsed = app.collapsedFolders.count(key) > 0;
-        // A live search overrides collapse: matches must be visible, so a
-        // matching group auto-expands while filtering (mirrors the mock).
+        // A live search draws sections unfolded without touching the
+        // stored fold.
         if (!q.empty()) collapsed = false;
-
-        // Header row. Right pad is kCountRightPad so the count's right edge
-        // lines up with the smart-view / other-group counts (unified column).
+        // One row by the same template as a thread row, on a 5% band. The
+        // count sits beside the name the way the reference spells it --
+        // "NEEDS YOU (2)" -- rather than in a right-aligned column with a
+        // second, competing claim about what needs you.
+        const theme::Color band = theme::over_opacity(
+            theme::roles().tab_ink, theme::chrome::sidebar(), 0.05);
         auto head = div(ctx, mk(parent, base),
             ComponentConfig{}
-                // A section header is a CLICK TARGET (it folds the section),
-                // so it owes the same minimum as every other control. It
-                // was 26 and never noticed, because the catch-all had no
-                // header until the sections landed.
-                .with_size(ComponentSize{percent(1.0f),
-                                         pixels(hanabi::control::kComfortableHitTarget)})
+                .with_size(ComponentSize{percent(1.0f), pixels(kSbSectionH)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.top = pixels(4),
-                                      .right = pixels(kCountRightPad),
-                                      .bottom = pixels(4), .left = pixels(10)})
-                .with_custom_background(theme::chrome::sidebar())
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_padding(Padding{.right = pixels(8), .left = pixels(8)})
+                .with_custom_background(band)
+                .with_custom_hover_bg(theme::hover_over(band))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_roundness(0.3f)
+                .with_roundness(0.0f)
                 .with_debug_name("folder_head_" + name));
-
-        // Clicking the header toggles collapse for this key. Disabled while a
-        // query is active (results stay pinned open).
         head.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
-        // A Space's header offers Space settings… on right-click.
         if (model::is_space_section(key) && right_pressed_in(ctx, app, head.ent()))
             app.open_view_menu(std::string(kSpaceMenuPrefix) + key.substr(6), ctx.mouse.pos.x,
                                ctx.mouse.pos.y);
-        // A web-app folder's header offers Rename / Delete on right-click.
         if (model::is_web_folder_section(key) && right_pressed_in(ctx, app, head.ent()))
             app.open_view_menu(std::string(kFolderMenuPrefix) + key.substr(7), ctx.mouse.pos.x,
                                ctx.mouse.pos.y);
-        if (q.empty() &&
-            head.ent().get<afterhours::ui::HasClickListener>().down) {
-            if (app.collapsedFolders.count(key)) {
+        if (q.empty() && head.ent().get<afterhours::ui::HasClickListener>().down) {
+            if (app.collapsedFolders.count(key))
                 app.collapsedFolders.erase(key);
-                // Re-expanding a bucket returns it to the CAPPED view: clear
-                // any prior "show all" opt-in so re-opening never dumps the
-                // full wall (defect #2 — progressive disclosure resets on
-                // collapse). The user must click "Show N more…" again to see
-                // the long list. This guarantees no bucket renders its full
-                // body (e.g. 84 rows) just from a header expand — only an
-                // explicit "Show more" does.
-                app.collapsedFolders.erase(more_key(key, moreKeyScratch_));
-            } else {
+            else
                 app.collapsedFolders.insert(key);
-            }
-            // Any explicit per-group toggle drops out of "fold all" mode.
             app.foldAllFolders = false;
+            Settings::get().set_collapsed_sections(std::vector<std::string>(
+                app.collapsedFolders.begin(), app.collapsedFolders.end()));
+            collapsed = app.collapsedFolders.count(key) > 0;
         }
-
-        // Chevron: down = expanded, right = collapsed (drawn triangle; the
-        // atlas has no chevron-right).
         div(ctx, mk(head.ent(), 1),
             ComponentConfig{}
                 .with_label(" ")
@@ -4841,56 +5015,46 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     draw_chevron(rect, collapsed, headColor);
                 })
                 .with_debug_name("folder_chevron"));
-        // Name column: explicit pixel width so the count column starts at the
-        // same x for every group. leftInset = head left pad (10); leadSlot =
-        // the 16px chevron. At narrow widths the trailing count is dropped
-        // (not clamped into an overflow) so the NoWrap header never overflows
-        // + churns solve_violations — see the row width note.
-        //
-        // Count slot sized to its own text plus kAhTextInset and left-aligned,
-        // for the reason spelled out over the smart-view count: right-aligned
-        // text can never be flush (afterhours_gaps.md #84).
-        const float kHeadContent = panelW - 10.0f - kCountRightPad;
-        std::string headCountText =
-            model::folder_count_label(folderState);
-        // "(7)", the reference's own spelling of a section's count
-        // (SidebarSection.headerDetail: `count.map { "(\($0))" }`). The
-        // wordier readings -- "empty", "3 hidden", "2 need you / 9" -- stay
-        // for the states the reference has no equivalent of, because a
-        // number in parentheses cannot say them.
-        if (!headCountText.empty() &&
-            headCountText.find_first_not_of("0123456789") == std::string::npos)
-            headCountText = "(" + headCountText + ")";
-        const float headCountW =
-            std::ceil(theme::text_px(headCountText.c_str(), theme::type::SM)) +
-            kAhTextInset;
-        bool headShowCount = (kHeadContent - 16.0f - 30.0f) >= headCountW;
-        float headNameW = headShowCount
-                              ? (kHeadContent - 16.0f - headCountW)
-                              : (kHeadContent - 16.0f);
-        if (headNameW < 16.0f) headNameW = 16.0f;
+        float used = 16.0f + 6.0f;
+        if (model::is_web_folder_section(key)) {
+            // One of eight colours by the folder id's FNV-1a hash, so a
+            // folder keeps its colour without anyone choosing one.
+            std::uint32_t hash = 2166136261u;
+            for (unsigned char c : key.substr(7)) {
+                hash ^= c;
+                hash *= 16777619u;
+            }
+            static constexpr theme::Color kSwatches[8] = {
+                {105, 184, 230, 255}, {185, 154, 235, 255}, {63, 191, 127, 255},
+                {252, 108, 5, 255},   {241, 78, 83, 255},   {240, 201, 90, 255},
+                {90, 200, 200, 255},  {230, 130, 180, 255}};
+            const theme::Color swatch = kSwatches[hash % 8];
+            div(ctx, mk(head.ent(), 3),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(8), pixels(8)})
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_custom_background(swatch)
+                    .with_corner_radius(2.0f)
+                    .with_debug_name("folder_swatch"));
+            used += 14.0f;
+        }
+        const std::string label = fmtutil::to_upper(name) + " (" +
+                                  std::to_string(folderState.total) + ")";
         div(ctx, mk(head.ent(), 4),
             ComponentConfig{}
-                .with_label(fmtutil::to_upper(std::string(name)))
-                .with_size(ComponentSize{pixels(headNameW), pixels(18)})
+                .with_label(label)
+                .with_size(ComponentSize{pixels(std::max(16.0f, panelW - 16.0f - used)),
+                                         pixels(18)})
+                .with_margin(Margin{.left = pixels(6)})
                 .with_transparent_bg()
                 .with_custom_text_color(headColor)
-                .with_font_size(theme::type::MD)
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_weight(theme::type::EMPHASIS)
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
                 .with_debug_name("folder_name"));
-        if (headShowCount)
-        div(ctx, mk(head.ent(), 2),
-            ComponentConfig{}
-                .with_label(headCountText)
-                .with_size(ComponentSize{pixels(headCountW), pixels(18)})
-                .with_transparent_bg()
-                .with_custom_text_color(folder_count_color(folderState))
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("folder_count"));
-
         return collapsed;
     }
 
@@ -4902,7 +5066,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                      const std::string& name, const std::string& key,
                      const std::vector<const api::SessionSummary*>& members,
                      AppComponent& app, const std::string& q, float panelW,
-                     bool archived, bool headerless, int cap, int limit,
+                     bool archived, bool headerless, int, int limit,
                      const RowWindow& win, const model::FolderState& folderState) {
         if (members.empty()) return 0;
         // Headerless: unfoldered sessions render as a plain flat list with NO
@@ -4915,43 +5079,22 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             bool collapsed = render_group_header(
                 ctx, parent, base, name, key, folderState, headColor, app, q,
                 panelW);
-            // Collapsed: header only, no body rows.
-            if (collapsed) return static_cast<int>(members.size());
+            listContentY_ += kSbSectionH;
+            if (collapsed) {
+                listRowIndex_ += static_cast<int>(visible_->size());
+                return static_cast<int>(members.size());
+            }
         }
 
-        // Defect #2: a single heavy bucket (e.g. real data landing ~92
-        // sessions in "Yesterday") is still a scroll-pit even though it has a
-        // header — the finer time-bucketing MOVED the pile, it didn't SPLIT
-        // it. So within an expanded group we CAP the visible rows at `cap`
-        // and, when there are more, render a "Show N more…" expander
-        // row instead of the full wall. Clicking it flips a per-group "show
-        // all" flag so the user opts into the long list explicitly. This is
-        // the standard chat-app fix and it GUARANTEES no single section
-        // renders a 90-row wall on first open, regardless of how the backend
-        // clusters timestamps.
-        //
-        // `cap` defaults to kBucketCap (named folders / time buckets), but the
-        // headerless catch-all passes a larger, viewport-sized cap so it FILLS
-        // the scroll area with the "Show N more…" button riding at the bottom
-        // (V6) instead of leaving empty space below a fixed ~12-row cap.
-        //
-        // The expanded state is stored in the existing collapsedFolders set
-        // (no new AppComponent field — that component is owned elsewhere) under
-        // a distinct "__more_<key>__" sentinel so it never collides with a
-        // real folder/bucket key or the collapse keys. Presence = expanded.
-        // A live search (q non-empty) shows ALL matches uncapped — the filter
-        // has already narrowed the list and hiding matches behind "show more"
-        // would defeat the search.
         const int total = static_cast<int>(members.size());
-        const bool expandedMore = limit >= total;
-        // For the row audit (HANABI_ROW_AUDIT=1); see the label below. This is
-        // rows BUILT, which since virtualization is the window and not the
-        // cap: the cap is a claim about what the user asked for and the window
-        // is the claim about what the frame costs, and only the second one is
-        // what the audit exists to assert.
-        rowsRendered_ = win.last - win.first;
-        rowsMatched_ = total;
-        rowsFirst_ = win.first;
+        rowsRendered_ += win.last - win.first;
+        if (win.last > win.first && !auditFirstSet_) {
+            rowsFirst_ = listRowIndex_ + win.first;
+            auditFirstSet_ = true;
+        }
+        const int sectionRows = static_cast<int>(visible_->size());
+        listContentY_ += static_cast<float>(sectionRows) * kRowHeight;
+        listRowIndex_ += sectionRows;
 
         int i = 0;
         // ---- drag-to-reorder over the RENDERED band ----------------------
@@ -4996,12 +5139,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_size(ComponentSize{percent(1.0f), pixels(kRowHeight)})
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
-                        .with_padding(Padding{.left = pixels(kChildIndent)})
+
                         .with_transparent_bg()
                         .with_roundness(0.0f)
                         .with_debug_name("child_row_wrap"));
                 const afterhours::EntityID childEnt = render_chat_row(
-                    ctx, wrap.ent(), 1, *s, app, archived, panelW - kChildIndent);
+                    ctx, wrap.ent(), 1, *s, app, archived, panelW, key);
                 if (!haveBand) {
                     auto opt = EntityHelper::getEntityForID(childEnt);
                     if (opt.valid() && opt->has<afterhours::ui::UIComponent>()) {
@@ -5023,7 +5166,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             afterhours::EntityID rowEnt;
             if (snippetScratch_.empty()) {
                 rowEnt = render_chat_row(ctx, parent, rowId, *s, app, archived,
-                                         panelW);
+                                         panelW, key);
             } else {
                 auto wrap = div(ctx, mk(parent, rowId),
                     ComponentConfig{}
@@ -5112,15 +5255,16 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // key so the next frame renders every row. Placed at the TOP of the
         // slot's id range (base + kMoreRowIdOffset) so it never collides with a
         // body row id (base + 1 .. base + total).
-        if (!expandedMore && total > cap) {
-            const int hidden = total - cap;
+        if (limit < total) {
+            const int hidden = total - limit;
+            listContentY_ += kRowHeight;
             auto more = div(ctx, mk(parent, base + kMoreRowIdOffset),
                 ComponentConfig{}
-                    .with_label("Show " + std::to_string(hidden) + " more\xe2\x80\xa6")
+                    .with_label("Show " + std::to_string(hidden) + " more")
                     .with_size(ComponentSize{
                         percent(1.0f),
-                        pixels(hanabi::control::kComfortableHitTarget)})
-                    // V7: align the "Show N more…" label with the thread-row
+                        pixels(kRowHeight)})
+                    // Align the "Show N more" label with the thread-row
                     // TITLE text above it, not the row's left edge. A thread
                     // row's title begins after the row left inset (22px) PLUS
                     // its leading status-glyph slot (kGlyphW = 12px), so its
@@ -5142,9 +5286,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("sb_show_more"));
             more.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
                 [](Entity&) {});
-            if (more.ent().get<afterhours::ui::HasClickListener>().down) {
-                app.collapsedFolders.insert(more_key(key, moreKeyScratch_));
-            }
+            if (more.ent().get<afterhours::ui::HasClickListener>().down)
+                sectionPages_[key] = std::max(1, sectionPages_[key]) + 1;
         }
         return total;
     }
@@ -5223,7 +5366,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                          Entity& parent, int id,
                                          const api::SessionSummary& s,
                                          AppComponent& app, bool archived,
-                                         float panelW) {
+                                         float panelW,
+                                         const std::string& sectionKey = "") {
         hanabi::prof::tick("sidebar.rows_built");
         const SidebarGlyph mark = sidebar_glyph(s);
 
@@ -5237,27 +5381,33 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // identical no matter which of {row, star} currently owns hot.
         // An unhovered row stays plain.
 
-        // Row height is the MEASURED Puffin pitch (kRowHeight = 32). Full
-        // bleed, square corners: the hover wash runs edge to edge.
+        // The wash insets 4 and rounds at 6; the content pads 4 more, so
+        // the mark slot starts at 8 and the title at 34, which is where the
+        // preview crop puts them. A selected row draws stripe at 25% and
+        // hover never stacks on it.
+        bool selected = false;
+        for (const auto& pane : app.panes)
+            if (pane.selectedId == s.id) selected = true;
+        const theme::Color selectedFill =
+            theme::chrome::selected_on(theme::chrome::sidebar());
         auto row = div(ctx, mk(parent, id),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(kRowHeight)})
+                .with_size(ComponentSize{pixels(panelW - 8.0f), pixels(kRowHeight)})
+                .with_margin(Margin{.left = pixels(4), .right = pixels(4)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.top = pixels(6),
-                                      .right = pixels(kCountRightPad),
-                                      .bottom = pixels(6),
-                                      .left = pixels(kRowLeftInset)})
-                .with_custom_background(theme::chrome::sidebar())
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_padding(Padding{.top = pixels(5),
+                                      .right = pixels(8),
+                                      .bottom = pixels(5),
+                                      .left = pixels(4)})
+                .with_custom_background(selected ? selectedFill
+                                                 : theme::Color{0, 0, 0, 0})
+                .with_custom_hover_bg(selected ? selectedFill
+                                               : theme::hover_over(theme::chrome::sidebar()))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
-                // Open on RELEASE, not press. afterhours withholds a click
-                // whose press moved past the drag threshold, but only on the
-                // release test — a press-activated row would have opened the
-                // thread before the drag it was starting could be seen.
                 .with_click_activation(ClickActivationMode::Release)
-                .with_roundness(0.0f)
+                .with_corner_radius(6.0f)
                 .with_debug_name("chat_row"));
         // The row's SESSION identity for a script, as a 2px marker at
         // the row's centre: `click_ui chat_row_id_t2` lands on the row it
@@ -5277,30 +5427,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_ignore_pointer_events()
                 .with_transparent_bg()
                 .with_debug_name("chat_row_id_" + s.id));
-        if (Settings::get().get_thread_colours()) {
-            const hanabi::session_theme::Choice tc =
-                hanabi::session_theme::parse(Settings::get().get_session_theme(s.id));
-            if (!tc.accent.empty()) {
-                const theme::Color bar = theme::accent_color(tc.accent, theme::mode());
-                div(ctx, mk(row.ent(), 98),
-                    ComponentConfig{}
-                        .with_absolute_position()
-                        .with_translate(0.0f, 6.0f)
-                        .with_size(ComponentSize{pixels(3.0f), pixels(kRowHeight - 12.0f)})
-                        .with_custom_background(bar)
-                        .with_roundness(0.5f)
-                        .with_debug_name("thread_colour_" + s.id));
-            }
-        }
-
         bool rowHot = false;
         // Bake the hover wash into the row's BASE fill whenever the pointer is
         // anywhere in the row's subtree, so the fill never flickers as hot moves
         // between the row and its star (see note above).
         {
             rowHot = ctx.mouse_in_subtree(row.ent().id) ||
-                     ctx.mouse_was_in_subtree(row.ent().id);
-            if (rowHot) {
+                     ctx.mouse_was_in_subtree(row.ent().id) ||
+                     hanabi::test_hooks::force_hover("row:" + s.id);
+            if (rowHot && !selected) {
                 if (row.ent().has<afterhours::HasColor>())
                     row.ent()
                         .get<afterhours::HasColor>()
@@ -5316,7 +5451,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // thread opened over it). Capture the row-click now, but only actually
         // open below IF the star wasn't the thing clicked this frame.
         bool rowClicked = pointer_click(ctx, row.ent());
-        bool starClicked = false;
         // The row announces its children too, for a reader who never
         // reaches the small chevron: "<title>, 3 sub-agents, collapsed".
         {
@@ -5372,13 +5506,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_font_size(FontSize::Small)
                     .with_roundness(0.0f)
-                    .with_on_draw_fg([mark, rowHot,
+                    .with_on_draw_fg([mark,
                                       failed = s.tag == api::ThreadTag::Failed,
                                       moment = row_moment(s, mark, s.tag == api::ThreadTag::Failed)](RectangleType rect) {
-                        draw_mark(rect, mark,
-                                  rowHot ? theme::hover_over(theme::chrome::sidebar())
-                                         : theme::chrome::sidebar(),
-                                  failed, moment);
+                        draw_mark(rect, mark, theme::chrome::sidebar(), failed, moment);
                     })
                     .with_debug_name("row_glyph"));
         } else {
@@ -5416,117 +5547,46 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
 
-        // Title colour: ONE near-white for every live row. Puffin does not
-        // encode attention in a title's brightness — measured, every row in the
-        // reference list is (238,238,247) — so the previous
-        // secondary/primary/faint split was a hanabi invention that also read
-        // as three fonts. Attention still shows in the glyph. Only the
-        // deliberately de-emphasized families stay faint.
+        // One ink for every live title; unread goes bold and archived mutes.
+        // There's no face, star, colour bar or "N new" on an ordinary row:
+        // unread is a trailing stripe dot, counts stay fixed while the
+        // title truncates, and the age reads now/Nm/Nh/Nd forever.
+        const int unread = s.muted ? 0
+                                   : hanabi::read_cursor::unread_count(
+                                         s.last_seq, Settings::get().get_read_seq(s.id));
         theme::Color titleColor = theme::text_primary();
-        if (archived) titleColor = theme::text_faint();
-        // The row being dragged reads as lifted off the list — faint, the way a
-        // semi-transparent row would, so the eye follows the drop line instead.
+        if (archived) titleColor = theme::text_secondary();
         if (app.rowDrag.live && app.rowDrag.sessionId == s.id)
-            titleColor = theme::text_faint();
+            titleColor = theme::text_secondary();
 
-        // Title height matches the row's content box (row 32 − top/bottom
-        // pad 6 = 20) so the label's own vertical-centering lands the text on
-        // the row's true center — otherwise a child shorter than the content
-        // box lets fontstash's ascent/descent asymmetry push the glyphs low,
-        // and the (full-row) highlight bg looks off-center against the text.
-        //
-        // Width is in PIXELS, not percent(1.0): afterhours has no flex-grow
-        // (afterhours_gaps.md #18), so a percent(1.0f) title in this NoWrap row
-        // means 100% of the row and would overflow past its siblings.
-        // Columns, in order:
-        //   glyph slot   kGlyphW  (leading status indicator — always drawn)
-        //   title        (sized in px — takes the remaining width)
-        //   count slot   (only on a row that has sub-agents)
-        // and, OUT OF FLOW and over the title's tail, the star.
-        //
-        // NO TIMESTAMP. Puffin's rows carry no time at all, so the column is
-        // gone — see the commit message for what that costs the reader.
-        //
-        // WIDTH MATH / no-overflow (defect: layout-warn spam +
-        // solve_violations churn). The columns are fixed-px in a NoWrap row,
-        // so if glyph+title+star ever exceeds the row content box the row
-        // overflows EVERY frame — afterhours logs a wrap/overflow warning AND
-        // runs solve_violations (up to 10 iters) trying to resolve it, a real
-        // per-frame drag. This hit hard through the collapse tween (280->52
-        // sweeps every intermediate width). So instead of a fixed reserve plus
-        // a title floor that can exceed the box, we FIT the columns to the box:
-        // keep the title at a sane minimum and DROP the optional trailing
-        // columns when they would not fit, rather than overflow.
-        //
-        // THE STAR IS NOT A COLUMN. It used to be one — 18px reserved on every
-        // row whether or not anything was ever drawn in it, so that the row
-        // would not reflow when the pointer arrived. That reserve came out of
-        // the title, on all twenty rows, forever, to serve an affordance that
-        // is invisible at rest; measured against the reference it is the whole
-        // of hanabi's title-width deficit, and it truncated three of the
-        // reference's twenty titles a word or two early. Puffin reserves
-        // nothing here: SessionRowView's trailing items are all conditional
-        // and it has no star at all. So the star is now an absolutely
-        // positioned child (afterhours skips those in flow), floating over the
-        // title's trailing edge on the rows that draw one, and the title gets
-        // the full column back. Nothing reflows on hover either — an absolute
-        // child cannot move its siblings, which is a stronger guarantee than
-        // the reserved slot gave.
-        const float kRowPad = kRowLeftInset + kCountRightPad;
-        const float kStarW = 18.0f;       // the floating star's own box
-        const float kBellW = 18.0f;       // trailing mute slot, left of the star
-        const float kTitleMin = 40.0f;    // title floor before dropping columns
-        float rowContent = panelW - kRowPad;
-        if (rowContent < kGlyphW + 10.0f) rowContent = kGlyphW + 10.0f;
-        bool showStar = (rowContent - kGlyphW - kTitleMin) >= kStarW;
-        // The mute mark is claimed ONLY by a thread that is actually muted.
-        // Reserving it on every row the way the star slot is reserved would tax
-        // ~18px off every title in the list for an affordance almost no row
-        // uses. Muting is on the row's context menu instead, so nothing appears
-        // on hover and no row reflows; a muted row pays for its own mark.
-        bool showBell =
-            s.muted && (rowContent - kGlyphW - kTitleMin) >= kBellW;
-        // The sub-agent count is claimed only by a thread that HAS sub-agents,
-        // and it is measured to its own text rather than given a fixed column
-        // — the same bargain the mute mark strikes, for the same reason. A
-        // fixed slot wide enough for "1/3" would have taken ~20px off every
-        // title in the list to serve the third of rows that spawn anything,
-        // and a row of ellipsized titles is a worse list than one without
-        // counts. A bare "1" costs ~6px, on its own row, and nothing else
-        // moves. Checked LAST so it is the first column dropped as the
-        // sidebar narrows (the collapse tween sweeps 280 -> 52 and every
-        // intermediate width has to fit without overflowing).
-        std::string countLabel = ecs::model::sub_agent_label(s);
-        bool unreadCount = false;
-        if (countLabel.empty()) {
-            const int unread = hanabi::read_cursor::unread_count(
-                s.last_seq, Settings::get().get_read_seq(s.id));
-            if (unread > 0) {
-                countLabel = hanabi::read_cursor::unread_label(unread) + " new";
-                unreadCount = true;
-            }
-        }
-        float countW = 0.0f;
-        if (!countLabel.empty()) {
-            countW = std::ceil(theme::text_px(countLabel.c_str(),
-                                              count_font_px())) +
-                     kAhTextInset;
-            if ((rowContent - kGlyphW - kTitleMin -
-                 (showBell ? kBellW : 0.0f)) < countW)
-                countW = 0.0f;
-        }
-        bool showCount = countW > 0.0f;
-        float reserved = kGlyphW + (showBell ? kBellW : 0.0f) + countW;
-        float rowTitleW = rowContent - reserved;
-        if (rowTitleW < 16.0f) rowTitleW = 16.0f;  // never zero/negative
-        // Ellipsize to the title column's width. At ROW size (12.5px) an avg
-        // proportional glyph is ~6.0px; budget at /6.1. The label widget also
-        // hard-clips at its pixel width, so a hair-generous char budget just
-        // lets the text use the full column instead of ellipsizing early.
-        // A thread this client created untitled, while the server may still
-        // be naming it, draws the pending label instead of the untitled
-        // fallback (kt-jko9; the reference's GeneratedTitleWait).
-        const std::string_view rowTitle =
+        const std::string age =
+            Settings::get().get_show_timestamps()
+                ? (s.updated_at > 0
+                       ? ecs::model::sidebar_age(s.updated_at, capture_clock::inbox_now())
+                       : std::string("\xe2\x80\x93"))
+                : std::string();
+        const float ageW = age.empty() ? 0.0f
+                                       : std::ceil(theme::text_px(age.c_str(), count_font_px())) +
+                                             kAhTextInset;
+        const std::string countLabel = ecs::model::sub_agent_label(s);
+        // The count column is fixed while it draws, so ages line up down
+        // the list instead of chasing each row's digits.
+        const float countW = countLabel.empty() ? 0.0f : 52.0f;
+        const bool showPin = s.starred && sectionKey != "pinned";
+        const bool showArchive = archived && childIndex_.count_for(s.id) == 0;
+        float trailing = ageW + countW;
+        if (unread > 0) trailing += 22.0f;
+        if (showPin) trailing += 20.0f;
+        if (s.muted) trailing += 20.0f;
+        if (showArchive) trailing += 20.0f;
+        // Title wins at narrow widths: trailing marks drop before the
+        // title falls under a readable floor.
+        const float contentW = panelW - 8.0f - 4.0f - 8.0f;
+        if (contentW - kGlyphW - 6.0f - trailing < 40.0f) trailing = ageW;
+        const float rowTitleW =
+            std::max(16.0f, contentW - kGlyphW - 6.0f - trailing);
+        const bool marksFit = trailing > ageW || unread == 0;
+        const std::string_view rawTitle =
             app.generatedTitleWait.is_pending(
                 s.id, s.title,
                 std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -5534,163 +5594,105 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .count())
                 ? std::string_view(api::generated_title_wait::kPendingLabel)
                 : display_title_view(s.title);
-        div(ctx, mk(row.ent(), 2),
-            ComponentConfig{}
-                .with_label(fit_to_width(rowTitle,
-                                         theme::type::LIST_ROW,
-                                         rowTitleW - kRowTitlePad -
-                                             (showCount ? kCountTextPad : 0.0f)))
-                .with_size(ComponentSize{pixels(rowTitleW - kRowTitleLead),
-                                        pixels(20)})
-                .with_margin(Margin{.left = pixels(kRowTitleLead)})
+        const std::string_view rowTitle =
+            model::display_title_without_hide_prefix(rawTitle);
+        {
+            ComponentConfig cfg = ComponentConfig{}
+                .with_label(fit_to_width(rowTitle, theme::type::LIST_ROW,
+                                         rowTitleW - kAhTextInset))
+                .with_size(ComponentSize{pixels(rowTitleW), pixels(18)})
+                .with_margin(Margin{.left = pixels(6)})
                 .with_transparent_bg()
                 .with_custom_text_color(titleColor)
                 .with_font_size(theme::type::LIST_ROW)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
-                .with_debug_name("row_title"));
-
-        // Per-row relative timestamp: a small, faint, right-aligned age
-        // ("2h","3d","Jul 28"). Now the RIGHTMOST column (star sits to its
-        // left â star/time swapped per Gabe). Fixed-width slot sized in
-        // pixels (gap #18). Empty label (unknown/future updated_at) => the slot
-        // renders blank but still reserves its width, keeping row layout stable.
-        // Star affordance: shown when the row is HOVERED, or always when the
-        // thread is already starred (so starred state stays visible at rest).
-        // Uses was_hot (previous frame's hot id) since the current frame's hot
-        // state isn't resolved until after this render pass. A starred row shows
-        // a filled accent star; a hovered-unstarred row shows a faint hollow
-        // star to toggle; an unhovered-unstarred row shows nothing.
-        // Subtree, not the row entity alone: the star child owns hot while the
-        // pointer is on it, and the affordance must not blink out from under
-        // the cursor.
-        bool rowHovered = ctx.mouse_was_in_subtree(row.ent().id) ||
-                          ctx.mouse_in_subtree(row.ent().id) ||
-                          // Test-only: force one row's hover (e.g. to capture
-                          // the star-on-hover affordance headlessly). No-op
-                          // unless HANABI_TEST_HOVER=row:<sessionId>.
-                          hanabi::test_hooks::force_hover("row:" + s.id);
-
-        // The muted mark, immediately left of the star, on muted rows only.
-        // Clickable, so the one row that shows it also offers the one-click way
-        // out; muting in the first place is a row-menu item.
+                .with_debug_name("row_title");
+            if (unread > 0)
+                cfg.with_font_weight(afterhours::colors::FontWeight::Bold);
+            div(ctx, mk(row.ent(), 2), cfg);
+        }
         bool bellClicked = false;
-        if (showBell) {
+        if (marksFit && unread > 0)
+            div(ctx, mk(row.ent(), 4),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(22), pixels(18)})
+                    .with_transparent_bg()
+                    .with_on_draw_fg([](RectangleType rc) {
+                        afterhours::draw_ring_segment(
+                            rc.x + rc.width * 0.5f, rc.y + rc.height * 0.5f, 0.0f,
+                            hanabi::viewport::px(5.0f), 0.0f, 360.0f, 28, theme::accent());
+                    })
+                    .with_debug_name("row_unread_dot"));
+        const auto trailing_mark = [&](int mid, const char* icon, const char* dbg) {
+            div(ctx, mk(row.ent(), mid),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(20), pixels(18)})
+                    .with_transparent_bg()
+                    .with_on_draw_fg([icon](RectangleType rc) {
+                        hanabi::icons::draw_at(icon, rc.x + rc.width * 0.5f,
+                                               rc.y + rc.height * 0.5f, 11.0f,
+                                               theme::text_secondary());
+                    })
+                    .with_debug_name(dbg));
+        };
+        if (marksFit && showPin) trailing_mark(3, "pin", "row_pin");
+        if (marksFit && s.muted) {
             const std::string mid = s.id;
             auto bell = button(ctx, mk(row.ent(), 5),
                 ComponentConfig{}
                     .with_label(" ")
-                    .with_size(ComponentSize{pixels(18), pixels(20)})
+                    .with_size(ComponentSize{pixels(20), pixels(18)})
                     .with_transparent_bg()
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_roundness(0.0f)
-                    .with_on_draw_fg([](RectangleType r) {
-                        draw_mute_mark(r, theme::text_secondary());
+                    .with_on_draw_fg([](RectangleType rc) {
+                        draw_mute_mark(rc, theme::text_secondary());
                     })
                     .with_debug_name("row_muted"));
+            hanabi::a11y::set_name(
+                bell.ent(), "Muted \xe2\x80\x94 this thread updates here but posts no notifications");
             if (bell.ent().has<afterhours::HasColor>())
-                bell.ent().get<afterhours::HasColor>().skip_hover_override =
-                    true;
+                bell.ent().get<afterhours::HasColor>().skip_hover_override = true;
             if (bell) {
                 app.requestToggleMute = mid;
-                bellClicked = true;  // suppress the row's open-thread this frame
+                bellClicked = true;
             }
         }
-
-        // ---- The star, floating over the title's trailing edge -------------
-        // Absolutely positioned, so it takes no width from the title and can
-        // move nothing when it appears. It lands where the old reserved slot
-        // used to sit — immediately left of the count — so the column reads
-        // the same as before to anyone who was used to it.
-        //
-        // It paints its own 18px of row fill before the glyph. A floating
-        // affordance over a left-aligned label WILL land on the tail of a long
-        // title, and a star sharing pixels with a "g" is unreadable; the chip
-        // is the row's own current background, so it reads as the title having
-        // made room rather than as a box over it.
-        if (showStar && (s.starred || rowHovered)) {
-            theme::Color starColor =
-                s.starred ? theme::accent() : theme::text_faint();
-            const bool rowHot = ctx.mouse_in_subtree(row.ent().id) ||
-                                ctx.mouse_was_in_subtree(row.ent().id);
-            const theme::Color chip = rowHot
-                ? theme::hover_over(theme::chrome::sidebar())
-                : theme::chrome::sidebar();
-            std::string sid = s.id;
-            auto star = button(ctx, mk(row.ent(), 3),
-                ComponentConfig{}
-                    .with_label(" ")
-                    .with_size(ComponentSize{pixels(kStarW), pixels(20)})
-                    .with_absolute_position(
-                        pixels(panelW - kCountRightPad - countW - kStarW),
-                        pixels(6.0f))
-                    // No background of its own (and no hover-bg box): the star
-                    // is a bare affordance that sits in the row, NOT a boxed
-                    // button. transparent lets the row's own fill show through
-                    // so only the glyph is visible. skip_hover_override keeps
-                    // even that transparent fill from being tinted on hover.
-                    .with_transparent_bg()
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_roundness(0.0f)
-                    .with_on_draw_fg([starColor, chip,
-                                      st = s.starred](RectangleType r) {
-                        afterhours::draw_rectangle(
-                            RectangleType{r.x, r.y, r.width, r.height}, chip);
-                        // Star sits toward the right of its slot but with a
-                        // deliberate GAP before the count column to its right
-                        // (Gabe: "add padding between the star and time").
-                        const float cx = r.x + r.width - 13.0f;
-                        const float cy = r.y + r.height * 0.5f - 1.0f;
-                        if (!hanabi::icons::draw_at(
-                                "star", cx, cy, 12.0f, starColor)) {
-                            afterhours::draw_text(st ? "\xe2\x98\x85"
-                                                     : "\xe2\x98\x86",
-                                                  cx - 6.0f, cy - 6.0f, 12.0f,
-                                                  starColor);
-                        }
-                    })
-                    .with_debug_name("row_star"));
-            // Keep the star's own fill from ever washing on hover (belt +
-            // suspenders with transparent_bg): the row carries the hover wash.
-            if (star.ent().has<afterhours::HasColor>())
-                star.ent().get<afterhours::HasColor>().skip_hover_override =
-                    true;
-            if (star) {
-                app.requestToggleStar = sid;
-                starClicked = true;  // suppress the row's open-thread this frame
-            }
-        }
-
-        // The sub-agent count: how many threads this one spawned, and how many
-        // are still working. RIGHTMOST, in the slot the removed relative-time
-        // column used to hold — the reference draws it flush to the row's
-        // right edge, and it is data rather than an affordance, so it belongs
-        // outside the star the way the timestamp did.
-        //
-        // A plain div, not a button: the count is a fact about the row, and
-        // making it clickable would give the row a second hit target that
-        // steals hot from it (the star already costs one).
-        if (showCount) {
+        if (marksFit && showArchive) trailing_mark(6, "archive", "row_archived_mark");
+        if (marksFit && !countLabel.empty()) {
             const bool live = ecs::model::sub_agents_live(s);
-            theme::Color countColor = (live || unreadCount) ? theme::accent() : theme::text_faint();
-            if (archived) countColor = theme::text_faint();
-            div(ctx, mk(row.ent(), 6),
+            const float textW =
+                std::ceil(theme::text_px(countLabel.c_str(), count_font_px())) + kAhTextInset;
+            spacer_x(ctx, row.ent(), 7, std::max(0.0f, countW - textW - 10.0f));
+            div(ctx, mk(row.ent(), 8),
                 ComponentConfig{}
                     .with_label(countLabel)
-                    .with_size(ComponentSize{pixels(countW), pixels(20)})
+                    .with_size(ComponentSize{pixels(textW + 10.0f), pixels(18)})
                     .with_transparent_bg()
-                    .with_custom_text_color(countColor)
+                    .with_custom_text_color(live && !archived ? theme::accent()
+                                                              : theme::text_secondary())
                     .with_font_size(count_font_px())
-                    // LEFT, not Right — see kAhTextInset. The slot is sized to
-                    // the text plus that inset, so left-aligning puts the
-                    // digits flush against the slot's (and the row's) right
-                    // edge, which is what right-aligning could not do.
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
-                    .with_debug_name(unreadCount ? "row_unread_count" : "row_subagent_count"));
+                    .with_debug_name("row_subagent_count"));
+        } else if (countW > 0.0f && marksFit) {
+            spacer_x(ctx, row.ent(), 7, countW);
         }
+        if (!age.empty())
+            div(ctx, mk(row.ent(), 10),
+                ComponentConfig{}
+                    .with_label(age)
+                    .with_size(ComponentSize{pixels(ageW), pixels(18)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(count_font_px())
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_debug_name("row_age"));
 
         // Right-click opens the row's context menu at the cursor. Always
         // offered now: Archive is machine-local, so the menu has an item to
@@ -5706,7 +5708,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
         // Apply the deferred row-open: open the thread on a row click UNLESS the
         // star was what got clicked (starring must not also open the thread).
-        if (rowClicked && !starClicked && !bellClicked && !foldClicked) {
+        if (rowClicked && !bellClicked && !foldClicked) {
             const bool modified = hanabi::keys::cmd_or_ctrl_down() || hanabi::keys::shift_down();
             if (app.bulk.selecting || modified) {
                 auto& b = app.bulk;
@@ -5727,9 +5729,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (std::getenv("HANABI_DUMP") && (rowClicked || ctx.mouse.just_released) &&
             ctx.mouse_was_in_subtree(row.ent().id))
             std::fprintf(stderr,
-                         "row click: %s rowClicked=%d star=%d bell=%d fold=%d down=%d hot=%d "
+                         "row click: %s rowClicked=%d bell=%d fold=%d down=%d hot=%d "
                          "active=%d focus=%lld\n",
-                         s.id.c_str(), rowClicked ? 1 : 0, starClicked ? 1 : 0, bellClicked ? 1 : 0,
+                         s.id.c_str(), rowClicked ? 1 : 0, bellClicked ? 1 : 0,
                          foldClicked ? 1 : 0,
                          row.ent().get<afterhours::ui::HasClickListener>().down ? 1 : 0,
                          ctx.is_hot(row.ent().id) ? 1 : 0, ctx.is_active(row.ent().id) ? 1 : 0,

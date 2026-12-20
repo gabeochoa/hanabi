@@ -85,17 +85,20 @@ struct InboxTriageSystem : afterhours::System<UIContext<InputAction>> {
                 app->sessionSearchIndex = 0;
                 break;
             case Command::GoHome:
-                app->view = SmartView::Home;
+                app->sidebarPanel = "home";
+                Settings::get().set_sidebar_panel("home");
                 app->savedViewId.clear();
                 Settings::get().set_selected_view("");
                 break;
             case Command::GoPinned:
-                app->view = SmartView::Starred;
+                app->sidebarPanel = "pinned";
+                Settings::get().set_sidebar_panel("pinned");
                 app->savedViewId.clear();
                 Settings::get().set_selected_view("");
                 break;
             case Command::GoArchived:
-                app->view = SmartView::Archived;
+                app->sidebarPanel = "archived";
+                Settings::get().set_sidebar_panel("archived");
                 app->savedViewId.clear();
                 Settings::get().set_selected_view("");
                 break;
