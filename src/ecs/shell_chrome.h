@@ -92,9 +92,17 @@ inline SmokeTexture& smoke_texture() {
 // The pool lives for the process and only starts when a windowed frame
 // first asks for a field, so a headless capture doesn't carry threads it
 // never uses.
-inline hanabi::background::FieldWorker& field_worker() {
-    static hanabi::background::FieldWorker worker;
+inline hanabi::background::FieldWorker*& field_worker_slot() {
+    static hanabi::background::FieldWorker* worker = nullptr;
     return worker;
+}
+inline hanabi::background::FieldWorker& field_worker() {
+    auto*& worker = field_worker_slot();
+    if (worker == nullptr) worker = new hanabi::background::FieldWorker();
+    return *worker;
+}
+inline void recycle_field(std::vector<unsigned char> buffer) {
+    if (auto* worker = field_worker_slot()) worker->recycle(std::move(buffer));
 }
 
 inline void install_smoke(SmokeTexture& cache,
@@ -106,7 +114,7 @@ inline void install_smoke(SmokeTexture& cache,
         // new one a frame would cycle the image and sampler pools at the
         // display's cadence, which is why this waited for the API.
         if (afterhours::update_texture_rgba(cache.tex, made.pixels)) {
-            field_worker().recycle(std::move(made.pixels));
+            recycle_field(std::move(made.pixels));
             return;
         }
     }
@@ -119,7 +127,7 @@ inline void install_smoke(SmokeTexture& cache,
     cache.tex = tex;
     cache.w = made.w;
     cache.h = made.h;
-    field_worker().recycle(std::move(made.pixels));
+    recycle_field(std::move(made.pixels));
 }
 
 // The backdrop field, at the texel size its scene can afford, moving at

@@ -144,3 +144,17 @@ finishing still wakes a frame at once through async_ready's ready-edge on
 the collect future. The `streamCollecting` bool is no longer a
 per-frame pending_future wake. Gate: `zig build thinking-idle-gate`
 (thinking arm ~20 frames, no thinking/pending_future IdleWhy entry).
+
+2026-12-20: an animated backdrop is active work, and it wasn't. It had no
+signal, so it rode the 2 fps pulse behind a half-second texture step, and
+the sidebar fold had the same hole in miniature -- the toggle lands after
+the layout system, so a fold that hadn't started asked for no frames and
+sat still for half a second before jumping. Both are signals now, and the
+active interval has headroom under two display periods, because at
+exactly two, jitter held the active cadence to about 46 presented fps.
+The idle numbers above are unchanged for a still window: Off, reduced
+motion, a hidden window and an inactive app all keep the 2 fps pulse, and
+a headless run's clock is pinned, which is why the idle gates still read
+what they read. What changed is that a visible, active window with a
+moving backdrop redraws at 60 fps and pays for it. docs/perf/BACKDROP.md
+has the measurements and what that costs.

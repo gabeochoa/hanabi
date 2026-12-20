@@ -34,6 +34,9 @@ INVARIANTS = ["AFTER_HOURS_UI_SINGLE_COLLECTION", "AFTERHOURS_DEFAULT_TEXT_INSET
 HAND_DEFINE_OK = {"tests/unit/test_input_pipeline.cpp", "tests/e2e/test_e2e.cpp"}
 VARIANTS = {
     "AFTER_HOURS_USE_METAL": {"src/build_config.h", "src/ui/decode_to_fit.h",
+                              # The backdrop texture only exists on Metal;
+                              # other backends draw the flat canvas.
+                              "src/ecs/shell_chrome.h",
                               "tests/vendor_probes/sokol_backend_smoke.mm"},
     "HANABI_GPU_ACCOUNTING": {"src/build_config.h", "src/util/gpu_mem.h", "src/util/soak.h"},
     "HANABI_ENABLE_TLS": {"src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp",
