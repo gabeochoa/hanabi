@@ -60,6 +60,7 @@ CLASS = {
     "user_text_scale": ("settings", "user_text_size"),
     "assistant_text_scale": ("settings", "assistant_text_size"),
     "line_spacing": ("settings", "line_spacing"),
+    "text_scale": ("settings", "text_size"),
     "transcript_width_choice": ("settings", "transcript_width"),
     "context_detail": ("settings", "context_detail"),
     "disclosure_chips_open": ("settings", "disclosure_chips"),
@@ -125,9 +126,6 @@ CLASS = {
     "window_width": ("ui_state", "window frame"),
     "window_height": ("ui_state", "window frame"),
     "sidebar_collapsed": ("ui_state", "sidebar collapse button"),
-    # View zoom (Zoom In / Out / Actual palette commands), like a window
-    # size: a view adjustment, not a hidden preference.
-    "text_scale": ("ui_state", "Zoom commands"),
     "settings_pane": ("ui_state", "sheet reopens on its last pane"),
     "selected_view": ("ui_state", "last-selected view"),
     "split_open": ("ui_state", "split controls"),
@@ -159,6 +157,7 @@ CLASS = {
     # --- internal: bookkeeping, not a user preference ---
     "pins_migrated_to_web": ("internal", "one-time migration marker"),
     "visual_migration": ("internal", "one-time migration marker"),
+    "appearance_file_applied": ("internal", "the last appearance value seen in .settings.json or an imported layout, so an unchanged file can't undo a change made in the app"),
 }
 
 

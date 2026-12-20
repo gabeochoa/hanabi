@@ -54,6 +54,7 @@
 #include "../api/disk_cache.h"
 #include "surface_tabs.h"
 #include "../settings.h"
+#include "../text_zoom.h"
 #include "../util/prof.h"
 #include "../version.h"
 #include "../native_extras.h"  // hanabi::os_is_dark_mode (System theme)
@@ -1420,6 +1421,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "font") render_font_row(ctx, parent, app);
         else if (id == "font_weight") render_font_weight_row(ctx, parent, app);
         else if (id == "line_spacing") render_line_spacing_row(ctx, parent, app);
+        else if (id == "text_size") render_text_size_row(ctx, parent, app);
         else if (id == "icon_set") render_icon_set_row(ctx, parent, app);
         else if (id == "palette") render_palette_row(ctx, parent, app);
         else if (id == "user_font") render_user_font_row(ctx, parent, app);
@@ -4453,6 +4455,28 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                          auto& s = Settings::get();
                          s.set_line_spacing(dir < 0 ? hanabi::line_spacing::stepped_down(s.get_line_spacing())
                                                     : hanabi::line_spacing::stepped_up(s.get_line_spacing()));
+                     });
+    }
+
+
+    // The whole reading size, which the zoom commands used to own alone.
+    // A reader whose text sat at 90% could see that it was smaller and
+    // nowhere what it was, and a settings file can now write the value,
+    // so the sheet has to be able to show it and move it back.
+    void render_text_size_row(UIContext<InputAction>& ctx, Entity& parent,
+                              AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 780, "Text size", "settings_text_size");
+        const double scale = Settings::get().get_text_scale();
+        const int percent = static_cast<int>(std::lround(scale * 100.0));
+        real_stepper(ctx, parent, 781, std::to_string(percent) + "%",
+                     scale > hanabi::text_zoom::kMin,
+                     scale < hanabi::text_zoom::kMax, "settings_text_size",
+                     [](int dir) {
+                         auto& s = Settings::get();
+                         s.set_text_scale(dir < 0
+                                              ? hanabi::text_zoom::zoomed_out(s.get_text_scale())
+                                              : hanabi::text_zoom::zoomed_in(s.get_text_scale()));
                      });
     }
 

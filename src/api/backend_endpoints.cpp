@@ -155,13 +155,90 @@ BackendSettings parse_backend_settings(const std::string& text,
     if (!root.is_object()) return fail("the top level must be an object");
     for (const auto& [key, value] : root.items()) {
         (void)value;
-        if (key != "default_endpoint" && key != "endpoints" && key != "layout_file")
+        if (key != "default_endpoint" && key != "endpoints" &&
+            key != "layout_file" && key != "theme" &&
+            key != "background_kind" && key != "shader_preset" &&
+            key != "text_scale" && key != "icon_theme" &&
+            key != "per_thread_themes")
             return fail("unknown top-level key \"" + key + "\"");
     }
     if (root.contains("layout_file")) {
         if (!root.at("layout_file").is_string())
             return fail("\"layout_file\" must be a string path, or empty");
         out.layout_file = root.at("layout_file").get<std::string>();
+    }
+
+    // Appearance (appearance_overrides.h). Read before the endpoints, so
+    // it survives a refusal there, and dropped a key at a time rather
+    // than refusing the file: the reader gets their backend and the keys
+    // that made sense, plus one sentence about the one that didn't. No
+    // sentence repeats a value, here or anywhere else in this parser.
+    {
+        namespace look = hanabi::appearance_file;
+        const auto refuse = [&](const std::string& what) {
+            if (out.appearance_error.empty())
+                out.appearance_error = where(path, what);
+        };
+        const auto choice = [&](const char* key, const char* allowed,
+                                std::optional<std::string> (*read)(std::string_view),
+                                std::optional<std::string>& dst) {
+            if (!root.contains(key)) return;
+            if (!root.at(key).is_string()) {
+                refuse(std::string("\"") + key + "\" must be a string");
+                return;
+            }
+            dst = read(root.at(key).get<std::string>());
+            if (!dst)
+                refuse(std::string("\"") + key +
+                       "\" isn't a look this client files; it takes " + allowed);
+        };
+        choice("theme", "night, day, system, classic or win95",
+               look::app_theme, out.appearance.theme);
+        choice("background_kind", "shader, solid, photo or off",
+               look::background_kind, out.appearance.background_kind);
+        choice("shader_preset",
+               "smoke, gradient, glow, aurora, lava, lavaLamp, embers or off",
+               look::shader_preset, out.appearance.shader_preset);
+        choice("icon_theme", "normal or mm3", look::icon_theme,
+               out.appearance.icon_theme);
+        if (root.contains("text_scale")) {
+            if (!root.at("text_scale").is_number())
+                refuse("\"text_scale\" must be a number, where 1 is the stock size");
+            else if (const double scale = root.at("text_scale").get<double>();
+                     look::text_scale_in_range(scale))
+                out.appearance.text_scale = scale;
+            else
+                refuse("\"text_scale\" must be between 0.7 and 2.0, where 1 "
+                       "is the stock size and 0.9 is ninety percent");
+        }
+        if (root.contains("per_thread_themes")) {
+            if (!root.at("per_thread_themes").is_object()) {
+                refuse("\"per_thread_themes\" must be an object of thread id "
+                       "to theme");
+            } else {
+                std::map<std::string, std::string> threads;
+                for (const auto& [id, value] :
+                     root.at("per_thread_themes").items()) {
+                    if (id.empty() || id.size() > 512 || !value.is_string()) {
+                        refuse("\"per_thread_themes\" has an entry that isn't "
+                               "a thread id and a theme name; the rest still "
+                               "apply");
+                        continue;
+                    }
+                    const auto picked =
+                        look::thread_theme(value.get<std::string>());
+                    if (!picked) {
+                        refuse("\"per_thread_themes\" names a theme this "
+                               "client doesn't file; a thread takes night, "
+                               "day, classic, win95 or inherit, and the rest "
+                               "still apply");
+                        continue;
+                    }
+                    threads[id] = *picked;
+                }
+                out.appearance.per_thread_themes = std::move(threads);
+            }
+        }
     }
     if (!root.contains("endpoints") || !root.at("endpoints").is_array())
         return fail("\"endpoints\" must be an array");

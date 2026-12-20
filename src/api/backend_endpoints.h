@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "../appearance_overrides.h"
 #include "agentcloud_auth.h"
 #include "client.h"
 
@@ -62,6 +63,14 @@ struct BackendSettings {
     // where another program keeps its state. It survives a refusal elsewhere
     // in the file, because a typo in an endpoint shouldn't also cost a window.
     std::string layout_file;
+    // Appearance the reader wrote in the same file (appearance_overrides.h).
+    // A layout carries windows and nothing about how they looked, so this is
+    // how a setup comes across whole. It survives a refusal in an endpoint
+    // for the same reason the layout does, and a bad appearance key is
+    // dropped on its own with `appearance_error` saying so, because a typo
+    // in a theme name shouldn't cost anybody their backend.
+    hanabi::appearance_file::Overrides appearance;
+    std::string appearance_error;  // plain, value-free, first one only
 
     [[nodiscard]] const BackendEndpoint* find(const std::string& id) const;
 };

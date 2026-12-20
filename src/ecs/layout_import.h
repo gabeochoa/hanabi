@@ -50,6 +50,7 @@
 #include <vector>
 
 #include "../../vendor/nlohmann/json.hpp"
+#include "../appearance_overrides.h"
 #include "layout_json.h"
 
 namespace ecs::model {
@@ -676,6 +677,28 @@ inline void sidebar_state(const json& in, LayoutImport& out, bool onlyUnstated,
     };
     return {settled(window->info.frame->width, fallbackWidth),
             settled(window->info.frame->height, fallbackHeight)};
+}
+
+
+// The per-thread themes a document stored on its items, for the looks this
+// client actually files. Every stored name stays on its item either way,
+// so a theme that arrives in a later build is still there to read; what
+// doesn't happen is a name nobody filed turning into a nearby palette.
+// Conversations and chats only, because furniture wears the app theme.
+[[nodiscard]] inline std::map<std::string, std::string> imported_thread_themes(
+    const LayoutDocument& doc) {
+    std::map<std::string, std::string> out;
+    for (const auto& [id, item] : doc.items) {
+        if (item.kind != "session" && item.kind.rfind("metachat", 0) != 0)
+            continue;
+        if (!item.extra.is_object() || !item.extra.contains("theme") ||
+            !item.extra["theme"].is_string())
+            continue;
+        if (const auto choice = hanabi::appearance_file::stored_thread_theme(
+                item.extra["theme"].get<std::string>()))
+            out[id] = *choice;
+    }
+    return out;
 }
 
 }  // namespace ecs::model

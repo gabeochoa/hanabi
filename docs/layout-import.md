@@ -41,7 +41,8 @@ sidebar state beside it. What comes across:
 - windows, their frames, focus, and whether a window has a sidebar
 - nested splits on both axes, with their fractions
 - Multiplex groups as tabs, with their names and their own strips inside
-- tab order, every strip's selection, stored titles and themes
+- tab order, every strip's selection, stored titles, and the stored theme
+  names below
 - sessions, surfaces with their payloads (a chat room stays that room), new
   conversations, empty cells, and the closed stack with where each node came
   from
@@ -84,3 +85,68 @@ changing the document, and saving Hanabi's own store twice, the source's bytes
 and time haven't moved. A path that turns out to be Hanabi's own layout store
 is refused as an external import, symlinks included, because that's the one
 path a save would legitimately write.
+
+## The look doesn't come with the windows
+
+A layout document says where the windows were and almost nothing about how
+they looked. The theme, the backdrop, the text size and the icons live with
+each client's own preferences, so pointing `layout_file` at another client's
+layout opens the right windows in this client's own appearance. That's not
+the import losing something; the file never had it.
+
+The same `.settings.json` is where the look goes, in this client's own words:
+
+```json
+{
+  "layout_file": "~/somewhere/layout-document.json",
+  "theme": "night",
+  "background_kind": "shader",
+  "shader_preset": "lavaLamp",
+  "text_scale": 0.9,
+  "icon_theme": "mm3",
+  "per_thread_themes": {
+    "one-thread-id": "day",
+    "another-thread-id": "win95"
+  },
+  "endpoints": [ ... ]
+}
+```
+
+| Key | What it takes |
+|---|---|
+| `theme` | `night` or `dark`, `day` or `light`, `system`, `classic`, `win95` |
+| `background_kind` | `shader`, `solid`, `photo`, `off` |
+| `shader_preset` | `smoke`, `gradient`, `glow`, `aurora`, `lava` or `lavaLamp`, `embers`, `off` |
+| `text_scale` | A number from 0.7 to 2.0, where 1 is the stock size and 0.9 is ninety percent |
+| `icon_theme` | `normal`, `mm3` |
+| `per_thread_themes` | Thread id to `night`, `day`, `classic`, `win95`, or `inherit` to clear that thread's own theme |
+
+Night and Day are the filed dark and light rows Hanabi already draws, and a
+thread painted Day inside a Night window gets its own rail, tabs, header and
+ground while the bed and sidebar stay Night. A name Hanabi doesn't file isn't
+approximated from a nearby palette: the key is dropped, a toast says which
+one and what it takes, and the backend and the other keys still apply. Window
+transparency isn't a key at all, because the window is opaque and there's no
+opacity or blur for a number to set. Settings > Appearance says so too,
+rather than leaving a reader to wonder.
+
+### Which one wins
+
+A value in the file applies once, when it's new or when you edit it. Change
+the same thing in Settings afterwards and that change stands, relaunch after
+relaunch, until the file changes again. Hanabi keeps a record of the last
+value it saw for each key and each thread, which is what makes the rule
+possible: editing one thread's theme can't reapply another's, and removing
+a key undoes nothing, it only makes the program forget it saw one.
+
+Two edges are worth knowing. The background kind and the shader preset share
+one stored backdrop, so whichever you edited last is the one that shows; if
+both move at once, the kind says what the backdrop is. And a layout does
+store a theme name on some conversations, so Hanabi draws the ones it files
+under the same once-per-value rule, unless `per_thread_themes` names that
+thread. The file you wrote on purpose outranks somebody else's document.
+
+Settings > Appearance shows and changes these same values, including a Text
+size row the zoom commands used to own alone. There's no second copy to keep
+in step, because the file folds into Hanabi's own store at startup instead of
+layering over it at draw time.

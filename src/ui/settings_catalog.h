@@ -276,7 +276,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 93> kRows{{
+inline constexpr std::array<Row, 94> kRows{{
     // General is down to what belongs to the app itself. The eleven rows
     // that used to sit here are filed under the pane a reader would look in.
     {"compress_runs", Pane::General, "Fold unattended work into one line",
@@ -309,6 +309,9 @@ inline constexpr std::array<Row, 93> kRows{{
      "bold regular light emphasis heavier thinner", Origin::Device, "Typeface"},
     {"line_spacing", Pane::Appearance, "Line spacing",
      "line spacing height leading gap dense airy loose tight percent lines",
+     Origin::Device, "Typeface"},
+    {"text_size", Pane::Appearance, "Text size",
+     "text size scale zoom percent bigger smaller reading window 90",
      Origin::Device, "Typeface"},
     {"palette", Pane::Appearance, "Theme",
      "palette theme dark light system named preview appearance colour color "
@@ -571,7 +574,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 27> kGaps{{
+inline constexpr std::array<Gap, 28> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log",
      "There is no Smart log surface to enable yet.", "smart log nodes", Badge::NotBuilt},
     {"gap_login", Pane::General, "Open Hanabi at login",
@@ -589,6 +592,9 @@ inline constexpr std::array<Gap, 27> kGaps{{
     {"gap_interface_size", Pane::Appearance, "Interface size",
      "Chrome follows the window zoom; there is no separate step to pick.",
      "interface size zoom chrome scale", Badge::NotBuilt},
+    {"gap_window_transparency", Pane::Appearance, "Window transparency",
+     "The window is opaque. There is no opacity or blur behind it to set.",
+     "window transparency opacity blur translucent see through", Badge::NotBuilt},
     {"gap_chips", Pane::Composer, "Chips one at a time",
      "The strip shows what a conversation offers. Only the disclosure master can be switched.",
      "chips strip model folder nodes harness presets compare dictation collapsed",

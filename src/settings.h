@@ -2,6 +2,7 @@
 
 #include <afterhours/src/singleton.h>
 
+#include "appearance_overrides.h"
 #include "shortcuts.h"
 #include "global_hotkeys.h"
 #include "ui/session_sound.h"
@@ -161,6 +162,26 @@ struct Settings {
     // Theme mode: "dark" (default) or "light".
     const std::string& get_theme() const;
     void set_theme(const std::string& mode);
+
+    // Appearance from the local .settings.json (appearance_overrides.h),
+    // folded into this store rather than layered over it at draw time.
+    // The rule is one sentence: a value in the file applies once, when
+    // it's new or when somebody edits it, and a later change in the app
+    // then stands until the file changes again. What makes that possible
+    // is a record of the last value seen for each key -- one entry per
+    // key and per thread, so editing one thread's theme can't reapply
+    // another's. Removing a key forgets it without undoing anything.
+    //
+    // Answers whether anything moved, store included.
+    bool apply_appearance_file(
+        const hanabi::appearance_file::Overrides& file);
+    // Theme names an imported layout stored on its items, already read
+    // into this store's spelling and only for looks this client files.
+    // The same once-per-value rule, with its own record, and a thread the
+    // settings file names is the settings file's to decide.
+    bool apply_imported_thread_themes(
+        const std::map<std::string, std::string>& stored,
+        const hanabi::appearance_file::Overrides& file);
 
     // UI font family and emphasis weight. Client-local only; persisted like
     // theme so both survive relaunch.
@@ -848,6 +869,9 @@ struct Settings {
     std::map<std::string, int> tool_fold_;
     std::map<std::string, int> sound_override_;
     std::map<std::string, std::string> session_theme_;
+    // The last appearance value seen from outside this store, per key.
+    // Bookkeeping for apply_appearance_file, not a preference anybody sets.
+    std::map<std::string, std::string> appearance_file_applied_;
     bool thread_colours_ = true;
     std::map<std::string, std::vector<std::string>> starred_turns_;
     // Preference slots (see getters). Defaults mirror the web defaults.
