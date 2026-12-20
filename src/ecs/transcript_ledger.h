@@ -1144,6 +1144,17 @@ class TranscriptLedgers {
         auto found = slots_.find(key);
         if (found != slots_.end()) found->second.ledger.mark_dirty(row);
     }
+    // Every slot whose key ends with `suffix`: fold state is a fact about a
+    // message, so a row dirtied in one view of a session is dirty in the
+    // other view an imported duplicate may be showing. Slots are a handful
+    // per visible pane, so the walk is the cheap half of the toggle.
+    void mark_dirty_ending_with(const std::string& suffix, std::size_t row) {
+        for (auto& kv : slots_)
+            if (kv.first.size() >= suffix.size() &&
+                kv.first.compare(kv.first.size() - suffix.size(),
+                                 suffix.size(), suffix) == 0)
+                kv.second.ledger.mark_dirty(row);
+    }
     std::size_t slots() const { return slots_.size(); }
     std::size_t total_rows() const {
         std::size_t n = 0;

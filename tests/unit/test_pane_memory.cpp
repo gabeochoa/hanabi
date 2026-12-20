@@ -529,6 +529,50 @@ static void test_the_render_cache_holds_every_visible_pane() {
     CHECK(cache.get("m1", 500.0f, 490.0f, "pane 0") != nullptr);
 }
 
+// One session in two panes is two views and one draft. The normal UI keeps
+// a tab unique, but an imported layout may allow duplicates, and the scroll
+// state used to ride the thread's key: one ledger at two widths, one latch
+// stepped with two offsets, one minimap drag between two rails.
+static void test_two_views_of_one_session_do_not_share_scroll_state() {
+    std::printf("test_two_views_of_one_session_do_not_share_scroll_state\n");
+    using ecs::model::transcript_view_key;
+    const std::string left = transcript_view_key("tb1", 0, "thread-a");
+    const std::string right = transcript_view_key("tb2", 1, "thread-a");
+    CHECK(left != right);
+    // A cell keeps its strip when a split shifts its index, so it keeps its
+    // view; a different thread in the same strip is a different view.
+    CHECK(transcript_view_key("tb1", 5, "thread-a") == left);
+    CHECK(transcript_view_key("tb1", 0, "thread-b") != left);
+    // No layout yet: the index stands in, and can't collide with a strip id.
+    CHECK(transcript_view_key("", 1, "thread-a") !=
+          transcript_view_key("", 0, "thread-a"));
+    CHECK(transcript_view_key("", 1, "thread-a") !=
+          transcript_view_key("1", 1, "thread-a"));
+
+    ecs::model::PaneStateStore store;
+    auto& a = store.touch(left);
+    auto& b = store.touch(right);
+    a.latch.follow = false;
+    a.minimapDrag.armed = true;
+    a.unreadFirst = 7;
+    CHECK(b.latch.follow);
+    CHECK(!b.minimapDrag.armed);
+    CHECK(b.unreadFirst == -1);
+    // The draft is still the thread's, whichever pane typed it.
+    store.touch(ecs::model::pane_key(0, "thread-a")).replyDraft = "half a reply";
+    CHECK(store.touch(ecs::model::pane_key(1, "thread-a")).replyDraft ==
+          "half a reply");
+
+    // The ledger and the render cache take the same view key, so a fold
+    // toggle dirties both views of the session and no other thread's.
+    ecs::model::TranscriptLedgers ledgers;
+    ledgers.slot(left, 2).set_slack_below(11.0f);
+    ledgers.slot(right, 2).set_slack_below(22.0f);
+    CHECK(ledgers.slots() == 2);
+    CHECK(ledgers.slot(left, 2).slack_below() == 11.0f);
+    CHECK(ledgers.slot(right, 2).slack_below() == 22.0f);
+}
+
 int main() {
     std::printf("=== test_pane_memory ===\n");
     test_pane_state_is_bounded();
@@ -545,6 +589,7 @@ int main() {
     test_a_wrapped_entry_serves_its_interval();
     test_render_cache_is_still_bounded();
     test_the_render_cache_holds_every_visible_pane();
+    test_two_views_of_one_session_do_not_share_scroll_state();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

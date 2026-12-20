@@ -563,6 +563,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (&pane == &app.panes[i]) return static_cast<int>(i);
         return 0;
     }
+    // This pane's view of a thread (pane_state.h): the ledger, the render
+    // cache and the scroll state all take this key, and nothing the composer
+    // owns does.
+    static std::string view_key(const AppComponent& app, const Pane& pane,
+                                const std::string& id) {
+        return model::transcript_view_key(pane.layoutTabs,
+                                          pane_index(app, pane), id);
+    }
 
     // ---- Per-pane widget names (afterhours_gaps.md #147) -------------------
     // A scroll view is reachable from outside this app ONLY by its debug name
@@ -740,7 +748,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             sv.scroll_offset.y = pinnedY;
             hanabi::set_scroll_target_y(sv, pinnedY);
             model::FollowMemory& latch = seeded_latch(model::pane_states().touch(
-                model::pane_key(pane_index(app, pane), pane.openSession->summary.id)));
+                view_key(app, pane, pane.openSession->summary.id)));
             latch.follow = true;  // asking for the bottom means following it
             model::note_follow_pinned(latch, sv.scroll_offset.y,
                                       sv.scroll_target.y);
@@ -4997,7 +5005,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (action(7, "", "pane_header_jump", "Jump to start")) {
             pane.scrollTopPending = true;
             seeded_latch(model::pane_states().touch(
-                model::pane_key(pane_index(app, pane), sum.id))).follow = false;
+                view_key(app, pane, sum.id))).follow = false;
         }
     }
 
@@ -5204,7 +5212,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         probe_drawn_turns();
         hanabi::text_select::begin_frame();
         render_cache().reset_for_thread(
-            model::pane_key(pane_index(app, pane), pane.openSession->summary.id),
+            view_key(app, pane, pane.openSession->summary.id),
             app.active_pane_count());
 
         // Measured here, RENDERED further down: the rollup is the first thing
@@ -5272,7 +5280,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // entry we just touched is the most-recently-used one, so the two
         // touch() calls further down cannot evict it.
         model::PaneState& mark =
-            model::pane_states().touch(model::pane_key(pane_index(app, pane), openId0));
+            model::pane_states().touch(view_key(app, pane, openId0));
         const int64_t lastRead = Settings::get().get_last_read(openId0);
         const int64_t readSeq = Settings::get().get_read_seq(openId0);
         // Recomputed when the thread is first seen, and again if messages were
@@ -5309,7 +5317,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         lf.titles_epoch = app.threadTitlesEpoch;
 
         const std::string paneKey =
-            model::pane_key(pane_index(app, pane), pane.openSession->summary.id);
+            view_key(app, pane, pane.openSession->summary.id);
         model::TranscriptLedger& led =
             model::transcript_ledgers().slot(paneKey, app.active_pane_count());
         led.counters().reset();
@@ -5634,7 +5642,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // transcripts in one frame without their follow/scroll state clobbering
         // each other. Each pane's curId indexes its own latch.
         model::PaneState& mem =
-            model::pane_states().touch(model::pane_key(pane_index(app, pane), curId));
+            model::pane_states().touch(view_key(app, pane, curId));
         model::FollowMemory& latch = seeded_latch(mem);
         // A reference, because the minimap rail below is handed the latch and
         // breaks it when a drag scrubs backwards.
@@ -14741,14 +14749,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const Pane* pane = painting_pane();
         if (pane == nullptr || !pane->openSession) return;
         const std::string& id = pane->openSession->summary.id;
-        for (int paneIndex = 0; paneIndex < 2; ++paneIndex) {
-            const std::string key = model::pane_key(paneIndex, id);
-            if (messageIndex < 0)
-                model::transcript_ledgers().mark_all_dirty();
-            else
-                model::transcript_ledgers().mark_dirty(
-                    key, static_cast<std::size_t>(messageIndex));
+        if (messageIndex < 0) {
+            model::transcript_ledgers().mark_all_dirty();
+            return;
         }
+        // Both views of a duplicated session, however many panes hold it.
+        // The old loop asked pane_key for panes 0 and 1, which was the same
+        // thread key twice and no other pane at all.
+        model::transcript_ledgers().mark_dirty_ending_with(
+            std::string(1, '\x1f') + id,
+            static_cast<std::size_t>(messageIndex));
     }
 
     bool is_folded(const api::Message& m, int index, int lineCount,

@@ -1,0 +1,30 @@
+# An imported layout may put one session in two panes, and each pane then
+# scrolls on its own.
+#
+# The ledger, the render cache and the scroll state all rode the thread's
+# key, so these two panes anchored against each other's column width, took
+# turns resetting one ledger, and stepped one follow latch twice a frame
+# with two offsets. The draft is still the thread's; a view isn't.
+#
+# The panes get different shares on purpose: at equal widths a shared ledger
+# can look almost right, and the width is half the bug.
+#
+# NOTE: expect_no_text takes a BARE single word.
+#
+# settings: {"window_width":1400,"window_height":860,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_LAYOUT_FILE=tests/fixtures/layout/duplicated-session.json
+
+wait_frames 80
+require_thread rbig
+expect_text "Here's the breakdown for step 39:"
+expect_no_text #0:
+
+# Wheel the left pane well up. The right pane stays at the end, which is why
+# the newest step is still on screen after it.
+assert_ui transcript_scroll x=50
+mouse_move 300 400
+wait_frames 5
+scroll_wheel 0 60
+wait_frames 30
+assert_ui jump_to_bottom hidden=false
+expect_text "Here's the breakdown for step 39:"
