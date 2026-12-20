@@ -484,7 +484,7 @@ static void test_a_huge_pile_is_crossed_by_its_span() {
     // Anchor at the pile's tail end (a y inside its last pixels) resolves to
     // the lead, not a follower, and the rows after it.
     const float yEnd = led.top_of(200) + led.geom(200).total() - 1.0f;
-    Anchor mid = led.anchor_at(yEnd, [&](std::size_t i) { return t.id_of(i); });
+    Anchor mid = led.anchor_at(yEnd);
     CHECK(mid.row == 200);
     c = frame(led, t, mut, f, mid, 600.0f, &w);
     CHECK(c.visited < 80);
@@ -660,7 +660,7 @@ static void test_pile_boundary_regressions() {
                                        [&](std::size_t i) { return h.measure(i, 700.0f); });
     CHECK(led2.counters().rows_visited <= 6);
     CHECK(w2.last == h.msgs.size());
-    Anchor back = led2.anchor_at(150.0f, [&](std::size_t i) { return h.id_of(i); });
+    Anchor back = led2.anchor_at(150.0f);
     CHECK(back.row == 4001);
 
     // Prepend that joins a tool run: the old lead becomes a follower and
@@ -869,7 +869,7 @@ static void test_slack_above_and_below_keep_the_edges_honest() {
     led.set_slack_below(28.0f);   // the trailing pad
     // HOME: the viewport top sits ABOVE row 0 by the panel's height, not at
     // row 0 -- the panel is on screen.
-    a = led.anchor_at(-44.0f, [&](std::size_t i) { return t.id_of(i); });
+    a = led.anchor_at(-44.0f);
     CHECK(a.row == 0 && std::fabs(a.offset + 44.0f) < 0.01f);
     frame(led, t, mut, f, a, viewH, &w);
     CHECK(std::fabs(w.viewport_top + 44.0f) < 0.01f);
@@ -898,7 +898,7 @@ static void test_slack_above_and_below_keep_the_edges_honest() {
     frame(led, t, mut, f, follow, viewH, &w);
     CHECK(std::fabs(led.scroll_for(follow, viewH) - s1) < 0.01f);
     // A wheel notch up from the bottom moves by exactly the notch.
-    Anchor up = led.anchor_at(s1 - 30.0f, [&](std::size_t i) { return t.id_of(i); });
+    Anchor up = led.anchor_at(s1 - 30.0f);
     frame(led, t, mut, f, up, viewH, &w);
     CHECK(std::fabs(led.scroll_for(up, viewH) - (s1 - 30.0f)) < 0.01f);
 }
@@ -995,6 +995,54 @@ static void test_classified_beyond_reindex_saturates() {
     CHECK(c.classified_beyond_reindex() == 0);
 }
 
+// Closing a tab can restore the pane underneath from the transcript
+// cache's 20-message tail while its ledger still describes the longer
+// copy it drew before. The anchor is read before sync, from last frame's
+// geometry, so asking the current list for that row's id reads past its
+// end -- measured as row 30 of 20 messages, with the freed memory read
+// as a std::string length. The ledger's own key is the identity, and it
+// still resolves to the same message in the shorter list.
+static void test_anchor_survives_a_shorter_transcript() {
+    std::printf("test_anchor_survives_a_shorter_transcript\n");
+    FakeThread t;
+    for (int i = 0; i < 40; ++i)
+        t.msgs.push_back({"m" + std::to_string(i), 1, 100.0f});
+    TranscriptLedger led;
+    LedgerFacts f = facts_at(700.0f);
+    Anchor a;
+    a.id = "m30";
+    a.row = 30;
+    LedgerWindow w;
+    frame(led, t, reset_mut(1), f, a, 600.0f, &w);
+    Anchor stale = led.anchor_at(led.top_of(30) + 10.0f);
+    CHECK(stale.row == 30);
+    CHECK(stale.id == "m30");
+    // The cache's tail: the same thread, twenty messages, m30 now at 10.
+    t.msgs.erase(t.msgs.begin(), t.msgs.begin() + 20);
+    frame(led, t, reset_mut(2), f, stale, 600.0f, &w);
+    CHECK(led.rows() == 20);
+    CHECK(led.resolve(stale) == 10);
+
+    // The same shrink with an update noted before the reset: sync must not
+    // classify the old row against the shorter list on its way there.
+    ecs::model::TranscriptMutationLog log;
+    log.push(TranscriptMutation{2, 3, TranscriptMutationKind::Update, 19, 1});
+    log.push(TranscriptMutation{3, 4, TranscriptMutationKind::Reset, 0, 0});
+    t.msgs.erase(t.msgs.begin(), t.msgs.begin() + 10);
+    bool pastEnd = false;
+    led.sync(t.msgs.size(), log, f,
+             [&](std::size_t i) {
+                 pastEnd = pastEnd || i >= t.msgs.size();
+                 return t.classify(std::min(i, t.msgs.size() - 1));
+             },
+             [&](std::size_t i) {
+                 pastEnd = pastEnd || i >= t.msgs.size();
+                 return t.id_of(std::min(i, t.msgs.size() - 1));
+             });
+    CHECK(!pastEnd);
+    CHECK(led.rows() == 10);
+}
+
 int main() {
     test_pinned_bottom_top_is_the_clamped_top_not_the_total();
     std::printf("=== test_transcript_ledger ===\n");
@@ -1014,6 +1062,7 @@ int main() {
     test_slack_above_and_below_keep_the_edges_honest();
     test_classified_beyond_reindex_saturates();
     test_an_unchanged_frame_reuses_its_window();
+    test_anchor_survives_a_shorter_transcript();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

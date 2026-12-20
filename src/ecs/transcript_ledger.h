@@ -331,6 +331,19 @@ class TranscriptLedger {
             while (k < entries.size() && entries[k].base_revision != revision_) ++k;
             if (k == entries.size()) {
                 reset = true;  // history fell off the log
+            } else if (std::any_of(entries.begin() + static_cast<std::ptrdiff_t>(k),
+                                   entries.end(),
+                                   [](const TranscriptMutation& m) {
+                                       return m.kind ==
+                                              TranscriptMutationKind::Reset;
+                                   })) {
+                // A reset anywhere ahead makes every earlier note a
+                // description of a list that no longer exists. Applying an
+                // update for row 35 before reaching the reset that replaced
+                // 40 messages with a cached 20 would classify past the end
+                // of the current list, which is the anchor crash one step
+                // later. Rebuild from what is actually here.
+                reset = true;
             } else {
                 for (; k < entries.size() && !reset; ++k) {
                     const TranscriptMutation& m = entries[k];
@@ -498,8 +511,17 @@ class TranscriptLedger {
     // exactly where the gesture asked in exact space rather than where an
     // estimate happened to put a row. Bounded search: a jump into deep
     // history finds no exact row nearby and anchors on the estimate.
-    template <class IdOf>
-    Anchor anchor_at(float scrollY, IdOf&& id_of) const {
+    // The id comes from the ledger's own keys, never from the caller's
+    // current message list. This read happens BEFORE sync, on last frame's
+    // geometry, and the list may have shrunk since: closing a Settings tab
+    // restored a pane from the transcript cache's 20-message tail while its
+    // ledger still held 40 rows, the anchor landed on row 30, and copying
+    // messages[30].id turned freed memory into a std::string length. That
+    // is a bad_alloc or a length_error depending on what the memory held,
+    // with resident memory perfectly ordinary either way. The key the row
+    // was synced with is also the right identity: resolve() finds that
+    // message wherever the shorter list put it.
+    Anchor anchor_at(float scrollY) const {
         Anchor a;
         if (rows_.empty()) return a;
         a.row = visible_row_at(scrollY);
@@ -512,7 +534,7 @@ class TranscriptLedger {
             }
         }
         a.offset = scrollY - index_.prefix(a.row);
-        a.id = id_of(a.row);
+        if (a.row < keys_.size()) a.id = keys_[a.row];
         return a;
     }
     // Where `a` is now: by id, else by its remembered row shifted by what the
