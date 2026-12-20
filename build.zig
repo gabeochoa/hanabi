@@ -501,7 +501,13 @@ pub fn build(b: *std.Build) void {
     // and optimisation is stated per source group (-O2 app, -O0 unit tests,
     // -O2 perf), the way the makefile did it.
 
-    const opt = b.option(u8, "opt", "App optimisation level (0-3; default 2, the makefile's OPT)") orelse 2;
+    const sanitize = b.option(bool, "sanitize", "AddressSanitizer + UndefinedBehaviorSanitizer on the app, the scripted-UI harness and every test (default false; see docs/SANITIZERS.md for the toolchain this Mac needs)") orelse false;
+    // A sanitized app defaults to -O1 rather than -O2: the optimiser at -O2
+    // inlines and reorders enough that a report's line is often a neighbour
+    // of the fault, and -O0 makes the harness too slow to fuzz with. An
+    // explicit -Dopt still wins, because somebody asking for -O2 reports is
+    // asking what the shipped optimisation does.
+    const opt = b.option(u8, "opt", "App optimisation level (0-3; default 2, or 1 under -Dsanitize=true)") orelse (if (sanitize) @as(u8, 1) else @as(u8, 2));
     const openssl_prefix = detectOpenSsl(b);
     const tls = b.option(bool, "tls", "Link OpenSSL for https backends (default: on when `brew --prefix openssl@3` resolves)") orelse (openssl_prefix != null);
     // `zig build` reports a C translation unit's diagnostics only when it
@@ -524,7 +530,7 @@ pub fn build(b: *std.Build) void {
     // stay on full -g, where they are -O0 and a debugger can use all of it.
     const full_debug = b.option(bool, "full-debug", "Full DWARF for the optimised app as well (-g: variables and types in lldb, a slower build)") orelse false;
     // An unoptimised app is one somebody means to sit in with a debugger.
-    const debug_flag: []const u8 = if (full_debug or opt == 0) "-g" else "-gline-tables-only";
+    const debug_flag: []const u8 = if (full_debug or opt == 0 or sanitize) "-g" else "-gline-tables-only";
     if (tls and openssl_prefix == null) {
         std.debug.print("-Dtls=true but `brew --prefix openssl@3` resolved nothing; install openssl@3 or build with -Dtls=false\n", .{});
         std.process.exit(2);
@@ -599,6 +605,7 @@ pub fn build(b: *std.Build) void {
         .tls = if (tls) openssl_prefix else null,
         .e2e = false,
         .werror = werror,
+        .sanitize = sanitize,
         .debug_flag = debug_flag,
         .branding_dir = branding_dir,
         .stamp_define = stamp_define,
@@ -615,6 +622,7 @@ pub fn build(b: *std.Build) void {
         .tls = if (tls) openssl_prefix else null,
         .e2e = true,
         .werror = werror,
+        .sanitize = sanitize,
         .debug_flag = debug_flag,
         .branding_dir = branding_dir,
         .stamp_define = stamp_define,
@@ -658,6 +666,7 @@ pub fn build(b: *std.Build) void {
             .opt_flag = opt_flag,
             .tls = if (tls) openssl_prefix else null,
             .werror = werror,
+            .sanitize = sanitize,
             .debug_flag = debug_flag,
             .branding_dir = branding_dir,
         });
@@ -869,6 +878,7 @@ const AppOpts = struct {
     tls: ?[]const u8,
     e2e: bool,
     werror: bool,
+    sanitize: bool,
     debug_flag: []const u8,
     branding_dir: std.Build.LazyPath,
     stamp_define: []const u8,
@@ -885,6 +895,21 @@ const AppOpts = struct {
 // header edit rebuilds exactly the objects that include it.
 const cxx = "clang++";
 
+// One spelling, used at compile and link for every target, because half a
+// sanitized program is worse than none: an uninstrumented object can walk
+// straight through the redzone an instrumented one is watching, and the
+// report then blames whoever touches the wreckage next.
+// -fno-sanitize-recover=all makes the first undefined behaviour the last
+// thing the process does. UBSan's default is to print and carry on, which in
+// a harness run means a PASS line under a real fault -- the exact shape of
+// evidence this build exists to stop producing.
+const sanitize_flags = [_][]const u8{
+    "-fsanitize=address,undefined",
+    "-fno-sanitize-recover=all",
+    "-fsanitize-address-use-after-scope",
+    "-fno-omit-frame-pointer",
+};
+
 fn appFlags(b: *std.Build, opts: AppOpts) []const []const u8 {
     var f = std.ArrayList([]const u8).empty;
     f.append(b.allocator, cxx_std) catch @panic("oom");
@@ -892,6 +917,7 @@ fn appFlags(b: *std.Build, opts: AppOpts) []const []const u8 {
     f.appendSlice(b.allocator, &app_warnings) catch @panic("oom");
     f.appendSlice(b.allocator, &.{ "-include", b.pathFromRoot("src/build_config.h") }) catch @panic("oom");
     if (opts.werror) f.append(b.allocator, "-Werror") catch @panic("oom");
+    if (opts.sanitize) f.appendSlice(b.allocator, &sanitize_flags) catch @panic("oom");
     if (opts.tls) |prefix| f.appendSlice(b.allocator, &.{ "-DHANABI_ENABLE_TLS", b.fmt("-I{s}/include", .{prefix}) }) catch @panic("oom");
     return f.items;
 }
@@ -900,8 +926,9 @@ fn appIncludes(b: *std.Build) []const []const u8 {
     return b.dupeStrings(&.{ "-isystem", b.pathFromRoot("vendor"), "-isystem", b.pathFromRoot("vendor/afterhours/vendor") });
 }
 
-fn appLinkFlags(b: *std.Build, tls: ?[]const u8) []const []const u8 {
+fn appLinkFlags(b: *std.Build, tls: ?[]const u8, sanitize: bool) []const []const u8 {
     var f = std.ArrayList([]const u8).empty;
+    if (sanitize) f.appendSlice(b.allocator, &sanitize_flags) catch @panic("oom");
     f.appendSlice(b.allocator, &.{ "-L", b.pathFromRoot(".") }) catch @panic("oom");
     for (frameworks) |fw| f.appendSlice(b.allocator, &.{ "-framework", fw }) catch @panic("oom");
     if (tls) |prefix| f.appendSlice(b.allocator, &.{ b.fmt("-L{s}/lib", .{prefix}), "-lssl", "-lcrypto", "-framework", "Security" }) catch @panic("oom");
@@ -1013,13 +1040,14 @@ fn makeApp(b: *std.Build, opts: AppOpts) std.Build.LazyPath {
         f.append(b.allocator, opts.stamp_define) catch @panic("oom");
         for (app_stamp_source) |src| objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, .by_extension)) catch @panic("oom");
     }
-    return linkExecutable(b, b.fmt("{s}.exe", .{opts.name}), objects.items, appLinkFlags(b, opts.tls));
+    return linkExecutable(b, b.fmt("{s}.exe", .{opts.name}), objects.items, appLinkFlags(b, opts.tls, opts.sanitize));
 }
 
 const TestOpts = struct {
     opt_flag: []const u8,
     tls: ?[]const u8,
     werror: bool,
+    sanitize: bool,
     debug_flag: []const u8,
     branding_dir: std.Build.LazyPath,
 };
@@ -1051,12 +1079,18 @@ fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
                 .tls = opts.tls,
                 .e2e = false,
                 .werror = opts.werror,
+                .sanitize = opts.sanitize,
                 .debug_flag = opts.debug_flag,
                 .branding_dir = opts.branding_dir,
                 .stamp_define = "",
             })) catch @panic("oom");
-            link.appendSlice(b.allocator, appLinkFlags(b, opts.tls)) catch @panic("oom");
+            link.appendSlice(b.allocator, appLinkFlags(b, opts.tls, opts.sanitize)) catch @panic("oom");
         },
+    }
+    // The app kind already carries them through appFlags/appLinkFlags.
+    if (opts.sanitize and spec.kind != .app) {
+        f.appendSlice(b.allocator, &sanitize_flags) catch @panic("oom");
+        link.appendSlice(b.allocator, &sanitize_flags) catch @panic("oom");
     }
     if (spec.arc) f.append(b.allocator, "-fobjc-arc") catch @panic("oom");
     var objects = std.ArrayList(std.Build.LazyPath).empty;
