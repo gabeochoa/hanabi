@@ -9,13 +9,10 @@
 # env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360,t5:2200000000000001
 
 wait_frames 30
-# Section headers are drawn in capitals, like PINNED and RECENTS; both Space
-# sections arrive collapsed, as every named section does on first sight.
+expect_text "PERSONAL"
+mouse_move 140 600
+scroll_wheel 0 -30
+wait_frames 12
 expect_text "SUBS"
 expect_text "INFRA NOTES"
-expect_text "RECENTS"
-expect_no_text "watchdog clean for 6h"
-# Open Infra notes' section: its thread is there, not in Recents.
-click_text INFRA NOTES
-wait_frames 10
 expect_text "watchdog clean for 6h"

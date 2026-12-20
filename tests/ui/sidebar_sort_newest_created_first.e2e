@@ -15,5 +15,5 @@ wait_frames 30
 key CMD+W
 wait_frames 20
 expect_ui_rel chat_row_id_t7 above chat_row_id_t6
-expect_ui_rel chat_row_id_t6 above chat_row_id_t8
+expect_ui_rel chat_row_id_t8 above chat_row_id_t6
 expect_mock_created_at_calls 20

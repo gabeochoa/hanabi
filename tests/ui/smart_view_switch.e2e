@@ -1,18 +1,12 @@
-# The sidebar's smart views each swap the main pane.
-#
+# Panels carve the sidebar list; the main pane stays put.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-
 expect_text "Home"
-
-click 60 151
-wait_frames 6
-expect_text "Blocked on you"
-
-click 58 183
-wait_frames 6
-expect_text "Ready for review"
-
-# The star feature reads "Pinned" now — same flag, same settings key.
-click 59 215
-wait_frames 6
-expect_text "Pinned"
+click_text "Blocked" under=sidebar
+wait_frames 8
+expect_text "Home"
+click_text "Archived" under=sidebar
+wait_frames 8
+expect_text "Archived"
+click_text "Home" under=sidebar
+wait_frames 8
+expect_text "NEEDS YOU"

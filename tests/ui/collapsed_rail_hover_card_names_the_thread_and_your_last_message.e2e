@@ -12,7 +12,7 @@ hover_ui rail_dot_8
 wait_frames 6
 expect_no_ui rail_card
 wait_frames 14
-assert_ui rail_card x=54 w=300
+assert_ui rail_card x=44 w=300
 assert_ui_text "needs a decision before it can go on" h=19 under=rail_card
 assert_ui_text "Reconcile this cycle's Stars payouts against the" h=20
 assert_ui_text "ledger before the batch runs." h=20

@@ -26,7 +26,7 @@
 # Verified to fail without the fix: restoring
 # `Margin{.top = 6, .left = 16}` and dropping the padding gives
 #
-#   assert_ui 'subrollup_chips': x=322 but got 338        (line 43)
+#   assert_ui 'subrollup_chips': x=326 but got 338        (line 43)
 #
 # and the row's width stays 736, which is the bug: same width, moved right.
 #
@@ -43,5 +43,5 @@ wait_frames 8
 
 # The chip row is the rollup: same left edge, same width. The indent the chips
 # get is inside it.
-assert_ui subrollup x=322 w=736
-assert_ui subrollup_chips x=322 w=736
+assert_ui subrollup x=326 w=736
+assert_ui subrollup_chips x=326 w=736

@@ -8,7 +8,8 @@
 #
 # A conversation is open so the Home pane's cards (which repeat titles) are
 # not on screen: every title assertion below is about the SIDEBAR LIST.
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
 require_thread t6
 wait_frames 16
 expect_text "needs a decision before it can go on"
@@ -40,13 +41,14 @@ expect_text "SKU backfill — my name for it"
 expect_no_text "needs a decision before it can go on"
 
 # Home takes the filter off (and opens the Home pane); the view row stays.
-click_text "Home"
+click_text "Home" under=sidebar
 wait_frames 12
-expect_text "Backfills"
-expect_text "WAITING ON YOU"
+expect_text "Saved views"
 
 # Picking the view again narrows the list again; the conversation comes
 # back in front so the list is the only place titles appear.
+click_ui sb_saved_views
+wait_frames 10
 click_text "Backfills"
 wait_frames 12
 click_text "SKU backfill" under=sidebar

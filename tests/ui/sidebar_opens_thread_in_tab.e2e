@@ -13,6 +13,9 @@ expect_no_text 2.1M
 # ITS transcript and of no other.
 # By TEXT, not a y coordinate: the row pitch is the reference's 34 now and
 # the list has section headers, so a hardcoded y names a different row.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
 click_text "SKU backfill"
 wait_frames 8
 expect_text "61% through 2.1M rows"

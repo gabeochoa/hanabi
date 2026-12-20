@@ -40,15 +40,12 @@ scroll_wheel 0 -30
 wait_frames 6
 scroll_wheel 0 -30
 wait_frames 10
-click_ui sb_show_more
-wait_frames 10
 
 # Back to the top, so the window is comparable with the control above.
 scroll_wheel 0 2000
 wait_frames 12
 
-# The whole catalog is now in the list: the expander is gone because there is
-# nothing left to expand.
+# Ordinary sections are whole now, so there is no expander.
 expect_no_text "more…"
 
 # And the frame still builds a window. Before virtualization this read
@@ -63,4 +60,4 @@ expect_text "sidebar rows 27 of 320 @ 0"
 # scroll at all, and reports "@ 0" forever while the count above stays right.
 scroll_wheel 0 -2000
 wait_frames 12
-expect_text "@ 291"
+expect_text "@ 298"

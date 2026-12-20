@@ -2,8 +2,8 @@
 
 require_thread t2
 
-assert_ui_text "9" w=16
-assert_ui_text "9" h=16
-assert_ui_text "9" x=252
+assert_ui_text "9" w=17
+assert_ui_text "9" h=17
+assert_ui_text "9" x=255
 assert_ui_text "9" hidden=false
-assert_all_ui sv_label x=33
+assert_all_ui sv_label x=53

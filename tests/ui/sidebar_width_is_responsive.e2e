@@ -3,10 +3,10 @@
 
 require_thread t2
 wait_frames 24
-assert_ui sidebar w=220
-assert_ui composer_row x=220 w=540
+assert_ui sidebar w=256
+assert_ui composer_row x=272 w=480
 
 resize 1100 620
 wait_frames 24
 assert_ui sidebar w=280
-assert_ui composer_row x=280 w=820
+assert_ui composer_row x=296 w=796

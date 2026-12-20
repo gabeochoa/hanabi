@@ -1,6 +1,6 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 wait_frames 20
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 expect_text "Notifications"
 click_ui row_menu_notifications
@@ -16,14 +16,14 @@ click_ui row_menu_sound_off
 wait_frames 8
 expect_no_text "Sound: Silent"
 expect_sound t6 silent
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 click_ui row_menu_notifications
 wait_frames 6
 click_ui row_menu_sound_bright
 wait_frames 8
 expect_sound t6 bright
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 click_ui row_menu_notifications
 wait_frames 6

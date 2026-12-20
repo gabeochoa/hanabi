@@ -18,7 +18,7 @@
 
 expect_text "SKU backfill — my name for it"
 
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 
 click_ui row_menu_archive
@@ -36,7 +36,7 @@ expect_text "Session unarchived"
 # Archive it again and go looking for it under Archived, which is where the
 # menu said it went. (The toast's own wording is lowercase, so clicking the
 # smart view by text cannot land on the toast instead.)
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 click_ui row_menu_archive
 wait_frames 8
@@ -48,7 +48,7 @@ expect_text "SKU backfill — my name for it"
 
 # An archived thread has no sidebar row left to right-click, so its card in
 # this view carries the same menu — and that menu offers the way back.
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 6
 expect_text "Unarchive"
 click_ui row_menu_archive

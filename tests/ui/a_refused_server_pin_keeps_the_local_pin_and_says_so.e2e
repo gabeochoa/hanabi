@@ -2,11 +2,11 @@
 # the server did not take it -- the local mark is not quietly reverted, and
 # the refusal is not swallowed.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MOCK_OVERLAY_FAIL=pin
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_OVERLAY_FAIL=pin HANABI_WIN_W=1100 HANABI_WIN_H=1200
 
 wait_frames 20
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 click_ui row_menu_pin
 wait_frames 30

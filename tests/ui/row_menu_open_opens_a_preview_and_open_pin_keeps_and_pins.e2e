@@ -3,12 +3,13 @@
 # opened kept, the tab pinned into the kept prefix, and the thread pinned
 # (starred) for the sidebar's Pinned view. Both act on the row that was
 # right-clicked, in the pane that was focused when the menu opened.
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 require_thread t2
 wait_frames 12
 expect_tab t6 absent
 expect_starred t6 no
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 expect_text "Open & Pin"
 click_ui row_menu_open

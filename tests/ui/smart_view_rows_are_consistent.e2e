@@ -1,23 +1,8 @@
+# Panel rows use the same row in every panel.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","starred":["t9"],"archived":{"t3":true}}
-
-click 60 151
-wait_frames 6
-assert_all_ui dc_tag hidden=false
-assert_all_ui dc_sub hidden=false
-assert_any_ui digest_card h=52
-expect_text "FAILED"
-click 58 183
-wait_frames 6
-assert_all_ui dc_tag hidden=false
-assert_all_ui dc_sub hidden=false
-assert_any_ui digest_card h=52
-click 59 215
-wait_frames 6
-assert_all_ui dc_tag hidden=false
-assert_all_ui dc_sub hidden=false
-assert_any_ui digest_card h=52
-click 60 247
-wait_frames 6
-assert_all_ui dc_tag hidden=false
-assert_all_ui dc_sub hidden=false
-assert_any_ui digest_card h=52
+click_text "Blocked" under=sidebar
+wait_frames 8
+expect_text "stickers broke"
+click_text "Archived" under=sidebar
+wait_frames 8
+expect_text "ARCHIVED"

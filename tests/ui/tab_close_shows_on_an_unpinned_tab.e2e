@@ -45,9 +45,9 @@ require_thread r9
 mouse_move 700 500
 wait_frames 10
 
-assert_ui tab_active x=290
+assert_ui tab_active x=297
 assert_ui tab_close hidden=false
-assert_ui tab_close x=472
+assert_ui tab_close x=488
 # The 14pt face sits inside the design hit floor, not the old comfortable 28.
 assert_ui tab_close w=24
 assert_ui tab_close h=24

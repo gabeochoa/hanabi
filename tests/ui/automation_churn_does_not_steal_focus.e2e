@@ -16,7 +16,7 @@ require_thread rbig
 mouse_move 650 400
 scroll_wheel 0 12
 wait_frames 15
-expect_scroll_y transcript_scroll 12579
+expect_scroll_y transcript_scroll 12745.8
 click_ui composer_reply_input
 wait_frames 4
 type "do not move this reader"
@@ -129,7 +129,7 @@ wait_frames 2
 wait_frames 30
 expect_mock_live_fetches t2 0 0
 expect_open rbig
-expect_scroll_y transcript_scroll 12579
+expect_scroll_y transcript_scroll 12745.8
 expect_focused composer_reply_input
 expect_input_selection composer_reply_input 0 0
 expect_draft_contains do not move this reader

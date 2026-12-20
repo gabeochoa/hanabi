@@ -2,7 +2,8 @@
 # or move the tab elsewhere: the existing tab is pinned (kept prefix, star)
 # and selected. Open in Split is disabled for an open thread and enabled for
 # a closed one.
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 require_thread t2
 wait_frames 12
 click_text "kicker-tick"
@@ -20,7 +21,7 @@ expect_tab t2 pinned
 expect_starred t2 yes
 # Still one tab for t2 and the preview of t9 untouched.
 expect_tab t9 preview
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 expect_a11y "Open in Split" says="Open in Split, menuitem"
 key ESCAPE
