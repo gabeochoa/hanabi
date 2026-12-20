@@ -12,6 +12,14 @@ expect_text "Here is the helper:"
 expect_no_text "It caps at five seconds."
 assert_ui code_block hidden=false
 assert_ui code_block_audit_PYTHON text=kw0/ty0/str0/com0/num0
+# The caret is a shape on the last code line, not text inside it. It used to
+# be a literal " |" appended to the source, so Copy carried it along.
+assert_ui stream_caret hidden=false
+expect_ui_rel stream_caret inside code_block
+reset_clipboard_probe
+click_ui code_block_copy
+wait_frames 6
+expect_clipboard_escaped "def backoff(attempt, cap_ms=5000):\n    # doubles from "
 release_stream_demo
 wait_frames 40
 expect_text "It caps at five seconds."

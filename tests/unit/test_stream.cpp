@@ -3,8 +3,7 @@
 //
 //   1. MockClient streaming: a synthetic reply is split into ordered chunks
 //      that reassemble EXACTLY into the one-shot reply, delivered both via the
-//      sink (send_message_streaming) and via the per-frame drain the loader
-//      uses (prepare_stream + a hand-rolled tick loop). Proves the bubble fills
+//      sink (send_message_streaming) and via prepare_stream. Proves the bubble fills
 //      across MULTIPLE ticks and the final message is assembled correctly,
 //      deterministically, and asserts NO company name leaks into the reply.
 //
@@ -20,6 +19,8 @@
 #include "../../src/api/http_client.h"
 #include "../../src/api/mock_client.h"
 #include "../../src/ecs/transcript_reconcile.h"
+#include "../../src/ecs/stream_queue.h"
+#include <thread>
 #include "../../vendor/nlohmann/json.hpp"
 
 static int g_failures = 0;
@@ -483,9 +484,51 @@ static void test_http_streaming_outgoing_interrupt_steers() {
     CHECK(err.find("steering") != std::string::npos);
 }
 
+// --- The queue between the worker and the frame. ---------------------------
+// Its absence was the whole defect: deltas lived in a vector only the
+// future could hand back, so the frame could not see a reply until the turn
+// had finished. Order has to survive the thread hop, activity has to keep
+// its place among the words, and a demo cap has to stop at a text delta
+// without swallowing the thinking row in front of it.
+static void test_stream_queue_carries_a_turn_in_order() {
+    std::printf("test_stream_queue_carries_a_turn_in_order\n");
+    using ecs::model::StreamItem;
+    using Kind = StreamItem::Kind;
+    ecs::model::StreamQueue queue;
+    std::thread worker([&] {
+        queue.push({Kind::Thinking, "", "", 0});
+        queue.push({Kind::ToolCall, "bash", "", 0});
+        queue.push({Kind::Text, "The ", "", 0});
+        queue.push({Kind::Text, "total ", "", 0});
+        queue.push({Kind::Accepted, "", "", 42});
+        queue.push({Kind::Text, "matches.", "", 0});
+    });
+    worker.join();
+    CHECK(queue.pending() == 6);
+
+    // A cap of zero still lets the activity through: that is what a thinking
+    // capture photographs.
+    const auto held = queue.take(0);
+    CHECK(held.size() == 2);
+    CHECK(held.size() == 2 && held[0].kind == Kind::Thinking &&
+          held[1].kind == Kind::ToolCall && held[1].text == "bash");
+    CHECK(queue.pending() == 4);
+
+    const auto capped = queue.take(2);
+    CHECK(capped.size() == 3);  // two deltas and the acceptance behind them
+    CHECK(capped.size() == 3 && capped[2].kind == Kind::Accepted &&
+          capped[2].input == 42);
+    const auto rest = queue.take(100);
+    CHECK(rest.size() == 1 && rest[0].text == "matches.");
+    CHECK(queue.pending() == 0);
+    CHECK(queue.take(100).empty());
+}
+
+
 int main() {
     std::printf("=== test_stream ===\n");
     test_mock_supports_stream();
+    test_stream_queue_carries_a_turn_in_order();
     test_stream_sink_reassembles();
     test_stream_drains_across_ticks();
     test_stream_compaction_round_precedes_the_reply();

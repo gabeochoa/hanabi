@@ -91,21 +91,28 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
                      app.requestSplitToggle || !app.requestSplitOpen.empty() ||
                      app.requestTile != ecs::model::TileRequest::None;
     s.dragging = s.dragging || app.splitDragging || app.rowDrag.live;
-    s.streaming = app.streamActive;
+    // Deltas waiting in the queue are the wake, not the turn itself. The
+    // live bubble now exists for the whole turn, so keying this off
+    // streamActive would put a minutes-long thinking state back at the
+    // display rate (kt-s4vb); a delta arriving still wakes a frame at once.
+    // A bubble with text in it also asks for the caret cadence, because its
+    // caret blinks on the wall clock between deltas.
+    s.streaming = app.streamQueue && app.streamQueue->pending() > 0;
+    s.caret = s.caret || (app.streamActive && app.streamHasText);
     s.pending_future = s.pending_future || app.artifactFetchPending;
     // THINKING (kt-s4vb) never wakes a frame: the thinking indicator is a
     // wall-clock dot + elapsed timer, so it renders correctly on frames
     // drawn for another reason (input, streaming, the 2 fps idle pulse),
     // the way MM3 faces do (kt-47nf). Before, a thinking turn pulsed at
     // 30 fps (294 frames / 10 s, ~19k allocs/s) for a dot breathing on a
-    // 1.4 s period and a seconds counter. The collect finishing still wakes
+    // 1.4 s period and a seconds counter. The worker finishing still wakes
     // a frame at once, through async_ready's ready-edge on
     // streamCollectFuture below; text arriving is `streaming`, at the
     // display rate.
 
-    // A stream collect IN FLIGHT is not a per-frame wake (kt-s4vb): it lasts
+    // A stream worker IN FLIGHT is not a per-frame wake (kt-s4vb): it lasts
     // the whole thinking state, and OR-ing the `streamCollecting` bool put a
-    // pending_future entry on every thinking frame (292/292). The collect
+    // pending_future entry on every thinking frame (292/292). The worker
     // finishing wakes a frame at once through async_ready's ready-edge on
     // streamCollectFuture below.
     s.pending_future =
@@ -159,7 +166,7 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
     // not ten times a second; until a frame has placed it, at once.
     if (ecs::any_text_field_focused()) {
         const double next = hanabi::caret::next_toggle_at();
-        s.caret = next == 0.0 || hanabi::caret::due(hanabi::caret::wall_seconds());
+        s.caret = s.caret || next == 0.0 || hanabi::caret::due(hanabi::caret::wall_seconds());
     }
     // MM3 faces never wake the frame loop (kt-47nf): a face changing is a
     // few rectangles in a 10pt slot, and waking a full immediate-mode

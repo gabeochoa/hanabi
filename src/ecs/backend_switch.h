@@ -248,9 +248,15 @@ inline void clear_backend_state(AppComponent& app) {
     app.streamSessionId.clear();
     app.streamPhase = AppComponent::StreamPhase::Idle;
     app.streamBuffer.clear();
-    app.streamQueue.clear();
-    app.streamCursor = 0;
-    app.streamFinal = {};
+    app.streamQueue.reset();
+    app.streamCollected.reset();
+    app.streamTextDrained = 0;
+    app.streamHasText = false;
+    app.streamActivity.clear();
+    app.streamLiveId.clear();
+    app.streamUserId.clear();
+    app.streamBaseTailId.clear();
+    app.streamSettles.clear();
     app.transfer.reset();
     reset(app.streamCollectFuture);
     app.streamCollecting = false;

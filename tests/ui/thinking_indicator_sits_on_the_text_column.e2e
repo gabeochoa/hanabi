@@ -62,3 +62,9 @@ wait_frames 14
 assert_all_ui asst_bubble x=318
 assert_ui thinking_row x=324 h=20
 assert_ui thinking_dot x=330 w=14 h=14
+# And the row fits the bubble it sits in. The hug once priced the placeholder
+# word "thinking…" instead of the dot, label and timer, so this row's 122pt
+# of children painted through a 60pt bubble -- a failure the dot's x above
+# could never see.
+expect_children_inside thinking_row
+expect_ui_rel thinking_timer inside asst_bubble

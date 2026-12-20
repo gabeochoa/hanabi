@@ -1,0 +1,31 @@
+# A send puts the thinking row in the transcript at once, and it fits.
+#
+# The loader used to collect the whole reply on a worker and only then turn
+# the stream on, so during a real turn the transcript showed nothing at all
+# and the thinking phase could not render outside the demos.
+# HANABI_MOCK_STREAM_HOLD=1 holds the worker before it says anything, which
+# is exactly the state a reader sits in after pressing Return. The row has
+# to be there, inside its bubble: the hug once priced a placeholder word
+# instead of the dot, label and timer, and 122pt of children painted through
+# a 60pt bubble.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_MOCK_STREAM_HOLD=1
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "check the ledger for me"
+key ENTER
+wait_frames 10
+expect_text "check the ledger for me"
+assert_ui thinking_row hidden=false
+assert_ui thinking_dot hidden=false
+expect_text "Thinking"
+expect_children_inside thinking_row
+expect_ui_rel thinking_timer inside asst_bubble
+expect_no_text "working on: check the ledger"
+mock_release_stream
+wait_frames 60
+expect_text "working on: check the ledger"
+expect_no_ui thinking_row
+expect_no_ui stream_caret

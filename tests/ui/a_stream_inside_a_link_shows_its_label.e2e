@@ -1,0 +1,22 @@
+# Nine deltas land inside the link label. The bracket is not the reader's text, and the half-written address behind a label is neither text nor a link yet.
+#
+# The cap holds the drain of the mock's rich reply ("show the rich stream")
+# at exactly that prefix, which is a state every real stream of this reply
+# passes through. Releasing it has to settle the whole reply, caret and all.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_STREAM_DEMO_MAXTOKENS=9
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 30
+expect_text "the full"
+expect_no_text "[the full"
+assert_ui stream_caret hidden=false
+expect_no_text "Nothing else needs you"
+release_stream_demo
+wait_frames 80
+expect_text "Nothing else needs you"
+expect_no_ui stream_caret
