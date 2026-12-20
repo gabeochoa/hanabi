@@ -812,6 +812,33 @@ static void test_transcript_width_default_and_choice() {
     load(R"({})");
 }
 
+// An install that predates the current look stored the old defaults
+// explicitly, because every save writes every key. It moves once, and a
+// choice made after the move sticks.
+static void test_visual_migration_moves_old_defaults_once() {
+    std::printf("test_visual_migration_moves_old_defaults_once\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({"background":"off","font_weight":"regular","theme":"dark"})");
+    CHECK(s.get_background() == "smoke");
+    CHECK(s.get_font_weight() == "semibold");
+    // A preset or weight that was never a default was a choice.
+    load(R"({"background":"lava","font_weight":"bold"})");
+    CHECK(s.get_background() == "lava" && s.get_font_weight() == "bold");
+    // Choosing Off and Regular after the move survives a reload.
+    s.set_background("off");
+    s.set_font_weight("regular");
+    CHECK(s.load_save_file());
+    CHECK(s.get_background() == "off" && s.get_font_weight() == "regular");
+    load(R"({})");
+}
+
 static void test_legacy_split_focus_inference() {
     std::printf("test_legacy_split_focus_inference\n");
     isolate_settings();
@@ -1026,6 +1053,7 @@ int main() {
     test_settings_write_config_gate();
     test_shelf_fold_round_trips();
     test_transcript_width_default_and_choice();
+    test_visual_migration_moves_old_defaults_once();
     test_confirm_quit_round_trips();
     test_text_scale_round_trips();
     test_line_spacing_round_trips();

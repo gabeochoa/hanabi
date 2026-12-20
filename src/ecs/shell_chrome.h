@@ -80,8 +80,19 @@ inline SmokeTexture& smoke_texture() {
     return t;
 }
 
+// What the cached texture holds: the smoke field, or one of the older
+// presets' scenes sampled per pixel (ui/background.h says why the scene
+// can't draw as immediate primitives any more).
+struct FieldSpec {
+    hanabi::background::Preset preset = hanabi::background::Preset::Smoke;
+    hanabi::smoke::Palette palette{};
+    hanabi::background::Scene scene;
+    hanabi::background::Rgba base{};
+    float scrim = 0.0f;
+};
+
 inline SmokePixels make_smoke_pixels(std::string key, float winW, float winH,
-                                     hanabi::smoke::Palette palette,
+                                     FieldSpec spec,
                                      double step, std::uint32_t hash) {
     SmokePixels out;
     out.key = std::move(key);
@@ -90,10 +101,22 @@ inline SmokePixels make_smoke_pixels(std::string key, float winW, float winH,
     out.pixels.resize(static_cast<std::size_t>(out.w) * out.h * 4);
     for (int y = 0; y < out.h; ++y)
         for (int x = 0; x < out.w; ++x) {
-            const auto c = hanabi::smoke::field(
-                (x + 0.5) * winW / out.w, (y + 0.5) * winH / out.h, winH,
-                palette, step, hash);
-            const theme::Color px = theme::color::to_color(c);
+            const double wx = (x + 0.5) * winW / out.w;
+            const double wy = (y + 0.5) * winH / out.h;
+            theme::Color px;
+            if (spec.preset == hanabi::background::Preset::Smoke) {
+                px = theme::color::to_color(hanabi::smoke::field(
+                    wx, wy, winH, spec.palette, step, hash));
+            } else {
+                const auto c = hanabi::background::sample_scene(
+                    spec.scene, static_cast<float>(wx),
+                    static_cast<float>(wy), spec.base, spec.scrim);
+                const auto byte = [](float v) {
+                    return static_cast<unsigned char>(
+                        std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+                };
+                px = theme::Color{byte(c.r), byte(c.g), byte(c.b), 255};
+            }
             const std::size_t at =
                 (static_cast<std::size_t>(y) * out.w + x) * 4;
             out.pixels[at] = px.r;
@@ -184,12 +207,33 @@ inline TextureType* smoke(float winW, float winH) {
                             std::to_string(accent.r) + "," +
                             std::to_string(accent.g) + ":" + thread_id() +
                             ":" + std::to_string(step) + ":" +
-                            (theme::is_dark() ? "d" : "l");
+                            (theme::is_dark() ? "d" : "l") + ":" +
+                            Settings::get().get_background() + ":" +
+                            Settings::get().get_background_dim() + ":" +
+                            Settings::get().get_background_color();
     if (cache.key == key && cache.tex.img_id != 0) return &cache.tex;
 
     const auto& ro = theme::roles();
-    const hanabi::smoke::Palette palette{ro.canvas, ro.stripe, ro.tab_ink,
-                                         ro.stamp, theme::is_dark()};
+    FieldSpec spec;
+    spec.preset = preset();
+    spec.palette = {ro.canvas, ro.stripe, ro.tab_ink, ro.stamp,
+                    theme::is_dark()};
+    if (spec.preset != hanabi::background::Preset::Smoke) {
+        auto u = background_pane::uniforms(
+            LayoutComponent::Rect{0.0f, 0.0f, winW, winH}, -1.0f, -1.0f,
+            true, hanabi::ui_clock::reduce_motion(), 0, false, 0.0f, 0.0f,
+            thread_id(), 0.0f);
+        u.time = static_cast<float>(step);
+        spec.scene = hanabi::background::scene_for(spec.preset, u);
+        spec.base = background_pane::rgba(theme::canvas());
+        spec.scrim = hanabi::background::scrim_alpha(
+            hanabi::background::dim_from_key(
+                Settings::get().get_background_dim()));
+        ++background_pane::state().paints;
+        background_pane::state().lastPrimitives =
+            hanabi::background::primitive_count(spec.scene);
+    }
+    const FieldSpec palette = spec;
     const std::uint32_t hash = hanabi::background::hash_id(thread_id());
     if (cache.tex.img_id == 0 || hanabi::ui_clock::headless_run()) {
         hanabi::prof::tick("smoke.sync_regen");
@@ -218,44 +262,46 @@ inline TextureType* smoke(float winW, float winH) {
 }  // namespace detail
 
 // The backdrop inside `rect`, sampled in window coordinates so two panes
-// never show a seam where the smoke restarted.
+// never show a seam where the field restarted. Every preset but a photo
+// comes through the one cached texture; a photo draws once as the bed
+// and the panes stand transparent over it, so its cards keep square
+// corner squares where the cut would need the picture back.
 inline void draw_field(RectangleType rect) {
     const float winW = hanabi::viewport::width();
     const float winH = hanabi::viewport::height();
-    if (smoke_on()) {
-        if (TextureType* tex = detail::smoke(winW, winH)) {
-            const auto& cache = detail::smoke_texture();
-            const RectangleType src{rect.x / winW * cache.w,
-                                    rect.y / winH * cache.h,
-                                    rect.width / winW * cache.w,
-                                    rect.height / winH * cache.h};
-            afterhours::draw_texture_pro(*tex, src, rect,
-                                         Vector2Type{0.0f, 0.0f}, 0.0f,
-                                         theme::Color{255, 255, 255, 255});
-            theme::Color veil = theme::chrome::bed();
-            veil.a = static_cast<unsigned char>(std::lround(0.30 * 255.0));
-            afterhours::draw_rectangle(rect, veil);
-            return;
-        }
-    }
-    if (backdrop_on() && rect.width < winW) {
+    if (!backdrop_on()) {
         afterhours::draw_rectangle(rect, theme::canvas());
         return;
     }
-    if (backdrop_on()) {
-        // The older presets keep their scene, now over the whole window
-        // rather than one pane. Only the bed asks for it; a pane body is
-        // transparent over the same drawing.
-        const auto u = background_pane::uniforms(
-            LayoutComponent::Rect{0.0f, 0.0f, winW, winH}, -1.0f, -1.0f, true,
-            hanabi::ui_clock::reduce_motion(), 0, false, 0.0f, 0.0f,
-            thread_id(), 0.0f);
-        const auto scene = hanabi::background::scene_for(preset(), u);
-        background_pane::draw(RectangleType{0.0f, 0.0f, winW, winH}, scene,
-                              theme::canvas(),
-                              hanabi::background::scrim_alpha(
-                                  hanabi::background::dim_from_key(
-                                      Settings::get().get_background_dim())));
+    if (preset() == hanabi::background::Preset::Photo) {
+        if (rect.width >= winW && rect.height >= winH) {
+            const auto u = background_pane::uniforms(
+                LayoutComponent::Rect{0.0f, 0.0f, winW, winH}, -1.0f, -1.0f,
+                true, hanabi::ui_clock::reduce_motion(), 0, false, 0.0f,
+                0.0f, thread_id(), 0.0f);
+            background_pane::draw(
+                RectangleType{0.0f, 0.0f, winW, winH},
+                hanabi::background::scene_for(preset(), u), theme::canvas(),
+                hanabi::background::scrim_alpha(
+                    hanabi::background::dim_from_key(
+                        Settings::get().get_background_dim())));
+        }
+        return;
+    }
+    if (TextureType* tex = detail::smoke(winW, winH)) {
+        const auto& cache = detail::smoke_texture();
+        const RectangleType src{rect.x / winW * cache.w,
+                                rect.y / winH * cache.h,
+                                rect.width / winW * cache.w,
+                                rect.height / winH * cache.h};
+        afterhours::draw_texture_pro(*tex, src, rect,
+                                     Vector2Type{0.0f, 0.0f}, 0.0f,
+                                     theme::Color{255, 255, 255, 255});
+        if (smoke_on()) {
+            theme::Color veil = theme::chrome::bed();
+            veil.a = static_cast<unsigned char>(std::lround(0.30 * 255.0));
+            afterhours::draw_rectangle(rect, veil);
+        }
         return;
     }
     afterhours::draw_rectangle(rect, theme::canvas());
@@ -289,12 +335,21 @@ inline void draw_rounded(RectangleType r, float radius, theme::Color c) {
 // the way the token file says to.
 inline void draw_shadow(RectangleType r, float radius, theme::ShadowToken s) {
     if (s.alpha <= 0.0) return;
-    constexpr int kSteps = 7;
+    // Enough steps that the falloff doesn't band into a black outline,
+    // with the alpha following a Gaussian rather than a line: most of
+    // the weight sits under the card, where nobody sees the steps.
+    constexpr int kSteps = 18;
+    double weight = 0.0;
+    for (int i = 1; i <= kSteps; ++i) {
+        const double t = static_cast<double>(i) / kSteps;
+        weight += std::exp(-2.2 * t * t);
+    }
     for (int i = kSteps; i >= 1; --i) {
         const float grow = s.radius * static_cast<float>(i) / kSteps;
+        const double t = static_cast<double>(i) / kSteps;
         theme::Color c{0, 0, 0, 0};
         c.a = static_cast<unsigned char>(std::lround(
-            s.alpha * 255.0 / kSteps * (1.6 - static_cast<double>(i) / kSteps)));
+            s.alpha * 255.0 * std::exp(-2.2 * t * t) / weight));
         draw_rounded(RectangleType{r.x - grow, r.y - grow + s.y,
                                    r.width + 2 * grow, r.height + 2 * grow},
                      radius + grow, c);
@@ -354,7 +409,8 @@ inline void draw_grab(RectangleType gutter, bool row, bool dragging) {
 // renderer quantises badly at 13 on a tall card.
 inline void draw_focus_ring(RectangleType r, float radius) {
     const float width = theme::stroke::pane_focus_width();
-    theme::Color ink = theme::accent();
+    // The pane stripe, not the authored accent slot.
+    theme::Color ink = theme::color::to_color(theme::roles().stripe);
     ink.a = static_cast<unsigned char>(
         std::lround(theme::stroke::pane_focus_opacity() * 255.0));
     const float inset = width * 0.5f;

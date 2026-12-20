@@ -21,6 +21,7 @@
 #include "../test_hooks.h"
 #include "../util/clipboard.h"
 #include "../ui/link_detect.h"
+#include "../util/ellipsize.h"
 #include "../util/format.h"
 #include "../ui/snooze_menu.h"
 #include "../native_snooze_prompt.h"
@@ -392,7 +393,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     theme::accent_choice());
             const theme::PaneScope paneTheme(
                 paneLook.light ? theme::Mode::Light : theme::Mode::Dark,
-                paneLook.accent);
+                paneLook.accent, paneLook.palette);
 
             // Strip background.
             div(ctx, mk(uiRoot, 900 + idBase),
@@ -1085,15 +1086,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 // constants took 01 2.81% -> 2.82% and 02 1.91% -> 1.97%.
                 const float padL = (tab.pinned ? 26.0f : 12.0f) - kTextMarginPx +
                                    ((showStatus || showSurfaceGlyph) ? kStatusSlotPx : 0.0f);
-                // Ellipsize the title to the room the tab actually has: ~7px/char
-                // at ROW size, minus left pad + (× reserve when shown).
                 float rightReserve =
                     showClose ? tab_colors::kChipPadPx + tab_colors::kCloseBoxPx
                               : 8.0f;
                 float textRoom = tabW - padL - rightReserve;
-                size_t labelBudget =
-                    textRoom <= 0.0f ? 1 : static_cast<size_t>(textRoom / 7.0f);
-                if (labelBudget < 1) labelBudget = 1;
                 const std::string& fullLabel = model::refresh_tab_label(app, tab);
                 const std::string& tabAccessible =
                     model::tab_accessible_label(tab, shownInPane);
@@ -1104,10 +1100,21 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 // truncated title. Below two characters the label is dropped: the
                 // tab's fill and its × still say a tab is there.
                 constexpr float kMinLabelRoomPx = 14.0f;
+                // Measured, not characters at 7px each: that estimate
+                // kept about 60% of what a 212pt tab can actually hold,
+                // which is why every title read clipped with room beside it.
                 const std::string labelText =
                     textRoom < kMinLabelRoomPx
                         ? std::string()
-                        : fmtutil::ellipsize(fullLabel, labelBudget);
+                        : hanabi::text::fit_to_width(
+                              fullLabel, textRoom - kTextMarginPx,
+                              [shownInPane](const char* t) {
+                                  return theme::text_px(
+                                      t, theme::type::ROW,
+                                      shownInPane
+                                          ? theme::type::EMPHASIS
+                                          : afterhours::colors::FontWeight::Regular);
+                              });
 
                 auto tabBtn = button(
                     ctx, mk(uiRoot, 910 + static_cast<int>(i) + idBase),
@@ -1344,6 +1351,9 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         const float chipDY = closeY - closeSlop.y;
                         const theme::Color chipFill =
                             closeHovered ? tab_colors::close_hover(bg) : bg;
+                        const bool working =
+                            statusOf != nullptr &&
+                            statusOf->state == api::ThreadState::Running;
                         auto closeBtn = button(
                             ctx, mk(uiRoot, 950 + static_cast<int>(i) + idBase),
                             ComponentConfig{}
@@ -1356,7 +1366,25 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                 .with_custom_hover_bg(
                                     afterhours::Color{0, 0, 0, 0})
                                 .with_on_draw_bg([chipFill, chipDX, chipDY,
-                                                  closeW](RectangleType box) {
+                                                  closeW, working](RectangleType box) {
+                                    if (working) {
+                                        // A working tab's close stands on a
+                                        // pulsing 16pt accent disc, so the
+                                        // one tab doing something isn't the
+                                        // quietest thing in the strip.
+                                        const double t =
+                                            hanabi::ui_clock::reduce_motion()
+                                                ? 0.0
+                                                : hanabi::ui_clock::now_seconds();
+                                        theme::Color disc = theme::accent();
+                                        disc.a = static_cast<unsigned char>(
+                                            90.0 + 70.0 * (0.5 + 0.5 * std::sin(t * 5.236)));
+                                        afterhours::draw_circle_v(
+                                            {box.x + chipDX + closeW * 0.5f,
+                                             box.y + chipDY + closeW * 0.5f},
+                                            8.0f, disc);
+                                        return;
+                                    }
                                     afterhours::draw_rectangle_rounded(
                                         RectangleType{box.x + chipDX,
                                                       box.y + chipDY, closeW,
@@ -1478,6 +1506,18 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         namespace mini = theme::geometry::tabs::mini;
         for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
             if (!leaf.mini) continue;
+            // A mini pane paints from its own theme, the way an outer one
+            // does; without this scope a light conversation in a
+            // Multiplex kept a dark rail over its light header.
+            const hanabi::session_theme::Resolved miniLook =
+                hanabi::session_theme::resolve(
+                    hanabi::session_theme::parse(
+                        Settings::get().get_session_theme(leaf.selected)),
+                    theme::chrome_tokens().resolved.dark == false,
+                    theme::accent_choice());
+            const theme::PaneScope miniTheme(
+                miniLook.light ? theme::Mode::Light : theme::Mode::Dark,
+                miniLook.accent, miniLook.palette);
             const model::LayoutNode* node = model::layout_find(window->root, leaf.tabs);
             if (node == nullptr) continue;
             const RectangleType card{static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),

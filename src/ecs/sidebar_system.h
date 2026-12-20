@@ -1539,8 +1539,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 m.children.push_back(std::move(l));
             };
             leaf("Default", "row_menu_theme_inherit", "inherit", now.inherits());
-            leaf("Light", "row_menu_theme_light", "light", now.mode == "light");
-            leaf("Dark", "row_menu_theme_dark", "dark", now.mode == "dark");
+            leaf("Light", "row_menu_theme_light", "light", now.mode == "light" && now.palette.empty());
+            leaf("Dark", "row_menu_theme_dark", "dark",
+                 now.mode == "dark" && now.palette.empty());
+            leaf("Classic", "row_menu_theme_classic", "classic", now.palette == "classic");
+            leaf("Windows 95", "row_menu_theme_win95", "win95", now.palette == "win95");
             m.children.push_back(hanabi::surface::MenuLeaf::divider("row_menu_theme_divider"));
             leaf("App accent", "row_menu_theme_accent_inherit", "accent-inherit", now.accent.empty());
             for (const theme::Swatch& s : theme::kAccentSwatches)

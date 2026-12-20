@@ -691,8 +691,9 @@ struct Settings {
     std::string font_choice_ = "default";
     // The Emphasis preference is the face emphasized text draws in; "regular"
     // is emphasis OFF. The reference's emphasis is its SemiBold face, so a
-    // reader who never chose gets that; a stored "regular" is a choice and
-    // is kept (the file's value wins over this default when present).
+    // reader who never chose gets that. A "regular" stored before the
+    // visual migration can't tell a choice from the old default, because
+    // every save wrote every key, so the migration moves it once.
     std::string font_weight_ = "semibold";
     std::string user_font_;
     std::string assistant_font_;
@@ -786,6 +787,9 @@ struct Settings {
     bool auto_name_threads_ = true;
     std::string sort_order_ = "activity";
     int pins_migrated_version_ = 0;
+    // One-time move to the current look (settings.cpp). A fresh object is
+    // already there; only a file written before the marker reads 0.
+    int visual_migration_ = 1;
     int account_autocompact_ = 0;
     bool capture_hotkey_enabled_ = false;
     bool native_diffs_ = false;

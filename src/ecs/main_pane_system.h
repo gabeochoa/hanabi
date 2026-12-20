@@ -63,6 +63,7 @@
 #include "pane_layout.h"
 #include "pane_state.h"
 #include "thread_model.h"
+#include "../ui/status_mark.h"
 #include "../util/prof.h"
 #include "../util/text_cache.h"
 #include "../api/element_rows.h"
@@ -3099,7 +3100,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The strip itself belongs to the tab bar, which paints the solid rail.
     void shell_card(UIContext<InputAction>& ctx, Entity& uiRoot, int id,
                     RectangleType card, float stripH, bool mini,
-                    bool settings) {
+                    bool settings, const std::string& selected = "") {
+        // A pane with its own theme stands on its own ground. The field
+        // texture is the window's, so a light conversation in a dark
+        // window used to keep a dark body under its light header and
+        // dock; its canvas at 0.88 over the field is the sidebar's rule,
+        // and a full per-pane field texture is what's left.
+        theme::Color ownGround{0, 0, 0, 0};
+        if (!selected.empty()) {
+            const theme::PaneScope scope = pane_theme_scope(selected);
+            if (scope.active()) {
+                ownGround = theme::canvas();
+                ownGround.a = 224;
+            }
+        }
         div(ctx, mk(uiRoot, id),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(card.width), pixels(card.height)})
@@ -3108,13 +3122,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_render_layer(0)
-                .with_on_draw_bg([card, stripH, mini, settings](RectangleType) {
+                .with_on_draw_bg([card, stripH, mini, settings, ownGround](RectangleType) {
                     if (!mini)
                         shell::draw_shadow(card, theme::radius::kWindowFrame,
                                            theme::shadow::kWindowCard);
                     const RectangleType body{card.x, card.y + stripH, card.width,
                                              std::max(0.0f, card.height - stripH)};
                     shell::draw_field(body);
+                    if (ownGround.a != 0) afterhours::draw_rectangle(body, ownGround);
                     if (settings && shell::backdrop_on()) {
                         // Settings sits over the smoke at its derived ground,
                         // the way the sidebar does.
@@ -3168,7 +3183,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const float stripH = leaf.mini ? miniStrip : outerStrip;
             if (!leaf.group_selected)
                 shell_card(ctx, uiRoot, 2100 + leaf.pane, card, stripH, leaf.mini,
-                           leaf.pane == settingsPane);
+                           leaf.pane == settingsPane, leaf.selected);
         }
         for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
             if (leaf.group_selected) continue;
@@ -4544,7 +4559,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const hanabi::session_theme::Resolved r = hanabi::session_theme::resolve(
             hanabi::session_theme::parse(Settings::get().get_session_theme(sessionId)),
             theme::mode() == theme::Mode::Light, theme::accent_choice());
-        return theme::PaneScope(r.light ? theme::Mode::Light : theme::Mode::Dark, r.accent);
+        return theme::PaneScope(r.light ? theme::Mode::Light : theme::Mode::Dark, r.accent, r.palette);
     }
 
 
@@ -4588,27 +4603,35 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_render_layer(2)
                 .with_debug_name("pane_header_" + std::to_string(pane_index(app, pane))));
-        const theme::Color dot = running ? theme::warning()
-                                         : theme::text_secondary();
-        div(ctx, mk(band.ent(), 1),
-            ComponentConfig{}
-                .with_label(" ")
-                .with_size(ComponentSize{pixels(14), pixels(24)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_on_draw_fg([dot, running](RectangleType rc) {
-                    if (running)
-                        afterhours::draw_circle_v(
-                            afterhours::vec2{rc.x + 4.0f, rc.y + rc.height * 0.5f},
-                            3.5f, dot);
-                })
-                .with_debug_name("pane_header_mark"));
+        // The status glyph earns its slot or the title starts at the
+        // edge padding. A blank 14pt slot indented every idle title, and
+        // a blocked pane -- the one wanting you -- got no mark at all.
+        const auto glyph = ecs::model::status_glyph(sum);
+        const bool marked = ecs::model::status_shows_on_tab(glyph);
+        const float markW = marked ? 14.0f : 0.0f;
+        if (marked)
+            div(ctx, mk(band.ent(), 1),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(markW), pixels(24)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_on_draw_fg([glyph, running,
+                                      failed = sum.tag == api::ThreadTag::Failed](RectangleType rc) {
+                        if (running)
+                            afterhours::draw_circle_v(
+                                afterhours::vec2{rc.x + 4.0f, rc.y + rc.height * 0.5f},
+                                3.5f, theme::warning());
+                        else
+                            hanabi::status_mark::draw(rc, glyph, theme::header(), failed);
+                    })
+                    .with_debug_name("pane_header_mark"));
         const float actionsW = 24.0f * 4.0f + 8.0f * 3.0f + (running ? 76.0f : 0.0f);
         div(ctx, mk(band.ent(), 2),
             ComponentConfig{}
                 .with_label(fmtutil::display_title(sum.title))
                 .with_size(ComponentSize{
-                    pixels(std::max(30.0f, paneW - 32.0f - 14.0f - actionsW)), pixels(24)})
+                    pixels(std::max(30.0f, paneW - 32.0f - markW - actionsW)), pixels(24)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::color::to_color(theme::roles().header_ink))
                 .with_font_size(theme::type::CHROME_BODY)

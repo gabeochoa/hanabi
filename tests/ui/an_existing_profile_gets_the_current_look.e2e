@@ -1,0 +1,6 @@
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","background":"off","font_weight":"regular"}
+# The old build saved every key, so its defaults are stored explicitly.
+# This profile has to open on the smoke, not on a flat window.
+wait_frames 20
+expect_background smoke balanced
+expect_open t2
