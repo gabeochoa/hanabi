@@ -326,6 +326,12 @@ void parse_pending_compaction(const std::string& hello_json, Session& out);
 // ClientCmd spells it: `apply` and `instructions` only when set,
 // `idempotency_key` always (one per gesture).
 std::string compact_command_json(const CompactionRequest& request);
+// The `input` command. The idempotency key rides only when the hello
+// advertised input_idempotency: a server that does not honor it would leave
+// the outbox believing a retry was safe when it was not.
+std::string input_command_json(const std::string& text, const std::string& apply,
+                               const std::string& local_id,
+                               bool idempotency_advertised);
 
 
 //

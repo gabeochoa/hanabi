@@ -74,7 +74,8 @@ def check(source, fixture):
     if not drawn:
         fail("parse_page_frames draws no event type")
     fallback = re.search(
-        r"else if \(!is_silent_wire_event\(type\)\)\s*\{\s*push_event\("
+        r"else if \(!is_silent_wire_event\(type\)\)\s*\{(?:\s*//[^\n]*\n)*"
+        r"\s*wire::note_drift\(\"event_type\",\s*type\);\s*push_event\("
         r"EventKind::Unsupported,\s*sanitized_wire_tag\(type\)",
         parser)
     if fallback is None:
@@ -127,7 +128,8 @@ def selftest(source, fixture):
     if check(source, fixture):
         fail("selftest: the real tree does not pass")
     without_fallback = re.sub(
-        r"\} else if \(!is_silent_wire_event\(type\)\) \{\s*push_event\("
+        r"\} else if \(!is_silent_wire_event\(type\)\) \{(?:\s*//[^\n]*\n)*"
+        r"\s*wire::note_drift\(\"event_type\", type\);\s*push_event\("
         r"EventKind::Unsupported, sanitized_wire_tag\(type\), \"\"\);\s*\}",
         "}", source, count=1)
     if without_fallback == source:
@@ -149,7 +151,7 @@ def selftest(source, fixture):
         fail("selftest: could not plant the silent-and-unsupported mutant")
     if not any("voice_turn is both" in p for p in check(doubled, fixture)):
         fail("selftest: a tag both silent and unsupported passed")
-    unshipped = source.replace('{"voice_turn"}', '{"voice_turn", "tag_nobody_ships"}', 1)
+    unshipped = source.replace('"voice_turn",', '"voice_turn", "tag_nobody_ships",', 1)
     if unshipped == source:
         fail("selftest: could not plant the unshipped-unsupported mutant")
     if not any("tag_nobody_ships is marked unsupported" in p for p in check(unshipped, fixture)):

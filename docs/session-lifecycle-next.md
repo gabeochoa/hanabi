@@ -16,7 +16,8 @@
 2. Agentcloud `/btw` sends text atomically with `fork_with_prompt`; when files are staged, Hanabi creates the bare fork and sends the first attachment-bearing message through `POST /sessions/{id}/messages`. The generic configurable HTTP adapter remains text-only.
 3. Agentcloud exposes fork lineage on summaries, but Hanabi does not yet render a return-to-source affordance or lineage grouping.
 4. Archive, star, and mute remain machine-local overlays because this client has no reachable per-viewer overlay write route. Rename and fork are server-durable.
-5. Delete remains unavailable because the server exposes no delete-session verb.
+5. Delete is unbuilt here, not unavailable: the server advertises `delete_v1`
+   and serves `cmd:"delete_session"`.
 6. The Agentcloud adapter does not maintain a live attached subscription for a newly forked destination; the initial view comes from the normal transcript fetch and later updates follow the existing refresh behavior.
 
 ## Cost and bounds

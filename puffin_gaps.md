@@ -1096,7 +1096,8 @@ Pages have illustrations and can be dismissed. "Don't show again" option.
 These are features puffin explicitly chooses NOT to build:
 
 ### 1. **Delete session**
-**Why not:** The server has no delete verb. Sessions cannot be deleted server-side. Archive is the alternative.
+**Corrected:** The server serves delete now (`delete_v1`). This was true in
+August and is not now, so archive is a choice rather than the only option.
 
 ### 2. **Attachments (full file system integration)**
 **Why not:** Requires a separate auth path (InternGraph OAuth token) and file hosting. Out of scope for Phase 1 (which this is). Attachment stubs exist; full feature is parked.

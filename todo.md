@@ -650,7 +650,8 @@ survives; `http_client.cpp` does not.
 
 - Session list is **poll-only** — a live-push frame is defined on the wire and
   never sent. Our sidebar freshness story changes.
-- No delete verb, no server-side full-text search, no attachments.
+- No server-side full-text search. (Corrected later: delete is served as
+  `delete_v1`, and attachments have their own route.)
 - If the local daemon is offline we cannot mint a token, and there is no
   graceful degradation. We would inherit that.
 
@@ -991,7 +992,8 @@ backend serves live production data.
 - [x] Sub-agent status panel (~80) `[APP]` — the persisted sidebar toggle
       loads at most 2,000 real child sessions only while open, shows
       active/completed/failed/blocked counts, and opens the child transcript
-- [ ] ~~Delete session~~ **BLOCKED** — no server verb exists
+- [ ] Delete session — served now (`delete_v1`, `cmd:"delete_session"`);
+      nobody has built the surface, which is a different thing from blocked
 
 ## Composer — `composer.md`
 

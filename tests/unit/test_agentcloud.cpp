@@ -28,6 +28,7 @@
 #include "../../src/api/attachments.h"
 #include "../../src/api/disk_cache.h"
 #include "../../src/api/wire_envelope.h"
+#include "../../src/api/wire_vocabulary.h"
 #include "../../src/version.h"
 #include "../../src/ui/harness_names.h"
 #include "../../src/ui/transcript_copy.h"
@@ -3205,6 +3206,63 @@ static void test_control_modes_keep_absence_away_from_standard() {
     CHECK(seen.size() == 1 && seen[0].find("sensitive") != std::string::npos);
 }
 
+static void test_bookkeeping_draws_nothing_and_dropped_facts_stay_named() {
+    std::printf("test_bookkeeping_draws_nothing_and_dropped_facts_stay_named\n");
+    const auto out = parse_page_frames(R"({"type":"page","frames":[
+      {"seq":1,"event":{"type":"tools.call_context"}},
+      {"seq":2,"event":{"type":"tool_retry_held"}},
+      {"seq":3,"event":{"type":"harness_binding.host_acquired"}},
+      {"seq":4,"event":{"type":"lifecycle.owner_viewed"}},
+      {"seq":5,"event":{"type":"automation_task_semantic_completion_recorded"}},
+      {"seq":6,"event":{"type":"interaction.question_opened"}},
+      {"seq":7,"event":{"type":"tag_from_next_quarter"}},
+      {"seq":8,"event":{"type":"user_input","text":"still here"}}
+    ]})");
+    // Five rows the platform keeps for its own books draw nothing. A fact
+    // this build drops on purpose and a tag it has never seen each keep one
+    // row, because the server said something either way.
+    CHECK(out.size() == 3);
+    if (out.size() == 3) {
+        CHECK(out[0].kind == api::EventKind::Unsupported &&
+              out[0].subtitle == "interaction.question_opened");
+        CHECK(out[1].subtitle == "tag_from_next_quarter");
+        CHECK(out[2].text == "still here");
+    }
+    // task_detached has an arm, so it folds into its tool row rather than
+    // sitting in the silence list beside it.
+    const auto detached = parse_page_frames(R"({"type":"page","frames":[
+      {"seq":1,"event":{"type":"tool_intent","tool":"bash","input":"{}"}},
+      {"seq":2,"event":{"type":"task_detached","task":1}}
+    ]})");
+    CHECK(detached.size() == 1 && detached[0].tool_background);
+}
+
+static void test_capabilities_name_the_whole_vocabulary_and_gate_the_verbs() {
+    std::printf("test_capabilities_name_the_whole_vocabulary_and_gate_the_verbs\n");
+    CHECK(api::wire::known_capabilities().size() == 78);
+    for (const char* token : {"create_v2", "attach_open_v1", "delete_v1", "refile_v1",
+                              "input_idempotency", "corr_v1", "mux_v1"})
+        CHECK(api::wire::known_capabilities().count(token) == 1);
+    const auto caps = api::wire::capabilities_from(nlohmann::json::parse(
+        R"({"capabilities":["rename_v1",7,"rename_v1"]})", nullptr, false));
+    CHECK(caps.advertised && caps.has("rename_v1") && caps.tokens.size() == 1);
+    CHECK(!caps.permits("refile_v1"));
+    // No list is a shape this build does not know, not evidence a verb is
+    // missing; a verb that needs the token still does not get it.
+    const auto none = api::wire::capabilities_from(nlohmann::json::object());
+    CHECK(!none.advertised && none.permits("refile_v1") && !none.has("halt_v1"));
+    // One drift line per distinct value.
+    CHECK(api::wire::note_drift("capability", "token_from_next_quarter"));
+    CHECK(!api::wire::note_drift("capability", "token_from_next_quarter"));
+
+    const auto keyed = nlohmann::json::parse(
+        api::agentcloud::input_command_json("hi", "steer", "local-1", true), nullptr, false);
+    CHECK(keyed.value("idempotency_key", "") == "local-1");
+    const auto plain = nlohmann::json::parse(
+        api::agentcloud::input_command_json("hi", "steer", "local-1", false), nullptr, false);
+    CHECK(!plain.contains("idempotency_key") && plain.value("text", "") == "hi");
+}
+
 int main() {
     test_the_account_compaction_boundary_is_read_from_synced();
     test_a_table_element_row_shows_its_cells();
@@ -3272,6 +3330,8 @@ int main() {
     test_a_delivered_input_is_labelled_by_its_source_kind();
     test_a_detached_session_ends_the_connection();
     test_control_modes_keep_absence_away_from_standard();
+    test_bookkeeping_draws_nothing_and_dropped_facts_stay_named();
+    test_capabilities_name_the_whole_vocabulary_and_gate_the_verbs();
     test_the_parser_keeps_thinking_tags_in_the_stored_text();
     test_a_compaction_round_is_reported_while_it_runs();
     test_retract_and_tool_use_show_nothing();

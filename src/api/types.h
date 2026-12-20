@@ -1013,6 +1013,13 @@ struct Session {
     SessionAccess access = SessionAccess::Unknown;
     bool can_halt = false;
     bool elements_advertised = false;
+    // What this session's hello advertised, parsed once at attach, and what
+    // the connection hello advertised beside it. Two tokens ride only the
+    // second list, so keeping one merged set would claim an attach said
+    // something it never did. Naming a token is not claiming a surface.
+    bool capabilities_advertised = false;
+    std::vector<std::string> capabilities;
+    std::vector<std::string> connection_capabilities;
     // The compaction owed, from the attach (see PendingCompaction).
     std::optional<PendingCompaction> pending_compaction;
     // Every idempotency key a `compact` on this session already carried ->

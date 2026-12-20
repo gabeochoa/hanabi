@@ -12,6 +12,7 @@
 #include "element_rows.h"
 #include "tool_kinds.h"
 #include "wire_envelope.h"
+#include "wire_vocabulary.h"
 
 #include <algorithm>
 #include <cctype>
@@ -137,6 +138,7 @@ struct FrameQueue {
                 case wire_envelope::Kind::ConnectionHello:
                     connection_capabilities = std::move(env.capabilities);
                     connection_hello_seen = true;
+                    wire::note_connection_capabilities(connection_capabilities);
                     continue;
                 case wire_envelope::Kind::Detached:
                     if (!closed) {
@@ -1054,13 +1056,18 @@ std::string parse_created_session_id(const std::string& msg_json) {
 bool hello_has_capability(const std::string& hello_json,
                           const std::string& capability) {
     const json hello = json::parse(hello_json, nullptr, false);
-    if (hello.is_discarded() || !hello.contains("capabilities") ||
-        !hello["capabilities"].is_array())
-        return false;
-    for (const auto& value : hello["capabilities"])
-        if (value.is_string() && value.get<std::string>() == capability)
-            return true;
-    return false;
+    return !hello.is_discarded() && wire::capabilities_from(hello).has(capability);
+}
+
+// The capabilities a session already holds, for the parsers an attach calls
+// after it has parsed the hello once. A direct caller with no attach behind
+// it still gets an answer from the greeting it handed over.
+static wire::Capabilities capabilities_of(const json& hello, const Session& out) {
+    if (!out.capabilities_advertised) return wire::capabilities_from(hello);
+    wire::Capabilities caps;
+    caps.advertised = true;
+    caps.tokens.insert(out.capabilities.begin(), out.capabilities.end());
+    return caps;
 }
 
 ContextUsage parse_context_usage(const std::string& hello_json) {
@@ -1158,7 +1165,8 @@ Result<std::string> AgentcloudClient::fork_with_prompt(
     const std::string hello =
         attach_and_page(session_id, 1, &source, &capability_error);
     if (hello.empty()) return Result<std::string>::failure(capability_error);
-    if (!agentcloud::hello_has_capability(hello, "fork_with_prompt_v1"))
+    if (std::find(source.capabilities.begin(), source.capabilities.end(),
+                  "fork_with_prompt_v1") == source.capabilities.end())
         return Result<std::string>::failure(
             "this session does not support BTW forks");
 
@@ -1202,8 +1210,26 @@ namespace {
 // The shipped SessionEvent vocabulary minus what parse_page_frames renders.
 // A tag in neither place is one this build has never seen, and that one
 // draws an Unsupported row instead of vanishing.
+// Facts the wire carries that this build does not draw yet. Questions,
+// personal-memory access, and a hosted session's in-process agents want real
+// arms of their own; the rest sit undecided in the reference too, with the
+// ruling owed written down there. Naming them here is what keeps a dropped
+// fact from looking like a tag nobody has seen, and each one leaves a drift
+// line the first time it arrives.
 bool is_unsupported_wire_event(const std::string& type) {
-    static const std::set<std::string> kUnsupported = {"voice_turn"};
+    static const std::set<std::string> kUnsupported = {
+        "artifacts.artifact_registered", "automation_run_requested",
+        "channels.sensitive_posting_granted", "context.personal_memory_access_changed",
+        "family.child_spawn_stop_owed", "family.verdict_recorded", "handoff_refused",
+        "harness_binding.hosted_view_cursor_recorded", "harness_binding.subagent_ended",
+        "harness_binding.subagent_started", "inference.model_routing_chosen",
+        "interaction.elicitation_extended", "interaction.external_approval_changed",
+        "interaction.question_closed", "interaction.question_opened",
+        "interaction.question_set_aside", "internet_level_changed",
+        "lifecycle.budget_breached", "lifecycle.budget_restored",
+        "lifecycle.exec_boundary", "lifecycle.exec_requested", "lifecycle.rewind_boundary",
+        "lifecycle.session_retired", "tenant_changed", "voice_turn",
+    };
     return kUnsupported.count(type) != 0;
 }
 
@@ -1215,7 +1241,7 @@ bool is_silent_wire_event(const std::string& type) {
         "queued_input_dropped", "queued_input_edited",
         "model_call_started", "model_call_settled",
         "model_call_superseded", "model_call_fallback",
-        "tool_approval_requested", "tool_approval_resolved", "task_detached",
+        "tool_approval_requested", "tool_approval_resolved",
         "task_retagged", "task_cancel_requested", "context_contributed",
         "mcp_tool_enabled", "mcp_tool_disabled",
         "working_context_changed", "node_lease_renewed", "node_lease_expiring",
@@ -1238,6 +1264,40 @@ bool is_silent_wire_event(const std::string& type) {
         "legacy_archive_authority_consumed", "task_dispatched",
         "halt_mark_arrived", "checkpoint_chunk", "options.harness_config_set",
         "options.harness_config_resolved", "task_progress",
+        // The server's own bookkeeping lane (its classifier, policy 32, as
+        // the reference's generated lane carried it on 2026-12-19), for the
+        // tags no arm above handles. These are rows the platform keeps for
+        // its own books, and a reader was never meant to see one. A tag with
+        // an arm keeps its row whatever lane it is on, which is why
+        // task_detached left this list: the parser folds it.
+        "automation_task_semantic_callback_deferred",
+        "automation_task_semantic_callback_invalid_request",
+        "automation_task_semantic_callback_settled",
+        "automation_task_semantic_completion_check_started",
+        "automation_task_semantic_completion_inconclusive",
+        "automation_task_semantic_completion_recorded", "channel_input_mirrored",
+        "compaction_context_added", "experiment_assigned", "experiment_serving_changed",
+        "family.fork_recorded", "handoff_requested",
+        "harness_binding.background_work_reported", "harness_binding.components_installed",
+        "harness_binding.host_acquired", "harness_binding.host_requested",
+        "harness_binding.session_instructions_laid", "harness_binding.subagent_call",
+        "hosted_catalog_reported", "interaction.sensitive_continuation_owed",
+        "interaction.sensitive_continuation_refused",
+        "interaction.sensitive_continuation_started",
+        "interaction.sensitive_handoff_notice_published",
+        "interaction.sensitive_handoff_posting_approved", "lifecycle.creation_ended",
+        "lifecycle.hidden_changed", "lifecycle.owner_viewed",
+        "options.components_resolved", "options.narration_latched",
+        "personal_memory_saved", "personal_memory_scheduled", "recap_requested",
+        "session_deleted", "session_observer_callback_deferred",
+        "session_observer_callback_invalid_request", "session_observer_callback_settled",
+        "session_restored", "status.element_share_failed",
+        "status.element_share_requested", "status.element_shared", "status.finish_checked",
+        "status.finish_follow_up_refused", "status.finish_follow_up_started",
+        "status.resume_scheduled", "summary_recorded", "summary_scheduled",
+        "tool_retry_claimed", "tool_retry_held", "tools.call_context",
+        "tools.plugin_hook_intent", "tools.plugin_hook_settled", "tools.result_rewritten",
+        "turn.prompt_judged",
     };
     return kSilent.count(type) > 0;
 }
@@ -1539,7 +1599,7 @@ void parse_pending_compaction(const std::string& hello_json, Session& out) {
     // hello.access rides the hello envelope, beside state (optional; a
     // token this build cannot name reads as Unknown, never as read-only).
     out.access = session_access_from_wire(str_or(hello, "access", ""));
-    out.can_halt = hello_has_capability(hello_json, "halt_v1");
+    out.can_halt = capabilities_of(hello, out).has("halt_v1");
     const json& state = obj_at(hello, "state");
     const json& keys = obj_at(state, "compact_keys");
     if (keys.is_object())
@@ -1560,6 +1620,14 @@ std::string compact_command_json(const CompactionRequest& request) {
     if (!request.apply.empty()) p["apply"] = request.apply;
     if (!request.instructions.empty()) p["instructions"] = request.instructions;
     if (!request.idempotency_key.empty()) p["idempotency_key"] = request.idempotency_key;
+    return p.dump();
+}
+
+std::string input_command_json(const std::string& text, const std::string& apply,
+                               const std::string& local_id,
+                               bool idempotency_advertised) {
+    json p = {{"cmd", "input"}, {"text", text}, {"apply", apply}};
+    if (idempotency_advertised && !local_id.empty()) p["idempotency_key"] = local_id;
     return p.dump();
 }
 
@@ -1592,8 +1660,9 @@ bool element_facts_from_json(const std::string& element_json, ElementFacts* out)
 }
 
 ElementSeedOutcome parse_element_state(const std::string& hello_json, Session& out) {
-    out.elements_advertised = hello_has_capability(hello_json, "elements_v1");
     const json hello = json::parse(hello_json, nullptr, false);
+    out.elements_advertised =
+        !hello.is_discarded() && capabilities_of(hello, out).has("elements_v1");
     if (hello.is_discarded()) return {};
     return fold_element_seed(obj_at(hello, "state"), out);
 }
@@ -1995,8 +2064,13 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             else
                 push_event(EventKind::Unsupported, sanitized_wire_tag(type), "");
         } else if (is_unsupported_wire_event(type)) {
+            wire::note_drift("undecided_event", type);
             push_event(EventKind::Unsupported, sanitized_wire_tag(type), "");
         } else if (!is_silent_wire_event(type)) {
+            // Ahead of the contract this build was refreshed from. One row,
+            // because the server said something, and one line, because
+            // nobody has ruled on it.
+            wire::note_drift("event_type", type);
             push_event(EventKind::Unsupported, sanitized_wire_tag(type), "");
         }
     }
@@ -2711,6 +2785,16 @@ std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
         return fail("attach refused: " + str_or(hello, "message", "(no message)"));
     }
 
+    // One capabilities parse for this attach. The greeting's own list and
+    // the connection hello's stay apart on the session, and every parser
+    // below reads them from there rather than re-reading the hello.
+    {
+        const wire::Capabilities caps = wire::capabilities_from(hello);
+        out->capabilities_advertised = caps.advertised;
+        out->capabilities.assign(caps.tokens.begin(), caps.tokens.end());
+        std::sort(out->capabilities.begin(), out->capabilities.end());
+        out->connection_capabilities = q.connection_capabilities;
+    }
     // hello.state carries what the session list could not: a real title, and
     // the token accounting behind a context meter.
     const json& state = obj_at(hello, "state");
@@ -2955,11 +3039,11 @@ void AgentcloudClient::run_turn(const std::string& session_id,
     }
 
     if (message.attachments.empty()) {
-        json payload = {{"cmd", "input"},
-                        {"text", message.text},
-                        {"apply", apply}};
-        if (!message.local_id.empty()) payload["idempotency_key"] = message.local_id;
-        const json input_env = {{"sub", 1}, {"payload", std::move(payload)}};
+        const json input_env = {
+            {"sub", 1},
+            {"payload", json::parse(agentcloud::input_command_json(
+                            message.text, apply, message.local_id,
+                            wire::capabilities_from(hello).has("input_idempotency")))}};
         const std::string input_wire = input_env.dump();
         if (!ws_send_text(conn, input_wire.data(), input_wire.size())) {
             sink.emit_error("socket closed before input was sent");
@@ -3117,13 +3201,8 @@ Result<std::string> AgentcloudClient::rename_session(
     // rename_v1 is announced on attach. An announcement list that exists and
     // omits it means this session cannot be renamed; an absent list is a shape
     // we do not know and is not evidence of anything, so it does not block.
-    if (hello.contains("capabilities") && hello.at("capabilities").is_array()) {
-        bool announced = false;
-        for (const json& c : hello.at("capabilities"))
-            if (c.is_string() && c.get<std::string>() == "rename_v1")
-                announced = true;
-        if (!announced) return fail("this session does not accept renames");
-    }
+    if (!wire::capabilities_from(hello).permits("rename_v1"))
+        return fail("this session does not accept renames");
 
     const json rename_env = {{"sub", 1},
                              {"payload", {{"cmd", "rename"}, {"title", title}}}};
@@ -3241,12 +3320,8 @@ Result<bool> AgentcloudClient::set_archived(const std::string& session_id, bool 
     if (hello.is_discarded()) return fail("no hello for " + session_id + " (" + q.why_closed() + ")");
     if (str_or(hello, "type", "") == "error")
         return fail("attach refused: " + str_or(hello, "message", "(no message)"));
-    if (hello.contains("capabilities") && hello.at("capabilities").is_array()) {
-        bool announced = false;
-        for (const json& c : hello.at("capabilities"))
-            if (c.is_string() && c.get<std::string>() == "archive_v1") announced = true;
-        if (!announced) return fail("this orchestrator cannot archive sessions yet");
-    }
+    if (!wire::capabilities_from(hello).permits("archive_v1"))
+        return fail("this orchestrator cannot archive sessions yet");
     const json env = {{"sub", 1}, {"payload", {{"cmd", "set_archived"}, {"archived", archived}}}};
     const std::string wire = env.dump();
     if (!ws_send_text(conn, wire.data(), wire.size()))
@@ -3297,6 +3372,11 @@ Result<bool> AgentcloudClient::refile_session(const std::string& session_id,
     if (hello.is_discarded()) return fail("no hello for " + session_id + " (" + q.why_closed() + ")");
     if (str_or(hello, "type", "") == "error")
         return fail("attach refused: " + str_or(hello, "message", "(no message)"));
+    // refile_v1 is owner-gated server-side, so its presence is also the
+    // permission. The access check below stays for a hello that advertises
+    // nothing at all.
+    if (!wire::capabilities_from(hello).permits("refile_v1"))
+        return fail("this session cannot be moved between Spaces");
     if (session_access_from_wire(str_or(hello, "access", "")) != SessionAccess::Owner &&
         hello.contains("access"))
         return fail("only the thread's owner can move it between Spaces");
@@ -3642,7 +3722,7 @@ hanabi::halt::Outcome AgentcloudClient::set_halt_state(const std::string& sessio
         auth_.invalidate();
         return fail("attach refused: " + str_or(hello, "message", "(no message)"));
     }
-    if (!agentcloud::hello_has_capability(hello.dump(), "halt_v1"))
+    if (!wire::capabilities_from(hello).has("halt_v1"))
         return fail("this connection may not halt or resume this conversation");
 
     {
