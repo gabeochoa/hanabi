@@ -28,7 +28,7 @@
 #include <cstdio>
 #include <string>
 
-#include "src/util/text_cache.h"
+#include "../../src/util/text_cache.h"
 
 static int g_failures = 0;
 #define CHECK(cond)                                                     \

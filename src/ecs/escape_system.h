@@ -29,6 +29,7 @@
 #include "../keys.h"
 #include "components.h"
 #include "ui_imports.h"
+#include "keyboard_focus.h"
 
 namespace ecs {
 

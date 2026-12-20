@@ -8,7 +8,7 @@
 #include "ui/status_mark.h"
 #include "ecs/components.h"
 #include "ecs/keyboard_focus.h"
-#include "ecs/tooltip_system.h"
+#include "ecs/tooltip_state.h"
 #include "settings.h"
 #include "backdrop_activity.h"
 #include "frame_activity.h"

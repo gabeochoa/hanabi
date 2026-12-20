@@ -68,6 +68,8 @@
 #include "scroll_keep.h"
 #include "sidebar_buckets.h"
 #include "ui_imports.h"
+#include "settings_pane_list.h"
+#include "../menubar.h"  // the shortcut recorder's C seam
 
 #include "../ui/icons.h"
 #include "keycap_row.h"
@@ -97,32 +99,6 @@
 namespace ecs {
 
 namespace cat = hanabi::settings_catalog;
-
-// The pane list, drawn into whatever host asks for it. The sheet calls this
-// with its own column; the sidebar calls it with the sidebar's, at the width
-// the sidebar reserves and over the sidebar's own fill -- the host owns both,
-// so the list never paints a background or carries a width of its own.
-// The anchor the hosted list wants focused this frame, handed to the sheet's
-// own focus pass because the host draws first and the sheet is the one owner.
-inline afterhours::EntityID& hosted_focus_anchor() {
-    static afterhours::EntityID id = 0;
-    return id;
-}
-
-// The search FIELD, when the sidebar draws it. The reference puts "Search
-// settings" in the sidebar under the shelf, above the pane list -- not in
-// the content pane -- so hosted, the sidebar owns the field and the sheet
-// only needs its focusable id to keep the caret and to route Down/Enter.
-// 0 when the sidebar did not draw one this frame (sheet path, or too
-// narrow to host), in which case the sheet draws its own row as before.
-inline afterhours::EntityID& hosted_search_field() {
-    static afterhours::EntityID id = 0;
-    return id;
-}
-
-void render_settings_pane_list(UIContext<InputAction>& ctx, Entity& parent,
-                               AppComponent& app, float width, bool rail,
-                               float height = 0.0f);
 
 struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     float dt_ = 0.016f;
@@ -400,7 +376,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kBodyH = 470.0f;
     static constexpr float kResultRowH = 40.0f;
     // Below this the sheet cannot sit beside the host and still be read.
-    static constexpr float kMinSheetW = 520.0f;
+    static constexpr float kMinSheetW = kSettingsMinSheetW;
     static constexpr float kPaneFoot = 12.0f;
     static constexpr float kPadH = hanabi::surface::kSheetPadH;
     // Usable content width inside the panel (both horizontal pads removed).
@@ -5933,7 +5909,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
 // The sidebar's host call. It reuses the sheet's own row builder, so a pane
 // row looks and behaves the same in both places and there is one selection.
-inline void render_settings_pane_list(UIContext<InputAction>& ctx,
+void render_settings_pane_list(UIContext<InputAction>& ctx,
                                       Entity& parent, AppComponent& app,
                                       float width, bool rail, float height) {
     SettingsSystem host;

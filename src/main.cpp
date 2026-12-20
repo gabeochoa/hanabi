@@ -40,7 +40,7 @@
 #define HANABI_PROF_DEFINE_ALLOC_COUNTERS
 #include "util/prof.h"
 #include "frame_activity_collect.h"
-#include "api/mock_client.h"
+#include "api/mock_hooks.h"
 #include "ui/status_mark.h"
 #include "util/gpu_mem.h"
 #include "util/launch_curve.h"
@@ -73,51 +73,22 @@
 #include "api/disk_cache.h"
 #include "api/http_client.h"
 #include "api/token_store.h"
-#include "ecs/components.h"
+#include "ecs/system_prelude.h"  // the components and the UI layer, precompiled
 #include "ecs/surface_tabs.h"
 #include "ecs/layout_import.h"
-#include "ecs/auth_system.h"
-#include "ecs/new_thread.h"
 #include "ecs/catalog_board_data.h"
-#include "ecs/command_system.h"
-#include "ecs/palette_system.h"
-#include "ecs/catalog_board_panels.h"
-#include "ecs/view_editor.h"
-#include "ecs/arrow_system.h"
-#include "ecs/bulk_select_system.h"
-#include "ecs/inbox_triage_system.h"
 #include "ecs/snooze_wake.h"
-#include "ecs/attachment_intake_system.h"
-#include "ecs/escape_system.h"
-#include "ecs/activate_system.h"
-#include "ecs/pointer_state_system.h"
-#include "ecs/click_observer_system.h"
-#include "ecs/scrollbar_occlusion_system.h"
-#include "ecs/publish_accessibility_system.h"
-#include "ecs/tooltip_system.h"
-#include "ecs/focus_visible_system.h"
-#include "ecs/focus_routing_system.h"
-#include "ecs/text_edit_chords_system.h"
-#include "ecs/rename_modal_system.h"
-#include "ecs/artifact_fetch_system.h"
-#include "ecs/memory_system.h"
-#include "ecs/knots_system.h"
-#include "ecs/bug_report_system.h"
-#include "ecs/markup_system.h"
-#include "ecs/companion_container_system.h"
-#include "ecs/companion_system.h"
-#include "ecs/artifact_viewer_system.h"
-#include "ecs/capture_marker_system.h"
-#include "ecs/toast_system.h"
-#include "ecs/layout_system.h"
-#include "ecs/loader_system.h"
-#include "ecs/main_pane_system.h"
-#include "ecs/sidebar_system.h"
-#include "ecs/settings_system.h"
-#include "ecs/shortcuts_system.h"
-#include "ecs/tab_bar_system.h"
-#include "ecs/theme_rotation_system.h"
-#include "ecs/widget_retire_system.h"
+#include "ecs/keyboard_focus.h"
+#include "ecs/bug_report_open.h"
+#include "ecs/companion_open.h"
+#include "ecs/pane_state.h"
+#include "api/knots_runner.h"
+#include "ecs/e2e_unit.h"
+#include "ui/accessibility.h"
+// The systems, by factory rather than by header. This file decides the order
+// they run in and nothing else about them, so it shouldn't have to compile
+// them: ecs/system_units.h says what that cost and why splitting them is safe.
+#include "ecs/system_units.h"
 #include "ui/theme.h"
 
 // A no-op render system so begin/clear happen in app_frame.
@@ -304,7 +275,7 @@ static void setup_app_state() {
     if (!appearanceError.empty())
         std::fprintf(stderr, "[settings] %s\n", appearanceError.c_str());
     Settings::get().apply_appearance_file(backend_settings_once().appearance);
-    api::MockClient::seed_rss_reader() = hanabi::soak::rss_kb;
+    api::mock_hooks::set_seed_rss_reader(hanabi::soak::rss_kb);
 
     // Apply persisted theme. "system" resolves against the live OS appearance
     // (gap #16 fixed via macos_is_dark_mode); "light"/"dark" are explicit;
@@ -723,91 +694,91 @@ static void build_systems(afterhours::SystemManager& sm) {
 
     ui_imm::registerUIPreLayoutSystems(sm);
 
-    sm.register_update_system(std::make_unique<ecs::WidgetRetireSystem>());
+    sm.register_update_system(ecs::make_widget_retire_system());
 
     // Data + layout must run before UI-creating systems.
-    sm.register_update_system(std::make_unique<ecs::TabFlowSystem>());
-    sm.register_update_system(std::make_unique<ecs::LoaderSystem>());
-    sm.register_update_system(std::make_unique<ecs::ArtifactFetchSystem>());
-    sm.register_update_system(std::make_unique<ecs::MemorySystem>());
-    sm.register_update_system(std::make_unique<ecs::KnotsSystem>());
-    sm.register_update_system(std::make_unique<ecs::LayoutSystem>());
+    sm.register_update_system(ecs::make_tab_flow_system());
+    sm.register_update_system(ecs::make_loader_system());
+    sm.register_update_system(ecs::make_artifact_fetch_system());
+    sm.register_update_system(ecs::make_memory_system());
+    sm.register_update_system(ecs::make_knots_system());
+    sm.register_update_system(ecs::make_layout_system());
 
     // Ahead of every UI-creating system: a rotation lands the new palette
     // before this frame's widgets read their colours, so a flip is never half
     // a frame old.
-    sm.register_update_system(std::make_unique<ecs::ThemeRotationSystem>());
-    sm.register_update_system(std::make_unique<ecs::commands::System>());
+    sm.register_update_system(ecs::make_theme_rotation_system());
+    sm.register_update_system(ecs::make_command_system());
 
     // Resolve Esc before anything reads it, so one keystroke means one thing.
     sm.register_update_system(
-        std::make_unique<ecs::ScrollbarOcclusionResetSystem>());
-    sm.register_update_system(std::make_unique<ecs::EscapeSystem>());
+        ecs::make_scrollbar_occlusion_reset_system());
+    sm.register_update_system(ecs::make_escape_system());
     // Same for Up/Down, which the composer, the transcript and the lists all
     // want.
-    sm.register_update_system(std::make_unique<ecs::ArrowSystem>());
-    sm.register_update_system(std::make_unique<ecs::InboxTriageSystem>());
-    sm.register_update_system(std::make_unique<ecs::BulkSelectSystem>());
-    sm.register_update_system(std::make_unique<ecs::ActivateSystem>());
+    sm.register_update_system(ecs::make_arrow_system());
+    sm.register_update_system(ecs::make_inbox_triage_system());
+    sm.register_update_system(ecs::make_bulk_select_system());
+    sm.register_update_system(ecs::make_activate_system());
     // And for the focus ring: decided once, ahead of every widget, so nothing
     // renders a ring the keyboard has not earned (ui/focus_visible.h).
-    sm.register_update_system(std::make_unique<ecs::FocusVisibleSystem>());
+    sm.register_update_system(ecs::make_focus_visible_system());
     // Cmd+Backspace turns into a selection here, and the focused field's own
     // Backspace deletes it later this frame -- so this has to be ahead of the
     // UI systems that build the fields (text_edit_chords_system.h).
-    sm.register_update_system(std::make_unique<ecs::TextEditChordsSystem>());
+    sm.register_update_system(ecs::make_text_edit_chords_system());
     // Where a bare keystroke and a pane click put the caret. Ahead of the UI
     // systems for the same reason: the composer built later this frame is what
     // adopts the character (ecs/focus_routing.h).
-    sm.register_update_system(std::make_unique<ecs::FocusRoutingSystem>());
+    sm.register_update_system(ecs::make_focus_routing_system());
     // Pasted images / dropped files become composer attachments here, before
     // systems: MainPaneSystem reserves the composer strip from that list.
-    sm.register_update_system(std::make_unique<ecs::AttachmentIntakeSystem>());
+    sm.register_update_system(ecs::make_attachment_intake_system());
 
     // UI-creating systems (draw order: later on top).
-    sm.register_update_system(std::make_unique<ecs::SidebarSystem>());
-    sm.register_update_system(std::make_unique<ecs::MainPaneSystem>());
-    sm.register_update_system(std::make_unique<ecs::TabBarSystem>());
-    sm.register_update_system(std::make_unique<ecs::SettingsSystem>());
-    sm.register_update_system(std::make_unique<ecs::ShortcutsSystem>());
-    sm.register_update_system(std::make_unique<ecs::BugReportSystem>());
-    sm.register_update_system(std::make_unique<ecs::MarkupSystem>());
-    sm.register_update_system(std::make_unique<ecs::CompanionContainerSystem>());
-    sm.register_update_system(std::make_unique<ecs::CompanionSystem>());
-    sm.register_update_system(std::make_unique<ecs::NewThreadSystem>());
-    sm.register_update_system(std::make_unique<ecs::CatalogBoardPanelsSystem>());
-    sm.register_update_system(std::make_unique<ecs::PaletteSystem>());
-    sm.register_update_system(std::make_unique<ecs::RenameModalSystem>());
-    sm.register_update_system(std::make_unique<ecs::ViewEditorSystem>());
-    sm.register_update_system(std::make_unique<ecs::ArtifactViewerSystem>());
-    sm.register_update_system(std::make_unique<ecs::ToastSystem>());
+    sm.register_update_system(ecs::make_sidebar_system());
+    sm.register_update_system(ecs::make_main_pane_system());
+    sm.register_update_system(ecs::make_tab_bar_system());
+    sm.register_update_system(ecs::make_settings_system());
+    sm.register_update_system(ecs::make_shortcuts_system());
+    sm.register_update_system(ecs::make_bug_report_system());
+    sm.register_update_system(ecs::make_markup_system());
+    sm.register_update_system(ecs::make_companion_container_system());
+    sm.register_update_system(ecs::make_companion_system());
+    sm.register_update_system(ecs::make_new_thread_system());
+    sm.register_update_system(ecs::make_catalog_board_panels_system());
+    sm.register_update_system(ecs::make_palette_system());
+    sm.register_update_system(ecs::make_rename_modal_system());
+    sm.register_update_system(ecs::make_view_editor_system());
+    sm.register_update_system(ecs::make_artifact_viewer_system());
+    sm.register_update_system(ecs::make_toast_system());
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     // Test-only: the flat marker the capture receipt is proven on. Draws
     // nothing until a script switches it on.
-    sm.register_update_system(std::make_unique<ecs::CaptureMarkerSystem>());
+    sm.register_update_system(hanabi::e2e_unit::make_capture_marker_system());
 #endif
     // Auth overlay draws on top of everything (login gates the app). No-op
     // unless AppComponent::showAuth is true, so it costs nothing when auth is
     // not configured.
-    sm.register_update_system(std::make_unique<ecs::AuthSystem>());
-    sm.register_update_system(std::make_unique<ecs::TooltipSystem>());
+    sm.register_update_system(ecs::make_auth_system());
+    sm.register_update_system(ecs::make_tooltip_system());
 
     // Post-layout (autolayout, interactions).
     ui_imm::registerUIPostLayoutSystems(sm);
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     // After HandleClicks: what the pointer pipeline decided on a press frame,
     // for the scripts' `dump_last_press`.
-    sm.register_update_system(std::make_unique<ecs::ClickObserverSystem>());
+    sm.register_update_system(hanabi::e2e_unit::make_click_observer_system());
 #endif
-    sm.register_update_system(std::make_unique<ecs::PointerStateSystem>());
+    sm.register_update_system(ecs::make_pointer_state_system());
     sm.register_update_system(
-        std::make_unique<ecs::ScrollbarOcclusionSystem>());
+        ecs::make_scrollbar_occlusion_system());
     sm.register_update_system(
-        std::make_unique<ecs::PublishAccessibilitySystem>());
+        ecs::make_publish_accessibility_system());
     sm.register_update_system(
-        std::make_unique<ecs::AccessibilityActionSystem>());
-    sm.register_update_system(std::make_unique<ecs::KeyboardClaimSystem>());
-    sm.register_update_system(std::make_unique<ecs::CharBacklogSystem>());
+        ecs::make_accessibility_action_system());
+    sm.register_update_system(ecs::make_keyboard_claim_system());
+    sm.register_update_system(ecs::make_char_backlog_system());
 
     // Render systems.
     sm.register_render_system(std::make_unique<MainRenderSystem>());
@@ -2028,8 +1999,8 @@ static void app_cleanup() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 #include <afterhours/src/plugins/e2e_testing/e2e_testing.h>
 #include <afterhours/src/plugins/e2e_testing/platform_test_input.h>
-#include <afterhours/src/plugins/e2e_testing/ui_commands.h>
-#include "ecs/e2e_commands.h"
+// The command handlers themselves, hanabi's and the library's, compile in
+// ecs/e2e_unit.cpp. This file keeps the runner.
 #endif
 
 // --- The WINDOWED e2e runner ------------------------------------------------
@@ -2057,18 +2028,11 @@ static void windowed_e2e_register_handlers(afterhours::SystemManager& sm) {
     if (g_windowedScript.empty()) return;
     namespace t = afterhours::testing;
     hanabi::latency::reset();
-    hanabi::e2e::delayed_latency_inputs().clear();
+    hanabi::e2e_unit::clear_delayed_latency_inputs();
     // Registered before build_systems, so it runs before the frame's render
     // pass: in native mode the visible-text registry is cleared here once per
     // frame (afterhours only clears it in test mode).
-    sm.register_update_system(std::make_unique<hanabi::e2e::NativeModeTextRegistrySystem>());
-    hanabi::e2e::register_hanabi_pre_handlers(sm);
-    t::register_builtin_handlers(sm);
-    t::ui_commands::register_ui_commands<InputAction>(sm);
-    hanabi::e2e::register_hanabi_commands(sm);
-    t::register_unknown_handler(sm);
-    t::register_cleanup(sm);
-    sm.register_update_system(std::make_unique<hanabi::e2e::ClickSweepBoundarySystem>());
+    hanabi::e2e_unit::register_script_handlers(sm, /*windowed=*/true);
 }
 static void windowed_e2e_load_script() {
     if (g_windowedScript.empty()) return;
@@ -2102,10 +2066,10 @@ static void windowed_e2e_tick(float dt) {
     }
     if (!runner.is_finished()) {
         t::test_input::reset_frame();
-        if (hanabi::e2e::within::within_failed()) {
-            hanabi::e2e::within::within_failed() = false;
+        if (hanabi::e2e_unit::within_failed()) {
+            hanabi::e2e_unit::clear_within_failed();
             runner.skip_current_script();
-        } else if (!hanabi::e2e::within::within_barrier_holds()) {
+        } else if (!hanabi::e2e_unit::within_barrier_holds()) {
             runner.tick(dt);
         }
         return;
@@ -2317,7 +2281,7 @@ static void apply_test_knobs(ecs::AppComponent* app) {
         else if (os == "composer") app->requestNewThread = true;
         else if (os == "shortcuts") app->showShortcuts = true;
         else if (os == "shortcuts-recording") {
-            ecs::commands::open_settings_pane(*app, "keyboard");
+            ecs::request_settings_pane(*app, "keyboard");
             app->shortcutRecording = static_cast<int>(
                 hanabi::shortcuts::Command::OpenPalette);
         }
@@ -3052,7 +3016,7 @@ static void run_idle_timing(afterhours::SystemManager& sm) {
 
     // A held audit send is let go, so the stream worker can finish and the
     // process can exit.
-    if (std::getenv("HANABI_AUDIT_SEND") != nullptr) api::MockClient::release_streams();
+    if (std::getenv("HANABI_AUDIT_SEND") != nullptr) api::mock_hooks::release_streams();
     const double logicalSeconds =
         static_cast<double>(callbacks) * static_cast<double>(kCallbackUs) /
         1000000.0;
@@ -3061,7 +3025,7 @@ static void run_idle_timing(afterhours::SystemManager& sm) {
     const unsigned long long allocations =
         hanabi::prof::alloc_count() - allocStart;
     if (std::getenv("HANABI_MOCK_LIVE") != nullptr) {
-        auto& st = api::MockClient::live_stats();
+        const auto st = api::mock_hooks::live_stats();
         {
             auto q = afterhours::EntityQuery({.force_merge = true}).whereHasComponent<ecs::AppComponent>().gen();
             if (!q.empty())
@@ -3072,15 +3036,15 @@ static void run_idle_timing(afterhours::SystemManager& sm) {
         auto q = afterhours::EntityQuery({.force_merge = true}).whereHasComponent<ecs::AppComponent>().gen();
         if (!q.empty())
             for (const auto& [id, ls] : q[0].get().get<ecs::AppComponent>().liveSubs) subs += (subs.empty() ? "" : ",") + id;
-        std::printf("LiveFetch: full=%ld incremental=%ld rows=%ld persists=%ld subs=%s\n", st.full.load(),
-                    st.incremental.load(), st.rows.load(), ecs::LoaderSystem::persist_requests().load(),
+        std::printf("LiveFetch: full=%ld incremental=%ld rows=%ld persists=%ld subs=%s\n", st.full,
+                    st.incremental, st.rows, ecs::loader_persist_stats().requests,
                     subs.c_str());
-        const auto& pc = ecs::LoaderSystem::persist_cost();
+        const auto pc = ecs::loader_persist_stats();
         api::disk_cache::flush_transcript_writes();
         const auto ws = api::disk_cache::transcript_writer_stats();
         std::printf("PersistCost: frame_thread_calls=%ld total_ms=%.3f max_ms=%.3f writer_written=%llu "
                     "coalesced=%llu writer_ms=%.3f writer_max_ms=%.3f\n",
-                    pc.calls, pc.totalMs, pc.maxMs, static_cast<unsigned long long>(ws.written),
+                    pc.calls, pc.total_ms, pc.max_ms, static_cast<unsigned long long>(ws.written),
                     static_cast<unsigned long long>(ws.coalesced), ws.workerMs, ws.maxWriteMs);
     }
     if (std::getenv("HANABI_IDLE_WHY") != nullptr) {
@@ -3553,11 +3517,11 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         if (hanabi::switch_probe::enabled())
             hanabi::switch_probe::print_summary(hanabi::switch_probe::probe().summary());
         {
-            const auto& fp = api::MockClient::seed_footprint();
-            if (fp.totals.sessions > 0)
+            const auto fp = api::mock_hooks::seed_footprint();
+            if (fp.sessions > 0)
                 std::printf("[mock] seed scale=%d sessions=%zu messages=%zu text_kb=%zu rss_delta_kb=%ld "
                             "build_ms=%.1f\n",
-                            fp.scale, fp.totals.sessions, fp.totals.messages, fp.totals.text_bytes / 1024,
+                            fp.scale, fp.sessions, fp.messages, fp.text_bytes / 1024,
                             fp.rss_delta_kb, fp.build_ms);
         }
         const std::string idle = driver.did_nothing_reason();
@@ -3653,9 +3617,9 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
                     firstFrame - app_state::startTime)
                     .count();
             log_info("FirstFrame: {} ms", firstFrameMs);
-            if (const auto& fp = api::MockClient::seed_footprint(); fp.totals.sessions > 0)
+            if (const auto fp = api::mock_hooks::seed_footprint(); fp.sessions > 0)
                 log_info("FirstFrame mock seed: {:.1f} ms ({} sessions, {} messages)", fp.build_ms,
-                         fp.totals.sessions, fp.totals.messages);
+                         fp.sessions, fp.messages);
             fflush(stdout);
         }
     }
@@ -3826,7 +3790,7 @@ static void observe_latency_frame() {
     hanabi::latency::presented(
         std::move(frame), confirmed_at_us, probe_us,
         [](const hanabi::latency::Watch& watch) {
-            return hanabi::e2e::latency_outcome_reached(watch);
+            return hanabi::e2e_unit::latency_outcome_reached(watch);
         });
 }
 
@@ -3842,7 +3806,7 @@ static int run_e2e(const std::string& path, int w, int h) {
     namespace t = afterhours::testing;
 
     hanabi::latency::reset();
-    hanabi::e2e::delayed_latency_inputs().clear();
+    hanabi::e2e_unit::clear_delayed_latency_inputs();
     // A windowed UI thread runs at user-interactive QoS; a headless CLI
     // process doesn't, and the scheduler parks it on an efficiency core
     // for stretches at a time. The click sweep learned this first, but it
@@ -3894,13 +3858,7 @@ static int run_e2e(const std::string& path, int w, int h) {
     // replaces: SystemManager::run walks update_systems_ in registration
     // order, and the builtin returns early once ours has consumed the
     // command. src/util/gfx_resize.h says why the builtin cannot be used.
-    hanabi::e2e::register_hanabi_pre_handlers(sm);
-    t::register_builtin_handlers(sm);
-    t::ui_commands::register_ui_commands<InputAction>(sm);
-    hanabi::e2e::register_hanabi_commands(sm);
-    t::register_unknown_handler(sm);
-    t::register_cleanup(sm);
-    sm.register_update_system(std::make_unique<hanabi::e2e::ClickSweepBoundarySystem>());
+    hanabi::e2e_unit::register_script_handlers(sm, /*windowed=*/false);
     build_systems(sm);
 
     t::platform_input::set_test_mode(true);
@@ -4111,13 +4069,13 @@ static int run_e2e(const std::string& path, int w, int h) {
             if (!q.empty())
                 apply_stream_demo(&q[0].get().get<ecs::AppComponent>());
         }
-        if (hanabi::e2e::within::within_failed()) {
-            hanabi::e2e::within::within_failed() = false;
+        if (hanabi::e2e_unit::within_failed()) {
+            hanabi::e2e_unit::clear_within_failed();
             runner.skip_current_script();
-        } else if (!hanabi::e2e::within::within_barrier_holds()) {
+        } else if (!hanabi::e2e_unit::within_barrier_holds()) {
             runner.tick(kDt);
         }
-        hanabi::e2e::stamp_queued_latency_event();
+        hanabi::e2e_unit::stamp_queued_latency_event();
         const bool must_render =
             !defer_render || runner.pending_command_count() > 0 ||
             runner.needs_render() || hanabi::latency::frame_wanted() ||

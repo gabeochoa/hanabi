@@ -102,7 +102,9 @@ openssl@3`, detected automatically).
 ```bash
 git clone --recurse-submodules <this-repo>
 cd hanabi
-zig build              # ./output/hanabi.exe + output/resources, for development
+zig build              # ./output/hanabi.exe + output/resources, optimised
+zig build dev          # the same app unoptimised, for editing and looking
+zig build dev-uitest   # the scripted harness unoptimised, for a few scripts
 zig build run          # build + launch (.settings.json, then .env; mock without either)
 zig build run-mock     # build + launch against the offline mock backend
 make agc               # build + launch against the live socket backend
@@ -216,6 +218,12 @@ warning, a staged pin bump (`git add vendor/afterhours`) is the new pin, and
 against whatever is checked out. A tarball or export with no git metadata
 has no pin to check and builds as it is. `zig build check-vendor` runs just
 the check.
+
+The dev steps are the ones to iterate with. A one-line edit rebuilds the
+unit that owns it rather than the whole app, so it's seconds rather than a
+minute, and the gates still build and measure the optimised binary however
+the last build left `output/` ([`docs/perf/BUILD_SPEED.md`](docs/perf/BUILD_SPEED.md)
+has the numbers and what wouldn't move).
 
 Options: `-Dtls=false` for an HTTP-only build with no OpenSSL dependency
 (`-Dtls=true` requires it), `-Dopt=0` for an unoptimised app,

@@ -25,7 +25,7 @@ const Kind = enum { unit, perf, app };
 const TestSpec = struct {
     name: []const u8,
     kind: Kind,
-    // -fobjc-arc across the whole compile (the make rule's API_LINK).
+    // Its Objective-C++ sources compile under ARC (the make rule's API_LINK).
     arc: bool,
     srcs: []const []const u8,
     frameworks: []const []const u8,
@@ -464,7 +464,18 @@ const app_sources = [_][]const u8{
     "src/api/backend_endpoints.cpp", "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
     "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
     "src/settings.cpp",             "src/ui/font_system.cpp",        "src/util/process.cpp",
-    "src/afterhours_files.cpp",
+    "src/afterhours_files.cpp",     "src/ui_context.cpp",
+    // The app's systems, a unit apiece where they're big and a unit per
+    // neighbourhood where they aren't (ecs/system_units.h). main.cpp used to
+    // include every one of these headers itself, and that single unit was
+    // most of a clean build and all of an incremental one.
+    "src/ecs/main_pane_unit.cpp",   "src/ecs/sidebar_unit.cpp",      "src/ecs/settings_unit.cpp",
+    "src/ecs/loader_unit.cpp",      "src/ecs/tab_bar_unit.cpp",      "src/ecs/command_unit.cpp",
+    "src/ecs/companion_unit.cpp",   "src/ecs/overlay_unit.cpp",      "src/ecs/input_unit.cpp",
+    "src/ecs/element_unit.cpp",
+    // The scripted commands. Empty without the e2e define, so a shipping
+    // binary carries no test vocabulary (ecs/e2e_unit.h).
+    "src/ecs/e2e_unit.cpp",
 };
 // Compiled on its own with the commit hash as a define; see build_stamp.h.
 const app_stamp_source = [_][]const u8{"src/build_stamp.cpp"};
@@ -500,14 +511,22 @@ const test_warnings = [_][]const u8{
 // define used to go on all 25, so `zig build uitest-build` after a built app
 // recompiled config.cpp, http_client.cpp, sokol_impl.mm and 16 others into
 // objects identical to the ones already on disk -- about 80 CPU-seconds of
-// the twin's 240, spent contending with main.cpp for cores. Six sources
-// differ, verified by preprocessing all 25 both ways and comparing, and
+// the twin's 240, spent contending with main.cpp for cores. The system units
+// are all on the list, and that isn't the split giving the saving back: the
+// library's renderer registers visible text under the define and the app's
+// test hooks branch on it, so a unit that draws really does compile to
+// something else. What changed is that the twin now recompiles those units
+// side by side instead of queueing them all through main.cpp.
 // scripts/check_e2e_sources.py recomputes the closure in source checks so a
 // new include cannot make this list stale in the dangerous direction: a
 // source that starts reaching an e2e branch fails there until it is listed.
 const e2e_sources = [_][]const u8{
     "src/api/agentcloud_client.cpp", "src/main.cpp",           "src/preload.cpp",
     "src/ui/font_system.cpp",        "src/native_extras.mm",   "src/pointer_probe.mm",
+    "src/ui_context.cpp",            "src/ecs/main_pane_unit.cpp", "src/ecs/sidebar_unit.cpp",
+    "src/ecs/settings_unit.cpp",     "src/ecs/loader_unit.cpp",    "src/ecs/tab_bar_unit.cpp",
+    "src/ecs/command_unit.cpp",      "src/ecs/companion_unit.cpp", "src/ecs/overlay_unit.cpp",
+    "src/ecs/input_unit.cpp",        "src/ecs/e2e_unit.cpp",        "src/ecs/element_unit.cpp",
 };
 
 pub fn build(b: *std.Build) void {
@@ -649,6 +668,64 @@ pub fn build(b: *std.Build) void {
     const uitest_build = b.step("uitest-build", "Build output/hanabi_uitest.exe (the scripted-UI harness) without running it");
     uitest_build.dependOn(&install_uitest.step);
     uitest_build.dependOn(&resources.step);
+
+    // ---- the development build ----------------------------------------------
+    // `zig build dev` is the same app at -O0, and `zig build dev-uitest` the
+    // same harness, both landing at the paths every script already reads.
+    //
+    // The default build stays -O2 on purpose. The perf gates, the screenshot
+    // baselines and the latency sweep all measure or photograph the installed
+    // binary, and docs/SANITIZERS.md records what -O0 does to the harness: an
+    // unoptimised frame isn't the frame anybody ships, so quietly making it
+    // the default would trade a compile somebody waits for against numbers
+    // everybody trusts. But a person editing a padding constant and looking
+    // at the result isn't measuring anything, and they were paying the
+    // optimizer for it -- three quarters of a system unit's compile is the
+    // LLVM backend, and most of that is the inliner working through a
+    // header-only UI layer called from inside other inline functions.
+    //
+    // -Dopt=0 already existed and wasn't this. It restates the whole graph,
+    // tests included, and it implies full DWARF, because somebody asking for
+    // an unoptimised app that way usually means to sit in it with a debugger.
+    // These steps keep line tables instead: a crash still names its file and
+    // line, and the build doesn't write types and variables nobody asked for.
+    // Nothing here weakens a gate, either. The gates depend on the install
+    // and uitest-build steps, so a gate run after a dev build reinstalls the
+    // optimised binary rather than measuring the one that happened to be
+    // sitting in output/.
+    const dev_debug: []const u8 = if (sanitize) "-g" else "-gline-tables-only";
+    const dev_step = b.step("dev", "Build output/hanabi.exe unoptimised, for editing and looking (the gates still build and measure -O2)");
+    {
+        const dev_app = makeApp(b, .{
+            .name = "hanabi",
+            .opt_flag = "-O0",
+            .tls = if (tls) openssl_prefix else null,
+            .e2e = false,
+            .werror = werror,
+            .sanitize = sanitize,
+            .debug_flag = dev_debug,
+            .branding_dir = branding_dir,
+            .stamp_define = stamp_define,
+        });
+        dev_step.dependOn(&b.addInstallFileWithDir(dev_app, .prefix, "hanabi.exe").step);
+        dev_step.dependOn(&resources.step);
+    }
+    const dev_uitest_step = b.step("dev-uitest", "Build output/hanabi_uitest.exe unoptimised, for running a few scripts while editing (the suite still builds -O2)");
+    {
+        const dev_uitest = makeApp(b, .{
+            .name = "hanabi_uitest",
+            .opt_flag = "-O0",
+            .tls = if (tls) openssl_prefix else null,
+            .e2e = true,
+            .werror = werror,
+            .sanitize = sanitize,
+            .debug_flag = dev_debug,
+            .branding_dir = branding_dir,
+            .stamp_define = stamp_define,
+        });
+        dev_uitest_step.dependOn(&b.addInstallFileWithDir(dev_uitest, .prefix, "hanabi_uitest.exe").step);
+        dev_uitest_step.dependOn(&resources.step);
+    }
 
     // ---- run -----------------------------------------------------------------
     const run = b.step("run", "Build, then run the app (.settings.json, then .env; the mock without either)");
@@ -976,6 +1053,82 @@ var pin_check: ?*std.Build.Step = null;
 // by every executable that links it, is what the graph meant all along.
 // There is one branding directory in a build, so it is not part of the key.
 var objects_by_command: ?std.StringHashMap(std.Build.LazyPath) = null;
+// The same idea for precompiled preludes, one per flag set.
+var preludes_by_command: ?std.StringHashMap(std.Build.LazyPath) = null;
+
+fn commandKey(b: *std.Build, parts: []const []const u8, flags: []const []const u8, includes: []const []const u8) []const u8 {
+    var key = std.ArrayList(u8).empty;
+    for (parts) |f| {
+        key.appendSlice(b.allocator, f) catch @panic("oom");
+        key.append(b.allocator, 0) catch @panic("oom");
+    }
+    for (flags) |f| {
+        key.appendSlice(b.allocator, f) catch @panic("oom");
+        key.append(b.allocator, 0) catch @panic("oom");
+    }
+    for (includes) |f| {
+        key.appendSlice(b.allocator, f) catch @panic("oom");
+        key.append(b.allocator, 0) catch @panic("oom");
+    }
+    return key.items;
+}
+
+// src/ecs/system_prelude.h, precompiled once for a flag set.
+//
+// Splitting the systems up would otherwise have bought parallelism by paying
+// the shared floor ten times: the prelude alone is about seven seconds of
+// frontend, and most of that isn't parsing, it's instantiating templates the
+// headers call from inline functions. -fpch-instantiate-templates matters
+// here for exactly that reason -- without it the precompiled header saves the
+// parse and hands every unit the instantiations back, which measured at
+// roughly half the win.
+//
+// A prelude per flag set, because clang won't take one built under different
+// optimisation or a different define, and shouldn't: the scripted twin's
+// renderer really is different code. The depfile is the usual one, so editing
+// a header the prelude reaches rebuilds the prelude and then its users --
+// which is what those users would have done anyway, since every one of them
+// already includes all of it. That last part is the rule that keeps this
+// honest, and system_prelude.h says it too: nothing goes in there that a
+// system doesn't already read.
+fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath) std.Build.LazyPath {
+    if (preludes_by_command == null) preludes_by_command = std.StringHashMap(std.Build.LazyPath).init(b.allocator);
+    const key = commandKey(b, &.{ "prelude", header }, flags, includes);
+    if (preludes_by_command.?.get(key)) |pch| return pch;
+
+    const r = b.addSystemCommand(&.{"/usr/bin/python3"});
+    r.addFileArg(b.path("scripts/compile_object.py"));
+    r.addArg(cxx);
+    r.setName(b.fmt("clang++ {s} (precompiled)", .{header}));
+    r.setCwd(b.path("."));
+    if (pin_check) |pin| r.step.dependOn(pin);
+    r.addArgs(&.{ "-x", "c++-header" });
+    r.addArgs(flags);
+    r.addArg("-fpch-instantiate-templates");
+    r.addArgs(includes);
+    r.addArg("-I");
+    r.addDirectoryArg(branding_dir);
+    r.addArg("-c");
+    r.addFileArg(b.path(header));
+    r.addArg("-o");
+    const stem = std.fs.path.stem(std.fs.path.basename(header));
+    const pch = r.addOutputFileArg(b.fmt("{s}.h.gch", .{stem}));
+    r.addArgs(&.{ "-MD", "-MF" });
+    _ = r.addDepFileOutputArg(b.fmt("{s}.d", .{stem}));
+    preludes_by_command.?.put(b.dupe(key), pch) catch @panic("oom");
+    return pch;
+}
+
+// Whether a source starts from the system prelude: the units named for it,
+// plus main.cpp, which reads the same components and theme. The scripted
+// commands only count in the build that has them -- the shipping unit is
+// empty, and precompiling a UI layer into an empty file would be the joke
+// this whole change is trying not to tell.
+fn startsFromPrelude(src: []const u8, e2e: bool) bool {
+    if (std.mem.eql(u8, src, "src/main.cpp")) return true;
+    if (std.mem.eql(u8, src, "src/ecs/e2e_unit.cpp")) return e2e;
+    return std.mem.startsWith(u8, src, "src/ecs/") and std.mem.endsWith(u8, src, "_unit.cpp");
+}
 
 // One object: `clang++ <flags> <includes> -I<branding> -c <src> -o <obj> -MD
 // -MF <dep>`, run through scripts/compile_object.py so the depfile keeps the
@@ -986,21 +1139,13 @@ var objects_by_command: ?std.StringHashMap(std.Build.LazyPath) = null;
 // succeeds -- zig prints a Run step's stderr regardless of its result, and
 // the wrapper inherits it rather than buffering it -- which is the property
 // the built-in C compile step lacks.
-fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath, lang: Lang) std.Build.LazyPath {
+fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath, lang: Lang, prelude: ?std.Build.LazyPath) std.Build.LazyPath {
     if (objects_by_command == null) objects_by_command = std.StringHashMap(std.Build.LazyPath).init(b.allocator);
-    var key = std.ArrayList(u8).empty;
-    key.appendSlice(b.allocator, src) catch @panic("oom");
-    key.append(b.allocator, 0) catch @panic("oom");
-    key.appendSlice(b.allocator, @tagName(lang)) catch @panic("oom");
-    for (flags) |f| {
-        key.append(b.allocator, 0) catch @panic("oom");
-        key.appendSlice(b.allocator, f) catch @panic("oom");
-    }
-    for (includes) |f| {
-        key.append(b.allocator, 0) catch @panic("oom");
-        key.appendSlice(b.allocator, f) catch @panic("oom");
-    }
-    if (objects_by_command.?.get(key.items)) |obj| return obj;
+    // The prelude adds nothing to the key beyond its presence: it's built
+    // from these same flags and includes, and it's a file input below, so a
+    // changed prelude recompiles this object without the key knowing why.
+    const key = commandKey(b, &.{ src, @tagName(lang), if (prelude != null) "prelude" else "plain" }, flags, includes);
+    if (objects_by_command.?.get(key)) |obj| return obj;
 
     const r = b.addSystemCommand(&.{"/usr/bin/python3"});
     // The wrapper is a file input: editing it changes what a compile means,
@@ -1015,6 +1160,10 @@ fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, incl
     r.addArgs(includes);
     r.addArg("-I");
     r.addDirectoryArg(branding_dir);
+    if (prelude) |pch| {
+        r.addArg("-include-pch");
+        r.addFileArg(pch);
+    }
     r.addArg("-c");
     r.addFileArg(b.path(src));
     r.addArg("-o");
@@ -1022,7 +1171,7 @@ fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, incl
     const obj = r.addOutputFileArg(b.fmt("{s}.o", .{stem}));
     r.addArgs(&.{ "-MD", "-MF" });
     _ = r.addDepFileOutputArg(b.fmt("{s}.d", .{stem}));
-    objects_by_command.?.put(b.dupe(key.items), obj) catch @panic("oom");
+    objects_by_command.?.put(b.dupe(key), obj) catch @panic("oom");
     return obj;
 }
 
@@ -1040,17 +1189,21 @@ fn linkExecutable(b: *std.Build, name: []const u8, objects: []const std.Build.La
 // the translation. Everything else is the same command in both binaries, so
 // compileObject hands back the same node and the twin links the app's object.
 fn compileAppObject(b: *std.Build, src: []const u8, flags: []const []const u8, includes: []const []const u8, opts: AppOpts, lang: Lang) std.Build.LazyPath {
+    var own = flags;
+    var e2e = false;
     if (opts.e2e) {
         for (e2e_sources) |s| {
             if (std.mem.eql(u8, s, src)) {
                 var f = std.ArrayList([]const u8).empty;
                 f.appendSlice(b.allocator, flags) catch @panic("oom");
                 f.append(b.allocator, "-DAFTER_HOURS_ENABLE_E2E_TESTING") catch @panic("oom");
-                return compileObject(b, src, f.items, includes, opts.branding_dir, lang);
+                own = f.items;
+                e2e = true;
             }
         }
     }
-    return compileObject(b, src, flags, includes, opts.branding_dir, lang);
+    const prelude = if (startsFromPrelude(src, e2e)) precompiledPrelude(b, "src/ecs/system_prelude.h", own, includes, opts.branding_dir) else null;
+    return compileObject(b, src, own, includes, opts.branding_dir, lang, prelude);
 }
 
 fn makeApp(b: *std.Build, opts: AppOpts) std.Build.LazyPath {
@@ -1064,7 +1217,7 @@ fn makeApp(b: *std.Build, opts: AppOpts) std.Build.LazyPath {
         var f = std.ArrayList([]const u8).empty;
         f.appendSlice(b.allocator, flags) catch @panic("oom");
         f.append(b.allocator, opts.stamp_define) catch @panic("oom");
-        for (app_stamp_source) |src| objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, .by_extension)) catch @panic("oom");
+        for (app_stamp_source) |src| objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, .by_extension, null)) catch @panic("oom");
     }
     return linkExecutable(b, b.fmt("{s}.exe", .{opts.name}), objects.items, appLinkFlags(b, opts.tls, opts.sanitize));
 }
@@ -1079,14 +1232,15 @@ const TestOpts = struct {
 };
 
 fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
-    // TEST_INCLUDES: -isystem vendor/ -I. -I<branding>. The app kind also
-    // gets the app's own second vendor root, because a test that links an app
-    // source (the file-drop bridge links sokol_impl.mm for the real window and
-    // view classes) has to find what that source includes.
-    const includes = if (spec.kind == .app)
-        b.dupeStrings(&.{ "-isystem", b.pathFromRoot("vendor"), "-isystem", b.pathFromRoot("vendor/afterhours/vendor"), "-I", b.pathFromRoot(".") })
-    else
-        b.dupeStrings(&.{ "-isystem", b.pathFromRoot("vendor"), "-I", b.pathFromRoot(".") });
+    // The app's own include paths, because they're the same headers either
+    // way. That covers what each side of this needed separately: a test that
+    // links an app source (the file-drop bridge links sokol_impl.mm for the
+    // real window and view classes) finds the library's vendor directory, and
+    // test_real keeps the app's exact command so the graph hands back the
+    // app's objects instead of recompiling the API. Tests used to carry -I.
+    // for two includes spelled from the repo root; those spellings went, so
+    // the directory could too.
+    const includes = appIncludes(b);
     var f = std.ArrayList([]const u8).empty;
     var link = std.ArrayList([]const u8).empty;
     // Unit/perf tests link no graphics backend. The library's config.h
@@ -1124,9 +1278,24 @@ fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
         f.appendSlice(b.allocator, &sanitize_flags) catch @panic("oom");
         link.appendSlice(b.allocator, &sanitize_flags) catch @panic("oom");
     }
-    if (spec.arc) f.append(b.allocator, "-fobjc-arc") catch @panic("oom");
+    // ARC is a property of the Objective-C++ file, not of the test that
+    // happens to link it. The make rule put -fobjc-arc across a whole link,
+    // and clang ignores it entirely on a .cpp -- same predefined macros,
+    // same code -- but the build graph can't know that, so disk_cache.cpp and
+    // settings.cpp each compiled twice at -O0 depending on whether the test
+    // beside them needed a socket. Saying it the way the app says it also
+    // lets a test at the app's flags link the app's own ws_socket object.
+    // The standard library, precompiled, for the C++ sources of a unit or
+    // perf test (tests/test_prelude.h says why it's only that). Not for the
+    // app kind: those sources have to stay the app's own commands exactly,
+    // or the graph stops handing back the app's objects.
+    const test_prelude = if (spec.kind != .app) precompiledPrelude(b, "tests/test_prelude.h", f.items, includes, opts.branding_dir) else null;
     var objects = std.ArrayList(std.Build.LazyPath).empty;
-    for (spec.srcs) |src| objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, .by_extension)) catch @panic("oom");
+    for (spec.srcs) |src| {
+        const lang: Lang = if (spec.arc and std.mem.endsWith(u8, src, ".mm")) .objcpp_arc else .by_extension;
+        const prelude = if (std.mem.endsWith(u8, src, ".cpp")) test_prelude else null;
+        objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, lang, prelude)) catch @panic("oom");
+    }
     for (spec.frameworks) |fw| link.appendSlice(b.allocator, &.{ "-framework", fw }) catch @panic("oom");
     return linkExecutable(b, spec.name, objects.items, link.items);
 }

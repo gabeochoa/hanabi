@@ -2,8 +2,6 @@
 
 #include <afterhours/src/plugins/ui.h>
 #include <afterhours/src/plugins/window_manager.h>
-#include <afterhours/src/plugins/toast.h>
-#include <afterhours/src/plugins/modal.h>
 #include "rl.h"
 #include "input_mapping.h"
 
@@ -34,37 +32,22 @@ inline afterhours::Entity& getUIRootEntity() {
     return roots[0].get();
 }
 
-inline void registerUIPreLayoutSystems(
-    afterhours::SystemManager& manager) {
-    afterhours::ui::register_before_ui_updates<InputAction>(manager);
-}
-
-inline void registerUIPostLayoutSystems(
-    afterhours::SystemManager& manager) {
-    afterhours::ui::register_after_ui_updates<InputAction>(manager);
-}
-
-inline void registerUIRenderSystems(
-    afterhours::SystemManager& manager) {
-    afterhours::ui::register_render_systems<InputAction>(manager);
-}
-
-inline void registerToastSystems(
-    afterhours::SystemManager& manager) {
-    afterhours::toast::enforce_singletons(manager);
-    afterhours::toast::register_update_systems(manager);
-    afterhours::toast::register_layout_systems<InputAction>(manager);
-}
-
-inline void registerModalSystems(
-    afterhours::SystemManager& manager) {
-    afterhours::modal::enforce_singletons(manager);
-    afterhours::modal::register_update_systems<InputAction>(manager);
-}
-
-inline void registerModalRenderSystems(
-    afterhours::SystemManager& manager) {
-    afterhours::modal::register_render_systems<InputAction>(manager);
-}
+// The library's own systems, registered from ui_context.cpp and only there.
+//
+// These were inline here, and an inline function that calls a template
+// instantiates it in every translation unit that merely includes the header
+// -- used or not. So every unit that drew anything paid to instantiate the
+// pre-layout, post-layout and render bridges, the batched renderer, the
+// toast and modal systems, and everything those reach: time-trace put
+// register_render_systems alone at about 120 ms of frontend and the pending
+// instantiations it heads at well over a second, in a unit whose whole job
+// was one palette. Declarations cost nothing, and the one caller that
+// registers them cannot tell the difference.
+void registerUIPreLayoutSystems(afterhours::SystemManager& manager);
+void registerUIPostLayoutSystems(afterhours::SystemManager& manager);
+void registerUIRenderSystems(afterhours::SystemManager& manager);
+void registerToastSystems(afterhours::SystemManager& manager);
+void registerModalSystems(afterhours::SystemManager& manager);
+void registerModalRenderSystems(afterhours::SystemManager& manager);
 
 }  // namespace ui_imm

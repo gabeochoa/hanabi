@@ -10,6 +10,7 @@
 #include "http_client.h"
 #include "agentcloud_client.h"
 #include "mock_client.h"
+#include "mock_hooks.h"
 
 namespace api {
 
@@ -348,5 +349,23 @@ class UnavailableClient : public Client {
 std::unique_ptr<Client> make_unavailable_client(std::string error) {
     return std::make_unique<UnavailableClient>(std::move(error));
 }
+
+namespace mock_hooks {
+
+void set_seed_rss_reader(long (*reader)()) { MockClient::seed_rss_reader() = reader; }
+void release_streams() { MockClient::release_streams(); }
+
+LiveStats live_stats() {
+    auto& st = MockClient::live_stats();
+    return {st.full.load(), st.incremental.load(), st.rows.load()};
+}
+
+SeedFootprint seed_footprint() {
+    const auto& fp = MockClient::seed_footprint();
+    return {fp.totals.sessions, fp.totals.messages, fp.totals.text_bytes,
+            fp.rss_delta_kb, fp.scale, fp.build_ms};
+}
+
+}  // namespace mock_hooks
 
 }  // namespace api

@@ -16,6 +16,7 @@
 #include "components.h"
 #include "pointer_state_system.h"
 #include "ui_imports.h"
+#include "tooltip_state.h"
 
 namespace ecs {
 
@@ -48,11 +49,6 @@ inline std::string tooltip_text_for(const std::string& control,
         return {};
     if (control_says_words(e)) return {};
     return named.value;
-}
-
-inline bool& pending_reveal() {
-    static bool value = false;
-    return value;
 }
 
 struct TooltipSystem : afterhours::System<UIContext<InputAction>> {

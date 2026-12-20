@@ -148,7 +148,7 @@ that do not exist, and `make source-checks` runs it.
 | Numbered headings parsed by the reference checker | **307** (288 through #615, then #616–#634; the number 604 is unused) |
 | Distinct numeric gap numbers | **302** (283 through #615, then #616–#634; several numbers are used twice, #31 three times - §5) |
 | Plus the `AN-8`…`AN-12` animation sub-series | **5** |
-| **Rows in the triage table (§6)** | **315** rows, **315** unique identifiers - includes index-only ids with no detailed entry |
+| **Rows in the triage table (§6)** | **322** rows, **322** unique identifiers - includes index-only ids with no detailed entry |
 | Standalone live asks | not recounted; see §6 verdicts |
 | **Live with NO app-side workaround** (status pass 2026-10-02) | **6** — #36 #54 #92 #155 #212 #336, each judged not app-fixable (migration risk / library seam / vendor renderer / library-level); every other live row's status now names what Hanabi does instead (app workaround, proof patch, negative result, or perf finding) |
 | Live but subsumed into a family canonical | **56** (§3) |
@@ -1053,6 +1053,13 @@ correction narrows them rather than closing them.
 | 642 | `gen_image_value_noise` hashes in signed arithmetic and overflows at x=6, so ordinary images abort under UBSan | GRAPHICS / WRONG | MED | XS | live - nothing here calls it; the app's own hash went unsigned |
 | 643 | Profiling zones are wall clock, and the library places none of its own inside a frame, so layout and text stay one remainder | PERF / MISSING | MED | M | live - app profiler on thread CPU time |
 | 644 | Neither text widget puts its caret where its glyphs are: `text_input` drops the renderer's text inset, `text_area` counts the field padding twice and drops the inset too, clicks are out by the inset, and resolved pixels go back through `pixels()` | UI / WRONG | HIGH | S | live - app places the caret and bands itself and wraps the listeners (`field_caret.h`), measured off the draw calls |
+| 645 | `is_idle_waiting` doesn't recognise `wait_frames`, so a host can't tell which frames nothing will read | E2E / PERF | MED | XS | live - app derives the condition itself |
+| 646 | The runner dispatches one command per frame, so a script's floor is its command count in full update passes | E2E / PERF | HIGH | M | live - none available; it's most of the UI suite's wall clock |
+| 647 | No way to tear a world down in one process, so every script pays a fresh process, graphics context and font load | E2E / PERF | HIGH | M | live - one process per script, on purpose |
+| 648 | The UI layer is header-only in a way that puts the whole widget set in every unit that draws anything | BUILD / PERF | HIGH | L | live - systems split up with a precompiled prelude; the backend still inlines it everywhere |
+| 649 | A library default text chord doesn't claim its key, so the host's bare binding fires beside it and Cmd+Backspace eats a newline too | INPUT / FOOTGUN | HIGH | S | live - app names all four actions itself |
+| 650 | `imm::default_component_size` is a namespace-scope static, so each unit owns a copy and the first writer will be ignored elsewhere | BUILD / FOOTGUN | MED | XS | live - nobody writes it; the app checks its own headers for the same shape |
+| 651 | The shared floor a unit pays before its first line, priced by time-trace: 7.3 s of frontend for a file that draws nothing | BUILD / PERF | HIGH | L | live - app-maintained precompiled prelude, about 190 MB a flag set |
 | 550–559 | Session-lifecycle audit: no new framework gaps; existing #112/#458 and #326/#420 apply | NOT A GAP | — | — | unassigned |
 ---
 

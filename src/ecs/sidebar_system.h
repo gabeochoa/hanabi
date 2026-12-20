@@ -77,7 +77,10 @@
 #include "sidebar_footer_status.h"
 #include "child_rows.h"
 #include "sidebar_hysteresis.h"
-#include "settings_system.h"
+#include "settings_pane_list.h"
+#include "layout_system.h"  // expanded_sidebar_width
+#include "scroll_keep.h"
+#include "../build_stamp.h"  // display_version
 #include "../ui/transcript_copy.h"
 #include "../ui/share.h"
 #include "../ui/read_cursor.h"
@@ -3387,7 +3390,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // its own pane list and owns the window.
     static bool hosts_settings(float sidebarW) {
         const float beside = hanabi::viewport::width() - sidebarW;
-        return beside >= SettingsSystem::kMinSheetW +
+        return beside >= kSettingsMinSheetW +
                              hanabi::surface::kWindowMargin * 2.0f;
     }
 
@@ -3481,8 +3484,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 ctx.mouse.pos,
                 res.ent().get<afterhours::ui::UIComponent>().rect());
         if (pressedInField &&
-            app.settingsFocusZone != static_cast<int>(cat::Zone::Search)) {
-            app.settingsFocusZone = static_cast<int>(cat::Zone::Search);
+            app.settingsFocusZone != static_cast<int>(hanabi::settings_catalog::Zone::Search)) {
+            app.settingsFocusZone = static_cast<int>(hanabi::settings_catalog::Zone::Search);
             app.settingsFocusIndex = 0;
         }
     }

@@ -537,11 +537,19 @@ inline const Tokens& tokens_for(std::string_view preset) {
     return cache.back();
 }
 
-inline const ThemeDefinition& kDarkDefinition = definition_for("dark");
-inline const ThemeDefinition& kLightDefinition = definition_for("light");
 namespace detail {
+// Asked for by name rather than through a pair of inline references, and
+// that distinction is load-bearing. The token sets below are inline
+// variables, so the linker keeps one initializer for each and nothing
+// promises which of them runs first -- within a single translation unit the
+// order is the order they're written, and across units it isn't an order at
+// all. When the systems lived in main.cpp the written order happened to win.
+// Split up, it didn't: kDark's initializer reached a reference that hadn't
+// been bound yet and the app segfaulted before main, on --version.
+// definition_for() keeps its table in a function-local static, which is
+// built on first use whoever asks first, so there's no order left to lose.
 inline Rgb syntax_reference_accent(bool dark) {
-    return dark ? kDarkDefinition.colors.accent : kLightDefinition.colors.accent;
+    return definition_for(dark ? "dark" : "light").colors.accent;
 }
 }  // namespace detail
 inline const Tokens kDark = tokens_for("dark");
@@ -574,8 +582,11 @@ inline Mode g_mode = Mode::Dark;
 inline std::string g_preset = "dark";
 inline std::string g_last_dark = "dark";
 inline std::string g_last_light = "light";
-inline Tokens t = kDark;
-inline Tokens g_chrome = kDark;
+// Resolved by name for the same reason syntax_reference_accent is: copying
+// kDark here would copy whatever that variable held at the moment the linker
+// chose to run this initializer, which may be nothing at all.
+inline Tokens t = tokens_for("dark");
+inline Tokens g_chrome = tokens_for("dark");
 inline bool g_in_pane = false;
 
 inline const Tokens& chrome_tokens() { return g_chrome; }
