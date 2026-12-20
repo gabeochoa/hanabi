@@ -127,6 +127,16 @@ inline std::string_view tab_label_view_for(const AppComponent& app,
             !pane.openSession->summary.title.empty())
             return fmtutil::display_title_view(pane.openSession->summary.title);
     }
+    // The title the layout itself stored, which is what an imported tab has
+    // until the catalog names it -- and all it may ever have while the
+    // backend won't attach it. The catalog above wins whenever it answers,
+    // so a rename isn't held back by somebody else's snapshot.
+    if (const LayoutItem* item = app.layoutDocument.item(id);
+        item != nullptr && item->extra.is_object() && item->extra.contains("title") &&
+        item->extra["title"].is_string()) {
+        const std::string& stored = item->extra["title"].get_ref<const std::string&>();
+        if (!stored.empty()) return fmtutil::display_title_view(stored);
+    }
     return id;
 }
 

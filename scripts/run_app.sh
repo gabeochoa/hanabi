@@ -11,7 +11,7 @@ SETTINGS_FILE="$(/usr/bin/python3 scripts/backend_settings.py --find "$ORIGINAL_
 if [ -n "$SETTINGS_FILE" ]; then
     export HANABI_SETTINGS_JSON="$SETTINGS_FILE"
     echo "==> backend: .settings.json (Settings > Backend switches it)"
-    exec ./output/hanabi.exe
+    exec ./output/hanabi.exe "$@"
 fi
 set -a; [ -f .env ] && . ./.env; set +a
 export HANABI_BACKEND="${HANABI_BACKEND:-agentcloud}"
@@ -22,4 +22,4 @@ if [ "$HANABI_BACKEND" = "agentcloud" ] && [ -z "${HANABI_AC_HOST:-}" ]; then
 else
     echo "==> backend: $HANABI_BACKEND"
 fi
-exec ./output/hanabi.exe
+exec ./output/hanabi.exe "$@"

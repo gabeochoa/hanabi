@@ -73,6 +73,7 @@
 #include "api/token_store.h"
 #include "ecs/components.h"
 #include "ecs/surface_tabs.h"
+#include "ecs/layout_import.h"
 #include "ecs/auth_system.h"
 #include "ecs/new_thread.h"
 #include "ecs/command_system.h"
@@ -185,6 +186,104 @@ static bool in_quiet_hours_now() {
                                     end);
 }
 
+
+// --- The layout the reader asked this launch to open ---------------------
+//
+// `layout_file` in .settings.json, `--layout-file`, or HANABI_LAYOUT_FILE
+// names a layout document written by another client. It's read once, before
+// any window exists, because the live window's size is part of the answer and
+// a window created at the stock size then resized is a window the reader
+// watches jump. The file is never written: everything this launch saves goes
+// to this client's own store, which is also why a path that turns out to be
+// that store isn't imported as an external file at all.
+static std::string g_layoutFileArg;
+
+static const api::BackendSettings& backend_settings_once() {
+    static const api::BackendSettings settings = api::load_backend_settings();
+    return settings;
+}
+
+struct LaunchLayoutImport {
+    bool requested = false;
+    std::filesystem::path path;
+    ecs::model::LayoutImport result;
+};
+
+static LaunchLayoutImport& launch_layout_import_cache() {
+    static LaunchLayoutImport launch = [] {
+        namespace M = ecs::model;
+        LaunchLayoutImport out;
+        const api::BackendSettings& settings = backend_settings_once();
+        const char* environment = std::getenv("HANABI_LAYOUT_FILE");
+        const M::LayoutFileSelection choice = M::layout_file_selection(
+            g_layoutFileArg, environment != nullptr ? environment : "", settings.layout_file);
+        if (choice.value.empty()) return out;
+        out.requested = true;
+        std::error_code ec;
+        const std::filesystem::path base =
+            choice.fromSettings ? std::filesystem::path(settings.path).parent_path()
+                                : std::filesystem::current_path(ec);
+        const char* home = std::getenv("HOME");
+        out.path = M::layout_file_path(choice.value, home != nullptr ? home : "", base);
+        out.result = M::load_layout_import(out.path);
+        if (out.result.document)
+            std::fprintf(stderr, "[layout] imported %zu window(s) from %s (read-only)\n",
+                         out.result.document->windows.size(), out.path.string().c_str());
+        else
+            std::fprintf(stderr, "[layout] couldn't import %s: %s\n",
+                         out.path.string().c_str(), out.result.error.c_str());
+        return out;
+    }();
+    return launch;
+}
+
+static const LaunchLayoutImport& launch_layout_import() {
+    return launch_layout_import_cache();
+}
+
+// The own-store check has to wait until setup, because the files plugin that
+// knows where the store lives isn't initialized when the window is sized --
+// asking it then answers with a directory under the working directory and
+// creates it. Sizing a window from that document first is harmless; treating
+// it as an external import afterwards wouldn't be, since a save writes it.
+static const LaunchLayoutImport& launch_layout_import_for_setup() {
+    namespace M = ecs::model;
+    LaunchLayoutImport& launch = launch_layout_import_cache();
+    if (launch.result.document) {
+        const std::filesystem::path own =
+            M::layout_document_path(Settings::get().get_settings_path());
+        if (M::layout_same_file(launch.path, own) ||
+            M::layout_same_file(launch.path, own.string() + ".bak") ||
+            M::layout_same_file(launch.path, own.string() + ".tmp")) {
+            launch.result.document.reset();
+            launch.result.error =
+                "that path is this client's own layout store, so it wasn't "
+                "imported as an external file";
+            std::fprintf(stderr, "[layout] couldn't import %s: %s\n",
+                         launch.path.string().c_str(), launch.result.error.c_str());
+        }
+    }
+    return launch;
+}
+
+// The size to open at: the imported window's, where the file stated one.
+static std::pair<int, int> launch_window_size(int fallbackWidth = 1100,
+                                              int fallbackHeight = 760) {
+    const LaunchLayoutImport& launch = launch_layout_import();
+    if (!launch.result.document) return {fallbackWidth, fallbackHeight};
+    return ecs::model::layout_window_size(*launch.result.document, fallbackWidth,
+                                          fallbackHeight);
+}
+
+// A headless capture's size. An imported layout opens at its own window size;
+// HANABI_WIN_W/H still wins, because a capture that names a size means it.
+static std::pair<int, int> headless_window_size() {
+    auto [w, h] = launch_window_size();
+    if (const char* ew = std::getenv("HANABI_WIN_W"); ew && *ew) w = atoi(ew);
+    if (const char* eh = std::getenv("HANABI_WIN_H"); eh && *eh) h = atoi(eh);
+    return {w, h};
+}
+
 // Build the app's entities + state (client, layout, restored session).
 static void setup_app_state() {
     using namespace afterhours;
@@ -255,7 +354,7 @@ static void setup_app_state() {
     // A malformed file gets an unavailable client and its error in
     // Settings, never sample data dressed as the backend it named.
     app.backendBaseConfig = cfg;
-    app.backendSettings = api::load_backend_settings();
+    app.backendSettings = backend_settings_once();
     const bool endpointFile = app.backendSettings.present;
     if (!endpointFile) {
         if (auto env = api::environment_endpoint(cfg))
@@ -414,18 +513,33 @@ static void setup_app_state() {
         app.requestListRefresh = false;
     }
 
-    // The layout document, loaded where there is one and migrated once from
-    // what the flat model persisted where there is not. A file that is not a
+    // The layout document. A file the reader asked this launch to import
+    // wins outright, because naming it is the instruction; otherwise this
+    // client's own store, loaded where there is one and migrated once from
+    // what the flat model persisted where there is not. A store that is not a
     // document is refused whole and its backup is left alone; the legacy
     // record beside it still says where the reader was, so that is what opens.
     {
         namespace M = ecs::model;
         const bool restoring = Settings::get().get_restore_tabs();
+        const LaunchLayoutImport& imported = launch_layout_import_for_setup();
         const M::LayoutLoad loaded =
-            restoring ? M::load_layout_document(
-                            M::layout_document_path(Settings::get().get_settings_path()))
-                      : M::LayoutLoad{};
-        if (loaded.document) {
+            restoring || imported.result.document
+                ? M::load_layout_document(
+                      M::layout_document_path(Settings::get().get_settings_path()))
+                : M::LayoutLoad{};
+        if (imported.result.document) {
+            app.layoutDocument = *imported.result.document;
+            // A bare reference document doesn't carry the sidebar's width or
+            // its fold, so what it didn't state stays this client's own
+            // rather than jumping to a stock value.
+            if (!imported.result.sidebarCollapsedStated)
+                app.layoutDocument.sidebar.collapsed =
+                    Settings::get().get_sidebar_collapsed();
+            if (!imported.result.sidebarWidthStated && loaded.document)
+                app.layoutDocument.sidebar.width = loaded.document->sidebar.width;
+            Settings::get().set_sidebar_collapsed(app.layoutDocument.sidebar.collapsed);
+        } else if (loaded.document && restoring) {
             app.layoutDocument = *loaded.document;
         } else {
             M::LegacyLayout legacy;
@@ -451,11 +565,15 @@ static void setup_app_state() {
         }
         // A layout saved against another endpoint names that endpoint's
         // threads. Keep the sidebar, drop the tabs; a malformed endpoint
-        // file keeps the layout, because a typo shouldn't cost a window.
+        // file keeps the layout, because a typo shouldn't cost a window. An
+        // imported layout keeps its tabs too and is retagged for this
+        // endpoint: the reader pointed at that file on purpose, and the
+        // conversations in it are the whole reason they did.
         if (app.backendError.empty()) {
             const std::string savedFor =
                 app.layoutDocument.extra.value("backend_endpoint", std::string{});
-            if (!savedFor.empty() && savedFor != app.backendEndpointId) {
+            if (!imported.result.document && !savedFor.empty() &&
+                savedFor != app.backendEndpointId) {
                 const auto sidebar = app.layoutDocument.sidebar;
                 app.layoutDocument = M::empty_layout_document();
                 app.layoutDocument.sidebar = sidebar;
@@ -471,6 +589,13 @@ static void setup_app_state() {
             if (M::is_reserved_tab(app.restoreActiveId)) app.restoreActiveId.clear();
         }
         app.splitRatio = hanabi::clamp_split_ratio(Settings::get().get_split_ratio());
+        // A layout file that couldn't be read has to be said out loud. The
+        // reader asked for somebody else's windows and got their own saved
+        // ones, which looks plausible enough to waste an afternoon on.
+        if (imported.requested && !imported.result.document)
+            app.raise_toast("Couldn't import the layout file: " + imported.result.error +
+                                ". Opened the saved layout instead.",
+                            "", ecs::AppComponent::ToastUndo::None);
     }
     app.expandedParents = Settings::get().get_expanded_parents();
     // The lit saved view comes back only if the store still has it; a view
@@ -511,7 +636,9 @@ static void setup_app_state() {
     auto& layoutComp = layoutEntity.addComponent<ecs::LayoutComponent>();
     // Restore the persisted sidebar fold state (survives relaunch — see
     // Settings::get_sidebar_collapsed). The toggle writes it back on flip.
-    layoutComp.sidebarCollapsed = Settings::get().get_sidebar_collapsed();
+    // The document is the answer, imported or saved: setup above folded an
+    // unstated sidebar back to this client's own, so there's one value to read.
+    layoutComp.sidebarCollapsed = app.layoutDocument.sidebar.collapsed;
     layoutComp.sidebarWidth = static_cast<float>(std::clamp(
         app.layoutDocument.sidebar.width, 200.0, 560.0));
     layoutComp.sidebarAnimWidth = layoutComp.sidebarAnimTarget =
@@ -3420,8 +3547,11 @@ int main(int argc, char* argv[]) {
     // real Metal window and never exits in a headless/one-shot context.
     cmdl.add_params({"--screenshot", "--e2e", "--parse-thread-url",
                      "--parse-settings-url", "--chime-probe",
-                     "--notify-probe"});
+                     "--notify-probe", "--layout-file"});
     cmdl.parse(argc, argv);
+    // Read where it's used, before a window is sized. The probes that exit
+    // below never touch it, so `--version` doesn't read anybody's layout.
+    g_layoutFileArg = cmdl("layout-file").str();
 
     const char* policyValue = std::getenv("HANABI_E2E_HEADLESS_ONLY");
     const hanabi::policy::Policy launchPolicy = hanabi::policy::parse_policy(policyValue);
@@ -3534,9 +3664,7 @@ int main(int argc, char* argv[]) {
     // --e2e <script.e2e|dir>: drive the UI from a script and exit with the
     // verdict. Only exists in the e2e build.
     if (std::string script = cmdl("e2e").str(); !script.empty()) {
-        int sw = 1100, sh = 760;
-        if (const char* ew = std::getenv("HANABI_WIN_W"); ew && *ew) sw = atoi(ew);
-        if (const char* eh = std::getenv("HANABI_WIN_H"); eh && *eh) sh = atoi(eh);
+        const auto [sw, sh] = headless_window_size();
         if (hanabi::policy::windowed_armed(std::getenv("HANABI_E2E_WINDOWED"))) {
             // Before app_init reads a config, adopts a token or opens a
             // store: a windowed script posts real input into a real window,
@@ -3565,15 +3693,15 @@ int main(int argc, char* argv[]) {
     // Accepts both "--screenshot <path>" and "--screenshot=<path>".
     std::string shot = cmdl("screenshot").str();
     if (!shot.empty()) {
-        int sw = 1100, sh = 760;
-        if (const char* ew = std::getenv("HANABI_WIN_W"); ew && *ew) sw = atoi(ew);
-        if (const char* eh = std::getenv("HANABI_WIN_H"); eh && *eh) sh = atoi(eh);
+        const auto [sw, sh] = headless_window_size();
         return run_headless_screenshot(shot, sw, sh);
     }
 
     afterhours::graphics::RunConfig cfg;
-    cfg.width = 1100;
-    cfg.height = 760;
+    // An imported layout opens at the size its window had. The frame's origin
+    // stays in the document: sokol's window has nowhere to put a position
+    // (#620's backend), so claiming otherwise would be a lie in a config.
+    std::tie(cfg.width, cfg.height) = launch_window_size();
     // Include the build stamp in the title so a screenshot instantly reveals
     // WHICH binary is running (the "am I even on the new build?" blind spot).
     static std::string s_title =

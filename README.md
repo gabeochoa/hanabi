@@ -131,6 +131,11 @@ spread of threads and an afternoon spent reviewing it looks exactly like the
 real thing. `run` keeps the opposite behaviour on purpose, since the
 zero-config default has to launch something.
 
+The same `.settings.json` can name a `"layout_file"` to open at startup —
+another client's windows, splits and tabs, read-only, with everything Hanabi
+saves going to its own store. [`docs/layout-import.md`](docs/layout-import.md)
+has the path rules and what's approximate.
+
 **Scripted-UI launch policy.** `scripts/run_ui_tests.sh` decides once, before
 any fixture is read, what it may launch, from `HANABI_UI_POLICY`:
 `headless-only` (the default) runs every script against the headless backend

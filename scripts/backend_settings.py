@@ -68,8 +68,10 @@ def validate(path):
         return None, "the file is not valid JSON"
     if not isinstance(root, dict):
         return None, "the top level must be an object"
-    if set(root) - {"default_endpoint", "endpoints"}:
+    if set(root) - {"default_endpoint", "endpoints", "layout_file"}:
         return None, "the top level has an unknown key"
+    if not isinstance(root.get("layout_file", ""), str):
+        return None, '"layout_file" must be a string path, or empty'
     rows = root.get("endpoints")
     if not isinstance(rows, list) or not rows:
         return None, '"endpoints" must be a non-empty array'

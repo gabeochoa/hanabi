@@ -1,0 +1,7 @@
+{
+  "default_endpoint": "mock",
+  "layout_file": "reference-layout.json",
+  "endpoints": [
+    {"id": "local", "name": "Local", "type": "http", "base_url": "http://127.0.0.1:8787"}
+  ]
+}

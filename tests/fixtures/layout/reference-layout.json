@@ -1,0 +1,213 @@
+{
+  "layout_document": {
+    "schema": "someone.layout",
+    "version": 1,
+    "settings": {
+      "allowDuplicateItems": false,
+      "closedCap": 50,
+      "maxDepth": 36,
+      "minFraction": 0.1
+    },
+    "sidebar": {
+      "sections": [
+        {
+          "id": "pinned",
+          "kind": "pinned"
+        },
+        {
+          "id": "recents",
+          "kind": "recents"
+        }
+      ]
+    },
+    "items": {
+      "t1": {
+        "kind": "session",
+        "session": "t1"
+      },
+      "t2": {
+        "kind": "session",
+        "session": "t2"
+      },
+      "t3": {
+        "kind": "session",
+        "session": "t3"
+      },
+      "t4": {
+        "kind": "session",
+        "session": "t4"
+      },
+      "t5": {
+        "kind": "session",
+        "session": "t5"
+      },
+      "not-attachable": {
+        "kind": "session",
+        "session": "not-attachable",
+        "title": "Imported but refused"
+      },
+      "other:settings": {
+        "kind": "settings",
+        "title": "Settings"
+      },
+      "t6": {
+        "kind": "session",
+        "session": "t6"
+      }
+    },
+    "closed": [
+      {
+        "id": "c1",
+        "closedAt": "2026-12-09T21:50:53Z",
+        "node": {
+          "type": "panel",
+          "id": "cp1",
+          "item": "other:settings"
+        },
+        "from": {
+          "window": "w1",
+          "parent": "tb4",
+          "index": 0,
+          "ancestors": [
+            "w1",
+            "sp1",
+            "tb4"
+          ],
+          "splitExtras": {}
+        }
+      }
+    ],
+    "windows": [
+      {
+        "type": "group",
+        "id": "w2",
+        "window": {
+          "focus": "tp1",
+          "frame": [
+            200,
+            100,
+            800,
+            600
+          ],
+          "sidebar": false
+        },
+        "child": {
+          "type": "tabs",
+          "id": "tt1",
+          "selected": "tp1",
+          "children": [
+            {
+              "type": "panel",
+              "id": "tp1",
+              "item": "t3"
+            }
+          ]
+        }
+      },
+      {
+        "type": "group",
+        "id": "w1",
+        "window": {
+          "focus": "p7",
+          "frame": [
+            0,
+            0,
+            1400,
+            900
+          ],
+          "sidebar": true
+        },
+        "child": {
+          "type": "split",
+          "id": "sp1",
+          "axis": "row",
+          "sizes": [
+            0.56,
+            0.44
+          ],
+          "children": [
+            {
+              "type": "tabs",
+              "id": "tb1",
+              "selected": "g1",
+              "children": [
+                {
+                  "type": "group",
+                  "id": "g1",
+                  "name": "Mock multiplex",
+                  "lastFocus": "p3",
+                  "child": {
+                    "type": "split",
+                    "id": "sp2",
+                    "axis": "row",
+                    "sizes": [
+                      0.47,
+                      0.53
+                    ],
+                    "children": [
+                      {
+                        "type": "tabs",
+                        "id": "tb2",
+                        "selected": "p2",
+                        "children": [
+                          {
+                            "type": "panel",
+                            "id": "p1",
+                            "item": "t1"
+                          },
+                          {
+                            "type": "panel",
+                            "id": "p2",
+                            "item": "t2"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "tabs",
+                        "id": "tb3",
+                        "selected": "p3",
+                        "children": [
+                          {
+                            "type": "panel",
+                            "id": "p3",
+                            "item": "t6"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "panel",
+                  "id": "p5",
+                  "item": "t5"
+                }
+              ]
+            },
+            {
+              "type": "tabs",
+              "id": "tb4",
+              "selected": "p7",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p6",
+                  "item": "t4"
+                },
+                {
+                  "type": "panel",
+                  "id": "p7",
+                  "item": "not-attachable"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "settings": {
+    "sidebarCollapsed": false,
+    "sidebarWidth": 283
+  }
+}

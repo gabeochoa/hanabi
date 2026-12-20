@@ -1,0 +1,10 @@
+# A layout file that isn't there shouldn't stop the launch, and it shouldn't
+# be silent either: the reader asked for somebody else's windows and got
+# their own saved ones, which looks plausible enough to waste time on.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_LAYOUT_FILE=tests/fixtures/layout/no-such-layout.json
+
+wait_frames 40
+expect_text "Couldn't import the layout file"
+expect_groups "t2" 0 "t2"

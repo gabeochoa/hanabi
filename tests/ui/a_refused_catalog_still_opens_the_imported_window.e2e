@@ -1,0 +1,13 @@
+# The live backend won't have this app yet, and the list refusal must not
+# hold the window hostage. Restore used to wait for a loaded catalog
+# forever, so a refused launch opened empty however good the layout was.
+# The sidebar also arrives folded, as the file stated it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/dummy.settings.json HANABI_BACKEND=agentcloud HANABI_LAYOUT_FILE=tests/fixtures/layout/collapsed-layout.json
+
+wait_frames 240
+expect_layout "row(tabs(t1),tabs(t2))" 0
+expect_groups "t1|t2" 1 "t1,t2"
+expect_text "First imported"
+assert_ui rail_search x=11 h=30
