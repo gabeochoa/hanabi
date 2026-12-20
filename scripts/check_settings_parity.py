@@ -28,6 +28,11 @@ A key added to settings.json without a CLASS entry fails this gate --
 that is the whole point: the audit cannot quietly go stale. A CONTROL
 that names a row that does not exist, or is never dispatched, fails too.
 
+The registry half runs the other way (ST-01): every catalogued row must be
+drawn somewhere, and every row must name the card it sits in. The reference
+has no such check, which is why eighteen of its rows went missing quietly
+while its search kept sending readers to panes that no longer held them.
+
 Usage: python3 scripts/check_settings_parity.py [--selftest]
 """
 
@@ -67,6 +72,7 @@ CLASS = {
     # (no caller), so there is nothing a reader set that they cannot undo.
     "triage_bindings": ("settings", "inbox_triage"),
     "send_chords": ("settings", "send_chords"),
+    "experiments": ("settings", "send_chords"),
     "changed_file_rows": ("settings", "changed_file_rows"),
     "diff_cards": ("settings", "diff_cards"),
     "send_key": ("settings", "send_key"),
@@ -163,13 +169,27 @@ def persisted_keys():
 def catalog_rows():
     cat = open(os.path.join(ROOT, "src/ui/settings_catalog.h"),
                encoding="utf-8").read()
-    return set(re.findall(r'\{"([a-z_0-9]+)", Pane::', cat))
+    rows = cat.split("kRows")[1].split("kGaps")[0]
+    return set(re.findall(r'\{"([a-z_0-9]+)", Pane::', rows))
+
+
+# Rows a pane draws as a block rather than through render_row. Named here
+# rather than inferred, so adding one is a claim somebody makes on purpose.
+EXTRAS = {"global_chords", "command_chords"}
 
 
 def dispatched_rows():
     sheet = open(os.path.join(ROOT, "src/ecs/settings_system.h"),
                  encoding="utf-8").read()
-    return set(re.findall(r'id == "([a-z_0-9]+)"', sheet))
+    return set(re.findall(r'id == "([a-z_0-9]+)"', sheet)) | EXTRAS
+
+
+def catalog_sections():
+    cat = open(os.path.join(ROOT, "src/ui/settings_catalog.h"),
+               encoding="utf-8").read()
+    rows = cat.split("kRows")[1].split("kGaps")[0]
+    return dict(re.findall(
+        r'\{"([a-z_0-9]+)", Pane::.*?Origin::\w+, "([^"]*)"', rows, re.S))
 
 
 def check(persisted=None, rows=None, dispatched=None):
@@ -184,6 +204,14 @@ def check(persisted=None, rows=None, dispatched=None):
     for key in sorted(CLASS):
         if key not in persisted:
             errors.append(f"stale CLASS entry, no longer persisted: {key}")
+    sections = catalog_sections() if rows == catalog_rows() else {}
+    for row, section in sorted(sections.items()):
+        if not section:
+            errors.append(f"catalogued row '{row}' names no card to sit in")
+    for row in sorted(rows):
+        if row not in dispatched:
+            errors.append(f"catalogued row '{row}' is never drawn "
+                          f"(dispatch it in settings_system.h, or make it a gap)")
     for key, (cls, control) in sorted(CLASS.items()):
         if cls != "settings":
             continue

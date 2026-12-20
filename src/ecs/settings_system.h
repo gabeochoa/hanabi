@@ -73,6 +73,12 @@
 #include "../ui/secondary_surface.h"
 #include "../ui/background.h"
 #include "../ui/settings_catalog.h"
+#include "../ui/experiments.h"
+#include "../api/web_experiments.h"
+#include "../build_stamp.h"
+#include "bug_report_open.h"
+#include "../ui/link_detect.h"
+#include "../util/clipboard.h"
 #include "../ui/settings_transfer.h"
 #include "../line_spacing.h"
 #include "../ui/minimap_marks.h"
@@ -367,7 +373,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kNavRailW = 96.0f;
     static constexpr float kRailBelowWindowW = 720.0f;
     static constexpr float kNavRowH = 28.0f;
-    static constexpr float kNavGroupH = 26.0f;
+    static constexpr float kNavGroupH = 15.0f;
     static constexpr float kNavGutter = 12.0f;
     static constexpr float kSearchRowH = hanabi::surface::kFieldH + 10.0f;
     static constexpr float kBodyH = 470.0f;
@@ -603,8 +609,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static bool row_is_extra(std::string_view id) {
-        return id == "global_chords" || id == "command_chords" ||
-               id == "version";
+        return id == "global_chords" || id == "command_chords";
     }
 
     static bool row_available(std::string_view id) {
@@ -678,7 +683,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         if (f.zone == cat::Zone::Nav) {
             if (stops.searching) {
                 if (f.index < static_cast<int>(hits.size()))
-                    reveal(app, *hits[static_cast<size_t>(f.index)].row);
+                    reveal(app, hits[static_cast<size_t>(f.index)]);
             } else {
                 select_pane_from_nav(app, f.index);
             }
@@ -696,14 +701,15 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         app.settingsFocusIndex = index;
     }
 
-    void reveal(AppComponent& app, const cat::Row& row) {
-        select_pane(app, row.pane);
+    void reveal(AppComponent& app, const cat::Hit& hit) {
+        select_pane(app, hit.pane());
         app.settingsQuery.clear();
-        app.settingsRevealRow = row.id;
+        app.settingsRevealRow = hit.id();
         app.settingsRevealFrames = kRevealFrames;
-        const std::vector<const cat::Row*> rows = visible_rows(row.pane);
+        if (hit.row == nullptr) return;  // a gap has no control to focus
+        const std::vector<const cat::Row*> rows = visible_rows(hit.pane());
         for (size_t i = 0; i < rows.size(); ++i)
-            if (std::string_view(rows[i]->id) == row.id) {
+            if (std::string_view(rows[i]->id) == hit.id()) {
                 app.settingsFocusZone = static_cast<int>(cat::Zone::Content);
                 app.settingsFocusIndex = static_cast<int>(i);
             }
@@ -793,8 +799,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // one, else the selected one -- revealed once each time it changes,
         // so a reader's own scrolling is not fought every frame.
         afterhours::EntityID revealRow = -1;
+        int listedAt = -1;
         for (size_t i = 0; i < cat::kPanes.size(); ++i) {
             const cat::PaneInfo& info = cat::kPanes[i];
+            if (!info.listed) continue;
+            ++listedAt;
             if (!rail && (first || info.group != heading)) {
                 heading = info.group;
                 first = false;
@@ -803,12 +812,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_label(cat::group_heading(info.group))
                         .with_size(ComponentSize{pixels(navW - kNavGutter),
                                                  pixels(kNavGroupH)})
-                        .with_margin(Margin{.top = pixels(i == 0 ? 2 : 10),
-                                            .left = pixels(4)})
+                        .with_margin(Margin{.top = pixels(listedAt == 0 ? 2 : 10),
+                                            .bottom = pixels(2), .left = pixels(8)})
                         .with_align_items(AlignItems::Center)
                         .with_transparent_bg()
-                        .with_custom_text_color(theme::text_faint())
-                        .with_font_size(theme::type::SM)
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font_size(theme::type::MD)
+                        .with_font_weight(theme::type::EMPHASIS)
                         .with_alignment(TextAlignment::Left)
                         .with_roundness(0.0f)
                         .with_debug_name(std::string("settings_navgrp_") +
@@ -817,7 +827,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
             const bool isSelected = info.pane == selected;
             const bool isFocused = focus.zone == cat::Zone::Nav &&
-                                   focus.index == static_cast<int>(i);
+                                   focus.index == listedAt;
             // Hosted, the rows sit on the sidebar; in the sheet, on the panel.
             const theme::Color rowSurface =
                 hosted ? theme::chrome::sidebar() : theme::panel_bg();
@@ -858,20 +868,22 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     // The reference's pane rows all carry one
                     // (SettingsView.icon, captured at bffecaf6); a list of
                     // bare words is not that list.
-                    .with_on_draw_fg([rowIcon, rowText, rowInk](RectangleType rc) {
-                        // Glyph 10 in, 16 square; text 8 past it. The
-                        // reference's pane rows carry both (SettingsView.icon).
-                        hanabi::icons::draw_fg(rowIcon, "", rowInk, 16.0f, 0.0f,
-                                               /*x_anchor=*/10.0f)(rc);
+                    .with_on_draw_fg([rowIcon, rowText, rowInk, isSelected](RectangleType rc) {
+                        // A 12 glyph centred in an 18 slot that starts 8 in,
+                        // then 10 of air before the label: the reference's
+                        // pane row, measured rather than approximated.
+                        hanabi::icons::draw_fg(rowIcon, "", rowInk, 12.0f, 0.0f,
+                                               /*x_anchor=*/11.0f)(rc);
                         const float px = hanabi::viewport::px(theme::type::MD);
+                        (void)isSelected;
                         afterhours::draw_text(
-                            rowText.c_str(), rc.x + hanabi::viewport::px(34.0f),
+                            rowText.c_str(), rc.x + hanabi::viewport::px(36.0f),
                             rc.y + (rc.height - px) * 0.5f, px, rowInk);
                     })
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
-                    .with_corner_radius(hanabi::surface::kControlCorner)
+                    .with_corner_radius(3.0f)
                     .with_debug_name((hosted ? std::string("sb_settings_nav_")
                                              : std::string("settings_nav_")) +
                                      info.slug);
@@ -944,7 +956,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         if (hits.empty()) {
             div(ctx, mk(col.ent(), 1),
                 ComponentConfig{}
-                    .with_label("No settings match")
+                    .with_label("No settings match \xe2\x80\x9c" + app.settingsQuery + "\xe2\x80\x9d")
                     .with_size(ComponentSize{pixels(navW - kNavGutter),
                                              pixels(kNavRowH)})
                     .with_margin(Margin{.top = pixels(6), .left = pixels(4)})
@@ -973,7 +985,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         }
 
         for (size_t i = 0; i < hits.size(); ++i) {
-            const cat::Row& row = *hits[i].row;
+            const cat::Hit& hit = hits[i];
             const bool isFocused = focus.zone == cat::Zone::Nav &&
                                    focus.index == static_cast<int>(i);
             auto cfg =
@@ -994,12 +1006,12 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             const bool clicked =
                 res.ent().get<afterhours::ui::HasClickListener>().down;
             hanabi::a11y::set_name(res.ent(),
-                                   std::string(row.title) + ", in " +
-                                       cat::pane_info(row.pane).label);
+                                   std::string(hit.title()) + ", in " +
+                                       cat::pane_info(hit.pane()).label);
 
             div(ctx, mk(res.ent(), 1),
                 ComponentConfig{}
-                    .with_label(row.title)
+                    .with_label(hit.title())
                     .with_size(ComponentSize{pixels(navW - kNavGutter - 16.0f),
                                              pixels(17)})
                     .with_transparent_bg()
@@ -1013,7 +1025,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                      std::to_string(i)));
             div(ctx, mk(res.ent(), 2),
                 ComponentConfig{}
-                    .with_label(cat::pane_info(row.pane).label)
+                    .with_label(std::string(cat::pane_info(hit.pane()).label) + "  \xc2\xb7  " +
+                                (hit.gap != nullptr ? cat::badge_label(hit.gap->badge)
+                                                    : cat::origin_mark(hit.row->origin)))
                     .with_size(ComponentSize{pixels(navW - kNavGutter - 16.0f),
                                              pixels(15)})
                     .with_transparent_bg()
@@ -1026,7 +1040,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("settings_result_pane_" +
                                      std::to_string(i)));
             if (clicked) {
-                reveal(app, row);
+                reveal(app, hit);
                 return;
             }
         }
@@ -1063,58 +1077,35 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         keep_scroll_place(col.ent(), paneScroll_, static_cast<int>(pane));
 
         const cat::PaneInfo& info = cat::pane_info(pane);
-        // Hosted as a tab, the pane has no title and no subtitle of its own
-        // (the sidebar's lit category row is the title); the sheet keeps
-        // both. The reference's pane opens with its content directly.
-        const bool hostedPane = app.settingsHostW > 0.0f;
-        if (!hostedPane) {
-            div(ctx, mk(p, 1),
-                ComponentConfig{}
-                    .with_label(info.label)
-                    .with_size(ComponentSize{pixels(inner), pixels(22)})
-                    .with_align_items(AlignItems::Center)
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_primary())
-                    .with_font_size(theme::type::BODY)
-                    .with_font_weight(theme::type::EMPHASIS)
-                    .with_alignment(TextAlignment::Left)
-                    .with_roundness(0.0f)
-                    .with_debug_name("settings_pane_title"));
-            div(ctx, mk(p, 2),
-                ComponentConfig{}
-                    .with_label(info.summary)
-                    .with_size(ComponentSize{pixels(inner), pixels(16)})
-                    .with_margin(Margin{.bottom = pixels(6)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_faint())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_roundness(0.0f)
-                    .with_debug_name("settings_pane_summary"));
-        }
+        // The pane names itself in every host. An older capture had the
+        // sidebar's lit row doing that job, but the reference's December
+        // tab draws "General" over its cards at 16 semibold, 14 above and
+        // 2 below, with no summary under it and no rule.
+        div(ctx, mk(p, 1),
+            ComponentConfig{}
+                .with_label(info.label)
+                .with_size(ComponentSize{pixels(inner), pixels(20)})
+                .with_margin(Margin{.top = pixels(14), .bottom = pixels(2)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(16.0f * theme::type::point_scale())
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_pane_title"));
 
-        // The origin legend is the reference's compact capsule row ("On this
-        // Mac"); as a sheet it stays the fuller sentence.
-        if (hostedPane) render_origin_capsules(ctx, p, rows, inner);
-        else render_origin_legend(ctx, p, rows, inner);
+        render_origin_legend(ctx, p, pane, inner);
 
-        // The rows sit in a CARD: rounded, hairline border, a raised fill,
-        // the pane's title outside and above it. That is how the reference
-        // draws a settings pane (a grouped Form -- every Section is a card;
-        // captured at bffecaf6). hanabi drew the rows flat on the pane,
-        // which reads as one long list rather than a form. One card per
-        // pane here: the reference splits a pane into several titled
-        // sections, and hanabi's catalog has no section field yet -- adding
-        // one means deciding groupings the reference does not have for
-        // hanabi's own rows, so that is its own change, not a guess here.
-        constexpr float kCardPad = 12.0f;
-        constexpr float kCardRadius = 10.0f;
-        constexpr float kSectionTitleH = 24.0f;
-        // One card per SECTION, the section's title outside and above it
-        // (the reference's grouped Form): consecutive rows that name the
-        // same section share a card; rows with no section share the pane's
-        // one unnamed card. Ids advance per card so entities stay stable.
+        // One card per section, the section's title outside and above it.
+        // The reference's grouped form leaves its insets, card radius and
+        // row height to macOS, so these are Hanabi's explicit choices
+        // rather than numbers cited from source: 16 of card padding, a 12
+        // radius, 24 between groups. What source does state -- the heading
+        // above, the origin column, help as its own row -- is kept exact.
+        constexpr float kCardPad = 16.0f;
+        constexpr float kCardRadius = 12.0f;
+        constexpr float kSectionTitleH = 15.0f;
         active_col_w_ = inner - kCardPad * 2.0f;
         int cardId = 7;
         std::string openSection;
@@ -1132,8 +1123,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                             .with_transparent_bg()
                             .with_custom_text_color(theme::text_primary())
                             .with_font_size(theme::type::MD)
+                            .with_font_weight(theme::type::EMPHASIS)
                             .with_alignment(TextAlignment::Left)
-                            .with_margin(Margin{.top = pixels(6)})
+                            .with_margin(Margin{.top = pixels(18), .bottom = pixels(6),
+                                                .left = pixels(4)})
                             .with_debug_name("settings_section_" + slug(section)));
                     // A heading to a screen reader, as the reference's
                     // Section title is.
@@ -1145,11 +1138,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_size(ComponentSize{pixels(inner), children()})
                         .with_flex_direction(FlexDirection::Column)
                         .with_flex_wrap(FlexWrap::NoWrap)
-                        .with_padding(Padding{.top = pixels(kCardPad - 4.0f),
+                        .with_padding(Padding{.top = pixels(6.0f),
                                               .right = pixels(kCardPad),
-                                              .bottom = pixels(kCardPad - 4.0f),
+                                              .bottom = pixels(6.0f),
                                               .left = pixels(kCardPad)})
-                        .with_margin(Margin{.bottom = pixels(10)})
+                        .with_margin(Margin{.bottom = pixels(6)})
                         .with_custom_background(theme::panel_bg_2())
                         .with_border(theme::border(), pixels(1.0f))
                         .with_corner_radius(kCardRadius)
@@ -1157,6 +1150,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                              ? std::string("settings_card")
                                              : "settings_card_" + slug(section)));
                 cardEnt = &card.ent();
+                cardRowAt_ = 0;
             }
             const bool isFocused = !searching &&
                                    focus.zone == cat::Zone::Content &&
@@ -1166,6 +1160,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         }
         pendingActivate_.clear();
         render_pane_extras(ctx, p, app, pane);
+        render_gap_note(ctx, p, app, pane, inner);
         active_col_w_ = 0.0f;
         if (app.settingsRevealFrames > 0)
             scroll_reveal_into_view(col.ent(), bodyH);
@@ -1191,78 +1186,196 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         sv.clamp_scroll();
     }
 
-    // The reference's SettingsOriginLegend: one small capsule per origin
-    // present on the pane ("On this Mac" / "Everywhere"), glyph + words, in
-    // a row above the first card. No sentence.
-    void render_origin_capsules(UIContext<InputAction>& ctx, Entity& parent,
-                                const std::vector<const cat::Row*>& rows,
-                                float inner) {
-        bool present[3] = {false, false, false};
-        for (const cat::Row* r : rows) present[static_cast<int>(r->origin)] = true;
-        auto row = div(ctx, mk(parent, 5),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(inner), pixels(28)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_margin(Margin{.bottom = pixels(8)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("settings_origin_legend"));
-        int k = 1;
-        for (int o = 0; o < 3; ++o) {
-            if (!present[o]) continue;
-            const auto origin = static_cast<cat::Origin>(o);
-            const std::string text = cat::origin_short(origin);
-            const float w = std::ceil(theme::text_px(text.c_str(), theme::type::XS)) + 20.0f;
-            div(ctx, mk(row.ent(), k++),
-                ComponentConfig{}
-                    .with_label(text)
-                    .with_size(ComponentSize{pixels(w), pixels(22)})
-                    .with_padding(Padding{.left = pixels(10), .right = pixels(10)})
-                    .with_margin(Margin{.right = pixels(8)})
-                    .with_custom_background(theme::panel_bg_2())
-                    .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::XS)
-                    .with_alignment(TextAlignment::Center)
-                    .with_corner_radius(11.0f)
-                    .with_debug_name("settings_origin_capsule_" + std::to_string(o)));
+    // An origin mark: a 10 glyph in a 14 column. Drawn rather than taken
+    // from the atlas, because the atlas has no laptop, person or server
+    // arrow and a stand-in sprite would say the wrong thing at this size.
+    static theme::Color origin_ink(cat::Origin o) {
+        switch (o) {
+            case cat::Origin::Device: return theme::text_secondary();
+            case cat::Origin::Account: return theme::status_active();
+            case cat::Origin::Sent: return theme::accent();
+            case cat::Origin::FromServer: return theme::accent();
+        }
+        return theme::text_secondary();
+    }
+
+    static void draw_origin_mark(RectangleType rc, cat::Origin o) {
+        const theme::Color c = origin_ink(o);
+        const float cx = rc.x + rc.width * 0.5f;
+        const float cy = rc.y + rc.height * 0.5f;
+        const float u = hanabi::viewport::px(1.0f);
+        const float t = 1.2f * u;
+        const auto line = [&](float x0, float y0, float x1, float y1) {
+            afterhours::draw_line_ex(afterhours::vec2{cx + x0 * u, cy + y0 * u},
+                                     afterhours::vec2{cx + x1 * u, cy + y1 * u}, t, c);
+        };
+        if (o == cat::Origin::Device) {
+            // A laptop: screen, then its base.
+            line(-4, -4, 4, -4); line(4, -4, 4, 2);
+            line(4, 2, -4, 2); line(-4, 2, -4, -4);
+            line(-5.5f, 4, 5.5f, 4);
+        } else if (o == cat::Origin::Account) {
+            // A person: head over shoulders.
+            afterhours::draw_circle(static_cast<int>(cx),
+                                    static_cast<int>(cy - 2.5f * u), 2.0f * u, c);
+            line(-4, 4.5f, -4, 3); line(-4, 3, 0, 1.5f);
+            line(0, 1.5f, 4, 3); line(4, 3, 4, 4.5f);
+        } else {
+            // The server, with the arrow saying which way the choice travels.
+            line(-5, -4.5f, 1, -4.5f); line(1, -4.5f, 1, 4.5f);
+            line(1, 4.5f, -5, 4.5f); line(-5, 4.5f, -5, -4.5f);
+            line(-5, 0, 1, 0);
+            const float dir = o == cat::Origin::Sent ? -1.0f : 1.0f;
+            line(4.5f, -dir * 4, 4.5f, dir * 4);
+            line(4.5f, dir * 4, 2.5f, dir * 1.5f);
+            line(4.5f, dir * 4, 6.5f, dir * 1.5f);
         }
     }
 
+    // The first section of a pane names only the marks that pane draws:
+    // 12 between origins, 4 between a 10 glyph and its 10 muted label, in
+    // a card of its own. Derived from the registry, so a pane that gains a
+    // server row gains its legend entry in the same commit.
     void render_origin_legend(UIContext<InputAction>& ctx, Entity& parent,
-                              const std::vector<const cat::Row*>& rows,
-                              float inner) {
-        bool present[3] = {false, false, false};
-        for (const cat::Row* r : rows)
-            present[static_cast<int>(r->origin)] = true;
-        std::string line;
-        for (int i = 0; i < 3; ++i) {
-            if (!present[i]) continue;
-            const auto origin = static_cast<cat::Origin>(i);
-            if (!line.empty()) line += "   \xc2\xb7   ";
-            line += cat::origin_mark(origin);
-            line += ": ";
-            line += cat::origin_help(origin);
-        }
-        if (line.empty()) return;
-        div(ctx, mk(parent, 3),
+                              cat::Pane pane, float inner) {
+        const auto origins = cat::origins_in(pane);
+        if (origins.empty()) return;
+        auto card = div(ctx, mk(parent, 5),
             ComponentConfig{}
-                .with_label(line)
-                .with_size(ComponentSize{pixels(inner), pixels(15)})
-                .with_margin(Margin{.bottom = pixels(4)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
+                .with_size(ComponentSize{pixels(inner), pixels(34)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.right = pixels(16), .left = pixels(16)})
+                .with_margin(Margin{.top = pixels(10)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(12.0f)
                 .with_debug_name("settings_origin_legend"));
+        int k = 1;
+        for (const cat::Origin o : origins) {
+            const std::string text = cat::origin_mark(o);
+            div(ctx, mk(card.ent(), k++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(14), pixels(14)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_on_draw_fg([o](RectangleType rc) { draw_origin_mark(rc, o); })
+                    .with_debug_name("settings_origin_mark_" +
+                                     std::to_string(static_cast<int>(o))));
+            div(ctx, mk(card.ent(), k++),
+                ComponentConfig{}
+                    .with_label(text)
+                    .with_size(ComponentSize{
+                        pixels(std::ceil(theme::text_px(text.c_str(), theme::type::XS)) + 12.0f),
+                        pixels(14)})
+                    .with_margin(Margin{.left = pixels(4), .right = pixels(12)})
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::XS)
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_origin_capsule_" +
+                                     std::to_string(static_cast<int>(o))));
+        }
+    }
+
+    // What this pane does not have, outside the cards. A disabled row in a
+    // grouped form reads as "you disabled this", so the admission gets its
+    // own note: a small heading, then a name, a sentence and a status pill
+    // for each gap. Nothing here takes a press.
+    void render_gap_note(UIContext<InputAction>& ctx, Entity& parent,
+                         AppComponent& app, cat::Pane pane, float inner) {
+        const auto gaps = cat::gaps_in(pane);
+        if (gaps.empty()) return;
+        div(ctx, mk(parent, 950),
+            ComponentConfig{}
+                .with_label("NOT IN HANABI YET")
+                .with_size(ComponentSize{pixels(inner), pixels(14)})
+                .with_margin(Margin{.top = pixels(20), .bottom = pixels(4),
+                                    .left = pixels(4)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::XS)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_gap_heading"));
+        int id = 951;
+        for (const cat::Gap* g : gaps) {
+            const bool revealed = app.settingsRevealRow == g->id;
+            auto row = div(ctx, mk(parent, id++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(inner), children()})
+                    .with_flex_direction(FlexDirection::Column)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_padding(Padding{.top = pixels(4), .left = pixels(4),
+                                          .bottom = pixels(4), .right = pixels(4)})
+                    .with_custom_background(revealed ? theme::hover_bg()
+                                                     : theme::panel_bg())
+                    .with_corner_radius(6.0f)
+                    .with_debug_name(std::string("settings_gap_") + g->id));
+            if (revealed) focusAnchor_ = row.ent().id;
+            hanabi::a11y::set_name(row.ent(),
+                                   std::string(g->title) + ". " + g->detail);
+            auto titleRow = div(ctx, mk(row.ent(), 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(inner - 8.0f), pixels(16)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_justify_content(JustifyContent::SpaceBetween)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name(std::string("settings_gap_title_") + g->id));
+            const std::string badge = cat::badge_label(g->badge);
+            const float badgeW =
+                std::ceil(theme::text_px(badge.c_str(), theme::type::XS)) + 14.0f;
+            div(ctx, mk(titleRow.ent(), 1),
+                ComponentConfig{}
+                    .with_label(g->title)
+                    .with_size(ComponentSize{pixels(inner - 16.0f - badgeW), pixels(16)})
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::MD)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name(std::string("settings_gap_name_") + g->id));
+            div(ctx, mk(titleRow.ent(), 2),
+                ComponentConfig{}
+                    .with_label(badge)
+                    .with_size(ComponentSize{pixels(badgeW), pixels(16)})
+                    .with_custom_background(theme::panel_bg_2())
+                    .with_border(theme::border(), pixels(1.0f))
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::XS)
+                    .with_alignment(TextAlignment::Center)
+                    .with_corner_radius(8.0f)
+                    .with_debug_name(std::string("settings_gap_badge_") + g->id));
+            const float held = active_col_w_;
+            active_col_w_ = inner - 8.0f;
+            help_line(ctx, row.ent(), 2, g->detail,
+                      std::string("settings_gap_detail_") + g->id);
+            active_col_w_ = held;
+        }
     }
 
     void render_row(UIContext<InputAction>& ctx, Entity& parent,
                     AppComponent& app, const cat::Row& row, bool focused,
                     bool activate) {
+        if (cardRowAt_ > 0)
+            div(ctx, mk(parent, 9000 + cardRowAt_),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(content_w()), pixels(1)})
+                    .with_margin(Margin{.top = pixels(4), .bottom = pixels(4)})
+                    .with_custom_background(theme::border())
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_row_rule_" + std::to_string(cardRowAt_)));
+        ++cardRowAt_;
+        pendingRowLine_ = nullptr;
         rowFocused_ = focused;
         rowOrigin_ = row.origin;
         rowActivate_ = activate;
@@ -1301,7 +1414,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "accent") render_accent_row(ctx, parent, app);
         else if (id == "highlight") render_highlight_row(ctx, parent, app);
         else if (id == "thread_colours")
-            render_notify_kind_row(ctx, parent, 4, "Thread colours in the sidebar",
+            render_notify_kind_row(ctx, parent, 4, "Thread colours",
                                    "settings_thread_colours", Settings::get().get_thread_colours(),
                                    [](bool v) { Settings::get().set_thread_colours(v); });
         else if (id == "background") render_background_row(ctx, parent, app);
@@ -1309,7 +1422,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "reasoning") render_reasoning_row(ctx, parent, app);
         else if (id == "fold_long") render_foldlong_row(ctx, parent, app);
         else if (id == "compress_runs")
-            render_notify_kind_row(ctx, parent, 6, "Fold quiet runs into one line",
+            render_notify_kind_row(ctx, parent, 6, "Fold unattended work into one line",
                                    "settings_compress_runs", Settings::get().get_compress_runs(),
                                    [](bool v) { Settings::get().set_compress_runs(v); });
         else if (id == "date_dividers") render_date_dividers_row(ctx, parent, app);
@@ -1341,7 +1454,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                    Settings::get().get_notify_waiting(),
                                    [](bool v) { Settings::get().set_notify_waiting(v); });
         else if (id == "notify_updates")
-            render_notify_kind_row(ctx, parent, 5, "An update is ready", "settings_notify_updates",
+            render_notify_kind_row(ctx, parent, 5, "An app update is ready", "settings_notify_updates",
                                    Settings::get().get_notify_updates(),
                                    [](bool v) { Settings::get().set_notify_updates(v); });
         else if (id == "usage_data") render_usage_data_row(ctx, parent, app);
@@ -1361,6 +1474,67 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             render_slash_commands_row(ctx, parent, app);
         else if (id == "templates") render_templates_row(ctx, parent, app);
         else if (id == "memory_files") render_memory_files_row(ctx, parent, app);
+        else if (id == "restore_views") render_restore_views_row(ctx, parent, app);
+        else if (id == "memory_usage") render_memory_usage_row(ctx, parent, app);
+        else if (id == "notifications_permission")
+            render_permission_row(ctx, parent, app, true);
+        else if (id == "screen_recording")
+            render_permission_row(ctx, parent, app, false);
+        else if (id == "report_bug") render_report_bug_row(ctx, parent, app);
+        else if (id == "autocompact") render_autocompact_row(ctx, parent, app);
+        else if (id == "labs_web") render_labs_web_row(ctx, parent, app);
+        else if (id == "debug_build") render_debug_build_row(ctx, parent, app);
+        else if (id == "debug_gates") render_debug_gates_row(ctx, parent, app);
+        else if (id == "version") render_version_row(ctx, parent, app);
+
+        // The help sentence as its own row, where a switch needs one to be
+        // understood. Kept beside the dispatch rather than in each renderer
+        // so a row cannot quietly lose its explanation in a refactor.
+        const char* help = "";
+        if (id == "compress_runs")
+            help = "Unattended work folds to a single status line; open it for the "
+                   "full run. Questions, approvals and messages are never folded.";
+        else if (id == "restore_tabs")
+            help = "On, Hanabi reopens the tabs you had open. Unsent drafts come "
+                   "back with them.";
+        else if (id == "confirm_quit")
+            help = "Only Cmd+Q asks. Quitting from the menu never does.";
+        else if (id == "notify_show")
+            help = "A conversation that finishes, blocks, or starts waiting on you, "
+                   "and a waiting app update, are set under Tell me when; new "
+                   "installs start with them off. Off here means Hanabi posts none "
+                   "of them. The chime is separate, because a copy that cannot "
+                   "hold a notification grant has nothing else.";
+        else if (id == "notify_sound")
+            help = "One chat can differ: right-click it and choose Sound to give it "
+                   "its own tone, or Silent to keep its banners without the sound. "
+                   "A chat with no pick follows the switches on this page.";
+        else if (id == "run_chime")
+            help = "The tone your account carries, so a sound you picked on the web "
+                   "is the one this Mac plays. Quiet hours still silence it.";
+        else if (id == "sort_order")
+            help = "Recent activity and Oldest first follow your account. Newest "
+                   "first has no spelling on the web, so it stays on this Mac.";
+        else if (id == "usage_data")
+            help = "The choices the web keeps too: the chime, the finished banner "
+                   "and the sidebar sort order. Everything else in Settings stays "
+                   "here, and nothing about your usage is sent either way.";
+        else if (id == "send_chords")
+            help = "Behind this switch, modifier chords queue a message or send it "
+                   "now while a turn runs. Hover Send to see them.";
+        else if (id == "yap" || id == "memory_backend" || id == "auto_archive")
+            help = "Only a backend you configured with a settings write path "
+                   "receives this. agentcloud has no key for it, so the choice "
+                   "stays on this Mac.";
+        else if (id == "timestamps")
+            help = "The time on each message, and the age a sidebar row carries.";
+        else if (id == "escape_stops")
+            help = "Off, Esc clears the composer and leaves the run alone.";
+        else if (id == "native_diffs")
+            help = "Off, a diff opens in your browser. Tasks always open here.";
+        if (*help != 0)
+            help_line(ctx, parent, 9200 + cardRowAt_, help,
+                      std::string("settings_help_") + std::string(id));
 
         rowFocused_ = false;
         rowActivate_ = false;
@@ -1864,7 +2038,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("settings_shortcuts_note"));
             return;
         }
-        if (pane == cat::Pane::About) render_footnote(ctx, parent, app);
     }
 
     // Group header: a slightly-prominent label with a fixed gap above it
@@ -1898,7 +2071,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // under a control). One div per line so the layout knows the height.
     void help_line(UIContext<InputAction>& ctx, Entity& parent, int id,
                    const std::string& text, const std::string& dbg) {
-        const float px = theme::type::SM;
+        const float px = theme::type::MD;
         const float w = content_w();
         std::vector<std::string> lines;
         std::string cur, word;
@@ -1951,55 +2124,64 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         row_name_with(ctx, parent, id, text, std::string(), dbg);
     }
 
+    // One settings row: the origin mark in its fixed 14 column, 8 of air,
+    // the title at 12, and room kept on the right for the switch that
+    // follows. Hanabi used to draw a small grey name with the origin spelled
+    // out opposite it, then the control on a second line -- twice the height
+    // of the reference's row, and the mark a reader scans for was a sentence
+    // at the far edge. The help sentence stays its own row underneath.
     void row_name_with(UIContext<InputAction>& ctx, Entity& parent, int id,
                        const std::string& text, const std::string& suffix,
                        const std::string& dbg) {
+        constexpr float kRowLineH = 30.0f;
         auto line = div(ctx, mk(parent, id),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()),
-                                         pixels(kRowNameH)})
-                .with_margin(Margin{.top = pixels(kControlToNameGap),
-                                    .bottom = pixels(kRowNameGap)})
+                .with_size(ComponentSize{pixels(content_w()), pixels(kRowLineH)})
+                .with_margin(Margin{.top = pixels(2), .bottom = pixels(2)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_justify_content(JustifyContent::SpaceBetween)
+                .with_custom_background(revealRow_ ? theme::hover_bg()
+                                                   : theme::panel_bg_2())
+                .with_corner_radius(6.0f)
+                .with_debug_name(dbg + "_line"));
+        const cat::Origin origin = rowOrigin_;
+        auto mark = div(ctx, mk(line.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(14), pixels(14)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_debug_name(dbg + "_line"));
-
+                .with_on_draw_fg([origin](RectangleType rc) {
+                    draw_origin_mark(rc, origin);
+                })
+                .with_debug_name(dbg + "_origin"));
+        hanabi::a11y::set_name(mark.ent(), cat::origin_mark(origin));
         const bool revealed = revealRow_ && !text.empty();
         std::string shown = rowTitle_.empty() ? text : rowTitle_;
         shown += suffix;
-        if (revealed) shown = "\xe2\x80\xba " + shown;  // > , the reveal marker
-        div(ctx, mk(line.ent(), 1),
+        div(ctx, mk(line.ent(), 2),
             ComponentConfig{}
                 .with_label(shown)
                 .with_size(ComponentSize{
-                    pixels(std::max(60.0f,
-                                    content_w() - kOriginMarkW - kOriginGap)),
-                    pixels(kRowNameH)})
+                    pixels(std::clamp(
+                        std::ceil(theme::text_px(shown.c_str(), theme::type::MD)) + 12.0f,
+                        60.0f, std::max(60.0f, content_w() - 22.0f - 48.0f))),
+                    pixels(kRowLineH)})
+                .with_margin(Margin{.left = pixels(8)})
                 .with_align_items(AlignItems::Center)
                 .with_transparent_bg()
-                .with_custom_text_color(revealed ? theme::text_primary()
-                                                 : theme::text_secondary())
-                .with_font_size(theme::type::SM)
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::MD)
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
                 .with_debug_name(dbg + "_name"));
-        div(ctx, mk(line.ent(), 2),
-            ComponentConfig{}
-                .with_label(cat::origin_mark(rowOrigin_))
-                .with_size(ComponentSize{pixels(kOriginMarkW),
-                                         pixels(kRowNameH)})
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Right)
-                .with_roundness(0.0f)
-                .with_debug_name(dbg + "_origin"));
+        (void)revealed;
+        pendingRowLine_ = &line.ent();
+        pendingRowParent_ = &parent;
+        pendingTitleEnd_ =
+            22.0f + std::clamp(std::ceil(theme::text_px(shown.c_str(), theme::type::MD)) + 12.0f,
+                               60.0f, std::max(60.0f, content_w() - 22.0f - 48.0f));
     }
 
     void anchor_control(Entity& control) {
@@ -2433,8 +2615,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                        (unsigned long long)b);
         else if (b < 1024ull * 1024)
             std::snprintf(buf, sizeof(buf), "%.1f KB", b / 1024.0);
-        else
+        else if (b < 1024ull * 1024 * 1024)
             std::snprintf(buf, sizeof(buf), "%.1f MB", b / (1024.0 * 1024.0));
+        else
+            // Binary units: a cache at the 1 GiB cap reads "1.0 GB", not
+            // "1.07 GB" or "1024.0 MB".
+            std::snprintf(buf, sizeof(buf), "%.1f GB",
+                          b / (1024.0 * 1024.0 * 1024.0));
         return buf;
     }
 
@@ -2613,6 +2800,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         static std::string s;
         return s;
     }
+    static std::vector<std::string>& pending_import_changes() {
+        static std::vector<std::string> s;
+        return s;
+    }
 
     static void transfer_button(UIContext<InputAction>& ctx, Entity& row, int id, const char* label,
                                 float w, const char* dbg, Margin margin, bool& out) {
@@ -2701,23 +2892,53 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                        "settings_import_prefs", line, "settings_import_prefs_line",
                                        "settings_import_prefs_row");
         if (!pending.empty()) {
+            int at = 0;
+            for (const std::string& change : pending_import_changes()) {
+                if (at == 14) {
+                    readout_line(ctx, parent, 690 + at,
+                                 "and " +
+                                     std::to_string(pending_import_changes().size() - 14) +
+                                     " more, all of them in the file",
+                                 "settings_import_changes_more", false);
+                    break;
+                }
+                readout_line(ctx, parent, 690 + at, change,
+                             "settings_import_change_" + std::to_string(at), false);
+                ++at;
+            }
             bool cancel = false, apply = false;
             transfer_button(ctx, buttons, 1, "Cancel", 84, "settings_import_prefs_cancel",
                             Margin{.right = pixels(8)}, cancel);
             transfer_button(ctx, buttons, 2, "Apply", 84, "settings_import_prefs_apply", Margin{}, apply);
             if (cancel) {
                 pending.clear();
+                pending_import_changes().clear();
                 note.clear();
             }
             if (apply) {
                 note = import_settings_file(app, pending);
                 pending.clear();
+                pending_import_changes().clear();
             }
             return;
         }
         bool choose = false;
         transfer_button(ctx, buttons, 1, "Import\xe2\x80\xa6", 92, "settings_import_prefs_btn", Margin{},
                         choose);
+        if (Settings::get().has_import_undo()) {
+            bool undo = false;
+            transfer_button(ctx, buttons, 2, "Undo import", 104,
+                            "settings_import_undo", Margin{.left = pixels(8)}, undo);
+            if (undo) {
+                const std::string why = Settings::get().undo_import();
+                if (!why.empty()) {
+                    note = "Not undone: " + why;
+                } else {
+                    reapply_imported(app);
+                    note = "Back to the settings this Mac had before that import.";
+                }
+            }
+        }
         if (choose || rowActivate_) {
             std::string picked;
             if (ask_for_file(&picked)) {
@@ -2726,7 +2947,14 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     note = "Not imported: " + p.error;
                 } else {
                     pending = picked;
-                    note = hanabi::settings_transfer::preview_line(p.keys, tilde(picked));
+                    pending_import_changes() = p.changes;
+                    note = p.changes.empty()
+                               ? "That file says what this Mac already says."
+                               : std::to_string(p.replacing) + " to replace, " +
+                                     std::to_string(p.changes.size() -
+                                                    static_cast<size_t>(p.replacing)) +
+                                     " to add, from " + tilde(picked) +
+                                     ". Applying keeps a copy you can undo to.";
                 }
             }
         }
@@ -2918,27 +3146,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void real_segmented(UIContext<InputAction>& ctx, Entity& parent,
                         int baseId, const std::vector<std::string>& labels,
                         int selectedIdx, const std::string& dbg, Fn onPick) {
-        auto rowCfg =
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name(dbg + "_row");
-        // The reference's segmented picker: a COMPACT pill group, each
-        // segment as wide as its words plus padding, the group right-aligned
-        // in the row, sitting in a faint grouped ground; only the selected
-        // segment is filled (accent, white ink), the others plain text. Not
-        // a row of equal buttons stretched across the card.
-        rowCfg = rowCfg.with_justify_content(JustifyContent::FlexEnd);
-        auto row = div(ctx, mk(parent, baseId), rowCfg);
-        anchor_control(row.ent());
-        // Each segment is a full 28-pt hit target (the app's minimum); the
-        // reference's 24-pt LOOK comes from the group's 2-pt ground showing
-        // around it -- so the group is 28 tall and the fill is inset by the
-        // pad, not the target shrunk.
         constexpr float kSegPadX = 12.0f;
         constexpr float kSegH = hanabi::control::kMinHitTarget;
         constexpr float kGroupPad = 2.0f;
@@ -2952,6 +3159,29 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             widths.push_back(w);
             groupW += w;
         }
+        // A picker sits beside its title when it fits there, the way a
+        // grouped form draws one. A group too wide for the line keeps its
+        // own, rather than squeezing the title into an ellipsis.
+        const bool beside = pendingRowLine_ != nullptr &&
+                            pendingRowParent_ == &parent &&
+                            pendingTitleEnd_ + 16.0f + groupW <= content_w();
+        Entity& host = beside ? *pendingRowLine_ : parent;
+        auto rowCfg =
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(beside ? groupW : content_w()),
+                                         pixels(kThemeRowH)})
+                .with_margin(Margin{.left = pixels(
+                    beside ? content_w() - pendingTitleEnd_ - groupW : 0.0f)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::FlexEnd)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_row");
+        pendingRowLine_ = nullptr;
+        auto row = div(ctx, mk(host, beside ? 3 : baseId), rowCfg);
+        anchor_control(row.ent());
         // The whole group is one hit-target-tall control; segments inside.
         auto group = div(ctx, mk(row.ent(), 90),
             ComponentConfig{}
@@ -3008,9 +3238,19 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     template <typename Fn>
     void real_switch(UIContext<InputAction>& ctx, Entity& parent, int baseId,
                      bool on, const std::string& dbg, Fn onSet) {
-        auto row = div(ctx, mk(parent, baseId),
+        // Beside its title when the title line is still waiting for it, the
+        // way a grouped form draws a toggle; on its own line otherwise.
+        Entity& host = pendingRowLine_ != nullptr && pendingRowParent_ == &parent
+                           ? *pendingRowLine_
+                           : parent;
+        const bool beside = &host != &parent;
+        pendingRowLine_ = nullptr;
+        auto row = div(ctx, mk(host, beside ? 3 : baseId),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
+                .with_size(ComponentSize{pixels(beside ? 52.0f : content_w()),
+                                         pixels(kThemeRowH)})
+                .with_margin(Margin{.left = pixels(
+                    beside ? content_w() - pendingTitleEnd_ - 52.0f : 0.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -3886,6 +4126,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void real_stepper(UIContext<InputAction>& ctx, Entity& parent, int baseId,
                       const std::string& readout, bool canDown, bool canUp,
                       const std::string& dbg, Fn onStep) {
+        pendingRowLine_ = nullptr;
         auto row = div(ctx, mk(parent, baseId),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
@@ -4779,6 +5020,291 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                              hanabi::minimap::kAllMarks[1]));
     }
 
+    // ── Rows the registry gained with its panes ──────────────────────────
+    //
+    // Each of these reads or moves something real. Where the reference has
+    // a control Hanabi cannot honour, the pane carries a gap note instead,
+    // because a switch that persists a value nothing obeys is worse than
+    // its absence.
+
+    void readout_line(UIContext<InputAction>& ctx, Entity& parent, int id,
+                      const std::string& text, const std::string& dbg,
+                      bool anchor = true) {
+        pendingRowLine_ = nullptr;
+        auto line = div(ctx, mk(parent, id),
+            ComponentConfig{}
+                .with_label(text)
+                .with_size(ComponentSize{pixels(content_w()), pixels(20)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::MD)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(dbg));
+        if (anchor) anchor_control(line.ent());
+    }
+
+    bool action_button(UIContext<InputAction>& ctx, Entity& parent, int id,
+                       const std::string& label, const std::string& dbg,
+                       bool enabled = true) {
+        const float w =
+            std::ceil(theme::text_px(label.c_str(), theme::type::SM)) + 24.0f;
+        auto row = div(ctx, mk(parent, id),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::FlexEnd)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_row"));
+        auto btn = button(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{pixels(w), pixels(24)})
+                .with_custom_background(theme::button_secondary())
+                .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
+                .with_border(theme::border(), pixels(1.0f))
+                .with_custom_text_color(enabled ? theme::text_primary()
+                                                : theme::text_faint())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_disabled(!enabled)
+                .with_corner_radius(6.0f)
+                .with_debug_name(dbg));
+        anchor_control(btn.ent());
+        return enabled && (static_cast<bool>(btn) || rowActivate_);
+    }
+
+    void render_restore_views_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 800, "Your views", "settings_views_label");
+        const auto& store = Settings::get().saved_views();
+        int saved = 0;
+        std::string names;
+        for (const auto& view : store.all()) {
+            if (view.builtIn) continue;
+            ++saved;
+            if (!names.empty()) names += ", ";
+            names += view.name;
+        }
+        readout_line(ctx, parent, 801,
+                     saved == 0 ? "No saved views yet. Save one from the list itself."
+                                : std::to_string(saved) +
+                                      (saved == 1 ? " saved view: " : " saved views: ") +
+                                      names,
+                     "settings_views_value", false);
+        const bool missing = store.has_deleted_built_ins();
+        help_line(ctx, parent, 802,
+                  missing ? "An original view is missing. Restoring brings the "
+                            "missing ones back at their own rank and leaves yours alone."
+                          : "Every original view is in the list. Delete one there and "
+                            "this is where it comes back from.",
+                  "settings_views_help");
+        if (action_button(ctx, parent, 803, "Restore original views",
+                          "settings_restore_views", missing)) {
+            if (Settings::get().saved_views_mut().restore_defaults() > 0)
+                Settings::get().save_views();
+        }
+    }
+
+    void render_memory_usage_row(UIContext<InputAction>& ctx, Entity& parent,
+                                 AppComponent& app) {
+        row_name(ctx, parent, 810, "Kept in memory", "settings_memory_usage_label");
+        readout_line(ctx, parent, 811,
+                     std::to_string(app.transcriptCache.size()) + " of " +
+                         std::to_string(model::kCacheMaxThreads) +
+                         " transcripts  \xc2\xb7  " +
+                         std::to_string(app.sessions.size()) +
+                         " conversations in the catalog",
+                     "settings_memory_usage_value", false);
+        help_line(ctx, parent, 812,
+                  "The last few threads you opened stay in memory so switching "
+                  "back is instant. Clearing them costs nothing but a fetch.",
+                  "settings_memory_usage_help");
+        if (action_button(ctx, parent, 813, "Clear chat cache",
+                          "settings_clear_chat_cache",
+                          !app.transcriptCache.empty()))
+            app.clear_transcript_cache();
+    }
+
+    void render_permission_row(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app, bool notifications) {
+        (void)app;
+        const int base = notifications ? 820 : 830;
+        row_name(ctx, parent, base,
+                 notifications ? "Notifications" : "Screen Recording",
+                 notifications ? "settings_perm_notifications_label"
+                               : "settings_perm_screen_label");
+        const int state = notifications ? native_permission_notifications()
+                                        : native_permission_screen_recording();
+        const char* words = state == 1   ? "Allowed"
+                            : state == 2 ? "Not allowed"
+                            : state == 3 ? "Not asked yet"
+                            : state == 4 ? "This copy cannot hold a grant"
+                                         : "Unknown";
+        readout_line(ctx, parent, base + 1, words,
+                     notifications ? "settings_perm_notifications_value"
+                                   : "settings_perm_screen_value",
+                     false);
+        help_line(ctx, parent, base + 2,
+                  notifications
+                      ? "Banners for runs that block, wait or finish. Opening this "
+                        "pane never asks macOS for anything; the button does."
+                      : "The screenshot chord photographs the window in front of "
+                        "you. Without this grant macOS hands back an empty frame.",
+                  notifications ? "settings_perm_notifications_help"
+                                : "settings_perm_screen_help");
+        if (state != 1 && state != 4 &&
+            action_button(ctx, parent, base + 3, "Open System Settings",
+                          notifications ? "settings_perm_notifications_open"
+                                        : "settings_perm_screen_open")) {
+            if (notifications) native_open_notifications_settings();
+            else native_open_screen_recording_settings();
+        }
+    }
+
+    void render_report_bug_row(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app) {
+        row_name(ctx, parent, 840, "Report a bug", "settings_report_bug_label");
+        help_line(ctx, parent, 841,
+                  "Captures this window first, then opens the report with the "
+                  "picture attached, so what gets filed is what you were "
+                  "looking at.",
+                  "settings_report_bug_help");
+        if (action_button(ctx, parent, 842, "Report a bug\xe2\x80\xa6",
+                          "settings_report_bug"))
+            open_bug_report(app, "settings");
+    }
+
+    void render_autocompact_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 850, "Compaction boundary",
+                 "settings_autocompact_label");
+        const int pct = Settings::get().get_account_autocompact();
+        readout_line(ctx, parent, 851,
+                     pct == 0 ? "Harness default (no preference)"
+                              : std::to_string(pct) + "% of the context window",
+                     "settings_autocompact_value");
+        help_line(ctx, parent, 852,
+                  "The boundary you set in agentcloud, read from your account. A "
+                  "new conversation asks for it, and /autocompact moves one "
+                  "conversation without changing this.",
+                  "settings_autocompact_help");
+    }
+
+    // The web's own switches, with no toggle: enabled first, support only
+    // once a catalog read has actually answered, and one link to where the
+    // switch lives. A failed read changes nothing it already knew.
+    void render_labs_web_row(UIContext<InputAction>& ctx, Entity& parent,
+                             AppComponent& app) {
+        row_name(ctx, parent, 860, "Switches the web owns", "settings_labs_web_label");
+        const auto& web = hanabi::experiments::web_state();
+        int id = 861;
+        bool first = true;
+        for (const auto* c : hanabi::experiments::web_cases()) {
+            std::string line = c->title;
+            line += "  \xc2\xb7  ";
+            if (web.reading != hanabi::experiments::Reading::Read) {
+                line += web.reading == hanabi::experiments::Reading::Failed
+                            ? "agentcloud did not answer"
+                            : "not read yet";
+            } else {
+                line += web.is_on(c->webSlug) ? "On for your account in agentcloud"
+                                              : "Off for your account in agentcloud";
+                if (const auto ok = web.supported(c->webSlug))
+                    line += *ok ? "  \xc2\xb7  Supported in agentcloud for your account"
+                                : "  \xc2\xb7  Not offered to your account";
+                if (c->availability != hanabi::experiments::Availability::Live)
+                    line += "  \xc2\xb7  not in Hanabi yet";
+            }
+            readout_line(ctx, parent, id++, line,
+                         std::string("settings_labs_web_") + c->key, first);
+            first = false;
+        }
+        help_line(ctx, parent, id++,
+                  "These follow your agentcloud switch exactly, so there is no "
+                  "second switch here to disagree with it.",
+                  "settings_labs_web_help");
+        if (!app.webBaseUrl.empty() &&
+            action_button(ctx, parent, id, "Change on web", "settings_labs_web_open")) {
+            std::string base = app.webBaseUrl;
+            while (!base.empty() && base.back() == '/') base.pop_back();
+            hanabi::links::open(base + api::web_experiments::kExperimentsSettingsPath);
+        }
+    }
+
+    void render_debug_build_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        row_name(ctx, parent, 870, "This build", "settings_debug_build_label");
+        readout_line(ctx, parent, 871,
+                     std::string("hanabi ") + hanabi::kVersion + "  \xc2\xb7  " +
+                         hanabi::build_stamp(),
+                     "settings_debug_build_value");
+        readout_line(ctx, parent, 872,
+                     app.backend_label.empty()
+                         ? "Run against fixtures: the offline mock, which costs no network"
+                         : "Backend: " + app.backend_label,
+                     "settings_debug_backend_value", false);
+        readout_line(ctx, parent, 873,
+                     std::getenv("HANABI_PROF") != nullptr
+                         ? "Profiling: on for this launch"
+                         : "Profiling: off (HANABI_PROF=1 at launch turns it on)",
+                     "settings_debug_prof_value", false);
+    }
+
+    // Every gate, kept ones included, with what is stored beside what the
+    // app obeys. The two differ exactly where a reader would otherwise be
+    // confused: a case with no feature is off whatever is stored.
+    void render_debug_gates_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 880, "Experiment gates", "settings_debug_gates_label");
+        int id = 881;
+        bool first = true;
+        for (const auto& c : hanabi::experiments::kCases) {
+            const auto stored = Settings::get().experiment_choice(c.key);
+            std::string line = c.title;
+            line += "  \xc2\xb7  ";
+            line += hanabi::experiments::availability_label(c.availability);
+            line += "  \xc2\xb7  stored ";
+            line += stored ? (*stored ? "on" : "off") : "never chose";
+            line += "  \xc2\xb7  effective ";
+            line += hanabi::experiments::effective(c, stored) ? "on" : "off";
+            if (c.defaultOn) line += "  \xc2\xb7  defaults on";
+            readout_line(ctx, parent, id++, line,
+                         std::string("settings_debug_gate_") + c.key, first);
+            first = false;
+        }
+    }
+
+    void render_version_row(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 890, "Version", "settings_version_label");
+        const std::string line = std::string("hanabi ") + hanabi::kVersion + " (" +
+                                 hanabi::build_stamp() + ")";
+        readout_line(ctx, parent, 891, line, "settings_version_value", false);
+        help_line(ctx, parent, 892,
+                  "One string, because a bug report needs the version and the "
+                  "commit together and nobody should have to assemble them.",
+                  "settings_version_help");
+        if (action_button(ctx, parent, 893, "Copy version", "settings_version_copy")) {
+            hanabi::clipboard::set_text(line);
+            app.raise_toast("Version copied", std::string(),
+                            AppComponent::ToastUndo::None);
+        }
+    }
+
     void render_endpoint_row(UIContext<InputAction>& ctx, Entity& parent,
                              AppComponent& app) {
         row_name(ctx, parent, 170, "Endpoint", "settings_endpoint");
@@ -4817,6 +5343,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     float active_panel_w_ = kPanelW;
     float active_col_w_ = 0.0f;
 
+    Entity* pendingRowLine_ = nullptr;
+    Entity* pendingRowParent_ = nullptr;
+    float pendingTitleEnd_ = 0.0f;
+    int cardRowAt_ = 0;
     bool rowFocused_ = false;
     bool rowActivate_ = false;
     bool revealRow_ = false;
@@ -4831,8 +5361,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     int restoreFrames_ = 0;
     std::string pendingActivate_;
 
-    static constexpr float kOriginMarkW = 84.0f;
-    static constexpr float kOriginGap = 10.0f;
     static constexpr int kRevealFrames = 30;
 };
 

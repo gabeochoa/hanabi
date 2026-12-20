@@ -17,51 +17,28 @@ key TAB
 key TAB
 key TAB
 key TAB
+key TAB
+key TAB
+key TAB
+key TAB
+key TAB
+key TAB
+key TAB
+key TAB
+key TAB
+key TAB
 wait_frames 8
-expect_focused sb_settings_nav_about
+expect_focused sb_settings_nav_sync
 
 key TAB
 wait_frames 6
-expect_focused settings_send_key_row
-key TAB
-wait_frames 6
-expect_focused settings_new_line_value
+expect_focused settings_compress_runs_track
 key TAB
 wait_frames 6
 expect_focused settings_restore_tabs_track
 key TAB
 wait_frames 6
 expect_focused settings_confirm_quit_track
-key TAB
-wait_frames 6
-expect_focused settings_native_diffs_track
-key TAB
-wait_frames 6
-expect_focused settings_timestamps_track
-key TAB
-wait_frames 6
-expect_focused settings_escape_stops_track
-key TAB
-wait_frames 6
-expect_focused settings_inbox_triage_track
-key TAB
-wait_frames 6
-expect_focused settings_sort_order_row
-key TAB
-wait_frames 6
-expect_focused settings_group_by_row
-key TAB
-wait_frames 6
-expect_focused settings_only_ungrouped_track
-key TAB
-wait_frames 6
-expect_focused settings_compress_runs_track
-key TAB
-wait_frames 6
-expect_focused settings_export_prefs_row
-key TAB
-wait_frames 6
-expect_focused settings_import_prefs_row
 
 key TAB
 wait_frames 6
@@ -69,49 +46,16 @@ expect_focused settings_search
 
 shift_tab
 wait_frames 6
-expect_focused settings_import_prefs_row
-shift_tab
-wait_frames 6
-expect_focused settings_export_prefs_row
-shift_tab
-wait_frames 6
-expect_focused settings_compress_runs_track
-shift_tab
-wait_frames 6
-expect_focused settings_only_ungrouped_track
-shift_tab
-wait_frames 6
-expect_focused settings_group_by_row
-shift_tab
-wait_frames 6
-expect_focused settings_sort_order_row
-shift_tab
-wait_frames 6
-expect_focused settings_inbox_triage_track
-shift_tab
-wait_frames 6
-expect_focused settings_escape_stops_track
-shift_tab
-wait_frames 6
-expect_focused settings_timestamps_track
-shift_tab
-wait_frames 6
-expect_focused settings_native_diffs_track
-shift_tab
-wait_frames 6
 expect_focused settings_confirm_quit_track
 shift_tab
 wait_frames 6
 expect_focused settings_restore_tabs_track
 shift_tab
 wait_frames 6
-expect_focused settings_new_line_value
+expect_focused settings_compress_runs_track
 shift_tab
 wait_frames 6
-expect_focused settings_send_key_row
+expect_focused sb_settings_nav_sync
 shift_tab
 wait_frames 6
 expect_focused sb_settings_nav_about
-shift_tab
-wait_frames 6
-expect_focused sb_settings_nav_commands

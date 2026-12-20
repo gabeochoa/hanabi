@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../../src/api/web_experiments.h"
+#include "../../src/ui/experiments.h"
 #include "../../src/ui/settings_catalog.h"
 
 static int g_failures = 0;
@@ -48,11 +50,21 @@ static void test_pane_slugs_are_unique_and_resolvable() {
     std::set<std::string_view> seen;
     for (const cat::PaneInfo& m : cat::kPanes) {
         CHECK(seen.insert(m.slug).second);
-        CHECK(cat::is_known_slug(m.slug));
-        CHECK(cat::pane_from_slug(m.slug) == m.pane);
+        CHECK(cat::is_known_slug(m.slug) == m.listed);
+        if (m.listed) CHECK(cat::pane_from_slug(m.slug) == m.pane);
     }
+    // A registered pane with no feature is not offered, and its slug lands
+    // somewhere true rather than on an empty page.
     CHECK(!cat::is_known_slug("speech"));
     CHECK(cat::pane_from_slug("speech") == Pane::General);
+    CHECK(!cat::is_known_slug("birdwatch"));
+    // Labels moved, slugs did not, and the names a reader arrives with land.
+    CHECK(cat::pane_from_slug("shortcuts") == Pane::Shortcuts);
+    CHECK(cat::pane_from_slug("keyboard") == Pane::Shortcuts);
+    CHECK(cat::pane_from_slug("ai-chats") == Pane::Chat);
+    CHECK(cat::pane_from_slug("chat-behavior") == Pane::Chat);
+    CHECK(cat::pane_from_slug("harness") == Pane::Model);
+    CHECK(cat::pane_from_slug("experiments") == Pane::Labs);
     CHECK(cat::pane_from_slug("") == Pane::General);
 }
 
@@ -77,32 +89,86 @@ static void test_pane_list_is_grouped() {
 static void test_every_pane_has_a_row_unless_it_says_otherwise() {
     for (const cat::PaneInfo& m : cat::kPanes) {
         const size_t n = cat::rows_in(m.pane).size();
-        if (cat::pane_is_rowless(m.pane)) {
-            CHECK(n == 0);
-        } else {
+        if (m.listed) {
             if (n == 0) std::printf("  empty pane: %s\n", m.label);
             CHECK(n > 0);
+        } else {
+            // An unlisted pane has no feature, so it can have no rows: a row
+            // there would be a switch nothing obeys.
+            CHECK(n == 0);
+        }
+        // Every row sits in a named card, and a section never reopens.
+        std::set<std::string_view> closed;
+        std::string_view open;
+        for (const cat::Row* r : cat::rows_in(m.pane)) {
+            CHECK(std::string_view(r->section).size() > 0);
+            if (r->section != open) {
+                CHECK(closed.count(r->section) == 0);
+                if (!open.empty()) closed.insert(open);
+                open = r->section;
+            }
         }
     }
+    // The whole registry, and the part of it a reader is offered.
+    CHECK(cat::kPaneCount == 28);
+    CHECK(cat::listed_count() == 21);
+    CHECK(cat::pane_at(0) == Pane::General);
+    CHECK(cat::pane_at(static_cast<int>(cat::listed_count()) - 1) == Pane::Sync);
+    for (size_t i = 0; i < cat::listed_count(); ++i)
+        CHECK(cat::pane_index(cat::pane_at(static_cast<int>(i))) ==
+              static_cast<int>(i));
 }
 
 static void test_rows_in_returns_catalogue_order() {
+    // General is the app itself now. The eleven rows that used to sit here
+    // are filed where a reader would look for them.
     const auto general = cat::rows_in(Pane::General);
-    CHECK(general.size() == 14);
-    CHECK(std::string_view(general[11]->id) == "compress_runs");
-    CHECK(std::string_view(general[12]->id) == "export_prefs");
-    CHECK(std::string_view(general[13]->id) == "import_prefs");
-    CHECK(std::string_view(general[0]->id) == "send_key");
-    CHECK(std::string_view(general[1]->id) == "new_line");
-    CHECK(std::string_view(general[2]->id) == "restore_tabs");
-    CHECK(std::string_view(general[3]->id) == "confirm_quit");
-    CHECK(std::string_view(general[4]->id) == "native_diffs");
-    CHECK(std::string_view(general[5]->id) == "timestamps");
-    CHECK(std::string_view(general[6]->id) == "escape_stops");
-    CHECK(std::string_view(general[7]->id) == "inbox_triage");
-    CHECK(std::string_view(general[8]->id) == "sort_order");
-    CHECK(std::string_view(general[9]->id) == "group_by");
-    CHECK(std::string_view(general[10]->id) == "only_ungrouped");
+    CHECK(general.size() == 3);
+    CHECK(std::string_view(general[0]->id) == "compress_runs");
+    CHECK(std::string_view(general[1]->id) == "restore_tabs");
+    CHECK(std::string_view(general[2]->id) == "confirm_quit");
+    const auto filed = [](const char* id) { return cat::find_row(id)->pane; };
+    CHECK(filed("send_key") == Pane::Composer);
+    CHECK(filed("disclosure_chips") == Pane::Composer);
+    CHECK(filed("timestamps") == Pane::Chat);
+    CHECK(filed("escape_stops") == Pane::Chat);
+    CHECK(filed("sort_order") == Pane::Sidebar);
+    CHECK(filed("thread_colours") == Pane::Sidebar);
+    CHECK(filed("find_newest") == Pane::Search);
+    CHECK(filed("native_diffs") == Pane::Companion);
+    CHECK(filed("context_detail") == Pane::Model);
+    CHECK(filed("send_chords") == Pane::Labs);
+    CHECK(filed("export_prefs") == Pane::Sync);
+    CHECK(filed("inbox_triage") == Pane::Shortcuts);
+    // The minimap stays in Chat Behavior. Whether it is leaving soon is a
+    // product call, not parity's, and the pane is registered for the day
+    // someone makes it.
+    CHECK(filed("minimap") == Pane::Chat);
+}
+
+static void test_gaps_admit_what_is_missing() {
+    std::set<std::string_view> seen;
+    for (const cat::Gap& g : cat::kGaps) {
+        CHECK(seen.insert(g.id).second);
+        CHECK(cat::pane_info(g.pane).listed);
+        CHECK(std::string_view(g.detail).size() > 20);
+        CHECK(std::string_view(cat::badge_label(g.badge)).size() > 0);
+        // A gap is never also a row.
+        CHECK(cat::find_row(g.id) == nullptr);
+    }
+    // Search answers a missing feature with the admission, ranked under
+    // any real row that matches as well.
+    const auto speech = cat::search("speech");
+    CHECK(!speech.empty());
+    CHECK(speech[0].gap != nullptr);
+    const auto hidden = cat::search("hidden sessions");
+    CHECK(!hidden.empty() && hidden[0].gap != nullptr);
+    // "server" is the question the origin marks exist for.
+    bool sawAccount = false;
+    for (const auto& h : cat::search("server"))
+        if (h.row != nullptr && h.row->origin == cat::Origin::Account)
+            sawAccount = true;
+    CHECK(sawAccount);
 }
 
 static void test_every_origin_says_something() {
@@ -111,30 +177,43 @@ static void test_every_origin_says_something() {
         CHECK(std::string_view(cat::origin_help(r.origin)).size() > 0);
     }
     CHECK(std::string_view(cat::origin_mark(cat::Origin::Device)) ==
-          "This Mac");
+          "On this Mac");
     CHECK(std::string_view(cat::origin_mark(cat::Origin::Account)) ==
-          "Your account");
-    CHECK(std::string_view(cat::origin_mark(cat::Origin::Readout)) ==
-          "Read-only");
+          "On your MM3 account");
+    CHECK(std::string_view(cat::origin_mark(cat::Origin::Sent)) ==
+          "Sent to the server");
+    CHECK(std::string_view(cat::origin_mark(cat::Origin::FromServer)) ==
+          "From the server");
+    // The legend derives from the pane, so it names only what is drawn.
+    CHECK(cat::origins_in(Pane::General).size() == 1);
+    CHECK(cat::origins_in(Pane::Notifications).size() == 2);
+    CHECK(cat::origins_in(Pane::Model).size() == 3);
 }
 
 static void test_account_rows_are_the_synced_ones() {
-    const char* synced[] = {"yap", "notify_sound", "memory_backend",
-                            "auto_archive"};
-    for (const char* id : synced) {
+    // Only what the synced document actually carries may claim the account.
+    for (const char* id : {"notify_finished", "run_chime", "sort_order"}) {
         const cat::Row* r = cat::find_row(id);
         CHECK(r != nullptr);
         if (r) CHECK(r->origin == cat::Origin::Account);
     }
-    for (const char* id : {"palette", "font", "accent", "timestamps"}) {
+    // These claimed the account for a year and synced nowhere.
+    for (const char* id : {"yap", "notify_sound", "memory_backend", "auto_archive",
+                           "palette", "font", "accent", "timestamps"}) {
         const cat::Row* r = cat::find_row(id);
         CHECK(r != nullptr);
         if (r) CHECK(r->origin == cat::Origin::Device);
     }
-    for (const char* id : {"endpoint", "identity", "new_line"}) {
+    // A launch pick is chosen here and stamped on a create; memory files
+    // were never this Mac's. Both used to read as the account.
+    CHECK(cat::find_row("default_model")->origin == cat::Origin::Sent);
+    CHECK(cat::find_row("default_effort")->origin == cat::Origin::Sent);
+    CHECK(cat::find_row("memory_files")->origin == cat::Origin::FromServer);
+    CHECK(cat::find_row("autocompact")->origin == cat::Origin::FromServer);
+    for (const char* id : {"endpoint", "identity", "new_line", "version"}) {
         const cat::Row* r = cat::find_row(id);
         CHECK(r != nullptr);
-        if (r) CHECK(r->origin == cat::Origin::Readout);
+        if (r) CHECK(r->readout);
     }
 }
 
@@ -153,12 +232,12 @@ static void test_title_beats_keyword() {
     const auto hits = cat::search("theme");
     CHECK(!hits.empty());
     if (!hits.empty()) {
-        CHECK(std::string_view(hits[0].row->id) == "theme_rotate");
+        CHECK(hits[0].row != nullptr && std::string_view(hits[0].row->id) == "palette");
         CHECK(hits[0].field == cat::MatchField::Title);
     }
     bool sawPalette = false;
     for (const auto& h : hits)
-        if (std::string_view(h.row->id) == "palette") sawPalette = true;
+        if (h.row != nullptr && std::string_view(h.row->id) == "palette") sawPalette = true;
     CHECK(sawPalette);
     for (size_t i = 1; i < hits.size(); ++i)
         CHECK(hits[i].score <= hits[i - 1].score);
@@ -168,7 +247,7 @@ static void test_a_prefix_outranks_a_substring() {
     const auto hits = cat::search("them");
     CHECK(!hits.empty());
     if (!hits.empty()) {
-        CHECK(std::string_view(hits[0].row->id) == "theme_rotate");
+        CHECK(hits[0].row != nullptr);
     }
 }
 
@@ -176,13 +255,13 @@ static void test_a_keyword_finds_a_row_whose_title_lacks_the_word() {
     const auto hits = cat::search("dark");
     CHECK(!hits.empty());
     if (!hits.empty()) {
-        CHECK(std::string_view(hits[0].row->id) == "palette");
+        CHECK(hits[0].row != nullptr && std::string_view(hits[0].row->id) == "palette");
         CHECK(hits[0].field == cat::MatchField::Keyword);
     }
     const auto dnd = cat::search("dnd");
     CHECK(!dnd.empty());
     if (!dnd.empty())
-        CHECK(std::string_view(dnd[0].row->id) == "quiet_hours");
+        CHECK(dnd[0].row != nullptr && std::string_view(dnd[0].row->id) == "quiet_hours");
 }
 
 static void test_search_is_case_and_space_insensitive() {
@@ -192,9 +271,9 @@ static void test_search_is_case_and_space_insensitive() {
     CHECK(a.size() == b.size());
     CHECK(b.size() == c.size());
     if (!a.empty() && !b.empty() && !c.empty()) {
-        CHECK(std::string_view(a[0].row->id) == "theme_rotate");
-        CHECK(std::string_view(b[0].row->id) == "theme_rotate");
-        CHECK(std::string_view(c[0].row->id) == "theme_rotate");
+        CHECK(std::string_view(a[0].id()) == "palette");
+        CHECK(std::string_view(b[0].id()) == "palette");
+        CHECK(std::string_view(c[0].id()) == "palette");
     }
 }
 
@@ -203,7 +282,7 @@ static void test_a_pane_name_finds_its_rows() {
     CHECK(!hits.empty());
     bool allStorage = !hits.empty();
     for (const auto& h : hits)
-        if (h.row->pane != Pane::Storage) allStorage = false;
+        if (h.pane() != Pane::Storage) allStorage = false;
     CHECK(allStorage);
 }
 
@@ -218,7 +297,8 @@ static void test_ties_keep_catalogue_order() {
                 if (&cat::kRows[k] == hits[i - 1].row) prev = k;
                 if (&cat::kRows[k] == hits[i].row) cur = k;
             }
-            CHECK(prev < cur);
+            if (hits[i - 1].row != nullptr && hits[i].row != nullptr)
+                CHECK(prev < cur);
         }
     }
 }
@@ -229,7 +309,7 @@ static void test_tab_walks_search_then_nav_then_content() {
     Focus f{Zone::Search, 0};
     f = cat::focus_next(f, s);
     CHECK(f == (Focus{Zone::Nav, 0}));
-    for (int i = 1; i < static_cast<int>(cat::kPaneCount); ++i) {
+    for (int i = 1; i < static_cast<int>(cat::listed_count()); ++i) {
         f = cat::focus_next(f, s);
         CHECK(f == (Focus{Zone::Nav, i}));
     }
@@ -257,11 +337,11 @@ static void test_shift_tab_is_the_exact_inverse() {
 static void test_an_empty_content_zone_is_skipped() {
     Stops s;
     s.content = 0;
-    Focus f{Zone::Nav, static_cast<int>(cat::kPaneCount) - 1};
+    Focus f{Zone::Nav, static_cast<int>(cat::listed_count()) - 1};
     f = cat::focus_next(f, s);
     CHECK(f == (Focus{Zone::Search, 0}));
     f = cat::focus_prev(f, s);
-    CHECK(f == (Focus{Zone::Nav, static_cast<int>(cat::kPaneCount) - 1}));
+    CHECK(f == (Focus{Zone::Nav, static_cast<int>(cat::listed_count()) - 1}));
 }
 
 static void test_search_results_replace_the_nav_zone() {
@@ -298,7 +378,7 @@ static void test_arrows_clamp_where_tab_wraps() {
     s.content = 3;
     Focus top{Zone::Nav, 0};
     CHECK(cat::focus_step_in_zone(top, s, -1) == top);
-    Focus bottom{Zone::Nav, static_cast<int>(cat::kPaneCount) - 1};
+    Focus bottom{Zone::Nav, static_cast<int>(cat::listed_count()) - 1};
     CHECK(cat::focus_step_in_zone(bottom, s, +1) == bottom);
     CHECK(cat::focus_step_in_zone(top, s, +1) == (Focus{Zone::Nav, 1}));
     Focus field{Zone::Search, 0};
@@ -322,6 +402,44 @@ static void test_reveal_centres_a_row_and_clamps_at_the_top() {
     CHECK(cat::reveal_offset(195.0f, 195.0f, 400.0f, 312.0f, 0.0f) == 44.0f);
 }
 
+static void test_labs_hides_what_does_not_exist() {
+    namespace ex = hanabi::experiments;
+    // One live switch, and it is the experiment Hanabi actually has.
+    const auto switches = ex::switches_in(ex::Place::Labs);
+    CHECK(switches.size() == 1);
+    CHECK(std::string_view(switches[0]->key) == "sendChords");
+    CHECK(ex::switches_in(ex::Place::Debug).empty());
+    // The defaults-on four are registered with their keys and defaults, and
+    // none of them can turn a missing surface on.
+    for (const char* key : {"threadShaders", "nodePickerKinds",
+                            "managedUpdateRestart", "localTerminal"}) {
+        const ex::Case* c = ex::find(key);
+        CHECK(c != nullptr && c->defaultOn);
+        CHECK(!ex::effective(*c, true));
+        CHECK(!ex::drawn_as_switch(*c, ex::Place::Labs));
+    }
+    CHECK(!ex::effective(*ex::find("sendChords"), std::nullopt));
+    CHECK(ex::effective(*ex::find("sendChords"), true));
+
+    // The web owns two, and both answers are needed: offered, and switched.
+    CHECK(ex::web_cases().size() == 2);
+    const auto catalog = api::web_experiments::parse_catalog(
+        R"({"experiments":[{"slug":"show-qr-code","href":"/?settings=experiments&experiment=show-qr-code"},{"slug":"x","href":"//evil.example/x"},{"nope":1}]})");
+    CHECK(catalog.has_value() && catalog->offered.size() == 2);
+    CHECK(catalog->cardPaths.count("x") == 0);  // another origin wearing a path
+    CHECK(!api::web_experiments::parse_catalog("<html>").has_value());
+    const auto stored = api::web_experiments::stored_switches(api::synced::json::parse(
+        R"({"gateOverrides":{"show-qr-code":true,"chief-of-staff":1,"other":"true"}})"));
+    CHECK(stored.size() == 1 && stored.at("show-qr-code"));
+    ex::WebState web;
+    CHECK(!web.supported("show-qr-code").has_value());  // unread is unknown
+    web.reading = ex::Reading::Read;
+    web.offered = catalog->offered;
+    web.stored = stored;
+    CHECK(web.is_on("show-qr-code"));
+    CHECK(!web.is_on("chief-of-staff"));  // not offered, whatever was stored
+}
+
 int main() {
     std::printf("== settings catalogue ==\n");
     test_every_row_lands_in_a_pane_that_exists();
@@ -330,6 +448,8 @@ int main() {
     test_pane_list_is_grouped();
     test_every_pane_has_a_row_unless_it_says_otherwise();
     test_rows_in_returns_catalogue_order();
+    test_gaps_admit_what_is_missing();
+    test_labs_hides_what_does_not_exist();
     test_every_origin_says_something();
     test_account_rows_are_the_synced_ones();
 

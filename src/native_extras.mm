@@ -24,6 +24,7 @@
 #include <cmath>
 #include <atomic>
 #include <cstdint>
+#include <ctime>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1044,6 +1045,60 @@ static const char* spotlight_state_text(SpotlightState state) {
         case SpotlightState::Ready: return "ready";
         case SpotlightState::Error: return "error";
         case SpotlightState::PersistentError: return "refused";
+    }
+}
+
+static int test_permission(void) {
+    const char* t = std::getenv("HANABI_TEST_PERMISSIONS");
+    if (t == nullptr) return -1;
+    if (std::string(t) == "allowed") return 1;
+    if (std::string(t) == "denied") return 2;
+    if (std::string(t) == "not-asked") return 3;
+    return 0;
+}
+
+int native_permission_notifications(void) {
+    if (const int t = test_permission(); t >= 0) return t;
+    if (!hanabi_is_bundled()) return 4;
+    // Re-ask the system at most every couple of seconds: Settings draws
+    // this every frame, and a reader who just flipped the switch in System
+    // Settings should see it change without relaunching.
+    static std::atomic<long long> last{0};
+    const long long now = (long long)std::time(nullptr);
+    long long held = last.load();
+    if (now - held >= 2 && last.compare_exchange_strong(held, now)) {
+        [[UNUserNotificationCenter currentNotificationCenter]
+            getNotificationSettingsWithCompletionHandler:^(
+                UNNotificationSettings* settings) {
+                g_notification_state.store(
+                    notification_state(settings.authorizationStatus));
+            }];
+    }
+    switch (g_notification_state.load()) {
+        case NotificationState::Authorized:
+        case NotificationState::Provisional: return 1;
+        case NotificationState::Denied: return 2;
+        case NotificationState::NotDetermined: return 3;
+        case NotificationState::NonBundled: return 4;
+        case NotificationState::NotStarted:
+        case NotificationState::Error: return 0;
+    }
+    return 0;
+}
+
+int native_permission_screen_recording(void) {
+    if (const int t = test_permission(); t >= 0) return t;
+    // Preflight only. CGRequestScreenCaptureAccess is what puts the app in
+    // the pane, and the first screenshot press already makes that call.
+    return CGPreflightScreenCaptureAccess() ? 1 : 2;
+}
+
+void native_open_notifications_settings(void) {
+    if (std::getenv("HANABI_TEST_PERMISSIONS") != nullptr) return;
+    @autoreleasepool {
+        NSURL* url = [NSURL URLWithString:
+            @"x-apple.systempreferences:com.apple.Notifications-Settings.extension"];
+        if (url != nil) [[NSWorkspace sharedWorkspace] openURL:url];
     }
 }
 

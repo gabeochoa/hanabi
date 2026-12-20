@@ -58,6 +58,19 @@ int main() {
     CHECK(merged["theme"] == "light" && merged["font"] == "sans" && merged["yap_level"] == 2);
     CHECK(merged["open_tabs"].size() == 1);
     CHECK(st::merge(json(), json{{"theme", "dark"}})["theme"] == "dark");
+
+    // The preview names values and separates replacing a choice from adding
+    // one. A key that already says what the file says is not a change.
+    const auto diff = st::changes(
+        json{{"theme", "light"}, {"run_chime", true}, {"font", "sans"}},
+        json{{"theme", "dark"}, {"run_chime", true}, {"yap_level", 2},
+             {"shortcuts", {{"a", 1}, {"b", 2}}}, {"open_tabs", json::array()}});
+    CHECK(diff.size() == 3);
+    CHECK(diff[0].key == "shortcuts" && !diff[0].replace && diff[0].incoming == "2 entries");
+    CHECK(diff[1].key == "theme" && diff[1].replace && diff[1].current == "light" &&
+          diff[1].incoming == "dark");
+    CHECK(diff[2].key == "yap_level" && !diff[2].replace);
+    CHECK(st::short_value(json(true)) == "on");
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

@@ -1,35 +1,10 @@
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"composer"}
 
 click_ui sb_settings
 wait_frames 10
 expect_focused settings_search
 
-# Backwards through General: Import settings, Export settings, Fold quiet
-# runs, Only ungrouped, Group threads by, Sort threads by, Inbox triage keys,
-# Escape stops the running turn, Timestamps, Open diffs in Hanabi, Ask before
-# quitting, Restore tabs, then New line.
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
-shift_tab
-wait_frames 6
+# Backwards through Composer: the disclosure chips, then New line.
 shift_tab
 wait_frames 6
 shift_tab
@@ -74,8 +49,6 @@ expect_focused settings_background_dim_row
 shift_tab
 wait_frames 8
 expect_focused settings_background_row_1
-shift_tab
-wait_frames 8
 shift_tab
 wait_frames 8
 expect_focused settings_highlight_row
