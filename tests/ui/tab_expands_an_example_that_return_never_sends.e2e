@@ -1,0 +1,15 @@
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "/queue "
+wait_frames 8
+assert_ui composer_slash_ghost hidden=false
+key TAB
+wait_frames 8
+expect_input_text composer_reply_input "/queue then run the tests"
+expect_selected_text composer_reply_input "then run the tests"
+key ENTER
+wait_frames 10
+expect_text "Type the message to queue after /queue."
+expect_backend_no_message t2 then run the tests

@@ -1,0 +1,11 @@
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_VIEW=chat
+wait_frames 90
+click_ui composer_reply_input
+type "/nosuch"
+wait_frames 6
+key ENTER
+wait_frames 10
+expect_text "No command or skill named /nosuch here. Pick from the / menu, or add your message after it."
+expect_input_text composer_reply_input "/nosuch"
+expect_mock_outbound_calls 0

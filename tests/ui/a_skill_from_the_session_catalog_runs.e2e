@@ -1,0 +1,26 @@
+# The session catalog replaces legacy skill rows whole. Choosing a skill puts
+# its slash words in the box, and Return sends them as ordinary input; an
+# exact unknown name travels the same way instead of meeting a refusal.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "/code"
+wait_frames 20
+assert_ui slash_skill_code-review hidden=false
+expect_text "Review the change in front of you"
+key ENTER
+wait_frames 6
+expect_input_text composer_reply_input "/code-review "
+type "the ledger"
+key ENTER
+wait_frames 40
+expect_backend_message t2 /code-review the ledger
+type "/hidden"
+wait_frames 8
+expect_no_ui slash_skill_hidden-helper
+key CMD+A
+type "/some-skill the ledger"
+key ENTER
+wait_frames 40
+expect_backend_message t2 /some-skill the ledger

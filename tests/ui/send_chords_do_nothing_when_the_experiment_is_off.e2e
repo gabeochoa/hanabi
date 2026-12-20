@@ -1,3 +1,8 @@
+# With the experiment off, a modifier chord is the ordinary send: the
+# standing boundary, which steers after the tool round rather than
+# stopping the run. The message is the server's from then on, so it draws
+# as a queue card until the run reads it.
+#
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t9"],"active_tab":"t9","theme":"dark"}
 require_thread t9
 wait_frames 14
@@ -6,6 +11,6 @@ click_ui composer_reply_input
 type "plain steer"
 key CMD+ALT+ENTER
 wait_frames 30
-expect_no_text "1 queued"
-expect_queued t9 none
-expect_backend_message t9 plain steer
+expect_queued t9 plain steer
+expect_queue_write input after_tool_round plain steer
+expect_no_queue_write interrupt

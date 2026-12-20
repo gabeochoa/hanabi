@@ -6,5 +6,5 @@ click_ui composer_reply_input
 type "/title Ship notes"
 key ENTER
 wait_frames 6
-expect_text "This backend cannot rename a conversation."
+expect_text "This connection does not offer this command."
 expect_input_text composer_reply_input "/title Ship notes"

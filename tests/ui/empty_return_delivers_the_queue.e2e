@@ -1,0 +1,18 @@
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_OPEN=t1 HANABI_MOCK_STREAM_HOLD=1
+require_thread t1
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "held follow-up"
+key ENTER
+wait_frames 20
+expect_queued t1 held follow-up
+key ENTER
+wait_frames 30
+expect_queued t1 none
+mock_release_stream
+wait_frames 40
+expect_backend_message t1 held follow-up

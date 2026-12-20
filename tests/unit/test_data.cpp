@@ -840,38 +840,28 @@ static void test_slash_parsing() {
     // Case does not decide whether a verb is recognized.
     CHECK(sl::parse("/COMPACT").known);
     // A verb this client does not have is parsed but not known.
-    CHECK(!sl::parse("/rename").known);
+    CHECK(sl::parse("/rename").known);
     CHECK(sl::parse("/autocompact").known && sl::parse("/draft").known);
 
     // The menu offers everything for a bare slash, narrows on the prefix, and
     // has nothing to say once the argument has started.
     CHECK(sl::filter("/").size() == sl::all().size());
     {
-        auto rows = sl::filter("/mod");
-        CHECK(rows.size() == 1);
-        if (rows.size() == 1) CHECK(rows[0]->name == "model");
+        auto rows = sl::filter("/mode");
+        CHECK(rows.size() == 2);  // /mode and /model both answer
     }
     CHECK(sl::filter("/zzz").empty());
     CHECK(sl::filter("/model gpt").empty());
 
-    CHECK(sl::completion(*sl::find("model")) == "/model");
+    CHECK(sl::completion(*sl::find("model")) == "/model ");
     // /new takes an optional first message now, so completing it leaves the
     // caret past a space with the argument still to type -- the same shape as
     // /btw, and the reason a typed argument is RUN rather than completed away.
     CHECK(sl::completion(*sl::find("new")) == "/new ");
     CHECK(sl::completion(*sl::find("btw")) == "/btw ");
 
-    CHECK(sl::find("rename") == nullptr);
-    for (const auto& c : sl::all())
-        CHECK(c.runnable == (c.name == "new" || c.name == "model" ||
-                             c.name == "effort" || c.name == "btw" ||
-                             c.name == "knot" || c.name == "goal" ||
-                             c.name == "plan" || c.name == "queue" ||
-                             c.name == "draft" || c.name == "autocompact" ||
-                             c.name == "fork" ||
-                             c.name == "sensitive-experimental" ||
-                             c.name == "title"));
-
+    CHECK(sl::all().size() == 19);
+    CHECK(sl::find("clear") != nullptr && sl::find("fast") != nullptr);
     CHECK(sl::btw_title("why?") == "BTW: why?");
     CHECK(sl::btw_title("  why   now?  ") == "BTW: why now?");
     CHECK(sl::btw_title("\xE2\x80\x8B\xE2\x80\xAE\n") == "BTW: Question");

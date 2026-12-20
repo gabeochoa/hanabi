@@ -21,7 +21,7 @@ expect_queued t1 second, queued
 type "my draft"
 key UP
 wait_frames 4
-expect_text "Editing a queued message"
+expect_text "Editing this message"
 expect_reply_draft t1 0 second, queued
 # The turn finishes while the edit is open: the queue holds.
 mock_release_stream

@@ -1,0 +1,35 @@
+# The queue controls and slash rows are ordinary press buttons, so a tap
+# whose edges land between slow frames still works through the click latch.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_OPEN=t1 HANABI_MOCK_STREAM_HOLD=1 HANABI_E2E_WINDOWED=1
+require_thread t1
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "remove me"
+key ENTER
+wait_frames 20
+type "keep me"
+key ENTER
+wait_frames 20
+expect_queued t1 remove me | keep me
+native_mode on
+native_tap_ui queued_remove_0
+wait_frames 40
+expect_queued t1 keep me
+native_tap_ui queued_send_now_0
+wait_frames 40
+expect_queued t1 none
+mock_release_stream
+wait_frames 50
+native_tap_ui composer_reply_input
+wait_frames 8
+native_mode off
+type "/code"
+wait_frames 30
+native_mode on
+native_tap_ui slash_item_0
+wait_frames 10
+expect_input_text composer_reply_input "/code-review "
