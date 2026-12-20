@@ -50,7 +50,8 @@ click_ui tab_menu_close_right
 wait_frames 16
 expect_no_ui tab_t9
 expect_no_ui tab_t6
-assert_ui tab_t7 hidden=false
+# t7 took over, so its chip carries the active name.
+assert_ui tab_active hidden=false
 expect_open t7
 # t2's draft is untouched by all of that.
 click_ui tab_t2

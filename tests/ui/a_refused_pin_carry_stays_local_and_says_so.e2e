@@ -6,7 +6,7 @@
 # env: HANABI_MOCK_OVERLAY_FAIL=pin
 
 wait_frames 30
-click_text "Pinned"
+click_text "Pinned" under=sidebar
 wait_frames 6
 expect_starred t6 yes
 expect_starred t3 yes

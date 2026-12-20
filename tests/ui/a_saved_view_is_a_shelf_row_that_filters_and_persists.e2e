@@ -49,7 +49,7 @@ expect_text "WAITING ON YOU"
 # back in front so the list is the only place titles appear.
 click_text "Backfills"
 wait_frames 12
-click_text "SKU backfill"
+click_text "SKU backfill" under=sidebar
 wait_frames 12
 expect_no_text "needs a decision before it can go on"
 expect_text "SKU backfill — my name for it"

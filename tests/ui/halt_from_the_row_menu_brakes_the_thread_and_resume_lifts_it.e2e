@@ -12,7 +12,7 @@ wait_frames 8
 expect_text "Halt"
 expect_text "Halt with 2 Sub-agents"
 expect_no_text "Resume"
-click_text "Halt"
+click_ui row_menu_halt
 wait_frames 24
 expect_halt t2 own attempts=1
 expect_text "Halted — no run will start until it is resumed"

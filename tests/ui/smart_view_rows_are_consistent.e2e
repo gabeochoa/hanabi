@@ -2,22 +2,22 @@
 
 click 60 151
 wait_frames 6
-assert_ui dc_tag hidden=false
-assert_ui dc_sub hidden=false
-assert_ui digest_card h=52
+assert_all_ui dc_tag hidden=false
+assert_all_ui dc_sub hidden=false
+assert_any_ui digest_card h=52
 expect_text "FAILED"
 click 58 183
 wait_frames 6
-assert_ui dc_tag hidden=false
-assert_ui dc_sub hidden=false
-assert_ui digest_card h=52
+assert_all_ui dc_tag hidden=false
+assert_all_ui dc_sub hidden=false
+assert_any_ui digest_card h=52
 click 59 215
 wait_frames 6
-assert_ui dc_tag hidden=false
-assert_ui dc_sub hidden=false
-assert_ui digest_card h=52
+assert_all_ui dc_tag hidden=false
+assert_all_ui dc_sub hidden=false
+assert_any_ui digest_card h=52
 click 60 247
 wait_frames 6
-assert_ui dc_tag hidden=false
-assert_ui dc_sub hidden=false
-assert_ui digest_card h=52
+assert_all_ui dc_tag hidden=false
+assert_all_ui dc_sub hidden=false
+assert_any_ui digest_card h=52

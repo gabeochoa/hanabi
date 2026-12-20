@@ -27,7 +27,7 @@ expect_text "agent  ·  child 9f1e"
 expect_text "web  ·  https://docs.rs/backoff"
 
 # Unknown stays generic, spelled as words.
-assert_ui tool_icon hidden=false
+assert_all_ui tool_icon hidden=false
 expect_no_text "weather__forecast_daily"
 expect_text "weather forecast daily"
 

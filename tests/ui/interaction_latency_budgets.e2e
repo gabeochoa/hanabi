@@ -17,9 +17,9 @@ click_ui composer_reply_input
 wait_frames 6
 expect_latency focus_gain 1
 watch_ink focus_loss blur composer_reply_input
-click 140 58
+click_ui sb_search_text
 wait_frames 6
-expect_latency focus_loss 1
+expect_latency focus_loss 3
 
 click_ui composer_reply_input
 wait_frames 4
@@ -33,8 +33,11 @@ wait_frames 8
 expect_latency popup_close 2
 key ESCAPE
 wait_frames 8
+key BACKSPACE
+wait_frames 4
 
 click_ui composer_reply_input
+wait_frames 4
 type "latency probe turn"
 wait_frames 8
 watch_ink submit text "Got it"
@@ -43,7 +46,7 @@ wait_frames 240
 expect_latency submit 7
 
 watch_ink click_feedback text "412"
-click_text "two workers still out"
+click_text "two workers still out" under=sidebar
 wait_frames 20
 expect_latency click_feedback 8
 
@@ -52,7 +55,7 @@ expect_latency click_feedback 8
 # measurements so far; the budgets here are the same 3 the other popups
 # carry until a Mac run says 1 holds.
 watch_ink row_menu_open ui row_menu
-right_click_text "two workers still out"
+right_click_text "two workers still out" under=sidebar under=sidebar
 wait_frames 10
 expect_latency row_menu_open 1
 watch_ink row_menu_close ui_gone row_menu

@@ -20,6 +20,8 @@ wait_frames 6
 # One state, two menus: the sidebar row for t9 reads Unmute as well.
 right_click_ui chat_row_id_t9
 wait_frames 8
+hover_ui row_menu_notifications
+wait_frames 8
 expect_text "Unmute"
 key ESCAPE
 wait_frames 6

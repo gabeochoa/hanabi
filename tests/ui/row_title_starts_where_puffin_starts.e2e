@@ -45,13 +45,13 @@
 
 require_thread t2
 
-assert_ui row_title hidden=false
-assert_ui row_title x=23
+assert_all_ui row_title hidden=false
+assert_all_ui row_title x=23
 
 # The glyph slot it follows is NOT moved by the fix, and that matters: the
 # status mark centres in this slot, the mark column is AT FLOOR (1.95% against
 # a floor of 3.22-5.38), and a synthetic sweep says half a pixel of drift there
 # costs it eight points. Widening kGlyphW to move the title would have paid for
 # the titles out of the marks.
-assert_ui row_glyph x=9
-assert_ui row_glyph w=13
+assert_all_ui row_glyph x=9
+assert_all_ui row_glyph w=13

@@ -12,7 +12,8 @@
 # settings: {"window_width":340,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_ASK_DEMO=longapproval HANABI_WIN_W=340 HANABI_WIN_H=620
 
-# Break points re-pinned at afterhours 1ac6db2: upstream 82145f9 measures text
+# At cc889090 grapheme breaking packs the command into 18 rows, so the
+# last is _17. Break points were re-pinned at afterhours 1ac6db2: upstream 82145f9 measures text
 # by advance instead of the ink box, so the same column packs one more
 # glyph per row (16 rather than 15) and the command is 19 rows, not 20.
 # Inspected at 340x620: every row whole, nothing clipped.
@@ -26,7 +27,7 @@ assert_ui ask_body y=300 h=177
 # The last row exists and starts BELOW the viewport's bottom edge -- its
 # exact y is the card's header height in the face in use (624 under Roboto,
 # 588 under the reference face; every row moved by that one constant).
-expect_ui_rel ask_approval_input_18 outside_below ask_body
+expect_ui_rel ask_approval_input_17 outside_below ask_body
 expect_no_text "--allow-outside-"
 
 mouse_move 250 400
@@ -35,8 +36,8 @@ wait_frames 30
 
 # 183px of travel, all of it used: the last two rows are inside the viewport
 # and the flag this approval is about can finally be read.
-expect_ui_rel ask_approval_input_18 inside ask_body
 expect_ui_rel ask_approval_input_17 inside ask_body
+expect_ui_rel ask_approval_input_16 inside ask_body
 expect_text "--allow-outside-"
 expect_text "--skip-reconcile-"
 

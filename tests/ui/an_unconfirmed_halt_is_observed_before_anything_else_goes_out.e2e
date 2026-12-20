@@ -12,7 +12,7 @@ require_thread t2
 wait_frames 12
 right_click_ui chat_row_id_t2
 wait_frames 8
-click_text "Halt"
+click_ui row_menu_halt
 wait_frames 24
 # The mock HOLDS the confirming re-attach (latch in env): while it is held
 # the caption says so and the session is gated: the menu draws the last

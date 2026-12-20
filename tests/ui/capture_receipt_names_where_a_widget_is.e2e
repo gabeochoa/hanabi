@@ -22,7 +22,7 @@ capture_marker on 300 200 120 80
 wait_frames 4
 capture_receipt capture_marker expect_scale=2
 wait 6
-capture_receipt popover_panel expect_scale=2
+capture_receipt model_popover expect_scale=2
 wait 6
 # A real resize: the window grows by 60pt, the receipt must follow AppKit's
 # reported content size, and the marker's pixels must still be where the new
@@ -32,6 +32,6 @@ wait_frames 30
 expect_content_size 1100 820
 capture_receipt capture_marker expect_scale=2
 wait 6
-capture_receipt popover_panel expect_scale=2
+capture_receipt model_popover expect_scale=2
 wait 6
 capture_marker off

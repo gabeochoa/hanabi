@@ -2545,7 +2545,7 @@ should.
 
 
 
-**Hanabi reference.** `src/ecs/main_pane_system.h` (`No spaces: assert_ui name text=<value> splits its arguments on whitespace`) — syntax audit captions avoid spaces because assert_ui cannot parse them. `tests/ui/pinned_threads_head_the_sidebar.e2e` (`assert_ui row_title text=kicker-tick`) — current direct text property assertions use single-token values. Tests: `tests/ui/syntax_highlighting.e2e` (`assert_ui code_block_audit_PYTHON text=kw2/ty0/str2/com1/num4`) — audit caption is encoded as one token to fit assert_ui.
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`No spaces: assert_ui name text=<value> splits its arguments on whitespace`) — syntax audit captions avoid spaces because assert_ui cannot parse them. `tests/ui/pinned_threads_head_the_sidebar.e2e` (`assert_any_ui row_title text=kicker-tick`) — current direct text property assertions use single-token values. Tests: `tests/ui/syntax_highlighting.e2e` (`assert_ui code_block_audit_PYTHON text=kw2/ty0/str2/com1/num4`) — audit caption is encoded as one token to fit assert_ui.
 
 - **Minimal upstream fix.** Add `assert_ui` (and `assert_no_overflow`'s
   siblings, if any grow arguments) to the runner's parse switch with the same
@@ -4654,7 +4654,7 @@ fade the component has nowhere to keep, so hanabi would have to hold a
 per-scroll-view clock of its own beside every panel.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`has no auto-hide mode, only a show_scrollbar bool`) — documents the overlay-scroller limitation at the current sidebar scroll panel. `src/ecs/sidebar_system.h` (`scroll.ent().get<afterhours::ui::HasScrollView>().show_scrollbar =`) — drives the afterhours scrollbar boolean from the app's current/previous subtree hover state. Tests: `tests/ui/sidebar_scroll_keeps_row_text.e2e` (`assert_ui_text "PSC daily post generator" y=705`) — pins row visibility after sidebar scrolling under the current scrollbar/list implementation.
+**Hanabi reference.** `src/ecs/sidebar_system.h` (`has no auto-hide mode, only a show_scrollbar bool`) — documents the overlay-scroller limitation at the current sidebar scroll panel. `src/ecs/sidebar_system.h` (`scroll.ent().get<afterhours::ui::HasScrollView>().show_scrollbar =`) — drives the afterhours scrollbar boolean from the app's current/previous subtree hover state. Tests: `tests/ui/sidebar_scroll_keeps_row_text.e2e` (`expect_text "PSC daily post generator"`) — pins row visibility after sidebar scrolling under the current scrollbar/list implementation.
 
 
 **Minimal upstream fix.** Replace the bool with a three-state enum —
@@ -5540,7 +5540,7 @@ squarer than the reference's at every corner and nothing in the app can say so.
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The entry's 'none taken' workaround claim is stale: current source implemented the measured fill-height/radius correction and tests it.
 
-**Hanabi reference.** Current code: `src/ecs/sidebar_system.h` (`kSbViewRowH - kSbViewFillInset`) — current smart-view rows reduce fill height and give the missing pixels back as margin. `src/ecs/sidebar_system.h` (`kSbViewFillRadius /`) — current smart-view rows set measured rounded fill corners instead of leaving the squarer old fill. Tests: `tests/ui/selected_view_fill.e2e` (`assert_ui smart_item h=29`) — pins the corrected selected-row fill height. Measurement/gate: `tests/ui/selected_view_fill.e2e` (`corner radius of about 5`) — records the reference measurement used for the corrected source constants.
+**Hanabi reference.** Current code: `src/ecs/sidebar_system.h` (`kSbViewRowH - kSbViewFillInset`) — current smart-view rows reduce fill height and give the missing pixels back as margin. `src/ecs/sidebar_system.h` (`kSbViewFillRadius /`) — current smart-view rows set measured rounded fill corners instead of leaving the squarer old fill. Tests: `tests/ui/selected_view_fill.e2e` (`assert_all_ui smart_item h=29`) — pins the corrected selected-row fill height. Measurement/gate: `tests/ui/selected_view_fill.e2e` (`corner radius of about 5`) — records the reference measurement used for the corrected source constants.
 
 
 **Minimal upstream fix.** A `with_background_inset(Padding)` on
@@ -5714,7 +5714,7 @@ element's own label is the thing meant to move — `tab_label`, `md_table_cell`,
 They are listed so the tenth round starts from the right hypothesis.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`static constexpr float kRowTitleLead = 1.0f`) — current source encodes the one-pixel title lead that fixes the row-title position. `src/ecs/sidebar_system.h` (`with_margin(Margin{.left = pixels(kRowTitleLead)})`) — applies the margin-based correction that #85's escape list had ruled out. Tests: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`assert_ui row_title x=23`) — pins the source margin correction and row glyph column separation. Measurement/gate: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`list 13.56% -> 11.82% structural`) — records the measured impact of the one-pixel row-title correction.
+**Hanabi reference.** `src/ecs/sidebar_system.h` (`static constexpr float kRowTitleLead = 1.0f`) — current source encodes the one-pixel title lead that fixes the row-title position. `src/ecs/sidebar_system.h` (`with_margin(Margin{.left = pixels(kRowTitleLead)})`) — applies the margin-based correction that #85's escape list had ruled out. Tests: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`assert_all_ui row_title x=23`) — pins the source margin correction and row glyph column separation. Measurement/gate: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`list 13.56% -> 11.82% structural`) — records the measured impact of the one-pixel row-title correction.
 
 
 **Minimal upstream fix.** #85 offers two and prefers the warning; after a
@@ -14682,3 +14682,63 @@ CLASS: PLATFORM / MISSING
 **Cost of the workaround.** A second cmap read per face file, once; a call that bypasses the manager's loaded-font table.
 
 CLASS: GRAPHICS / WRONG
+
+### #622 — every label pays a heap decode to learn it is not Arabic, and the tab order builds a `std::set` of the whole tree every frame
+
+**Class:** PERF / WRONG (cc889090. `plugins/ui/arabic_shaping.h:173`: `contains_arabic` range-fors over `arabic_detail::decode(text)`, which returns a fresh `std::vector<uint32_t>`; `apply_label` (`component_init.h:388`) calls it for every label. `plugins/ui/context.h:707`: `build_tab_order` keeps `std::set<EntityID> visited`, one node allocation per UI entity, and `HandleTabbing::once` runs it every frame.)
+
+**What happens.** Hanabi's allocation gate roughly doubled at the cc889090 pin: home20 796 → 1480.0, home2000 859 → 1559.0, search2000 1268 → 2241.8, palette2000 886 → 1612.0, asknarrow 916 (passing) → 1457.0. The site dump names `contains_arabic` at ~370 calls/frame across the sidebar and digest labels and `build_tab_order` at ~340, on top of #613, which is still live in the same dump.
+
+**What was wanted.** `contains_arabic` decoding in place (a byte scan: Arabic code points have distinctive UTF-8 lead bytes, and the full decode is only needed once one is found), and a visited mark that does not allocate per entity — a frame stamp on `UIComponent`, or a reused flat vector.
+
+**Hanabi reference.** None available; both costs are inside per-frame library systems. The gate stays knowingly red, now by much more.
+
+CLASS: PERF / WRONG
+
+### #623 — a translation unit that declares no backend silently becomes a raylib consumer
+
+**Class:** BUILD / FOOTGUN (cc889090. `src/config.h:74-77` defines `AFTER_HOURS_USE_RAYLIB` when nothing else is declared.)
+
+**What happens.** Hanabi's unit tests link no graphics backend at all. After the pin they failed to compile with undeclared `raylib` names, because the default also does not include raylib's headers when it is not discoverable. Minimal repro: compile a TU that includes the UI headers with no `AFTER_HOURS_USE_*` define and no raylib on the include path.
+
+**What was wanted.** No default, or a default of none: a missing backend is a build error naming the choice, not a guess.
+
+**Hanabi reference.** `build.zig` passes `-DAFTER_HOURS_USE_NONE` to the unit and perf compiles.
+
+CLASS: BUILD / FOOTGUN
+
+### #624 — `under=` cannot scope a command whose argument is quoted text, and input lookups match widgets retired in grace
+
+**Class:** TESTING / WRONG (cc889090. `plugins/e2e_testing/runner.h:95`: `rest()` errors with "Unexpected argument after quoted text" on anything after a quoted argument. `ui_commands.h` `expect_input_text` resolves at `UIVisibility::Any`.)
+
+**What happens.** `expect_input_text composer_reply_input "left pane keeps this" under=split_left` is a parse error, so the documented remedy for an ambiguous lookup does not exist for the input commands whenever the text has spaces. The ambiguity itself is often a ghost: a composer whose pane became a surface keeps its old debug name for the 90-frame retirement grace, and `Any` visibility counts it beside the live one.
+
+**What was wanted.** The parser accepting a trailing `under=` after quoted text, and input lookups resolving among rendered (or built-last-frame) widgets like the other commands.
+
+**Hanabi reference.** `expect_live_input_text` in `src/ecs/e2e_commands.h` reads the copy the most recent build produced.
+
+CLASS: TESTING / WRONG
+
+### #625 — ambiguity refusal happens before property checks, so a kind name cannot be asserted about at all
+
+**Class:** TESTING / MISSING (cc889090. `ui_commands.h` `HandleAssertUICommand` resolves a single entity by name and fails on ambiguity before reading any `prop=value`.)
+
+**What happens.** `assert_ui md_table_cell text="Check"` fails even when exactly one cell has that text. More broadly, a debug name that names a kind — Hanabi's bounds baseline and soak ledger count widgets by it, so rows do not get per-session names — has no assertion form: not "every digest card is 52 tall", not "some row title starts at x=23". `under=` only helps when a unique ancestor exists, and repeated rows share their ancestors' names too.
+
+**What was wanted.** Property-aware resolution, or quantifiers in the vocabulary (`assert_all_ui` / `assert_any_ui`).
+
+**Hanabi reference.** `HandleUiKindCommands` in `src/ecs/e2e_commands.h`, built on the library's own candidate and property code so it cannot drift from `assert_ui`.
+
+CLASS: TESTING / MISSING
+
+### #626 — same-step live-resize drawing has no opt-out, so a consumer cannot plant its negative control
+
+**Class:** PLATFORM / TESTING (cc889090. `window_macos.h` always installs the live-resize sync draw and exposes `metal_live_resize_draw_count()`, with no switch.)
+
+**What happens.** Upstream owning this is welcome — Hanabi deleted its own copy (#595) — but the resize-drive gate proved itself by running the same drive with the sync draw off and requiring red. With no opt-out there is no way to show the gate can still fail, and a gate that cannot go red is a claim, not a check.
+
+**What was wanted.** An environment or config switch for the sync draw, test-only is fine.
+
+**Hanabi reference.** `src/sokol_impl.mm` now reads upstream's count; the windowed gate's selftest arm needs redesigning around whatever switch appears.
+
+CLASS: PLATFORM / TESTING

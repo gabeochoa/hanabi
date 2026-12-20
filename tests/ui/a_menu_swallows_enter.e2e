@@ -11,7 +11,7 @@ expect_text "CONVERSATION"
 key ENTER
 wait_frames 20
 expect_text "CONVERSATION"
-assert_ui home_section h=28
+assert_any_ui home_section h=28
 
 key ESCAPE
 wait_frames 10

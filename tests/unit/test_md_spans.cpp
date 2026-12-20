@@ -53,7 +53,7 @@ static md::Spans reference_spans(const std::string& line,
             p.spans.back().color.a == c.a)
             p.spans.back().text += t;
         else
-            p.spans.push_back(afterhours::ui::TextSpan{t, c});
+            p.spans.push_back(afterhours::ui::TextSpan{.text = t, .color = c});
     };
     size_t i = 0;
     const size_t n = line.size();

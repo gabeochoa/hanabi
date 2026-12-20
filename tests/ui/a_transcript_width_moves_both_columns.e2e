@@ -24,7 +24,7 @@ click_ui sb_settings_nav_appearance
 wait_frames 12
 expect_text "Reading width"
 expect_text "Transcript width"
-click_text "Full width"
+click_text "Full width" under=settings_transcript_width_group
 wait_frames 8
 click_ui tab_close
 wait_frames 12
@@ -35,7 +35,7 @@ wait_frames 12
 assert_ui composer_input_wrap x=304
 click_ui sb_settings
 wait_frames 16
-click_text "Wide"
+click_text "Wide" under=settings_transcript_width_group
 wait_frames 8
 click_ui tab_close
 wait_frames 12
@@ -43,7 +43,7 @@ assert_ui composer_input_wrap x=360
 
 click_ui sb_settings
 wait_frames 16
-click_text "Comfortable"
+click_text "Comfortable" under=settings_transcript_width_group
 wait_frames 8
 click_ui tab_close
 wait_frames 12

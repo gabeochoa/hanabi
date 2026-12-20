@@ -20,7 +20,7 @@ wait_frames 10
 expect_panes t2 t6 0
 type "the other pane's own words"
 wait_frames 8
-expect_input_text composer_reply_input "the other pane's own words"
+expect_live_input_text composer_reply_input "the other pane's own words"
 
 # Focus the RIGHT pane, so Settings takes THAT one: a surface lands in the
 # pane the reader is in.
@@ -50,7 +50,7 @@ assert_ui settings_search_row hidden=false
 # name -- the surface pane has none.)
 type "filtering the settings"
 wait_frames 16
-expect_input_text composer_reply_input "the other pane's own words"
+expect_live_input_text composer_reply_input "the other pane's own words"
 
 # The conversation pane still takes its own input: clicking its composer
 # moves the caret out of the settings search field, and typing extends the
@@ -59,4 +59,4 @@ click_ui composer_reply_input
 wait_frames 16
 type " and more"
 wait_frames 20
-expect_input_text composer_reply_input "the other pane's own words and more"
+expect_live_input_text composer_reply_input "the other pane's own words and more"

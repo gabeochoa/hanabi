@@ -8,7 +8,7 @@ require_thread t2
 wait_frames 12
 right_click_ui chat_row_id_t2
 wait_frames 8
-click_text "Halt"
+click_ui row_menu_halt
 wait_frames 24
 expect_toast "Could not halt: halt refused: the session is frozen by an operator"
 expect_halt t2 clear attempts=1

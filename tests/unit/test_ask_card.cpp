@@ -835,9 +835,10 @@ static void test_an_unreadable_approval_is_not_approvable() {
 // different question.
 //
 // A command line is one long unbreakable token after another, and that is the
-// case where the two wrappers disagree: wrapped_line_count() puts an over-long
-// word on a line of its own, while the ask card's span pass breaks it. Reserve
-// from the counter and the card is half the height the glyphs need, so the
+// case where the two used to disagree: the counter left an over-long word
+// whole while the ask card's span pass broke it, and the card came out half
+// the height the glyphs need. One core answers both now, so what this pins
+// is that they still agree on a command; the draw then cannot ellipsis the
 // draw ellipsises and the tail of the command -- the part that says
 // --allow-outside-workspace -- is never on screen.
 //
@@ -858,14 +859,14 @@ static void test_a_command_reserves_the_lines_it_draws() {
     const float column = 190.0f;
 
     std::vector<std::pair<std::size_t, std::size_t>> drawn;
-    hanabi::text::wrapped_line_spans(command, column, measure, drawn,
-                                     /*break_long_words=*/true);
+    hanabi::text::wrapped_line_spans(command, column, measure, drawn);
     const int counted =
         hanabi::text::wrapped_line_count(command, column, measure);
 
-    CHECK(static_cast<int>(drawn.size()) > counted);
+    CHECK(static_cast<int>(drawn.size()) == counted);
+    CHECK(drawn.size() > 4);  // the command really does break inside tokens
     CHECK(ask::body_h(approval_with(command),
-                      static_cast<int>(drawn.size()), {}) >
+                      static_cast<int>(drawn.size()), {}) ==
           ask::body_h(approval_with(command), counted, {}));
 
     // Every byte of the command is inside some drawn span -- so a body tall
@@ -886,13 +887,10 @@ static void test_every_ask_field_reserves_the_spans_it_draws() {
         "ledger-mismatch/2026-09/acct-8842-vs-1097-reconciliation.csv";
     const float column = 41.0f;
     std::vector<std::pair<std::size_t, std::size_t>> drawn;
-    hanabi::text::wrapped_line_spans(option, column, measure, drawn,
-                                     /*break_long_words=*/true);
-    CHECK(hanabi::text::wrapped_line_count(option, column, measure) == 1);
+    hanabi::text::wrapped_line_spans(option, column, measure, drawn);
     CHECK(drawn.size() > 1);
-    CHECK(ask::clamp_option_lines(static_cast<int>(drawn.size())) >
-          ask::clamp_option_lines(
-              hanabi::text::wrapped_line_count(option, column, measure)));
+    CHECK(hanabi::text::wrapped_line_count(option, column, measure) ==
+          static_cast<int>(drawn.size()));
 }
 
 static api::PendingAsk paged_form(int n) {

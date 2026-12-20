@@ -17,7 +17,7 @@ key ENTER
 wait_frames 30
 expect_text "see @SKU backfill — my name for it"
 
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 click_ui row_menu_rename
 wait_frames 4

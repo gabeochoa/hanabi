@@ -43,4 +43,4 @@ assert_ui sub_out_add_3 hidden=false
 assert_ui sub_out_line_0 hidden=false
 
 # Measured == drawn: the panel is 4 rows at (kLinePitch 16 - 2) + 8 + 4 pad.
-assert_ui sub_out h=68
+assert_any_ui sub_out h=68

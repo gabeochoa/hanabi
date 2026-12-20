@@ -38,8 +38,13 @@ wait_frames 4
 expect_text "Show notifications"
 
 key DOWN
+wait_frames 4
 key DOWN
+wait_frames 4
 key DOWN
+wait_frames 4
+key DOWN
+wait_frames 4
 key DOWN
 wait_frames 6
 # (the pane has no subtitle now; its first row says which pane is up)

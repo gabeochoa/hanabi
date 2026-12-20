@@ -10,12 +10,12 @@ require_thread t1
 expect_text "price-tiers.png"
 
 reset_link_opened
-click_ui artifact_head
+click_top_ui artifact_head
 wait_frames 6
 expect_link_opened ""
 
 hold_modifier ctrl
-click_ui artifact_head
+click_top_ui artifact_head
 wait_frames 6
 release_modifier ctrl
 expect_link_opened "https://web.example.test/chat/t1?dock=artifact:art-chart:v1"

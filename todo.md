@@ -18,6 +18,9 @@ repo-mutator per file (parallel agents in isolated worktrees, parent merges gate
 
 ---
 
+## afterhours pin: cc889090 (2026-12-19)
+- [x] Bump `vendor/afterhours` d1d7f0ec → cc889090 and migrate Hanabi: upstream owns macOS window sizing and same-step live-resize drawing, grapheme breaking, default edit chords (Hanabi claims the verbs it routes itself), visible-centre clicks, clip-honouring visible text, and ambiguous-lookup refusal. Unit and UI suites match or beat the recorded baseline; the allocation gate is knowingly much redder (gaps #613 + #622, both inside per-frame library systems), and the windowed resize gate needs a new negative control (#626).
+
 ## OPEN — knot backlog from gabeochoa/hanabi (lead lane, 2026-10-05)
 The working list, derived from the knots converted into the `gabeochoa/hanabi`
 namespace on 2026-10-05 (every knot of the reference app's namespace, open and

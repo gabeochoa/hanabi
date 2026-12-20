@@ -8,7 +8,7 @@ assert_ui split_right x=409 w=351
 assert_ui composer_row x=52 w=352
 assert_ui composer_input_wrap x=76 w=267
 assert_ui composer_send x=352 w=28 h=28 hidden=false
-assert_ui event_row x=84 w=296
+assert_all_ui event_row x=84 w=296
 assert_ui composer_reply_input hidden=false
 
 mouse_down 406 400

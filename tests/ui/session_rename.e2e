@@ -24,12 +24,12 @@ expect_text "SKU backfill — my name for it"
 # Open the thread first, so the rename has a tab caption to reach as well.
 # By TITLE, not a y coordinate: the row pitch is the reference's 34 now and
 # the list carries section headers, so a hardcoded y names the neighbour.
-click_text "SKU backfill"
+click_text "SKU backfill" under=sidebar
 wait_frames 8
 expect_text "Backfill in progress"
 
 # Secondary click on the same row: the context menu opens at the cursor.
-right_click_text "SKU backfill"
+right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 expect_text "Rename"
 
@@ -49,7 +49,7 @@ expect_no_text SKU
 # A refusal is shown in the modal and nothing local changes: the server has the
 # last word on the title, so an empty one comes back rejected and the row keeps
 # the name it already had.
-right_click_text "Ship notes"
+right_click_text "Ship notes" under=sidebar
 wait_frames 4
 click_ui row_menu_rename
 wait_frames 4

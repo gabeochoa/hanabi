@@ -51,7 +51,7 @@ expect_text "stale widgets 0"
 # Go back to Home. The screen rebuilds from nothing — a retired widget is a
 # widget that has to be built again — so this is the assertion that says the
 # rebuild works rather than leaving a hole where a screen used to be.
-click_ui smart_item
+click_top_ui smart_item
 wait_frames 30
 expect_text "WAITING ON YOU"
 expect_text "stale widgets 0"

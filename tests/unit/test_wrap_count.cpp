@@ -172,12 +172,12 @@ static void degenerate_widths() {
     CHECK(wrapped_line_count_fast("", 100.0f, uniform) == 1);
 }
 
-// A word wider than the whole column goes on a line of its own rather than
-// being split, and it does not take the next word with it.
+// A word wider than the whole column breaks between graphemes, and its
+// remainder can take the next word with it.
 static void overlong_word() {
     const std::string s = "hi enormouswordthatcannotfit ok";
     const int want = vendor_lines(s, 50.0f, uniform);
-    CHECK(want == 3);
+    CHECK(want > 3);
     CHECK(wrapped_line_count_linear(s, 50.0f, uniform) == want);
     CHECK(wrapped_line_count_fast(s, 50.0f, uniform) == want);
 }
@@ -390,8 +390,7 @@ static void intervals_hold(const char* metricName, M&& m) {
 }
 
 // The fenced early returns: an empty text holds everywhere, a non-positive
-// width holds only among non-positive widths, and a text of single-word
-// lines holds at every positive width.
+// width holds only among non-positive widths.
 static void interval_edges() {
     hanabi::text::FitInterval h;
     CHECK(hanabi::text::wrapped_line_count(std::string(), 50.0f, uniform, &h) == 1);
@@ -399,9 +398,15 @@ static void interval_edges() {
     CHECK(hanabi::text::wrapped_line_count(std::string("a b c"), 0.0f, uniform, &h) == 1);
     CHECK(h.contains(0.0f) && h.contains(-100.0f) && !h.contains(1.0f) &&
           !h.contains(1e-30f));
+    // Single words break too, so they no longer hold at every width: at a
+    // one-glyph column each grapheme is a line, and only a fitting line's
+    // interval runs to infinity.
     CHECK(hanabi::text::wrapped_line_count(std::string("one\ntwo\nthree"), 5.0f,
+                                           uniform, &h) == 11);
+    CHECK(!h.contains(0.0f) && !h.contains(1e9f));
+    CHECK(hanabi::text::wrapped_line_count(std::string("one\ntwo\nthree"), 500.0f,
                                            uniform, &h) == 3);
-    CHECK(!h.contains(0.0f) && h.contains(1e-30f) && h.contains(1e9f));
+    CHECK(h.contains(500.0f) && h.contains(1e9f) && !h.contains(1.0f));
     // A caller that does not ask for the interval gets the same count.
     CHECK(hanabi::text::wrapped_line_count(std::string("one two three"), 50.0f,
                                            uniform) ==
@@ -417,7 +422,6 @@ static void interval_edges() {
 
 static void the_default_wrap_is_unchanged() {
     std::vector<std::pair<size_t, size_t>> implicit;
-    std::vector<std::pair<size_t, size_t>> off;
     int checked = 0;
     int mismatched = 0;
     for (const std::string& s : corpus()) {
@@ -425,14 +429,7 @@ static void the_default_wrap_is_unchanged() {
             const std::vector<std::string> want =
                 afterhours::ui::detail::wrap_text_to_width(s, w, proportional);
             hanabi::text::wrapped_line_spans(s, w, proportional, implicit);
-            hanabi::text::wrapped_line_spans(s, w, proportional, off, false);
             ++checked;
-            if (implicit != off) {
-                std::printf("  FAIL: the defaulted parameter is not "
-                            "break_long_words=false at w=%.0f for \"%.40s\"\n",
-                            static_cast<double>(w), s.c_str());
-                ++g_failures;
-            }
             if (implicit.size() != want.size()) {
                 ++mismatched;
                 continue;
@@ -452,8 +449,7 @@ static void the_default_wrap_is_unchanged() {
                     "in %d of %d wraps\n", mismatched, checked);
         ++g_failures;
     }
-    std::printf("  default path: %d wraps byte-for-byte the vendor wrapper's, "
-                "and identical with break_long_words=false\n", checked);
+    std::printf("  spans: %d wraps byte-for-byte the vendor wrapper's\n", checked);
 }
 
 static bool one_code_point(const std::string& line) {
@@ -461,7 +457,7 @@ static bool one_code_point(const std::string& line) {
            line.size();
 }
 
-static void break_long_words_splits_only_the_overflow() {
+static void long_words_split_and_none_is_left_over_wide() {
     const std::vector<std::string> cases = {
         "hi enormouswordthatcannotpossiblyfitinthiscolumn ok",
         "./scripts/release_batch.sh --ledger=/var/finance/payouts/ledger.csv",
@@ -477,7 +473,7 @@ static void break_long_words_splits_only_the_overflow() {
     for (const std::string& s : cases) {
         for (float w = 14.0f; w <= 300.0f; w += 7.0f) {
             hanabi::text::wrapped_line_spans(s, w, proportional, plain);
-            hanabi::text::wrapped_line_spans(s, w, proportional, broken, true);
+            hanabi::text::wrapped_line_spans(s, w, proportional, broken);
 
             std::string joinedPlain;
             std::string joinedBroken;
@@ -487,38 +483,39 @@ static void break_long_words_splits_only_the_overflow() {
                 joinedBroken += s.substr(p.first, p.second - p.first);
             CHECK(joinedPlain == joinedBroken);
 
+            // A single grapheme wider than the column still gets a line.
             for (const auto& p : plain)
-                if (proportional(s.substr(p.first, p.second - p.first)) > w)
+                if (!one_code_point(s.substr(p.first, p.second - p.first)) &&
+                    proportional(s.substr(p.first, p.second - p.first)) > w)
                     ++overflowedByDefault;
             for (const auto& p : broken) {
                 const std::string line = s.substr(p.first, p.second - p.first);
                 if (one_code_point(line)) continue;
                 if (proportional(line) > w) {
-                    std::printf("  FAIL: break_long_words left \"%s\" %.0f "
+                    std::printf("  FAIL: the wrapper left \"%s\" %.0f "
                                 "wide in a %.0f column\n", line.c_str(),
                                 static_cast<double>(proportional(line)),
                                 static_cast<double>(w));
                     ++g_failures;
                 }
             }
-            if (broken.size() > plain.size()) ++wrapsThatGainedALine;
+            if (broken.size() > 1) ++wrapsThatGainedALine;
         }
     }
-    if (overflowedByDefault == 0) {
-        std::printf("  FAIL: no default span overflows its column any more, so "
-                    "this case is not exercising the fallback\n");
+    if (overflowedByDefault != 0) {
+        std::printf("  FAIL: %d spans still overflow their column\n",
+                    overflowedByDefault);
         ++g_failures;
     }
     if (wrapsThatGainedALine == 0) {
-        std::printf("  FAIL: break_long_words never split a span\n");
+        std::printf("  FAIL: no long word ever split\n");
         ++g_failures;
     }
-    std::printf("  break_long_words: %d default spans overflowed, %d wraps "
-                "gained a line, none left over-wide\n", overflowedByDefault,
-                wrapsThatGainedALine);
+    std::printf("  long words: %d spans over-wide, %d wraps split\n",
+                overflowedByDefault, wrapsThatGainedALine);
 }
 
-static void break_long_words_keeps_code_points_whole() {
+static void long_words_keep_code_points_whole() {
     const std::string s = "prefix " + [] {
         std::string t;
         for (int i = 0; i < 40; ++i) t += "\u00e9\u2014\u00fc";
@@ -526,7 +523,7 @@ static void break_long_words_keeps_code_points_whole() {
     }();
     std::vector<std::pair<size_t, size_t>> broken;
     for (float w = 20.0f; w <= 200.0f; w += 5.0f) {
-        hanabi::text::wrapped_line_spans(s, w, uniform, broken, true);
+        hanabi::text::wrapped_line_spans(s, w, uniform, broken);
         for (const auto& p : broken) {
             if (p.first >= s.size()) continue;
             if ((static_cast<unsigned char>(s[p.first]) & 0xC0) == 0x80) {
@@ -537,7 +534,7 @@ static void break_long_words_keeps_code_points_whole() {
             }
         }
     }
-    std::printf("  break_long_words: no span starts inside a code point\n");
+    std::printf("  long words: no span starts inside a code point\n");
 }
 
 int main() {
@@ -558,8 +555,8 @@ int main() {
     scratch_is_reused();
     non_monotonic_is_documented();
     the_default_wrap_is_unchanged();
-    break_long_words_splits_only_the_overflow();
-    break_long_words_keeps_code_points_whole();
+    long_words_split_and_none_is_left_over_wide();
+    long_words_keep_code_points_whole();
 
     if (g_failures == 0) {
         std::printf("OK (0 skipped/pending)\n");

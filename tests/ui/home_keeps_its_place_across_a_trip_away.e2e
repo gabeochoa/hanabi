@@ -12,17 +12,17 @@ wait_frames 20
 mouse_move 600 400
 scroll_wheel 0 -40
 wait_frames 30
-assert_ui home_section y=-673
+assert_any_ui home_section y=-673
 
 click_text Blocked
 wait_frames 20
 expect_no_ui home_section
 click_text Home
 wait_frames 30
-assert_ui home_section y=-673
+assert_any_ui home_section y=-673
 
 # And the place is still the reader's: the wheel moves it as before.
 mouse_move 600 400
 scroll_wheel 0 40
 wait_frames 30
-assert_ui home_section y=127
+assert_any_ui home_section y=127

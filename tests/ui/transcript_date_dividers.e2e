@@ -27,7 +27,7 @@ require_thread rdates
 expect_text "Yesterday"
 expect_text "Today"
 
-assert_ui date_divider h=26
+assert_all_ui date_divider h=26
 assert_ui_text "Today" h=26
 
 # Two messages ten minutes apart on the same day get no row between them: the

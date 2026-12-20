@@ -44,4 +44,4 @@
 wait_frames 14
 
 # The list's first row is the pinned one, not the most recently active one.
-assert_ui row_title text=kicker-tick
+assert_any_ui row_title text=kicker-tick

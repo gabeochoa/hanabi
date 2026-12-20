@@ -26,7 +26,7 @@ wait_frames 10
 expect_panes t2 t9 0
 type "left pane keeps this"
 wait_frames 8
-expect_input_text composer_reply_input "left pane keeps this"
+expect_live_input_text composer_reply_input "left pane keeps this"
 
 # Now focus the RIGHT pane, so Settings opens there -- a surface takes the
 # pane the reader is in, the way any tab does.
@@ -41,7 +41,7 @@ assert_ui settings_search_row hidden=false
 # The right pane is the surface and has no composer; the left pane's is the
 # only one, so it carries the plain name -- with its draft untouched.
 assert_ui composer_reply_input hidden=false
-expect_input_text composer_reply_input "left pane keeps this"
+expect_live_input_text composer_reply_input "left pane keeps this"
 
 # t9 is still running behind the split, and nothing we can press sends the
 # surface's id anywhere: Enter and the Stop/Send slot in the LIVE pane act on
@@ -58,4 +58,4 @@ wait_frames 24
 expect_no_ui sb_settings_selected
 # The right pane is a conversation again and focused, so IT holds the plain
 # name now; the left pane's draft is where it was, under `_other`.
-expect_input_text composer_reply_input_other "left pane keeps this"
+expect_live_input_text composer_reply_input_other "left pane keeps this"

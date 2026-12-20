@@ -13,5 +13,5 @@
 require_thread rfold
 resize 1800 900
 wait_frames 20
-assert_ui asst_bubble w=998
-assert_ui tool_pile w=936
+assert_all_ui asst_bubble w=998
+assert_any_ui tool_pile w=936

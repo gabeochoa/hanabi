@@ -7,7 +7,7 @@
 
 require_thread rmd
 wait_frames 20
-assert_ui md_table_cell text="Check"
-assert_ui md_table_cell_right text="Count"
-assert_ui md_table_cell_center text="Status"
+assert_any_ui md_table_cell text="Check"
+assert_any_ui md_table_cell_right text="Count"
+assert_any_ui md_table_cell_center text="Status"
 expect_text "call sites"

@@ -21,9 +21,9 @@ require_thread rlong
 # 55 checklist lines plus the sign-off. The thread opens at its end.
 expect_text "1 of 56"
 
-# The taller find clearance leaves 29 paintable matches in the virtualized
-# window. This is the number that must remain lower than the 56-thread tally.
-expect_text "bands 29"
+# At the end 36 matches are in the virtualized window (29 from the top:
+# the window is not symmetric). Either way it stays below the 56 tally.
+expect_text "bands 36"
 
 # Home jumps to the top of the thread. The first matching line becomes visible
 # while the tally remains a thread-wide count.

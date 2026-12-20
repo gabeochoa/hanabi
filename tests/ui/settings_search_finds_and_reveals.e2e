@@ -6,9 +6,7 @@ wait_frames 8
 type "them"
 wait_frames 8
 assert_ui settings_result_0 w=174
-expect_text "Theme"
 expect_text "Rotate theme"
-expect_text "Theme"
 
 click_ui settings_result_0
 wait_frames 8

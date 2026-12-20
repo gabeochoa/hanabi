@@ -14,7 +14,7 @@
 expect_text "needs a decision before landing"
 
 # The first heading is WAITING ON YOU.
-click_ui home_section
+click_top_ui home_section
 wait_frames 8
 
 # Its cards are gone...
@@ -22,6 +22,6 @@ expect_no_text "needs a decision before landing"
 # ...and the heading itself stays, so the shelf can be brought back.
 expect_text "WAITING ON YOU"
 
-click_ui home_section
+click_top_ui home_section
 wait_frames 8
 expect_text "needs a decision before landing"

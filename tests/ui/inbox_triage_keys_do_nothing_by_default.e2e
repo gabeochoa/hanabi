@@ -1,12 +1,12 @@
 # settings: {"window_width":1100,"window_height":1500,"open_tabs":[],"active_tab":"","theme":"dark"}
 wait_frames 20
-key J
+expect_unread_key J
 wait_frames 6
-key J
+expect_unread_key J
 wait_frames 6
-key S
+expect_unread_key S
 wait_frames 10
 expect_starred t7 no
-key E
+expect_unread_key E
 wait_frames 10
 expect_text "Home"

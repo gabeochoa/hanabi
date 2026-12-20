@@ -5,4 +5,4 @@ wait_frames 25
 
 expect_hit_targets
 assert_ui split_close w=28 h=28
-assert_ui minimap_marks w=28
+assert_all_ui minimap_marks w=28

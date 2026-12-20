@@ -10,11 +10,11 @@ assert_ui changes_group_code text="Code"
 expect_no_ui changes_group_tests
 assert_ui changes_path_0 text="src/billing/prorate.ts"
 assert_ui changes_path_1 text="docs/upgrade-plan.md"
-assert_ui changes_mark_modified text="M"
+assert_any_ui changes_mark_modified text="M"
 expect_no_ui changes_mark_written
 expect_ui_rel changes_group_docs above changes_group_code
 expect_ui_rel changes_counts_0 same_y changes_path_0
-hover_ui changes_mark_modified
+hover_top_ui changes_mark_modified
 wait_frames 45
 expect_text "Edited in place this session"
 key ESCAPE

@@ -23,10 +23,8 @@
 //     word-editing code at compile time (`if constexpr enum_contains`) and
 //     Alt+Backspace did nothing.
 //
-// MODIFIERS ARE NOT SYNTHESISABLE HERE. check_single_action_impl reads the held
-// modifiers from input::get_current_modifiers(), which asks the graphics
-// backend directly and cannot be stubbed; with no backend linked, nothing is
-// ever held. So a chord's POSITIVE case belongs in the scripted UI suite
+// This stub holds no modifier, so a chord's POSITIVE case belongs in the
+// scripted UI suite
 // (tests/ui/composer_word_editing.e2e) and what is asserted here is the two
 // things that do not need a held modifier: the SHAPE of each chord in the
 // table, and the negative — that a bare keypress does not fire a chord action.
@@ -57,7 +55,9 @@ using namespace afterhours;
 static float action_value(const input::ValidInputs& vis, int pressed_key) {
     auto key_check = [pressed_key](int k) { return k == pressed_key; };
     auto btn_check = [](input::GamepadID, auto) { return 0.f; };
-    auto r = input::check_single_action_impl(/*id=*/0, vis, key_check, btn_check);
+    auto axis_check = [](input::GamepadID, auto) { return 0.f; };
+    auto r = input::check_single_action_impl(/*id=*/0, vis, key_check, btn_check,
+                                             axis_check);
     return r.value;
 }
 

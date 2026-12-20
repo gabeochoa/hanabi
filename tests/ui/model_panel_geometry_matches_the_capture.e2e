@@ -15,8 +15,8 @@
 # env: HANABI_OPEN=t2 HANABI_TEST_OVERLAY=model HANABI_MOCK_MODELS=claude-opus-5,claude-sonnet-5,gpt-5.6-sol
 require_thread t2
 wait_frames 12
-# imm::popover names its panel `popover_panel` (afterhours gap #600).
-assert_ui popover_panel w=259 h=365
+# imm::popover keeps the caller's panel name now (gap #600 closed).
+assert_ui model_popover w=259 h=365
 assert_ui model_popover_column w=259 h=365
 assert_ui model_popover_title w=235 h=21
 assert_ui model_popover_default_capsule hidden=false

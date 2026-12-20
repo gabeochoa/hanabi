@@ -22,15 +22,15 @@
 # first match is the row whose fill this is about.
 require_thread t2
 
-assert_ui smart_item h=29
+assert_all_ui smart_item h=29
 
 # Its top edge, which is where the 1px of margin above it puts it. The row
 # below it must therefore start at 101 -- 69 + 29 + 2 of margin -- which is the
 # 32px pitch preserved.
-assert_ui smart_item y=69
+assert_any_ui smart_item y=69
 
 # The width is unchanged and full-bleed: the fill is not inset horizontally,
 # only vertically. The layout says 280, the whole sidebar, and it paints
 # x0..278 -- boxes rasterize one pixel bigger and one up-left than asked for
 # (gap #80), so the last column is the divider's.
-assert_ui smart_item w=280
+assert_all_ui smart_item w=280

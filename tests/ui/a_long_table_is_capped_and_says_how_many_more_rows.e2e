@@ -2,9 +2,9 @@
 # env: HANABI_BIG_TABLE_DEMO=1 HANABI_OPEN=rbigtable
 require_thread rbigtable
 wait_frames 16
-expect_text "show me every shard"
 key HOME
 wait_frames 12
+expect_text "show me every shard"
 expect_text "Every shard:"
 assert_ui md_table_scroll hidden=false
 expect_text "shard-1"

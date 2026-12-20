@@ -10,11 +10,11 @@
 require_thread t2
 click_ui composer_reply_input
 wait_frames 4
-click_text "SKU backfill"
+click_text "SKU backfill" under=sidebar
 type "typeable"
 wait_frames 30
 expect_input_text composer_reply_input "typeable"
-click_text "needs a decision"
+click_text "needs a decision" under=sidebar
 wait_frames 30
 expect_input_text composer_reply_input ""
 
@@ -24,12 +24,12 @@ expect_input_text composer_reply_input ""
 # as it does mid-conversation.
 click_ui composer_reply_input
 wait_frames 4
-click_text "SKU backfill"
+click_text "SKU backfill" under=sidebar
 type "ab"
-click_text "triaging row 212"
+click_text "triaging row 212" under=sidebar
 type "cd"
 wait_frames 40
 expect_input_text composer_reply_input "cd"
-click_text "SKU backfill"
+click_text "SKU backfill" under=sidebar
 wait_frames 30
 expect_input_text composer_reply_input "typeableab"

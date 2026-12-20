@@ -5,7 +5,7 @@
 expect_text "needs a decision before it can go on"
 # By TITLE, not a y coordinate: the row pitch is the reference's 34 now and
 # the list carries section headers, so a hardcoded y names the neighbour.
-right_click_text "needs a decision before it can go on"
+right_click_text "needs a decision before it can go on" under=sidebar
 wait_frames 4
 expect_text "Copy"
 click_ui row_menu_copy
@@ -17,7 +17,7 @@ reset_clipboard_probe
 click_ui row_menu_copy_weblink
 expect_clipboard "https://navi.test/session/t2"
 
-right_click_text "needs a decision before it can go on"
+right_click_text "needs a decision before it can go on" under=sidebar
 wait_frames 4
 click_ui row_menu_copy
 wait_frames 6
@@ -25,13 +25,13 @@ reset_clipboard_probe
 click_ui row_menu_copy_deeplink
 expect_clipboard "hanabi://thread/t2"
 
-right_click_text "needs a decision before it can go on"
+right_click_text "needs a decision before it can go on" under=sidebar
 wait_frames 4
 reset_link_opened
 click_ui row_menu_open_web
 expect_link_opened "https://navi.test/session/t2"
 
-right_click_text "needs a decision before it can go on"
+right_click_text "needs a decision before it can go on" under=sidebar
 wait_frames 4
 click_ui row_menu_copy
 wait_frames 6

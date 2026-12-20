@@ -9,7 +9,7 @@ click_ui ask_tab_q3
 wait_frames 6
 click_ui ask_text_q3
 wait_frames 8
-key SPACE
+expect_unread_key SPACE
 wait_frames 10
 expect_text "Answer any one of these to submit"
 

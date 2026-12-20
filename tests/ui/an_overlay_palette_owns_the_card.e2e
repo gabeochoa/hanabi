@@ -27,13 +27,16 @@ expect_text "Command palette"
 focus_ui ask_option_q1_0
 # Out of the focus ring while the palette owns the keyboard.
 expect_not_focused ask_option_q1_0
-key SPACE
+expect_unread_key SPACE
 wait_frames 12
 expect_text "Answer any one of these to submit"
 
+type "zzzqq"
+wait_frames 8
 key ENTER
 wait_frames 12
-# No consequence. The card is still here and still unanswered: Enter did not
+# No consequence (the query matches nothing, so the palette itself has
+# nothing to run; Enter with a live selection would quite rightly run it). The card is still here and still unanswered: Enter did not
 # reach it, so nothing was submitted and nothing was retired.
 expect_text "The agent is asking"
 expect_text "Answer any one of these to submit"
