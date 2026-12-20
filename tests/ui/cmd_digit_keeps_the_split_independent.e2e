@@ -1,6 +1,6 @@
 # A tab chord counts along the FOCUSED pane's strip and shows its tab in that
 # pane, leaving the other pane alone -- Cmd+1...8 are the nth tab of the pane
-# the keyboard is in and Cmd+9 is that pane's last, which is how Puffin
+# the keyboard is in and Cmd+9 is that pane's last, which is how the reference
 # counts chips (a pane is what draws a strip).
 #
 # Asserted with expect_groups, which says what each pane holds, which pane has
@@ -16,13 +16,16 @@ wait_frames 20
 key CTRL+BACKSLASH
 wait_frames 20
 assert_ui split_right hidden=false
-assert_ui split_focus_edge x=693
+# December shell: the two groups floor the sidebar at 200, so the workspace
+# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
+# y=20, and the focused one wears the full pane ring, not a hairline edge.
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 expect_groups "t2,t3|t1" 1 "t2,t1"
 
 # Keyboard into the left pane, whose strip is t2, t3.
 click 400 400
 wait_frames 12
-assert_ui split_focus_edge x=280
+assert_ui pane_focus_ring x=216 y=20 w=434 h=732
 expect_groups "t2,t3|t1" 0 "t2,t1"
 
 # Cmd 2 is the second tab OF THIS PANE: t3, not the window's second tab.
@@ -43,7 +46,7 @@ expect_groups "t2,t3|t1" 0 "t3,t1"
 # The right pane's strip holds one tab, so its second slot names nothing.
 click 900 400
 wait_frames 12
-assert_ui split_focus_edge x=693
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 key CTRL+2
 wait_frames 20
 expect_groups "t2,t3|t1" 1 "t3,t1"

@@ -33,11 +33,9 @@
 # and they are the app's own first example of a widget nothing rebuilds.)
 expect_text "stale widgets 0"
 
-# Open a thread. Rows are clicked by coordinate because the harness cannot name
-# one row of a list (a coordinate, not a name): the band starts at y=380 with
-# 24px rows, so y=386 is the first thread. Home's cards stop being built on the
-# next frame.
-click 140 386
+# Open a thread by its stable row name. Home's cards stop being built on
+# the next frame.
+click_ui chat_row_id_t1
 wait_frames 30
 
 # The thread is up: a transcript pane exists and is not hidden. (By name, not
@@ -48,10 +46,14 @@ assert_ui transcript_scroll hidden=false
 # sweep this read "stale widgets 41 of 300".
 expect_text "stale widgets 0"
 
-# Go back to Home. The screen rebuilds from nothing — a retired widget is a
-# widget that has to be built again — so this is the assertion that says the
-# rebuild works rather than leaving a hole where a screen used to be.
-click_top_ui smart_item
+# Go back to Home by closing the only tab. The Home panel can't do this
+# any more, and shouldn't: panels carve the sidebar list and leave the main
+# pane where it was, while an empty strip is what brings the digest back.
+# The screen rebuilds from nothing — a retired widget is a widget that has
+# to be built again — so this is the assertion that says the rebuild works
+# rather than leaving a hole where a screen used to be.
+click_ui tab_close
 wait_frames 30
 expect_text "WAITING ON YOU"
+expect_no_ui transcript_scroll
 expect_text "stale widgets 0"

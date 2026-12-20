@@ -20,8 +20,9 @@
 # So this asserts the property that distinguishes a zoom from a bigger canvas:
 # at ui_scale 2 in a 2200x1520 window, the same furniture is in the same
 # PLACE, at exactly twice the size. Every number below is 2x the number the
-# 1x build puts there — sidebar 280 -> 560, composer x at the sidebar's edge,
-# composer 98 tall so its top is 1520-196.
+# 1x build puts there. In the December shell that means cards inside 8pt
+# insets, not furniture flush with the window: the sidebar is 280 at x=8,
+# the workspace card starts at x=296, and its 98pt dock ends at y=752.
 #
 # Verified to fail without the fix: with viewport.h's width()/height()
 # returning the raw device size, composer_bar renders at y=2792 with w=3840 in
@@ -33,12 +34,9 @@
 #   assert_ui 'composer_bar':   y=1272 but got 2792
 #   assert_ui 'status_bar_bg':  y=1468 but got 2988
 #
-# The composer's y is 1324 now, not 1272, and the status bar is gone: hanabi
-# reserved 26 logical px at the window's floor for a strip Puffin has no
-# equivalent of, and feat/vis-statusmove deleted it (layout_system.h; the
-# information moved to sidebar_footer_status.h). The composer runs to the
-# floor instead, which is what `h=196` below pins — 1324 + 196 = 1520, the
-# window's own height.
+# Those recorded y values are the layout bug's own, from before the
+# status bar and then the flat shell went away. They aren't the expected
+# geometry any more; the assertions below derive that from the card insets.
 #
 # and the transcript check times out with nothing but the sidebar visible.
 # (`sidebar w=560` passes either way — the sidebar's own width does not come
@@ -59,31 +57,33 @@ wait_frames 30
 # window (a thin rail in a big canvas), and not 1120 (scaled twice).
 assert_ui sidebar w=560
 
-# Its footer rule is still ON the window, near the bottom. Scaled twice, the
-# sidebar column is 3040 tall and this lands at y=2984, off the frame.
-assert_ui sb_footer_rule y=1464
+# Its footer rule is still ON the window. The card ends at logical y=752
+# and the footer is 28, so the rule is 724 logical, 1448 device. Scaled
+# twice, it would leave the frame entirely.
+assert_ui sidebar x=16 y=16 w=560 h=1488
+assert_ui sb_footer_rule y=1448
 
-# The composer strip starts at the sidebar's trailing edge and spans the rest
-# of the window: 2200 - 560 = 1640.
-assert_ui composer_bar x=560 w=1640
+# The dock is flush with its card: logical x=296 and w=796, doubled. It
+# doesn't start at the sidebar's edge or run to the window's, because an
+# 8pt gutter and an 8pt inset stand at those ends.
+assert_ui composer_bar x=592 w=1592
 
 # And it is ON the window, not below it. This is the assertion that goes red
-# without the fix. 1324 + 196 = 1520: the strip's bottom edge IS the window's
-# floor, which is the second thing this line pins now that nothing is reserved
-# beneath it.
-assert_ui composer_bar y=1324 h=196
+# without the fix: logical 654 + 98 = 752, the card's bottom inside the
+# inset, so 1308 + 196 = 1504 in device points.
+assert_ui composer_bar y=1308 h=196
 
-# The sidebar's live footer cluster scales with everything else rather than
-# being laid out against the device size: the session count's box is 2x its
-# logical height and sits in the footer band, not off the bottom.
-assert_ui sb_session_count y=1466
+# The footer lost its session count in the sidebar redesign. Its gear is
+# the live replacement anchor: a 20x24 control two points below the rule,
+# doubled, rather than a box laid out against the device size.
+assert_ui sb_settings y=1452 w=40 h=48
 
 # The composer's own BOX scales with everything else. The parity audit reads
-# kComposerBoxH1 (46), kComposerLineH (21) and kFieldH as literal constants and
+# kComposerBoxH1, kComposerLineH and kFieldH as literal constants and
 # concludes the composer does not follow zoom; they are pixels() values, and
-# pixels() is exactly what the Adaptive cascade multiplies. 46 -> 92 is the
-# whole of that claim, measured.
-assert_ui composer_input_wrap h=92
+# pixels() is exactly what the Adaptive cascade multiplies. The dock's
+# resting field is 56 logical, so 56 -> 112 is the whole of that claim.
+assert_ui composer_input_wrap h=112
 
 # The thread really is rendered — the geometry above is of a live pane, not of
 # an empty one that happens to measure correctly.

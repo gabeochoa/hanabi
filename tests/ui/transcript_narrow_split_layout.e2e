@@ -1,21 +1,35 @@
 # Narrow split panes keep transcript and composer controls inside the window.
+#
+# The collapsed rail is 34 at x=8, so gutters put the workspace at x=50
+# with 702 points. Two cards around an 8pt gutter are 347 each. Inside the
+# left one, the reading band drops the 17pt scroller lane and 16pt insets:
+# a 298 column at x=66, whose event rows inset 8 more. The dock is flush
+# with the card instead -- its row spans all 347, the field keeps 2 either
+# side, and the 24pt Send ends 14 in from the trailing edge.
 # settings: {"window_width":760,"window_height":760,"open_tabs":["r8","t2"],"active_tab":"r8","tab_layout":{"groups":[{"tabs":["r8"],"kept":[],"selected":"r8"},{"tabs":["t2"],"kept":[],"selected":"t2"}],"active":"r8","axis":"horizontal"},"theme":"dark","sidebar_collapsed":true}
 # env: HANABI_WIN_W=760 HANABI_WIN_H=760
 
 require_thread r8
 wait_frames 24
-assert_ui split_right x=409 w=351
-assert_ui composer_row x=52 w=352
-assert_ui composer_input_wrap x=76 w=267
-assert_ui composer_send x=352 w=28 h=28 hidden=false
-assert_all_ui event_row x=84 w=296
+assert_ui sidebar x=8 y=40 w=34 h=712
+assert_any_ui main_content x=50 y=57 w=347 h=597
+assert_ui split_divider x=397 y=20 w=8 h=732
+assert_ui split_right x=405 y=57 w=347 h=597
+assert_ui composer_row x=50 w=347
+assert_ui composer_input_wrap x=52 w=343
+assert_ui composer_send x=359 w=24 h=24 hidden=false
+assert_all_ui event_row x=74 w=290
 assert_ui composer_reply_input hidden=false
 
-mouse_down 406 400
+# Drag the gutter hard left from its centre. The child floor is the larger
+# of a tenth of 694 and 140, so the left card stops at 140 rather than the
+# old renderer's 280; its flush dock follows it exactly.
+mouse_down 401 400
 mouse_move 100 400
 mouse_up
 wait_frames 10
-assert_ui split_left x=52 w=280
-assert_ui split_divider x=332
-assert_ui split_right x=337 w=423
-assert_ui composer_input_wrap x=76 w=195
+assert_any_ui main_content x=50 w=140
+assert_ui split_divider x=190 w=8
+assert_ui split_right x=198 w=554
+assert_ui composer_row x=50 w=140
+assert_ui composer_input_wrap x=52 w=136

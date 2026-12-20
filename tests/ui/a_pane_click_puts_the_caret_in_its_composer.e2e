@@ -1,6 +1,6 @@
 # Clicking a pane puts the caret in THAT pane's composer.
 #
-# The focus edge moved on a click long before this; the caret did not, so the
+# Focus moved on a click long before this; the caret did not, so the
 # reader clicked a pane and then had to click its composer as well. The offer
 # is made one frame after the click on purpose (ecs/focus_routing.h): by then a
 # click that landed in a field has already focused that field, and the offer is
@@ -14,13 +14,16 @@ wait_frames 20
 key CTRL+BACKSLASH
 wait_frames 20
 assert_ui split_right hidden=false
-assert_ui split_focus_edge x=693
+# December shell: the two groups floor the sidebar at 200, so the workspace
+# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
+# y=20, and the focused one wears the full pane ring, not a hairline edge.
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 
 # The tab that was split out has the keyboard; click back into the left pane
 # and type into ITS composer, so there is a draft to lose.
 click 300 400
 wait_frames 14
-assert_ui split_focus_edge x=280
+assert_ui pane_focus_ring x=216 y=20 w=434 h=732
 click_ui composer_reply_input
 wait_frames 8
 type "left pane"
@@ -31,7 +34,7 @@ expect_input_text composer_reply_input "left pane"
 # caret, which is the half that was missing.
 click 900 400
 wait_frames 14
-assert_ui split_focus_edge x=693
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 type "right pane"
 wait_frames 12
 expect_input_text composer_reply_input "right pane"
@@ -40,7 +43,7 @@ expect_input_text composer_reply_input "right pane"
 # hold their own text rather than sharing one box.
 click 300 400
 wait_frames 14
-assert_ui split_focus_edge x=280
+assert_ui pane_focus_ring x=216 y=20 w=434 h=732
 expect_input_text composer_reply_input "left pane"
 
 # And the caret came back with it: more typing extends the left draft rather

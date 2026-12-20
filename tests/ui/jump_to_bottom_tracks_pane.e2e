@@ -1,14 +1,17 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=t2 HANABI_SPLIT=rbig
 
-assert_ui split_focus_edge x=280
+# December shell: the two groups floor the sidebar at 200, so the workspace
+# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
+# y=20, and the focused one wears the full pane ring, not a hairline edge.
+assert_ui pane_focus_ring x=216 y=20 w=434 h=732
 mouse_move 900 400
 scroll_wheel 0 80
 wait_frames 30
 assert_ui jump_to_bottom hidden=false
 click_ui jump_to_bottom
 wait_frames 20
-assert_ui split_focus_edge x=693
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 expect_text "Follow-up question #39:"
 mouse_move 900 400
 scroll_wheel 0 80

@@ -27,26 +27,44 @@ expect_no_ui composer_reply_input
 expect_no_ui settings_backdrop
 
 # The sidebar is not covered, but it is not untouched either: the settings
-# pane list takes the LOWER half while the shelf stays put, which is how you
-# get back -- the reference's own arrangement (SidebarColumn: "Settings swaps
-# the LOWER half only... the shelf stays put, because it is how you get back",
-# and SettingsSurfacePane's showsPaneList is the same split). So the
-# conversation rows are gone for now and the Views shelf is what is live.
-# The conversation list is gone from the sidebar -- its rows, not the word,
-# which also appears on the tab chip's accessible label.
+# pane list takes the lower half while the panels stay put. So the
+# conversation rows are gone for now -- the rows, not the word, which also
+# appears on the tab chip's accessible label.
 expect_no_ui chat_row
 expect_text "Home"
-# The shelf says where you ARE: Settings is the lit row, not Home.
-assert_ui sb_settings_selected hidden=false
+# There is no lit Settings panel to assert on a fresh install: Settings
+# isn't in the reference's panel set, and the footer gear opened this tab.
+# The active chip says where you are, and Home explicitly isn't selected.
+expect_text "Tab: Settings, active"
+expect_no_text "Home (9), selected"
 
-# The shelf takes you out: Home is a view, and the Settings TAB is still open
-# behind it -- clicking its chip comes back to the surface.
+# In Chat a panel click carves the list and leaves the main pane alone.
+# The conversation chip beside Settings is the ordinary way out here.
+# Settings stays open behind it, the thread list and Home selection return,
+# and asking for Settings again focuses that same singleton tab.
+click_ui tab_t2
+wait_frames 20
+expect_open t2
+expect_text "Tab: Settings"
+expect_text "Home (9), selected"
+assert_ui chat_row_id_t2 hidden=false
+assert_ui composer_reply_input hidden=false
+click_ui sb_settings
+wait_frames 20
+assert_ui settings_search_row hidden=false
+expect_text "Tab: Settings, active"
+assert_ui tab_t2 hidden=false
+
+# The panels above the settings list still have to do something visible.
+# The reference keeps that shelf in place because it's how you get back,
+# but select_panel now only records the panel while showSettings suppresses
+# both its selection and the thread list it carves. This arm stays red
+# until a Home click in Settings brings the list (or Home) back; removing
+# it would hide a control that currently gives no feedback at all.
 click_text "Home"
 wait_frames 20
-# Home's own landing, not the chat view's empty state.
-expect_text "WAITING ON YOU"
-assert_ui tab_active hidden=false
-click_ui tab_active
+assert_ui chat_row_id_t2 hidden=false
+click_ui sb_settings
 wait_frames 20
 assert_ui settings_search_row hidden=false
 
