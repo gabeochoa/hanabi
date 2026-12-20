@@ -102,10 +102,7 @@ Token mint_token(const AuthConfig& cfg, std::string* error) {
     cli.set_connection_timeout(5, 0);
     cli.set_read_timeout(15, 0);
 
-    const std::string path = "/create?lowbox=true&verifiers=" +
-                             percent_encode(cfg.verifier) +
-                             "&validity_period=" +
-                             std::to_string(cfg.validity_secs);
+    const std::string path = mint_path(cfg);
 
     const int64_t now = static_cast<int64_t>(std::time(nullptr));
     auto res = cli.Get(path.c_str());

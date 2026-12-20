@@ -11,6 +11,7 @@
 #include "attachments.h"
 #include "element_rows.h"
 #include "tool_kinds.h"
+#include "wire_envelope.h"
 
 #include <algorithm>
 #include <cctype>
@@ -116,16 +117,50 @@ struct FrameQueue {
         closed_reason = std::move(reason);
         cv.notify_all();
     }
+    // The connection hello's capability tokens, when the dial's ask was
+    // answered. Held here because the queue is the only thing that sees
+    // every envelope; the labels are recorded for the drift log, never
+    // treated as permission for a verb this client does not send.
+    std::vector<std::string> connection_capabilities;
+    bool connection_hello_seen = false;
+
+    // One deliverable message off the queue, with the lock held. The
+    // connection hello is recorded and skipped, and a `detached` on the
+    // session subscription closes the queue the way the transport closing
+    // would -- after handing over its coded error first, when it has one.
+    // Nothing deliverable is a discarded json, which the callers tell apart
+    // from a close by asking is_closed().
+    json take_locked() {
+        while (next_ < frames.size()) {
+            wire_envelope::Envelope env = wire_envelope::read(frames[next_++]);
+            switch (env.kind) {
+                case wire_envelope::Kind::ConnectionHello:
+                    connection_capabilities = std::move(env.capabilities);
+                    connection_hello_seen = true;
+                    continue;
+                case wire_envelope::Kind::Detached:
+                    if (!closed) {
+                        closed = true;
+                        closed_reason = env.closed_reason;
+                    }
+                    if (env.msg.is_object()) return env.msg;
+                    return json(json::value_t::discarded);
+                case wire_envelope::Kind::Message:
+                    return env.msg;
+                case wire_envelope::Kind::Dropped:
+                    continue;
+            }
+        }
+        return json(json::value_t::discarded);
+    }
+
     // Next queued message of ANY type, for reading a turn out frame by frame.
     // Returns a discarded json when nothing arrives before `deadline`.
     json wait_for_next(std::chrono::steady_clock::time_point deadline) {
         std::unique_lock<std::mutex> lock(m);
         for (;;) {
-            if (next_ < frames.size()) {
-                json root = json::parse(frames[next_++], nullptr, false);
-                if (root.is_discarded()) continue;
-                return obj_at(root, "msg");
-            }
+            json msg = take_locked();
+            if (!msg.is_discarded()) return msg;
             if (closed) return json(json::value_t::discarded);
             if (cv.wait_until(lock, deadline) == std::cv_status::timeout &&
                 next_ >= frames.size())
@@ -155,9 +190,8 @@ struct FrameQueue {
             std::chrono::steady_clock::now() + std::chrono::seconds(timeout_secs);
         for (;;) {
             while (next_ < frames.size()) {
-                json root = json::parse(frames[next_++], nullptr, false);
-                if (root.is_discarded()) continue;
-                const json& msg = obj_at(root, "msg");
+                const json msg = take_locked();
+                if (msg.is_discarded()) break;  // a detach closed the queue
                 const std::string t = str_or(msg, "type", "");
                 if (t == "error") return msg;  // surfaced by the caller
                 if (t == want) return msg;
@@ -175,6 +209,30 @@ void fq_text_cb(void* user, const char* text, size_t len) {
 }
 void fq_close_cb(void* user, const char* reason) {
     static_cast<FrameQueue*>(user)->close(reason != nullptr ? reason : "closed");
+}
+
+// The one way this client dials the chat socket. Every command opens its own
+// connection, and fourteen copies of the config meant fourteen chances for
+// a dial to keep an old shape -- the multiplexed marker and the client
+// declaration live in the URL (agentcloud_auth.h), the User-Agent goes on
+// the upgrade here, and no caller can send one without the other.
+ws_conn* open_chat_socket(const agentcloud::AuthConfig& cfg,
+                          const std::string& url,
+                          const std::shared_ptr<FrameQueue>& q) {
+    const std::string agent = agentcloud::user_agent();
+    const char* keys[] = {"User-Agent"};
+    const char* values[] = {agent.c_str()};
+    ws_config wc{};
+    wc.url = url.c_str();
+    wc.proxy_host = cfg.proxy_host.c_str();
+    wc.proxy_port = cfg.proxy_port;
+    wc.header_keys = keys;
+    wc.header_values = values;
+    wc.header_count = 1;
+    wc.on_text = fq_text_cb;
+    wc.on_close = fq_close_cb;
+    wc.user = q.get();
+    return ws_open_owned(&wc, q);  // the seam copies the headers
 }
 
 // A tool's `input` is a JSON STRING of the tool's own argument object. Showing
@@ -739,15 +797,7 @@ std::string AgentcloudClient::round_trip(const std::string& payload_json,
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
 
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -2381,15 +2431,7 @@ bool AgentcloudClient::read_pending_asks(const std::string& id,
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return false;
     struct Closer {
         ws_conn* c;
@@ -2525,14 +2567,7 @@ Result<int64_t> AgentcloudClient::session_created_at(const std::string& id) {
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer {
         ws_conn* c;
@@ -2598,15 +2633,7 @@ std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
 
     struct Closer {
@@ -2849,15 +2876,7 @@ void AgentcloudClient::run_turn(const std::string& session_id,
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) { sink.emit_error("could not parse " + url); return; }
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -3017,15 +3036,7 @@ Result<std::string> AgentcloudClient::rename_session(
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -3160,14 +3171,7 @@ Result<bool> AgentcloudClient::set_archived(const std::string& session_id, bool 
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
     const json attach_env = {
@@ -3223,14 +3227,7 @@ Result<bool> AgentcloudClient::refile_session(const std::string& session_id,
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
     const json attach_env = {
@@ -3293,15 +3290,7 @@ Result<std::string> AgentcloudClient::compact_session(const std::string& session
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -3462,15 +3451,7 @@ Result<SessionOptionsEcho> AgentcloudClient::patch_session_options(
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -3535,15 +3516,7 @@ Result<std::string> AgentcloudClient::interrupt_session(
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -3592,15 +3565,7 @@ hanabi::halt::Outcome AgentcloudClient::set_halt_state(const std::string& sessio
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -3694,15 +3659,7 @@ Result<std::string> AgentcloudClient::attach_node(const std::string& session_id,
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -3776,15 +3733,7 @@ Result<std::string> AgentcloudClient::resolve_ask(const std::string& session_id,
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
-    ws_config wc{};
-    wc.url = url.c_str();
-    wc.proxy_host = cfg.proxy_host.c_str();
-    wc.proxy_port = cfg.proxy_port;
-    wc.on_text = fq_text_cb;
-    wc.on_close = fq_close_cb;
-    wc.user = &q;
-
-    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
     if (conn == nullptr) return fail("could not parse " + url);
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 

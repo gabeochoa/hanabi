@@ -211,10 +211,10 @@ int main() {
         CHECK(!r.ok && r.value.http_status == 0);
         CHECK(r.error == "mint returned HTTP 503");
         CHECK(fx.mints == 1 && fx.reads == 4);
-        CHECK(fx.mint_target == std::string("http://") + kMintHost + "/create?lowbox=true&verifiers=" +
+        CHECK(fx.mint_target == std::string("http://") + kMintHost + "/create?lowbox=false&verifiers=" +
                                     is::kCatVerifier + "&validity_period=" + std::to_string(cfg.validity_secs));
         CHECK(fx.mint_verifier == is::kCatVerifier);
-        CHECK(fx.mint_lowbox == "true");
+        CHECK(fx.mint_lowbox == "false");  // the person, never an agent identity
         CHECK(fx.mint_validity == std::to_string(cfg.validity_secs));
 
         fx.mint_mode = 2;

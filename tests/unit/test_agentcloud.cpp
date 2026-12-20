@@ -27,6 +27,8 @@
 #include "../../src/api/agentcloud_client.h"
 #include "../../src/api/attachments.h"
 #include "../../src/api/disk_cache.h"
+#include "../../src/api/wire_envelope.h"
+#include "../../src/version.h"
 #include "../../src/ui/harness_names.h"
 #include "../../src/ui/transcript_copy.h"
 #include "../../src/ecs/thread_model.h"
@@ -891,14 +893,36 @@ static void test_a_delivered_input_is_labelled_by_its_source_kind() {
     // The reference's D123323994 arms.
     CHECK(api::agentcloud::delivery_label_for("handoff", "") == "handoff brief");
     CHECK(api::agentcloud::delivery_label_for("hook_delay_notice", "7") == "hook delayed");
-    // The client app identity rides the chat socket only when it is a number.
+    // Every dial declares the multiplexed dialect, this client, and the
+    // connection-hello ask. The app identity rides along only when it is a
+    // number.
     api::agentcloud::AuthConfig c;
     c.host = "orch.example:443";
-    CHECK(api::agentcloud::ws_chat_url(c) == "ws://orch.example:443/ws/chat?v=1");
+    const std::string tail = std::string("&mux=1&client=hanabi/") + hanabi::kVersion +
+                             "&corr=1&caps=corr_v1";
+    CHECK(api::agentcloud::ws_chat_url(c) ==
+          "ws://orch.example:443/ws/chat?v=1" + tail);
     c.app_id = "1824910808926418";
-    CHECK(api::agentcloud::ws_chat_url(c) == "ws://orch.example:443/ws/chat?v=1&app_id=1824910808926418");
+    CHECK(api::agentcloud::ws_chat_url(c) ==
+          "ws://orch.example:443/ws/chat?v=1&app_id=1824910808926418" + tail);
     c.app_id = "12&x=1";
-    CHECK(api::agentcloud::ws_chat_url(c) == "ws://orch.example:443/ws/chat?v=1");
+    CHECK(api::agentcloud::ws_chat_url(c) ==
+          "ws://orch.example:443/ws/chat?v=1" + tail);
+    // A `+` in a version survives form decoding only escaped, and a version
+    // that is not a coordinate declares the product alone.
+    CHECK(api::agentcloud::client_declaration("1.0+x") == "hanabi/1.0+x");
+    CHECK(api::agentcloud::dial_query_value("hanabi/1.0+x") == "hanabi/1.0%2Bx");
+    CHECK(api::agentcloud::client_declaration(" (dev) ") == "hanabi/dev");
+    CHECK(api::agentcloud::client_declaration("") == "hanabi");
+    CHECK(api::agentcloud::user_agent() ==
+          std::string("Hanabi/") + hanabi::kVersion + " (macOS)");
+    // Both credentials mint as the person. A lowbox one carries an agent
+    // identity, so this word is the whole of that fix and it is pinned here
+    // as well as on the web client's own mint.
+    c.verifier = "SERVICE_IDENTITY:x.y";
+    c.validity_secs = 60;
+    CHECK(api::agentcloud::mint_path(c) ==
+          "/create?lowbox=false&verifiers=SERVICE_IDENTITY%3Ax.y&validity_period=60");
     CHECK(!api::agentcloud::is_app_id("") && !api::agentcloud::is_app_id("-1") &&
           !api::agentcloud::is_app_id(std::string(21, '1')) && api::agentcloud::is_app_id("42"));
     CHECK(std::string(api::agentcloud::kAppIdHeader) == "x-agentcloud-app-id");
@@ -3097,6 +3121,44 @@ static void test_hello_access_folds_to_the_reference_read_only_rule() {
     CHECK(!api::access_is_read_only(api::SessionAccess::Unknown));
 }
 
+static void test_a_detached_session_ends_the_connection() {
+    std::printf("test_a_detached_session_ends_the_connection\n");
+    using namespace api::wire_envelope;
+    // An ordinary reply goes through untouched, on either lane.
+    auto e = read(R"({"sub":1,"msg":{"type":"hello","boundary":7}})");
+    CHECK(e.kind == Kind::Message && e.msg.value("boundary", 0) == 7);
+    e = read(R"({"msg":{"type":"sessions"}})");  // no sub: the control channel
+    CHECK(e.kind == Kind::Message);
+    // The connection hello is recorded, never delivered as a turn frame.
+    e = read(R"({"sub":0,"msg":{"type":"connection_hello","capabilities":["create_v2",7,"attach_open_v1"]}})");
+    CHECK(e.kind == Kind::ConnectionHello);
+    CHECK(e.capabilities.size() == 2 && e.capabilities[0] == "create_v2" &&
+          e.capabilities[1] == "attach_open_v1");
+    // A bare detach is a close with its reason on it, so nothing waits out
+    // a reply timeout for a socket the server deliberately left open.
+    e = read(R"({"sub":1,"msg":{"type":"detached","reason":"overflow"}})");
+    CHECK(e.kind == Kind::Detached && e.closed_reason == "detached: overflow");
+    CHECK(!e.msg.is_object());
+    e = read(R"({"sub":1,"msg":{"type":"detached"}})");
+    CHECK(e.kind == Kind::Detached && e.closed_reason == "detached: unknown");
+    // The three reasons that used to come as a coded error still do.
+    e = read(R"({"sub":1,"msg":{"type":"detached","reason":"fenced"}})");
+    CHECK(e.kind == Kind::Detached && e.msg.value("type", "") == "error" &&
+          e.msg.value("code", "") == "session_moved");
+    e = read(R"({"sub":1,"msg":{"type":"detached","reason":"host_draining"}})");
+    CHECK(e.msg.value("code", "") == "host_draining");
+    e = read(R"({"sub":1,"msg":{"type":"detached","reason":"access_revoked"}})");
+    CHECK(e.msg.value("code", "") == "access_revoked" &&
+          e.msg.value("actual", "") == "none");
+    // The same word on the control channel is not this session ending, and
+    // a sub nobody can read is not an envelope at all.
+    CHECK(read(R"({"sub":0,"msg":{"type":"detached","reason":"overflow"}})").kind == Kind::Dropped);
+    CHECK(read(R"({"sub":"1","msg":{"type":"hello"}})").kind == Kind::Dropped);
+    CHECK(read(R"({"sub":-1,"msg":{"type":"hello"}})").kind == Kind::Dropped);
+    CHECK(read("not json").kind == Kind::Dropped);
+    CHECK(read(R"({"sub":1})").kind == Kind::Dropped);
+}
+
 int main() {
     test_the_account_compaction_boundary_is_read_from_synced();
     test_a_table_element_row_shows_its_cells();
@@ -3162,6 +3224,7 @@ int main() {
     test_a_hidden_artifact_keeps_its_row_marked_and_a_stale_hide_is_ignored();
     test_declared_tool_calls_that_did_not_run_are_counted_on_the_run_terminal();
     test_a_delivered_input_is_labelled_by_its_source_kind();
+    test_a_detached_session_ends_the_connection();
     test_the_parser_keeps_thinking_tags_in_the_stored_text();
     test_a_compaction_round_is_reported_while_it_runs();
     test_retract_and_tool_use_show_nothing();

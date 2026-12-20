@@ -30,6 +30,8 @@
 #include <mutex>
 #include <string>
 
+#include "../version.h"
+
 namespace api::agentcloud {
 
 struct AuthConfig {
@@ -123,11 +125,79 @@ inline bool is_app_id(const std::string& s) {
     return true;
 }
 
-// The orchestrator's chat socket for this config, carrying the app identity
-// when one is set.
+// The mint request. `lowbox=false` is said outright, never left to a
+// default: a lowbox credential carries an agent identity, and everything
+// the person types in this app would then journal as another agent's relay
+// (the reference measured exactly that in its own journal rows). Both
+// credentials this client mints -- the orchestrator's and the web app's --
+// go through here, so neither can drift back on its own.
+inline std::string mint_path(const AuthConfig& cfg) {
+    return "/create?lowbox=false&verifiers=" + percent_encode(cfg.verifier) +
+           "&validity_period=" + std::to_string(cfg.validity_secs);
+}
+
+// What this client calls itself on the dial. The server's grammar is a
+// lower-case product token and an optional version coordinate; a version
+// character off [A-Za-z0-9._+-] is dropped and the coordinate is capped at
+// 64, so the declaration never leaves the grammar, and an empty coordinate
+// declares the product alone (the reference's declaration rule).
+inline std::string client_declaration(const std::string& version) {
+    std::string coordinate;
+    for (char c : version) {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                        (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+                        c == '+' || c == '-';
+        if (ok && coordinate.size() < 64) coordinate.push_back(c);
+    }
+    return coordinate.empty() ? "hanabi" : "hanabi/" + coordinate;
+}
+
+// A declaration as the query carries it. The orchestrator form-decodes the
+// query, so a bare `+` would arrive as a space and take the declaration off
+// its grammar; everything but the unreserved characters and `/` is escaped,
+// which is why this is not percent_encode (that escapes the slash too).
+inline std::string dial_query_value(const std::string& declaration) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string out;
+    for (const unsigned char c : declaration) {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                        (c >= '0' && c <= '9') || c == '-' || c == '.' ||
+                        c == '_' || c == '~' || c == '/';
+        if (ok) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('%');
+            out.push_back(hex[c >> 4]);
+            out.push_back(hex[c & 0xF]);
+        }
+    }
+    return out;
+}
+
+// The upgrade's User-Agent, said explicitly because it is the
+// orchestrator's record of which client a connection came from. A product
+// and a version, nothing about the person or the session.
+inline std::string user_agent() {
+    return std::string("Hanabi/") + hanabi::kVersion + " (macOS)";
+}
+
+// The orchestrator's chat socket for this config.
+//
+// `mux=1` is not optional: this client already speaks the multiplexed
+// envelope, and the orchestrator can refuse an unmarked dial before the
+// upgrade. What the marker also changes is how a session's end arrives --
+// a `detached` message on the subscription instead of a close, which the
+// frame queue turns back into a close (api/wire_envelope.h).
+// `corr=1&caps=corr_v1` asks for the connection hello, because two
+// capability tokens ride that hello and no attach reply: a client that
+// never asks can never learn them. The app identity rides along only when
+// one is configured, as before.
 inline std::string ws_chat_url(const AuthConfig& cfg) {
     std::string url = "ws://" + cfg.host + "/ws/chat?v=1";
     if (is_app_id(cfg.app_id)) url += "&app_id=" + cfg.app_id;
+    url += "&mux=1&client=" +
+           dial_query_value(client_declaration(hanabi::kVersion)) +
+           "&corr=1&caps=corr_v1";
     return url;
 }
 
