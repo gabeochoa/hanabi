@@ -1,10 +1,30 @@
-# settings: {"window_width":340,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_ASK_DEMO=1 HANABI_WIN_W=340 HANABI_WIN_H=620
+# The file caveat doesn't ellipsise at the narrowest pane the design asks
+# for.
+#
+# The floor is 140pt: sheet 01 gives split children the larger of a tenth
+# and 140, and no sheet states a window minimum. The old 340 window left a
+# 116 pane, under every stated floor. The uncapped note does put the whole
+# caveat on screen there now, but only by breaking "unanswered" across
+# lines in a card that's already too short to show its questions -- that's
+# evidence the fixture was past the design, not a width to keep widening
+# from. At 140 the questions still scroll and the caveat wraps whole.
+#
+# This reaches 140 with the 34pt collapsed rail in a 198 window
+# (8 + 34 + 8 + 140 + 8), the ask lane's arithmetic. Card:
+# 140 - 14 - 14 = 112, less 12 padding either side leaves an 88 note.
+# settings: {"window_width":198,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","sidebar_collapsed":true}
+# env: HANABI_ASK_DEMO=1 HANABI_WIN_W=198 HANABI_WIN_H=620
 
 require_thread t2
+wait_frames 20
 expect_text "The agent is as"
 
-assert_ui ask_note hidden=false
-# "left" and "unanswered" sit on different lines since afterhours 1ac6db2
-# measured by advance (82145f9); the clause is whole, the substring is not.
+assert_ui ask_card w=112
+assert_ui ask_note hidden=false w=88
+# The body pays by scrolling, not by disappearing.
+expect_text "mismatch"
+expect_no_text "Too short"
+# The last clause wraps across lines, and its final word isn't broken or
+# ellipsised away.
+expect_text "be left"
 expect_text "unanswered"

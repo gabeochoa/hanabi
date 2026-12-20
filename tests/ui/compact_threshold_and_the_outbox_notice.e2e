@@ -1,13 +1,13 @@
-# The compact threshold, from BOTH sides, and the outbox notice that used to
+# The toolbar ladder, from BOTH sides, and the outbox notice that used to
 # have nowhere to appear.
 #
-# Two gaps in one script because they share a fixture. MTX-B-09: the 560pt
-# threshold is a FACT in the source and nothing exercised its two sides -- a
-# rung that only ever ran on one side of itself is a rung nobody has shown
-# does anything. MTX-B-23: the outbox held and retried in complete silence,
-# with attempts() exposed for a reader that did not exist.
-# settings: {"window_width":900,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_WIN_W=900 HANABI_WIN_H=620 HANABI_MOCK_SEND_FAIL=1
+# Two gaps in one script because they share a fixture. MTX-B-09 originally
+# exercised a 560pt threshold; the December dock measures the chips it
+# draws instead, so a rung still needs both sides shown. MTX-B-23: the
+# outbox held and retried in complete silence, with attempts() exposed for
+# a reader that did not exist.
+# settings: {"window_width":1100,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=620 HANABI_MOCK_SEND_FAIL=1
 
 require_thread t2
 wait_frames 16
@@ -16,23 +16,30 @@ wait_frames 16
 # the picker at either width. The attach control is a bare glyph at every
 # width now (the reference's strip has no attach button at all; hanabi keeps
 # the glyph as the one pointer path to the picker), so the SHAPE no longer
-# discriminates -- the tool-fold chip does: it leaves the strip under 560 and
-# comes back above it.
+# discriminates -- the tool-fold chip does. A disclosure toggle never
+# leaves for width; below the full rung it sheds its words and stays a glyph.
 #
-# ABOVE the threshold: the glyph in the right meta cluster, the fold chip beside it.
-assert_ui composer_attach w=28 h=28
+# FULL: the glyph in the right meta cluster, the worded fold chip beside it.
+# Dock actions are 24x24 -- that is the reference's dock standard, not a
+# shrink below its 24 hit floor. The 26 standing is only for rows beside a
+# 26 model pill, and a conversation dock has no pill.
+assert_ui composer_attach w=24 h=24
 expect_text "Tools: Folded"
 
-# BELOW it: a 20x20 + inside the input, and the tool-fold chip is gone.
+# NARROW: the same 24x24 dock action, and the tool-fold chip is a glyph
+# that's still there and still inside the dock.
 resize 520 620
 wait_frames 24
-assert_ui composer_attach w=28 h=28
+assert_ui composer_attach w=24 h=24
+assert_ui composer_fold hidden=false w=24 h=24
+expect_ui_rel composer_fold inside composer_bar
+expect_ui_rel composer_send inside composer_bar
 expect_no_text "Tools: Folded"
 
-# And back up again. A threshold that only ever falls is half a rule.
-resize 900 620
+# And back up again. A ladder that only ever falls is half a rule.
+resize 1100 620
 wait_frames 24
-assert_ui composer_attach w=28 h=28
+assert_ui composer_attach w=24 h=24
 expect_text "Tools: Folded"
 
 # THE OUTBOX SAYS SO. The first send of the process is refused and the prompt

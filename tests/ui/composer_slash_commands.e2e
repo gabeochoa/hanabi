@@ -5,15 +5,17 @@
 # the field itself holds, so asserting the word would pass on the typed text
 # alone with no menu on screen at all.
 #
-# The script never clicks the field twice in quick succession. Two clicks a few
-# frames apart are a DOUBLE click when the frames are fast, and that window is
-# real time — the first version of this test re-clicked to select the draft and
-# retype it, which passed only while the machine was loaded and failed on an
-# idle one. So the draft is grown by typing onto what is already there, and the
-# one place it has to be emptied uses the app's own Esc-to-clear. (select_all
-# WOULD do it now -- the harness spells it CTRL+A and TextSelectAll is bound to
-# Ctrl as well as Cmd, gap #256 -- but Esc-to-clear is the app's own path and
-# the one worth exercising here.)
+# The script never clicks the field twice in quick succession to select a
+# draft. Two clicks a few frames apart are a DOUBLE click when the frames are
+# fast, and that window is real time -- the first version of this test did
+# exactly that and passed only while the machine was loaded. Replacing a
+# draft goes through Cmd+A instead.
+#
+# COLLISION, for whoever merges the sibling composer branch: that branch
+# rewrites this script around the server catalog, where /model and /effort
+# take arguments and /new sends its text. Its version supersedes this one;
+# what's below states December's popover and drilled model menu against the
+# catalog this checkout actually ships.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 
@@ -24,23 +26,43 @@ expect_text "needs a decision"
 click_ui composer_reply_input
 wait_frames 4
 
-# A bare slash offers the whole vocabulary.
+# A bare slash opens the one autocomplete popover, capped at eight 26 rows
+# over its footer. The vocabulary is longer than eight, so /compact isn't
+# on this first screen -- the menu scrolls, it doesn't grow.
 type "/"
 wait_frames 8
+assert_ui slash_menu h=242
+assert_ui slash_item_7 h=26 hidden=false
+expect_no_ui slash_item_8
 expect_text "start a new conversation"
+expect_no_text "compact the context now"
+
+# Typing narrows the whole vocabulary, which is how a row below the cap is
+# reached at all.
+type "comp"
+wait_frames 8
 expect_text "compact the context now"
 
-# Typing on narrows it to one command.
-type "mod"
+key CMD+A
+type "/mod"
 wait_frames 8
 expect_text "choose the default model"
 expect_no_text "compact the context now"
 
-# Choosing /model opens the real picker instead of leaving an inert command in
-# the field.
+# Choosing /model opens the real picker instead of leaving an inert command
+# in the field. Model is a drilled 320 menu now, not one long list: the top
+# carries Automatic, a row per family with the running model under its own,
+# then Effort and Harness -- no model row is reachable until you drill in.
 click_ui slash_item_0
 wait_frames 8
+assert_ui model_popover w=320
+expect_text "Automatic"
+expect_text "Claude"
 expect_text "Opus 5"
+expect_no_ui model_row_claude-sonnet-5
+click_ui model_family_Claude
+wait_frames 8
+assert_ui model_back hidden=false
 # Opus 5 is what already runs (the harness default): its row is lit and a
 # press on it asks for nothing. Pick Sonnet, which is a change.
 click_ui model_row_claude-sonnet-5
@@ -55,10 +77,12 @@ wait_frames 8
 expect_text "choose the thinking effort"
 click_ui slash_item_0
 wait_frames 8
-# /effort opens the one model panel at its Effort section (the reference's
-# shape: effort is a section of the model panel).
-assert_ui model_popover hidden=false
+# /effort opens the same drilled menu, and Effort is one of its submenus.
+assert_ui model_popover w=320
 expect_text "Effort"
+click_ui effort_section
+wait_frames 8
+assert_ui model_back hidden=false
 click_ui effort_row_low
 wait_frames 12
 # The model chosen above through /model is still the session's; /effort

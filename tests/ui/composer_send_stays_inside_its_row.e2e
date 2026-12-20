@@ -1,11 +1,17 @@
-# The send control keeps one footprint while its state changes.
-# (Pinned to the Comfortable column: the coordinates below are worked from
-# its 768. Fit to pane, the default, is a_fit_to_pane_column_grows_with_the_pane.e2e.)
+# The send control keeps one footprint while its state changes, at the
+# toolbar's trailing edge.
+#
+# At 1100 the pane runs 296..1092 (8 inset + 280 sidebar + 8 gutter, 8 kept
+# at the right). The toolbar insets 14 on each side and every dock action is
+# 24x24, so Send starts at 1092 - 14 - 24 = 1054. The field above it pads 2
+# a side and takes the rest of the pane; the Comfortable column pinned here
+# centres the transcript and must not move either of them.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["r9"],"active_tab":"r9","theme":"dark","transcript_width_choice":"comfortable"}
 # env: HANABI_WIN_W=1100 HANABI_WIN_H=760 HANABI_THINK_DEMO=1
 
 require_thread r9
 wait_frames 12
-assert_ui composer_row x=280 w=820
-assert_ui composer_send x=1034 w=28 h=28
-assert_ui composer_input_wrap w=707
+assert_ui composer_row x=296 w=796
+assert_ui composer_send x=1054 w=24 h=24
+assert_ui composer_input_wrap w=792
+expect_ui_rel composer_send inside composer_bar

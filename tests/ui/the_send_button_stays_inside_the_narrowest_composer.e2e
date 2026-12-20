@@ -1,18 +1,27 @@
-# The send button is inside the row at every width the window can reach.
+# The send button is inside the dock at every width the window can reach.
 #
-# composer_row budgeted for the button correctly and then a 120px floor on the
-# input took the budget back: at 340 the natural input is 94, the floor made it
-# 120, and the button's right two columns went off the canvas entirely --
-# visible in shipped baseline 66, whose rounded fill runs to the final column.
+# This has broken twice, both times by a floor taking back a budget. First
+# a 120px floor on the input pushed the button's right columns off a 340
+# canvas. Now the sidebar floors at 200 inside its insets, which leaves a
+# 116 pane at this window, and the dock's toolbar neither sheds its chips
+# nor stacks them over the actions the way the reference's fit ladder does
+# -- so the strip simply runs off the right. That is an app bug, and this
+# script stays red on it on purpose rather than pinning wherever the button
+# wound up.
 #
-# The button is now the shared 28pt hit target rather than 19pt, so its left
-# edge moved; what this test exists for is the RIGHT edge, which must still
-# land inside the 340px canvas with the row's own gutter to spare.
+# The 340 fixture itself needs the same minimum-window ruling as the
+# narrow ask scripts, since a 116 pane is under the reference's 480
+# pane-group floor and src/ names no window minimum at all. Until that
+# ruling lands, the assertions state the property instead of a coordinate, because the
+# honest fixes land the button in different places: stacking the chips,
+# shedding them, or folding the sidebar all satisfy "inside the dock", and
+# none of them should need this script rewritten. 24 is the dock action.
 #
 # settings: {"window_width":340,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_WIN_W=340 HANABI_WIN_H=620
 
 require_thread t2
-assert_ui composer_send x=288
-assert_ui composer_send w=28
-assert_ui composer_send h=28
+wait_frames 20
+assert_ui composer_send w=24 h=24 hidden=false
+expect_ui_rel composer_send inside composer_bar
+expect_ui_rel composer_attach inside composer_bar

@@ -28,19 +28,12 @@
 # Typing gives the button something to do; without text it is disabled and the
 # caption is absent, which is the correct pairing and not a gap in the test.
 #
-# The numbers: pane 1100-280 = 820, gutter 38. A 19px circle leaves the input
-# 820 - 76 - 19 - 9 = 716 and sits at 318 + 716 + 9 = 1043, ending on the row's
-# content edge at 1062. The pill left the input 657 and started at 984, so this
-# hands 59px back to the field you are typing in.
-#
-# Verified to fail without the fix: restoring
-# `sendIsCircle = !steerMode && !sending` and the "Steer" label gives
-#
-#   assert_ui 'composer_send': x=1043 but got 984          (line 50)
-#   assert_ui 'composer_input_wrap': w=716 but got 657     (line 53)
-#
-# (Pinned to the Comfortable column: the coordinates below are worked from
-# its 768. Fit to pane, the default, is a_fit_to_pane_column_grows_with_the_pane.e2e.)
+# The numbers: at 1100 the pane runs 296..1092, the toolbar insets 14, and
+# a dock action is 24, so the mark sits at 1092 - 14 - 24 = 1054 -- exactly
+# where Send sits at rest. The stop control beside it shares the toolbar,
+# not the field's row, so the field keeps the full pane less its 2 a side.
+# Comfortable is pinned on purpose: the reading column centres the
+# transcript and must not move the dock.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t9"],"active_tab":"t9","theme":"dark","transcript_width_choice":"comfortable"}
 require_thread t9
 
@@ -49,14 +42,14 @@ click_ui composer_reply_input
 type "hold on"
 wait_frames 8
 
-# An icon: the same 19px circle Send uses, not a 78px word.
-assert_ui composer_send x=1034 w=28 h=28
+# An icon: the same 24 disc Send uses, not a 78px word.
+assert_ui composer_send x=1054 w=24 h=24
 
-# And the 59px the pill was taking go back to the input, less the 37px the
-# stop control beside Send takes while a turn runs with a draft typed
+# The field gives up nothing to it, nor to the stop control beside Send
+# while a turn runs with a draft typed
 # (a_stop_control_stays_beside_send_while_a_draft_is_typed).
-assert_ui composer_input_wrap w=670
+assert_ui composer_input_wrap w=792
 assert_ui composer_stop hidden=false
 
-# The name the glyph cannot carry, in the strip six pixels above it.
+# The name the glyph cannot carry, in the toolbar beside it.
 expect_text "Enter to steer"

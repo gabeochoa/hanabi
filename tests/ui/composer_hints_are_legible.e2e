@@ -6,31 +6,31 @@
 # visible in review. afterhours_gaps.md #48.
 #
 # CHANGED (composer visual parity): the Send button is no longer a labelled
-# rectangle. Puffin's is a 19px circle with an up-arrow and no word on it, so
-# hanabi's idle Send is that too, and the arrow is DRAWN as vectors
-# (hanabi::glyph::arrow_up) — which is gap #48's own prescription, not a
-# regression of it. The old `expect_text "Send"` asserted the shape that
-# changed, so it is replaced by an assertion on the button itself: present, and
-# 19x19, which no rectangular button can satisfy. That the arrow inside it is
-# actually painted cannot be scripted at all — assert_ui reads x/y/w/h/hidden/
-# text and never a pixel (afterhours_gaps.md #61) — so the arrow is covered by
-# the visual comparison against the Puffin reference instead.
-#
-# The two states that CANNOT fit in a circle keep their words: "Steer" when the
-# agent is running, and "…" in flight. Those are asserted elsewhere.
+# rectangle. The reference's dock draws every action 24x24 -- Send's arrow
+# on a 24 disc, because 24 is already its shared standard beside the model
+# name -- so hanabi's idle Send is that too, and the arrow is DRAWN as
+# vectors (hanabi::glyph::arrow_up), which is gap #48's own prescription,
+# not a regression of it. The old `expect_text "Send"` asserted the shape
+# that changed, so it is replaced by an assertion on the button itself:
+# present, and 24x24, which no labelled rectangle can satisfy. (26 is the
+# standing only for a row beside a 26 model pill; a dock has no pill.) That
+# the arrow inside it is actually painted cannot be scripted at all --
+# assert_ui reads x/y/w/h/hidden/text and never a pixel
+# (afterhours_gaps.md #61) -- so the arrow is covered by the visual
+# comparison against the reference instead.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 
 require_thread t2
 
-assert_ui composer_send w=28
-assert_ui composer_send h=28
+assert_ui composer_send w=24
+assert_ui composer_send h=24
 assert_ui composer_send hidden=false
 
 # Focus the composer BY NAME. This was `click 646 674` — a literal point four
 # pixels inside the field's top edge — and feat/vis-statusmove moved the whole
-# composer 26px down (hanabi reserved a status strip at the window's floor that
-# Puffin has no equivalent of; layout_system.h). The point then landed on the
+# composer 26px down (hanabi reserved a status strip at the window's floor
+# that the reference has no equivalent of; layout_system.h). The point then landed on the
 # transcript, the typing went nowhere, and six scripts in this directory failed
 # on one edit. `click_ui` takes the widget's centre, so it cannot break on
 # layout again.
@@ -42,4 +42,4 @@ expect_text "Enter to send"
 
 # Still a circle once there is something to send: the enabled state changes the
 # fill, not the shape.
-assert_ui composer_send w=28
+assert_ui composer_send w=24

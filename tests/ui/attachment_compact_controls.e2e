@@ -1,12 +1,25 @@
-# At the smallest composer width the attach control stays clear of Send. During
-# an upload it remains an attach control while cancellation has its own target.
+# At the smallest composer width the attach control stays clear of Send.
+# During an upload it remains an attach control while cancellation has its
+# own target.
+#
+# Red on an app bug, not on a stale number: at 340 the sidebar's 200 floor
+# leaves a 116 pane, the toolbar neither sheds nor stacks its chips, and
+# cancelling an upload widened from the old compact 28 to a worded 92 in
+# the same row -- Send lands well outside the window and the paperclip
+# can't even be clicked. The assertions below state what any honest fix
+# has to restore (24 dock actions, every control inside the dock, then the
+# picker and the cancel actually working) instead of pinning the overflow.
 # settings: {"window_width":340,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_WIN_W=340 HANABI_WIN_H=620 HANABI_ASK_DEMO=two HANABI_UPLOAD_DEMO=1 HANABI_PICK_FILE_TEST=tests/fixtures/attachments/sample.md
 
 require_thread t2
-assert_ui composer_upload_cancel w=28 h=28 hidden=false
-assert_ui composer_attach w=28 h=28 hidden=false
-assert_ui composer_send x=288 w=28 h=28 hidden=false
+wait_frames 20
+assert_ui composer_upload_cancel hidden=false
+assert_ui composer_attach w=24 h=24 hidden=false
+assert_ui composer_send w=24 h=24 hidden=false
+expect_ui_rel composer_attach inside composer_bar
+expect_ui_rel composer_upload_cancel inside composer_bar
+expect_ui_rel composer_send inside composer_bar
 click_ui composer_attach
 wait_frames 8
 expect_text "sample.md"
