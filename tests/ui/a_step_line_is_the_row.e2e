@@ -7,13 +7,17 @@
 require_thread rtools
 wait_frames 12
 expect_text "find why the settings search misses the row"
+# The run folds behind a bare header now, and its count still leaves the
+# narration out: six rows, four steps.
+expect_text "4 steps"
+expect_no_text "Reading the settings catalog"
+click_ui run_head
+wait_frames 6
+# Open, the sentences are their own full-column cards, byte for byte.
 expect_text "Reading the settings catalog to find the row"
 expect_no_text "step  ·  Reading"
-expect_text "4 tool calls"
-click_ui tool_head
-wait_frames 6
 expect_text "The jump adds the scroll offset to a layout position; writing the fix"
 expect_no_text "step  ·  The jump"
-assert_all_ui sub_icon_step hidden=false
+assert_all_ui tool_icon_step hidden=false
 expect_text "revealRow"
 expect_text "Fixed: the reveal centres the row once."

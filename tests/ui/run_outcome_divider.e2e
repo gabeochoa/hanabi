@@ -26,10 +26,12 @@ expect_text "failed"
 # word plus 8px of Puffin's HStack spacing a side (24 + 16 = 40); the rules take
 # half of what is left each, so the three add up to the column and the word
 # sits on its centre line.
-assert_ui run_outcome_divider w=736 h=22
+# 17 is a 10 label's 13 line with 2 either side; the item spacing above it
+# is the stack's, not the divider's own height.
+assert_ui run_outcome_divider w=736 h=17
 # The label box is the word's width in the face in use plus the 16px of
 # spacing (38 in Roboto, 39 in the reference face); what the divider promises
 # is that the word sits INSIDE the divider on its centre line with a rule each
 # side, and that is what is asserted.
 expect_ui_rel run_outcome_label inside run_outcome_divider
-assert_ui run_outcome_label h=22
+assert_ui run_outcome_label h=17

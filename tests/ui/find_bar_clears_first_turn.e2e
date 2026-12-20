@@ -4,5 +4,8 @@
 
 require_thread t2
 wait_frames 8
-assert_ui find_bar y=119 h=38
-assert_ui user_bubble y=172
+# Content at 57, the bar 52 into the pane: 109, which is 12 below the
+# transcript's own top edge (57+40) now that the header stacks above it
+# with no fade. Find clearance adds 33 to the first turn's ordinary 159.
+assert_ui find_bar y=109 h=38
+assert_ui user_bubble y=192

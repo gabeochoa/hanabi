@@ -8,12 +8,15 @@
 # between two lines of a transcript, and it is invisible unless you happen to
 # click on the pixel.
 #
-# y=260 is that seam in this thread at 1100x760: the first account line's
-# element is (329,244 656x16) and the second's is (329,260 656x16).
+# y=266 is that seam in this thread at 1100x760: the reconciled line is
+# (320,250 581x16) and the first account line below it is (320,266 581x16),
+# under the stacked header and the reserved footers.
 # HANABI_SELECT_AUDIT=1 prints both, which is how it was found:
 #
-#   [sel] press=(415.0,260.0) run=1 rect=(329.0,244.0 656.0x16.0) len=61
-#   [sel] press=(415.0,260.0) run=2 rect=(329.0,260.0 656.0x16.0) len=58
+#   [sel] press=(414.9,274.0) run=1 rect=(320.4,266.0 581.0x16.0) len=61
+# The 9 bubble padding moved this by 4 (3 from the user bubble above, 1
+# from this bubble's own top), and 262 kept passing while sitting inside
+# the reconciled line -- a seam script that isn't on a seam.
 #
 # It was 234 (over lines at 218 and 234) until the six feature branches of
 # 2026-08-26 landed and moved every body line down 26px -- this script and
@@ -35,11 +38,13 @@
 
 require_thread t2
 
-expect_no_text selected
+expect_no_ui composer_selected
 
-click 415 234
+click 415 266
 wait_frames 20
-expect_no_text selected
+# The readout widget, not the word: the sidebar's accessible "Home (9),
+# selected" is on screen whether or not any text is.
+expect_no_ui composer_selected
 
 # And a real double click on the same seam still takes a word, so the fix is
 # "count presses", not "ignore the seam".
@@ -60,17 +65,17 @@ expect_no_text selected
 # The same property from the other side: a headless run's frames are stepped, so a frame
 # count cannot spend the 400ms of wall clock the window is measured in.
 #
-# 700,300 IS on an element with the clock pinned: the reply's body element is
-# (329,289 656x32), so this is a real hit 285px along it, far enough in x to
+# 700,373 IS on an element with the clock pinned: the second reply's body is
+# (320,364 581x32), so this is a real hit far enough away in x and y to
 # reset the run. It was replaced by a coordinate on another line while the
 # date divider was pushing everything 26px down and this press fell off the
 # bottom of the turn -- the same drift the header describes, from the other
 # end.
-click 700 300
+click 700 373
 wait_frames 6
 
 # The WORD, not a pixel: "ledger" on the first account line, placed by the
-# selection code's own layout in the face in use. (415,234 was that word's
+# selection code's own layout in the face in use. (An old pinned pixel was that word's
 # centre under Roboto; under the reference face the same pixel is the space
 # after "8842", and the double would select nothing this test means.)
 double_click_word "acct 8842 - ledger" ledger

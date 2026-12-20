@@ -14,7 +14,10 @@ wait_frames 30
 expect_a11y "Line chart: Ledger, 1 120.5, 2 128.6, 3 131; Computed, 1 116.2, 2 118, 3 127.4"
 expect_text "Chart not drawn: Chart type must be"
 expect_text "Computed"
-assert_any_ui chart_plot w=571 h=220
+# Fit column: pane 796 (1100 less 8+280+8 and the 8 trailing inset), band
+# 779 after the 17 scroller lane, column min(779, 0.75*779+192) = 776.25,
+# content 744.25, reply lane 595, text 569, plot 569-20 = 549.
+assert_any_ui chart_plot w=549 h=220
 # The bar chart, further up.
 hover_ui chart_reason
 scroll_wheel 0 30

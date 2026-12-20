@@ -1,3 +1,6 @@
+# The header counts the two wake rows this fixture has, not the three
+# runs beside them: a thought between tool rows splits one hourly run in
+# two, so a run isn't evidence that a wake happened off the page.
 # settings: {"window_width":1100,"window_height":1400,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TOOLS_DEMO=stretch HANABI_OPEN=rtools
 # Unattended work between two things said -- two wakes, three runs of tool
@@ -8,19 +11,21 @@
 require_thread rtools
 wait_frames 12
 expect_text "run the nightly checks every hour and report"
-expect_text "Worked for 2s across 1h 21m"
+expect_text "Woke up 2 times across 1h 21m — 3 runs · 5 steps"
 assert_ui stretch_tks-w1 hidden=false
-expect_no_text "delivered"
+# The wake rows themselves are folded away; their bare label is "timer".
+expect_no_ui delivery_head
 expect_text "03:00 run green."
 click_ui stretch_tks-w1
 wait_frames 10
 assert_ui stretch_open_tks-w1 hidden=false
-expect_text "Worked for 2s across 1h 21m"
-expect_text "delivered"
+expect_text "Woke up 2 times across 1h 21m — 3 runs · 5 steps"
+assert_any_ui delivery_summary text="timer"
 click_ui stretch_open_tks-w1
 wait_frames 10
 assert_ui stretch_tks-w1 hidden=false
-expect_no_text "delivered"
+# The wake rows themselves are folded away; their bare label is "timer".
+expect_no_ui delivery_head
 click_ui sb_settings
 wait_frames 16
 click_ui sb_settings_nav_general
@@ -34,5 +39,5 @@ wait_frames 10
 open_thread rtools
 wait_frames 20
 expect_open rtools
-expect_text "delivered"
+assert_any_ui delivery_summary text="timer"
 expect_no_ui stretch_tks-w1

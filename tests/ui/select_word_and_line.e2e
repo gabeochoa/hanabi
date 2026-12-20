@@ -38,33 +38,35 @@
 
 require_thread t2
 
-expect_no_text selected
+# The readout widget: the sidebar's accessible "Home (9), selected" is
+# always on screen, so the word alone proves nothing.
+expect_no_ui composer_selected
 
 # Inside "ledger" on the first account line: six characters, and the line
 # itself is 61.
 #
-# THE Y IS A LINE CENTRE AND NOTHING ELSE WILL DO. 228 / 244 / 260 are the
-# element TOPS, not centres -- each line's element is 16px tall, so the first
-# account line is 244..260 and 260 is the seam it shares with the second. A
-# press on a seam used to land in both (see
-# a_click_on_a_line_seam_is_one_click.e2e); it now lands in the lower one, and
-# 260 selected the SECOND account line -- 58 characters, not 61. That is what
-# this test was failing on, deterministically, on a clean tree: the count in
-# the assertion belongs to a line the coordinate stopped pointing at.
+# THE Y IS A LINE CENTRE AND NOTHING ELSE WILL DO. Each line's element is
+# 16 tall, and under the stacked header and reserved footers the first
+# account line is 266..282; 266 is the seam it shares with the line above.
+# A press on a seam used to land in both (see
+# a_click_on_a_line_seam_is_one_click.e2e), which is why a seam coordinate
+# can quietly select a different line than the count below belongs to.
 #
-# 252 is the centre of 244..260, eight pixels from either edge.
+# 274 is the centre of 266..282, eight from either edge. The 9 bubble
+# padding moved it by 4: 3 from the user bubble above and 1 from this
+# bubble's own top.
 #
 # RE-MEASURE IT MECHANICALLY. HANABI_SELECT_AUDIT=1 prints, for every press,
 # the element it landed in, its rect, its length and its first characters:
 #
-#   [sel] press=(415.0,252.0) run=1 off=17 rect=(329.0,244.0 656.0x16.0)
+#   [sel] press=(414.9,274.0) run=1 off=17 rect=(320.4,266.0 581.0x16.0)
 #         len=61 text="  acct 8842 - ledger $128.60, computed $116.20 ..."
 #
 # That is the line, the count and the point in one line of a normal run.
 # Rendering the thread and scanning the PNG is what this cost last time.
 #
-# The history of the number, kept because it says how often this moves: the
-# three body lines sit at 228 / 244 / 260 as element tops. They were at 218 / 234 / 250 until the
+# The history of the number, kept because it says how often this moves: an
+# earlier shell put the three body lines at 228 / 244 / 260 as element tops. They were at 218 / 234 / 250 until the
 # six feature branches of 2026-08-26 (event model, focus rings, layout
 # containment) moved every one of them down 26px -- which is what had this
 # script and the seam script RED on main at 88fde14, with the selection code
@@ -91,12 +93,12 @@ expect_text "6 selected"
 # The whole line is much longer than one word. A line click needs only to
 # land on the line, so the pixel still serves here (the line's band is
 # unchanged; only glyph x positions moved).
-triple_click 415 226
+triple_click 415 274
 wait_frames 6
 expect_no_text "6 selected"
 expect_text "61 selected"
 
 # A press on empty space drops it.
-click 700 300
+click 700 600
 wait_frames 6
-expect_no_text selected
+expect_no_ui composer_selected

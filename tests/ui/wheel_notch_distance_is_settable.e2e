@@ -14,8 +14,8 @@
 # WHAT THIS PINS. That HANABI_SCROLL_SPEED reaches the transcript's scroll view
 # at all -- an env knob nothing asserts on is the class of thing that reads as
 # working and does nothing. tests/ui/wheel_scrolls_the_transcript.e2e pins the
-# same notch at the default 20 (706 = 646 + 3 x 20); this pins it at 10
-# (676 = 646 + 3 x 10). The injected wheel edge is consumed exactly once.
+# same notch at the default 20 (674 = 614 + 3 x 20); this pins it at 10
+# (644 = 614 + 3 x 10). The injected wheel edge is consumed exactly once.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig HANABI_SCROLL_SPEED=10
@@ -23,14 +23,12 @@
 require_thread rbig
 mouse_move 650 400
 wait_frames 10
-# Bottom-pad y values are 22 px lower than they were at afterhours 1ac6db2: at
-# d90db15 (a738f48, measure_scroll_content) the scroll view's own padding --
-# 12 px above, 10 px below the transcript -- is part of its content size, so
-# the bottom padding is finally reachable and the bottom-pinned view rests 22
-# px further down. The rows themselves did not move: the first turn after HOME
-# is still at y=147, and a wheel notch still moves the view by the same pixels.
-assert_ui transcript_bottom_pad y=624
+# The bottom pad rests at 614 by arithmetic, not by measurement alone:
+# 760 window, less the 8 bottom inset and the flush 98 dock, is a
+# transcript foot at 654; the 12 bottom reading inset and the 28 pad
+# itself put the pad's top at 614.
+assert_ui transcript_bottom_pad y=614
 
 scroll_wheel 0 3
 wait_frames 25
-assert_ui transcript_bottom_pad y=654
+assert_ui transcript_bottom_pad y=644

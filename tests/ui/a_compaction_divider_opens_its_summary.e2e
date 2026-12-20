@@ -1,3 +1,7 @@
+# APP BUG, red on something else: the compaction disclosure itself works,
+# but the containment walk finds the sidebar's version label needing 112
+# in a 90 box (sb_version at 13,725). That label is truncated for a
+# person too, and deleting the walk to get green would hide it.
 # Earlier messages summarized: the divider stands where the marker stood, and
 # the summary is behind it.
 #

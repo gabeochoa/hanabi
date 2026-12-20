@@ -1,19 +1,27 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_OPEN=t2
+# A set star stays in its own 28 slot in the reserved footer, at rest and
+# with the pointer nowhere near it. There is no author row to hold it any
+# more -- the author row only draws when a turn has state to report -- so
+# the footer's named verb is the assertion.
 require_thread t2
 wait_frames 12
-expect_no_ui asst_star
+expect_no_ui msg_star_btn
 right_click_text "Reconciled 4,812 accounts"
 wait_frames 6
 expect_text "Star Turn"
 click_text "Star Turn"
 wait_frames 8
 expect_no_text "Star Turn"
-assert_ui asst_star hidden=false
-expect_ui_rel asst_star inside asst_arow
+mouse_move 140 700
+wait_frames 20
+expect_text "Unstar this turn"
+assert_any_ui msg_star_btn w=28 h=28
 right_click_text "Reconciled 4,812 accounts"
 wait_frames 6
 expect_text "Unstar Turn"
 click_text "Unstar Turn"
 wait_frames 8
-expect_no_ui asst_star
+mouse_move 140 700
+wait_frames 20
+expect_no_text Unstar

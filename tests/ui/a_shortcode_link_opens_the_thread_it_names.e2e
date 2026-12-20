@@ -26,6 +26,13 @@ wait_frames 4
 type "https://web.example.test/chat/ACS999"
 key ENTER
 wait_frames 30
+# Scroll the exchange clear of the dock first. Left pinned, the reader's
+# link is half-clipped at the transcript foot and the reply's copy is
+# under the dock altogether, so neither paints fresh and click_link aims
+# at the rect one of them had before the reply arrived.
+mouse_move 650 400
+scroll_wheel 0 10
+wait_frames 12
 click_link thread:ACS999
 wait_frames 30
 expect_link_opened https://web.example.test/chat/ACS999

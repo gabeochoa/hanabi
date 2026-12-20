@@ -14,19 +14,20 @@
 require_thread t2
 
 expect_text "Reconciled 4,812 accounts"
-expect_no_text Copy
+# The verb is a 28 glyph in a reserved footer, not the word "Copy" -- and
+# the header's "Copy link" accessible name means a text check couldn't
+# tell the two apart anyway.
+expect_no_ui msg_copy_btn
 
-# Park the pointer over the first assistant message. It sits at y=208..270 now:
-# the thread opens on a user turn (a right-aligned bubble and its avatar, to
-# match Puffin's reference frame), which pushes the first reply down from
-# y=166..236. Re-derived by rendering t2 at this script's own 1100x760 and
-# scanning the PNG for the bubble's band, not by adding the difference.
-mouse_move 600 240
+# Park the pointer over the first assistant message, whose account lines
+# run at y=246..294 under the stacked header.
+mouse_move 600 270
 wait_frames 3
-expect_text "Copy"
-expect_no_text Retry
+assert_ui msg_copy_btn w=28 h=28
+expect_no_ui msg_retry_btn
 
-# Off the transcript entirely (the sidebar), and it goes away.
+# Off the transcript entirely (the sidebar), and it goes away. The footer
+# row itself stays reserved, so nothing moves when the verb leaves.
 mouse_move 140 700
 wait_frames 3
-expect_no_text Copy
+expect_no_ui msg_copy_btn

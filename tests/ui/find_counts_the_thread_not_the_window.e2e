@@ -21,16 +21,20 @@ require_thread rlong
 # 55 checklist lines plus the sign-off. The thread opens at its end.
 expect_text "1 of 56"
 
-# At the end 36 matches are in the virtualized window (29 from the top:
-# the window is not symmetric). Either way it stays below the 56 tally.
-expect_text "bands 36"
+# At the end 32 matches are in the virtualized window (26 from the top:
+# the window is not symmetric). The 557 viewport between the stacked
+# header and the 98 dock holds fewer 16 lines than the old pane did;
+# the visible steps are 25-55 plus the sign-off, and from the top the
+# bubble's 9 top padding puts step 27 just past the fold. Either way the
+# bands stay below the 56 tally.
+expect_text "bands 32"
 
 # Home jumps to the top of the thread. The first matching line becomes visible
 # while the tally remains a thread-wide count.
 key HOME
 wait_frames 20
 expect_text "Step 1 of the migration"
-expect_text "bands 29"
+expect_text "bands 26"
 
 # ...and the tally is the number it always was, because it was never a
 # statement about the screen.
