@@ -82,7 +82,7 @@ wait_frames 4
 expect_text "Experiment gates"
 key DOWN
 wait_frames 4
-expect_text "hanabi 0.1.0"
+expect_text "hanabi 0.2.0"
 
 key DOWN
 wait_frames 4

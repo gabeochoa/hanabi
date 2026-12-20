@@ -1118,10 +1118,16 @@ fn detectOpenSsl(b: *std.Build) ?[]const u8 {
 }
 
 fn gitShortHead(b: *std.Build) []const u8 {
+    // "<commit count>-<short hash>", so the corner version moves on every
+    // commit instead of sitting at a hand-bumped number for months.
     var code: u8 = 0;
-    const out = b.runAllowFail(&.{ "git", "rev-parse", "--short", "HEAD" }, &code, .ignore) catch return "unknown";
+    const out = b.runAllowFail(&.{ "git", "rev-parse", "--short=8", "HEAD" }, &code, .ignore) catch return "unknown";
     if (code != 0) return "unknown";
-    return b.dupe(std.mem.trim(u8, out, " \r\n\t"));
+    const hash = std.mem.trim(u8, out, " \r\n\t");
+    var count_code: u8 = 0;
+    const count_out = b.runAllowFail(&.{ "git", "rev-list", "--count", "HEAD" }, &count_code, .ignore) catch return b.dupe(hash);
+    if (count_code != 0) return b.dupe(hash);
+    return b.fmt("{s}-{s}", .{ std.mem.trim(u8, count_out, " \r\n\t"), hash });
 }
 
 fn brandingField(b: *std.Build, field: []const u8) []const u8 {

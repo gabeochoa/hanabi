@@ -3564,7 +3564,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // Test-only (HANABI_FOCUS_AUDIT=1): whether afterhours will paint a
         // focus ring this frame, read off the thickness the renderer itself
         // uses, and which widget wears it. See test_hooks.h.
-        std::string version = std::string("v") + hanabi::kVersion;
+        std::string version = hanabi::display_version();
         if (hanabi::test_hooks::focus_audit()) {
             version += ctx.theme.focus_ring_thickness > 0.0f ? "  ring on"
                                                              : "  ring off";
