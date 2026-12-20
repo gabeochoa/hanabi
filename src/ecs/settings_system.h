@@ -1394,6 +1394,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "confirm_quit") render_confirm_quit_row(ctx, parent, app);
         else if (id == "native_diffs") render_native_diffs_row(ctx, parent, app);
         else if (id == "timestamps") render_timestamps_row(ctx, parent, app);
+        else if (id == "bare_replies")
+            render_notify_kind_row(ctx, parent, 9, "Agent replies without bubbles",
+                                   "settings_bare_replies", Settings::get().get_bare_replies(),
+                                   [](bool v) { Settings::get().set_bare_replies(v); });
         else if (id == "escape_stops") render_escape_stops_row(ctx, parent, app);
         else if (id == "inbox_triage") render_inbox_triage_row(ctx, parent, app);
         else if (id == "sort_order") render_sort_order_row(ctx, parent, app);

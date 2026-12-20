@@ -76,4 +76,19 @@ inline std::string display_name(std::string_view id) {
     return std::string(id);
 }
 
+inline std::string family(std::string_view id, std::string_view name = {}) {
+    std::string x(id); x += " "; x += name;
+    for (char& c : x) if (c>='A'&&c<='Z') c=char(c+32);
+    auto has=[&](const char* n){return x.find(n)!=std::string::npos;};
+    if (has("gpt")||has("codex")||has("o3")||has("o4")) return "GPT";
+    if (has("claude")||has("opus")||has("sonnet")||has("fable")||has("haiku")) return "Claude";
+    if (has("muse")||has("avocado")||has("pluto")||has("galaxy")||has("spacecraft")||has("meta")) return "Muse";
+    if (has("gemini")) return "Gemini";
+    return "Other";
+}
+inline const std::vector<std::string>& families() {
+    static const std::vector<std::string> f={"GPT","Claude","Muse","Gemini","Other"};
+    return f;
+}
+
 }  // namespace hanabi::models

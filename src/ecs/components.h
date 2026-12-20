@@ -246,6 +246,7 @@ struct Pane {
     // back to an existing tab leaves this empty, so the user's scroll position
     // in that tab is preserved.
     std::string scrollBottomPending;
+    bool scrollTopPending = false;
 
     std::future<api::Result<api::Session>> transcriptFuture;
     bool transcriptPending = false;
@@ -810,6 +811,12 @@ struct AppComponent : public afterhours::BaseComponent {
     // real content but it is not the answer, so it arrives folded and is
     // keyed by message id (index as a fallback for an id-less message).
     std::set<std::string> expandedThinking;
+    // Messages showing their markdown source instead of the drawn reply,
+    // keyed by session and message. A reading choice for this showing,
+    // never a setting.
+    std::set<std::string> rawMsgs;
+    // Notices and ask records the reader opened.
+    std::set<std::string> expandedNotices;
     // Transcript: which compaction dividers the reader has opened to read the
     // summary standing in for the earlier messages. Same key rule.
     std::set<std::string> expandedCompaction;
@@ -1386,6 +1393,11 @@ struct AppComponent : public afterhours::BaseComponent {
     // models and a click, with no request in flight behind it (choosing
     // writes the default-model preference the settings sheet also writes).
     bool modelPopoverOpen = false;
+    // Where the drilled model menu stands: "" is the top menu, otherwise a
+    // family name, "Effort", or "Harness". Reset whenever it closes.
+    std::string modelMenuPage;
+    bool modelMenuStayOpen = false;
+    long long modelMenuPanelId = -1;
     // The composer strip's effort picker. One flag: the popover is a list of
     // levels and a click, with nothing in flight behind it.
     bool planPopoverOpen = false;

@@ -142,6 +142,7 @@ bool Settings::load_save_file() {
         notification_sound_ =
             j.value("notification_sound", notification_sound_);
         show_timestamps_ = j.value("show_timestamps", show_timestamps_);
+        bare_replies_ = j.value("bare_replies", bare_replies_);
         find_newest_first_ = j.value("find_newest_first", find_newest_first_);
         auto_name_threads_ = j.value("auto_name_threads", auto_name_threads_);
         sort_order_ = j.value("session_sort_order", std::string("activity"));
@@ -455,6 +456,7 @@ void Settings::write_save_file() {
     j["auto_archive_days"] = auto_archive_days_;
     j["notification_sound"] = notification_sound_;
     j["show_timestamps"] = show_timestamps_;
+    j["bare_replies"] = bare_replies_;
     j["find_newest_first"] = find_newest_first_;
     j["auto_name_threads"] = auto_name_threads_;
     j["session_sort_order"] = sort_order_;
@@ -1372,6 +1374,13 @@ bool Settings::get_show_timestamps() const { return show_timestamps_; }
 void Settings::set_show_timestamps(bool on) {
     if (on == show_timestamps_) return;
     show_timestamps_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_bare_replies() const { return bare_replies_; }
+void Settings::set_bare_replies(bool on) {
+    if (on == bare_replies_) return;
+    bare_replies_ = on;
     if (auto_save_enabled) write_save_file();
 }
 
