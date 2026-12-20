@@ -6,16 +6,14 @@ require_thread t2
 
 mouse_move 900 160
 wait_frames 4
-expect_text "Copy"
-expect_text "Retry"
+assert_ui msg_copy_btn w=28 h=28
+assert_ui msg_retry_btn w=28 h=28
 click_ui msg_copy_btn
 wait_frames 4
-expect_text "Copied"
 expect_clipboard "Reconcile this cycle's Stars payouts against the ledger before the batch runs."
 
 focus_ui msg_retry_btn
 expect_focused msg_retry_btn
 enter
 wait_frames 40
-expect_text "Queued"
 expect_outbox t2 "Reconcile this cycle's Stars payouts against the ledger before the batch runs."

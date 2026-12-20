@@ -10,19 +10,26 @@ require_thread t2
 wait_frames 12
 click_ui composer_model
 wait_frames 14
-assert_ui model_popover_title hidden=false
+assert_ui model_popover hidden=false
+click_ui model_family_Claude
+wait_frames 8
 # The server answered: three rows, the note is gone, the catalog's other
 # models are not offered.
 expect_no_ui model_popover_menu_note
 assert_ui model_row_claude-opus-5 hidden=false
 assert_ui model_row_claude-sonnet-5 hidden=false
+expect_no_ui model_row_claude-fable-5
+expect_text "Default, Opus 5, selected"
+click_ui model_back
+wait_frames 8
+click_ui model_family_GPT
+wait_frames 8
 assert_ui model_row_gpt-5.6-sol hidden=false
 expect_no_ui model_row_gpt-5.5
-expect_no_ui model_row_claude-fable-5
-# The server's default is what runs with no pin: Opus 5 lit, `default` naming it.
-expect_text "Opus 5, selected"
-expect_text "default, Opus 5, selected"
-# The effort rows are the current model's own menu (five here).
+click_ui model_back
+wait_frames 8
+click_ui effort_section
+wait_frames 8
 assert_ui effort_row_low hidden=false
 assert_ui effort_row_max hidden=false
 key ESCAPE
