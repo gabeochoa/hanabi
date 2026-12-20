@@ -38,6 +38,11 @@ struct LineDrawState : public afterhours::BaseComponent {
     std::string text;
     std::string query;
     std::vector<std::size_t> findOffsets;
+    // False when no transcript memo owns this line -- an artifact's report
+    // -- so the band painter scans the line itself. An empty cached list
+    // and no cache at all look identical otherwise, and the second one
+    // would paint nothing.
+    bool findCached = true;
     std::vector<hanabi::links::Link> links;
     afterhours::EntityID id = -1;
     // How the block's lines are laid out: the renderer's packed layout, or

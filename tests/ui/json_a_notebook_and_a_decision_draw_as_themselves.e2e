@@ -1,0 +1,31 @@
+# A notebook and a decision both live inside JSON, and the parse is what
+# tells them apart -- all three arrive declared text/plain. The tree folds,
+# the notebook names the outputs it can't draw instead of leaving gaps, and
+# nothing in it runs.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=data HANABI_OPEN=t1
+require_thread t1
+wait_frames 12
+click_text "tiers.json"
+expect_text_drawn "7 properties" within=120
+expect_text "3 items"
+expect_text "Supporter"
+expect_text "one retry"
+click_ui json_container_4
+wait_frames 6
+expect_no_text "Supporter"
+expect_text "one retry"
+key ESCAPE
+wait_frames 6
+click_text "analysis.ipynb"
+expect_text_drawn "Shadow run, in numbers" within=120
+expect_text "In [1]"
+expect_text "HTML output, not drawn here"
+expect_text "image/png output, not drawn here"
+key ESCAPE
+wait_frames 6
+click_text "decision.json"
+expect_text_drawn "Retry the reconcile batch, or stop?" within=120
+expect_text "Recommendation: Retry once"
+assert_ui decision_option_recommended hidden=false
+expect_text "Never retry"

@@ -2521,14 +2521,74 @@ class MockClient : public Client {
         static std::atomic<int> n{0};
         return n;
     }
+    // The demo artifacts, one table for the preview read and the download
+    // so the two can't serve different files under one name. The declared
+    // types are production's, not the files': Markdown arrives text/plain
+    // and a page arrives coerced to octet-stream, because a fixture that
+    // declares itself correctly would test a client nobody runs.
+    struct ArtifactFixture {
+        const char* id;
+        const char* path;  // empty for the two generated reports
+        const char* media_type;
+        const char* file_name;
+    };
+    static const ArtifactFixture* artifact_fixture(const std::string& id) {
+        static constexpr ArtifactFixture kFixtures[] = {
+            {"art-chart", kArtifactDemoImage, "image/png", "price-tiers.png"},
+            {"art-clip", kArtifactDemoAudio, "audio/wav", "approval-note.wav"},
+            {"art-table", kArtifactDemoTable, "text/csv", "tiers.csv"},
+            {"art-bundle", kArtifactDemoArchive, "application/zip", "bundle.zip"},
+            {"art-report", kArtifactDemoReport, "text/plain", "report.md"},
+            {"art-code", kArtifactDemoCode, "text/plain", "reconcile.py"},
+            {"art-notes", kArtifactDemoNotes, "text/plain", "notes.txt"},
+            {"art-json", kArtifactDemoJson, "text/plain", "tiers.json"},
+            {"art-notebook", kArtifactDemoNotebook, "text/plain", "analysis.ipynb"},
+            {"art-decision", kArtifactDemoDecision, "text/plain", "decision.json"},
+            {"art-page", kArtifactDemoPage, "application/octet-stream", "page.html"},
+            {"art-pdf", kArtifactDemoPdf, "application/octet-stream", "paper.pdf"},
+            {"art-video", kArtifactDemoVideo, "application/octet-stream", "demo.mp4"},
+            {"art-db", kArtifactDemoDb, "application/octet-stream", "shadow.db"},
+            {"art-long", "", "text/plain", "long-report.md"},
+            {"art-big", "", "text/plain", "big-report.md"},
+        };
+        for (const auto& f : kFixtures)
+            if (id == f.id) return &f;
+        return nullptr;
+    }
+    // A report long enough to page: three needles, one per page or so, so
+    // find has somewhere to go that scrolling alone wouldn't reach. Built
+    // rather than committed, because 90 KB of repeated sections in the tree
+    // would teach nobody anything the generator doesn't say shorter.
+    static std::string long_report() {
+        std::string out = "# Long shadow report\n\n";
+        for (int section = 1; section <= 60; ++section) {
+            out += "## Batch " + std::to_string(section) + "\n\n";
+            for (int line = 0; line < 18; ++line)
+                out += "Batch " + std::to_string(section) + " reconciled its accounts against "
+                       "the ledger, and the largest difference stayed inside tolerance.\n";
+            if (section == 2 || section == 30 || section == 58)
+                out += "\nThe zebra needle for batch " + std::to_string(section) +
+                       " sits here, where find has to bring its page.\n";
+            out += "\n";
+        }
+        return out;
+    }
+    static std::string fixture_bytes(const ArtifactFixture& f) {
+        if (std::string(f.id) == "art-long" || std::string(f.id) == "art-big")
+            return long_report();
+        FILE* in = std::fopen(f.path, "rb");
+        if (!in) return {};
+        std::string bytes;
+        char buf[8192];
+        for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, in)) > 0;)
+            bytes.append(buf, n);
+        std::fclose(in);
+        return bytes;
+    }
     Result<ArtifactContent> fetch_artifact(const std::string&,
                                            const ArtifactRef& ref) override {
         ++artifact_fetches();
-        const char* fixture = ref.id == "art-chart"  ? kArtifactDemoImage
-                              : ref.id == "art-clip" ? kArtifactDemoAudio
-                              : ref.id == "art-table" ? kArtifactDemoTable
-                              : ref.id == "art-bundle" ? kArtifactDemoArchive
-                                                     : nullptr;
+        const ArtifactFixture* fixture = artifact_fixture(ref.id);
         if (!fixture)
             return Result<ArtifactContent>::failure("no such artifact: " + ref.id);
         static std::set<std::string> failedOnce;
@@ -2539,24 +2599,47 @@ class MockClient : public Client {
             r.value.http_status = std::atoi(st);
             return r;
         }
-        FILE* f = std::fopen(fixture, "rb");
-        if (!f)
-            return Result<ArtifactContent>::failure("fixture missing: " +
-                                                    std::string(fixture));
         ArtifactContent out;
-        char buf[8192];
-        for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
-            out.bytes.append(buf, n);
-        std::fclose(f);
-        out.media_type = ref.id == "art-chart" ? "image/png"
-                         : ref.id == "art-table" ? "text/csv"
-                         : ref.id == "art-bundle" ? "application/zip"
-                                                   : "audio/wav";
-        out.file_name = ref.id == "art-chart" ? "price-tiers.png"
-                        : ref.id == "art-table" ? "tiers.csv"
-                        : ref.id == "art-bundle" ? "bundle.zip"
-                                                  : "approval-note.wav";
+        out.bytes = fixture_bytes(*fixture);
+        if (out.bytes.empty())
+            return Result<ArtifactContent>::failure("fixture missing: " +
+                                                    std::string(fixture->path));
+        out.media_type = fixture->media_type;
+        out.file_name = fixture->file_name;
+        if (ref.id == "art-big") {
+            // The read a 42 MB report gets: a prefix, and the size of the
+            // whole thing. The bytes here are the long report rather than
+            // 32 MB of filler, because what the UI must do with a prefix
+            // doesn't change with its weight.
+            out.truncated = true;
+            out.total_bytes = 42ull * 1024 * 1024;
+        }
         return Result<ArtifactContent>::success(std::move(out));
+    }
+    Result<std::uint64_t> download_artifact(const std::string&, const ArtifactRef& ref,
+                                            const std::string& dest) override {
+        const ArtifactFixture* fixture = artifact_fixture(ref.id);
+        if (!fixture) return Result<std::uint64_t>::failure("no such artifact: " + ref.id);
+        if (const char* fail = std::getenv("HANABI_MOCK_ARTIFACT_DOWNLOAD_FAIL");
+            fail != nullptr && *fail)
+            return Result<std::uint64_t>::failure("The artifact read answered 500.");
+        const std::string bytes = fixture_bytes(*fixture);
+        FILE* out = std::fopen(dest.c_str(), "wb");
+        if (!out) return Result<std::uint64_t>::failure("That folder couldn't be written to.");
+        // Chunked like the real one, so a test isn't asserting a mock that
+        // writes in one go where the client streams.
+        std::size_t at = 0;
+        while (at < bytes.size()) {
+            const std::size_t n = std::min<std::size_t>(8192, bytes.size() - at);
+            if (std::fwrite(bytes.data() + at, 1, n, out) != n) {
+                std::fclose(out);
+                std::remove(dest.c_str());
+                return Result<std::uint64_t>::failure("The download stopped before it finished.");
+            }
+            at += n;
+        }
+        std::fclose(out);
+        return Result<std::uint64_t>::success(bytes.size());
     }
 
     bool supports_interrupt() const override { return true; }
@@ -2702,6 +2785,16 @@ class MockClient : public Client {
         "tests/fixtures/artifacts/tiers.csv";
     static constexpr const char* kArtifactDemoArchive =
         "tests/fixtures/artifacts/bundle.zip";
+    static constexpr const char* kArtifactDemoReport = "tests/fixtures/artifacts/report.md";
+    static constexpr const char* kArtifactDemoCode = "tests/fixtures/artifacts/reconcile.py";
+    static constexpr const char* kArtifactDemoNotes = "tests/fixtures/artifacts/notes.txt";
+    static constexpr const char* kArtifactDemoJson = "tests/fixtures/artifacts/tiers.json";
+    static constexpr const char* kArtifactDemoNotebook = "tests/fixtures/artifacts/analysis.ipynb";
+    static constexpr const char* kArtifactDemoDecision = "tests/fixtures/artifacts/decision.json";
+    static constexpr const char* kArtifactDemoPage = "tests/fixtures/artifacts/page.html";
+    static constexpr const char* kArtifactDemoPdf = "tests/fixtures/artifacts/paper.pdf";
+    static constexpr const char* kArtifactDemoVideo = "tests/fixtures/artifacts/demo.mp4";
+    static constexpr const char* kArtifactDemoDb = "tests/fixtures/artifacts/shadow.db";
 
     static std::uint64_t file_size_or_zero(const char* path) {
         FILE* f = std::fopen(path, "rb");
@@ -3671,13 +3764,46 @@ class MockClient : public Client {
                     }
                 }
                 if (mode == "hidden") chart.artifact_mut().hidden = true;
-                s.messages.push_back(std::move(chart));
-                s.messages.push_back(std::move(clip));
+                // The document scenes replace the picture and the clip
+                // rather than queueing under them: a screenshot of a report
+                // shouldn't start with 420 points of chart. Their rows are
+                // unresolved, so opening one runs the real fetch.
+                const bool documents = mode == "report" || mode == "data" || mode == "exits" ||
+                                       mode == "long" || mode == "big";
+                if (!documents) {
+                    s.messages.push_back(std::move(chart));
+                    s.messages.push_back(std::move(clip));
+                }
+                const auto add = [&](const char* id, const char* art, int64_t when) {
+                    const ArtifactFixture* f = artifact_fixture(art);
+                    s.messages.push_back(artifact_demo_row(id, art, f->file_name, f->media_type,
+                                                           f->path, false, when));
+                };
                 if (mode == "files") {
                     s.messages.push_back(artifact_demo_row("m8", "art-table", "tiers.csv", "text/csv",
                                                            kArtifactDemoTable, true, mins_ago(8)));
                     s.messages.push_back(artifact_demo_row("m9", "art-bundle", "bundle.zip", "application/zip",
                                                            kArtifactDemoArchive, true, mins_ago(7)));
+                } else if (mode == "report") {
+                    add("m8", "art-report", mins_ago(8));
+                    add("m9", "art-code", mins_ago(7));
+                    add("m10", "art-notes", mins_ago(6));
+                } else if (mode == "data") {
+                    add("m8", "art-json", mins_ago(8));
+                    add("m9", "art-notebook", mins_ago(7));
+                    add("m10", "art-decision", mins_ago(6));
+                } else if (mode == "exits") {
+                    add("m8", "art-pdf", mins_ago(8));
+                    add("m9", "art-video", mins_ago(7));
+                    add("m10", "art-db", mins_ago(6));
+                    add("m11", "art-page", mins_ago(5));
+                } else if (mode == "long" || mode == "big") {
+                    add("m8", mode == "long" ? "art-long" : "art-big", mins_ago(8));
+                    Message& row = s.messages.back();
+                    row.artifact_mut().size_bytes =
+                        mode == "big" ? 42ull * 1024 * 1024 : long_report().size();
+                    row.text = std::string("text/plain  \xc2\xb7  ") +
+                               std::to_string(row.artifact().size_bytes / 1024) + " KB";
                 }
             }
             // HANABI_LINK_PREVIEW_DEMO: a reply naming a diff, a task and a

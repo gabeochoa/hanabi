@@ -148,6 +148,9 @@ struct ArtifactRef {
     std::int64_t shown_seq = 0;
     bool hidden = false;
     std::string local_path;
+    // The read stopped at the cap and local_path holds a prefix, not the
+    // file. The preview says so, and Download still gets the whole thing.
+    bool truncated = false;
     ArtifactFetch fetch = ArtifactFetch::Idle;
     std::string unavailable_reason;
 
@@ -169,6 +172,13 @@ struct ArtifactContent {
     std::string media_type;
     std::string file_name;
     int http_status = 0;
+    // The read stopped at the preview cap: `bytes` is a prefix, and
+    // `total_bytes` is what the server said the whole file weighs (0 when
+    // it didn't say). Refusing the read outright left a large report with
+    // no preview and no exit; a prefix with a banner is the reference's
+    // answer, and Download streams the rest.
+    bool truncated = false;
+    std::uint64_t total_bytes = 0;
 };
 
 // High-signal attention state of a thread. This is the single notion the UI

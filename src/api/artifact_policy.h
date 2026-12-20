@@ -1,5 +1,16 @@
 #pragma once
 
+// When an artifact's bytes are fetched, and when they aren't needed yet.
+//
+// A picture and a playable clip are part of the row, so they fetch when the
+// row appears. Everything else waits until a reader opens it: a thread can
+// carry a dozen reports and a video, and opening the conversation shouldn't
+// download all of it to draw a list of names. Clicking a row marks it
+// wanted, and from there every type fetches -- a Markdown report to read, a
+// PDF to offer exits for, a file too large to preview to draw its first
+// 32 MB with a banner. Nothing settles as "unsupported" any more, because
+// that was a dead end where the reference has a download.
+
 #include <string>
 #include <string_view>
 
@@ -16,71 +27,54 @@ inline bool drawable(std::string_view media_type) {
 
 // Audio the player can play (AVFoundation's formats). Fetched like an image,
 // then played from the row (ui/audio_player.h). Other audio -- webm, ogg --
-// says it cannot be played here.
+// says it cannot be played here, and still opens to its exits.
 inline bool playable_audio(std::string_view media_type) {
     return media_type == "audio/wav" || media_type == "audio/x-wav" || media_type == "audio/wave" ||
            media_type == "audio/mpeg" || media_type == "audio/mp3" || media_type == "audio/mp4" ||
            media_type == "audio/x-m4a" || media_type == "audio/aac" || media_type == "audio/aiff" ||
-           media_type == "audio/x-aiff";
+           media_type == "audio/x-aiff" || media_type == "audio/flac";
 }
 
-// What a row can show: a picture, or a clip it can play.
-inline bool ends_with(std::string_view s, std::string_view suf) {
-    return s.size() >= suf.size() && s.compare(s.size() - suf.size(), suf.size(), suf) == 0;
-}
-inline std::string lower_ascii(std::string_view s) {
-    std::string out(s);
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
-inline std::string preview_kind(std::string_view media_type, std::string_view file) {
-    const std::string mt = lower_ascii(media_type);
-    const std::string f = lower_ascii(file);
-    if (mt == "text/csv" || mt == "text/tab-separated-values" || mt == "text/tsv") return "csv";
-    if (mt == "application/zip" || mt == "application/x-zip-compressed" || mt == "application/x-tar" ||
-        mt == "application/gzip" || mt == "application/x-gzip" || mt == "application/x-tgz" ||
-        mt == "application/x-gtar")
-        return "archive";
-    if (mt.empty() || mt == "application/octet-stream" || mt == "text/plain") {
-        if (ends_with(f, ".csv") || ends_with(f, ".tsv")) return "csv";
-        if (ends_with(f, ".zip") || ends_with(f, ".tar") || ends_with(f, ".tgz") || ends_with(f, ".tar.gz") ||
-            ends_with(f, ".gz"))
-            return "archive";
-    }
-    return {};
-}
-inline bool fetchable(std::string_view media_type, std::string_view file = {}) {
-    return drawable(media_type) || playable_audio(media_type) || !preview_kind(media_type, file).empty();
+inline bool unplayable_audio(std::string_view media_type) {
+    return media_type.rfind("audio/", 0) == 0 && !playable_audio(media_type);
 }
 
-inline std::string unsupported_reason(std::string_view media_type) {
-    if (media_type.rfind("audio/", 0) == 0) return "this audio format cannot be played here";
-    return "unsupported type " + std::string(media_type);
+// What the row itself draws. A picture or clip larger than the preview cap
+// doesn't fetch unasked either: its prefix wouldn't decode, and the reader
+// who wants it can ask. An artifact with no metadata at all fetches, because
+// the read is the only thing that can name it.
+inline bool proactive(const api::ArtifactRef& ref) {
+    if (!ref.has_metadata()) return true;
+    if (ref.size_bytes > api::disk_cache::kArtifactMaxBytes) return false;
+    return drawable(ref.media_type) || playable_audio(ref.media_type);
 }
 
-inline bool settle_without_fetch(const api::ArtifactRef& ref, api::ArtifactFetch& state,
-                                 std::string& reason) {
+inline bool settle_without_fetch(const api::ArtifactRef& ref, bool wanted,
+                                 api::ArtifactFetch& state, std::string& reason) {
     reason.clear();
     if (ref.hidden) {
         state = api::ArtifactFetch::Idle;
         return true;
     }
-    if (ref.has_metadata() && !fetchable(ref.media_type, ref.file)) {
+    if (!wanted && unplayable_audio(ref.media_type)) {
         state = api::ArtifactFetch::Unavailable;
-        reason = unsupported_reason(ref.media_type);
+        reason = "this audio format cannot be played here";
         return true;
     }
     if (!ref.local_path.empty()) {
         state = api::ArtifactFetch::Ready;
         return true;
     }
-    if (ref.size_bytes > api::disk_cache::kArtifactMaxBytes) {
-        state = api::ArtifactFetch::Unavailable;
-        reason = "larger than 32 MB; open in the web app";
-        return true;
-    }
-    return false;
+    if (wanted || proactive(ref)) return false;
+    state = api::ArtifactFetch::Idle;
+    return true;
+}
+
+// The fetch identity a click names and the fetch system answers. One
+// spelling, because a row that wanted a different key than the system
+// fetched would wait forever.
+inline std::string key_of(const api::ArtifactRef& ref) {
+    return ref.id + "@" + ref.version + "@" + ref.file;
 }
 
 }

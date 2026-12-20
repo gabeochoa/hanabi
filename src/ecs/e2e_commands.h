@@ -57,6 +57,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <map>
@@ -3694,6 +3695,8 @@ inline void register_hanabi_pre_handlers(afterhours::SystemManager& sm) {
 //   expect_mock_create_born_sensitive yes|no  the last create was born Sensitive
 //   open_companion D123|T456                  the Companion on that entity
 //   expect_scroll_y <name> <y>                a scroll view's offset (±1)
+//   expect_same_file <a> <b>                  two paths hold the same bytes
+//   expect_no_file <path>                     nothing is there
 //   release_modifier ctrl|shift|alt           let it go
 inline api::OutgoingMessage forced_surface_message(const std::string& sessionId,
                                                    std::string text, int pane) {
@@ -3966,6 +3969,51 @@ struct HandleExpectScrollYCommand
         }
         cmd.fail(found ? std::format("expect_scroll_y {}: offset {:.1f}, expected {:.1f}", cmd.arg(0), got, want)
                        : std::format("expect_scroll_y: no scroll view named {}", cmd.arg(0)));
+    }
+};
+
+// expect_same_file <a> <b> / expect_no_file <path>: what a download or a
+// save actually wrote. A toast says the app thinks it worked; the bytes say
+// whether it did, and a truncated or coerced file would pass the first.
+struct HandleExpectFileCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    static std::string slurp(const std::string& path, bool* ok) {
+        std::ifstream in(path, std::ios::binary);
+        *ok = static_cast<bool>(in);
+        return std::string((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    }
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || (!cmd.is("expect_same_file") && !cmd.is("expect_no_file") && !cmd.is("clean_test_path")))
+            return;
+        if (cmd.is("clean_test_path")) {
+            // A download test that ran once would otherwise download
+            // "report 2.md" forever. /tmp only, and it says so.
+            if (!cmd.has_args(1) || cmd.arg(0).rfind("/tmp/", 0) != 0) {
+                cmd.fail("clean_test_path requires a /tmp/ path");
+                return;
+            }
+            std::error_code ec;
+            std::filesystem::remove_all(cmd.arg(0), ec);
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("expect_no_file")) {
+            if (!cmd.has_args(1)) { cmd.fail("expect_no_file requires <path>"); return; }
+            if (!std::filesystem::exists(cmd.arg(0))) { cmd.consume(); return; }
+            cmd.fail("expect_no_file: " + cmd.arg(0) + " is there");
+            return;
+        }
+        if (!cmd.has_args(2)) { cmd.fail("expect_same_file requires <a> <b>"); return; }
+        bool aok = false, bok = false;
+        const std::string a = slurp(cmd.arg(0), &aok);
+        const std::string b = slurp(cmd.arg(1), &bok);
+        if (aok && bok && a == b && !a.empty()) { cmd.consume(); return; }
+        if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+        cmd.fail(std::format("expect_same_file: {} ({} bytes) vs {} ({} bytes)", cmd.arg(0),
+                             a.size(), cmd.arg(1), b.size()));
     }
 };
 
@@ -5827,6 +5875,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectMockCreateBornSensitiveCommand>());
     sm.register_update_system(std::make_unique<HandleOpenCompanionCommand>());
     sm.register_update_system(std::make_unique<HandleExpectScrollYCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectFileCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCacheWipedCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCachedCommand>());
     sm.register_update_system(std::make_unique<HandleDetachThreadCommand>());

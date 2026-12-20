@@ -55,6 +55,7 @@
 #include "../ui/transcript_metrics.h"
 #include "../api/ask_history.h"
 #include "element_renderer.h"
+#include "markdown_host.h"
 #include "keyboard_focus.h"
 #include "digest_layout.h"
 #include "home_buckets.h"
@@ -162,6 +163,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto* layout = find_singleton<LayoutComponent>();
         auto* app = find_singleton<AppComponent>();
         if (!layout || !app) return;
+        if (!markdown_host::host().ready()) {
+            markdown_host::host().height = [](const std::string& text, float w) {
+                return rich_body_h(text, w);
+            };
+            markdown_host::host().draw = [this](UIContext<InputAction>& c, Entity& parent,
+                                                const std::string& text, float w, float winTop,
+                                                float winBot, float bodyTop,
+                                                const std::string& find) {
+                render_rich_body(c, parent, text, w, winTop, winBot, bodyTop, find, -1);
+            };
+        }
         // A link card landed or changed: the rows under it re-measure.
         if (app->linkPreviews.revision != linkRevisionSeen_) {
             linkRevisionSeen_ = app->linkPreviews.revision;
@@ -12921,6 +12933,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             auto& ld = ent.addComponentIfMissing<ecs::LineDrawState>();
             ld.text = raw;
             ld.query = findQuery;
+            ld.findCached = messageIndex >= 0;
             if (const auto* hits = paint_offsets_for(messageIndex, findLine + static_cast<std::size_t>(li)))
                 ld.findOffsets = *hits;
             else
@@ -12932,7 +12945,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 hanabi::text_select::draw(ldp->id, r, ldp->text, fontPx);
                 if (!ldp->query.empty())
                     hanabi::find_highlight::draw(r, ldp->text, ldp->query, fontPx,
-                                                 &ldp->findOffsets);
+                                                 ldp->findCached ? &ldp->findOffsets : nullptr);
             });
             auto el = div(ctx, ep, cfg);
             selectable_text(ctx, el.ent(), raw, fontPx);
@@ -15173,6 +15186,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto& ld = headingEnt.addComponentIfMissing<ecs::LineDrawState>();
         ld.text = text;
         ld.query = findQuery;
+            ld.findCached = messageIndex >= 0;
         if (const auto* hits = paint_offsets_for(messageIndex, findLine))
             ld.findOffsets = *hits;
         else
@@ -15183,7 +15197,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::text_select::draw(ldp->id, r, ldp->text, fontPx);
             if (!ldp->query.empty())
                 hanabi::find_highlight::draw(r, ldp->text, ldp->query, fontPx,
-                                             &ldp->findOffsets);
+                                             ldp->findCached ? &ldp->findOffsets : nullptr);
         });
         auto el = div(ctx, ep, cfg);
         selectable_text(ctx, el.ent(), text, fontPx);
@@ -15223,6 +15237,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     }
                     app->viewerImagePath = path;
                     app->viewerImageName = hanabi::md_image::name(im);
+                    app->viewerPreviewKind = "document";
+                    app->viewerPreviewBytes = 0;
+                    app->viewerArtifact = api::ArtifactRef{};
+                    app->viewerSessionId.clear();
+                    app->viewerWebUrl.clear();
+                    app->viewerTruncated = false;
+                    app->viewerFindOpen = false;
                 }
             }
             return;
@@ -15590,6 +15611,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 auto& ld = lineEnt.addComponentIfMissing<ecs::LineDrawState>();
                 ld.text = ip.visible;
                 ld.query = findQuery;
+            ld.findCached = messageIndex >= 0;
                 if (const auto* hits =
                         paint_offsets_for(messageIndex, thisFindLine))
                     ld.findOffsets = *hits;
@@ -15606,7 +15628,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     if (!ldp->query.empty())
                         hanabi::find_highlight::draw(r, ldp->text, ldp->query,
                                                      theme::type::BODY,
-                                                     &ldp->findOffsets,
+                                                     ldp->findCached ? &ldp->findOffsets : nullptr,
                                                      ldp->lead);
                 });
                 // The underline goes OVER the glyphs' own row, so it is drawn
@@ -18249,7 +18271,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             append(std::to_string(m.artifact().file_count) + " files, first shown");
         if (m.artifact().hidden) append("hidden");
         else switch (m.artifact().fetch) {
-            case api::ArtifactFetch::Idle:
+            case api::ArtifactFetch::Idle: break;  // a name to click, not a wait
             case api::ArtifactFetch::Pending: append("fetching\xe2\x80\xa6"); break;
             case api::ArtifactFetch::Unavailable:
                 append("unavailable: " + m.artifact().unavailable_reason);
@@ -18276,38 +18298,70 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("artifact_head"));
-        // Cmd+click opens the artifact on the WEB app's own page for it, at
-        // this row's version (the reference's 0.8.9). Only Cmd: a plain click keeps
-        // doing what it did (an image opens full size from its picture), and
-        // with no web base configured there is nowhere to send it.
-        if (app.pane().openSession) {
+        // A plain click opens the artifact here, whatever it turns out to
+        // be: a report to read, a notebook, a PDF with its exits. The bytes
+        // aren't fetched until now (artifact_policy.h), so a first click
+        // usually marks the row wanted and the preview opens when the read
+        // lands, a frame or a network later. Cmd+click still opens the web
+        // app's own page at this row's version (the reference's 0.8.9).
+        if (Pane* owner = painting_pane(); owner != nullptr && owner->openSession &&
+                                           !m.artifact().hidden) {
+            const std::string sessionId = owner->openSession->summary.id;
             const std::string webUrl = model::artifact_web_url_for(
-                app.webBaseUrl, app.pane().openSession->summary.id,
-                m.artifact().id, m.artifact().version);
-            const std::string previewKind =
-                m.artifact().fetch == api::ArtifactFetch::Ready && !m.artifact().local_path.empty()
-                    ? hanabi::artifact_policy::preview_kind(m.artifact().media_type, m.artifact().file)
-                    : std::string();
-            if (!webUrl.empty() || !previewKind.empty()) {
-                Entity& headEnt = head.ent();
-                headEnt.addComponentIfMissing<afterhours::ui::HasClickListener>(
-                    [](Entity&) {});
-                if (!previewKind.empty() && headEnt.has<afterhours::ui::HasCursor>())
-                    headEnt.get<afterhours::ui::HasCursor>().cursor = afterhours::ui::CursorType::Pointer;
-                const bool pressed = headEnt.get<afterhours::ui::HasClickListener>().down;
-                if (pressed && hanabi::keys::cmd_or_ctrl_down() && !webUrl.empty()) {
-                    hanabi::links::open(webUrl);
-                } else if (pressed && !previewKind.empty()) {
-                    if (app.viewerImagePath.empty()) {
-                        app.viewerFocusBefore = hanabi::native_menu::viewer_focus_before(
-                            static_cast<long long>(ctx.focus_id), static_cast<long long>(headEnt.id),
-                            app.focusBeforeLastPress);
-                        app.viewerOpenerEntity = static_cast<long long>(headEnt.id);
-                    }
-                    app.viewerImagePath = m.artifact().local_path;
-                    app.viewerImageName = name;
-                    app.viewerPreviewKind = previewKind;
-                    app.viewerPreviewBytes = m.artifact().size_bytes;
+                app.webBaseUrl, sessionId, m.artifact().id, m.artifact().version);
+            const std::string key = hanabi::artifact_policy::key_of(m.artifact());
+            Entity& headEnt = head.ent();
+            const auto open_now = [&]() {
+                if (app.viewerImagePath.empty()) {
+                    app.viewerFocusBefore = hanabi::native_menu::viewer_focus_before(
+                        static_cast<long long>(ctx.focus_id), static_cast<long long>(headEnt.id),
+                        app.focusBeforeLastPress);
+                    app.viewerOpenerEntity = static_cast<long long>(headEnt.id);
+                }
+                app.viewerImagePath = m.artifact().local_path;
+                app.viewerImageName = name;
+                app.viewerPreviewKind = "document";
+                app.viewerPreviewBytes = m.artifact().size_bytes;
+                app.viewerSessionId = sessionId;
+                app.viewerArtifact = m.artifact();
+                app.viewerWebUrl = webUrl;
+                app.viewerTruncated = m.artifact().truncated;
+                app.viewerFindOpen = false;
+                app.artifactOpenKey.clear();
+            };
+            if (app.artifactOpenKey == key) {
+                if (m.artifact().fetch == api::ArtifactFetch::Ready &&
+                    !m.artifact().local_path.empty())
+                    open_now();
+                else if (m.artifact().fetch == api::ArtifactFetch::Unavailable)
+                    app.artifactOpenKey.clear();  // the row says why
+            }
+            headEnt.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
+            if (headEnt.has<afterhours::ui::HasCursor>())
+                headEnt.get<afterhours::ui::HasCursor>().cursor =
+                    afterhours::ui::CursorType::Pointer;
+            // HANABI_ARTIFACT_OPEN=<file>: the screenshot scenes open one
+            // artifact without a hand. It goes through the click's own path,
+            // fetch included, so a capture can't show a state a reader
+            // couldn't reach.
+            static const std::string kDemoOpen = [] {
+                const char* v = std::getenv("HANABI_ARTIFACT_OPEN");
+                return v != nullptr ? std::string(v) : std::string();
+            }();
+            static bool demoOpenSeeded = false;
+            const bool demo = !demoOpenSeeded && !kDemoOpen.empty() &&
+                              (kDemoOpen == m.artifact().file || kDemoOpen == name);
+            if (demo) demoOpenSeeded = true;
+            const bool pressed = headEnt.get<afterhours::ui::HasClickListener>().down || demo;
+            if (pressed && hanabi::keys::cmd_or_ctrl_down() && !webUrl.empty() && !demo) {
+                hanabi::links::open(webUrl);
+            } else if (pressed) {
+                if (m.artifact().fetch == api::ArtifactFetch::Ready &&
+                    !m.artifact().local_path.empty()) {
+                    open_now();
+                } else {
+                    app.artifactWanted.insert(key);
+                    app.artifactOpenKey = key;
                 }
             }
         }
@@ -18424,6 +18478,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 }
                 app.viewerImagePath = ip;
                 app.viewerImageName = name;
+                app.viewerPreviewKind = "document";
+                app.viewerPreviewBytes = m.artifact().size_bytes;
+                app.viewerArtifact = m.artifact();
+                app.viewerTruncated = m.artifact().truncated;
+                app.viewerFindOpen = false;
+                if (Pane* owner = painting_pane(); owner != nullptr && owner->openSession) {
+                    app.viewerSessionId = owner->openSession->summary.id;
+                    app.viewerWebUrl = model::artifact_web_url_for(
+                        app.webBaseUrl, app.viewerSessionId, m.artifact().id,
+                        m.artifact().version);
+                }
             }
             return;
         }

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <string>
 #include <unordered_map>
@@ -24,11 +25,15 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
         std::string path;
         std::string media_type;
         std::string file_name;
+        bool truncated = false;
+        std::uint64_t total_bytes = 0;
     };
     struct Slot {
         std::string localPath;
         std::string mediaType;
         std::string fileName;
+        bool truncated = false;
+        std::uint64_t totalBytes = 0;
         bool failed = false;
         bool transient = false;
         std::string failure;
@@ -39,7 +44,20 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr std::chrono::seconds kTransientRetry{15};
 
     static std::string key_of(const api::ArtifactRef& ref) {
-        return ref.id + "@" + ref.version + "@" + ref.file;
+        return hanabi::artifact_policy::key_of(ref);
+    }
+
+    // A cached prefix has to still be a prefix after a relaunch. The sidecar
+    // carries the size the server declared; without it a 32 MB file would
+    // come back looking whole, and Save would hand over a truncated report
+    // under its real name.
+    static std::string partial_of(const std::string& path) { return path + ".partial"; }
+    static std::uint64_t cached_total(const std::string& path, bool* partial) {
+        std::ifstream in(partial_of(path));
+        *partial = static_cast<bool>(in);
+        std::uint64_t total = 0;
+        if (in) in >> total;
+        return total;
     }
 
     static std::string extension_for(std::string_view file, std::string_view media_type) {
@@ -55,15 +73,13 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
         if (media_type == "audio/mp4" || media_type == "audio/x-m4a") return ".m4a";
         if (media_type == "audio/aac") return ".aac";
         if (media_type == "audio/aiff" || media_type == "audio/x-aiff") return ".aiff";
+        if (media_type == "application/pdf") return ".pdf";
+        if (media_type == "video/mp4") return ".mp4";
+        if (media_type == "video/quicktime") return ".mov";
+        if (media_type == "video/webm") return ".webm";
         return "";
     }
 
-    static bool drawable(std::string_view media_type, std::string_view file = {}) {
-        return hanabi::artifact_policy::fetchable(media_type, file);
-    }
-    static std::string unsupported_reason(std::string_view media_type) {
-        return hanabi::artifact_policy::unsupported_reason(media_type);
-    }
 
     static Fetched run_fetch(const std::shared_ptr<api::Client>& c, const std::string& sessionId,
                              api::ArtifactRef ref) {
@@ -81,19 +97,19 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
             return out;
         }
         if (content.bytes.size() > api::disk_cache::kArtifactMaxBytes) {
-            out.error = "larger than 32 MB; open in the web app";
-            return out;
+            content.bytes.resize(static_cast<std::size_t>(api::disk_cache::kArtifactMaxBytes));
+            content.truncated = true;
         }
-        std::string type = ref.media_type;
+        // The bytes outrank the header where they carry a signature:
+        // production coerces active types away, and a video declared as
+        // audio would otherwise draw a player that can't play it.
+        std::string type = hanabi::artifact_sniff::media_type(content.bytes);
+        if (type.empty()) type = ref.media_type;
         if (type.empty() && hanabi::artifact_sniff::usable(content.media_type))
             type = content.media_type;
-        if (type.empty()) type = hanabi::artifact_sniff::media_type(content.bytes);
+        if (type.empty()) type = content.media_type;
         std::string file = ref.file;
         if (file.empty()) file = content.file_name;
-        if (!drawable(type, file)) {
-            out.error = type.empty() ? "unrecognised content" : unsupported_reason(type);
-            return out;
-        }
         const std::string target = api::disk_cache::artifact_path(
             ref.id, ref.version, file, extension_for(file, type));
         if (target.empty()) {
@@ -105,11 +121,17 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
             out.error = "could not be written to the cache";
             return out;
         }
+        if (content.truncated) {
+            std::ofstream side(partial_of(target), std::ios::trunc);
+            side << content.total_bytes << "\n";
+        }
         content.bytes.clear();
         out.ok = true;
         out.path = target;
         out.media_type = type;
         out.file_name = file;
+        out.truncated = content.truncated;
+        out.total_bytes = content.total_bytes;
         return out;
     }
 
@@ -122,6 +144,8 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
             slot.localPath = f.path;
             slot.mediaType = f.media_type;
             slot.fileName = f.file_name;
+            slot.truncated = f.truncated;
+            slot.totalBytes = f.total_bytes;
         } else {
             slot.failed = true;
             slot.transient = f.transient;
@@ -141,7 +165,7 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
         api::ArtifactRef& ref = m.artifact_mut();
         api::ArtifactFetch settled;
         std::string reason;
-        if (hanabi::artifact_policy::settle_without_fetch(ref, settled, reason)) {
+        if (hanabi::artifact_policy::settle_without_fetch(ref, app.artifactWanted.count(key_of(ref)) > 0, settled, reason)) {
             bool changed = false;
             if (settled == api::ArtifactFetch::Ready) {
                 if (ref.is_image() && m.image_path.empty()) {
@@ -171,6 +195,7 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
                 slot.localPath = known;
                 slot.mediaType = ref.media_type;
                 slot.fileName = ref.file;
+                slot.totalBytes = cached_total(known, &slot.truncated);
             } else if (app.client && app.client->supports_artifacts()) {
                 std::shared_ptr<api::Client> c = app.client;
                 const api::ArtifactRef copy = ref;
@@ -187,7 +212,9 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
         if (slot.failed) return mark(ref, api::ArtifactFetch::Unavailable, slot.failure);
         if (slot.localPath.empty()) return mark(ref, api::ArtifactFetch::Pending);
         ref.local_path = slot.localPath;
-        if (ref.media_type.empty()) ref.media_type = slot.mediaType;
+        ref.truncated = slot.truncated;
+        if (slot.totalBytes > ref.size_bytes) ref.size_bytes = slot.totalBytes;
+        if (!slot.mediaType.empty()) ref.media_type = slot.mediaType;
         if (ref.file.empty()) ref.file = slot.fileName;
         if (ref.is_image()) m.image_path = slot.localPath;
         return mark(ref, api::ArtifactFetch::Ready);

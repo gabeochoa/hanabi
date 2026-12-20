@@ -5272,9 +5272,11 @@ Result<ArtifactContent> AgentcloudClient::fetch_artifact(
     return fetch_artifact_with(session_id, ref, fresh.value);
 }
 
-Result<ArtifactContent> AgentcloudClient::fetch_artifact_with(
+bool AgentcloudClient::artifact_get(
     const std::string& session_id, const ArtifactRef& ref,
-    const std::string& tokenValue) {
+    const std::string& tokenValue, bool whole,
+    const std::function<bool(const char*, std::size_t)>& sink, int* status,
+    std::string* media_type, std::string* file_name, std::uint64_t* total_bytes) {
     const auto& cfg = auth_.config();
     httplib::Client client(("http://" + cfg.host).c_str());
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
@@ -5285,62 +5287,126 @@ Result<ArtifactContent> AgentcloudClient::fetch_artifact_with(
     std::string path = "/artifacts/" + agentcloud::percent_encode(ref.id) +
                        "/content?session=" +
                        agentcloud::percent_encode(session_id);
-    if (!ref.version.empty())
+    // A download omits the version and the path on purpose, as the
+    // reference's does: the latest whole artifact is what a person means
+    // by downloading it, not the one file a row happened to name.
+    if (!whole && !ref.version.empty())
         path += "&version=" + agentcloud::percent_encode(ref.version);
-    if (!ref.file.empty())
+    if (!whole && !ref.file.empty())
         path += "&path=" + agentcloud::percent_encode(ref.file);
-    constexpr std::uint64_t cap = disk_cache::kArtifactMaxBytes;
-    std::string body;
-    bool tooLarge = false;
+    bool answered = false;
+    *status = 0;
+    *total_bytes = 0;
     auto res = client.Get(
         path.c_str(), headers,
         [&](const httplib::Response& r) {
-            if (r.has_header("Content-Length")) {
-                const std::uint64_t declared =
+            answered = true;
+            *status = r.status;
+            if (r.has_header("Content-Length"))
+                *total_bytes =
                     std::strtoull(r.get_header_value("Content-Length").c_str(), nullptr, 10);
-                if (declared > cap) {
-                    tooLarge = true;
-                    return false;
-                }
-                body.reserve(static_cast<std::size_t>(declared));
+            *media_type = r.get_header_value("Content-Type");
+            if (const auto semi = media_type->find(';'); semi != std::string::npos)
+                media_type->erase(semi);
+            while (!media_type->empty() && media_type->back() == ' ') media_type->pop_back();
+            const std::string disposition = r.get_header_value("Content-Disposition");
+            if (const auto at = disposition.find("filename=\""); at != std::string::npos) {
+                const auto start = at + 10;
+                const auto end = disposition.find('"', start);
+                if (end != std::string::npos) *file_name = disposition.substr(start, end - start);
             }
             return true;
         },
         [&](const char* data, std::size_t n) {
-            if (body.size() + n > cap) {
-                tooLarge = true;
-                return false;
-            }
-            body.append(data, n);
-            return true;
+            // An error body isn't the artifact, whatever shape it has.
+            return *status == 200 ? sink(data, n) : false;
         });
-    if (tooLarge) {
-        auto r = Result<ArtifactContent>::failure("larger than 32 MB; open in the web app");
-        r.value.http_status = 413;
-        return r;
-    }
-    if (!res)
-        return Result<ArtifactContent>::failure(
-            "The artifact could not be reached.");
-    if (res->status != 200) {
-        auto r = Result<ArtifactContent>::failure(
-            "The artifact read answered " + std::to_string(res->status) + ".");
-        r.value.http_status = res->status;
-        return r;
-    }
+    (void)res;  // a sink that stops the read cancels it, which isn't a failure
+    return answered;
+}
+
+Result<ArtifactContent> AgentcloudClient::fetch_artifact_with(
+    const std::string& session_id, const ArtifactRef& ref,
+    const std::string& tokenValue) {
+    constexpr std::uint64_t cap = disk_cache::kArtifactMaxBytes;
     ArtifactContent out;
-    out.bytes = std::move(body);
-    out.media_type = res->get_header_value("Content-Type");
-    if (const auto semi = out.media_type.find(';'); semi != std::string::npos)
-        out.media_type.erase(semi);
-    while (!out.media_type.empty() && out.media_type.back() == ' ') out.media_type.pop_back();
-    const std::string disposition = res->get_header_value("Content-Disposition");
-    if (const auto at = disposition.find("filename=\""); at != std::string::npos) {
-        const auto start = at + 10;
-        const auto end = disposition.find('"', start);
-        if (end != std::string::npos) out.file_name = disposition.substr(start, end - start);
+    int status = 0;
+    const bool answered = artifact_get(
+        session_id, ref, tokenValue, false,
+        [&](const char* data, std::size_t n) {
+            if (out.bytes.size() + n <= cap) {
+                out.bytes.append(data, n);
+                return true;
+            }
+            // Keep the prefix and stop reading. The read used to be refused
+            // whole here, which left a large artifact with no preview, no
+            // download and nothing to do about either.
+            out.bytes.append(data, static_cast<std::size_t>(cap - out.bytes.size()));
+            out.truncated = true;
+            return false;
+        },
+        &status, &out.media_type, &out.file_name, &out.total_bytes);
+    if (!answered)
+        return Result<ArtifactContent>::failure("The artifact could not be reached.");
+    if (status != 200) {
+        auto r = Result<ArtifactContent>::failure(
+            "The artifact read answered " + std::to_string(status) + ".");
+        r.value.http_status = status;
+        return r;
     }
+    if (out.total_bytes > cap) out.truncated = true;
     return Result<ArtifactContent>::success(std::move(out));
+}
+
+Result<std::uint64_t> AgentcloudClient::download_artifact(const std::string& session_id,
+                                                           const ArtifactRef& ref,
+                                                           const std::string& dest) {
+    if (session_id.empty() || ref.id.empty() || dest.empty())
+        return Result<std::uint64_t>::failure("The artifact has no address.");
+    std::string auth_error;
+    auto token = auth_.get(&auth_error);
+    if (token.empty()) return Result<std::uint64_t>::failure(auth_error);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        std::uint64_t written = 0;
+        int status = 0;
+        std::string media, file;
+        std::uint64_t total = 0;
+        bool wrote = true;
+        {
+            std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+            if (!out) return Result<std::uint64_t>::failure("That folder couldn't be written to.");
+            const bool answered = artifact_get(
+                session_id, ref, token.value, true,
+                [&](const char* data, std::size_t n) {
+                    out.write(data, static_cast<std::streamsize>(n));
+                    written += n;
+                    wrote = static_cast<bool>(out);
+                    return wrote;
+                },
+                &status, &media, &file, &total);
+            out.close();
+            if (!answered) {
+                std::error_code ec;
+                std::filesystem::remove(dest, ec);
+                return Result<std::uint64_t>::failure("The artifact could not be reached.");
+            }
+        }
+        if (status == 200 && wrote && (total == 0 || written == total))
+            return Result<std::uint64_t>::success(written);
+        // A partial file with the right name is worse than no file.
+        std::error_code ec;
+        std::filesystem::remove(dest, ec);
+        if (status != 401 || attempt == 1)
+            return Result<std::uint64_t>::failure(
+                status == 200 ? "The download stopped before it finished."
+                              : "The artifact read answered " + std::to_string(status) + ".");
+        auth_.invalidate();  // the preview read's rule: one fresh credential
+        const auto fresh = auth_.get(&auth_error);
+        if (fresh.empty() || fresh.value == token.value)
+            return Result<std::uint64_t>::failure("The artifact read answered 401.");
+        token = fresh;
+    }
+    return Result<std::uint64_t>::failure("The artifact could not be reached.");
 }
 
 Result<Session> AgentcloudClient::get_session(const std::string& id) {

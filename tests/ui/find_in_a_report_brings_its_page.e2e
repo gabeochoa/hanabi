@@ -1,0 +1,34 @@
+# Cmd+F in an open report searches the report, not the transcript behind
+# it. The three needles sit pages apart, so Next has to measure and build a
+# page nobody has scrolled to, and Escape closes find before it closes the
+# file.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=long HANABI_OPEN=t1
+require_thread t1
+wait_frames 12
+click_text "long-report.md"
+expect_text_drawn "Long shadow report" within=160
+expect_no_text "zebra needle for batch 58"
+key CMD+F
+wait_frames 10
+assert_ui artifact_find_bar hidden=false
+expect_no_ui find_bar
+type "zebra needle"
+wait_frames 14
+expect_text "1 of 3"
+expect_text "zebra needle for batch 2"
+click_ui artifact_find_next
+wait_frames 14
+expect_text "2 of 3"
+expect_text_drawn "zebra needle for batch 30" within=60
+key CMD+G
+wait_frames 14
+expect_text "3 of 3"
+expect_text_drawn "zebra needle for batch 58" within=60
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_find_bar
+assert_ui artifact_preview hidden=false
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_preview

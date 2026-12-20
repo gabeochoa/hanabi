@@ -1,0 +1,46 @@
+# A PDF, a video, a database and a page: all four arrive coerced to
+# octet-stream, all four used to be a dead end, and none of them is faked
+# now. Each says what it is and offers the download, the save and the web
+# app. The download's bytes are compared to the fixture's, because a toast
+# only says the app thinks it worked.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=exits HANABI_OPEN=t1 HANABI_WEB_BASE_URL=https://web.example.test/chat HANABI_DOWNLOADS_TEST=/tmp/hanabi-exits-e2e HANABI_SAVE_FILE_TEST=/tmp/hanabi-exits-saved.db
+require_thread t1
+clean_test_path /tmp/hanabi-exits-e2e
+clean_test_path /tmp/hanabi-exits-saved.db
+wait_frames 12
+click_text "paper.pdf"
+expect_text_drawn "a PDF document" within=120
+expect_text "no PDF reader yet"
+expect_text "00000000"
+key ESCAPE
+wait_frames 6
+click_text "demo.mp4"
+expect_text_drawn "an MP4 video" within=120
+expect_text "no video player yet"
+key ESCAPE
+wait_frames 6
+click_text "page.html"
+expect_text_drawn "an HTML page" within=120
+expect_text "no web view yet"
+key ESCAPE
+wait_frames 6
+click_text "shadow.db"
+expect_text_drawn "a SQLite database" within=120
+expect_text "The first kilobyte"
+reset_link_opened
+click_ui artifact_open_web
+wait_frames 6
+expect_link_opened "https://web.example.test/chat/t1?dock=artifact:art-db:v1"
+click_ui artifact_download
+wait_frames 20
+expect_text "Downloaded shadow.db"
+expect_same_file /tmp/hanabi-exits-e2e/shadow.db tests/fixtures/artifacts/shadow.db
+click_ui artifact_download
+wait_frames 20
+expect_text "Downloaded shadow 2.db"
+expect_same_file "/tmp/hanabi-exits-e2e/shadow 2.db" tests/fixtures/artifacts/shadow.db
+click_ui artifact_save
+wait_frames 20
+expect_text "Saved hanabi-exits-saved.db"
+expect_same_file /tmp/hanabi-exits-saved.db tests/fixtures/artifacts/shadow.db

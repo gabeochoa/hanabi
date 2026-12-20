@@ -1,7 +1,7 @@
 # Cmd+click an artifact row opens the artifact on the web app's own page for
 # it -- the session with the artifact docked beside its transcript, at the
 # row's version (the reference's 0.8.9; the reference's `?dock=artifact:<id>:<v>`). A
-# plain click opens nothing on the web.
+# plain click opens the artifact in the app instead, and nothing on the web.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_ARTIFACT_DEMO=1 HANABI_OPEN=t1 HANABI_WEB_BASE_URL=https://web.example.test/chat
@@ -13,6 +13,9 @@ reset_link_opened
 click_top_ui artifact_head
 wait_frames 6
 expect_link_opened ""
+assert_ui artifact_preview hidden=false
+key ESCAPE
+wait_frames 6
 
 hold_modifier ctrl
 click_top_ui artifact_head

@@ -99,7 +99,12 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             app.paletteIndex = 0;
             break;
         case Command::FindInThread:
-            if (app.pane().openSession) {
+            // An open artifact owns Cmd+F. Searching the transcript behind
+            // a report would count matches nobody can see.
+            if (!app.viewerImagePath.empty()) {
+                app.viewerFindOpen = true;
+                app.viewerFindFocusPending = true;
+            } else if (app.pane().openSession) {
                 app.pane().findOpen = true;
                 app.pane().findFocusPending = true;
                 // The reference's newest-first open: every Cmd+F starts the
@@ -112,10 +117,12 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             }
             break;
         case Command::FindNext:
-            if (app.pane().findOpen) ++app.requestFindStep;
+            if (!app.viewerImagePath.empty() && app.viewerFindOpen) ++app.viewerFindStep;
+            else if (app.pane().findOpen) ++app.requestFindStep;
             break;
         case Command::FindPrevious:
-            if (app.pane().findOpen) --app.requestFindStep;
+            if (!app.viewerImagePath.empty() && app.viewerFindOpen) --app.viewerFindStep;
+            else if (app.pane().findOpen) --app.requestFindStep;
             break;
         case Command::SearchThreads:
             // The six-row modal is deleted, not rebuilt: this chord opens

@@ -1140,8 +1140,26 @@ struct AppComponent : public afterhours::BaseComponent {
 
     std::string viewerImagePath;
     std::string viewerImageName;
-    std::string viewerPreviewKind;  // "" an image; "csv" / "archive" a preview of the file at viewerImagePath
+    std::string viewerPreviewKind;  // "" a picture; "document" the file at viewerImagePath
     std::uint64_t viewerPreviewBytes = 0;
+    // Which artifact the viewer holds, so its exits can ask for the whole
+    // file and its web door can point at the right page. Empty for a picture
+    // that came from a message's own Markdown, which has no artifact behind
+    // it and keeps the exits a local file has.
+    std::string viewerSessionId;
+    api::ArtifactRef viewerArtifact;
+    std::string viewerWebUrl;
+    bool viewerTruncated = false;
+    // Rows a reader has asked for (artifact_policy.h), and the one whose
+    // preview opens as soon as its bytes land.
+    std::set<std::string> artifactWanted;
+    std::string artifactOpenKey;
+    // Find in the open artifact, independent of transcript find. The query
+    // and its matches live with the viewer; these are the parts the command
+    // and Escape systems have to reach.
+    bool viewerFindOpen = false;
+    bool viewerFindFocusPending = false;
+    int viewerFindStep = 0;
     long long viewerFocusBefore = -1;
     long long viewerOpenerEntity = -1;
     long long viewerBackdropEntity = -1;
