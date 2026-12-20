@@ -15,6 +15,7 @@
 
 #include <cctype>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -210,6 +211,23 @@ inline float spinner_angle(double seconds, bool reduce_motion = false) {
     double turn = std::fmod(seconds / kSpinnerPeriodSeconds, 1.0);
     if (turn < 0.0) turn += 1.0;
     return -90.0f + static_cast<float>(turn * 360.0);
+}
+
+// Element icons the atlas doesn't honestly carry. Calendar was a clock,
+// person was a hand, warning and error shared a no-entry sign, and
+// delete, edit, undo and reopen all drew the same X.
+enum class Icon { Calendar, Person, Warning, Error, Delete, Edit, Undo, Reopen };
+
+inline std::optional<Icon> drawn_icon(std::string_view name) {
+    if (name == "calendar") return Icon::Calendar;
+    if (name == "person" || name == "user" || name == "owner") return Icon::Person;
+    if (name == "warning" || name == "alert") return Icon::Warning;
+    if (name == "error" || name == "failed") return Icon::Error;
+    if (name == "delete" || name == "trash" || name == "remove") return Icon::Delete;
+    if (name == "edit" || name == "pencil") return Icon::Edit;
+    if (name == "undo") return Icon::Undo;
+    if (name == "reopen" || name == "restore" || name == "retry") return Icon::Reopen;
+    return std::nullopt;
 }
 
 }  // namespace hanabi::status_glyph

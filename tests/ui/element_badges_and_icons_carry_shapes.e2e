@@ -1,0 +1,21 @@
+# Badges were text on a tint with a border the reference doesn't have, and
+# half the icon table drew the wrong picture: calendar a clock, person a
+# hand, and delete, edit, undo and reopen all the same X.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ELEMENTS_TREE=icons HANABI_OPEN=relementtree
+
+require_thread relementtree
+wait_frames 16
+assert_any_ui element_badge_glyph_check_circle hidden=false
+assert_any_ui element_badge_glyph_disc_check hidden=false
+assert_any_ui element_badge_glyph_clock hidden=false
+assert_any_ui element_badge_glyph_x_circle hidden=false
+assert_any_ui element_badge_glyph_slash_circle hidden=false
+assert_any_ui element_badge_glyph_bang hidden=false
+assert_any_ui element_badge_glyph_ring hidden=false
+assert_any_ui element_icon_delete hidden=false
+assert_any_ui element_icon_edit hidden=false
+assert_any_ui element_icon_undo hidden=false
+assert_any_ui element_icon_reopen hidden=false
+assert_any_ui element_spinner_mark hidden=false

@@ -735,6 +735,11 @@ capture_sized 170_messages_backdrop_light "1024 x 1750" "$MSG_LIGHT" HANABI_WIN_
 capture_sized 171_messages_work_dark "1024 x 1750" "$MSG_WORK_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
 capture_sized 172_messages_work_light "1024 x 1750" "$MSG_WORK_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
 
+# Marks carry shapes: element badges and icons, and a durable screenshot
+# that shows itself in the bubble beside a PDF that wears its page.
+capture 173_element_marks_dark "$NOTABS_DARK" HANABI_ELEMENTS_TREE=icons HANABI_OPEN=relementtree
+capture 174_durable_attachments_dark "$NOTABS_DARK" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rattach
+
 listing && exit 0
 
 echo

@@ -59,6 +59,10 @@ inline std::unordered_map<std::string, RowMarkSeen>& row_marks_seen() {
     static std::unordered_map<std::string, RowMarkSeen> m;
     return m;
 }
+inline std::unordered_map<std::string, RowMarkSeen>& header_marks_seen() {
+    static std::unordered_map<std::string, RowMarkSeen> m;
+    return m;
+}
 // At the start of a drawn frame: the clock moves.
 inline void mm3_advance(double dt) {
     auto& m = mm3_motion();

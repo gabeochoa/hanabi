@@ -1,0 +1,16 @@
+# MM3 stopped at the sidebar rows. The pane header bypassed the shared
+# mark for a running thread -- the one state you'd most want the face
+# for -- an idle thread got no mark at all, and the shelf faces were
+# dead code with no caller.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t5"],"active_tab":"t5","theme":"dark","icon_set":"mm3"}
+
+wait_frames 20
+assert_any_ui sv_icon_mm3_home hidden=false
+assert_any_ui sv_icon_mm3_blocked hidden=false
+set_session_state t5 running
+expect_header_mm3 t5 blink blink
+set_session_state t5 idle
+expect_header_mm3 t5 still smile
+set_session_state t5 asking
+expect_header_mm3 t5 angry wave

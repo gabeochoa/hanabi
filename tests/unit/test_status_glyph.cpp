@@ -80,6 +80,17 @@ int main() {
     CHECK(std::fabs(sg::spinner_angle(1.25) - sg::spinner_angle(0.25)) < 0.01f);
     CHECK(sg::spinner_angle(0.4, true) == sg::spinner_angle(0.0));
 
+    // Four verbs, four pictures. They all drew an X.
+    std::set<sg::Icon> icons;
+    for (const char* name : {"delete", "edit", "undo", "reopen", "calendar",
+                             "person", "warning", "error"}) {
+        const auto icon = sg::drawn_icon(name);
+        CHECK(icon.has_value());
+        if (icon) icons.insert(*icon);
+    }
+    CHECK(icons.size() == 8);
+    CHECK(!sg::drawn_icon("search"));  // the atlas carries it honestly
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

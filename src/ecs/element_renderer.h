@@ -569,29 +569,57 @@ inline float Renderer::badge(const std::string& label, const std::string& tone,
                              Place at, Color ground, float* width_out) {
     const std::string text = words_of(label);
     const float px = theme::type::XS;
-    const float w =
-        std::ceil(theme::text_px(text, px, Weight::SemiBold)) + 16.0f;
+    // The reference's status pill: a 10pt shape, a 4 gap, caption
+    // semibold, 7 either side, the tone at 18% and no border. It was text
+    // on a tint with a border the reference doesn't have, so status read
+    // by colour alone.
+    const float text_w = std::ceil(theme::text_px(text, px, Weight::SemiBold));
+    const float w = 7.0f + 10.0f + 4.0f + text_w + 7.0f;
     if (width_out) *width_out = w;
     const float h = 18.0f;
     if (!drawing() || at.parent == nullptr) return h;
     const Color c = tone_color(tone);
-    const Color fill = tint(c, 0.16f, ground);
+    const Color fill = tint(c, 0.18f, ground);
+    const Color ink = ink_on(c, fill);
+    const auto shape = hanabi::status_glyph::for_badge(text, tone);
     auto cfg = ComponentConfig{}
-                   .with_label(text)
                    .with_size(ComponentSize{pixels(w), pixels(h)})
-                   .with_text_inset(0.0f, 0.0f)
+                   .with_flex_direction(FlexDirection::Row)
+                   .with_flex_wrap(FlexWrap::NoWrap)
+                   .with_align_items(AlignItems::Center)
+                   .with_padding(Padding{.right = pixels(7), .left = pixels(7)})
                    .with_custom_background(fill)
-                   .with_border(tint(c, 0.40f, ground), pixels(1.0f))
-                   .with_corner_radius(9.0f)
-                   .with_custom_text_color(ink_on(c, fill))
-                   .with_font_size(px)
-                   .with_font_weight(Weight::SemiBold)
-                   .with_alignment(TextAlignment::Center)
-                   .with_debug_name("element_badge");
+                   .with_roundness(1.0f)
+                   .with_debug_name("element_badge_pill");
     if (at.top || at.left)
         cfg = cfg.with_margin(
             Margin{.top = pixels(at.top), .left = pixels(at.left)});
-    div(*ctx_, mk(*at.parent, next_id_++), cfg);
+    Entity& pill = div(*ctx_, mk(*at.parent, next_id_++), cfg).ent();
+    div(*ctx_, mk(pill, 1),
+        ComponentConfig{}
+            .with_label(" ")
+            .with_size(ComponentSize{pixels(10), pixels(10)})
+            .with_margin(Margin{.right = pixels(4)})
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_on_draw_fg([shape, ink, fill](RectangleType r) {
+                hanabi::status_glyph::draw(shape, r.x + r.width * 0.5f,
+                                           r.y + r.height * 0.5f, 10.0f, ink,
+                                           fill);
+            })
+            .with_debug_name(std::string("element_badge_glyph_") +
+                             hanabi::status_glyph::name_of(shape)));
+    div(*ctx_, mk(pill, 2),
+        ComponentConfig{}
+            .with_label(text)
+            .with_size(ComponentSize{pixels(text_w), pixels(h)})
+            .with_text_inset(0.0f, 0.0f)
+            .with_transparent_bg()
+            .with_custom_text_color(ink)
+            .with_font_size(px)
+            .with_font_weight(Weight::SemiBold)
+            .with_alignment(TextAlignment::Left)
+            .with_debug_name("element_badge"));
     return h;
 }
 
@@ -604,19 +632,15 @@ inline float Renderer::icon(const std::string& name, Color ink, float px,
     if (!drawing() || at.parent == nullptr) return px;
     static const std::map<std::string, std::string> kAtlas = {
         {"archive", "archive"},
-        {"calendar", "clock"},
         {"clock", "clock"},
         {"close", "close"},
         {"info", "info"},
         {"search", "search"},
         {"success", "check_circle"},
         {"check", "check_circle"},
-        {"warning", "blocked"},
-        {"error", "blocked"},
         {"network", "network"},
         {"folder", "folder_grid"},
         {"team", "subagents"},
-        {"person", "hand"},
         {"wrench", "gear"},
         {"server", "node"},
         {"message", "chat_bubbles"},
@@ -676,10 +700,65 @@ inline float Renderer::icon(const std::string& name, Color ink, float px,
                 afterhours::draw_circle_lines(
                     static_cast<int>(cx), static_cast<int>(cy), s * 1.4f, ink);
                 afterhours::draw_circle_v(afterhours::vec2{cx, cy}, 2.0f, ink);
-            } else if (name == "delete" || name == "edit" || name == "undo" ||
-                       name == "reopen") {
-                line(cx - s, cy - s, cx + s, cy + s);
-                line(cx + s, cy - s, cx - s, cy + s);
+            } else if (const auto drawn = hanabi::status_glyph::drawn_icon(name)) {
+                using I = hanabi::status_glyph::Icon;
+                const float u = s / 5.0f;
+                const auto l = [&](float x1, float y1, float x2, float y2) {
+                    line(cx + x1 * u, cy + y1 * u, cx + x2 * u, cy + y2 * u);
+                };
+                switch (*drawn) {
+                    case I::Calendar:
+                        afterhours::draw_rectangle_lines_ex(
+                            RectangleType{cx - 6 * u, cy - 5 * u, 12 * u, 11 * u}, 1.5f, ink);
+                        l(-6, -1.5f, 6, -1.5f);
+                        l(-3.4f, -7, -3.4f, -3.4f);
+                        l(3.4f, -7, 3.4f, -3.4f);
+                        afterhours::draw_circle_v(afterhours::vec2{cx, cy + 2.4f * u}, 1.4f * u, ink);
+                        break;
+                    case I::Person:
+                        afterhours::draw_ring_segment(cx, cy - 3.2f * u, 2.2f * u, 3.4f * u, 0, 360, 24, ink);
+                        afterhours::draw_ring_segment(cx, cy + 7.0f * u, 5.2f * u, 6.4f * u, 200, 340, 24, ink);
+                        break;
+                    case I::Warning:
+                        l(0, -6.4f, 6.4f, 5.2f);
+                        l(6.4f, 5.2f, -6.4f, 5.2f);
+                        l(-6.4f, 5.2f, 0, -6.4f);
+                        l(0, -2.2f, 0, 1.6f);
+                        afterhours::draw_circle_v(afterhours::vec2{cx, cy + 3.6f * u}, 1.0f * u, ink);
+                        break;
+                    case I::Error:
+                        hanabi::status_glyph::draw(hanabi::status_glyph::Shape::XCircle,
+                                                   cx, cy, r.width * 0.78f, ink, ink);
+                        break;
+                    case I::Delete:
+                        l(-6, -4.6f, 6, -4.6f);
+                        l(-2.2f, -6.4f, 2.2f, -6.4f);
+                        l(-4.6f, -4.6f, -3.8f, 6.2f);
+                        l(4.6f, -4.6f, 3.8f, 6.2f);
+                        l(-3.8f, 6.2f, 3.8f, 6.2f);
+                        l(-1.6f, -1.6f, -1.4f, 3.6f);
+                        l(1.6f, -1.6f, 1.4f, 3.6f);
+                        break;
+                    case I::Edit:
+                        l(-4.6f, 4.6f, 3.6f, -3.6f);
+                        l(-2.4f, 6.4f, 5.8f, -1.8f);
+                        l(3.6f, -3.6f, 5.8f, -1.8f);
+                        l(-4.6f, 4.6f, -6.2f, 6.6f);
+                        l(-6.2f, 6.6f, -2.4f, 6.4f);
+                        break;
+                    case I::Undo:
+                    case I::Reopen: {
+                        // A circular arrow. Undo turns back to the left;
+                        // reopen comes round the other way.
+                        const float d = *drawn == I::Undo ? -1.0f : 1.0f;
+                        afterhours::draw_ring_segment(
+                            cx, cy + 0.6f * u, 4.6f * u, 5.9f * u,
+                            -60.0f, 240.0f, 28, ink);
+                        l(d * 5.9f, -4.8f, d * 1.8f, -4.8f);
+                        l(d * 5.9f, -4.8f, d * 5.9f, -0.8f);
+                        break;
+                    }
+                }
             } else {
                 afterhours::draw_circle_lines(static_cast<int>(cx),
                                               static_cast<int>(cy), s, ink);
