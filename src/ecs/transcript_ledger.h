@@ -38,8 +38,8 @@
 // the row clamped into the list.
 //
 // Pure: no afterhours, no api types. Messages reach it through callbacks
-// (classify, measure, id_of), so a test drives it with integers and a fake
-// ruler. The transcript system owns one ledger per pane slot.
+// (classify, measure, and id_of at sync time), so a test drives it with
+// integers and a fake ruler. The transcript system owns one ledger per pane slot.
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
@@ -498,8 +498,14 @@ class TranscriptLedger {
     // exactly where the gesture asked in exact space rather than where an
     // estimate happened to put a row. Bounded search: a jump into deep
     // history finds no exact row nearby and anchors on the estimate.
-    template <class IdOf>
-    Anchor anchor_at(float scrollY, IdOf&& id_of) const {
+    //
+    // The id comes from the ledger's own keys, never from the caller's
+    // message list. The caller anchors after the loader has already
+    // prepended or replaced that list and before sync() applies the change,
+    // so its row N is a different message from the ledger's row N exactly
+    // when the anchor matters most: labelling the old row with the new
+    // list's id sent a load-older reader to the top of history.
+    Anchor anchor_at(float scrollY) const {
         Anchor a;
         if (rows_.empty()) return a;
         a.row = visible_row_at(scrollY);
@@ -512,7 +518,7 @@ class TranscriptLedger {
             }
         }
         a.offset = scrollY - index_.prefix(a.row);
-        a.id = id_of(a.row);
+        if (a.row < keys_.size()) a.id = keys_[a.row];
         return a;
     }
     // Where `a` is now: by id, else by its remembered row shifted by what the

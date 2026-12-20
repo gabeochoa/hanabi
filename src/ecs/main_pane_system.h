@@ -5332,7 +5332,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // rollup is a negative offset into row 0, never clamped away.
         model::Anchor anchor = led.rows() == 0
                                    ? model::Anchor{}
-                                   : led.anchor_at(scrollYIn - ledgerOriginY, id_of);
+                                   : led.anchor_at(scrollYIn - ledgerOriginY);
 
         // Whether a Tool-role message is one the pile loop absorbs: the
         // sequential build consumed spawn, delivery, compaction and one-line
@@ -5687,7 +5687,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     // Handled by the bottom pin below (the latch re-arms).
                 } else {
                     const float want = jumpTop ? 0.0f : sv.scroll_offset.y + delta;
-                    anchor = led.anchor_at(want - ledgerOriginY, id_of);
+                    anchor = led.anchor_at(want - ledgerOriginY);
                     s_scrollOverride = true;
                 }
                 // Scrolling up by hand means "stop following the bottom", the
@@ -5704,7 +5704,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             std::vector<std::int64_t> stamps;
             stamps.reserve(msgs.size());
             for (const auto& m : msgs) stamps.push_back(m.created_at);
-            const auto here = led.anchor_at(curOffset - ledgerOriginY, id_of);
+            const auto here = led.anchor_at(curOffset - ledgerOriginY);
             const auto target = hanabi::day_jump::target(
                 stamps, static_cast<int>(here.row), delta, [](std::int64_t at) {
                     const std::time_t t = static_cast<std::time_t>(at);

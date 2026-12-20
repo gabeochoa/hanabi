@@ -484,7 +484,7 @@ static void test_a_huge_pile_is_crossed_by_its_span() {
     // Anchor at the pile's tail end (a y inside its last pixels) resolves to
     // the lead, not a follower, and the rows after it.
     const float yEnd = led.top_of(200) + led.geom(200).total() - 1.0f;
-    Anchor mid = led.anchor_at(yEnd, [&](std::size_t i) { return t.id_of(i); });
+    Anchor mid = led.anchor_at(yEnd);
     CHECK(mid.row == 200);
     c = frame(led, t, mut, f, mid, 600.0f, &w);
     CHECK(c.visited < 80);
@@ -660,7 +660,7 @@ static void test_pile_boundary_regressions() {
                                        [&](std::size_t i) { return h.measure(i, 700.0f); });
     CHECK(led2.counters().rows_visited <= 6);
     CHECK(w2.last == h.msgs.size());
-    Anchor back = led2.anchor_at(150.0f, [&](std::size_t i) { return h.id_of(i); });
+    Anchor back = led2.anchor_at(150.0f);
     CHECK(back.row == 4001);
 
     // Prepend that joins a tool run: the old lead becomes a follower and
@@ -869,7 +869,7 @@ static void test_slack_above_and_below_keep_the_edges_honest() {
     led.set_slack_below(28.0f);   // the trailing pad
     // HOME: the viewport top sits ABOVE row 0 by the panel's height, not at
     // row 0 -- the panel is on screen.
-    a = led.anchor_at(-44.0f, [&](std::size_t i) { return t.id_of(i); });
+    a = led.anchor_at(-44.0f);
     CHECK(a.row == 0 && std::fabs(a.offset + 44.0f) < 0.01f);
     frame(led, t, mut, f, a, viewH, &w);
     CHECK(std::fabs(w.viewport_top + 44.0f) < 0.01f);
@@ -898,7 +898,7 @@ static void test_slack_above_and_below_keep_the_edges_honest() {
     frame(led, t, mut, f, follow, viewH, &w);
     CHECK(std::fabs(led.scroll_for(follow, viewH) - s1) < 0.01f);
     // A wheel notch up from the bottom moves by exactly the notch.
-    Anchor up = led.anchor_at(s1 - 30.0f, [&](std::size_t i) { return t.id_of(i); });
+    Anchor up = led.anchor_at(s1 - 30.0f);
     frame(led, t, mut, f, up, viewH, &w);
     CHECK(std::fabs(led.scroll_for(up, viewH) - (s1 - 30.0f)) < 0.01f);
 }
@@ -1024,6 +1024,54 @@ static void test_the_ledgers_hold_every_visible_pane() {
     CHECK(ledgers.slot("thread-0", 1).slack_below() == 100.0f);
 }
 
+// The caller's order, which the hand-set anchor above never exercised: the
+// loader changes the message list first, the transcript anchors against the
+// OLD ledger, and only then does sync() apply the change. Reading the id
+// from the new list at the old row labelled the reader's row with a newly
+// loaded message, and resolve() dutifully found it at the top of history.
+static void test_an_anchor_taken_before_sync_names_the_old_row() {
+    std::printf("test_an_anchor_taken_before_sync_names_the_old_row\n");
+    const float viewH = 600.0f;
+    const LedgerFacts f = facts_at(700.0f);
+    FakeThread t;
+    for (int i = 0; i < 200; ++i)
+        t.msgs.push_back({"m" + std::to_string(i), 1, 100.0f});
+    TranscriptLedger led;
+    Anchor start;
+    LedgerWindow w;
+    frame(led, t, reset_mut(1), f, start, viewH, &w);
+    // Visit the middle so the row the reader ends on is exact.
+    Anchor middle;
+    middle.id = "m100";
+    middle.row = 100;
+    middle.offset = 12.0f;
+    TranscriptMutation mut = reset_mut(1);
+    frame(led, t, mut, f, middle, viewH, &w);
+    const float scroll = led.scroll_for(middle, viewH);
+
+    // A load-older page lands in the list. The ledger still holds 200 rows.
+    std::vector<FakeThread::Msg> older;
+    for (int i = 0; i < 50; ++i)
+        older.push_back({"old" + std::to_string(i), 1, 100.0f});
+    t.msgs.insert(t.msgs.begin(), older.begin(), older.end());
+    Anchor held = led.anchor_at(scroll);
+    CHECK(held.id == "m100");  // not t.msgs[100], which is now m50
+    mut = TranscriptMutation{1, 2, TranscriptMutationKind::Prepend, 0, 50};
+    frame(led, t, mut, f, held, viewH, &w);
+    CHECK(led.resolve(held) == 150);
+    CHECK(std::fabs(led.scroll_for(held, viewH) - (led.top_of(150) + 12.0f)) < 0.01f);
+
+    // Deletions above the reader arrive as a reset, through the same door.
+    const float before = led.scroll_for(held, viewH);
+    t.msgs.erase(t.msgs.begin(), t.msgs.begin() + 80);
+    Anchor again = led.anchor_at(before);
+    CHECK(again.id == "m100");
+    mut = TranscriptMutation{2, 3, TranscriptMutationKind::Reset, 0, 0};
+    frame(led, t, mut, f, again, viewH, &w);
+    CHECK(led.resolve(again) == 70);
+    CHECK(std::fabs(led.scroll_for(again, viewH) - (led.top_of(70) + 12.0f)) < 0.01f);
+}
+
 int main() {
     test_pinned_bottom_top_is_the_clamped_top_not_the_total();
     std::printf("=== test_transcript_ledger ===\n");
@@ -1044,6 +1092,7 @@ int main() {
     test_classified_beyond_reindex_saturates();
     test_an_unchanged_frame_reuses_its_window();
     test_the_ledgers_hold_every_visible_pane();
+    test_an_anchor_taken_before_sync_names_the_old_row();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;
