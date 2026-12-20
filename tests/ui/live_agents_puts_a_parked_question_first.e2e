@@ -1,0 +1,34 @@
+# Live Agents: every running agent plus every agent parked on a person,
+# needs you first, Answer only where a question is really parked, and a
+# clock that says when a thread was last active rather than inventing a run
+# start the catalog doesn't carry.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_TEST_OVERLAY=palette HANABI_ASK_DEMO=1
+
+wait_frames 30
+click_ui palette_input
+type "live agents"
+wait_frames 10
+expect_text "Live Agents"
+key DOWN
+wait_frames 4
+key ENTER
+wait_frames 12
+assert_ui live_agents_panel hidden=false
+expect_text "Needs you"
+assert_ui live_agent_t2_answer hidden=false
+expect_text "Running"
+expect_text "active"
+# A dead run isn't live however much it wants a look.
+expect_no_ui live_agent_r9
+expect_no_ui live_agent_t3
+
+click_ui live_agent_t2_answer
+wait_frames 16
+require_thread t2
+assert_ui live_agents_panel hidden=false
+expect_text "The agent is asking"
+click_ui live_agents_close
+wait_frames 8
+expect_no_ui live_agents_panel

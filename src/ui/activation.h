@@ -10,6 +10,7 @@ enum class Intent {
     Ask,
     ListCursor,
     ContextMenu,
+    BoardPanel,
 };
 
 struct Surfaces {
@@ -26,6 +27,7 @@ struct Surfaces {
     bool slashMenu = false;
     bool picker = false;
     bool askFocused = false;
+    bool boardPanel = false;  // a floating board holding the keyboard
 };
 
 inline Intent resolve(const Surfaces& s) {
@@ -37,6 +39,7 @@ inline Intent resolve(const Surfaces& s) {
     if (s.recordingShortcut) return Intent::None;
     if (s.shortcuts) return Intent::None;
     if (s.auth) return Intent::None;
+    if (s.boardPanel) return Intent::BoardPanel;
     if (s.settings) return Intent::Settings;
     if (s.find) return Intent::None;
     if (s.slashMenu) return Intent::None;
@@ -54,6 +57,7 @@ inline const char* intent_name(Intent i) {
         case Intent::Ask: return "ask";
         case Intent::ListCursor: return "list_cursor";
         case Intent::ContextMenu: return "context_menu";
+        case Intent::BoardPanel: return "board_panel";
     }
     return "none";
 }

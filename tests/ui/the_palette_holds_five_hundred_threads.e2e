@@ -4,10 +4,10 @@
 # env: HANABI_STRESS_SESSIONS=500 HANABI_TEST_OVERLAY=palette
 
 wait_frames 30
-# 698 after notifications and menus: commands now come from the menu
-# itself, and the Notifications rows join settings_catalog::kRows. Nine
-# visible is sheet 06's cap.
-expect_text "9 of 698"
+# 700 after notifications, menus and the two floating boards: commands
+# come from the menu itself, so Catch Up and Live Agents joined the
+# palette by joining View. Nine visible is sheet 06's cap.
+expect_text "9 of 700"
 expect_text "New conversation"
 assert_ui palette_row_8 hidden=false
 expect_no_ui palette_row_9

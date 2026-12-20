@@ -251,12 +251,12 @@ static void test_archive_current_conversation_ships_without_a_key() {
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{W, CommandModifier},
                     bindings).ok);
     // Archive and Report a Bug ship unassigned as the reference has them;
-    // About and the Companion pair have no chord to copy, and the search
-    // panel gave Cmd+Shift+F to Capture.
+    // About and the Companion pair have no chord to copy, the search panel
+    // gave Cmd+Shift+F to Capture, and neither board earned a chord.
     int unassigned = 0;
     for (const auto& item : kDefinitions)
         if (unassigned_by_default(item.command)) ++unassigned;
-    CHECK(unassigned == 6);
+    CHECK(unassigned == 8);
     CHECK(unassigned_by_default(Command::ReportBug));
 }
 

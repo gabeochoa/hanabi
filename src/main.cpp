@@ -81,6 +81,7 @@
 #include "ecs/catalog_board_data.h"
 #include "ecs/command_system.h"
 #include "ecs/palette_system.h"
+#include "ecs/catalog_board_panels.h"
 #include "ecs/view_editor.h"
 #include "ecs/arrow_system.h"
 #include "ecs/bulk_select_system.h"
@@ -752,6 +753,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<ecs::CompanionContainerSystem>());
     sm.register_update_system(std::make_unique<ecs::CompanionSystem>());
     sm.register_update_system(std::make_unique<ecs::NewThreadSystem>());
+    sm.register_update_system(std::make_unique<ecs::CatalogBoardPanelsSystem>());
     sm.register_update_system(std::make_unique<ecs::PaletteSystem>());
     sm.register_update_system(std::make_unique<ecs::RenameModalSystem>());
     sm.register_update_system(std::make_unique<ecs::ViewEditorSystem>());

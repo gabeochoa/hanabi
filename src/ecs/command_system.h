@@ -447,6 +447,24 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             // was a chord two apps disagreed about.
             open_bug_report(app, "capture");
             break;
+        case Command::CatchUp:
+            // The command is disabled while the queue is empty, and this
+            // re-checks so a stale chord can't open an empty board. A walk
+            // already under way keeps its place; a fresh open starts one.
+            if (catch_up_holds_data(app)) {
+                if (!app.boards.catchOpen) app.boards.walk.start();
+                app.boards.catchOpen = true;
+                app.boards.catchKeyboard = true;
+                app.boards.liveKeyboard = false;
+            }
+            break;
+        case Command::LiveAgents:
+            if (live_agents_holds_data(app)) {
+                app.boards.liveOpen = true;
+                app.boards.liveKeyboard = true;
+                app.boards.catchKeyboard = false;
+            }
+            break;
         case Command::Count:
             break;
         default: {
@@ -542,6 +560,10 @@ struct System : afterhours::System<> {
             enable(C::SelectPreviousWorkspace,
                    app->workspaces.valid(app->workspaces.previousIndex) &&
                        app->workspaces.previousIndex != app->workspaces.activeIndex);
+            // A board with nothing in it isn't a command that can act, so
+            // the menu greys it and the palette leaves it out entirely.
+            enable(C::CatchUp, catch_up_holds_data(*app));
+            enable(C::LiveAgents, live_agents_holds_data(*app));
             const auto shelves = Settings::get().saved_views().shelves();
             for (int slot = 1; slot <= 9; ++slot)
                 enable(hanabi::shortcuts::command_for_view_slot(slot),
