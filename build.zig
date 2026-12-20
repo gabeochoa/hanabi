@@ -623,6 +623,24 @@ pub fn build(b: *std.Build) void {
     const rm = command(b, &.{"output/hanabi.exe"}, b.getInstallStep());
     rm.setEnvironmentVariable("HANABI_BACKEND", "mock");
     run_mock.dependOn(&rm.step);
+    // The live review run, and the one step here that refuses rather than
+    // degrading. `run` falls back to the mock when the socket backend
+    // isn't configured, which keeps the zero-config default working and
+    // makes a review against sample data look exactly like a review
+    // against the real thing. This step checks the HANABI_AC_* environment
+    // the client already reads, names whatever is missing or unusable, and
+    // only then launches -- with the socket backend selected outright, so
+    // neither the shell nor a stored token can quietly pick another one.
+    // No deployment value lives in the graph or the script; the contract is
+    // docs/SERVER_API.md section 5.1. The check is its own node so this
+    // graph fails on it as early as a graph can, but the compiles are
+    // shared with every other step, so `make agc` runs the same check
+    // before it hands over to zig at all.
+    const agc = b.step("agc", "Build, then run the app against the live socket backend from the HANABI_AC_* environment (refuses rather than falling back to the mock)");
+    const agc_check = command(b, &.{ "bash", "scripts/run_agc.sh", "--check" }, null);
+    const agc_run = command(b, &.{ "bash", "scripts/run_agc.sh" }, b.getInstallStep());
+    agc_run.step.dependOn(&agc_check.step);
+    agc.dependOn(&agc_run.step);
 
     // ---- tests: one executable each, installed under output/tests/ ----------
     var installed = std.StringHashMap(*std.Build.Step).init(b.allocator);

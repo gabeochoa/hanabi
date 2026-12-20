@@ -53,9 +53,22 @@ clean-all:
 	@echo "make clean-all -> rm -rf .zig-cache output"
 	@rm -rf .zig-cache output
 
+# `agc` forwards like the rest, with one thing in front of it. The live
+# socket backend needs the HANABI_AC_* environment, and the build graph
+# can't refuse on it before compiling: the compiles are shared with every
+# step, so gating them would make a plain build demand a live configuration
+# too. Checking here is what lets a missing variable cost a second instead
+# of a full build followed by a refusal. This rule builds nothing; the
+# script owns the check and build.zig still owns the graph, which re-checks
+# before it launches.
+agc:
+	@bash scripts/run_agc.sh --check
+	@echo "make $@ -> $(ZIG) build $@ $(ZIG_FLAGS)"
+	@$(ZIG) build $@ $(ZIG_FLAGS)
+
 # Anything else is a build.zig step of the same name.
 %:
 	@echo "make $@ -> $(ZIG) build $@ $(ZIG_FLAGS)"
 	@$(ZIG) build $@ $(ZIG_FLAGS)
 
-.PHONY: all output clean clean-all
+.PHONY: all output clean clean-all agc
