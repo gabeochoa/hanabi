@@ -63,6 +63,24 @@ struct SavedView {
     // in the registry and start hidden, which is what the "N hidden" line
     // counts; a stored record for one of them is never taken away.
     bool defaultPanel = false;
+    // The full record (the reference's SavedFilter). Arrangement fields
+    // are optional on purpose: nil follows the sidebar, and the editor can
+    // return a field to nil. Schema 1 is an older record whose query was
+    // a title substring; new views write tokens.
+    int schema = 2;
+    std::string unsupported;
+    bool edited = false;
+    std::optional<std::string> sort;
+    std::optional<bool> needsYouFirst;
+    std::optional<std::string> grouping;
+    std::optional<bool> showOnlyUngrouped;
+    std::string groupOrder;
+    std::optional<int> hideIdleDays;
+    std::optional<bool> hideEmptySections;
+    std::string badge = "off";          // off|unread|total
+    std::string placement = "views";    // views|section|both
+    bool alsoFiltersSidebar = true;
+    bool hidden = false;
 
     bool operator==(const SavedView&) const = default;
 
@@ -92,16 +110,24 @@ inline constexpr std::string_view kSpacesId = "spaces";
 // Spaces do have the data, so their panels carve the list (automation-born
 // roots, and the Space grouping) until panes exist for them.
 inline const std::vector<SavedView>& built_ins() {
+    const auto make = [](std::string_view id, const char* name,
+                         const char* glyph, Scope scope, Attention attention,
+                         bool panel) {
+        SavedView v;
+        v.id = id; v.name = name; v.glyph = glyph; v.scope = scope;
+        v.attention = attention; v.builtIn = true; v.defaultPanel = panel;
+        return v;
+    };
     static const std::vector<SavedView> defs = {
-        {std::string(kHomeId), "Home", "house", Scope::Catalog, Attention::Any, "", "", true, "", true},
-        {std::string(kSettingsId), "Settings", "settings", Scope::Settings, Attention::Any, "", "", true, "", false},
-        {std::string(kBlockedId), "Blocked", "hand", Scope::Catalog, Attention::Blocked, "", "", true, "", true},
-        {std::string(kReviewId), "Review", "check_circle", Scope::Catalog, Attention::Review, "", "", true, "", false},
-        {std::string(kPinnedId), "Pinned", "pin", Scope::Pinned, Attention::Any, "", "", true, "", false},
-        {std::string(kArchivedId), "Archived", "archive", Scope::Archived, Attention::Any, "", "", true, "", true},
-        {std::string(kSnoozedId), "Snoozed", "moon", Scope::Snoozed, Attention::Any, "", "", true, "", true},
-        {std::string(kAutomationsId), "Automations", "gears", Scope::Automations, Attention::Any, "", "", true, "", true},
-        {std::string(kSpacesId), "Spaces", "people", Scope::Spaces, Attention::Any, "", "", true, "", true},
+        make(kHomeId, "Home", "house", Scope::Catalog, Attention::Any, true),
+        make(kSettingsId, "Settings", "settings", Scope::Settings, Attention::Any, false),
+        make(kBlockedId, "Blocked", "hand", Scope::Catalog, Attention::Blocked, true),
+        make(kReviewId, "Review", "check_circle", Scope::Catalog, Attention::Review, false),
+        make(kPinnedId, "Pinned", "pin", Scope::Pinned, Attention::Any, false),
+        make(kArchivedId, "Archived", "archive", Scope::Archived, Attention::Any, true),
+        make(kSnoozedId, "Snoozed", "moon", Scope::Snoozed, Attention::Any, true),
+        make(kAutomationsId, "Automations", "gears", Scope::Automations, Attention::Any, true),
+        make(kSpacesId, "Spaces", "people", Scope::Spaces, Attention::Any, true),
     };
     return defs;
 }
@@ -187,6 +213,8 @@ inline const std::vector<SavedView>& built_ins() {
     // carve even though the live query can search content, and in: is
     // unanswered because a carve has no sections yet. Operators a reader
     // saved are real filters now, not words a title had to contain.
+    if (v.schema < 2)
+        return contains_ci(fmtutil::display_title_view(s.title), trimmed(v.query));
     const std::int64_t at = now > 0 ? now : facts.updatedAt;
     // Parsed once a query a day, not once a row: a carve asks this about
     // every session in the catalog.
@@ -290,9 +318,56 @@ inline constexpr std::string_view kNameSeparator = " \xc2\xb7 ";  // " · "
     v.scope = current.scope;
     v.attention = current.attention;
     v.workspace = std::string(workspace);
-    v.query = trimmed(query);
+    // The shelf query leads, then the typed one: saving from a view keeps
+    // what that view already meant.
+    v.query = trimmed(current.query);
+    if (const std::string typed = trimmed(query); !typed.empty())
+        v.query += (v.query.empty() ? "" : " ") + typed;
     v.builtIn = false;
+    v.schema = 2;
+    if (v.query.find("is:unread") != std::string::npos ||
+        v.query.find("is:mention") != std::string::npos)
+        v.badge = "unread";
     return v;
+}
+
+// Auto-naming joins filter phrases with " · ", quotes free text, and
+// falls back to "New view". The editor shows a muted "auto" while the
+// name still comes from here.
+[[nodiscard]] inline std::string auto_name(std::string_view query,
+                                           std::int64_t now = 0) {
+    const auto q = sidebar_query::parse(
+        query, now, sidebar_query::Availability::in_this_client());
+    std::vector<std::string> parts;
+    for (const auto& f : q.filters) {
+        std::string phrase;
+        const std::string values = [&] {
+            std::string out;
+            for (std::size_t i = 0; i < f.values.size(); ++i) {
+                if (i) out += " or ";
+                out += f.values[i];
+            }
+            return out;
+        }();
+        if (f.op == "in") phrase = "In " + values;
+        else if (f.op == "from") phrase = "From " + values;
+        else if (f.op == "tag") phrase = "Tagged " + values;
+        else if (f.op == "space") phrase = "In Space " + values;
+        else if (f.op == "has") phrase = "With " + values;
+        else if (f.op == "is" && values == "needs-me") phrase = "Needs me";
+        else if (f.op == "is") phrase = values;
+        else phrase = f.raw;
+        if (f.negated) phrase = "Not " + phrase;
+        if (!phrase.empty()) parts.push_back(phrase);
+    }
+    if (!q.text.empty()) parts.push_back("\xe2\x80\x9c" + q.text + "\xe2\x80\x9d");
+    if (parts.empty()) return "New view";
+    std::string out;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (i) out += kNameSeparator;
+        out += parts[i];
+    }
+    return out;
 }
 
 // ── The store ─────────────────────────────────────────────────────────────
@@ -409,6 +484,24 @@ class Store {
                 v.name = wanted;
                 return true;
             }
+        return false;
+    }
+
+    // Duplicate inserts "<name> copy" after the original.
+    std::string duplicate(std::string_view id) {
+        for (std::size_t i = 0; i < views_.size(); ++i) {
+            if (views_[i].id != id || views_[i].builtIn) continue;
+            SavedView copy = views_[i];
+            copy.id = fresh_id();
+            copy.name += " copy";
+            views_.insert(views_.begin() + static_cast<std::ptrdiff_t>(i + 1), copy);
+            return copy.id;
+        }
+        return {};
+    }
+    bool set_hidden(std::string_view id, bool hidden) {
+        for (auto& v : views_)
+            if (v.id == id && !v.builtIn) { v.hidden = hidden; return true; }
         return false;
     }
 

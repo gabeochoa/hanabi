@@ -90,8 +90,9 @@ struct SearchIndexState {
                    " conversations, the index ceiling \xe2\x80\x94 others by title";
         if (catalog > 0 && index.content_docs() < catalog)
             return "Messages searched in " +
-                   std::to_string(index.content_docs()) +
-                   " recent conversations \xc2\xb7 others by title";
+                   std::to_string(index.content_docs()) + " of " +
+                   std::to_string(catalog) +
+                   " conversations \xc2\xb7 others by title and preview";
         return {};
     }
 

@@ -60,6 +60,7 @@
 #include <afterhours/src/plugins/ui/text_input/text_input.h>
 #include "sidebar_buckets.h"
 #include "search_hooks.h"
+#include "view_editor.h"
 #include "../search/suggestions.h"
 #include "../ui/settings_catalog.h"
 #include "surface_tabs.h"
@@ -437,13 +438,19 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     : Settings::get().saved_views().find(app->savedViewId);
             if (userView != nullptr && userView->builtIn) userView = nullptr;
             model::SidebarBuckets::KeepFn keep;
-            if (userView != nullptr)
-                keep = [userView](const api::SessionSummary& s,
-                                  const hanabi::sidebar_query::Query::Facts& f) {
+            if (userView != nullptr) {
+                hanabi::views::SavedView effective = *userView;
+                if (!effective.alsoFiltersSidebar) {
+                    effective.scope = hanabi::views::Scope::Catalog;
+                    effective.attention = hanabi::views::Attention::Any;
+                }
+                keep = [effective](const api::SessionSummary& s,
+                                   const hanabi::sidebar_query::Query::Facts& f) {
                     return hanabi::views::keeps(
-                        *userView, s, f,
+                        effective, s, f,
                         static_cast<std::int64_t>(std::time(nullptr)));
                 };
+            }
             std::string keepKey;
             if (userView != nullptr) {
                 keepKey += userView->id;
@@ -455,11 +462,16 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 keepKey += userView->workspace;
                 keepKey += '\x1f';
                 keepKey += userView->query;
+                keepKey += userView->grouping.value_or("");
+                keepKey += userView->sort.value_or("");
+                keepKey += std::to_string(userView->schema);
             }
             model::ListOptions options;
             options.shelf = userView != nullptr ? "custom" : app->sidebarPanel;
-            options.grouping =
-                model::grouping_from(Settings::get().get_session_grouping());
+            options.grouping = model::grouping_from(
+                app->sidebarGroupingOverride.empty()
+                    ? Settings::get().get_session_grouping()
+                    : app->sidebarGroupingOverride);
             options.onlyUngrouped = Settings::get().get_only_ungrouped() &&
                                     model::grouping_has_ungrouped(options.grouping);
             options.visibility = visibility_rules(*app);
@@ -469,6 +481,19 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             for (const auto& sp : app->spaces) options.spaceKeys.push_back("space:" + sp.id);
             for (const auto& f : app->webFolders.folders)
                 options.folderKeys.push_back("folder:" + f.id);
+            if (userView != nullptr) {
+                if (userView->grouping)
+                    options.grouping = model::grouping_from(*userView->grouping);
+                if (userView->sort) options.sortOrder = *userView->sort;
+                if (userView->needsYouFirst)
+                    options.needsYouFirst = *userView->needsYouFirst;
+                if (userView->showOnlyUngrouped)
+                    options.onlyUngrouped = *userView->showOnlyUngrouped &&
+                        model::grouping_has_ungrouped(options.grouping);
+                // "Also filter sidebar" off: the same query and arrangement
+                // stand on Home, without touching the stored record.
+                if (!userView->alsoFiltersSidebar) options.shelf = "custom";
+            }
             options.searchContent = Settings::get().get_search_content();
             options.includeSubagents =
                 Settings::get().get_search_include_subagents();
@@ -503,6 +528,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                             .with_debug_name("sb_pin_sync_note"));
                     listContentY_ += 36.0f;
                 }
+            render_view_sections(ctx, scroll.ent(), *app, r.width);
             bool firstSection = true;
             for (const auto& section : buckets_.sections()) {
                 if (!firstSection) {
@@ -1914,11 +1940,23 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             items.push_back(std::move(head));
         }
         bool any = false;
+        const auto hooks = search_hooks(app);
         for (const auto& v : store.shelves()) {
-            if (v.builtIn) continue;
+            if (v.builtIn || v.hidden) continue;
             any = true;
+            int count = 0;
+            for (const auto& row : app.sessions) {
+                auto facts = model::search_facts(row);
+                if (hooks.enrich) hooks.enrich(row, facts);
+                if (!hanabi::views::keeps(v, row, facts,
+                                          static_cast<std::int64_t>(std::time(nullptr))))
+                    continue;
+                if (v.badge == "unread" && !facts.unread) continue;
+                ++count;
+            }
             hanabi::surface::MenuItem m{
-                (app.savedViewId == v.id ? "\xe2\x9c\x93 " : "   ") + v.name,
+                (app.savedViewId == v.id ? "\xe2\x9c\x93 " : "   ") + v.name +
+                    (count > 0 ? "   " + std::to_string(count) : ""),
                 "saved_menu_" + v.id, false, false};
             m.action_id = "view:" + v.id;
             items.push_back(std::move(m));
@@ -1929,14 +1967,29 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         }
         items.push_back(hanabi::surface::MenuItem::divider("saved_menu_rule"));
         if (!app.savedViewId.empty()) {
-            hanabi::surface::MenuItem m{"Clear saved view", "saved_menu_clear", false, false};
-            m.action_id = "clear";
-            items.push_back(std::move(m));
+            for (const auto& [label, action] :
+                 std::vector<std::pair<const char*, const char*>>{
+                     {"Edit saved view\xe2\x80\xa6", "edit"},
+                     {"Duplicate", "duplicate"},
+                     {"Copy as Search", "copy_search"},
+                     {"Hide", "hide"},
+                     {"Clear saved view", "clear"}}) {
+                hanabi::surface::MenuItem m{label, std::string("saved_menu_") + action,
+                                            false, false};
+                m.action_id = action;
+                items.push_back(std::move(m));
+            }
         }
         {
             hanabi::surface::MenuItem m{"Save current filter as view\xe2\x80\xa6",
                                         "saved_menu_save", false, false};
             m.action_id = "save";
+            items.push_back(std::move(m));
+        }
+        {
+            hanabi::surface::MenuItem m{"Manage views\xe2\x80\xa6", "saved_menu_manage",
+                                        false, false};
+            m.action_id = "manage";
             items.push_back(std::move(m));
         }
         const auto picked = run_simple_menu(ctx, uiRoot, app, "saved", "saved_menu",
@@ -1964,8 +2017,23 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             app.subagentSidebarOpen = false;
         } else if (*picked == "clear") {
             select_panel(app, "home");
+        } else if (*picked == "edit") {
+            open_view_editor(app, app.savedViewId);
+        } else if (*picked == "duplicate") {
+            if (const auto id = store.duplicate(app.savedViewId); !id.empty())
+                Settings::get().save_views();
+        } else if (*picked == "copy_search") {
+            if (const auto* v = store.find(app.savedViewId)) app.searchQuery = v->query;
+        } else if (*picked == "hide") {
+            store.set_hidden(app.savedViewId, true);
+            Settings::get().save_views();
+            select_panel(app, "home");
+        } else if (*picked == "manage") {
+            app.settingsPane = "custom-views";
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
+            app.requestOpenTabKeep = true;
         } else if (*picked == "save") {
-            open_save_view_prompt(app);
+            open_view_editor(app);
         }
     }
 
@@ -2172,6 +2240,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             } else app.bulk.selecting = true;
         } else if (a.rfind("group:", 0) == 0) {
             Settings::get().set_session_grouping(a.substr(6));
+            app.sidebarGroupingOverride.clear();
         } else if (a.rfind("sort:", 0) == 0) {
             Settings::get().set_sort_order(a.substr(5));
         } else if (a == "only_ungrouped") {
@@ -5642,6 +5711,94 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 app.searchQuery = list.rows[i].query;
                 app.searchSuggestionIndex = -1;
             }
+        }
+    }
+
+    // Custom-view Home sections: placement section or both draws above the
+    // thread list while work is shown and nobody is searching, eight rows
+    // at a time with the view's own tally.
+    void render_view_sections(UIContext<InputAction>& ctx, Entity& parent,
+                              AppComponent& app, float panelW) {
+        if (!app.searchQuery.empty() || app.sidebarPanel != "home" ||
+            !app.savedViewId.empty())
+            return;
+        const auto hooks = search_hooks(app);
+        int base = 950;
+        for (const auto& v : Settings::get().saved_views().shelves()) {
+            if (v.builtIn || v.hidden ||
+                (v.placement != "section" && v.placement != "both"))
+                continue;
+            std::vector<const api::SessionSummary*> rows;
+            int unread = 0;
+            for (const auto& row : app.sessions) {
+                auto facts = model::search_facts(row);
+                if (hooks.enrich) hooks.enrich(row, facts);
+                if (!hanabi::views::keeps(v, row, facts,
+                                          static_cast<std::int64_t>(std::time(nullptr))))
+                    continue;
+                if (facts.unread) ++unread;
+                rows.push_back(&row);
+            }
+            std::sort(rows.begin(), rows.end(),
+                      [](const api::SessionSummary* a, const api::SessionSummary* b) {
+                          return a->updated_at > b->updated_at;
+                      });
+            const int tally = v.badge == "unread" ? unread
+                              : v.badge == "total" ? static_cast<int>(rows.size()) : 0;
+            div(ctx, mk(parent, base++),
+                ComponentConfig{}
+                    .with_label(fmtutil::to_upper(v.name) +
+                                (tally > 0 ? " (" + std::to_string(tally) + ")" : ""))
+                    .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(26)})
+                    .with_margin(Margin{.left = pixels(8), .top = pixels(6)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_font_weight(theme::type::EMPHASIS)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_debug_name("sb_view_section_" + v.id));
+            listContentY_ += 32.0f;
+            const std::string key = "view:" + v.id;
+            const bool all = sectionPages_[key] > 1;
+            const std::size_t cap = all ? rows.size() : std::min<std::size_t>(rows.size(), 8);
+            for (std::size_t i = 0; i < cap; ++i) {
+                auto b = button(ctx, mk(parent, base++),
+                    ComponentConfig{}
+                        .with_label(rows[i]->title)
+                        .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(25)})
+                        .with_margin(Margin{.left = pixels(8)})
+                        .with_transparent_bg()
+                        .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                        .with_custom_text_color(theme::text_primary())
+                        .with_font_size(theme::type::LIST_ROW)
+                        .with_alignment(TextAlignment::Left)
+                        .with_text_overflow(TextOverflow::Ellipsis)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(6.0f)
+                        .with_debug_name("sb_view_section_row_" + rows[i]->id));
+                listContentY_ += 25.0f;
+                if (b) app.requestOpenTab = rows[i]->id;
+            }
+            if (rows.size() > 8) {
+                auto b = button(ctx, mk(parent, base++),
+                    ComponentConfig{}
+                        .with_label(all ? "Show less"
+                                        : "Show " + std::to_string(rows.size() - 8) + " more")
+                        .with_size(ComponentSize{pixels(150), pixels(24)})
+                        .with_margin(Margin{.left = pixels(8)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Left)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_debug_name("sb_view_section_more_" + v.id));
+                listContentY_ += 24.0f;
+                if (b) sectionPages_[key] = all ? 1 : 2;
+            }
+            base += 40;
         }
     }
 

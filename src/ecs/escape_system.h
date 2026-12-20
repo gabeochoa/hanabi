@@ -48,6 +48,8 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
                  (find_singleton<TabStripComponent>() &&
                   find_singleton<TabStripComponent>()->menuOpen))
             app->escape = EscapeIntent::CloseContextMenu;
+        else if (app->viewEditor.open)
+            app->escape = EscapeIntent::CloseRename;
         else if (app->renameOpen && !app->renamePending)
             app->escape = EscapeIntent::CloseRename;
         else if (app->spaceSettings.open && app->spaceSettings.busy.empty())

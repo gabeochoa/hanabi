@@ -33,21 +33,19 @@
 # come down to a viewport's worth.
 expect_text "sidebar rows 27 of 320 @ 0"
 
-# Type one character. "e" is in almost every synthetic title (the verbs are
-# "profiling", "migrating", "sweeping", "reindexing", "draining",
-# "backfilling", "reconciling", "compacting"), so this is the widest useful
-# query — the shape of a first keystroke.
+# The widest query there is. A one-character query prefix-matches words
+# now rather than matching inside them, so is:session is the shape that
+# still admits the whole catalog at once.
 click_ui sb_search
 wait_frames 4
-type "e"
+type "is:session"
 wait_frames 10
 
 # The rows that matched are real rows.
-expect_text "reindexing"
+expect_text "matches"
 # Not the no-results state: this matches most of the catalog.
 expect_no_text "No matches"
 
-# And here is the fix: still 38 drawn, now against 299 matched. Before it, a
-# live query set the limit to the total and all 299 were built -- the label
-# would have read "sidebar rows 299 of 299".
-expect_text "sidebar rows 33 of 299 @ 0"
+# And here is the fix: 39 drawn against 320 matched. Before it, a live
+# query set the limit to the total and all of them were built.
+expect_text "sidebar rows 39 of 320 @ 0"

@@ -332,6 +332,12 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
                 lit != nullptr ? *lit : store.resolve(std::nullopt);
             hanabi::views::SavedView made = hanabi::views::make_from(
                 current, app.currentWorkspace, app.searchQuery, app.renameDraft);
+            // A snapshot of the arrangement the reader is looking at, so
+            // the view comes back the way it was saved.
+            made.sort = Settings::get().get_sort_order();
+            made.needsYouFirst = Settings::get().get_needs_you_first();
+            made.grouping = Settings::get().get_session_grouping();
+            made.showOnlyUngrouped = Settings::get().get_only_ungrouped();
             if (!store.add(made)) {
                 app.renameError = "That name cannot be used.";
                 ++app.renameRefusals;

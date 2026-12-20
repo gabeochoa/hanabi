@@ -267,10 +267,12 @@ class MessageIndex {
             }
         }
         docs_[id] = std::move(doc);
+        ++version_;
         return true;
     }
 
-    void erase(const std::string& id) { docs_.erase(id); }
+    void erase(const std::string& id) { if (docs_.erase(id)) ++version_; }
+    [[nodiscard]] std::uint64_t version() const { return version_; }
     [[nodiscard]] const IndexDoc* doc(const std::string& id) const {
         const auto it = docs_.find(id);
         return it == docs_.end() ? nullptr : &it->second;
@@ -420,6 +422,7 @@ class MessageIndex {
 
   private:
     std::unordered_map<std::string, IndexDoc> docs_;
+    std::uint64_t version_ = 0;
     bool ceiling_ = false;
 };
 

@@ -696,6 +696,7 @@ struct AppComponent : public afterhours::BaseComponent {
     int automationCount = 0;
     bool foldAllFolders = false;
     std::string searchQuery;
+    std::string sidebarGroupingOverride;  // Go to Space, unwritten
 
     // Phase I: request to toggle a thread's starred flag (set by sidebar row,
     // consumed by whichever system owns the summary mutation).
@@ -1168,8 +1169,28 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string frozenFor;
         std::uint64_t frozenRevision = 0;
         bool funnelOpen = false;
+        std::string hitsKey;  // the carve is cached, not redone a frame
+        std::vector<std::string> hitIds;
     };
     std::map<std::string, SearchPanel> searchPanels;
+    // The custom view editor sheet. The query text is the one state: chips
+    // and filter rows are a view of it, never separate state that can drift.
+    struct ViewEditor {
+        bool open = false;
+        std::string id;  // "" = creating
+        std::string name;
+        bool nameTouched = false;
+        std::string query;
+        std::string glyph = "filter";
+        std::string placement = "views";
+        std::string badge = "off";
+        std::string sort;      // "" follows the sidebar
+        std::string grouping;
+        bool needsYouFirst = false;
+        bool alsoFilters = true;
+        std::string error;
+    };
+    ViewEditor viewEditor;
 
     // One-shot: put the caret back in the composer next frame. The find bar
     // owns a text field of its own, so closing it left focus on an element

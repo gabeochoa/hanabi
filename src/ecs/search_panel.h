@@ -84,7 +84,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
     const std::string draftWas = st.draft;
     hanabi::ui::edged_text_input(
         ctx, mk(head.ent(), 2), st.draft,
-        hanabi::surface::field(std::max(160.0f, colW - 330.0f), 3),
+        hanabi::surface::field(std::max(160.0f, colW - 390.0f), 3),
         "search_panel_input", theme::type::BODY, "Search");
     if (st.draft != draftWas) {
         st.frozenFor.clear();
@@ -234,7 +234,16 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
 
     // Home then Archived, deduped first-wins, through the same carve.
     std::vector<const api::SessionSummary*> hits;
-    {
+    const std::string hitsKey =
+        st.draft + "\x1f" + std::to_string(app.sessionCatalogRevision) + ":" +
+        std::to_string(app.subagentCatalogRevision) + ":" +
+        std::to_string(app.searchIndex.index.version()) + ":" +
+        std::to_string(app.spacesRevision) + ":" +
+        Settings::get().get_session_grouping();
+    if (st.hitsKey == hitsKey) {
+        for (const std::string& id : st.hitIds)
+            if (const auto* row = app.find_summary(id)) hits.push_back(row);
+    } else {
         std::set<std::string> seen;
         for (const char* shelf : {"home", "archived"}) {
             model::ListOptions options;
@@ -259,6 +268,9 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                 for (const auto* row : section.members)
                     if (seen.insert(row->id).second) hits.push_back(row);
         }
+        st.hitsKey = hitsKey;
+        st.hitIds.clear();
+        for (const auto* row : hits) st.hitIds.push_back(row->id);
     }
     // Frozen means the candidates are a snapshot: derived on appear, again
     // when the draft changes or refresh is pressed, frozen anew when Live

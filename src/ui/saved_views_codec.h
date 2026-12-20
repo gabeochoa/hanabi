@@ -83,6 +83,20 @@ inline constexpr std::string_view kUnreadableKey = "saved_views_unreadable";
     };
     if (!v.workspace.empty()) j["workspace"] = v.workspace;
     if (!v.surface.empty()) j["surface"] = v.surface;
+    j["schema"] = v.schema;
+    if (!v.unsupported.empty()) j["unsupported"] = v.unsupported;
+    if (v.edited) j["edited"] = true;
+    if (v.sort) j["sort"] = *v.sort;
+    if (v.needsYouFirst) j["needs_you_first"] = *v.needsYouFirst;
+    if (v.grouping) j["grouping"] = *v.grouping;
+    if (v.showOnlyUngrouped) j["show_only_ungrouped"] = *v.showOnlyUngrouped;
+    if (!v.groupOrder.empty()) j["group_order"] = v.groupOrder;
+    if (v.hideIdleDays) j["hide_idle_days"] = *v.hideIdleDays;
+    if (v.hideEmptySections) j["hide_empty_sections"] = *v.hideEmptySections;
+    j["badge"] = v.badge;
+    j["placement"] = v.placement;
+    j["also_filters_sidebar"] = v.alsoFiltersSidebar;
+    if (v.hidden) j["hidden"] = true;
     return j;
 }
 
@@ -114,6 +128,33 @@ inline constexpr std::string_view kUnreadableKey = "saved_views_unreadable";
     if (j.contains("surface") && j["surface"].is_string()) v.surface = j["surface"].get<std::string>();
     if (j.contains("query") && j["query"].is_string()) v.query = j["query"].get<std::string>();
     if (j.contains("built_in") && j["built_in"].is_boolean()) v.builtIn = j["built_in"].get<bool>();
+    // No schema means an older record: its query was a title substring,
+    // and migration says so rather than re-reading it as tokens.
+    v.schema = j.contains("schema") && j["schema"].is_number_integer()
+                   ? j["schema"].get<int>() : 1;
+    const auto str = [&](const char* k) -> std::optional<std::string> {
+        return j.contains(k) && j[k].is_string()
+                   ? std::optional<std::string>(j[k].get<std::string>())
+                   : std::nullopt;
+    };
+    const auto boolean = [&](const char* k) -> std::optional<bool> {
+        return j.contains(k) && j[k].is_boolean()
+                   ? std::optional<bool>(j[k].get<bool>()) : std::nullopt;
+    };
+    v.unsupported = str("unsupported").value_or("");
+    v.edited = boolean("edited").value_or(false);
+    v.sort = str("sort");
+    v.needsYouFirst = boolean("needs_you_first");
+    v.grouping = str("grouping");
+    v.showOnlyUngrouped = boolean("show_only_ungrouped");
+    v.groupOrder = str("group_order").value_or("");
+    if (j.contains("hide_idle_days") && j["hide_idle_days"].is_number_integer())
+        v.hideIdleDays = j["hide_idle_days"].get<int>();
+    v.hideEmptySections = boolean("hide_empty_sections");
+    v.badge = str("badge").value_or("off");
+    v.placement = str("placement").value_or("views");
+    v.alsoFiltersSidebar = boolean("also_filters_sidebar").value_or(true);
+    v.hidden = boolean("hidden").value_or(false);
     return v;
 }
 

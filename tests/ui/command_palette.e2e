@@ -1,8 +1,9 @@
 # Cmd+K searches everything the app can do, and every thread you have.
 #
-# Each binding in this app is invisible until you already know it — that is
-# what the shortcuts sheet is for, and the sheet only helps if you think to
-# open it. The palette is the other half: type the thing instead.
+# The palette this replaced drew eight commands and stopped, so on any real
+# catalog threads never appeared at all and the selection could walk past
+# the last drawn row. The local list has no cap now: nine rows show, the
+# footer says how many there are, and the window follows the cursor.
 #
 # Opened through the state knob because the harness cannot press a Cmd chord
 # (afterhours_gaps.md #49); the filtering, the selection and the activation
@@ -11,21 +12,19 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=palette
 
-# It opens on the actions, with their chords beside them.
-expect_text "Show or hide the sidebar"
-expect_text "Keyboard shortcuts"
+wait_frames 10
+expect_text "New conversation"
+expect_text "Toggle Sidebar"
+expect_text "term:  chat:  file:  site:"
+assert_ui palette_row_8 hidden=false
 
-# Typing filters to matching threads as well as actions.
+# A strongly named thread outranks Start session, and Return opens it.
 click_ui palette_input
 wait_frames 4
 type "decision before"
-wait_frames 8
-expect_no_text "Show or hide the sidebar"
-expect_text "needs a decision"
-
-# Return opens what is selected — the thread, in its own tab.
+wait_frames 10
+expect_text "needs a decision before it can go on"
 key ENTER
-wait_frames 30
+wait_frames 40
 expect_text "Reconciled 4,812 accounts"
-# And the palette is gone.
-expect_no_text "Keyboard shortcuts"
+expect_no_text "Search Hanabi or start a session"

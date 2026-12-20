@@ -52,10 +52,11 @@ wait_frames 10
 expect_text "needs a decision before it"
 # The preview, which is what the row falls back to when the transcript branch
 # does not run, is "two accounts do not reconcile" — a different line.
-expect_text "…against the ledger before the batch runs."
+expect_text "…payouts against the ledger before the batch runs."
 
-# One occurrence in that snippet, one band painted behind it.
-expect_text "snippet bands 1"
+# Bands behind every result term: the title, its prose line, and the
+# preview hit below it.
+expect_text "snippet bands 3"
 
 # And find's own numbers are untouched by it — same tally, same bands.
 expect_text "1 of 2"

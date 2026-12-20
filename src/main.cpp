@@ -76,6 +76,7 @@
 #include "ecs/new_thread.h"
 #include "ecs/command_system.h"
 #include "ecs/palette_system.h"
+#include "ecs/view_editor.h"
 #include "ecs/arrow_system.h"
 #include "ecs/bulk_select_system.h"
 #include "ecs/inbox_triage_system.h"
@@ -545,6 +546,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<ecs::NewThreadSystem>());
     sm.register_update_system(std::make_unique<ecs::PaletteSystem>());
     sm.register_update_system(std::make_unique<ecs::RenameModalSystem>());
+    sm.register_update_system(std::make_unique<ecs::ViewEditorSystem>());
     sm.register_update_system(std::make_unique<ecs::ArtifactViewerSystem>());
     sm.register_update_system(std::make_unique<ecs::ToastSystem>());
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
