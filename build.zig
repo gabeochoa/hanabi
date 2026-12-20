@@ -463,6 +463,22 @@ const test_warnings = [_][]const u8{
     "-Wall", "-Wextra", "-Wno-deprecated-literal-operator", "-Wno-sign-conversion",
 };
 
+// The app sources the scripted-UI twin really compiles differently: the ones
+// whose include closure reaches a file that branches on
+// AFTER_HOURS_ENABLE_E2E_TESTING, in src/ or in afterhours itself. The
+// define used to go on all 25, so `zig build uitest-build` after a built app
+// recompiled config.cpp, http_client.cpp, sokol_impl.mm and 16 others into
+// objects identical to the ones already on disk -- about 80 CPU-seconds of
+// the twin's 240, spent contending with main.cpp for cores. Six sources
+// differ, verified by preprocessing all 25 both ways and comparing, and
+// scripts/check_e2e_sources.py recomputes the closure in source checks so a
+// new include cannot make this list stale in the dangerous direction: a
+// source that starts reaching an e2e branch fails there until it is listed.
+const e2e_sources = [_][]const u8{
+    "src/api/agentcloud_client.cpp", "src/main.cpp",           "src/preload.cpp",
+    "src/ui/font_system.cpp",        "src/native_extras.mm",   "src/pointer_probe.mm",
+};
+
 pub fn build(b: *std.Build) void {
     // Everything lands in output/ -- the paths scripts/*.sh, the screenshot
     // suite and the docs already use -- not zig-out/.
@@ -483,6 +499,19 @@ pub fn build(b: *std.Build) void {
     // or an explicit, named suppression in app_warnings. -Dwerror=false is the
     // escape hatch for reading past one while working.
     const werror = b.option(bool, "werror", "Treat compiler warnings as errors (default true; a warning is fixed, never hidden)") orelse true;
+    // Optimised code carries line tables, not full DWARF. Measured on
+    // src/main.cpp alone, -g took 83-84s and wrote a 91MB object where
+    // -gline-tables-only took 70s and wrote 40MB, and every rebuild of a UI
+    // header pays that again because main.cpp is the whole critical path.
+    // What the line tables keep is what this project actually reads: 533,738
+    // of the 535,175 inlined-subroutine entries survive, so `atos` still
+    // resolves inlined header code for scripts/alloc_sites.py and a crash
+    // still names its file and line. What goes is variables, parameters and
+    // types in code the optimiser has mostly moved anyway. The unit tests
+    // stay on full -g, where they are -O0 and a debugger can use all of it.
+    const full_debug = b.option(bool, "full-debug", "Full DWARF for the optimised app as well (-g: variables and types in lldb, a slower build)") orelse false;
+    // An unoptimised app is one somebody means to sit in with a debugger.
+    const debug_flag: []const u8 = if (full_debug or opt == 0) "-g" else "-gline-tables-only";
     if (tls and openssl_prefix == null) {
         std.debug.print("-Dtls=true but `brew --prefix openssl@3` resolved nothing; install openssl@3 or build with -Dtls=false\n", .{});
         std.process.exit(2);
@@ -557,6 +586,7 @@ pub fn build(b: *std.Build) void {
         .tls = if (tls) openssl_prefix else null,
         .e2e = false,
         .werror = werror,
+        .debug_flag = debug_flag,
         .branding_dir = branding_dir,
         .stamp_define = stamp_define,
     });
@@ -572,6 +602,7 @@ pub fn build(b: *std.Build) void {
         .tls = if (tls) openssl_prefix else null,
         .e2e = true,
         .werror = werror,
+        .debug_flag = debug_flag,
         .branding_dir = branding_dir,
         .stamp_define = stamp_define,
     });
@@ -596,6 +627,7 @@ pub fn build(b: *std.Build) void {
             .opt_flag = opt_flag,
             .tls = if (tls) openssl_prefix else null,
             .werror = werror,
+            .debug_flag = debug_flag,
             .branding_dir = branding_dir,
         });
         const inst = b.addInstallFileWithDir(exe, .{ .custom = "tests" }, spec.name);
@@ -804,6 +836,7 @@ const AppOpts = struct {
     tls: ?[]const u8,
     e2e: bool,
     werror: bool,
+    debug_flag: []const u8,
     branding_dir: std.Build.LazyPath,
     stamp_define: []const u8,
 };
@@ -822,12 +855,11 @@ const cxx = "clang++";
 fn appFlags(b: *std.Build, opts: AppOpts) []const []const u8 {
     var f = std.ArrayList([]const u8).empty;
     f.append(b.allocator, cxx_std) catch @panic("oom");
-    f.appendSlice(b.allocator, &.{ "-g", opts.opt_flag, "-pipe", "-fno-common" }) catch @panic("oom");
+    f.appendSlice(b.allocator, &.{ opts.debug_flag, opts.opt_flag, "-pipe", "-fno-common" }) catch @panic("oom");
     f.appendSlice(b.allocator, &app_warnings) catch @panic("oom");
     f.appendSlice(b.allocator, &.{ "-include", b.pathFromRoot("src/build_config.h") }) catch @panic("oom");
     if (opts.werror) f.append(b.allocator, "-Werror") catch @panic("oom");
     if (opts.tls) |prefix| f.appendSlice(b.allocator, &.{ "-DHANABI_ENABLE_TLS", b.fmt("-I{s}/include", .{prefix}) }) catch @panic("oom");
-    if (opts.e2e) f.append(b.allocator, "-DAFTER_HOURS_ENABLE_E2E_TESTING") catch @panic("oom");
     return f.items;
 }
 
@@ -849,16 +881,48 @@ const Lang = enum { by_extension, objcpp_arc };
 // compile waits for, or null when this build said -Dallow-vendor-mismatch.
 var pin_check: ?*std.Build.Step = null;
 
+// Objects already asked for, by the exact command that makes them. The 195
+// tests share their API sources heavily -- agentcloud_client.cpp is in 14 of
+// them -- and asking zig for each one separately gave it 60 duplicate nodes
+// that could only ever be cache hits. Zig still had to prove each hit, by
+// opening every header in that node's depfile, and the duplicates contended
+// for the same cache manifest while doing it. One node per command, shared
+// by every executable that links it, is what the graph meant all along.
+// There is one branding directory in a build, so it is not part of the key.
+var objects_by_command: ?std.StringHashMap(std.Build.LazyPath) = null;
+
 // One object: `clang++ <flags> <includes> -I<branding> -c <src> -o <obj> -MD
-// -MF <dep>`. The source, the branding directory and every header the
-// depfile names are the node's inputs; a change to any of them recompiles
-// this object and nothing else. Stderr (a warning under -Dwerror=false) is
-// shown even when the compile succeeds -- zig prints a Run step's stderr
-// regardless of its result -- which is the property the built-in C compile
-// step lacks.
+// -MF <dep>`, run through scripts/compile_object.py so the depfile keeps the
+// headers this project owns and drops the macOS SDK's. The source, the
+// branding directory and every header the depfile names are the node's
+// inputs; a change to any of them recompiles this object and nothing else.
+// Stderr (a warning under -Dwerror=false) is shown even when the compile
+// succeeds -- zig prints a Run step's stderr regardless of its result, and
+// the wrapper inherits it rather than buffering it -- which is the property
+// the built-in C compile step lacks.
 fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath, lang: Lang) std.Build.LazyPath {
-    const r = b.addSystemCommand(&.{cxx});
+    if (objects_by_command == null) objects_by_command = std.StringHashMap(std.Build.LazyPath).init(b.allocator);
+    var key = std.ArrayList(u8).empty;
+    key.appendSlice(b.allocator, src) catch @panic("oom");
+    key.append(b.allocator, 0) catch @panic("oom");
+    key.appendSlice(b.allocator, @tagName(lang)) catch @panic("oom");
+    for (flags) |f| {
+        key.append(b.allocator, 0) catch @panic("oom");
+        key.appendSlice(b.allocator, f) catch @panic("oom");
+    }
+    for (includes) |f| {
+        key.append(b.allocator, 0) catch @panic("oom");
+        key.appendSlice(b.allocator, f) catch @panic("oom");
+    }
+    if (objects_by_command.?.get(key.items)) |obj| return obj;
+
+    const r = b.addSystemCommand(&.{"/usr/bin/python3"});
+    // The wrapper is a file input: editing it changes what a compile means,
+    // so it has to change the compile's cache key too.
+    r.addFileArg(b.path("scripts/compile_object.py"));
+    r.addArg(cxx);
     r.setName(b.fmt("clang++ {s}", .{src}));
+    r.setCwd(b.path("."));
     if (pin_check) |pin| r.step.dependOn(pin);
     if (lang == .objcpp_arc) r.addArgs(&.{ "-ObjC++", "-fobjc-arc" });
     r.addArgs(flags);
@@ -872,6 +936,7 @@ fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, incl
     const obj = r.addOutputFileArg(b.fmt("{s}.o", .{stem}));
     r.addArgs(&.{ "-MD", "-MF" });
     _ = r.addDepFileOutputArg(b.fmt("{s}.d", .{stem}));
+    objects_by_command.?.put(b.dupe(key.items), obj) catch @panic("oom");
     return obj;
 }
 
@@ -885,13 +950,30 @@ fn linkExecutable(b: *std.Build, name: []const u8, objects: []const std.Build.La
     return r.addOutputFileArg(name);
 }
 
+// One app object, with the e2e define only where e2e_sources says it changes
+// the translation. Everything else is the same command in both binaries, so
+// compileObject hands back the same node and the twin links the app's object.
+fn compileAppObject(b: *std.Build, src: []const u8, flags: []const []const u8, includes: []const []const u8, opts: AppOpts, lang: Lang) std.Build.LazyPath {
+    if (opts.e2e) {
+        for (e2e_sources) |s| {
+            if (std.mem.eql(u8, s, src)) {
+                var f = std.ArrayList([]const u8).empty;
+                f.appendSlice(b.allocator, flags) catch @panic("oom");
+                f.append(b.allocator, "-DAFTER_HOURS_ENABLE_E2E_TESTING") catch @panic("oom");
+                return compileObject(b, src, f.items, includes, opts.branding_dir, lang);
+            }
+        }
+    }
+    return compileObject(b, src, flags, includes, opts.branding_dir, lang);
+}
+
 fn makeApp(b: *std.Build, opts: AppOpts) std.Build.LazyPath {
     const flags = appFlags(b, opts);
     const includes = appIncludes(b);
     var objects = std.ArrayList(std.Build.LazyPath).empty;
-    for (app_sources) |src| objects.append(b.allocator, compileObject(b, src, flags, includes, opts.branding_dir, .by_extension)) catch @panic("oom");
-    for (app_objc_sources) |src| objects.append(b.allocator, compileObject(b, src, flags, includes, opts.branding_dir, .by_extension)) catch @panic("oom");
-    for (app_arc_sources) |src| objects.append(b.allocator, compileObject(b, src, flags, includes, opts.branding_dir, .objcpp_arc)) catch @panic("oom");
+    for (app_sources) |src| objects.append(b.allocator, compileAppObject(b, src, flags, includes, opts, .by_extension)) catch @panic("oom");
+    for (app_objc_sources) |src| objects.append(b.allocator, compileAppObject(b, src, flags, includes, opts, .by_extension)) catch @panic("oom");
+    for (app_arc_sources) |src| objects.append(b.allocator, compileAppObject(b, src, flags, includes, opts, .objcpp_arc)) catch @panic("oom");
     {
         var f = std.ArrayList([]const u8).empty;
         f.appendSlice(b.allocator, flags) catch @panic("oom");
@@ -905,6 +987,7 @@ const TestOpts = struct {
     opt_flag: []const u8,
     tls: ?[]const u8,
     werror: bool,
+    debug_flag: []const u8,
     branding_dir: std.Build.LazyPath,
 };
 
@@ -935,6 +1018,7 @@ fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
                 .tls = opts.tls,
                 .e2e = false,
                 .werror = opts.werror,
+                .debug_flag = opts.debug_flag,
                 .branding_dir = opts.branding_dir,
                 .stamp_define = "",
             })) catch @panic("oom");
