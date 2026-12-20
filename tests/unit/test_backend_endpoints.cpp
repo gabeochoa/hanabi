@@ -86,6 +86,20 @@ int main() {
         "p");
     CHECK(mock.error.empty() && select_backend_endpoint(mock, "", "").id == "mock");
 
+    // The read-only layout to open at startup. Empty is no import, the path
+    // is kept exactly as written, and it survives a refusal elsewhere in the
+    // file so a typo in an endpoint doesn't also cost the reader a window.
+    const auto layout = parse_backend_settings(
+        R"({"layout_file":"~/layouts/main.json","endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://127.0.0.1:1"}]})",
+        "p");
+    CHECK(layout.error.empty() && layout.layout_file == "~/layouts/main.json");
+    const auto layout_bad_endpoint = parse_backend_settings(
+        R"({"layout_file":"~/layouts/main.json","endpoints":[{"id":"a","name":"A","host":"https://secret.example/x","mint_host":"m.example","verifier":"v"}]})",
+        "p");
+    CHECK(!layout_bad_endpoint.error.empty() &&
+          layout_bad_endpoint.layout_file == "~/layouts/main.json");
+    CHECK(good.layout_file.empty());
+
     // Every malformed shape says what's wrong, and none repeats a value
     // that could be a host, an id or a token.
     const char* bad_files[] = {
@@ -105,6 +119,7 @@ int main() {
         R"({"endpoints":[{"id":"a","name":"A","type":"carrier-pigeon","base_url":"http://x.example"}]})",
         R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","proxy_port":70000}]})",
         R"({"endpoints":[{"id":"a","name":"A","type":"http","base_url":"127.0.0.1:8787","token":"secret-token"}]})",
+        R"({"layout_file":42,"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
     };
     for (const char* text : bad_files) {
         const BackendSettings bad = parse_backend_settings(text, "/tmp/x/.settings.json");

@@ -155,8 +155,13 @@ BackendSettings parse_backend_settings(const std::string& text,
     if (!root.is_object()) return fail("the top level must be an object");
     for (const auto& [key, value] : root.items()) {
         (void)value;
-        if (key != "default_endpoint" && key != "endpoints")
+        if (key != "default_endpoint" && key != "endpoints" && key != "layout_file")
             return fail("unknown top-level key \"" + key + "\"");
+    }
+    if (root.contains("layout_file")) {
+        if (!root.at("layout_file").is_string())
+            return fail("\"layout_file\" must be a string path, or empty");
+        out.layout_file = root.at("layout_file").get<std::string>();
     }
     if (!root.contains("endpoints") || !root.at("endpoints").is_array())
         return fail("\"endpoints\" must be an array");

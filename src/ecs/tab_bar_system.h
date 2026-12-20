@@ -2142,27 +2142,27 @@ struct TabFlowSystem : afterhours::System<AppComponent> {
                 model::move_pane(*groupStrip, app, 1);
         }
         app.groupCountGrown = app.groupCount;
-        // Restore persisted tabs once the session list is available.
+        // Restore persisted tabs once the session list has answered, either
+        // way. A refusal is an answer: the reader's window still opens, with
+        // the refusal in the panes that tried to attach.
         const bool waitingForSubagents =
             app.subagentSidebarOpen &&
             app.subagentListState != LoadState::Loaded &&
             app.subagentListState != LoadState::Error;
-        if (!app.restoreDone && app.listState == LoadState::Loaded &&
-            !waitingForSubagents) {
+        if (!app.restoreDone &&
+            ((app.listState == LoadState::Loaded && !waitingForSubagents) ||
+             app.listState == LoadState::Error)) {
             app.restoreDone = true;
             auto* strip = find_singleton<TabStripComponent>();
-            // The document was loaded or migrated at launch. What is left is
-            // the catalog's say: a conversation it no longer knows leaves the
-            // tree, and everything reserved stays, because a surface, a group
-            // or a kind from a newer build has no summary to find and dropping
-            // it here is how a layout loses parts by being opened.
-            std::vector<std::string> gone;
-            for (const auto& [key, item] : app.layoutDocument.items)
-                if (item.kind == "session" && app.find_summary(key) == nullptr &&
-                    model::layout_place_of(app.layoutDocument, key).found)
-                    gone.push_back(key);
-            for (const std::string& id : gone)
-                model::layout_close(app.layoutDocument, id, "tab", false);
+            // The document was loaded, imported or migrated at launch, and
+            // the catalog doesn't get a vote on what's in it. A conversation
+            // the list doesn't name may be archived, a child, older than the
+            // page that came back, or one this client isn't allowed to
+            // attach yet -- none of which says the reader closed it. This
+            // pass used to close those tabs, so an imported layout lost
+            // exactly the sessions it was pointed at whenever the live
+            // backend wouldn't have this app. The pane says why it can't show
+            // a conversation; closing the tab stays the reader's move.
             app.layoutDocumentPending = false;
             if (strip != nullptr) model::materialize_layout(*strip, app, true);
             app.restoreTabIds.clear();

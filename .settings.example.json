@@ -1,5 +1,6 @@
 {
   "default_endpoint": "live",
+  "layout_file": "",
   "endpoints": [
     {
       "id": "live",

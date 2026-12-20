@@ -1,0 +1,19 @@
+# .settings.json names a layout another client wrote, and the window opens
+# as that file had it: the main window rather than the torn-off one listed
+# first, a Multiplex selected in the left strip with its own split inside,
+# the right strip focused, and a conversation this backend can't attach
+# still holding its tab with the stored title. The catalog used to get a
+# vote here, which lost exactly that tab.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t9"],"active_tab":"t9","theme":"dark"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/import.settings.json
+
+wait_frames 60
+expect_layout "row(tabs(group(row(tabs(t1,t2),tabs(t6))),t5),tabs(t4,not-attachable))" 1
+expect_groups "hanabi:group/g1,t5|t4,not-attachable" 1 "hanabi:group/g1,not-attachable,t2,t6"
+expect_text "Mock multiplex"
+expect_text "Imported but refused"
+expect_text "Couldn’t load this conversation"
+# The envelope stated a 283pt sidebar, so the workspace starts after it:
+# the 8pt inset, the sidebar, and the 8pt gutter.
+assert_ui tab_strip x=299

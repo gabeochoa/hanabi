@@ -57,6 +57,11 @@ struct BackendSettings {
     std::string error;  // plain, value-free; endpoints may still be usable
     std::string default_endpoint;
     std::vector<BackendEndpoint> endpoints;
+    // A layout document to import read-only at startup, as the reader wrote
+    // it (`~` still in it). The path is theirs entirely; nothing here knows
+    // where another program keeps its state. It survives a refusal elsewhere
+    // in the file, because a typo in an endpoint shouldn't also cost a window.
+    std::string layout_file;
 
     [[nodiscard]] const BackendEndpoint* find(const std::string& id) const;
 };

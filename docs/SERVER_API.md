@@ -512,6 +512,12 @@ Omitting `default_endpoint` (or leaving it empty) chooses the first endpoint;
 `web_base_url` gives copied thread links their base for that endpoint alone.
 Leave it empty and Hanabi won't borrow another endpoint's links.
 
+One more top-level key isn't about backends at all: `"layout_file"` names a
+layout document to open read-only at startup, with `~` expanded and a relative
+path read from this file's directory. It survives a refusal elsewhere in the
+file, and empty means no import. [`layout-import.md`](layout-import.md) is the
+contract.
+
 | Socket field | Required? | Meaning |
 |---|---|---|
 | `host` | yes | Bare `host[:port]` serving `/ws/chat` and the socket's HTTP routes |
