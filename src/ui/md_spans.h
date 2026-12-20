@@ -1,5 +1,16 @@
 #pragma once
 
+// Inline markdown as styled runs: real weight for bold, a link's label
+// instead of its address, and code in the prose ink.
+//
+// The library's TextSpan carries a weight, so bold doesn't have to be a
+// colour -- and here it wasn't even that, because both sides of the palette
+// were the primary ink and the runs merged back into one. What a span still
+// can't carry is a face or a slant, so inline code can't take the mono face
+// and italics can't lean; those stay in the prose face rather than borrowing
+// the accent, which made every identifier read as a link.
+
+#include <cctype>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -13,11 +24,20 @@ struct Palette {
     afterhours::Color base;
     afterhours::Color code;
     afterhours::Color strong;
+    afterhours::Color link{};
+};
+
+// A link in the visible text: where its label sits, and where it goes.
+struct InlineLink {
+    std::size_t off = 0;
+    std::size_t len = 0;
+    std::string url;
 };
 
 struct Spans {
     std::string visible;
     std::vector<afterhours::ui::TextSpan> spans;
+    std::vector<InlineLink> links;
 };
 
 namespace detail {
@@ -27,31 +47,126 @@ inline bool same_color(const afterhours::Color& a, const afterhours::Color& b) {
 }
 
 inline void push_run(Spans& out, std::string_view run,
-                     const afterhours::Color& color) {
+                     const afterhours::Color& color,
+                     afterhours::colors::FontWeight weight =
+                         afterhours::colors::FontWeight::Regular) {
     if (run.empty()) return;
     out.visible.append(run);
-    if (!out.spans.empty() && same_color(out.spans.back().color, color))
+    if (!out.spans.empty() && same_color(out.spans.back().color, color) &&
+        out.spans.back().weight == weight && !out.spans.back().object)
         out.spans.back().text.append(run);
-    else
-        out.spans.push_back(
-            afterhours::ui::TextSpan{.text = std::string(run), .color = color});
+    else {
+        afterhours::ui::TextSpan span{.text = std::string(run), .color = color};
+        span.weight = weight;
+        out.spans.push_back(std::move(span));
+    }
+}
+
+inline bool word_char(std::string_view s, std::size_t i) {
+    return i < s.size() &&
+           (std::isalnum(static_cast<unsigned char>(s[i])) != 0 ||
+            static_cast<unsigned char>(s[i]) >= 0x80);
+}
+
+// How far a bare address runs. Trailing sentence punctuation isn't part of
+// it, and a closing bracket only counts when the address opened one.
+inline std::size_t url_end(std::string_view s, std::size_t at) {
+    std::size_t end = at;
+    while (end < s.size() && s[end] != ' ' && s[end] != '\t' &&
+           s[end] != '<' && s[end] != '>' && s[end] != '"' && s[end] != '`')
+        ++end;
+    while (end > at) {
+        const char c = s[end - 1];
+        if (c == '.' || c == ',' || c == ';' || c == ':' || c == '!' ||
+            c == '?') {
+            --end;
+            continue;
+        }
+        if (c == ')' || c == ']') {
+            const char open = c == ')' ? '(' : '[';
+            std::size_t opens = 0, closes = 0;
+            for (std::size_t i = at; i < end; ++i) {
+                if (s[i] == open) ++opens;
+                if (s[i] == c) ++closes;
+            }
+            if (closes > opens) {
+                --end;
+                continue;
+            }
+        }
+        break;
+    }
+    return end;
+}
+
+inline bool web_url(std::string_view url) {
+    return (url.starts_with("https://") && url.size() > 8) ||
+           (url.starts_with("http://") && url.size() > 7);
 }
 
 }  // namespace detail
 
 inline Spans inline_spans(std::string_view line, const Palette& palette) {
+    using Weight = afterhours::colors::FontWeight;
+    const afterhours::Color linkInk =
+        palette.link.a == 0 ? palette.code : palette.link;
     Spans out;
     out.visible.reserve(line.size());
     const std::size_t n = line.size();
     std::size_t i = 0;
+    const auto push_link = [&](std::string_view label, std::string_view url) {
+        const std::size_t off = out.visible.size();
+        detail::push_run(out, label, linkInk);
+        out.links.push_back(InlineLink{off, label.size(), std::string(url)});
+    };
     while (i < n) {
-        const std::size_t mark = line.find_first_of("`*_", i);
+        // A bare address, wherever a word starts.
+        if ((i == 0 || line[i - 1] == ' ' || line[i - 1] == '(') &&
+            (line.compare(i, 8, "https://") == 0 ||
+             line.compare(i, 7, "http://") == 0)) {
+            const std::size_t end = detail::url_end(line, i);
+            if (detail::web_url(line.substr(i, end - i))) {
+                push_link(line.substr(i, end - i), line.substr(i, end - i));
+                i = end;
+                continue;
+            }
+        }
+        std::size_t mark = line.find_first_of("`*_[", i);
+        const std::size_t web = line.find("http", i);
+        if (web != std::string_view::npos && (mark == std::string_view::npos || web < mark))
+            mark = web;
         if (mark == std::string_view::npos) {
             detail::push_run(out, line.substr(i), palette.base);
             break;
         }
-        detail::push_run(out, line.substr(i, mark - i), palette.base);
-        i = mark;
+        if (mark > i) {
+            detail::push_run(out, line.substr(i, mark - i), palette.base);
+            i = mark;
+            continue;
+        }
+        if (line.compare(i, 4, "http") == 0 &&
+            line.find_first_of("`*_[", i) != i) {
+            detail::push_run(out, line.substr(i, 1), palette.base);
+            ++i;
+            continue;
+        }
+
+        if (line[i] == '[') {
+            const std::size_t close = line.find("](", i + 1);
+            if (close != std::string_view::npos && close > i + 1) {
+                const std::size_t urlAt = close + 2;
+                const std::size_t end = line.find(')', urlAt);
+                if (end != std::string_view::npos) {
+                    const std::string_view url = line.substr(urlAt, end - urlAt);
+                    if (detail::web_url(url) &&
+                        url.find(' ') == std::string_view::npos) {
+                        push_link(line.substr(i + 1, close - i - 1), url);
+                        i = end + 1;
+                        continue;
+                    }
+                }
+            }
+        }
 
         if (line[i] == '`') {
             const std::size_t close = line.find('`', i + 1);
@@ -67,10 +182,24 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
         for (const std::string_view d : {std::string_view("**"),
                                          std::string_view("__")}) {
             if (line.compare(i, 2, d) != 0) continue;
+            // An underscore inside a word is part of the word.
+            if (d[0] == '_' && i > 0 && detail::word_char(line, i - 1)) break;
             const std::size_t close = line.find(d, i + 2);
-            if (close != std::string_view::npos && close > i + 2) {
-                detail::push_run(out, line.substr(i + 2, close - i - 2),
-                                 palette.strong);
+            if (close != std::string_view::npos && close > i + 2 &&
+                !(d[0] == '_' && detail::word_char(line, close + 2))) {
+                // Bold can hold code and links of its own; its runs keep
+                // the weight unless they ask for more.
+                const Spans inner = inline_spans(
+                    line.substr(i + 2, close - i - 2),
+                    Palette{palette.strong, palette.code, palette.strong,
+                            palette.link});
+                const std::size_t base = out.visible.size();
+                for (const auto& sp : inner.spans)
+                    detail::push_run(out, sp.text, sp.color, Weight::Bold);
+                for (auto l : inner.links) {
+                    l.off += base;
+                    out.links.push_back(std::move(l));
+                }
                 i = close + 2;
                 paired = true;
             }
@@ -80,7 +209,11 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
 
         for (const char d : {'*', '_'}) {
             if (line[i] != d || i + 1 >= n || line[i + 1] == ' ') continue;
-            const std::size_t close = line.find(d, i + 1);
+            if (d == '_' && i > 0 && detail::word_char(line, i - 1)) continue;
+            std::size_t close = line.find(d, i + 1);
+            while (close != std::string_view::npos && d == '_' &&
+                   detail::word_char(line, close + 1))
+                close = line.find(d, close + 1);
             if (close != std::string_view::npos && close > i + 1) {
                 detail::push_run(out, line.substr(i + 1, close - i - 1),
                                  palette.strong);

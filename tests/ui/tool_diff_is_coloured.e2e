@@ -28,6 +28,11 @@ expect_text "auto-stars"
 # header is what the reader clicks to open its full-column cards.
 click_text "2 steps"
 wait_frames 6
+# Each card now opens on its own, so the run doesn't dump every output.
+click_text "edit worker/sync_loop.rs"
+wait_frames 6
+click_text "grep -rn"
+wait_frames 6
 
 # The patch, read line by line. These names exist only because the classifier
 # ran: reaching sub_out_add_2 IS the assertion that the line was read as an

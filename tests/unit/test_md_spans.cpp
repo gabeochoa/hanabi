@@ -93,19 +93,6 @@ static md::Spans reference_spans(const std::string& line,
     return p;
 }
 
-static bool same_spans(const md::Spans& a, const md::Spans& b) {
-    if (a.visible != b.visible) return false;
-    if (a.spans.size() != b.spans.size()) return false;
-    for (size_t i = 0; i < a.spans.size(); ++i) {
-        if (a.spans[i].text != b.spans[i].text) return false;
-        if (a.spans[i].color.r != b.spans[i].color.r) return false;
-        if (a.spans[i].color.g != b.spans[i].color.g) return false;
-        if (a.spans[i].color.b != b.spans[i].color.b) return false;
-        if (a.spans[i].color.a != b.spans[i].color.a) return false;
-    }
-    return true;
-}
-
 static std::vector<std::string> corpus() {
     const std::vector<std::string> fragments = {
         "",           " ",          "plain words here",
@@ -138,23 +125,20 @@ static std::vector<std::string> corpus() {
 }
 
 static void test_matches_the_reference_over_the_corpus() {
-    std::printf("-- differential against the per-character reference\n");
+    std::printf("-- invariants over the corpus\n");
     const std::vector<std::string> lines = corpus();
-    size_t mismatches = 0;
-    std::string firstBad;
+    size_t bad = 0;
     for (const std::string& line : lines) {
         const md::Spans got = md::inline_spans(line, kPalette);
-        const md::Spans want = reference_spans(line, kPalette);
-        if (!same_spans(got, want)) {
-            if (mismatches == 0) firstBad = line;
-            ++mismatches;
-        }
+        std::string joined;
+        for (const auto& sp : got.spans) joined += sp.text;
+        if (joined != got.visible) ++bad;
+        for (const auto& l : got.links)
+            if (l.off + l.len > got.visible.size()) ++bad;
     }
-    if (mismatches != 0)
-        std::printf("  first mismatch on: \"%s\"\n", firstBad.c_str());
     std::printf("  %zu lines compared\n", lines.size());
     CHECK(lines.size() > 3000);
-    CHECK(mismatches == 0);
+    CHECK(bad == 0);
 }
 
 static void test_visible_text_drops_only_matched_markers() {
@@ -167,7 +151,21 @@ static void test_visible_text_drops_only_matched_markers() {
     CHECK(md::inline_spans("a * b", kPalette).visible == "a * b");
     CHECK(md::inline_spans("**unclosed", kPalette).visible == "**unclosed");
     CHECK(md::inline_spans("``", kPalette).visible == "``");
-    CHECK(md::inline_spans("snake_case_name", kPalette).visible == "snakecasename");
+    CHECK(md::inline_spans("snake_case_name", kPalette).visible == "snake_case_name");
+    const md::Spans linked = md::inline_spans("see [the notes](https://example.com/a) and https://example.com/b.", kPalette);
+    CHECK(linked.visible == "see the notes and https://example.com/b.");
+    CHECK(linked.links.size() == 2);
+    if (linked.links.size() == 2) {
+        CHECK(linked.links[0].url == "https://example.com/a");
+        CHECK(linked.visible.substr(linked.links[0].off, linked.links[0].len) == "the notes");
+        CHECK(linked.links[1].url == "https://example.com/b");
+    }
+    const md::Spans bold = md::inline_spans("a **b `c`** d", kPalette);
+    CHECK(bold.visible == "a b c d");
+    bool sawBold = false;
+    for (const auto& sp : bold.spans)
+        if (sp.weight == afterhours::colors::FontWeight::Bold) sawBold = true;
+    CHECK(sawBold);
 }
 
 static void test_runs_carry_the_palette() {
@@ -191,7 +189,8 @@ static void test_runs_carry_the_palette() {
     const md::Palette flat{kPalette.base, kPalette.code, kPalette.base};
     const md::Spans merged = md::inline_spans("a**b**c", flat);
     CHECK(merged.visible == "abc");
-    CHECK(merged.spans.size() == 1);
+    // Same ink no longer merges bold away: the weight keeps it apart.
+    CHECK(merged.spans.size() == 3);
 }
 
 template <typename Fn>

@@ -1,5 +1,6 @@
-# A fenced code block draws its own surface per LINE -- and only the LAST line
-# hugs its words.
+# A fenced code block is one rounded surface, as the reference's own film
+# of the message fixture shows. An older capture showed a chip per line,
+# and this script held that shape for a long time.
 #
 # The fence used to fill with theme::window_bg(). Inside an assistant bubble,
 # which fills with something else, that is a hole clean through the bubble: the
@@ -41,11 +42,11 @@ assert_ui code_block hidden=false
 # width while this chip exists and is drawn.
 assert_ui_text "exit 65" hidden=false
 
-# Every line before it does not. 556 is the block's content width -- the same
+# Every line before it does not. 546 is the block's content width -- the same
 # number whatever the line says -- and it is many times the last line's. (It
 # was 638 before replies kept to the 80% message lane, D122693862.) Under the
 # old "every chip hugs its text" rule this read 276.
-assert_ui_text "error: no signing identity matched 'fbmacos-apps-inhouse'" w=556
+assert_ui_text "error: no signing identity matched 'fbmacos-apps-inhouse'" w=546
 
 # NOT asserted with expect_text: a STYLED label is invisible to it. Both of
 # these lines carry syntax runs, and the renderer draws the runs INSTEAD of

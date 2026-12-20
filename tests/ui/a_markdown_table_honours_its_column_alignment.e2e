@@ -1,6 +1,6 @@
-# A markdown table honours its separator row's alignment (Knots kt-gkph):
-# ":---" left, "---:" right, ":---:" centred, "---" left. The headings
-# fixture's reply ends with a three-column table, one column of each.
+# The reference's film of the message fixture draws every table cell at
+# the left, whatever the separator row asks for, so Hanabi does the same.
+# The alignment is still parsed (test_md_table_align); it just isn't drawn.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_MD_DEMO=1 HANABI_OPEN=rmd
@@ -8,6 +8,6 @@
 require_thread rmd
 wait_frames 20
 assert_any_ui md_table_cell text="Check"
-assert_any_ui md_table_cell_right text="Count"
-assert_any_ui md_table_cell_center text="Status"
+assert_any_ui md_table_cell text="Count"
+assert_any_ui md_table_cell text="Status"
 expect_text "call sites"

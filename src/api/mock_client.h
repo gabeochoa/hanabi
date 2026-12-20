@@ -5389,6 +5389,7 @@ class MockClient : public Client {
             a.tool_result = fix::kToolReadOut;
             a.tool_status = "completed";
             a.tool_duration_ms = 1200;
+            a.tool_node = "cli:harvest";
             a.tool_intent_ms = a.created_at * 1000;
             a.tool_settled_ms = a.tool_intent_ms + 1200;
             Message b{"mf6", Role::Tool, fix::kToolBash, t0 + 1920, "bash"};

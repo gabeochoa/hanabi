@@ -31,6 +31,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../ui/md_blocks.h"
 #include "../ui/md_list_gap.h"
 #include "../ui/work_stretch.h"
 #include "../ui/audio_player.h"
@@ -1084,18 +1085,50 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         static double value = 1.0;
         return value;
     }
+    // The face the bubble being measured or drawn wears, and the chrome
+    // scale it replaced. Measurement reads the same value the draw does,
+    // because a wrap taken in one face and drawn in another clips.
+    static std::string& message_face_ref() {
+        static std::string value;
+        return value;
+    }
+    static float& chrome_scale_ref() {
+        static float value = 1.0f;
+        return value;
+    }
+    static float caption_px(float pt = 10.0f) {
+        return pt * (message_face_ref().empty() ? theme::type::point_scale()
+                                                 : chrome_scale_ref());
+    }
+    static std::string measure_face() {
+        return message_face_ref().empty()
+                   ? std::string(afterhours::ui::UIComponent::DEFAULT_FONT)
+                   : message_face_ref();
+    }
     struct SideScale {
         float prev;
         double prevPitch;
+        std::string prevFace;
+        float prevChrome;
         explicit SideScale(bool user)
-            : prev(theme::type::point_scale()), prevPitch(side_pitch_factor()) {
+            : prev(theme::type::point_scale()), prevPitch(side_pitch_factor()),
+              prevFace(message_face_ref()), prevChrome(chrome_scale_ref()) {
             const double z = side_zoom(user);
-            if (z != 1.0) theme::type::set_point_scale(prev * static_cast<float>(z));
             side_pitch_factor() = prevPitch * z;
+            chrome_scale_ref() = prev * static_cast<float>(z);
+            const hanabi::fonts::Face face = side_face_info(user);
+            message_face_ref() = face.name;
+            if (!face.name.empty())
+                theme::type::set_point_scale(
+                    face.point_scale * static_cast<float>(text_zoom() * z));
+            else if (z != 1.0)
+                theme::type::set_point_scale(prev * static_cast<float>(z));
         }
         ~SideScale() {
             theme::type::set_point_scale(prev);
             side_pitch_factor() = prevPitch;
+            message_face_ref() = prevFace;
+            chrome_scale_ref() = prevChrome;
         }
         SideScale(const SideScale&) = delete;
         SideScale& operator=(const SideScale&) = delete;
@@ -1562,46 +1595,31 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // and has no per-line span rendering. The rich (assistant) path keeps the
     // markers and renders them as colored spans via md_to_spans instead.
     static std::string strip_inline_markers(const std::string& in) {
-        auto strip_paired = [](std::string s, const std::string& d) {
-            std::string r;
-            r.reserve(s.size());
-            size_t i = 0;
-            while (i < s.size()) {
-                if (s.compare(i, d.size(), d) == 0) {
-                    size_t close = s.find(d, i + d.size());
-                    if (close != std::string::npos && close > i + d.size()) {
-                        std::string inner = s.substr(i + d.size(),
-                                                     close - (i + d.size()));
-                        if (inner.find('\n') == std::string::npos) {
-                            r += inner;
-                            i = close + d.size();
-                            continue;
-                        }
-                    }
-                }
-                r += s[i++];
-            }
-            return r;
-        };
-        std::string out = strip_paired(in, "**");
-        out = strip_paired(out, "__");
-        out = strip_paired(out, "`");
+        std::string out;
+        std::size_t at = 0;
+        while (at <= in.size()) {
+            const std::size_t nl = in.find('\n', at);
+            const std::size_t end = nl == std::string::npos ? in.size() : nl;
+            out += md_visible(in.substr(at, end - at));
+            if (nl == std::string::npos) break;
+            out += '\n';
+            at = nl + 1;
+        }
         return out;
     }
 
     // ---- Inline markdown -> colored spans (gap upstream a1b9a4b now unblocked) ----------
-    // afterhours styled labels now WORD-WRAP (upstream fbb6aef/1e95cd1) and
-    // vary COLOR per run (TextSpan is text+color; no per-run weight). So instead
-    // of stripping `code`/**bold**/_italic_ markers, we render each as a
-    // distinct COLOR: inline code in an accent tint, bold/italic in bright
-    // primary. Returns the VISIBLE text (markers removed) + the color runs; the
+    // Styled labels word-wrap and a run carries its own weight, so bold
+    // is bold rather than a colour nobody could see. A run still can't
+    // carry a face or a slant, so code and italics stay in the prose face.
+    // Returns the VISIBLE text (markers removed) + the runs; the
     // visible text is what BOTH measure and render use for wrap/height, so the
     // virtualization mirror stays exact (markers never affect layout).
     using InlineParse = hanabi::md::Spans;
     static InlineParse md_to_spans(const std::string& line) {
         hanabi::prof::tick("text.md_spans");
         hanabi::prof::tick("text.md_bytes", line.size());
-        const hanabi::md::Palette palette{theme::text_primary(), theme::accent(), theme::text_primary()};
+        const hanabi::md::Palette palette{theme::text_primary(), theme::text_primary(), theme::text_primary(), theme::message_link()};
         if (line.find('$') != std::string::npos)
             return hanabi::md::inline_spans(hanabi::inline_math::rewrite_line(line, prose_glyph_check()),
                                             palette);
@@ -1633,15 +1651,30 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return md_to_spans(line).visible;
     }
     // Line-by-line: bullet markers -> "•", ordered "1." kept, hr -> dashes.
-    // The face a side's message text draws in. Empty preference, or a face
-    // that is not loaded, means the app font -- so a reader who never opened
-    // the setting sees exactly what they saw before it existed.
-    static std::string side_face(bool user) {
+    // The face a side's message text draws in. A side's own choice wins.
+    // With none, and with the app face left at its default, bodies take
+    // the platform face while the chrome keeps the reference's -- that
+    // split is the reference's unset default, and it's why its sidebar
+    // and its sentences don't look like one typeface. Picking an app face
+    // outright reaches messages too, and a machine without the platform
+    // face keeps the bundled one.
+    static hanabi::fonts::Face side_face_info(bool user) {
         const std::string& key = user ? Settings::get().get_user_font()
                                       : Settings::get().get_assistant_font();
-        if (key.empty()) return {};
-        return hanabi::fonts::face_name(key,
-                                        Settings::get().get_font_weight());
+        if (!key.empty()) return hanabi::fonts::family_face(key);
+        if (Settings::get().get_font_choice() == "default")
+            return hanabi::fonts::family_face("system");
+        return {};
+    }
+    static std::string side_face(bool user) {
+        if (!message_face_ref().empty()) return message_face_ref();
+        return side_face_info(user).name;
+    }
+    // A label in the message face at `px`, weights and all.
+    static ComponentConfig in_message_face(ComponentConfig cfg, float px) {
+        return message_face_ref().empty()
+                   ? cfg.with_font_size(px)
+                   : cfg.with_font(message_face_ref(), px);
     }
 
     static std::string normalize_md_lines(const std::string& in) {
@@ -3993,7 +4026,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                          pixels(kDateDividerH)})
                 .with_transparent_bg()
                 .with_custom_text_color(stamp_ink())
-                .with_font_size(10.0f)
+                .with_font_size(caption_px())
                 .with_alignment(TextAlignment::Center)
                 .with_roundness(0.0f)
                 .with_debug_name("date_divider_label")));
@@ -4225,6 +4258,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Where a link goes: a tracker id to the tracker, a thread reference to
     // the web app's page for it (what the message menu copies or opens).
     static std::string link_url(const AppComponent& app, const std::string& id) {
+        if (id.starts_with("http://") || id.starts_with("https://")) return id;
         const std::string_view tp = hanabi::links::kThreadPrefix;
         if (id.rfind(tp, 0) == 0)
             return hanabi::mention::link_for(app.webBaseUrl, id.substr(tp.size()));
@@ -4234,10 +4268,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Recolour the spans covering each link so an id reads as one. The runs
     // are split, never re-measured: the VISIBLE text is untouched, so wrap and
     // height are exactly what the measure pass computed.
+    static void add_inline_links(const InlineParse& ip,
+                                 std::vector<hanabi::links::Link>& out) {
+        for (const auto& l : ip.links) {
+            const bool taken = std::any_of(out.begin(), out.end(), [&](const auto& o) {
+                return l.off < o.off + o.len && o.off < l.off + l.len;
+            });
+            if (!taken) out.push_back(hanabi::links::Link{l.off, l.len, l.url});
+        }
+        std::sort(out.begin(), out.end(),
+                  [](const auto& a, const auto& b) { return a.off < b.off; });
+    }
     static void colour_links(InlineParse& ip,
                              const std::vector<hanabi::links::Link>& links) {
         if (links.empty() || ip.spans.empty()) return;
-        const theme::Color c = theme::link();
         std::vector<afterhours::ui::TextSpan> out;
         size_t at = 0;  // byte offset of this span's start within ip.visible
         for (const auto& sp : ip.spans) {
@@ -4249,14 +4293,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 const size_t e = std::min(l.off + l.len - at, sp.text.size());
                 if (b > cut)
                     out.push_back(afterhours::ui::TextSpan{
-                        sp.text.substr(cut, b - cut), sp.color});
-                out.push_back(
-                    afterhours::ui::TextSpan{sp.text.substr(b, e - b), c});
+                        sp.text.substr(cut, b - cut), sp.color, sp.weight});
+                const bool web = l.id.starts_with("http://") ||
+                                 l.id.starts_with("https://");
+                out.push_back(afterhours::ui::TextSpan{
+                    sp.text.substr(b, e - b),
+                    web ? theme::message_link() : theme::link(), sp.weight});
                 cut = e;
             }
             if (cut < sp.text.size())
                 out.push_back(afterhours::ui::TextSpan{sp.text.substr(cut),
-                                                       sp.color});
+                                                       sp.color, sp.weight});
             at += sp.text.size();
         }
         ip.spans = std::move(out);
@@ -13398,8 +13445,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::Scope _p("text.wrap_text");
         hanabi::prof::tick("text.wrap_bytes", text.size());
         return afterhours::ui::wrap_text(text, text_wrap_width(widthPx),
-                                         afterhours::ui::UIComponent::DEFAULT_FONT,
-                                         fontPx);
+                                         measure_face(), fontPx);
     }
 
     // Estimated WRAPPED line count of `text` at `widthPx`. Used to decide
@@ -13447,7 +13493,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         };
         constexpr std::size_t kLineCountEntries = 512;
         static hanabi::text::TextKeyCache<LineCount> memo(kLineCountEntries);
-        if (const LineCount* hit = memo.find(text, widthPx, fontPx)) {
+        const float faceKey = fontPx + 1000.0f * static_cast<float>(
+            std::hash<std::string>{}(measure_face()) % 97);
+        if (const LineCount* hit = memo.find(text, widthPx, faceKey)) {
             hanabi::prof::tick("cache.lines_hit");
             if (hanabi::text::FitInterval* sink = fit_interval_sink())
                 sink->merge(hit->holds);
@@ -13459,18 +13507,69 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         LineCount out;
         const int lines = hanabi::text::wrapped_line_count(
             text, text_wrap_width(widthPx),
-            [fontPx](const std::string& s) {
-                return afterhours::ui::measure_text_line(
-                           s, afterhours::ui::UIComponent::DEFAULT_FONT, fontPx)
-                    .x;
+            [fontPx, face = measure_face()](const std::string& s) {
+                return afterhours::ui::measure_text_line(s, face, fontPx).x;
             },
             &out.holds);
         out.lines = lines < 1 ? 1 : lines;
         if (hanabi::text::FitInterval* sink = fit_interval_sink())
             sink->merge(out.holds);
-        memo.put(text, widthPx, fontPx, out);
+        memo.put(text, widthPx, faceKey, out);
         hanabi::prof::gauge("cache.lines_entries", memo.size());
         return out.lines;
+    }
+
+    // Lines a styled line takes, bold measured as bold. The plain counter
+    // would undercount a bold-lead bullet by the line its lead costs, and
+    // the renderer drops a line that doesn't fit its box rather than
+    // clipping it, so the last line would simply not be there.
+    static int count_styled_lines(const InlineParse& ip, float widthPx) {
+        const bool weighted = std::any_of(
+            ip.spans.begin(), ip.spans.end(), [](const auto& sp) {
+                return sp.weight != afterhours::colors::FontWeight::Regular;
+            });
+        if (!weighted) return count_lines(ip.visible, widthPx);
+        constexpr std::size_t kEntries = 256;
+        static hanabi::text::TextKeyCache<int> memo(kEntries);
+        const float faceKey = theme::type::BODY + 1000.0f * static_cast<float>(
+            std::hash<std::string>{}(measure_face()) % 97);
+        std::string key = ip.visible;
+        for (const auto& sp : ip.spans) {
+            key += '\0';
+            key += std::to_string(static_cast<int>(sp.weight));
+            key += ':';
+            key += std::to_string(sp.text.size());
+        }
+        if (const int* hit = memo.find(key, widthPx, faceKey)) {
+            if (hanabi::text::FitInterval* sink = fit_interval_sink()) {
+                const float w = text_wrap_width(widthPx);
+                sink->merge(hanabi::text::FitInterval{
+                    w, std::nextafter(w, std::numeric_limits<float>::infinity())});
+            }
+            return *hit;
+        }
+        auto* fm = afterhours::EntityHelper::get_singleton_cmp<
+            afterhours::ui::FontManager>();
+        const std::string face = measure_face();
+        const float px = theme::type::BODY;
+        const auto measure = [&](const std::string& s,
+                                 afterhours::colors::FontWeight w) {
+            const std::string name =
+                fm ? fm->resolve_weighted(face, w) : face;
+            return afterhours::ui::measure_text_line(s, name, px).x;
+        };
+        int lines = static_cast<int>(afterhours::ui::detail::wrap_runs_to_width(
+                                         ip.spans, text_wrap_width(widthPx),
+                                         measure, px)
+                                         .size());
+        if (lines < 1) lines = 1;
+        if (hanabi::text::FitInterval* sink = fit_interval_sink()) {
+            const float w = text_wrap_width(widthPx);
+            sink->merge(hanabi::text::FitInterval{
+                w, std::nextafter(w, std::numeric_limits<float>::infinity())});
+        }
+        memo.put(key, widthPx, faceKey, lines);
+        return lines;
     }
 
     // Where count_lines reports the widths each answer holds at, while
@@ -13724,7 +13823,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // sunken container with a hairline border + vertical margin, matching the
     // mock's `.block`. Heights are shared by render + measure so the
     // virtualization mirror stays exact.
-    static constexpr float kCodeBarH = 20.0f;    // lang-bar header height
+    static constexpr float kCodeBarH = 36.0f;    // lang-bar header height
     // An UNLABELLED fence's header carries only the copy affordance, which is
     // invisible at rest, so it does not need a label's height. Puffin sizes
     // its header to its content the same way and tightens the body's padding
@@ -13745,7 +13844,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Puffin too -- prose is `scaledFont(size: 13)` laid out by SwiftUI and
     // code is an `NSFont.monospacedSystemFont` inside an AttributedString --
     // so they have no reason to share a number here either.
-    static constexpr float kCodeLinePitchPt = 21.0f;
+    static constexpr float kCodeLinePitchPt = 15.0f;
     static float code_line_pitch() { return zoomed(kCodeLinePitchPt); }
     // Air ABOVE the block and INSIDE its top, and none at all below.
     //
@@ -13758,10 +13857,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // is v0.5.5 and the checkout is v0.5.2 (REFERENCE.md), so the PNG wins on
     // pixels: hanabi spends its whole allowance above the block, where the
     // reference spends it.
-    static constexpr float kCodeVMarginTop = 15.0f;
-    static constexpr float kCodeVMarginBot = 2.0f;
-    static constexpr float kCodePadVTop = 6.0f;
-    static constexpr float kCodePadVBot = 0.0f;
+    static constexpr float kCodeVMarginTop = 0.0f;
+    static constexpr float kCodeVMarginBot = 0.0f;
+    static constexpr float kCodePadVTop = 4.0f;
+    static constexpr float kCodePadVBot = 8.0f;
     // Total height of a code block with `nLines` inner lines.
     // How many code columns fit a block drawn at text width `textW`: the body's
     // 12px left and kLabelInsetX right padding and the chip's own padding come
@@ -13839,12 +13938,22 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return 4.0f + kMdImageChipH + 4.0f;
     }
     static constexpr std::size_t kMinCodeCols = 8;
-    static constexpr float kCodeChrome = 12.0f + 6.0f + 2.0f * 6.0f;  // body pads + chip pads
-    static float mono_char_w() {
-        return std::max(1.0f, theme::text_px_mono("0", theme::type::MD));
+    // The block sits 5 in from the label box either side, and its text
+    // 10 in from the block.
+    static constexpr float kCodeChrome = 10.0f + 2.0f * 10.0f;
+    static float code_font_px() {
+        return 12.0f * (message_face_ref().empty() ? theme::type::point_scale()
+                                                   : chrome_scale_ref());
     }
-    static std::size_t code_cols(float textW) {
-        const float avail = textW - kCodeChrome;
+    static bool shell_lang(const std::string& lang) {
+        return lang == "BASH" || lang == "SH" || lang == "SHELL" ||
+               lang == "ZSH" || lang == "CONSOLE";
+    }
+    static float mono_char_w() {
+        return std::max(1.0f, theme::text_px_mono("0", code_font_px()));
+    }
+    static std::size_t code_cols(float textW, bool shell = false) {
+        const float avail = textW - kCodeChrome - (shell ? 15.0f : 0.0f);
         return static_cast<std::size_t>(
             std::max(static_cast<float>(kMinCodeCols), std::floor(avail / mono_char_w())));
     }
@@ -13900,8 +14009,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static float code_block_h(int nLines, bool labelled = true) {
         if (nLines < 1) nLines = 1;
         return kCodeVMarginTop + (labelled ? kCodeBarH : kCodeBarBareH) +
-               (static_cast<float>(nLines) * code_line_pitch() + kCodePadVTop +
-                kCodePadVBot) +
+               (static_cast<float>(nLines) * code_line_pitch() +
+                (labelled ? kCodePadVTop : 8.0f) + kCodePadVBot) +
                kCodeVMarginBot;
     }
 
@@ -13980,8 +14089,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // band + zebra-free bordered rows) instead of dumping the raw pipes as
     // text (Gabe: "lets render markdown as table here"). Detection + geometry
     // are shared by render + measure so the virtualization mirror stays exact.
-    static constexpr float kTableRowH = 22.0f;    // one table row height
-    static constexpr float kTableVMargin = 8.0f;  // margin above + below
+    static constexpr float kTableRowH = 24.0f;    // a body row: 16 line + 4 either side
+    static constexpr float kTableHeaderH = 28.0f;
+    static constexpr float kTableVMargin = 0.0f;  // the block gap carries the air
 
     // Split a "| a | b | c |" row into trimmed cells (drops the leading/trailing
     // empty cells the outer pipes create).
@@ -14067,9 +14177,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // +1px for the hairline divider drawn under the header (when there's a body).
     static float table_h(int nRows) {
         if (nRows < 1) nRows = 1;
-        const float divider = (nRows > 1) ? 1.5f : 0.0f;
-        return kTableVMargin + static_cast<float>(nRows) * kTableRowH +
-               divider + kTableVMargin;
+        return kTableVMargin + kTableHeaderH +
+               static_cast<float>(nRows - 1) * kTableRowH + kTableVMargin;
     }
     static std::string table_key(const std::vector<std::vector<std::string>>& rows, int seg) {
         std::string k = "t" + std::to_string(seg) + ":";
@@ -14136,7 +14245,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const float pt =
             theme::type_scale::transcript::kHeading[static_cast<std::size_t>(held - 1)];
         const float line = theme::type_scale::measured_line_height(
-                               theme::type_scale::MeasuredFace::Chrome, pt)
+                               theme::type_scale::MeasuredFace::System, pt)
                                .value_or(pt * 1.3f);
         return std::round(line * static_cast<float>(text_zoom() * side_pitch_factor()));
     }
@@ -14166,8 +14275,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The measure the line counter probes with (count_lines' lambda), so a
     // "does the whole line fit" answer here is the counter's own first probe.
     static float line_advance(const std::string& line, float fontPx) {
-        return afterhours::ui::measure_text_line(
-                   line, afterhours::ui::UIComponent::DEFAULT_FONT, fontPx)
+        return afterhours::ui::measure_text_line(line, measure_face(), fontPx)
             .x;
     }
 
@@ -14274,6 +14382,55 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return widest;
     }
 
+    // What a segment is, for the air between segments. A blank source line
+    // isn't one height: the reference's film of the message fixture puts
+    // 22pt before a list, 16 between ordinary blocks, 6 after a heading
+    // or a code block, and 10 either side of a rule.
+    enum class Seg { None, Prose, Bullet, Ordered, Quote, Rule, Heading, Code, Table, Other };
+    static Seg seg_of(const std::string& body, std::size_t start,
+                      const std::string& line) {
+        if (line.empty()) return Seg::None;
+        if (is_table_start(body, start)) return Seg::Table;
+        if (is_code_fence(line)) return Seg::Code;
+        if (md_heading_level(line) > 0) return Seg::Heading;
+        switch (hanabi::md::classify_block(line).kind) {
+            case hanabi::md::BlockKind::Bullet: return Seg::Bullet;
+            case hanabi::md::BlockKind::Ordered: return Seg::Ordered;
+            case hanabi::md::BlockKind::Quote: return Seg::Quote;
+            case hanabi::md::BlockKind::Rule: return Seg::Rule;
+            default: return Seg::Prose;
+        }
+    }
+    static Seg next_seg(const std::string& body, std::size_t start) {
+        while (start <= body.size()) {
+            const std::size_t nl = body.find('\n', start);
+            const std::size_t end = nl == std::string::npos ? body.size() : nl;
+            const std::string line = body.substr(start, end - start);
+            if (!line.empty()) return seg_of(body, start, line);
+            if (nl == std::string::npos) break;
+            start = nl + 1;
+        }
+        return Seg::None;
+    }
+    static float block_gap(Seg prev, Seg next) {
+        if (prev == Seg::None || next == Seg::None) return 0.0f;
+        if (prev == Seg::Heading) return next == Seg::Code ? 9.0f : 6.0f;
+        if (next == Seg::Heading) return prev == Seg::Rule ? 10.0f : 18.0f;
+        if (prev == Seg::Code || prev == Seg::Table)
+            return next == Seg::Rule ? 10.0f : 6.0f;
+        if (next == Seg::Rule || prev == Seg::Rule) return 10.0f;
+        if (next == Seg::Bullet) return 22.0f;
+        if (next == Seg::Code || next == Seg::Table) return 16.0f;
+        return 16.0f;
+    }
+    // The width a block's text wraps in: its indent comes off, and a quote
+    // keeps the 64pt its copy pill reserves.
+    static float block_text_w(const hanabi::md::Block& b, float textW) {
+        float w = textW - hanabi::md::block_indent(b);
+        if (b.kind == hanabi::md::BlockKind::Quote) w -= 64.0f;
+        return std::max(40.0f, w);
+    }
+
     static float rich_body_h(const std::string& bodyIn, float textW) {
         hanabi::prof::Scope _p("text.rich_body_h");
         // A paragraph under a list gets a paragraph's gap (ui/md_list_gap.h);
@@ -14283,6 +14440,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float h = 0.0f;
         size_t start = 0;
         bool prevProse = false;
+        Seg prevSeg = Seg::None;
         int tableSeg = 0;
         while (start <= body.size()) {
             size_t nl = body.find('\n', start);
@@ -14299,6 +14457,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 const bool expanded = app_singleton() != nullptr &&
                                       app_singleton()->expandedTables.count(table_key(rows, tableSeg)) != 0;
                 h += table_h(table_rows_drawn(rows, expanded));
+                prevSeg = Seg::Table;
                 ++tableSeg;
                 start = p;
                 continue;
@@ -14307,6 +14466,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (!is_code_fence(line)) {
                 if (const auto math = hanabi::display_math::block_at(body, start)) {
                     h += display_math_h(static_cast<int>(display_math_drawn(math->source).size()));
+                    prevSeg = Seg::Other;
                     start = math->after;
                     continue;
                 }
@@ -14324,6 +14484,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         const auto ce = chart_entry(src);
                         if (ce->parse.ok()) {
                             h += chart_block_h(*ce->parse.spec);
+                            prevSeg = Seg::Code;
                             start = after;
                             continue;
                         }
@@ -14349,7 +14510,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     // the draw makes (tabs are two columns there too).
                     for (size_t t = cl.find('\t'); t != std::string::npos; t = cl.find('\t', t))
                         cl.replace(t, 1, "  ");
-                    codeLines += static_cast<int>(hanabi::code_wrap::count(cl, code_cols(textW)));
+                    codeLines += (app_singleton() && !app_singleton()->wrapCodeLines)
+                                     ? 1
+                                     : static_cast<int>(hanabi::code_wrap::count(
+                                           cl, code_cols(textW, shell_lang(fence_lang(line)))));
                     codeLongest = std::max(codeLongest, code_points(cl));
                     if (n2 == std::string::npos) { p = body.size() + 1; break; }
                     p = n2 + 1;
@@ -14360,12 +14524,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     diff_card_applies(fence_lang(line), body,
                                       (nl == std::string::npos) ? body.size() : nl + 1);
                 h += code_block_h(codeLines, cardMeasured || !fence_lang(line).empty());
+                prevSeg = Seg::Code;
                 start = p;
                 continue;
             }
             // ---- Markdown image: one segment (the picture or its chip) ------
             if (const auto im = hanabi::md_image::parse_line(line)) {
                 h += md_image_h(*im, textW);
+                prevSeg = Seg::Other;
                 if (hanabi::text::FitInterval* sink = fit_interval_sink())
                     sink->merge(md_image_fit(*im, textW));
                 if (nl == std::string::npos) break;
@@ -14375,6 +14541,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // ---- Heading: one segment, taller than a body line -------------
             if (md_heading_level(line) > 0) {
                 h += heading_seg_h_for(line, textW);
+                prevSeg = Seg::Heading;
                 if (nl == std::string::npos) break;
                 start = nl + 1;
                 continue;
@@ -14382,13 +14549,24 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // VISIBLE length (markers removed) so inline **bold**/`code`/_em_
             // don't inflate the wrapped line count — must match render, which
             // wraps the same visible text (md_to_spans).
-            const std::string vis = md_visible(line);
-            if (vis.empty()) {
-                h += kBlankPitch;
+            if (line.empty()) {
+                h += block_gap(prevSeg, next_seg(body, nl == std::string::npos ? body.size() : nl + 1));
             } else {
-                // Measured, not divided: must mirror render_rich_body below.
-                h += prose_gap_before(afterProse, line) + prose_h(count_lines(vis, textW));
-                prevProse = true;
+                const hanabi::md::Block block = hanabi::md::classify_block(line);
+                if (block.kind == hanabi::md::BlockKind::Rule) {
+                    h += 1.0f;
+                    prevSeg = Seg::Rule;
+                } else {
+                    const InlineParse ip = md_to_spans(block.text);
+                    const Seg mine = seg_of(body, start, line);
+                    // Bullets breathe 2pt apart; numbered items and quote
+                    // lines don't.
+                    if (mine == Seg::Bullet && prevSeg == Seg::Bullet) h += 2.0f;
+                    h += prose_gap_before(afterProse && mine == Seg::Prose, line) +
+                         prose_h(count_styled_lines(ip, block_text_w(block, textW)));
+                    prevProse = mine == Seg::Prose;
+                    prevSeg = mine;
+                }
             }
             if (nl == std::string::npos) break;
             start = nl + 1;
@@ -14906,7 +15084,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // 12 is text-origin to bubble edge, 13 is first INK to bubble edge, and
     // the leading side bearing of a lowercase glyph at 13px is the 1px between
     // them. Measured on the reference: bubble left 752, first lit pixel 765.
-    static constexpr float kBubblePadX = 13.0f;   // bubble edge -> first glyph
+    static constexpr float kBubblePadX = 12.0f;   // bubble edge -> first glyph
     static constexpr float kBubbleCfgPadX = kBubblePadX - kLabelInsetX;
     // The sheet's 9 either side of the line, read from the metrics value
     // rather than restated. The old 8/7 were measured off a capture, and
@@ -14953,13 +15131,51 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static float work_lane(float col) { return std::floor(col * 0.75f); }
     static float asst_text_w(float paneWidth) {
         if (bare_replies()) return std::max(40.0f, paneWidth);
-        const float w = message_lane(paneWidth) - 2.0f * kBubblePadX;
+        const float w = message_lane(paneWidth) - 2.0f * kBubbleCfgPadX;
         return w < 40.0f ? 40.0f : w;
     }
     static float asst_bubble_w(float paneWidth) {
         if (bare_replies()) return std::max(40.0f, paneWidth);
         const float w = message_lane(paneWidth);
         return w < 40.0f ? 40.0f : w;
+    }
+
+    // A short reply hugs its text up to the lane. Code, tables, images
+    // and maths take the lane, because they are sized from it; so does
+    // any reply whose widest line wouldn't fit inside it.
+    static float asst_hug_text_w(const std::string& body, float laneTextW) {
+        float widest = 0.0f;
+        std::size_t start = 0;
+        while (start <= body.size()) {
+            const std::size_t nl = body.find('\n', start);
+            const std::size_t end = nl == std::string::npos ? body.size() : nl;
+            const std::string line = body.substr(start, end - start);
+            if (is_code_fence(line) || is_table_start(body, start) ||
+                hanabi::md_image::parse_line(line) ||
+                hanabi::display_math::block_at(body, start))
+                return laneTextW;
+            if (!line.empty()) {
+                if (const int level = md_heading_level(line); level > 0) {
+                    widest = std::max(widest, line_advance(md_heading_text(line), heading_font(level)));
+                } else {
+                    const auto block = hanabi::md::classify_block(line);
+                    if (block.kind == hanabi::md::BlockKind::Rule) return laneTextW;
+                    const InlineParse ip = md_to_spans(block.text);
+                    float w = 0.0f;
+                    auto* fm = afterhours::EntityHelper::get_singleton_cmp<afterhours::ui::FontManager>();
+                    for (const auto& sp : ip.spans) {
+                        const std::string name = fm ? fm->resolve_weighted(measure_face(), sp.weight) : measure_face();
+                        w += afterhours::ui::measure_text_line(sp.text, name, theme::type::BODY).x;
+                    }
+                    widest = std::max(widest, hanabi::md::block_indent(block) + w +
+                        (block.kind == hanabi::md::BlockKind::Quote ? 64.0f : 0.0f));
+                }
+            }
+            if (nl == std::string::npos) break;
+            start = nl + 1;
+        }
+        const float need = widest + 2.0f * kLabelInsetX;
+        return need >= laneTextW ? laneTextW : std::max(24.0f, need);
     }
 
     // The user bubble's box: outer width and the wrap width inside it. Also
@@ -15015,16 +15231,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             mr.body, text_wrap_width(maxTextW),
             [](const std::string& s) {
                 return afterhours::ui::measure_text_line(
-                           s, afterhours::ui::UIComponent::DEFAULT_FONT,
-                           theme::type::BODY)
-                    .x;
+                           s, measure_face(), theme::type::BODY).x;
             },
             spans);
         float widest = 0.0f;
         for (const auto& sp : spans) {
             lineBuf.assign(mr.body, sp.first, sp.second - sp.first);
-            widest = std::max(widest,
-                              theme::text_px(lineBuf, theme::type::BODY));
+            widest = std::max(widest, line_advance(lineBuf, theme::type::BODY));
         }
         const float textW = std::min(maxTextW, widest + 2.0f * kLabelInsetX);
         if (!isLive) {
@@ -15087,19 +15300,31 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const int nRows = cap.shown;
         const int drawnRows = table_rows_drawn(rows, expanded);
         const float naturalW = hanabi::md_table_ops::natural_width(rows, 6.1f, 16.0f);
-        const bool wide = naturalW > textW + 0.5f;
-        const float gridW = wide ? naturalW : textW;
+        const float availW = std::max(40.0f, textW - 10.0f);
+        const bool wide = naturalW > availW + 0.5f;
+        const float gridW = wide ? naturalW : availW;
+        // Sorting: ascending, descending, then the agent's order again.
+        AppComponent* sortApp = app_singleton();
+        std::pair<int,int> sort{-1,0};
+        if (sortApp && !tableKey.empty()) {
+            const auto it = sortApp->tableSorts.find(tableKey);
+            if (it != sortApp->tableSorts.end()) sort = it->second;
+        }
+        std::vector<std::size_t> order;
+        if (sort.first >= 0 && sort.second != 0)
+            order = hanabi::md_table_ops::sorted_rows(rows, static_cast<std::size_t>(sort.first), sort.second > 0);
+        else for (std::size_t i=1;i<rows.size();++i) order.push_back(i);
         const float colW = gridW / static_cast<float>(nCols);
 
         auto frame = div(ctx, mk(parent, id),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(textW),
+                .with_size(ComponentSize{pixels(availW),
                                          pixels(table_h(drawnRows) -
                                                 2.0f * kTableVMargin)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_overflow(wide ? Overflow::Scroll : Overflow::Visible, Axis::X)
-                .with_margin(Margin{.top = pixels(kTableVMargin),
+                .with_margin(Margin{.top = pixels(kTableVMargin), .left = pixels(5),
                                     .bottom = pixels(kTableVMargin)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
@@ -15111,9 +15336,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                                 2.0f * kTableVMargin)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_custom_background(theme::panel_bg())
-                .with_border(theme::border(), pixels(1.0f))
-                .with_roundness(0.18f)
+                .with_custom_background(theme::over_opacity(theme::color::kBlack, theme::roles().bot, 0.15))
+                .with_overflow(Overflow::Hidden)
+                .with_corner_radius(8.0f)
                 .with_debug_name("md_table"));
         grid.ent().addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
         grid.ent().get<afterhours::HasColor>().skip_hover_override = true;
@@ -15141,26 +15366,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             }
         };
 
-        for (int ri = 0; ri < nRows; ++ri) {
-            const bool header = (ri == 0);
-            auto rowDiv = div(ctx, mk(grid.ent(), 1 + ri * 2),
+        for (int slot = 0; slot < nRows; ++slot) {
+            const int ri = slot == 0 ? 0 : static_cast<int>(order[static_cast<std::size_t>(slot-1)]);
+            const bool header = (slot == 0);
+            const float rowH = header ? kTableHeaderH : kTableRowH;
+            auto rowDiv = div(ctx, mk(grid.ent(), 1 + slot * 2),
                 ComponentConfig{}
                     .with_size(ComponentSize{percent(1.0f), pixels(kTableRowH)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
-                    // Header band = raised surface; body rows = pane bg. NO
-                    // per-row border (stacking 4-sided borders inside the grid's
-                    // own border produced the doubled/overhanging lines Gabe
-                    // flagged). Structure comes from the outer grid border, a
-                    // divider under the header, and thin between-row dividers.
-                    .with_custom_background(header ? theme::panel_bg_2()
-                                                   : theme::panel_bg())
-                    // Thin top divider on body rows after the first, so rows are
-                    // legible on light (where the header-fill delta alone is too
-                    // subtle to separate rows). Header's own divider is below.
-                    .with_border_top(theme::row_separator(),
-                                     pixels((ri >= 2) ? 1.0f : 0.0f))
+                    // Measured off the reference's film: black at 40% over
+                    // the bubble for the header, 15% for the body, with a
+                    // 3% white zebra on alternate rows. No rules between.
+                    .with_custom_background(header
+                        ? theme::over_opacity(theme::color::kBlack, theme::roles().bot, 0.40)
+                        : (slot % 2 == 0
+                            ? theme::over_opacity(theme::color::kWhite,
+                                  theme::over_opacity(theme::color::kBlack, theme::roles().bot, 0.15), 0.03)
+                            : theme::over_opacity(theme::color::kBlack, theme::roles().bot, 0.15)))
                     .with_roundness(0.0f)
                     .with_debug_name("md_table_row"));
             for (size_t ci = 0; ci < nCols; ++ci) {
@@ -15169,45 +15393,37 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // Ellipsize to the column width (~6px/char at ROW size).
                 size_t budget = static_cast<size_t>((colW - 16.0f) / 6.1f);
                 if (budget < 3) budget = 3;
-                div(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)),
-                    ComponentConfig{}
-                        .with_label(fmtutil::ellipsize(cell, budget))
-                        .with_size(ComponentSize{pixels(colW),
-                                                 pixels(kTableRowH)})
+                const InlineParse cip = md_to_spans(cell);
+                std::string label = cip.visible;
+                if (header && sort.first == static_cast<int>(ci) && sort.second != 0)
+                    label += sort.second > 0 ? " \xe2\x86\x91" : " \xe2\x86\x93";
+                auto cellCfg = ComponentConfig{}
+                        .with_label(fmtutil::ellipsize(label, budget + 2))
+                        .with_size(ComponentSize{pixels(colW), pixels(rowH)})
+                        .with_text_inset(8.0f, 0.0f)
                         .with_transparent_bg()
-                        .with_custom_text_color(header ? theme::text_primary()
-                                                       : theme::text_secondary())
-                        .with_font_size(header ? theme::type::TABLE_HEADER
-                                               : theme::type::TABLE_BODY)
+                        .with_custom_text_color(header ? theme::highlight()
+                                                       : theme::text_primary())
                         .with_font_weight(header ? theme::type::EMPHASIS
                                                  : theme::type::REGULAR)
-                        // The separator row's colons (kt-gkph): left, centre
-                        // or right per column; left when it says nothing.
-                        .with_alignment(hanabi::md_table::at(aligns, ci) == hanabi::md_table::Align::Right
-                                            ? TextAlignment::Right
-                                            : (hanabi::md_table::at(aligns, ci) == hanabi::md_table::Align::Center
-                                                   ? TextAlignment::Center
-                                                   : TextAlignment::Left))
-                        // No padding: on a label with no children it was a
-                        // no-op (afterhours_gaps #85; the label-padding
-                        // baseline carried it); the text inset is the label's.
+                        .with_alignment(TextAlignment::Left)
                         .with_roundness(0.0f)
-                        .with_debug_name(hanabi::md_table::at(aligns, ci) == hanabi::md_table::Align::Left
-                                             ? std::string("md_table_cell")
-                                             : (hanabi::md_table::at(aligns, ci) == hanabi::md_table::Align::Right
-                                                    ? std::string("md_table_cell_right")
-                                                    : std::string("md_table_cell_center"))));
-            }
-            // Single divider UNDER the header row (separates header from body).
-            // row_separator reads on BOTH themes (border() was near-invisible on
-            // the light pane); 1.5px so the header band is clearly delimited.
-            if (header && nRows > 1) {
-                div(ctx, mk(grid.ent(), 2 + ri * 2),
-                    ComponentConfig{}
-                        .with_size(ComponentSize{percent(1.0f), pixels(1.5f)})
-                        .with_custom_background(theme::border())
-                        .with_roundness(0.0f)
-                        .with_debug_name("md_table_hdr_divider"));
+                        .with_debug_name("md_table_cell");
+                cellCfg = in_message_face(cellCfg, header ? theme::type::TABLE_HEADER
+                                                          : theme::type::TABLE_BODY);
+                if (!header && cip.visible == label) cellCfg = cellCfg.with_styled_label(cip.spans);
+                if (header && rows.size() > 2 && !tableKey.empty()) {
+                    cellCfg = cellCfg.with_cursor(afterhours::ui::CursorType::Pointer)
+                                     .with_click_activation(ClickActivationMode::Press);
+                    if (button(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg) && sortApp) {
+                        if (sort.first != static_cast<int>(ci)) sortApp->tableSorts[tableKey] = {static_cast<int>(ci), 1};
+                        else if (sort.second > 0) sortApp->tableSorts[tableKey] = {static_cast<int>(ci), -1};
+                        else sortApp->tableSorts.erase(tableKey);
+                    }
+                } else {
+                    div(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg);
+                }
+                (void)aligns;
             }
         }
         more_rows_row();
@@ -15743,30 +15959,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto block = div(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    percent(1.0f),
+                    pixels(std::max(40.0f, (blockW > 0.0f ? blockW : 698.0f) - 10.0f)),
                     pixels(code_block_h(n, !lang.empty()) - kCodeVMarginTop -
                            kCodeVMarginBot)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_margin(Margin{.top = pixels(kCodeVMarginTop),
+                .with_margin(Margin{.top = pixels(kCodeVMarginTop), .left = pixels(5),
                                     .bottom = pixels(kCodeVMarginBot)})
-                // TRANSPARENT, and no border. The reference's fence is not a
-                // panel: measured row by row, its dark surface is per LINE,
-                // and the two lines are not the same width -- the long error
-                // line's chip runs x384..1018 and the "exit 65" line's runs
-                // x374..435, in the same block. 1018 is the bubble's own inner
-                // edge, so the first chip is FULL WIDTH and only the last one
-                // hugs its words. See kCodeChipFullWidth below for why that is
-                // a rule and not an accident.
-                //
-                // A panel here was wrong twice over: it painted window_bg,
-                // which punched a hole clean through the bubble behind it, and
-                // it painted the full rectangle where the reference paints
-                // only behind the words. The hole was invisible to the parity
-                // metric -- window_bg (23,23,35) is within tolerance of the
-                // bubble's (33,33,54) -- and plainly visible to a reader.
-                .with_transparent_bg()
-                .with_roundness(0.0f)
+                // One rounded surface at radius 8, no border. An older
+                // capture showed a chip per line and this drew that for a
+                // long time; the reference's own film of the message
+                // fixture is a single full-width block, header inside it.
+                .with_custom_background(theme::code_bg())
+                .with_corner_radius(8.0f)
                 .with_debug_name(diffCard ? "diff_card" : "code_block"));
         // Lang bar: uppercase language label on a slightly-raised strip with a
         // hairline bottom divider.
@@ -15801,20 +16006,21 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.right = pixels(10), .left = pixels(12)})
-                .with_custom_background(theme::panel_bg())
-                .with_border_bottom(theme::border(), pixels(1))
+                .with_padding(Padding{.top = pixels(6), .right = pixels(10),
+                                      .bottom = pixels(2), .left = pixels(10)})
+                .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("code_block_bar"));
         barEnt = &bar.ent();
         div(ctx, mk(bar.ent(), 1),
             ComponentConfig{}
-                .with_label(lang)
+                .with_label(diffCard ? lang : fmtutil::to_lower(lang))
                 .with_size(ComponentSize{pixels(diffCard ? 260 : 120), pixels(14)})
                 .with_transparent_bg()
-                .with_custom_text_color(diffCard ? theme::text_secondary() : theme::text_faint())
+                .with_custom_text_color(theme::text_secondary())
                 .with_font_size(theme::type::MICRO)
-                .with_letter_spacing(diffCard ? 0.0f : 0.8f)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_text_inset(0.0f, 0.0f)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
@@ -15828,14 +16034,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // FULL parent width and overflows, flooding the log). Bar content
             // box = blockW - (left 12 + right 10) pad; minus the 120px lang
             // label and the copyW button = the spacer that pins Copy flush-right.
-            const float copyW = 42.0f;
+            const float copyW = 28.0f;
+            const float wrapW = diffCard ? 0.0f : 92.0f;
             // The test-only audit caption sits after Copy, so the spacer has
             // to give up its width — a child that overflows a NoWrap row warns
             // every frame, and that spam is a real cost even in a test build.
             const float auditW =
                 hanabi::test_hooks::syntax_audit() ? 110.0f : 0.0f;
-            const float barContent = (blockW > 0.0f ? blockW : 698.0f) - 22.0f;
-            float spacerW = barContent - 120.0f - copyW - auditW;
+            const float barContent = (blockW > 0.0f ? blockW : 698.0f) - 10.0f - 20.0f;
+            float spacerW = barContent - (diffCard ? 260.0f : 120.0f) - wrapW - copyW - auditW;
             if (spacerW < 0.0f) spacerW = 0.0f;
             div(ctx, mk(bar.ent(), 2),
                 ComponentConfig{}
@@ -15852,6 +16059,30 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // shows nothing in that corner. The element is still emitted, so
             // the strip's width arithmetic below does not move when the
             // pointer does; only its label is.
+            if (!diffCard) {
+                AppComponent* wapp = app_singleton();
+                const bool wraps = !wapp || wapp->wrapCodeLines;
+                auto toggle = button(ctx, mk(bar.ent(), 5),
+                    ComponentConfig{}
+                        .with_label(wraps ? "Don't wrap lines" : "Wrap lines")
+                        .with_size(ComponentSize{pixels(wrapW), pixels(28)})
+                        .with_margin(Margin{.right = pixels(4)})
+                        .with_transparent_bg()
+                        .with_custom_hover_bg(theme::hover_over(theme::code_bg()))
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font_size(theme::type::MICRO)
+                        .with_font_weight(theme::type::EMPHASIS)
+                        .with_text_inset(0.0f, 0.0f)
+                        .with_alignment(TextAlignment::Right)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(6.0f)
+                        .with_debug_name("code_block_wrap"));
+                if (toggle && wapp) {
+                    wapp->wrapCodeLines = !wapp->wrapCodeLines;
+                    model::transcript_ledgers().mark_all_dirty();
+                }
+            }
             const std::string ckey = "code:" + std::to_string(id);
             const bool ccopied = recently_copied(ckey);
             const bool cshow = ccopied ||
@@ -15859,10 +16090,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             auto copy = button(ctx, mk(bar.ent(), 3),
                 ComponentConfig{}
                     .with_label(cshow ? (ccopied ? "Copied" : "Copy") : " ")
-                    .with_size(ComponentSize{pixels(copyW), pixels(15)})
-                    .with_custom_background(cshow ? theme::panel_bg_2()
-                                                  : theme::panel_bg())
-                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_size(ComponentSize{pixels(copyW), pixels(28)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::code_bg()))
                     .with_custom_text_color(ccopied ? theme::status_active()
                                                     : theme::text_secondary())
                     .with_font_size(theme::type::MICRO)
@@ -15899,10 +16129,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{percent(1.0f), children()})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_padding(Padding{.top = pixels(kCodePadVTop),
-                                      .right = pixels(kLabelInsetX),
+                .with_padding(Padding{.top = pixels(lang.empty() ? 8.0f : kCodePadVTop),
+                                      .right = pixels(10),
                                       .bottom = pixels(kCodePadVBot),
-                                      .left = pixels(12)})
+                                      .left = pixels(shell_lang(lang) && !diffCard ? 25.0f : 10.0f)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("code_block_body"));
@@ -15948,9 +16178,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // line is 276px against the reference's 635 and gets the
             // difference wrong twenty-one rows deep.
             const bool lastLine = (li + 1 == static_cast<int>(lines.size()));
-            const float chipW =
-                std::ceil(theme::text_px_mono(shown.c_str(), theme::type::MD)) +
-                2.0f * kCodeChipPadX;
+            (void)lastLine;
             const hanabi::unified_diff::Kind tint =
                 (tints != nullptr && static_cast<std::size_t>(li) < tints->size())
                     ? (*tints)[static_cast<std::size_t>(li)]
@@ -15966,11 +16194,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label(shown)
                     .with_size(ComponentSize{
-                        lastLine ? pixels(chipW) : percent(1.0f),
+                        percent(1.0f),
                         pixels(code_line_pitch())})
-                    .with_custom_background(theme::code_bg())
+                    .with_transparent_bg()
                     .with_custom_text_color(lineInk)
-                    .with_font("mono", theme::type::MD)
+                    .with_text_inset(0.0f, 0.0f)
+                    .with_font("mono", code_font_px())
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
                     .with_debug_name(!diffCard ? "code_block_line"
@@ -16014,15 +16243,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 hanabi::text_select::state().owner == lineEnt.id &&
                 hanabi::text_select::state().has_range();
             if (ownsSelection) cfg = cfg.with_transparent_bg();
-            cfg = cfg.with_on_draw_bg([ldp, ownsSelection](RectangleType r) {
+            const bool prompt = shell_lang(lang) && !diffCard &&
+                (starts == nullptr || li >= static_cast<int>(starts->size()) || (*starts)[li] != 0) &&
+                !cl.empty() && cl.find_first_not_of(" ") != std::string::npos &&
+                cl[cl.find_first_not_of(" ")] != '#';
+            cfg = cfg.with_on_draw_bg([ldp, ownsSelection, prompt](RectangleType r) {
+                if (prompt) {
+                    const theme::Color ink = theme::syntax_plain();
+                    const float cy = r.y + r.height * 0.5f;
+                    afterhours::draw_line_ex({r.x - 13.0f, cy - 3.0f}, {r.x - 9.0f, cy}, 1.2f, ink);
+                    afterhours::draw_line_ex({r.x - 9.0f, cy}, {r.x - 13.0f, cy + 3.0f}, 1.2f, ink);
+                }
                 if (ownsSelection)
                     afterhours::draw_rectangle_rounded(r, 0.0f, 6,
                                                        theme::code_bg());
                 hanabi::text_select::draw(ldp->id, r, ldp->text,
-                                          theme::type::MD);
+                                          code_font_px());
             });
             auto lineEl = div(ctx, ep, cfg);
-            selectable_text(ctx, lineEl.ent(), shown, theme::type::MD);
+            selectable_text(ctx, lineEl.ent(), shown, code_font_px());
             ++li;
         }
         // Test-only (HANABI_SYNTAX_AUDIT=1): what was actually coloured, in the
@@ -16172,7 +16411,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     // Draw one markdown heading: a leading gap, then the text row at its
-    // level's size in the accent colour. Height comes from heading_seg_h_for
+    // level's size and weight in the message ink. Height comes from heading_seg_h_for
     // — the same call the measure pass makes — and is split between the two
     // elements here, so what this builds occupies exactly what was measured.
     void render_heading(UIContext<InputAction>& ctx, Entity& parent, int seg,
@@ -16192,7 +16431,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                        .with_label(text)
                        .with_size(ComponentSize{percent(1.0f), pixels(rowH)})
                        .with_transparent_bg()
-                       .with_custom_text_color(theme::accent())
+                       .with_custom_text_color(theme::text_primary())
                        .with_font_size(fontPx)
                        .with_font_weight(level <= 2
                                              ? afterhours::colors::FontWeight::Bold
@@ -16201,6 +16440,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                        .with_alignment(TextAlignment::Left)
                        .with_roundness(0.0f)
                        .with_debug_name("md_h" + std::to_string(level));
+        cfg = in_message_face(cfg, fontPx);
         const auto ep = mk(parent, 100 + seg);
         Entity& headingEnt = ep.first.get();
         auto& ld = headingEnt.addComponentIfMissing<ecs::LineDrawState>();
@@ -16326,6 +16566,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         };
         const float probeStartY = bodyStartY;
         bool prevProse = false;
+        Seg prevSeg = Seg::None;
         int tableSeg = 0;
         while (start <= shown.size()) {
             size_t nl = shown.find('\n', start);
@@ -16358,6 +16599,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         render_table(ctx, parent, 100 + seg, rows, textW, aligns, tkey, expanded);
                     }
                 }
+                prevSeg = Seg::Table;
                 ++seg;
                 start = p;
                 continue;
@@ -16381,6 +16623,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                             messageIndex, findLine);
                     }
                     findLine += drawn.size();
+                    prevSeg = Seg::Other;
                     ++seg;
                     start = math->after;
                     continue;
@@ -16411,6 +16654,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                 flush(9000 + seg);
                                 render_chart_block(ctx, parent, 100 + seg, ce, lang, src, textW);
                             }
+                            prevSeg = Seg::Code;
                             ++seg;
                             start = after;
                             continue;
@@ -16445,7 +16689,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         cl.replace(t, 1, "  ");
                     // A long line wraps between tokens (code_wrap.h); the
                     // copy button still copies the source lines.
-                    const auto pieces = hanabi::code_wrap::wrap(cl, code_cols(textW));
+                    const auto pieces = (app_singleton() && !app_singleton()->wrapCodeLines)
+                                            ? std::vector<std::string>{cl}
+                                            : hanabi::code_wrap::wrap(cl, code_cols(textW, shell_lang(lang)));
                     const hanabi::unified_diff::Kind tint =
                         diffParse && diffLineIndex < diffParse->lines.size()
                             ? diffParse->lines[diffLineIndex].kind
@@ -16486,6 +16732,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         render_code_block(ctx, parent, 100 + seg, lang, codeLines,
                                           textW, &codeStarts);
                 }
+                prevSeg = Seg::Code;
                 ++seg;
                 start = p;
                 continue;
@@ -16504,6 +16751,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     flush(9000 + seg);
                     render_md_image(ctx, parent, 100 + seg, *im, textW, blockH);
                 }
+                prevSeg = Seg::Other;
                 ++seg;
                 if (nl == std::string::npos) break;
                 start = nl + 1;
@@ -16525,6 +16773,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                    md_heading_text(line), blockH, findQuery,
                                    messageIndex, findLine);
                 }
+                prevSeg = Seg::Heading;
                 ++seg;
                 ++findLine;
                 if (nl == std::string::npos) break;
@@ -16538,23 +16787,26 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // Parse inline markdown -> colored spans once; the VISIBLE text
             // drives wrap/height (identical to the measure path), the spans
             // drive the styled draw below.
-            InlineParse ip = md_to_spans(line);
+            const hanabi::md::Block block = hanabi::md::classify_block(line);
+            const bool rule = !blank && block.kind == hanabi::md::BlockKind::Rule;
+            InlineParse ip = md_to_spans(block.text);
             const std::size_t thisFindLine = findLine;
-            if (!line.empty()) ++findLine;
+            if (!line.empty() && !rule) ++findLine;
             if (blank) {
-                segH = kBlankPitch;
+                segH = block_gap(prevSeg, next_seg(shown, nl == std::string::npos ? shown.size() : nl + 1));
+            } else if (rule) {
+                segH = 1.0f;
+                prevSeg = Seg::Rule;
             } else {
-                // Mirrors rich_body_h's measure exactly -- same function,
-                // same width, so the spacers cannot drift from the render.
-                segLines = count_lines(ip.visible, textW);
+                segLines = count_styled_lines(ip, block_text_w(block, textW));
                 segH = prose_h(segLines);
-                prevProse = true;
-                // The room above a line that continues a paragraph rides
-                // the spacer mechanism: it is flushed as its own gap right
-                // before the line, or folds into an off-window spacer.
-                const float above = prose_gap_before(afterProse, line);
+                const Seg mine = seg_of(shown, start, line);
+                float above = prose_gap_before(afterProse && mine == Seg::Prose, line);
+                if (mine == Seg::Bullet && prevSeg == Seg::Bullet) above += 2.0f;
                 y += above;
                 pending += above;
+                prevProse = mine == Seg::Prose;
+                prevSeg = mine;
             }
             const float segTop = y;
             const float segBot = y + segH;
@@ -16563,6 +16815,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 !cull || (segBot >= winTop && segTop <= winBot);
             if (!visible) {
                 pending += segH;      // collapse off-window segment into spacer
+            } else if (rule) {
+                flush(9000 + seg);
+                div(ctx, mk(parent, 100 + seg),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(std::max(0.0f, textW - 10.0f)), pixels(1)})
+                        .with_margin(Margin{.left = pixels(5)})
+                        .with_custom_background(theme::over_opacity(
+                            theme::roles().stamp, theme::roles().bot, 0.30))
+                        .with_roundness(0.0f)
+                        .with_debug_name("md_rule"));
             } else if (blank) {
                 flush(9000 + seg);
                 div(ctx, mk(parent, 100 + seg),
@@ -16589,6 +16851,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (!richTitleLabels_.empty())
                     std::sort(lnks.begin(), lnks.end(),
                               [](const auto& a, const auto& b) { return a.off < b.off; });
+                add_inline_links(ip, lnks);
                 colour_links(ip, lnks);
                 // Line spacing over 100% on a paragraph that wraps: the
                 // extra room goes BETWEEN its lines, which a label cannot
@@ -16601,7 +16864,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         : ComponentConfig{}
                         .with_label(ip.visible)
                         .with_styled_label(ip.spans)
-                        .with_size(ComponentSize{percent(1.0f), pixels(segH)})
+                        .with_size(ComponentSize{pixels(block_text_w(block, textW)), pixels(segH)})
                         .with_line_height(pixels(line_pitch()))
                     .with_text_inset(prose_inset_x(), 0.0f)
                         .with_transparent_bg()
@@ -16611,6 +16874,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_alignment(TextAlignment::Left)
                         .with_roundness(0.0f)
                         .with_debug_name("asst_line");
+                if (spacedSeg)
+                    cfg = cfg.with_size(ComponentSize{pixels(block_text_w(block, textW)), pixels(segH)});
                 if (!spacedSeg && !face.empty())
                     cfg = cfg.with_font(face, theme::type::BODY);
                 // Both bands go BEHIND the glyphs: on_draw_bg runs before the
@@ -16625,7 +16890,51 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // cloned again by each of afterhours' three ComponentConfig
                 // copies. Assigning into the component's existing strings
                 // reuses their capacity, so a steady frame allocates none.
-                const auto ep = mk(parent, (spacedSeg ? 40000 : 100) + seg);
+                // A list item or quote is a row: marker or rule first, then
+                // the text in the width it was measured at, so wrapped lines
+                // hang under the text and never under the marker.
+                Entity* lineParent = &parent;
+                const float indent = hanabi::md::block_indent(block);
+                if (indent > 0.0f) {
+                    auto row = div(ctx, mk(parent, 60000 + seg),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{pixels(textW), pixels(segH)})
+                            .with_flex_direction(FlexDirection::Row)
+                            .with_flex_wrap(FlexWrap::NoWrap)
+                            .with_transparent_bg().with_roundness(0.0f)
+                            .with_debug_name(block.kind == hanabi::md::BlockKind::Quote
+                                                 ? "md_quote" : "md_list_item"));
+                    lineParent = &row.ent();
+                    const auto kind = block.kind;
+                    const int level = block.level;
+                    auto mark = ComponentConfig{}
+                        .with_size(ComponentSize{pixels(indent), pixels(segH)})
+                        .with_transparent_bg().with_roundness(0.0f)
+                        .with_debug_name("md_marker");
+                    if (kind == hanabi::md::BlockKind::Ordered) {
+                        mark = in_message_face(mark.with_label(block.marker), theme::type::BODY)
+                            .with_text_inset(prose_inset_x(), 0.0f)
+                            .with_line_height(pixels(line_pitch()))
+                            .with_custom_text_color(theme::text_primary())
+                            .with_alignment(TextAlignment::Left);
+                    } else {
+                        mark = mark.with_label(" ").with_on_draw_fg([kind, level](RectangleType r) {
+                            if (kind == hanabi::md::BlockKind::Quote) {
+                                afterhours::draw_rectangle(
+                                    {r.x + 5.0f, r.y, 2.0f, r.height},
+                                    theme::over_opacity(theme::roles().stamp,
+                                                        theme::roles().bot, 0.55));
+                            } else {
+                                (void)level;
+                                afterhours::draw_circle_v(
+                                    {r.x + r.width - 11.5f, r.y + line_pitch() * 0.5f + 1.0f},
+                                    2.0f, theme::text_secondary());
+                            }
+                        });
+                    }
+                    div(ctx, mk(row.ent(), 1), mark);
+                }
+                const auto ep = mk(*lineParent, (spacedSeg ? 40000 : 100) + seg);
                 Entity& lineEnt = ep.first.get();
                 hanabi::control::mark_text_surface(lineEnt);
                 auto& ld = lineEnt.addComponentIfMissing<ecs::LineDrawState>();
@@ -16664,7 +16973,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 auto lineEl = div(ctx, ep, cfg);
                 if (spacedSeg)
                     render_spaced_lines(ctx, lineEl.ent(), ip.visible,
-                                        &ip.spans, textW,
+                                        &ip.spans, block_text_w(block, textW),
                                         theme::text_primary(), face, 0.0f);
                 selectable_text(ctx, lineEl.ent(), ip.visible,
                                 theme::type::BODY, ld.lead);
@@ -16856,7 +17165,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_margin(isUser ? Margin{.left=pixels(6)} : Margin{.right=pixels(6)})
                 .with_text_inset(4.0f,0.0f)
                 .with_transparent_bg().with_custom_text_color(stamp_ink())
-                .with_font_size(10.0f).with_alignment(TextAlignment::Left)
+                .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
                 .with_align_items(AlignItems::Center).with_roundness(0.0f)
                 .with_debug_name("msg_time")));
         };
@@ -17149,7 +17458,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{percent(1.0f), pixels(kAuthorH)})
                     .with_margin(Margin{.bottom = pixels(kAuthorGap)})
                     .with_transparent_bg().with_custom_text_color(stamp_ink())
-                    .with_font_size(10.0f).with_alignment(TextAlignment::Right)
+                    .with_font_size(caption_px()).with_alignment(TextAlignment::Right)
                     .with_roundness(0.0f).with_debug_name("user_author")));
             auto row = div(ctx, mk(uturn.ent(), 1),
                 ComponentConfig{}
@@ -17282,11 +17591,37 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         &uldp->findOffsets, uldp->lead);
             });
             InlineParse uip;
-            if (!ulinks.empty()) {
-                uip.visible = userBody;
-                uip.spans.push_back(afterhours::ui::TextSpan{userBody, theme::text_primary()});
+            {
+                // What the reader wrote gets the same inline treatment as a
+                // reply: bold is bold, a link is a link, and the quote
+                // marker stays literal because the reference keeps it.
+                const hanabi::mention::Titled urefs = titled_refs_of(m);
+                const std::string usrc = strip_inline_md(
+                    urefs.labels.empty() && urefs.text.empty() ? display_source(m) : urefs.text);
+                std::size_t at = 0;
+                while (at <= usrc.size()) {
+                    const std::size_t nl = usrc.find('\n', at);
+                    const std::size_t e = nl == std::string::npos ? usrc.size() : nl;
+                    InlineParse lip = md_to_spans(usrc.substr(at, e - at));
+                    for (auto& l : lip.links) { l.off += uip.visible.size(); uip.links.push_back(l); }
+                    uip.visible += lip.visible;
+                    uip.spans.insert(uip.spans.end(), lip.spans.begin(), lip.spans.end());
+                    if (nl == std::string::npos) break;
+                    uip.visible += '\n';
+                    uip.spans.push_back(afterhours::ui::TextSpan{"\n", theme::text_primary()});
+                    at = nl + 1;
+                }
+                if (uip.visible != userBody) {
+                    uip = InlineParse{};
+                    uip.visible = userBody;
+                    uip.spans.push_back(afterhours::ui::TextSpan{userBody, theme::text_primary()});
+                } else {
+                    add_inline_links(uip, ulinks);
+                }
                 colour_links(uip, ulinks);
                 if (!spacedUser) ucfg = ucfg.with_styled_label(uip.spans);
+            }
+            if (!ulinks.empty()) {
                 uld.links = ulinks;
                 ucfg = ucfg.with_on_draw_fg([uldp](RectangleType r) {
                     hanabi::links::draw_underlines(r, uldp->text, uldp->links,
@@ -17318,7 +17653,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_text_inset(20.0f,0.0f)
                         .with_custom_background(theme::over_opacity(theme::roles().canvas, theme::roles().user, 0.40))
                         .with_custom_text_color(theme::color::to_color(theme::roles().user_ink))
-                        .with_font_size(11.0f)
+                        .with_font_size(caption_px(11.0f))
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_corner_radius(8.0f)
@@ -17368,6 +17703,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool folded = is_folded(m, index, lineCount, isLive);
         const std::string shown =
             folded ? first_n_lines(mr.body, textW, kFoldLines) : mr.body;
+        const float laneTextW = textW;
+        if (!bare_replies() && m.image_path.empty() && m.attachments.empty())
+            textW = asst_hug_text_w(shown, laneTextW);
 
         auto turn = div(ctx, mk(parent, 200 + index * 10),
             ComponentConfig{}
@@ -17419,7 +17757,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{children(), pixels(kAuthorH)})
                 .with_transparent_bg()
                 .with_custom_text_color(stamp_ink())
-                .with_font_size(10.0f)
+                .with_font_size(caption_px())
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("asst_ts")));
@@ -17436,7 +17774,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool bare = bare_replies();
         const bool raw = !isLive && raw_message(m, index);
         auto asstCfg = ComponentConfig{}
-                .with_size(ComponentSize{pixels(asst_bubble_w(paneWidth)), children()})
+                .with_size(ComponentSize{pixels(bare_replies() ? asst_bubble_w(paneWidth) : textW + 2.0f * kBubbleCfgPadX), children()})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_debug_name("asst_bubble");
@@ -17509,7 +17847,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_text_inset(20.0f,0.0f)
                 .with_custom_background(theme::over_opacity(theme::roles().canvas, theme::roles().bot, 0.40))
                 .with_custom_text_color(theme::color::to_color(theme::roles().bot_ink))
-                .with_font_size(11.0f).with_alignment(TextAlignment::Left)
+                .with_font_size(caption_px(11.0f)).with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis).with_corner_radius(8.0f)
                 .with_on_draw_fg([](RectangleType r){ hanabi::icons::draw_at("paperclip",r.x+10,r.y+r.height*.5f,11.0f,stamp_ink(true)); })
                 .with_debug_name("message_attachment_"+std::to_string(ai)));
@@ -18046,19 +18384,35 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::Scope _p("measure.tool_block_h");
         return kToolRowH + tool_out_height(app, m) + kToolRowGap;
     }
+    // Whether this row sits in a run whose header the reader opened, in
+    // which case the rows indent under its rail and no second header
+    // repeats what the first one said.
+    static bool in_open_run(AppComponent& app, const std::vector<api::Message>& msgs, int i) {
+        if (i < 0 || i >= static_cast<int>(msgs.size())) return false;
+        int lo = i;
+        while (lo > 0 && (msgs[lo-1].role == api::Role::Tool || is_thinking(msgs[lo-1]))) --lo;
+        const auto& m = msgs[lo];
+        const std::string key = !m.id.empty() ? m.id : !m.local_id.empty() ? "local:"+m.local_id : "i"+std::to_string(lo);
+        return app.expandedStretches.count(key) != 0;
+    }
+    static std::string tool_row_key(const api::Message& m, int i) {
+        return (m.id.empty() ? "tool"+std::to_string(i) : m.id) + ":row";
+    }
     float tool_pile_height(AppComponent& app,
                            const std::vector<api::Message>& msgs, int lo,
                            int hi) {
         hanabi::prof::Scope _p("measure.tool_pile_h");
         const std::string key =
             msgs[lo].id.empty() ? ("pile" + std::to_string(lo)) : msgs[lo].id;
-        const bool open = tool_is_open(app, key, pile_result_row(msgs, lo, hi));
-        float h = hanabi::transcript::kRunHeaderH;
+        const bool inRun = in_open_run(app, msgs, lo);
+        const bool open = inRun || tool_is_open(app, key, pile_result_row(msgs, lo, hi));
+        float h = inRun ? 0.0f : hanabi::transcript::kRunHeaderH;
         if (open) {
             h += 2.0f;
             for (int k = lo; k < hi; ++k) {
                 h += kToolRowH + (k + 1 < hi ? hanabi::transcript::kRowCardSpacing : 0.0f);
-                if (!msgs[k].tool_result.empty()) h += 5.0f + sub_out_box_h(msgs[k]);
+                if (!msgs[k].tool_result.empty() && tool_is_open(app, tool_row_key(msgs[k], k), msgs[k]))
+                    h += 5.0f + sub_out_box_h(msgs[k]);
             }
         }
         return h + kToolRowGap;
@@ -18186,7 +18540,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                      const std::string& command, int count,
                      const std::string& dur, const std::string& status,
                      bool showCount = true,
-                     api::tool_kinds::Kind kind = api::tool_kinds::Kind::Generic) {
+                     api::tool_kinds::Kind kind = api::tool_kinds::Kind::Generic,
+                     const api::Message* msg = nullptr) {
         auto head = div(ctx, mk(parent, idbase),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(rowW), pixels(kToolRowH)})
@@ -18232,17 +18587,57 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             : (rowW - 6.0f - rightW - 8.0f);
         float commandW = commandRight - 6.0f - leadW;
         if (commandW < 44.0f) commandW = 44.0f;
+        if (msg != nullptr && narration_text(*msg).empty()) {
+            // The reference's header: the tool's name in semibold mono, its
+            // subject muted after a dot, then the node as a capsule.
+            const std::string name = api::tool_kinds::display_name(msg->subtitle);
+            const std::string shownName = name.empty() ? std::string("tool") : name;
+            const float nameW = theme::text_px_mono(shownName, caption_px(12.0f)) + 8.0f;
+            const std::string node = tool_node(*msg);
+            const float chipW = node.empty() ? 0.0f : theme::text_px_mono(node, caption_px()) + 14.0f;
+            std::string subject = tool_command(*msg);
+            if (subject == shownName) subject.clear();
+            const float subjectW = std::max(24.0f, std::min(commandW - nameW - chipW - 6.0f,
+                subject.empty() ? 0.0f : theme::text_px(" \xc2\xb7 " + subject, caption_px(12.0f)) + 10.0f));
+            div(ctx, mk(head.ent(), 3), ComponentConfig{}.with_label(shownName)
+                .with_size(ComponentSize{pixels(nameW), pixels(15)})
+                .with_text_inset(0.0f,0.0f).with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font("mono", caption_px(12.0f)).with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left).with_roundness(0.0f)
+                .with_debug_name("tool_name"));
+            if (!subject.empty())
+                div(ctx, mk(head.ent(), 4), ComponentConfig{}.with_label("\xc2\xb7 " + subject)
+                    .with_size(ComponentSize{pixels(subjectW), pixels(15)})
+                    .with_margin(Margin{.right=pixels(6)})
+                    .with_text_inset(0.0f,0.0f).with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(caption_px(12.0f))
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_alignment(TextAlignment::Left).with_roundness(0.0f)
+                    .with_debug_name("tool_cmd"));
+            if (!node.empty())
+                div(ctx, mk(head.ent(), 5), ComponentConfig{}.with_label(node)
+                    .with_size(ComponentSize{pixels(chipW), pixels(15)})
+                    .with_text_inset(0.0f,0.0f)
+                    .with_custom_background(theme::over_opacity(theme::accent(), theme::canvas(), 0.22))
+                    .with_custom_text_color(theme::message_link())
+                    .with_font("mono", caption_px())
+                    .with_alignment(TextAlignment::Center)
+                    .with_roundness(0.5f).with_debug_name("tool_node_chip"));
+        } else {
         div(ctx, mk(head.ent(), 3),
             ComponentConfig{}
                 .with_label(fmtutil::ellipsize(command, 120))
                 .with_size(ComponentSize{pixels(commandW), pixels(15)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
-                .with_font("mono", 12.0f)
+                .with_font("mono", caption_px(12.0f))
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("tool_cmd"));
+        }
         (void)count; (void)showCount;
         tool_status_cluster(ctx, head.ent(), dur, status, rowW);
         return head.ent();
@@ -18282,7 +18677,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         div(ctx, mk(head.ent(),2), haloed(ComponentConfig{}.with_label(line)
             .with_size(ComponentSize{pixels(std::max(40.0f,rowW-28.0f)),pixels(13)})
             .with_transparent_bg().with_custom_text_color(ink)
-            .with_font_size(10.0f).with_alignment(TextAlignment::Left)
+            .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
             .with_debug_name("run_summary")));
         return head.ent();
@@ -18323,6 +18718,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             } else {
                 inRun = false;
                 if (kind == K::Wake) { ++f.wakes; wakePending = true; }
+                if (kind == K::Thinking) ++f.steps;
             }
             if (m.created_at > 0) {
                 if (oldest == 0 || m.created_at < oldest) oldest = m.created_at;
@@ -18414,8 +18810,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                     ? ("pile" + std::to_string(keyIndex))
                                     : msgs[lo].id;
         AppComponent* app = app_singleton();
+        const bool inRun = app && in_open_run(*app, msgs, lo);
         const bool open =
-            app && tool_is_open(*app, key, pile_result_row(msgs, lo, hi));
+            inRun || (app && tool_is_open(*app, key, pile_result_row(msgs, lo, hi)));
 
         float rowW = paneWidth;
         if (rowW < 160.0f) rowW = 160.0f;
@@ -18437,28 +18834,43 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if(m.created_at>0){ if(!f.span_ms) f.span_ms=m.created_at; }
         }
         if(hi>lo && msgs[hi-1].created_at>msgs[lo].created_at) f.span_ms=(msgs[hi-1].created_at-msgs[lo].created_at)*1000; else f.span_ms=0;
-        Entity& head = run_header_row(ctx, wrap.ent(), 1, rowW, open,
-                                      hanabi::stretch::run_line(f), msgs[lo].created_at, f.streaming);
-        head.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
-        if (app && head.get<afterhours::ui::HasClickListener>().down) tool_toggle(*app, key, open, keyIndex);
+        if (!inRun) {
+            Entity& head = run_header_row(ctx, wrap.ent(), 1, rowW, open,
+                                          hanabi::stretch::run_line(f), msgs[lo].created_at, f.streaming);
+            head.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
+            if (app && head.get<afterhours::ui::HasClickListener>().down) tool_toggle(*app, key, open, keyIndex);
+        }
         if (open) {
             auto nest = div(ctx, mk(wrap.ent(), 2),
                 ComponentConfig{}.with_size(ComponentSize{pixels(rowW), children()})
                     .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
                     .with_margin(Margin{.top=pixels(2)})
                     .with_transparent_bg().with_roundness(0.0f).with_debug_name("tool_nest"));
+            const float indent = 20.0f;
+            const float cardW = rowW - indent;
             for (int k=lo;k<hi;++k) {
+                const std::string rkey = tool_row_key(msgs[k], k);
+                const bool rowOpen = app && !msgs[k].tool_result.empty() &&
+                                     tool_is_open(*app, rkey, msgs[k]);
                 auto card = div(ctx, mk(nest.ent(), 50+k*4), ComponentConfig{}
-                    .with_size(ComponentSize{pixels(rowW),children()})
+                    .with_size(ComponentSize{pixels(cardW),children()})
                     .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
-                    .with_margin(Margin{.bottom=pixels(k+1<hi?2.0f:0.0f)})
-                    .with_transparent_bg().with_roundness(0.0f).with_debug_name("tool_card"));
-                tool_row(ctx, card.ent(), 1, rowW, !msgs[k].tool_result.empty(), true,
+                    .with_margin(Margin{.left=pixels(indent),.bottom=pixels(k+1<hi?2.0f:0.0f)})
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_on_draw_bg([](RectangleType r){
+                        afterhours::draw_rectangle({r.x-10.0f,r.y,2.0f,r.height+2.0f},
+                            theme::over_opacity(theme::roles().stamp, theme::canvas(), 0.35));
+                    }).with_debug_name("tool_card"));
+                Entity& rhead = tool_row(ctx, card.ent(), 1, cardW, !msgs[k].tool_result.empty(), rowOpen,
                          tool_label(msgs[k]), 1, tool_caption(msgs[k]),
                          tool_failed(msgs[k]) ? "failed" : "", false,
-                         api::tool_kinds::classify(msgs[k].subtitle));
-                if (!msgs[k].tool_result.empty())
-                    tool_sub_output(ctx, card.ent(), 2, msgs[k], rowW);
+                         api::tool_kinds::classify(msgs[k].subtitle), &msgs[k]);
+                rhead.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
+                if (app && !msgs[k].tool_result.empty() &&
+                    rhead.get<afterhours::ui::HasClickListener>().down)
+                    tool_toggle(*app, rkey, rowOpen, keyIndex);
+                if (rowOpen)
+                    tool_sub_output(ctx, card.ent(), 2, msgs[k], cardW);
             }
         }
     }
@@ -18834,7 +19246,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_styled_label({{std::string(api::notice_kinds::title(api::notice_kinds::from_wire(m.subtitle)))+"   ",st.tint},
                                 {api::notice_kinds::one_line(m.text),stamp_ink()}})
             .with_size(ComponentSize{pixels(std::max(40.0f,colW-28.0f)),pixels(13)})
-            .with_transparent_bg().with_font_size(10.0f).with_alignment(TextAlignment::Left)
+            .with_transparent_bg().with_font_size(caption_px()).with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
             .with_debug_name("notice_summary")));
         if(!open)return;
@@ -18846,7 +19258,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         render_rich_body(ctx,body.ent(),strip_inline_md(notice_full(m)),colW-22.0f);
         if(button(ctx,mk(body.ent(),9),ComponentConfig{}.with_label("Copy")
             .with_size(ComponentSize{pixels(52),pixels(22)}).with_custom_background(theme::transcript_row_card_on(theme::canvas()))
-            .with_corner_radius(6.0f).with_font_size(10.0f).with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_corner_radius(6.0f).with_font_size(caption_px()).with_cursor(afterhours::ui::CursorType::Pointer)
             .with_debug_name("notice_copy"))){
             hanabi::clipboard::set_text(notice_full(m));
             hanabi::test_hooks::record_clipboard_text(notice_full(m));
@@ -18985,7 +19397,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(colW - kEventInset - 14.0f),
                                          pixels(18)})
                 .with_transparent_bg()
-                .with_font_size(10.0f)
+                .with_font_size(caption_px())
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("delivery_summary")));
@@ -19758,10 +20170,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     // Measure and draw read this one function, so a fold cannot desync the
     // virtualization spacers from what is painted.
-    static float thinking_height(AppComponent& app, const api::Message& m,
+    float thinking_height(AppComponent& app, const api::Message& m,
                                  int index, float colW) {
+        const float pad = renderMessages_ && in_open_run(app, *renderMessages_, index) ? 2.0f : kThinkingPadBot;
         if (app.expandedThinking.count(thinking_key(m, index)) == 0)
-            return kThinkingRowH + kThinkingPadBot;
+            return kThinkingRowH + pad;
         return kThinkingRowH + 4.0f +
                rich_body_h(strip_inline_md(m.text), work_lane(colW) - 12.0f) +
                kThinkingPadBot;
@@ -19771,18 +20184,24 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                int index, const api::Message& m,
                                AppComponent& app, float columnW) {
         // Thinking keeps to the work lane, as thinking_height measures it.
-        const float colW = work_lane(columnW);
+        const bool inRun = renderMessages_ && in_open_run(app, *renderMessages_, index);
+        const float indent = inRun ? 20.0f : 0.0f;
+        const float colW = work_lane(columnW) - indent;
         const std::string key = thinking_key(m, index);
         const bool open = app.expandedThinking.count(key) != 0;
 
         auto wrap = div(ctx, mk(parent, 3400 + index * 10),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(colW), children()})
-                .with_margin(Margin{.bottom=pixels(kThinkingPadBot)})
+                .with_margin(Margin{.left=pixels(indent),.bottom=pixels(inRun?2.0f:kThinkingPadBot)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
+                .with_on_draw_bg([inRun](RectangleType r){
+                    if (inRun) afterhours::draw_rectangle({r.x-10.0f,r.y,2.0f,r.height+2.0f},
+                        theme::over_opacity(theme::roles().stamp, theme::canvas(), 0.35));
+                })
                 .with_debug_name("thinking_block"));
 
         auto head = div(ctx, mk(wrap.ent(), 1),
@@ -19821,7 +20240,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{children(), pixels(13)})
                 .with_margin(Margin{.right=pixels(6)})
                 .with_transparent_bg().with_custom_text_color(stamp_ink())
-                .with_font_size(10.0f).with_alignment(TextAlignment::Left)
+                .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f).with_debug_name("thinking_summary"));
         if (!open) {
             std::string tail = strip_inline_md(m.text);
@@ -19832,7 +20251,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(head.ent(), 3), ComponentConfig{}.with_label(tail)
                 .with_size(ComponentSize{pixels(std::max(30.0f,colW-90.0f)),pixels(13)})
                 .with_transparent_bg().with_custom_text_color(stamp_ink())
-                .with_font_size(10.0f).with_alignment(TextAlignment::Left)
+                .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
                 .with_debug_name("thinking_tail"));
         }
@@ -19992,7 +20411,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                 oneCmd, 1, narration ? std::string() : tool_caption(m),
                                 tool_failed(m) ? "failed" : "",
                                 /*showCount=*/false,
-                                api::tool_kinds::classify(m.subtitle));
+                                api::tool_kinds::classify(m.subtitle), &m);
         head.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
         offer_message_menu(ctx, head, m);
         if (expandable && app && !key.empty()) {

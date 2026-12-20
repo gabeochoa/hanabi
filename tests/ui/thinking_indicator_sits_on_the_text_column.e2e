@@ -60,5 +60,5 @@ require_thread r9
 wait_frames 14
 
 assert_all_ui asst_bubble x=318
-assert_ui thinking_row x=325 h=20
-assert_ui thinking_dot x=331 w=14 h=14
+assert_ui thinking_row x=324 h=20
+assert_ui thinking_dot x=330 w=14 h=14

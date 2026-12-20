@@ -679,16 +679,16 @@ capture 142_sidebar_search_dark "$SB_DARK" HANABI_OPEN=t2 HANABI_TEST_SEARCH=led
 
 # Transcript preview evidence: work rows on the shader and flat, plus the
 # drilled model menu and one family submenu.
-WORK_DARK='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],"active_tab":"rwork","theme":"dark","compress_runs":false,"disclosure_chips_open":true}'
-WORK_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],"active_tab":"rwork","theme":"light","compress_runs":false,"disclosure_chips_open":true}'
+WORK_DARK='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],"active_tab":"rwork","theme":"dark","disclosure_chips_open":true}'
+WORK_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],"active_tab":"rwork","theme":"light","disclosure_chips_open":true}'
 capture 143_transcript_work_rows_dark "$WORK_DARK" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rwork
 capture 144_transcript_work_rows_light "$WORK_LIGHT" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rwork
 capture 145_composer_model_menu_dark "$TABS_DARK" HANABI_TEST_OVERLAY=model
 capture 146_composer_model_menu_light "$TABS_LIGHT" HANABI_TEST_OVERLAY=model
 capture 147_composer_model_submenu_dark "$TABS_DARK" HANABI_TEST_OVERLAY=model:Claude
 capture 148_composer_model_submenu_light "$TABS_LIGHT" HANABI_TEST_OVERLAY=model:Claude
-WORK_FLAT_DARK='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],"active_tab":"rwork","theme":"dark","compress_runs":false,"disclosure_chips_open":true,"background":"off"}'
-WORK_FLAT_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],"active_tab":"rwork","theme":"light","compress_runs":false,"disclosure_chips_open":true,"background":"off"}'
+WORK_FLAT_DARK='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],"active_tab":"rwork","theme":"dark","disclosure_chips_open":true,"background":"off"}'
+WORK_FLAT_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["rwork"],"active_tab":"rwork","theme":"light","disclosure_chips_open":true,"background":"off"}'
 capture 149_transcript_work_flat_dark "$WORK_FLAT_DARK" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rwork
 capture 150_transcript_work_flat_light "$WORK_FLAT_LIGHT" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rwork
 
@@ -723,14 +723,14 @@ MSG_FLAT_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages
 MSG_FLAT_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
 MSG_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","visual_migration":1,"fold_long_messages":false}'
 MSG_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","visual_migration":1,"fold_long_messages":false}'
-MSG_WORK_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","compress_runs":false,"visual_migration":1,"fold_long_messages":false}'
-MSG_WORK_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","compress_runs":false,"visual_migration":1,"fold_long_messages":false}'
+MSG_WORK_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_WORK_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
 capture_sized 167_messages_flat_dark "1024 x 1750" "$MSG_FLAT_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
 capture_sized 168_messages_flat_light "1024 x 1750" "$MSG_FLAT_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
 capture_sized 169_messages_backdrop_dark "1024 x 1750" "$MSG_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
 capture_sized 170_messages_backdrop_light "1024 x 1750" "$MSG_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 171_messages_work_dark "1024 x 1750" "$MSG_WORK_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 172_messages_work_light "1024 x 1750" "$MSG_WORK_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 171_messages_work_dark "1024 x 1750" "$MSG_WORK_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+capture_sized 172_messages_work_light "1024 x 1750" "$MSG_WORK_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
 
 listing && exit 0
 

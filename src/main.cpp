@@ -3175,13 +3175,21 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         if (const char* ex = std::getenv("HANABI_EXPAND"); ex && *ex &&
             std::string(ex) != "0") {
             appForWait->expandedPiles.insert("__subagents__");
+            ++appForWait->stretchEpoch;
             if (appForWait->pane().openSession) {
                 const auto& ms = appForWait->pane().openSession->messages;
-                for (size_t k = 0; k < ms.size(); ++k)
+                for (size_t k = 0; k < ms.size(); ++k) {
+                    const auto work = [](const api::Message& m) {
+                        return m.role == api::Role::Tool || m.kind == api::EventKind::Thinking ||
+                               (m.role == api::Role::Assistant && m.subtitle == "thinking");
+                    };
+                    if (!ms[k].id.empty() && work(ms[k]) && (k == 0 || !work(ms[k-1])))
+                        appForWait->expandedStretches.insert(ms[k].id);
                     if (ms[k].role == api::Role::Tool)
                         appForWait->expandedPiles.insert(
                             ms[k].id.empty() ? ("pile" + std::to_string(k))
                                              : ms[k].id);
+                }
             }
         }
 

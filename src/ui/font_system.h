@@ -43,6 +43,17 @@ std::string effective_family(std::string_view requested);
 // fall back to the app default rather than asking for a face that is not
 // there.
 std::string face_name(std::string_view family, std::string_view weight);
+
+// A family as a base a widget can ask weights of: the registered name,
+// with "@medium"/"@semibold"/"@bold" beside it, and the family's own
+// point-to-pixel scale. Empty name when the family isn't installed.
+// Message bodies need this rather than one face, because bold in a
+// sentence resolves against the base the label was given.
+struct Face {
+    std::string name;
+    float point_scale = 1.0f;
+};
+Face family_face(std::string_view family);
 std::string effective_weight(std::string_view family,
                              std::string_view requested);
 float measure_advance(const char* text, float size,

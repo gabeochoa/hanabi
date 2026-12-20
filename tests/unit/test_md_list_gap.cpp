@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <string>
 
+#include "../../src/ui/md_blocks.h"
 #include "../../src/ui/md_list_gap.h"
 
 static int failures = 0;
@@ -33,6 +34,18 @@ int main() {
         CHECK(hanabi::md::list_gapped(owed, storage) == "- a\n\nAfter.");
         const std::string fenced = "```\n- a\nx\n```";
         CHECK(hanabi::md::list_gapped(fenced, storage) == fenced);
+    }
+    {
+        using namespace hanabi::md;
+        CHECK(classify_block("> quoted").kind == BlockKind::Quote);
+        CHECK(classify_block("> quoted").text == "quoted");
+        CHECK(classify_block("---").kind == BlockKind::Rule);
+        CHECK(classify_block("\xe2\x80\xa2  item").kind == BlockKind::Bullet);
+        CHECK(classify_block("  \xe2\x80\xa2  nested").level == 1);
+        CHECK(classify_block("2. second").marker == "2.");
+        CHECK(classify_block("3.5 is a number").kind == BlockKind::Prose);
+        CHECK(block_indent(classify_block("- a")) == 20.0f);
+        CHECK(block_indent(classify_block("> a")) == 14.0f);
     }
     if (failures == 0) {
         std::printf("OK\n");

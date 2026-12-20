@@ -5,13 +5,14 @@
 # replies, because the card is the column's full measure.
 #
 # Resized to 1800 wide: pane 1496, band 1479 after the scroller, Fit capped
-# at 1280 -> the content column is 1280 - 32 = 1248: a reply is
-# floor(0.8 * 1248) = 998 wide, and the tool pile is all 1248.
+# at 1280 -> the content column is 1280 - 32 = 1248: a reply may reach
+# floor(0.8 * 1248) = 998, and the tool pile is all 1248.
 #
 # settings: {"window_width":1100,"window_height":900,"open_tabs":["rfold"],"active_tab":"rfold","theme":"dark"}
 # env: HANABI_FOLD_DEMO=1
 require_thread rfold
 resize 1800 900
 wait_frames 20
-assert_all_ui asst_bubble w=998
+# Short replies hug their text now, so no bubble fills the lane here.
+assert_any_ui asst_bubble w=241
 assert_any_ui tool_pile w=1248

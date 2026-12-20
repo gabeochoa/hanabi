@@ -883,7 +883,7 @@ struct Settings {
     bool subagent_sidebar_open_ = false;
     bool show_date_dividers_ = true;
     bool show_reasoning_ = true;
-    bool fold_long_messages_ = true;
+    bool fold_long_messages_ = false;  // the reference shows a long reply whole
     bool compress_runs_ = true;
     int quiet_start_minutes_ = 0;
     int quiet_end_minutes_ = 0;

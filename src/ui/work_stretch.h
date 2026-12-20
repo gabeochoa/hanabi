@@ -153,7 +153,11 @@ inline std::string wake_header(const Facts& f) {
 
 inline std::string line(const Facts& f) {
     const std::string wakes = wake_header(f);
-    return wakes.empty() ? summary(f) : wakes;
+    if (!wakes.empty()) return wakes;
+    // One ordinary run reads as the reference's header does, without a run
+    // count or a wall-clock span nobody asked about.
+    if (f.runs <= 1) return run_line(f);
+    return summary(f);
 }
 
 }  // namespace hanabi::stretch

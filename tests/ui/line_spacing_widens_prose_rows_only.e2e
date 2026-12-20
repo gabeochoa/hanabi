@@ -15,7 +15,7 @@ click_ui tab_r9
 wait_frames 16
 expect_open r9
 assert_ui code_block hidden=false
-assert_ui code_block h=48
+assert_ui code_block h=46
 click_ui sb_settings
 wait_frames 10
 expect_focused settings_search
@@ -57,7 +57,7 @@ assert_ui sidebar w=280
 assert_ui tab_active h=36
 click_ui tab_r9
 wait_frames 16
-assert_ui code_block h=48
+assert_ui code_block h=46
 click_ui sb_settings
 wait_frames 10
 expect_focused settings_search

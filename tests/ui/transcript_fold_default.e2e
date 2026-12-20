@@ -1,4 +1,4 @@
-# The control side of transcript_fold_off.e2e: left alone, folding is on.
+# The control side of transcript_fold_off.e2e: with folding asked for, it folds.
 #
 # Same fixture, default settings. The reply is 57 lines, so it arrives cut at
 # the 40-line threshold with a button saying how much is behind it — and the
@@ -10,7 +10,7 @@
 #
 # NOTE: expect_no_text takes a BARE single word — see afterhours_gaps.md upstream 2d6f23d.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","fold_long_messages":true}
 # env: HANABI_LONGMSG_DEMO=1 HANABI_OPEN=rlong
 
 require_thread rlong

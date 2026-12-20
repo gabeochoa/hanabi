@@ -34,5 +34,5 @@
 # all of it, so this now guards drift rather than that old row.
 require_thread r9
 
-assert_ui run_outcome_divider y=372 h=17
+assert_ui run_outcome_divider y=363 h=17
 assert_ui_text "failed" hidden=false

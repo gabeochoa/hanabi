@@ -30,6 +30,12 @@ int main() {
     CHECK(mt::to_tsv(rows) == "Name\tCount\na|b\t1\nc\t\n");
     CHECK(mt::to_markdown({}).empty() && mt::to_tsv({}).empty());
     CHECK(std::fabs(mt::natural_width(rows, 6.0f, 16.0f) - (4 * 6.0f + 16.0f + 5 * 6.0f + 16.0f)) < 0.01f);
+    {
+        const mt::Rows r{{"N","V"},{"b","10"},{"a","2"},{"c",""}};
+        CHECK(mt::sorted_rows(r,1,true) == std::vector<std::size_t>({2,1,3}));
+        CHECK(mt::sorted_rows(r,1,false) == std::vector<std::size_t>({1,2,3}));
+        CHECK(mt::sorted_rows(r,0,true) == std::vector<std::size_t>({2,1,3}));
+    }
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

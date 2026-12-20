@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -90,6 +92,36 @@ inline float natural_width(const Rows& rows, float charPx, float cellPad) {
         total += static_cast<float>(longest) * charPx + cellPad;
     }
     return total;
+}
+
+
+// Body-row places in sorted order. Numbers sort as numbers, ties keep the
+// agent's order, and empty cells sit last whichever way the arrow points.
+inline std::vector<std::size_t> sorted_rows(const Rows& rows, std::size_t col,
+                                            bool ascending) {
+    std::vector<std::size_t> order;
+    for (std::size_t i = 1; i < rows.size(); ++i) order.push_back(i);
+    const auto cell = [&](std::size_t r) {
+        return col < rows[r].size() ? std::string_view(rows[r][col]) : std::string_view{};
+    };
+    const auto number = [](std::string_view s, double& out) {
+        if (s.empty()) return false;
+        std::string clean;
+        for (char c : s) if (c != ',' && c != '$' && c != '%') clean += c;
+        char* end = nullptr;
+        out = std::strtod(clean.c_str(), &end);
+        return end != clean.c_str() && *end == '\0';
+    };
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        const auto x = cell(a), y = cell(b);
+        if (x.empty() || y.empty()) return !x.empty() && y.empty();
+        double nx = 0, ny = 0;
+        int c = 0;
+        if (number(x, nx) && number(y, ny)) c = nx < ny ? -1 : nx > ny ? 1 : 0;
+        else c = x.compare(y);
+        return ascending ? c < 0 : c > 0;
+    });
+    return order;
 }
 
 }

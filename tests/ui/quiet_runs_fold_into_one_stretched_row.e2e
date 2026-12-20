@@ -11,7 +11,7 @@
 require_thread rtools
 wait_frames 12
 expect_text "run the nightly checks every hour and report"
-expect_text "Woke up 2 times across 1h 21m — 3 runs · 5 steps"
+expect_text "Woke up 2 times across 1h 21m — 3 runs · 6 steps"
 assert_ui stretch_tks-w1 hidden=false
 # The wake rows themselves are folded away; their bare label is "timer".
 expect_no_ui delivery_head
@@ -19,7 +19,7 @@ expect_text "03:00 run green."
 click_ui stretch_tks-w1
 wait_frames 10
 assert_ui stretch_open_tks-w1 hidden=false
-expect_text "Woke up 2 times across 1h 21m — 3 runs · 5 steps"
+expect_text "Woke up 2 times across 1h 21m — 3 runs · 6 steps"
 assert_any_ui delivery_summary text="timer"
 click_ui stretch_open_tks-w1
 wait_frames 10

@@ -1156,6 +1156,10 @@ inline Color accent_soft() { return t.accent_soft; }
 inline Color find_match() { return t.find_match; }
 inline Color selection_bg() { return t.selection_bg; }
 inline Color link() { return t.link; }
+// A link inside a message wears the authored accent, not the quieted
+// link ink the chrome uses: the reference's transcript film reads
+// #3B9EDB on dark and #0B5C8A on light, which are the slots themselves.
+inline Color message_link() { return color::to_color(declared().accent); }
 inline Color button_primary() { return t.button_primary; }
 inline Color button_secondary() { return t.button_secondary; }
 inline Color hover_bg() { return t.hover_bg; }

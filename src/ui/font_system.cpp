@@ -200,6 +200,35 @@ void preload(afterhours::ui::FontManager& manager) {
         }
     }
 
+    // Every catalog family as a weighted base, so a message body can wear
+    // the platform face while the chrome keeps its own and bold still
+    // resolves to a real face. A weight the family lacks falls down to
+    // its regular, the same ladder apply() uses for the app face.
+    for (auto& family : state.catalog) {
+        if (!family.paths.contains("regular")) continue;
+        const std::string base = "hanabi.family." + family.choice.key;
+        afterhours::Font regular =
+            load_face(manager, family.choice.key, "regular",
+                      family.paths.at("regular"));
+        if (!afterhours::is_font_loaded(regular)) continue;
+        manager.load_font(base, regular);
+        const auto ladder = [&](std::string_view wanted) {
+            const char* steps[] = {"bold", "semibold", "medium", "regular"};
+            bool reached = false;
+            for (const char* step : steps) {
+                if (step == wanted) reached = true;
+                if (!reached || !family.paths.contains(step)) continue;
+                afterhours::Font face = load_face(
+                    manager, family.choice.key, step, family.paths.at(step));
+                if (afterhours::is_font_loaded(face)) return face;
+            }
+            return regular;
+        };
+        manager.load_font(base + "@light", regular);
+        for (const char* w : {"medium", "semibold", "bold"})
+            manager.load_font(base + "@" + w, ladder(w));
+    }
+
     for (const auto& choice : kFamilyChoices)
         if (const Family* family = find_family(choice.key);
             family != nullptr && family->paths.contains("regular"))
@@ -231,6 +260,12 @@ std::string face_name(std::string_view family, std::string_view weight) {
     const Family* found = find_family(resolved);
     if (found == nullptr || !found->paths.contains(w)) return {};
     return registered_name(resolved, w);
+}
+
+Face family_face(std::string_view family) {
+    const Family* found = find_family(family);
+    if (found == nullptr || !found->paths.contains("regular")) return {};
+    return {"hanabi.family." + found->choice.key, found->point_scale};
 }
 
 std::string effective_family(std::string_view requested) {

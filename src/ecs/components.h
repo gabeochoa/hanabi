@@ -2007,6 +2007,8 @@ struct AppComponent : public afterhours::BaseComponent {
             outgoing, held_edit(id));
     }
     std::set<std::string> expandedTables;
+    std::map<std::string, std::pair<int, int>> tableSorts;  // key -> (column, +1/-1)
+    bool wrapCodeLines = true;
     std::vector<std::vector<std::string>> menuTableRows;
     std::string requestReadWrite;
     std::map<std::string, std::int64_t> readMirrored;

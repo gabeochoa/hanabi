@@ -161,8 +161,10 @@ inline void draw_underlines(RectangleType rect, const std::string& text,
                             const std::vector<Link>& links, float fontPx,
                             const find_highlight::Leading& lead = {}) {
     if (links.empty()) return;
-    const theme::Color c = theme::link();
-    for (const Link& l : links)
+    for (const Link& l : links) {
+        const theme::Color c = l.id.rfind("http", 0) == 0
+                                   ? theme::message_link()
+                                   : theme::link();
         for (const RectangleType& r : rects_for(rect, text, l.off, l.len,
                                                 fontPx, lead)) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -173,6 +175,7 @@ inline void draw_underlines(RectangleType rect, const std::string& text,
                                      afterhours::vec2{r.x + r.width, y}, 1.0f,
                                      c);
         }
+    }
 }
 
 // Every rect a click was tested against, printed when HANABI_LINK_AUDIT is
