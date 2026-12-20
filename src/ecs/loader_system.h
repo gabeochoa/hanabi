@@ -30,6 +30,7 @@
 #include "surface_tabs.h"
 #include "transcript_reconcile.h"
 #include "pane_state.h"
+#include "tab_model.h"  // model::merge_panes
 #include "ui_imports.h"
 #include "../native_extras.h"
 #include <thread>

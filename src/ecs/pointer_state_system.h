@@ -8,6 +8,7 @@
 #include "../ui/control_state.h"
 #include "components.h"
 #include "ui_imports.h"
+#include <afterhours/src/plugins/ui/text_input/text_input.h>
 
 namespace ecs {
 

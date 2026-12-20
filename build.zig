@@ -458,7 +458,17 @@ const app_sources = [_][]const u8{
     "src/api/backend_endpoints.cpp", "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
     "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
     "src/settings.cpp",             "src/ui/font_system.cpp",        "src/util/process.cpp",
-    "src/afterhours_files.cpp",
+    "src/afterhours_files.cpp",     "src/ui_context.cpp",
+    // The app's systems, a unit apiece where they're big and a unit per
+    // neighbourhood where they aren't (ecs/system_units.h). main.cpp used to
+    // include every one of these headers itself, and that single unit was
+    // most of a clean build and all of an incremental one.
+    "src/ecs/main_pane_unit.cpp",   "src/ecs/sidebar_unit.cpp",      "src/ecs/settings_unit.cpp",
+    "src/ecs/loader_unit.cpp",      "src/ecs/tab_bar_unit.cpp",      "src/ecs/command_unit.cpp",
+    "src/ecs/companion_unit.cpp",   "src/ecs/overlay_unit.cpp",      "src/ecs/input_unit.cpp",
+    // The scripted commands. Empty without the e2e define, so a shipping
+    // binary carries no test vocabulary (ecs/e2e_unit.h).
+    "src/ecs/e2e_unit.cpp",
 };
 // Compiled on its own with the commit hash as a define; see build_stamp.h.
 const app_stamp_source = [_][]const u8{"src/build_stamp.cpp"};
@@ -494,14 +504,22 @@ const test_warnings = [_][]const u8{
 // define used to go on all 25, so `zig build uitest-build` after a built app
 // recompiled config.cpp, http_client.cpp, sokol_impl.mm and 16 others into
 // objects identical to the ones already on disk -- about 80 CPU-seconds of
-// the twin's 240, spent contending with main.cpp for cores. Six sources
-// differ, verified by preprocessing all 25 both ways and comparing, and
+// the twin's 240, spent contending with main.cpp for cores. The system units
+// are all on the list, and that isn't the split giving the saving back: the
+// library's renderer registers visible text under the define and the app's
+// test hooks branch on it, so a unit that draws really does compile to
+// something else. What changed is that the twin now recompiles those units
+// side by side instead of queueing them all through main.cpp.
 // scripts/check_e2e_sources.py recomputes the closure in source checks so a
 // new include cannot make this list stale in the dangerous direction: a
 // source that starts reaching an e2e branch fails there until it is listed.
 const e2e_sources = [_][]const u8{
     "src/api/agentcloud_client.cpp", "src/main.cpp",           "src/preload.cpp",
     "src/ui/font_system.cpp",        "src/native_extras.mm",   "src/pointer_probe.mm",
+    "src/ui_context.cpp",            "src/ecs/main_pane_unit.cpp", "src/ecs/sidebar_unit.cpp",
+    "src/ecs/settings_unit.cpp",     "src/ecs/loader_unit.cpp",    "src/ecs/tab_bar_unit.cpp",
+    "src/ecs/command_unit.cpp",      "src/ecs/companion_unit.cpp", "src/ecs/overlay_unit.cpp",
+    "src/ecs/input_unit.cpp",        "src/ecs/e2e_unit.cpp",
 };
 
 pub fn build(b: *std.Build) void {

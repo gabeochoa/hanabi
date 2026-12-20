@@ -108,6 +108,8 @@
 #include "components.h"
 #include "click_observer_system.h"
 #include "pane_state.h"
+#include "transcript_reconcile.h"
+#include "../ui/status_mark.h"
 
 namespace hanabi::e2e {
 

@@ -20,6 +20,7 @@
 #include "../util/clipboard.h"
 #include "companion_open.h"
 #include "sidebar_buckets.h"
+#include "../ui/link_detect.h"
 #include <algorithm>
 #include <fstream>
 

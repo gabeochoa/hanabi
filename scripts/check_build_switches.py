@@ -43,6 +43,8 @@ VARIANTS = {
         # A live backend switch must not replace the harness's fake filer.
         "src/ecs/backend_switch.h", "src/ecs/bug_report_open.h", "src/ecs/capture_marker_system.h",
         "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h", "src/keys.h", "src/main.cpp",
+        # The scripted commands in their own unit; empty without the define.
+        "src/ecs/e2e_unit.cpp",
         "src/native_extras.mm", "src/test_hooks.h", "src/ui/accessibility.h", "src/ui/audio_player.h",
         "src/ui/link_detect.h", "src/util/clipboard.h", "src/util/stress.h",
         # Only the scripted build may plant the click gate's known-bad.

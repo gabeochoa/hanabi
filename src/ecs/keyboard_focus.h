@@ -9,6 +9,7 @@
 // anything focused" is three chances to answer it differently.
 
 #include "ui_imports.h"
+#include <afterhours/src/plugins/ui/text_input/text_input.h>
 #include "../ui/caret_clock.h"
 #include <unordered_map>
 
