@@ -704,7 +704,11 @@ pub fn build(b: *std.Build) void {
         r.setCwd(b.path("."));
         r.has_side_effects = true;
         for (run_by_default) |n| r.step.dependOn(installed.get(n).?);
-        r.step.dependOn(b.getInstallStep());
+        // Deliberately NOT the app install. No unit test reads
+        // output/hanabi.exe -- they link the sources they test and read
+        // resources/ from the tree -- so depending on it made a cold
+        // `zig build unit` compile main.cpp, which is the single longest
+        // object in the project, before running a test that never opens it.
         unit.dependOn(&r.step);
     }
 
@@ -735,7 +739,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "uitest", .desc = "Run the scripted-UI suite (tests/ui/*.e2e) against output/hanabi_uitest.exe", .cmds = &.{&.{ "bash", "scripts/run_ui_tests.sh" }}, .after = need_ui },
         .{ .name = "uitest-shuffle", .desc = "The scripted-UI suite in a random order (HANABI_UI_SEED=<n> to replay)", .cmds = &.{&.{ "bash", "scripts/run_ui_tests.sh" }}, .after = need_ui, .in_test = false },
         .{ .name = "uitest-alone", .desc = "Every scripted-UI script alone, one harness start each (slow, on purpose)", .cmds = &.{&.{ "bash", "scripts/run_ui_tests_alone.sh" }}, .after = need_ui, .in_test = false },
-        .{ .name = "tab-fuzz", .desc = "Randomized tab drag/drop/split/close/reopen sequences against the harness, by seed (docs/SANITIZERS.md; run it sanitized for the full evidence)", .cmds = &.{&.{ "python3", "scripts/tab_fuzz.py", "--seeds", "1..60", "--steps", "28", "--jobs", "6" }}, .after = need_ui },
+        .{ .name = "tab-fuzz", .desc = "Randomized tab drag/drop/split/close/reopen sequences against the harness, by seed (docs/SANITIZERS.md; run it sanitized for the full evidence)", .cmds = &.{&.{ "python3", "scripts/tab_fuzz.py", "--seeds", "1..60", "--steps", "28", "--jobs", "8" }}, .after = need_ui },
         .{ .name = "harness-gate", .desc = "The harness's own tests", .cmds = &.{&.{ "bash", "scripts/harness_gate.sh" }}, .after = need_ui },
         .{ .name = "tab-persistence-gate", .desc = "Tabs survive a restart", .cmds = &.{&.{ "bash", "scripts/tab_persistence_gate.sh" }}, .after = need_ui },
         .{ .name = "saved-view-restart-gate", .desc = "A saved view survives a restart (two processes, one settings file)", .cmds = &.{&.{ "bash", "scripts/saved_view_restart.sh" }}, .after = need_ui },

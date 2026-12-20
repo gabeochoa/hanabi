@@ -16,7 +16,7 @@ for _ in $(seq 1 100); do
 done
 [ -s "$PORT_FILE" ] || { cat "$LOG_FILE" >&2; exit 1; }
 set +e
-HANABI_AC_LOCAL_PORT="$(cat "$PORT_FILE")" "$ROOT/output/tests/test_agentcloud_local"
+HANABI_CHILD_PROBE_RETRY_MS=600 HANABI_AC_LOCAL_PORT="$(cat "$PORT_FILE")" "$ROOT/output/tests/test_agentcloud_local"
 CLIENT_RC=$?
 set -e
 kill -TERM "$SERVER_PID" >/dev/null 2>&1 || true

@@ -3670,6 +3670,25 @@ static int run_e2e(const std::string& path, int w, int h) {
 
     hanabi::latency::reset();
     hanabi::e2e::delayed_latency_inputs().clear();
+    // A windowed UI thread runs at user-interactive QoS; a headless CLI
+    // process doesn't, and the scheduler parks it on an efficiency core
+    // for stretches at a time. The click sweep learned this first, but it
+    // isn't a sweep-only fact: every scripted run is a UI thread doing
+    // frame work, and under a parallel runner the default QoS is what
+    // decides whether twelve scripts get twelve performance cores or
+    // share the efficiency cluster.
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    // HANABI_E2E_TIMING=1: where one script's wall actually goes. The suite
+    // starts this process once per script, so "the tests are slow" is mostly
+    // a question about these phases, and guessing at them isn't measurement.
+    const bool timing = std::getenv("HANABI_E2E_TIMING") != nullptr;
+    const auto t_start = std::chrono::steady_clock::now();
+    const auto ms_since = [](auto a, auto b) {
+        return std::chrono::duration<double, std::milli>(b - a).count();
+    };
+    auto t_gfx = t_start, t_preload = t_start, t_state = t_start;
+    auto t_settle = t_start;
+    double ms_begin = 0, ms_systems = 0, ms_end = 0;
 
     // Same reason as the capture path: a scripted click on a tracker id must
     // stay inside this process.
@@ -3686,8 +3705,11 @@ static int run_e2e(const std::string& path, int w, int h) {
         return 2;
     }
 
+    t_gfx = std::chrono::steady_clock::now();
     Preload::get().init(product_branding::kAppName).make_singleton();
+    t_preload = std::chrono::steady_clock::now();
     setup_app_state();
+    t_state = std::chrono::steady_clock::now();
 
     SystemManager sm;
     app_state::systemManager = &sm;
@@ -3735,6 +3757,54 @@ static int run_e2e(const std::string& path, int w, int h) {
             request_test_opens(&q[0].get().get<ecs::AppComponent>());
     }
 
+    // A wait frame doesn't need a GPU pass. Most frames in this suite are
+    // waits -- the explicit wait_frames a script writes, plus the implicit
+    // ones the runner puts after every command, plus the settle below --
+    // and on those frames no command is pending, so nothing reads the
+    // pixels or the text registry a render would fill. The update still
+    // runs in full, because that's where the loader lands, animations
+    // advance and layout happens; only the Metal pass waits. It has to,
+    // because the GPU is the one resource a parallel runner can't split:
+    // measured, twelve scripts at once spent most of their script time
+    // queued in begin_frame (docs/perf/TEST_SPEED.md).
+    //
+    // The render isn't dropped, it's deferred into the next rendered
+    // frame, which draws with the whole elapsed time so scroll easing
+    // and the other render-side clocks see the time that actually
+    // passed. It can't render as a separate catch-up pass before that
+    // frame's update: a render clears transient click state, so a click
+    // released during a wait would vanish before the button that owns
+    // it got an update to read it in. Any
+    // frame with a command pending renders normally, which covers every
+    // assertion, click and running command; so do frames where a latency
+    // watch is probing pixels, because counting frames to ink needs ink
+    // every frame. The click sweep renders everything, since the frame
+    // cost is what it measures. HANABI_E2E_RENDER_EVERY_FRAME=1 restores
+    // the old behaviour for bisecting a harness suspicion.
+    const bool defer_render = !hanabi::click_sweep::enabled() &&
+                              std::getenv("HANABI_E2E_RENDER_EVERY_FRAME") == nullptr;
+    float unrendered_dt = 0.0f;
+    int rendered_frames = 0;
+    const auto tick_systems = [&](float dt) {
+        // SystemManager::run without its render half. The pieces are
+        // public for exactly this kind of custom loop, and the library's
+        // own text registry notes that an app may tick many times per
+        // rendered frame.
+        afterhours::mouse_edges::begin_run();
+        auto& entities = EntityHelper::get_entities_for_mod();
+        sm.fixed_tick_all(entities, dt);
+        sm.tick_all(entities, dt);
+        EntityHelper::cleanup();
+    };
+    const auto render_now = [&](float dt) {
+        const hanabi::AutoreleaseFrame framePool;
+        hanabi::gfx::begin_frame();
+        graphics::clear_background(theme::window_bg());
+        sm.render_all(dt);
+        graphics::end_frame();
+        ++rendered_frames;
+    };
+
     // Settle: the session list loads asynchronously, and a script that clicks a
     // sidebar row before the rows exist clicks empty space. A thread requested
     // above also has its transcript fetched on a worker, so this waits for the
@@ -3766,10 +3836,17 @@ static int run_e2e(const std::string& path, int w, int h) {
         int settleFrames = 0;
         for (int i = 0; i < 300; ++i) {
             const hanabi::AutoreleaseFrame framePool;
-            hanabi::gfx::begin_frame();
-            graphics::clear_background(theme::window_bg());
-            sm.run(1.0f / 60.0f);
-            graphics::end_frame();
+            if (defer_render) {
+                tick_systems(1.0f / 60.0f);
+                afterhours::mouse_edges::close_frame();
+                unrendered_dt += 1.0f / 60.0f;
+            } else {
+                hanabi::gfx::begin_frame();
+                graphics::clear_background(theme::window_bg());
+                sm.run(1.0f / 60.0f);
+                graphics::end_frame();
+                ++rendered_frames;
+            }
             if (hanabi::click_sweep::enabled()) post_frame_work();
             settleFrames = i + 1;
             if (app != nullptr && contentReady == 0 &&
@@ -3797,6 +3874,7 @@ static int run_e2e(const std::string& path, int w, int h) {
                     "look like\n");
     }
 
+    t_settle = std::chrono::steady_clock::now();
     // What the settle loop actually achieved, so a script can be audited for
     // whether it earned its pass or merely outran the loader. Diagnostic only.
     if (std::getenv("HANABI_DBG_SETTLE")) {
@@ -3816,6 +3894,10 @@ static int run_e2e(const std::string& path, int w, int h) {
         }
     }
 
+    if (unrendered_dt > 0.0f) {
+        render_now(unrendered_dt);
+        unrendered_dt = 0.0f;
+    }
     // Same state knobs the capture path honours, so a script can start from any
     // state a screenshot can — including the overlays whose only real binding
     // is a Cmd chord the injector cannot produce (gap #49).
@@ -3842,6 +3924,7 @@ static int run_e2e(const std::string& path, int w, int h) {
     constexpr float kDt = 1.0f / 60.0f;
     constexpr int kMaxFrames = 60 * 120;  // a script may not run over 2 minutes
     int frames = 0;
+    int pending_streak = 0;
     while (!runner.is_finished() && frames++ < kMaxFrames) {
         hanabi::click_sweep::step_begin();
         t::test_input::reset_frame();
@@ -3862,14 +3945,37 @@ static int run_e2e(const std::string& path, int w, int h) {
             runner.tick(kDt);
         }
         hanabi::e2e::stamp_queued_latency_event();
-        // The scripted-UI suite runs 85 scripts through this loop and nothing
-        // else drains what Metal autoreleases here.
+        const bool must_render =
+            !defer_render || runner.pending_command_count() > 0 ||
+            runner.needs_render() || hanabi::latency::frame_wanted() ||
+            hanabi::latency::needs_probe();
         const hanabi::AutoreleaseFrame framePool;
-        hanabi::gfx::begin_frame();
-        graphics::clear_background(theme::window_bg());
-        sm.run(kDt);
+        const auto tf0 = timing ? std::chrono::steady_clock::now() : t_start;
+        if (must_render) {
+            hanabi::gfx::begin_frame();
+            graphics::clear_background(theme::window_bg());
+        }
+        const auto tf1 = timing ? std::chrono::steady_clock::now() : t_start;
+        if (must_render) {
+            tick_systems(kDt);
+            sm.render_all(kDt + unrendered_dt);
+            unrendered_dt = 0.0f;
+            ++rendered_frames;
+        } else {
+            tick_systems(kDt);
+            unrendered_dt += kDt;
+        }
         hanabi::click_sweep::systems_end();
-        graphics::end_frame();
+        const auto tf2 = timing ? std::chrono::steady_clock::now() : t_start;
+        if (must_render)
+            graphics::end_frame();
+        else
+            afterhours::mouse_edges::close_frame();
+        if (timing) {
+            ms_begin += ms_since(tf0, tf1);
+            ms_systems += ms_since(tf1, tf2);
+            ms_end += ms_since(tf2, std::chrono::steady_clock::now());
+        }
         hanabi::click_sweep::frame_end();
         if (hanabi::click_sweep::enabled()) {
             hanabi::native_menu::pump_after_frame();
@@ -3879,8 +3985,25 @@ static int run_e2e(const std::string& path, int w, int h) {
         }
         hanabi::click_sweep::step_end();
         observe_latency_frame();
+        // A command still pending after a few frames is usually waiting
+        // on a worker thread -- a transcript fetch, a search index, an
+        // artifact -- and its 30-frame budget was written when a frame
+        // cost several milliseconds of wall clock. Deferred renders made
+        // frames much cheaper, so the budget quietly became a much
+        // shorter deadline for the worker than the one the scripts were
+        // authored against. Yielding briefly while a check retries gives
+        // the worker back its wall clock without slowing frames that
+        // aren't waiting on anything. Running commands (the tab fuzz)
+        // own their pacing and don't get this.
+        if (runner.pending_command_count() > 0 && !runner.running_command()) {
+            if (++pending_streak > 3)
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        } else {
+            pending_streak = 0;
+        }
     }
 
+    if (unrendered_dt > 0.0f) render_now(unrendered_dt);
     const bool ranOut = !runner.is_finished();
     if (ranOut) fprintf(stderr, "e2e: hit the %d-frame ceiling\n", kMaxFrames);
 
@@ -3900,10 +4023,31 @@ static int run_e2e(const std::string& path, int w, int h) {
     // else.
     hanabi::prof::dump();
     const bool failed = runner.has_failed() || ranOut;
+    const auto t_script = std::chrono::steady_clock::now();
     persist_app_state();
+    api::disk_cache::flush_transcript_writes(std::chrono::milliseconds(3000));
+    api::disk_cache::flush_session_writes(std::chrono::milliseconds(3000));
     graphics::shutdown();
+    if (timing)
+        fprintf(stderr,
+                "[e2e-timing] gfx=%.1fms preload=%.1fms state=%.1fms "
+                "systems+settle=%.1fms script=%.1fms exit=%.1fms frames=%d "
+                "begin=%.1fms systems=%.1fms end=%.1fms rendered=%d\n",
+                ms_since(t_start, t_gfx), ms_since(t_gfx, t_preload),
+                ms_since(t_preload, t_state), ms_since(t_state, t_settle),
+                ms_since(t_settle, t_script),
+                ms_since(t_script, std::chrono::steady_clock::now()), frames,
+                ms_begin, ms_systems, ms_end, rendered_frames);
     std::fflush(nullptr);
-    return failed ? 1 : 0;
+    // The shipping quit's exit, for the shipping quit's reason
+    // (app_cleanup above). Returning from main runs static destructors
+    // while detached loader and prefetch threads may still be holding
+    // mutexes those destructors destroy, which turned a passing script
+    // into "mutex lock failed: Invalid argument" under a parallel
+    // runner, where a worker is likelier to still be in flight. It also
+    // blocks on every std::async future in AppComponent. Everything
+    // durable was persisted and flushed above.
+    std::_Exit(failed ? 1 : 0);
 }
 #endif  // AFTER_HOURS_ENABLE_E2E_TESTING
 

@@ -373,7 +373,7 @@ def portability():
           "portability: only the two shared ps forms")
     check("process_group=" not in src and "pidfd" not in src, "portability: no 3.10+ process APIs")
     imports = sorted(l.split()[1] for l in src.splitlines() if l.startswith("import "))
-    check(imports == ["argparse", "json", "os", "select", "signal", "subprocess", "sys", "time"],
+    check(imports == ["argparse", "json", "os", "select", "signal", "subprocess", "sys", "threading", "time"],
           "portability: stdlib imports are exactly the declared set (got %s)" % imports)
     import re
     start = src.index("subprocess.Popen(") + len("subprocess.Popen")

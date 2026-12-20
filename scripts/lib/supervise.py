@@ -39,7 +39,7 @@ unit tests can drive the same control flow with fakes; no environment
 variable, flag or fixture line selects them.
 
 Portability: targets the Mac's /usr/bin/python3 (3.9.6) and Linux 3.12 --
-stdlib only (argparse, json, os, select, signal, subprocess, sys, time),
+stdlib only (argparse, json, os, select, signal, subprocess, sys, threading, time),
 Popen kwargs limited to stdin/stdout/stderr, start_new_session, pass_fds,
 close_fds (all present in 3.9), ps spellings shared by BSD ps and procps.
 Syntax is checked against 3.9 by the unit; 3.9.6 RUNTIME behaviour is
@@ -53,6 +53,7 @@ import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 assert sys.version_info >= (3, 9), "supervise.py targets the Mac's /usr/bin/python3 (3.9)"
@@ -141,7 +142,13 @@ class Ops:
         return signal.getsignal(signal.SIGCHLD)
 
     def reset_sigchld(self):
-        signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+        # Python only lets the main thread install a disposition. A runner
+        # supervising several children at once resets it there, once,
+        # before any worker starts; the disposition check in supervise()
+        # still reads the real value on every call, so a worker can't be
+        # fooled by a reset that never happened.
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGCHLD, signal.SIG_DFL)
 
     def pipe(self):
         return os.pipe()
@@ -207,8 +214,16 @@ class Interrupted:
 
 PS_TIMEOUT = 10.0
 
+# The tick only bounds how long the supervisor can take to notice a
+# timeout, an interrupt, or a leader that died while a descendant still
+# holds the pipe. An ordinary exit doesn't wait for it at all: the pipe
+# hits EOF and select returns at once. Each tick costs a `ps -p` spawn,
+# though, and with several scripts running at once those spawns were a
+# measurable share of the suite's system time, so the tick is sized for
+# the hung cases it's actually for rather than for the fast path.
 
-def supervise(cmd, wall, grace, log_fd, ops, tick=0.1, interrupted=None, ps_timeout=PS_TIMEOUT,
+
+def supervise(cmd, wall, grace, log_fd, ops, tick=0.25, interrupted=None, ps_timeout=PS_TIMEOUT,
               token=""):
     interrupted = interrupted or Interrupted()
     rec = {

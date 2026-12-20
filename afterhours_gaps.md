@@ -15061,3 +15061,67 @@ Two more things travel with it. Both widgets hand resolved pixels to `pixels()` 
 **Cost of the workaround.** Hanabi owns caret geometry for two widgets it doesn't own, reached by debug name (`text_area_cursor`, `text_input_field` and friends), so a rename upstream silently returns the misalignment rather than breaking a build -- the scripts are the only thing that would say so. Every text field in the app also owes a call after building it.
 
 CLASS: UI / WRONG
+
+<a id="gap-645"></a>
+
+### #645 — `is_idle_waiting` doesn't recognise `wait_frames`, so the library can't tell a host which frames nothing will read
+
+**Class:** E2E / PERF (cc889090. `plugins/e2e_testing/runner.h:710` answers true only when the previous command's name is `wait` and `wait_time_` is still positive. `wait_frames` is parsed into `wait_ticks` at line 252 and never touches either, so a script that waits the way Hanabi's scripts actually wait — 44,869 explicit frames across 663 scripts, essentially all of them `wait_frames` — reads as busy on every one.)
+
+**What happens.** The function's own comment offers hosts exactly the right optimisation: skip rendering frames nothing reads. A host that trusted it would skip almost none of them, and would probably conclude the optimisation didn't help. Hanabi had to derive the same answer host-side from `pending_command_count()`, `needs_render()` and its own latency probes, which means the condition now lives in the app and will drift from whatever the runner learns next.
+
+**What was wanted.** One runner answer to "will anything read this frame's render", covering `wait`, `wait_frames`, pending and running commands and a fresh screenshot, in the runner where the wait state already is.
+
+**Hanabi reference.** `src/main.cpp` (`must_render`) is the host-side reconstruction, and `docs/perf/TEST_SPEED.md` records what deferring those frames bought.
+
+**Cost of the workaround.** The condition is duplicated in the app, and a new wait-shaped command upstream would silently make it wrong in the slow direction or the unsafe one.
+
+CLASS: E2E / PERF
+
+<a id="gap-646"></a>
+
+### #646 — the runner dispatches one command per frame, so a script's floor is its command count in full update passes
+
+**Class:** E2E / PERF (cc889090. `plugins/e2e_testing/runner.h:662` holds dispatch while anything pends and then dispatches exactly one command per `tick`, whatever the command is. A `wait_frames 0`, a comment-shaped knob and a click that needs a layout all cost the same frame.)
+
+**What happens.** Hanabi's selected scripts carry 12,172 commands and the harness settles for at least 46 frames before the first one, so the suite runs on the order of 87,000 full update passes — every system, and the UI tree rebuilt — before counting retries. Deferring the GPU pass on wait frames removed the render from most of them, but the update is the floor now, and no host-side change can go under it without either skipping systems a script might be asserting on or taking dispatch over from the library. It also sets the shape of a script's retry budgets: a check that retries for 30 frames is really asking for 30 whole passes, which is why making frames cheaper quietly shortened the deadline asynchronous workers were authored against.
+
+**What was wanted.** Dispatch that can run several commands in one frame when nothing between them needs a frame boundary, or at least a way for a command to say it doesn't. The safe subset is the library's to name, since only it knows which handlers read layout that a previous command just invalidated.
+
+**Hanabi reference.** `src/main.cpp` (`pending_streak`) is the retry-budget half of this, and `docs/perf/TEST_SPEED.md` has the frame counts.
+
+**Cost of the workaround.** None available. This is most of what remains in the UI suite's wall clock.
+
+CLASS: E2E / PERF
+
+<a id="gap-647"></a>
+
+### #647 — there's no way to tear a world down and build another in the same process, so every script pays a fresh process, graphics context and font load
+
+**Class:** E2E / PERF (cc889090. `core/entity_helper.h:98` hands out one default collection, the UI plugin keeps a single `UIContext`, and fonts, atlases and text caches live in process-wide storage with no reset a host can call. Batch mode in the runner runs several scripts against that one world rather than giving each script its own.)
+
+**What happens.** A batched or fork-adjacent runner is the obvious next step for a suite this size, and it's the one Hanabi rejected. Measured on Aspen, starting the binary at all costs about 22 ms of exec and dynamic linking, 20 ms of Metal device creation alone and roughly 130 ms when twelve processes ask at once, plus fonts and the settle. None of that can be amortised safely today, because a second script in the same process would inherit cached environment reads, settings singletons, entities, glyph atlases and wrap memos, and there's no API that promises to clear them. A suite that's fast because scripts can see each other isn't a suite.
+
+**What was wanted.** A world a host can create and destroy — collection, UI context, fonts and caches scoped to it, or a documented reset that clears all of them — so process reuse is a supported shape rather than a gamble. Keeping the graphics device across worlds is the point; the device isn't the state that leaks.
+
+**Hanabi reference.** `scripts/run_ui_tests.py` (`One process per script, still`) says why the parallel runner keeps the boundary, `scripts/harness_gate.sh` (`a planted leak is caught`) proves the boundary holds, and `docs/perf/TEST_SPEED.md` has the startup numbers.
+
+**Cost of the workaround.** One process per script forever, which caps the suite at whatever process startup and a shared GPU allow.
+
+CLASS: E2E / PERF
+
+<a id="gap-648"></a>
+
+### #648 — the UI layer is header-only in a way that puts the whole widget set in every translation unit that draws anything
+
+**Class:** BUILD / PERF (cc889090. The UI plugin's systems, components and `imm::` builders are templates and inline functions in headers, so a translation unit that draws one screen instantiates the layout, text and hit-resolution machinery for all of it, and the optimizer then works on the result as one module.)
+
+**What happens.** Hanabi's `src/main.cpp` is 83,000 lines of app systems over this layer, and compiling it at `-O2` took 92 s with 73 s of that in the LLVM backend — 38 s optimising, 29 s of it in the inliner. That's the critical path of a cold build and of every rebuild after touching anything the app draws, and no amount of build-system parallelism goes under a single translation unit. Splitting the app's systems into their own units is partly Hanabi's own debt, but each new unit would pay the same header instantiation again, which is why the arithmetic isn't obviously a win and nobody has done it.
+
+**What was wanted.** A compiled core for the parts that aren't genuinely templated on app types — layout solving, text measurement and wrap, hit resolution, draw list building — or explicit instantiation and `extern template` seams for the common ones, so a consumer can split its own code without buying the library again per file.
+
+**Hanabi reference.** `docs/perf/TEST_SPEED.md` (`Compile and link`) has the phase timings, and `src/ecs/main_pane_system.h` is the largest of the app headers in question.
+
+**Cost of the workaround.** None that holds up. A precompiled header for the standard library barely moved a heavy unit, and `-O1` for the test twin would mean testing different codegen than the app ships.
+
+CLASS: BUILD / PERF

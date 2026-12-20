@@ -56,6 +56,21 @@ class DepfileTest(unittest.TestCase):
             kept = compile_object.tokens(path.read_text())
         self.assertEqual(kept[1:], deps[:2])
 
+    def test_the_sdk_settings_file_coming_first_does_not_disable_the_filter(self):
+        # What the real toolchain writes. Clang lists the SDK's
+        # SDKSettings.json before the source, through -fdepfile-entry,
+        # and the filter used to require its first entry to survive. It
+        # never did, so every depfile kept the whole SDK and zig hashed
+        # it after each compile. The fixture above put the source first,
+        # which is why this passed while the build paid for it.
+        deps = ["/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
+                "/SDKSettings.json", *DEPS]
+        with tempfile.TemporaryDirectory() as d:
+            path = self.write(d, deps)
+            self.assertTrue(compile_object.filter_depfile(str(path), ARGV, CWD))
+            kept = compile_object.tokens(path.read_text())
+        self.assertEqual(kept[1:], DEPS[:6])
+
     def test_anything_unreadable_leaves_clangs_depfile_alone(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertFalse(compile_object.filter_depfile(

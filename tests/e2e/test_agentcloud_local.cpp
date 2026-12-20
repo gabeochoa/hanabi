@@ -771,12 +771,19 @@ int main() {
     }
 
     {
-        constexpr auto kWindow = std::chrono::seconds(31);
+        // The runner shortens the client's retry window through
+        // HANABI_CHILD_PROBE_RETRY_MS; wait that long, plus slack, rather
+        // than the product's 31 seconds.
+        const long retryMs = [] {
+            const char* v = std::getenv("HANABI_CHILD_PROBE_RETRY_MS");
+            return v != nullptr && *v != '\0' ? std::atol(v) : 30000L;
+        }();
+        const auto kWindow = std::chrono::milliseconds(retryMs + 1000);
         // The harness closes itself after a few idle seconds, so the wait is
         // spent talking to it. Each ping is also an invariant: nothing but a
         // real re-attach may move the count.
         while (std::chrono::steady_clock::now() - firstProbeAt < kWindow) {
-            std::this_thread::sleep_for(std::chrono::seconds(2));
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
             const int idle = probe_count(host, "ghost-local");
             if (idle != probesAtFirst) {
                 std::fprintf(stderr,

@@ -62,7 +62,7 @@ JSON
         "$EXE" --screenshot "$out" > "$OUTDIR/shot.log" 2>&1 &
     local pid=$!
     local i
-    for i in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    for i in $(seq 1 2000); do kill -0 "$pid" 2>/dev/null || break; sleep 0.02; done
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     pkill -9 -f "^$EXE" >/dev/null 2>&1

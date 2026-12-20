@@ -16,6 +16,16 @@
 #      requires a thread nobody opened must fail SAYING SO, not run on and
 #      fail an assertion about text.
 #
+#   3. A PLANTED LEAK IS CAUGHT. The settings check above proves the
+#      directories differ; it doesn't prove the app couldn't see another
+#      script's durable state, which is the leak a parallel runner could
+#      actually introduce. One fixture leaves a kept outbox record on disk
+#      -- state the next launch restores on purpose -- and the next script
+#      in the same suite asserts nothing was restored for it. Then the gate
+#      runs that same reader inside the writer's kept home, where it has to
+#      fail naming the toast. Without that second half, a reader that
+#      asserted nothing would pass the first half forever.
+#
 # EXIT: non-zero on any failure.
 # ===========================================================================
 set -u
@@ -92,6 +102,51 @@ elif ! grep -q "precondition not met" "$log"; then
 else
     echo "  unmet precondition is named        PASS"
 fi
+
+# --- 3. a planted leak is caught ---------------------------------------
+FIX="$ROOT/tests/harness/leak_pair"
+rm -rf "$FIX"
+mkdir -p "$FIX"
+ln -s "$ROOT/tests/harness/leak_a_writer.e2e" "$FIX/leak_a_writer.e2e"
+ln -s "$ROOT/tests/harness/leak_b_reader.e2e" "$FIX/leak_b_reader.e2e"
+# One job, so the writer really does run first: with a shared home or
+# cache the reader's failure is deterministic rather than a race someone
+# might win. Overlap adds no new surface -- the directories and processes
+# are the same ones a parallel run hands out.
+out="$(HANABI_UI_TESTS="$FIX" HANABI_UI_JOBS=1 HANABI_UI_KEEP_HOMES=1 \
+    HANABI_UI_MANIFEST="/tmp/hanabi_harness_gate_leak.jsonl" \
+    HANABI_UI_LOG_DIR="/tmp/hanabi_harness_gate_leak_logs" \
+    bash "$ROOT/scripts/run_ui_tests.sh" 2>&1)"
+rc=$?
+rm -rf "$FIX"
+root="$(printf '%s\n' "$out" | sed -nE 's/^kept per-test homes under (.*)$/\1/p' | head -1)"
+if [ "$rc" -ne 0 ]; then
+    note_fail "the reader saw the writer's durable state (or the pair didn't run):"
+    printf '%s\n' "$out" | sed 's/^/      /'
+elif [ -z "$root" ] || [ ! -d "$root/leak_a_writer" ]; then
+    note_fail "the leak pair kept no writer home to plant the leak in"
+else
+    H="$root/leak_a_writer"
+    log="/tmp/hanabi_harness_gate_leak_probe.log"
+    env HOME="$H" HANABI_CONFIG="$H/no-such-config.json" \
+        HANABI_SETTINGS_JSON="$H/no-such-endpoints.json" \
+        HANABI_CACHE_DIR="$H/cache/leak_a_writer" TZ=UTC \
+        HANABI_MOCK_NOW=1781524800 HANABI_TOKEN_FILE="$H/token.json" \
+        HANABI_BACKEND=mock HANABI_E2E_HEADLESS_ONLY=1 \
+        HANABI_PASTEBOARD_NAME="hanabi-e2e-leakprobe-$$" \
+        "$EXE" --e2e "$ROOT/tests/harness/leak_b_reader.e2e" \
+        >"$log" 2>&1
+    prc=$?
+    if [ "$prc" -eq 0 ]; then
+        note_fail "the reader PASSED inside the writer's home, so its assertions can't see a leak"
+    elif ! grep -q "expect_no_toast" "$log"; then
+        note_fail "the planted leak failed for the wrong reason; it said:"
+        grep -E "E2E ERROR|FAIL" "$log" | head -4 | sed 's/^/      /'
+    else
+        echo "  planted leak is caught             PASS"
+    fi
+fi
+[ -n "$root" ] && rm -rf "$root"
 
 echo "----------------------------------------"
 if [ "$FAIL" -ne 0 ]; then

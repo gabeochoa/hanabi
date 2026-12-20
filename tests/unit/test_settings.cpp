@@ -625,10 +625,23 @@ static void test_last_read_is_bounded() {
     auto& s = Settings::get();
     s.load_save_file();
 
-    // Stamps ascend with the index, so the newest thread read is the last one.
-    for (int i = 0; i < 5000; ++i)
+    // Stamps ascend with the index, so the newest thread read is the last
+    // one. Auto-save is off for the bulk of them, because this test is
+    // about the bound and not about watching the same file be rewritten
+    // 5,000 times: with it on, this one test was 22 s of the unit suite's
+    // 41 (docs/perf/TEST_SPEED.md). The prune still runs on every call,
+    // and the last call goes through the real auto-save path with the
+    // file removed first, so a setter that stopped persisting would
+    // still fail here rather than pass on a file something else wrote.
+    s.auto_save_enabled = false;
+    for (int i = 0; i < 4999; ++i)
         s.set_last_read("thread-" + std::to_string(i),
                         1780000000000LL + i * 1000LL);
+    std::error_code ec;
+    std::filesystem::remove(s.get_settings_path(), ec);
+    s.auto_save_enabled = true;
+    s.set_last_read("thread-4999", 1780000000000LL + 4999 * 1000LL);
+    CHECK(std::filesystem::exists(s.get_settings_path(), ec));
 
     CHECK(s.last_read_count() == Settings::kMaxLastRead);
     // The newest survive and the oldest are gone -- an eviction that kept the

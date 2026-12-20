@@ -1,0 +1,14 @@
+# The other half of the pair scripts/harness_gate.sh runs right after
+# leak_a_writer.e2e, in the same suite invocation and in that order. This
+# script seeded nothing, so the launch-time restore pass must find an
+# empty cache and raise no notice. The gate also runs this same script
+# inside the writer's kept home, where it has to FAIL: that planted leak
+# is what proves the assertion here would catch a shared home.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+
+wait_frames 10
+outbox_restore_again
+wait_frames 8
+expect_no_toast
+expect_outbox_retry_count hanabi:surface/settings 0

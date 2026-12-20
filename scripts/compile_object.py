@@ -117,11 +117,26 @@ def filter_depfile(depfile: str, argv: list[str], cwd: str) -> bool:
     target, deps = words[0][:-1], words[1:]
     dirs = [os.path.abspath(cwd), *include_dirs(argv, cwd)]
     keep = [d for d in deps if kept(d, cwd, dirs)]
-    # The source itself is first in clang's list and inside the repo, so an
-    # empty or source-less result means the comparison is wrong about this
-    # tree, not that the object has no dependencies.
-    if not keep or deps[0] not in keep:
+    # An empty or source-less result means the comparison is wrong about
+    # this tree, not that the object has no dependencies. The source is
+    # the file the command named after -c, and it has to be found by that
+    # name rather than by position: this check used to assume the source
+    # came first in clang's list, and on the current toolchain it
+    # doesn't. Clang puts the SDK's SDKSettings.json first, through
+    # -fdepfile-entry, so the positional check failed on every object and
+    # the filter quietly left every depfile alone -- 260 depfiles
+    # carrying 251,671 lines, with zig hashing the SDK after each compile
+    # and again on each no-op build.
+    source = None
+    for i, arg in enumerate(argv):
+        if arg == "-c" and i + 1 < len(argv):
+            source = argv[i + 1]
+    if not keep:
         return False
+    if source is not None:
+        wanted = os.path.abspath(os.path.join(cwd, source))
+        if wanted not in [os.path.abspath(os.path.join(cwd, d)) for d in keep]:
+            return False
     if len(keep) == len(deps):
         return False
     body = " \\\n  ".join(escape(d) for d in keep)
