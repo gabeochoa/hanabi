@@ -68,9 +68,25 @@ struct DeclaredColors {
     Rgb muted;
 };
 
+// The filed roles an ordinary surface paints from. The eleven slots above
+// are still what a reader edits and what syntax and status derive from,
+// but they aren't the palette any more: canvas, rail, tab, header, bubbles,
+// dock, field and every ink come from this table, one sRGB value per role.
+// A light pane's selected tab read white-on-white in a dark window, and
+// this is the fix. Custom themes derive the same roles instead of filing
+// them (roles_for below).
+struct ThemeRoles {
+    Rgb canvas, rail, tab, tab_ink, close, inactive, stripe;
+    Rgb header, header_ink, header_icon;
+    Rgb bot, user, bot_ink, user_ink, stamp;
+    Rgb dock, field, input, placeholder, toolbar, tool_icon;
+    Rgb send, send_ink, border, cap_ink, cap_fill;
+};
+
 struct ThemeDefinition {
     const char* name = "";
     DeclaredColors colors;
+    std::optional<ThemeRoles> roles;
     // Catalogued fills, where a theme names its own rather than taking the
     // deepening. A theme with an on-accent override keeps its fills raw.
     std::optional<Rgb> accent_fill;
@@ -104,6 +120,7 @@ struct GroundOpacities {
 // composite of a derived ink doesn't inherit a rounding it never had.
 struct ResolvedColors {
     DeclaredColors declared;
+    ThemeRoles roles;
     bool dark = true;
     Rgb text_secondary;
     double tertiary_alpha = opacity::kTertiaryStart;
@@ -120,29 +137,41 @@ struct ResolvedColors {
     GroundOpacities grounds;
 };
 
-// The shell's colours for one canvas. Bed and stage come from the app theme's
-// canvas; a tab strip passes the selected pane's.
+// The shell's colours. Bed is the one shaded colour left: the rail is
+// solid over the backdrop, the selected tab is the filed tab, inactive
+// tabs are clear words on that rail, and only a Multiplex stage still
+// lifts the canvas. A tab strip is pane-local, so shell_for takes the
+// selected pane's roles; the bed takes the app theme's.
 struct ShellColors {
     Rgb bed;
-    Rgb bar;
-    Rgb stage;         // also the selected outer tab
-    Rgb mini_selected;
+    Rgb rail;
+    Rgb bar;             // the rail, under its old name
+    Rgb stage;           // a Multiplex stage and its outer tab
+    Rgb mini_selected;   // the filed tab, mini and outer alike
     color::Rgba inactive;
     color::Rgba inactive_hover;
     color::Rgba veil;  // bed over a backdrop
 };
 
-inline ShellColors shell_for(Rgb canvas) {
+inline ShellColors shell_for(const ThemeRoles& roles) {
     ShellColors out;
-    out.bed = color::shaded(canvas, 0.45, 0.14);
-    out.bar = color::shaded(canvas, 0.28, 0.07);
-    out.stage = color::lifted(canvas, 0.17, 0.07);
-    out.mini_selected = color::lifted(canvas, 0.25, 0.13);
-    out.inactive = {color::shaded(canvas, 0.18, 0.05), opacity::kInactiveTab};
-    out.inactive_hover = {color::lifted(canvas, 0.07, 0.09),
+    out.bed = color::shaded(roles.canvas, 0.45, 0.14);
+    out.rail = roles.rail;
+    out.bar = roles.rail;
+    out.stage = color::lifted(roles.canvas, 0.17, 0.07);
+    out.mini_selected = roles.tab;
+    out.inactive = {roles.rail, 0.0};
+    out.inactive_hover = {color::lifted(roles.canvas, 0.07, 0.09),
                           opacity::kInactiveTabHover};
     out.veil = {out.bed, opacity::kBackdropVeilBed};
     return out;
+}
+inline ShellColors shell_for(Rgb canvas) {
+    ThemeRoles bare{};
+    bare.canvas = canvas;
+    bare.rail = color::shaded(canvas, 0.28, 0.07);
+    bare.tab = color::lifted(canvas, 0.17, 0.07);
+    return shell_for(bare);
 }
 
 inline Rgb tone_declared(const DeclaredColors& c, Tone tone) {
@@ -186,15 +215,64 @@ inline Rgb syntax_reference_accent(bool dark);
 
 }  // namespace detail
 
+// A theme with no filed row derives its roles: canvas, tab and bubbles
+// stay authored, the rail and dock and field mix from them, and every ink
+// is then held to the ground it actually draws on.
+inline ThemeRoles roles_for(const ThemeDefinition& definition) {
+    if (definition.roles.has_value()) return *definition.roles;
+    const DeclaredColors& c = definition.colors;
+    const bool dark = color::is_dark(c.background);
+    const auto hex = [](int r, int g, int b) {
+        return Rgb{r / 255.0, g / 255.0, b / 255.0};
+    };
+    ThemeRoles out{};
+    out.canvas = c.background;
+    out.tab = c.surface;
+    out.header = c.surface;
+    out.bot = c.elevated;
+    out.user = c.accent_surface;
+    out.rail = dark ? color::tinted(hex(0x10, 0x11, 0x17), c.background, 0.13)
+                    : color::tinted(hex(0xAB, 0xAD, 0xB4), c.background, 0.24);
+    out.dock = color::tinted(c.background, c.surface, 0.32);
+    out.field = dark ? color::tinted(c.surface, c.background, 0.15)
+                     : color::tinted(color::kWhite, c.background, 0.56);
+    out.tab_ink = color::readable_ink(c.text_primary, out.tab);
+    out.header_ink = color::readable_ink(c.text_primary, out.header);
+    out.bot_ink = color::readable_ink(c.text_primary, out.bot);
+    out.user_ink = color::readable_ink(c.text_primary, out.user);
+    out.input = color::readable_ink(c.text_primary, out.field);
+    out.stamp = c.muted;
+    out.close = color::readable_ink(c.muted, out.tab);
+    out.inactive = color::readable_ink(c.muted, out.rail);
+    out.header_icon = out.close;
+    out.placeholder = color::readable_ink(c.muted, out.field);
+    out.toolbar = color::readable_ink(c.muted, out.dock);
+    out.tool_icon = out.toolbar;
+    out.stripe = color::readable_ink(
+        color::readable_ink(c.accent, out.tab, 3.4), out.rail, 3.4);
+    out.send = color::readable_ink(c.highlight, out.dock, 3.25);
+    out.send_ink = color::contrast(color::kBlack, out.send) >=
+                           color::contrast(color::kWhite, out.send)
+                       ? color::kBlack
+                       : color::kWhite;
+    out.border = color::readable_ink(
+        color::tinted(c.muted, out.tab, 0.60), out.field, 3.05);
+    out.cap_ink = out.tab_ink;
+    out.cap_fill = out.tab;
+    return out;
+}
+
 inline ResolvedColors resolve(const ThemeDefinition& definition) {
     const DeclaredColors& c = definition.colors;
     ResolvedColors out;
     out.declared = c;
+    out.roles = roles_for(definition);
+    const ThemeRoles& ro = out.roles;
     out.dark = color::is_dark(c.background);
     out.text_secondary =
-        color::secondary_ink(c.muted, c.background, c.surface, c.accent);
-    out.tertiary_alpha = color::tertiary_alpha(c.muted, c.background, c.surface);
-    out.link = color::link_ink(c.accent, c.text_primary, c.background);
+        color::secondary_ink(ro.stamp, ro.canvas, ro.tab, ro.stripe);
+    out.tertiary_alpha = color::tertiary_alpha(ro.stamp, ro.canvas, ro.tab);
+    out.link = color::link_ink(ro.stripe, ro.tab_ink, ro.canvas);
     // Accent and danger deepen until white clears 5:1. Highlight stops at
     // 4.5:1, which is why the send disc is brighter than a primary button.
     if (definition.on_accent.has_value()) {
@@ -202,25 +280,25 @@ inline ResolvedColors resolve(const ThemeDefinition& definition) {
         out.danger_fill = definition.danger_fill.value_or(c.danger);
     } else {
         out.accent_fill =
-            definition.accent_fill.value_or(color::deepened(c.accent, 5.0));
+            definition.accent_fill.value_or(color::deepened(ro.stripe, 5.0));
         out.danger_fill =
-            definition.danger_fill.value_or(color::deepened(c.danger, 5.0));
+            definition.danger_fill.value_or(color::deepened(c.danger, 4.5));
     }
     out.highlight_fill = color::deepened(c.highlight, 4.5);
     out.on_accent = definition.on_accent.value_or(color::kWhite);
-    out.switch_off_track = color::switch_off_track(c.muted, c.background, c.surface);
+    out.switch_off_track = color::switch_off_track(ro.stamp, ro.canvas, ro.tab);
     out.switch_off_knob =
         color::luminance(out.switch_off_track) > color::kDirectionFlipLuminance
             ? color::kBlack
             : color::kWhite;
     {
-        const std::array<Rgb, 2> surfaces{c.background, c.surface};
+        const std::array<Rgb, 2> surfaces{ro.canvas, ro.tab};
         out.chip_on_ink =
-            color::ink_on_tint(c.accent, surfaces, opacity::kChipFill);
+            color::ink_on_tint(ro.stripe, surfaces, opacity::kChipFill);
     }
     for (std::size_t i = 0; i < out.tones.size(); ++i) {
         const Rgb tone = tone_declared(c, static_cast<Tone>(i));
-        const std::array<Rgb, 1> surface{c.surface};
+        const std::array<Rgb, 1> surface{ro.tab};
         out.tones[i] = {
             color::ink_on_tint(tone, surface, opacity::kTintedPillOn),
             color::deepened(tone, 4.5)};
@@ -231,31 +309,25 @@ inline ResolvedColors resolve(const ThemeDefinition& definition) {
         detail::syntax_base(out.dark), out.dark);
 
     GroundOpacities& g = out.grounds;
-    const Rgb text = c.text_primary;
-    g.user_bubble = color::bubble_opacity(text, c.accent_surface, c.background);
-    g.agent_bubble = color::bubble_opacity(text, c.elevated, c.background);
-    const double bubble = std::max(g.user_bubble, g.agent_bubble);
-    const double own_surface = color::bubble_opacity(text, c.surface, c.background);
-    const double own_canvas = color::bubble_opacity(text, c.background, c.background);
-    // Light or dark here is the gamma-weighted test, the third distinct one.
-    const bool light = color::is_light_gamma(c.background);
-    const auto& strip_band = light ? transparency::kComposerStripLightBand
-                                   : transparency::kComposerStripDarkBand;
-    const auto& dock_band =
-        light ? transparency::kDockLightBand : transparency::kDockDarkBand;
+    // Bubbles and the composer are opaque over the shader now. The sidebar
+    // and Settings still price themselves with the old bands, which is why
+    // the maths stays.
+    g.user_bubble = 1.0;
+    g.agent_bubble = 1.0;
+    g.composer_strip = 1.0;
+    g.composer_dock = 1.0;
+    const double bubble = 0.60;
+    const double own_surface = color::bubble_opacity(ro.tab_ink, ro.tab, ro.canvas);
+    const double own_canvas = color::bubble_opacity(ro.tab_ink, ro.canvas, ro.canvas);
     g.sidebar = color::strip_opacity(bubble, own_surface,
                                      transparency::kSidebarSettingsBand[0],
                                      transparency::kSidebarSettingsBand[1]);
     g.settings = color::strip_opacity(bubble, own_canvas,
                                       transparency::kSidebarSettingsBand[0],
                                       transparency::kSidebarSettingsBand[1]);
-    g.composer_strip =
-        color::strip_opacity(bubble, own_surface, strip_band[0], strip_band[1]);
-    g.composer_dock =
-        color::strip_opacity(bubble, own_surface, dock_band[0], dock_band[1]);
     const std::array<Rgb, 2> desktops{color::kWhite, color::kBlack};
-    g.window_floor_canvas = color::fill_floor(text, c.background, desktops);
-    g.window_floor_surface = color::fill_floor(text, c.surface, desktops);
+    g.window_floor_canvas = color::fill_floor(ro.tab_ink, ro.canvas, desktops);
+    g.window_floor_surface = color::fill_floor(ro.tab_ink, ro.tab, desktops);
     return out;
 }
 
@@ -329,47 +401,48 @@ inline Tokens tokens_from(const ThemeDefinition& definition) {
     t.resolved = resolve(definition);
     const ResolvedColors& r = t.resolved;
     const DeclaredColors& c = r.declared;
+    const ThemeRoles& ro = r.roles;
     const auto paint = [](Rgb x, double a = 1.0) { return color::to_color(x, a); };
     const auto on = [](Rgb x, Rgb ground, double o) {
         return color::to_color(color::tinted(x, ground, o));
     };
 
-    t.window_bg = paint(c.background);
-    t.sidebar_bg = paint(c.surface);
-    t.panel_bg = paint(c.background);
+    t.window_bg = paint(ro.canvas);
+    t.sidebar_bg = paint(ro.tab);
+    t.panel_bg = paint(ro.canvas);
     // Text at 6% over the surface: the search field's ground. Hanabi's raised
     // cards borrow it too, which is a surface decision rather than a token
     // one, and it's left where it was.
-    t.panel_bg_2 = on(c.text_primary, c.surface, opacity::kSearchFieldGround);
-    t.border = on(r.text_secondary, c.background, opacity::kSeparator);
+    t.panel_bg_2 = on(ro.tab_ink, ro.tab, opacity::kSearchFieldGround);
+    t.border = on(r.text_secondary, ro.canvas, opacity::kSeparator);
     t.border_soft = paint(r.text_secondary, opacity::kSeparator);
-    t.section_header_bg = paint(c.surface);
+    t.section_header_bg = paint(ro.tab);
     t.divider = t.border;
 
-    t.text_primary = paint(c.text_primary);
+    t.text_primary = paint(ro.tab_ink);
     t.text_secondary = paint(r.text_secondary);
-    t.text_faint = paint(c.muted, r.tertiary_alpha);
+    t.text_faint = paint(ro.stamp, r.tertiary_alpha);
     t.empty_state_text = paint(r.text_secondary);
 
-    t.accent = paint(c.accent);
-    t.accent_soft = paint(c.accent, opacity::kStatusTint);
+    t.accent = paint(ro.stripe);
+    t.accent_soft = paint(ro.stripe, opacity::kStatusTint);
     // The find band takes the highlight hue. Its alpha is hanabi's own choice
     // -- the reference doesn't state one for this surface -- and it's the
     // alpha that shipped, so only the hue moves.
     t.find_match = paint(c.highlight, r.dark ? 90.0 / 255.0 : 120.0 / 255.0);
-    t.selection_bg = paint(c.accent, r.dark ? 96.0 / 255.0 : 70.0 / 255.0);
+    t.selection_bg = paint(ro.stripe, r.dark ? 96.0 / 255.0 : 70.0 / 255.0);
     t.link = paint(r.link);
     t.button_primary = paint(r.accent_fill);
-    t.button_secondary = paint(c.elevated);
-    t.hover_bg = paint(c.text_primary, opacity::kRowHover);
-    t.selected_bg = on(c.accent, c.surface, opacity::kSelected);
+    t.button_secondary = paint(ro.bot);
+    t.hover_bg = paint(ro.tab_ink, opacity::kRowHover);
+    t.selected_bg = on(ro.stripe, ro.tab, opacity::kSelected);
     t.row_separator = t.border;
-    t.focus_ring = paint(c.accent);
+    t.focus_ring = paint(ro.stripe);
 
-    t.disabled_bg = paint(c.elevated);
-    t.disabled_text = paint(c.text_primary, opacity::kDisabledUnfilledContent);
+    t.disabled_bg = paint(ro.bot);
+    t.disabled_text = paint(ro.tab_ink, opacity::kDisabledUnfilledContent);
     t.destructive = paint(c.danger);
-    t.dot = paint(c.accent);
+    t.dot = paint(ro.stripe);
 
     const auto pill = [&](Tone tone, Color& fg, Color& bg) {
         fg = paint(r.tones[static_cast<std::size_t>(tone)].tinted_ink);
@@ -383,13 +456,13 @@ inline Tokens tokens_from(const ThemeDefinition& definition) {
 
     t.status_blocked = paint(c.danger);
     t.status_review = paint(c.success);
-    t.role_user = paint(c.accent);
+    t.role_user = paint(ro.stripe);
     t.role_assistant = paint(c.success);
     t.role_system = paint(c.highlight);
     t.role_tool = paint(r.text_secondary);
-    t.bubble_user_bg = paint(c.accent_surface);
-    t.bubble_assistant_bg = paint(c.elevated);
-    t.bubble_other_bg = paint(c.surface);
+    t.bubble_user_bg = paint(ro.user);
+    t.bubble_assistant_bg = paint(ro.bot);
+    t.bubble_other_bg = paint(ro.tab);
     t.status_active = paint(c.success);
     t.status_idle = paint(c.warning);
     t.status_archived = paint(r.text_secondary);
@@ -427,8 +500,9 @@ inline const ThemeDefinition kDarkDefinition{
      detail::hex(0x3F, 0xBF, 0x7F), detail::hex(0xFC, 0x6C, 0x05),
      detail::hex(0xF1, 0x4E, 0x53), detail::hex(0xF7, 0xF9, 0xFC),
      detail::hex(0x8B, 0x9B, 0xA5)},
+    ThemeRoles{detail::hex(0x11, 0x19, 0x23), detail::hex(0x11, 0x18, 0x21), detail::hex(0x20, 0x2D, 0x3A), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0x69, 0xB8, 0xE6), detail::hex(0x20, 0x2D, 0x3A), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0x1A, 0x26, 0x31), detail::hex(0x20, 0x3C, 0x4A), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0x1B, 0x27, 0x33), detail::hex(0x13, 0x1C, 0x26), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0xA3, 0xAD, 0xBA), detail::hex(0xB9, 0x9A, 0xEB), detail::hex(0x10, 0x14, 0x1C), detail::hex(0x6F, 0x7A, 0x87), detail::hex(0xF4, 0xF4, 0xF2), detail::hex(0x20, 0x2D, 0x3A)},
     detail::hex(0x1F, 0x6F, 0xA8),
-    detail::hex(0xC7, 0x2B, 0x31),
+    detail::hex(0xCF, 0x43, 0x47),
     std::nullopt};
 
 inline const ThemeDefinition kLightDefinition{
@@ -439,6 +513,7 @@ inline const ThemeDefinition kLightDefinition{
      detail::hex(0x1E, 0x7A, 0x4C), detail::hex(0x8A, 0x5A, 0x00),
      detail::hex(0xC1, 0x27, 0x2D), detail::hex(0x12, 0x14, 0x17),
      detail::hex(0x5C, 0x6B, 0x73)},
+    ThemeRoles{detail::hex(0xF5, 0xF8, 0xFA), detail::hex(0xE3, 0xE6, 0xE9), detail::hex(0xE6, 0xEF, 0xF3), detail::hex(0x20, 0x21, 0x26), detail::hex(0x5A, 0x63, 0x72), detail::hex(0x59, 0x62, 0x71), detail::hex(0x27, 0x6A, 0x8B), detail::hex(0xE6, 0xEF, 0xF3), detail::hex(0x20, 0x21, 0x26), detail::hex(0x5A, 0x63, 0x72), detail::hex(0xEC, 0xF2, 0xF6), detail::hex(0xD8, 0xEB, 0xF3), detail::hex(0x20, 0x21, 0x26), detail::hex(0x20, 0x21, 0x26), detail::hex(0x5A, 0x63, 0x72), detail::hex(0xEB, 0xF2, 0xF5), detail::hex(0xFB, 0xFC, 0xFD), detail::hex(0x20, 0x21, 0x26), detail::hex(0x5A, 0x63, 0x72), detail::hex(0x5A, 0x63, 0x72), detail::hex(0x5A, 0x63, 0x72), detail::hex(0x6D, 0x52, 0x8A), detail::hex(0xFF, 0xFF, 0xFC), detail::hex(0x89, 0x92, 0x9C), detail::hex(0x20, 0x21, 0x26), detail::hex(0xE6, 0xEF, 0xF3)},
     std::nullopt,
     std::nullopt,
     std::nullopt};
@@ -468,7 +543,7 @@ inline const ThemeDefinition kClassicDefinition{
      kLightDefinition.colors.success, kLightDefinition.colors.warning,
      kLightDefinition.colors.danger, detail::hex(0, 0, 0),
      detail::hex(68, 68, 68)},
-    std::nullopt, std::nullopt, std::nullopt};
+    std::nullopt, std::nullopt, std::nullopt, std::nullopt};
 
 inline const ThemeDefinition kWin95Definition{
     "win95",
@@ -478,7 +553,7 @@ inline const ThemeDefinition kWin95Definition{
      kLightDefinition.colors.success, kLightDefinition.colors.warning,
      kLightDefinition.colors.danger, detail::hex(0, 0, 0),
      detail::hex(64, 64, 64)},
-    std::nullopt, std::nullopt, std::nullopt};
+    std::nullopt, std::nullopt, std::nullopt, std::nullopt};
 
 namespace detail {
 inline void finish_retro(Tokens& c, Palette p, bool custom_accent) {
@@ -714,6 +789,7 @@ inline void apply_custom() {
             ThemeDefinition definition = definition_for(g_mode, g_palette);
             definition.colors.accent = chosen;
             definition.accent_fill.reset();
+            definition.roles.reset();  // a custom accent derives its roles
             t = tokens_from(definition);
         }
         if (const Swatch* h = highlight_swatch())
@@ -842,10 +918,18 @@ inline Color over_opacity(Color fg, Color ground, double o) {
 inline bool is_dark() { return t.resolved.dark; }
 inline const ResolvedColors& resolved() { return t.resolved; }
 inline const DeclaredColors& declared() { return t.resolved.declared; }
-inline Color canvas() { return color::to_color(declared().background); }
-inline Color surface() { return color::to_color(declared().surface); }
-inline Color accent_surface() { return color::to_color(declared().accent_surface); }
-inline Color elevated() { return color::to_color(declared().elevated); }
+inline const ThemeRoles& roles() { return t.resolved.roles; }
+inline Color canvas() { return color::to_color(roles().canvas); }
+inline Color rail() { return color::to_color(roles().rail); }
+inline Color header() { return color::to_color(roles().header); }
+inline Color dock() { return color::to_color(roles().dock); }
+inline Color field() { return color::to_color(roles().field); }
+inline Color send_disc() { return color::to_color(roles().send); }
+inline Color send_ink() { return color::to_color(roles().send_ink); }
+inline Color role_border() { return color::to_color(roles().border); }
+inline Color surface() { return color::to_color(roles().tab); }
+inline Color accent_surface() { return color::to_color(roles().user); }
+inline Color elevated() { return color::to_color(roles().bot); }
 inline Color highlight() { return color::to_color(declared().highlight); }
 inline Color warning() { return color::to_color(declared().warning); }
 inline Color success() { return color::to_color(declared().success); }
@@ -862,9 +946,9 @@ inline Color chip_on_ink() { return color::to_color(resolved().chip_on_ink); }
 inline const GroundOpacities& grounds() { return resolved().grounds; }
 
 // Chrome pins furniture to the app theme; the active palette is the pane's.
-inline ShellColors shell() { return shell_for(declared().background); }
+inline ShellColors shell() { return shell_for(roles()); }
 inline ShellColors chrome_shell() {
-    return shell_for(g_chrome.resolved.declared.background);
+    return shell_for(g_chrome.resolved.roles);
 }
 
 // Translucent tokens, composited on the ground a call site actually has.
@@ -877,64 +961,63 @@ inline Color hairline_on(Color ground) {
     return over_opacity(resolved().text_secondary, ground, opacity::kSeparator);
 }
 inline Color tertiary_on(Color ground) {
-    return over_opacity(declared().muted, ground, resolved().tertiary_alpha);
+    return over_opacity(roles().stamp, ground, resolved().tertiary_alpha);
 }
 inline Color row_hover_on(Color ground) {
-    return over_opacity(declared().text_primary, ground, opacity::kRowHover);
+    return over_opacity(roles().tab_ink, ground, opacity::kRowHover);
 }
 inline double button_hover_opacity() {
-    return color::luminance(declared().background) <=
+    return color::luminance(roles().canvas) <=
                    color::kDirectionFlipLuminance
                ? opacity::kButtonHoverDarkPane
                : opacity::kButtonHoverLightPane;
 }
 inline Color button_hover_on(Color ground) {
-    return over_opacity(declared().text_primary, ground, button_hover_opacity());
+    return over_opacity(roles().tab_ink, ground, button_hover_opacity());
 }
 inline Color button_press_on(Color ground) {
-    return over_opacity(declared().text_primary, ground,
-                        button_hover_opacity() * opacity::kPressMultiple);
+    return over_opacity(roles().tab_ink, ground, 0.22);
 }
 inline Color selected_on(Color ground) {
-    return over_opacity(declared().accent, ground, opacity::kSelected);
+    return over_opacity(roles().stripe, ground, opacity::kSelected);
 }
 inline Color catalog_plain_wash_on(Color ground, double state_wash, bool selected,
                                    bool destructive_button = false) {
     return over_opacity(destructive_button ? declared().danger
-                                           : declared().text_primary,
+                                           : roles().tab_ink,
                         ground,
                         std::max(state_wash, selected ? opacity::kSelected : 0.0));
 }
 inline Color queued_card_on(Color ground) {
-    return over_opacity(declared().accent, ground, opacity::kQueuedCard);
+    return over_opacity(roles().stripe, ground, opacity::kQueuedCard);
 }
 inline Color queued_bubble_on(Color ground) {
-    return over_opacity(declared().accent_surface, ground, opacity::kQueuedBubble);
+    return over_opacity(roles().user, ground, opacity::kQueuedBubble);
 }
 inline Color scrim_on(Color ground) {
     return over_opacity(color::kBlack, ground,
                         is_dark() ? opacity::kScrimDark : opacity::kScrimLight);
 }
 inline Color well_on(Color ground) {
-    return over_opacity(color::kBlack, ground, opacity::kWellFillBlack);
+    return over_opacity(roles().tab_ink, ground, opacity::kSearchFieldGround);
 }
 inline Color field_border_on(Color ground, bool focused = false) {
-    return focused ? color::to_color(declared().accent)
+    return focused ? color::to_color(roles().stripe)
                    : over_opacity(resolved().text_secondary, ground,
                                   opacity::kFieldBorder);
 }
 inline Color transcript_row_card_on(Color ground) {
-    return over_opacity(declared().surface, ground, opacity::kTranscriptRowCard);
+    return over_opacity(roles().tab, ground, opacity::kTranscriptRowCard);
 }
 inline Color dock_focus_wash_on(Color ground) {
-    return over_opacity(declared().accent, ground,
+    return over_opacity(roles().stripe, ground,
                         opacity::kComposerDockFocusWash);
 }
 inline Color segment_selected_on(Color ground) {
-    return over_opacity(declared().accent, ground, opacity::kSegmentSelected);
+    return over_opacity(roles().stripe, ground, opacity::kSegmentSelected);
 }
 inline Color segment_border_on(Color ground) {
-    return over_opacity(declared().accent, ground, opacity::kSegmentBorder);
+    return over_opacity(roles().stripe, ground, opacity::kSegmentBorder);
 }
 inline Color keycap_fill_on(Color ground, Rgb tint) {
     return over_opacity(tint, ground, opacity::kBanner);
@@ -991,7 +1074,7 @@ inline Color catalog_chip_off_border_on(Color ground) {
                         opacity::kCatalogChipOffBorder);
 }
 inline Color design_chip_on_on(Color ground) {
-    return over_opacity(declared().accent, ground, opacity::kChipFill);
+    return over_opacity(roles().stripe, ground, opacity::kChipFill);
 }
 
 // A filled button keeps its label at full strength while pressed and moves

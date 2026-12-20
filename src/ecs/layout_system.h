@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "ui_imports.h"
+#include "../ui/background.h"
 #include "composer_capsule.h"
 #include "../settings.h"
 
@@ -58,45 +59,57 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
         float sidebarW = layout.sidebarAnimWidth;
         if (sidebarW > w * 0.5f) sidebarW = w * 0.5f;
 
-        // No band is reserved at the window's floor. hanabi used to carve 26px
-        // off the bottom of the main column for a status strip; Puffin has no
-        // such surface (`MainWindowShell`'s root is an HStack — sidebar beside
-        // content — and its only bottom chrome is the sidebar-width
-        // `SidebarColumn.sidebarFooter`), so the strip pushed hanabi's whole
-        // composer 26px above where the reference puts it. The strip is gone
-        // and its information lives in the sidebar footer now
-        // (`sidebar_footer_status.h`); the composer runs to the window's floor,
-        // as Puffin's does.
-        // The Station Appearance switch's real switch point: Classic is the
-        // 67px strip; Station grows it by the workspace + chip rows, and
-        // `main` below starts after the grown strip.
+        // The document can say this window has no sidebar at all. Then the
+        // first strip pays the traffic lights' leading room itself.
+        const AppComponent* app = find_singleton<AppComponent>();
+        const auto* window =
+            app != nullptr ? app->layoutDocument.live_window() : nullptr;
+        layout.sidebarShown = window == nullptr || window->info.showsSidebar;
+        if (!layout.sidebarShown) sidebarW = 0.0f;
+
+        // The shell: one bed, full-height cards standing on it. The sidebar
+        // card takes 8 on three sides; the workspace pays its 8 inset plus
+        // 12 of top padding, so the strip tops sit 20 from the window edge
+        // under one drag band. No titlebar band exists anywhere in this.
+        constexpr float kInset = 8.0f;
         layout.stationLayout = Settings::get().get_station_layout();
-        layout.tabStripHeight = layout.stationLayout
-                                    ? 67.0f + LayoutComponent::kStationExtraH
-                                    : 67.0f;
-        float tabH = layout.tabStripHeight;
-        float contentH = h;
+        const bool backdrop =
+            hanabi::background::preset_from_key(Settings::get().get_background()) !=
+            hanabi::background::Preset::Off;
+        const float stripH = (backdrop ? 37.0f : 41.0f) +
+                             (layout.stationLayout
+                                  ? LayoutComponent::kStationExtraH
+                                  : 0.0f);
+        layout.tabStripHeight = stripH;
+        layout.dragBandH = 20.0f;
 
-        float mainX = sidebarW;
-        float mainW = w - sidebarW;
-        if (mainW < 0) mainW = 0;
+        const bool folded = layout.sidebarCollapsed && layout.sidebarShown;
+        // The collapsed rail stands below the lights: its card starts at 40
+        // (the inset plus the 32 brand row), so its controls keep the
+        // absolute y they had while no card runs behind the lights.
+        const float sidebarY = folded ? 40.0f : kInset;
+        layout.sidebar = {kInset, sidebarY, sidebarW,
+                          std::max(0.0f, h - sidebarY - kInset)};
+        if (!layout.sidebarShown) layout.sidebar = {0, 0, 0, 0};
 
-        // Composer strip: pinned at the bottom of the main pane. Carved OUT of
-        // `main` (which shrinks by its height) so the content area and the
-        // composer never overlap.
+        const float mainX = layout.sidebarShown ? kInset + sidebarW + kInset
+                                                : kInset;
+        const float mainW = std::max(0.0f, w - mainX - kInset);
+        layout.workspace = {mainX, layout.dragBandH, mainW,
+                            std::max(0.0f, h - layout.dragBandH - kInset)};
+        layout.tabStrip = {mainX, layout.dragBandH, mainW, stripH};
+
+        // The single-pane projection the older surfaces read: content below
+        // the first strip, with the composer carved out of its floor. The
+        // tree renderer works from the workspace and its own leaf rects.
         float compH = layout.composerHeight;
-        const float compRoom = contentH - tabH;
+        const float compRoom = layout.workspace.height - stripH;
         if (compH > compRoom) compH = compRoom < 0.0f ? 0.0f : compRoom;
-        float mainH = contentH - tabH - compH;
-        if (mainH < 0) mainH = 0;
-
-        layout.sidebar = {0, 0, sidebarW, h};
-        layout.tabStrip = {mainX, 0, mainW, tabH};
-        layout.main = {mainX, tabH, mainW, mainH};
-        // kt-xuit: the composer floats as a detached capsule; the bar
-        // rect stays full-width for hit/layout, the capsule insets it.
-        layout.composer = {mainX, tabH + mainH, mainW, compH};
-        const auto cap = model::capsule_rect(mainX, tabH + mainH, mainW, compH);
+        const float mainH = std::max(0.0f, compRoom - compH);
+        layout.main = {mainX, layout.dragBandH + stripH, mainW, mainH};
+        layout.composer = {mainX, layout.main.y + mainH, mainW, compH};
+        const auto cap = model::capsule_rect(layout.composer.x, layout.composer.y,
+                                             mainW, compH);
         layout.composerCapsule = {cap.x, cap.y, cap.w, cap.h};
     }
 };

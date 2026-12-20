@@ -39,13 +39,13 @@ inline constexpr double kQueuedCard = 0.12;
 inline constexpr double kQueuedBubble = 0.30;
 inline constexpr double kScrimDark = 0.35;
 inline constexpr double kScrimLight = 0.20;
-// Row hover and button hover are different tokens. A row washes text at 6% in
-// both modes; a button, icon or chip strengthens a dark pane to 14%, because
-// the lighter wash was unreadable there.
-inline constexpr double kRowHover = 0.06;
-inline constexpr double kButtonHoverDarkPane = 0.14;
-inline constexpr double kButtonHoverLightPane = 0.06;
-inline constexpr double kPressMultiple = 2.4;
+// One wash: text at 9% under the pointer and 22% under a press, rows and
+// buttons and dark and light alike. The two names stay because call sites
+// say which they mean, not because the numbers differ.
+inline constexpr double kRowHover = 0.09;
+inline constexpr double kButtonHoverDarkPane = 0.09;
+inline constexpr double kButtonHoverLightPane = 0.09;
+inline constexpr double kPressMultiple = 0.22 / 0.09;
 inline constexpr double kPressedUnfilledContent = 0.70;
 inline constexpr double kDisabledUnfilledContent = 0.40;
 inline constexpr double kFilledHoverWhite = 0.10;
@@ -64,9 +64,9 @@ inline constexpr double kElementMutedWash = 0.06;
 inline constexpr double kElementToneEdge = 0.50;
 inline constexpr double kSegmentSelected = 0.35;
 inline constexpr double kSegmentBorder = 0.70;
-// The well is black at 22% in both modes, which is much heavier in the light
-// default than the number alone suggests. Search fields don't use it.
-inline constexpr double kWellFillBlack = 0.22;
+// The field well is text at 6% (kSearchFieldGround); black at 22% is the
+// segment track's own token now, because a track isn't a field.
+inline constexpr double kSegmentTrackBlack = 0.22;
 inline constexpr double kFieldBorder = 0.30;
 inline constexpr double kSearchFieldGround = 0.06;
 inline constexpr double kRoundIconDisabledCircle = 0.28;
@@ -81,7 +81,7 @@ inline constexpr double kGrabBarDragging = 0.40;
 inline constexpr double kMiniBorder = 0.20;
 inline constexpr double kTabBorder = 0.08;
 inline constexpr double kSelectedTabTopHairline = 0.14;
-inline constexpr double kComposerDockFocusWash = 0.06;
+inline constexpr double kComposerDockFocusWash = 0.02;
 inline constexpr double kTranscriptRowCard = 0.60;
 inline constexpr double kQuoteRule = 0.55;
 inline constexpr double kBlockRule = 0.30;
@@ -128,30 +128,30 @@ inline constexpr float kControl = 8.0f;
 // The token says 12 and the card chrome draws 10, and most cards in the app
 // use the chrome. Both numbers are real, so both are named.
 inline constexpr float kCard = 12.0f;
-inline constexpr float kCardChrome = 10.0f;
+inline constexpr float kCardChrome = 12.0f;
 inline constexpr float kPanel = 18.0f;
 inline constexpr float kComposerCapsule = 26.0f;  // glass only
 inline constexpr float kComposerCard = 30.0f;     // Card and the animated style
 inline constexpr float kWindowFrame = 13.0f;      // continuous, sidebar card too
 inline constexpr float kTile = 9.0f;              // continuous
 inline constexpr float kMini = 9.0f;              // continuous
-inline constexpr float kPaneFocus = 10.0f;        // continuous
+inline constexpr float kPaneFocus = 13.0f;        // continuous
 // The tab shape is drawn by hand with quadratic corners, so a continuous
 // rounded rectangle at this radius will look close and measure differently.
 // The soft-tab lane owns that shape; this is only its radius.
 inline constexpr float kTab = 10.0f;
 inline constexpr float kTabMini = 8.0f;
-inline constexpr float kPopover = 6.0f;
-inline constexpr float kClickableRow = 5.0f;
-inline constexpr float kSidebarRow = 5.0f;
-inline constexpr float kSearchField = 5.0f;
-inline constexpr float kCatalogRow = 4.0f;
+inline constexpr float kPopover = 12.0f;
+inline constexpr float kClickableRow = 6.0f;
+inline constexpr float kSidebarRow = 6.0f;
+inline constexpr float kSearchField = 6.0f;
+inline constexpr float kCatalogRow = 6.0f;
 inline constexpr float kKeycap = 4.0f;
 inline constexpr float kField = 6.0f;
 inline constexpr float kDesignButton = 6.0f;
 inline constexpr float kCatalogButton = 6.0f;
 inline constexpr float kSegmentTrack = 6.0f;
-inline constexpr float kBanner = 6.0f;
+inline constexpr float kBanner = 8.0f;
 inline constexpr float kHeaderWash = 6.0f;
 inline constexpr float kBubble = 10.0f;
 inline constexpr float kTranscriptRowCard = 6.0f;
@@ -244,7 +244,7 @@ inline constexpr float kDisplay = kLargeTitle;
 inline constexpr float kStripLabel = 11.0f;
 inline constexpr float kStripGlyph = 9.0f;
 inline constexpr float kDesignButtonLabel = 11.0f;  // medium, one line
-inline constexpr float kToggleChipLabel = 10.0f;
+inline constexpr float kToggleChipLabel = 11.0f;
 inline constexpr float kToggleChipGlyph = 9.0f;
 inline constexpr float kMiniTabTitle = 11.5f;
 inline constexpr float kKeycap = 12.0f;  // monospaced
@@ -448,8 +448,8 @@ inline constexpr float kWordmarkMinColumnWidth = 244.0f;
 // Not the reference's: it states only the run's origin and centre, and the
 // diameter and pitch are the platform's. Hanabi draws its own window, so
 // these are hanabi's explicit choice and shouldn't be cited to the reference.
-inline constexpr float kTrafficLightDiameterHanabi = 12.0f;
-inline constexpr float kTrafficLightPitchHanabi = 20.0f;
+inline constexpr float kTrafficLightDiameterHanabi = 14.0f;
+inline constexpr float kTrafficLightPitchHanabi = 23.0f;
 }  // namespace window
 
 namespace sidebar {
@@ -468,6 +468,8 @@ inline constexpr float kResizeKeyStep = 16.0f;
 inline constexpr float kResizeBigKeyStep = 64.0f;
 inline constexpr float kFooterHeight = 28.0f;
 inline constexpr float kFooterButtonWidth = 20.0f;
+inline constexpr float kFooterButtonHeight = 24.0f;
+inline constexpr float kRailCardTop = 40.0f;
 
 inline float max_width(float available, int pane_groups) {
     if (pane_groups <= 0) return kMaxWidth;
@@ -513,6 +515,13 @@ namespace tabs {
 // card edge. Strip, tab and width metrics scale with interface size and
 // round; spacing, radii, the foot reach and the shed widths don't.
 inline constexpr float kStripHeight = 41.0f;
+// Over a backdrop the outer strip sheds its spare 4; painted or classic
+// strips keep the token height. The workspace itself starts 20 down, so
+// the default strip runs y 20-57 and content starts at 57.
+inline constexpr float kStripHeightOverBackdrop = 37.0f;
+inline constexpr float kWorkspaceTop = 20.0f;
+inline constexpr float kInactiveSeparatorH = 16.0f;
+inline constexpr float kInactiveSeparatorMiniH = 14.0f;
 inline constexpr float kSelectedHeight = 37.0f;
 inline constexpr float kUnselectedHeight = 33.0f;
 inline constexpr float kSpacing = 6.0f;
@@ -525,7 +534,8 @@ inline constexpr float kMaxWidth = 212.0f;
 inline constexpr float kGlyphShedWidth = 120.0f;
 // A close shed width of 120 exists beside a persistent-close rule that
 // ignores width entirely. Selected tabs always show their close; unselected
-// ones show it on hover.
+// ones show it on hover. Inactive tabs are words alone over the solid
+// rail, one 1pt separator in the gap and no box at all.
 inline constexpr float kStatusDot = 7.0f;
 inline constexpr float kPadLeading = 10.0f;
 inline constexpr float kPadTrailing = 10.0f;
@@ -550,15 +560,15 @@ inline constexpr float kPadTrailing = 6.0f;
 }  // namespace tabs
 
 namespace split {
-inline constexpr float kGutter = 14.0f;
+inline constexpr float kGutter = 8.0f;
 inline constexpr float kGrabWidth = 5.0f;
 inline constexpr float kGrabHeight = 46.0f;
 inline constexpr float kDividerHitThickness = 9.0f;  // at least
 inline constexpr float kMinPoints = 140.0f;
 inline constexpr double kMinFraction = 0.10;
-inline constexpr int kMaxDepth = 4;
+inline constexpr int kMaxDepth = 36;
 inline constexpr double kDragCoalesceSeconds = 0.016;
-inline constexpr float kTileSeam = 2.0f;
+inline constexpr float kTileSeam = 8.0f;
 // Fractions keep every child at the larger of 10% and 140pt where that fits,
 // and share equally where it doesn't.
 inline float child_floor(float available, int children) {
@@ -589,7 +599,7 @@ namespace composer {
 // the queue has no heading. Hanabi still floats a capsule in conversations,
 // so these are the dock lane's numbers rather than a description of today.
 inline constexpr float kDockFieldTop = 3.0f;
-inline constexpr float kDockFieldMinHeight = 28.0f;
+inline constexpr float kDockFieldMinHeight = 56.0f;
 inline constexpr float kDockFieldInset = 2.0f;
 inline constexpr float kDockShelfTop = 8.0f;
 inline constexpr float kDockStagedRuleTop = 6.0f;
@@ -605,7 +615,7 @@ inline constexpr float kDockChipGap = 10.0f;
 inline constexpr float kDockGroupDividerHeight = 22.0f;
 inline constexpr float kDockGroupDividerPadding = 3.0f;
 inline constexpr float kDockStackedGap = 6.0f;
-inline constexpr float kDockRestingHeight = 70.0f;
+inline constexpr float kDockRestingHeight = 98.0f;
 
 // The text view's own insets and heights, which is why they don't match the
 // dock's 28pt field floor: the dock frames the field and the text view
@@ -793,7 +803,7 @@ inline constexpr std::array<double, 2> kComposerStripDarkBand{0.88, 0.92};
 inline constexpr std::array<double, 2> kComposerStripLightBand{0.82, 0.86};
 inline constexpr std::array<double, 2> kDockDarkBand{0.82, 0.86};
 inline constexpr std::array<double, 2> kDockLightBand{0.76, 0.80};
-inline constexpr double kBubbleTarget = 0.60;
+inline constexpr double kBubbleTarget = 1.0;
 inline constexpr double kWellOverStrip = 0.50;
 inline constexpr double kShaderEverydayCeiling = 0.40;
 inline constexpr double kShaderTint = 0.75;

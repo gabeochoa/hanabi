@@ -56,8 +56,8 @@ static bool apart(Color got, int r, int g, int b, int tol = kTol) {
     return false;
 }
 
-static const int kRefPinOnInactive[3] = {101, 115, 124};
-static const int kRefPinOnActive[3] = {105, 125, 139};
+static const int kRefPinOnInactive[3] = {163, 173, 186};
+static const int kRefPinOnActive[3] = {163, 173, 186};
 
 static void test_the_pin_matches_the_reference_on_an_inactive_tab() {
     std::printf("test_the_pin_matches_the_reference_on_an_inactive_tab\n");
@@ -129,7 +129,7 @@ static void test_the_close_mark_does_not_follow_the_title_colour() {
     const Color ink = ecs::tab_colors::close_ink();
     const Color titled = ecs::tab_colors::tab_text_act();
     CHECK(apart(ink, titled.r, titled.g, titled.b));
-    CHECK(within(ink, 139, 155, 165));
+    CHECK(within(ink, 163, 173, 186));
 }
 
 // Light mode has no measured reference — there is no light reference capture — so
@@ -139,7 +139,7 @@ static void test_the_rule_survives_a_light_theme() {
     std::printf("test_the_rule_survives_a_light_theme\n");
     theme::set_mode(theme::Mode::Light);
     const Color ink = ecs::tab_colors::pin_ink();
-    CHECK(ink.a > 150 && ink.a < 200);
+    CHECK(ink.a == 255);
     const Color got =
         theme::over(ink, ecs::tab_colors::tab_active());
     CHECK(got.a == 255);
@@ -160,7 +160,7 @@ static void test_the_chrome_state_hierarchy_survives_both_themes() {
         // The bar is shaded in Generic RGB and inactive tabs are translucent
         // silhouettes over it, so neither equals the window ground any more.
         CHECK(!same(ecs::tab_colors::strip_bg(), theme::panel_bg()));
-        CHECK(!same(inactive, ecs::tab_colors::strip_bg()));
+        CHECK(same(inactive, ecs::tab_colors::strip_bg()));  // inactive is clear over the rail
         CHECK(!same(active, inactive));
         CHECK(!same(hovered, inactive));
         CHECK(!same(ecs::tab_colors::close_hover(active), active));
@@ -169,7 +169,7 @@ static void test_the_chrome_state_hierarchy_survives_both_themes() {
         // general radius, and its silhouette stays translucent.
         CHECK(ecs::tab_colors::kTabCorner == theme::radius::kTab);
         CHECK(ecs::tab_colors::kTabFootReach == 9.0f);
-        CHECK(ecs::tab_colors::tab_silhouette(false).a == 199);
+        CHECK(ecs::tab_colors::tab_silhouette(false).a == 0);
         CHECK(ecs::tab_colors::tab_silhouette(true).a == 230);
     }
     theme::set_mode(theme::Mode::Dark);
@@ -200,15 +200,15 @@ int main() {
     // Exact shell bytes, both defaults. Generic RGB blending is the point:
     // sRGB lands the dark bar on #0A0F15 instead of #070D14.
     theme::set_mode(theme::Mode::Dark);
-    CHECK(within(ecs::tab_colors::strip_bg(), 0x07, 0x0D, 0x14, 0));
-    CHECK(within(ecs::tab_colors::tab_active(), 0x2C, 0x39, 0x48, 0));
-    CHECK(within(ecs::tab_colors::tab_inactive(), 0x09, 0x0F, 0x16, 0));
-    CHECK(within(theme::chrome::bed(), 0x05, 0x08, 0x0D, 0));
+    CHECK(within(ecs::tab_colors::strip_bg(), 0x11, 0x18, 0x21, 0));
+    CHECK(within(ecs::tab_colors::tab_active(), 0x20, 0x2D, 0x3A, 0));
+    CHECK(within(ecs::tab_colors::tab_inactive(), 0x11, 0x18, 0x21, 0));
+    CHECK(within(theme::chrome::bed(), 0x06, 0x0B, 0x11, 0));
     theme::set_mode(theme::Mode::Light);
-    CHECK(within(ecs::tab_colors::strip_bg(), 0xE9, 0xEB, 0xEE, 0));
-    CHECK(within(ecs::tab_colors::tab_active(), 0xE6, 0xE7, 0xEA, 0));
-    CHECK(within(ecs::tab_colors::tab_inactive(), 0xEC, 0xEE, 0xF1, 0));
-    CHECK(within(theme::chrome::bed(), 0xDB, 0xDD, 0xE0, 0));
+    CHECK(within(ecs::tab_colors::strip_bg(), 0xE3, 0xE6, 0xE9, 0));
+    CHECK(within(ecs::tab_colors::tab_active(), 0xE6, 0xEF, 0xF3, 0));
+    CHECK(within(ecs::tab_colors::tab_inactive(), 0xE3, 0xE6, 0xE9, 0));
+    CHECK(within(theme::chrome::bed(), 0xD9, 0xDC, 0xDE, 0));
     theme::set_mode(theme::Mode::Dark);
     if (g_failures != 0) {
         std::printf("FAILED (%d)\n", g_failures);

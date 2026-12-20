@@ -1,0 +1,318 @@
+#pragma once
+
+// The window bed, and the shapes that stand on it.
+//
+// One backdrop runs unbroken in window coordinates through the outer
+// frame, the gutters and the pane bodies. The frame and gutters wear the
+// bed colour at 30% over it; a pane body shows it plain; the sidebar sits
+// over it at its derived ground opacity, and the tab rail and composer
+// are solid, so nothing there moves. With the backdrop off the bed is
+// flat and exact, which is the arm the probes check.
+//
+// Cards clip to a 13pt continuous corner in the reference. Afterhours
+// clips rectangles, not corners, so the corner is cut the other way:
+// the content draws square and this file paints the backdrop back over
+// the part of each corner square that lies outside the curve. The
+// backdrop is a texture in window coordinates, so the patch is the same
+// smoke that was there before the card covered it.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "../settings.h"
+#include "../ui/background.h"
+#include "../ui/decode_to_fit.h"
+#include "../ui/smoke.h"
+#include "../ui/theme.h"
+#include "background_pane.h"
+#include "ui_clock.h"
+#include "ui_imports.h"
+
+namespace ecs::shell {
+
+inline std::string& thread_id() {
+    static std::string id;
+    return id;
+}
+
+inline hanabi::background::Preset preset() { return background_pane::preset(); }
+inline bool backdrop_on() { return preset() != hanabi::background::Preset::Off; }
+inline bool smoke_on() { return preset() == hanabi::background::Preset::Smoke; }
+
+inline float strip_height(bool mini = false) {
+    if (mini) return theme::geometry::tabs::mini::kStripHeight;
+    return backdrop_on() ? theme::geometry::tabs::kStripHeightOverBackdrop
+                         : theme::geometry::tabs::kStripHeight;
+}
+
+namespace detail {
+
+struct SmokeTexture {
+    TextureType tex{};
+    int w = 0, h = 0;
+    std::string key;
+};
+
+inline SmokeTexture& smoke_texture() {
+    static SmokeTexture t;
+    return t;
+}
+
+// The smoke at a third of window size, cached. It moves slowly enough
+// that a new texture every half second is motion and not a slideshow,
+// and the capture clock pins it outright in a fixture.
+inline TextureType* smoke(float winW, float winH) {
+#if defined(AFTER_HOURS_USE_METAL)
+    SmokeTexture& cache = smoke_texture();
+    const double now = hanabi::ui_clock::now_seconds();
+    const double step = hanabi::ui_clock::reduce_motion()
+                            ? 0.0
+                            : std::floor(now * 2.0) / 2.0;
+    const theme::Color canvas = theme::canvas();
+    const theme::Color accent = theme::accent();
+    const std::string key = std::to_string(static_cast<int>(winW)) + "x" +
+                            std::to_string(static_cast<int>(winH)) + ":" +
+                            std::to_string(canvas.r) + "," +
+                            std::to_string(canvas.g) + "," +
+                            std::to_string(canvas.b) + ":" +
+                            std::to_string(accent.r) + "," +
+                            std::to_string(accent.g) + ":" + thread_id() +
+                            ":" + std::to_string(step) + ":" +
+                            (theme::is_dark() ? "d" : "l");
+    if (cache.key == key && cache.tex.img_id != 0) return &cache.tex;
+    const int w = std::max(8, static_cast<int>(winW / 3.0f));
+    const int h = std::max(8, static_cast<int>(winH / 3.0f));
+    const auto& ro = theme::roles();
+    const hanabi::smoke::Palette palette{ro.canvas, ro.stripe, ro.tab_ink,
+                                         ro.stamp, theme::is_dark()};
+    const std::uint32_t hash = hanabi::background::hash_id(thread_id());
+    std::vector<unsigned char> pixels(static_cast<std::size_t>(w) * h * 4);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const auto c = hanabi::smoke::field(
+                (x + 0.5) * winW / w, (y + 0.5) * winH / h, winH, palette,
+                step, hash);
+            const theme::Color out = theme::color::to_color(c);
+            const std::size_t at = (static_cast<std::size_t>(y) * w + x) * 4;
+            pixels[at] = out.r;
+            pixels[at + 1] = out.g;
+            pixels[at + 2] = out.b;
+            pixels[at + 3] = 255;
+        }
+    if (cache.tex.img_id != 0) afterhours::unload_texture(cache.tex);
+    const hanabi::AutoreleaseFrame pool;
+    cache.tex = afterhours::metal_texture_detail::load_texture_from_pixels(
+        pixels.data(), w, h);
+    hanabi::decode_to_fit::detail::reject_if_unsamplable(cache.tex);
+    cache.w = w;
+    cache.h = h;
+    cache.key = key;
+    return cache.tex.img_id != 0 ? &cache.tex : nullptr;
+#else
+    (void)winW;
+    (void)winH;
+    return nullptr;
+#endif
+}
+
+}  // namespace detail
+
+// The backdrop inside `rect`, sampled in window coordinates so two panes
+// never show a seam where the smoke restarted.
+inline void draw_field(RectangleType rect) {
+    const float winW = hanabi::viewport::width();
+    const float winH = hanabi::viewport::height();
+    if (smoke_on()) {
+        if (TextureType* tex = detail::smoke(winW, winH)) {
+            const auto& cache = detail::smoke_texture();
+            const RectangleType src{rect.x / winW * cache.w,
+                                    rect.y / winH * cache.h,
+                                    rect.width / winW * cache.w,
+                                    rect.height / winH * cache.h};
+            afterhours::draw_texture_pro(*tex, src, rect,
+                                         Vector2Type{0.0f, 0.0f}, 0.0f,
+                                         theme::Color{255, 255, 255, 255});
+            theme::Color veil = theme::chrome::bed();
+            veil.a = static_cast<unsigned char>(std::lround(0.30 * 255.0));
+            afterhours::draw_rectangle(rect, veil);
+            return;
+        }
+    }
+    if (backdrop_on() && rect.width < winW) {
+        afterhours::draw_rectangle(rect, theme::canvas());
+        return;
+    }
+    if (backdrop_on()) {
+        // The older presets keep their scene, now over the whole window
+        // rather than one pane. Only the bed asks for it; a pane body is
+        // transparent over the same drawing.
+        const auto u = background_pane::uniforms(
+            LayoutComponent::Rect{0.0f, 0.0f, winW, winH}, -1.0f, -1.0f, true,
+            hanabi::ui_clock::reduce_motion(), 0, false, 0.0f, 0.0f,
+            thread_id(), 0.0f);
+        const auto scene = hanabi::background::scene_for(preset(), u);
+        background_pane::draw(RectangleType{0.0f, 0.0f, winW, winH}, scene,
+                              theme::canvas(),
+                              hanabi::background::scrim_alpha(
+                                  hanabi::background::dim_from_key(
+                                      Settings::get().get_background_dim())));
+        return;
+    }
+    afterhours::draw_rectangle(rect, theme::canvas());
+}
+
+inline theme::Color veil_color() {
+    theme::Color c = theme::chrome::bed();
+    c.a = static_cast<unsigned char>(std::lround(0.30 * 255.0));
+    return c;
+}
+
+// Frame and gutters: the field under the bed at 30%. Flat with no backdrop.
+inline void draw_bed(RectangleType rect) {
+    if (!backdrop_on()) {
+        afterhours::draw_rectangle(rect, theme::chrome::bed());
+        return;
+    }
+    draw_field(rect);
+}
+
+inline void draw_rounded(RectangleType r, float radius, theme::Color c) {
+    if (r.width <= 0.0f || r.height <= 0.0f) return;
+    const float roundness =
+        std::clamp(radius / (std::min(r.width, r.height) * 0.5f), 0.0f, 1.0f);
+    afterhours::draw_rectangle_rounded(r, roundness, 8, c, std::bitset<4>().set());
+}
+
+// Black 32%, blur 11, y 4 for a window card; 45%/11/5 for a mini window.
+// Afterhours has no Gaussian, so the blur is a stack of growing rounded
+// rectangles whose alphas sum to the token -- tuned once against a capture,
+// the way the token file says to.
+inline void draw_shadow(RectangleType r, float radius, theme::ShadowToken s) {
+    if (s.alpha <= 0.0) return;
+    constexpr int kSteps = 7;
+    for (int i = kSteps; i >= 1; --i) {
+        const float grow = s.radius * static_cast<float>(i) / kSteps;
+        theme::Color c{0, 0, 0, 0};
+        c.a = static_cast<unsigned char>(std::lround(
+            s.alpha * 255.0 / kSteps * (1.6 - static_cast<double>(i) / kSteps)));
+        draw_rounded(RectangleType{r.x - grow, r.y - grow + s.y,
+                                   r.width + 2 * grow, r.height + 2 * grow},
+                     radius + grow, c);
+    }
+}
+
+// Cut one card's corners back to the bed. `corners` bits follow the
+// drawing order top-left, top-right, bottom-right, bottom-left.
+inline void cut_corners(RectangleType r, float radius, int corners = 0xf,
+                        const theme::Color* ground = nullptr) {
+    if (radius <= 0.0f || r.width <= 0.0f || r.height <= 0.0f) return;
+    const int rad = static_cast<int>(std::ceil(radius));
+    for (int corner = 0; corner < 4; ++corner) {
+        if ((corners & (1 << corner)) == 0) continue;
+        const bool right = corner == 1 || corner == 2;
+        const bool bottom = corner >= 2;
+        const float cx = right ? r.x + r.width - radius : r.x + radius;
+        const float cy = bottom ? r.y + r.height - radius : r.y + radius;
+        for (int row = 0; row < rad; ++row) {
+            // The row's distance from the corner centre, and how far the
+            // curve stands in from the card's edge there.
+            const float dy = radius - (static_cast<float>(row) + 0.5f);
+            const float inside =
+                radius - std::sqrt(std::max(0.0f, radius * radius - dy * dy));
+            if (inside <= 0.05f) continue;
+            const float y = bottom ? r.y + r.height - 1.0f - row : r.y + row;
+            const float x = right ? r.x + r.width - inside : r.x;
+            (void)cx;
+            (void)cy;
+            if (ground != nullptr)
+                afterhours::draw_rectangle(RectangleType{x, y, inside, 1.0f}, *ground);
+            else
+                draw_bed(RectangleType{x, y, inside, 1.0f});
+        }
+    }
+}
+
+// The centred grab capsule in a gutter: 5x46, text at 22%, 40% dragging.
+inline void draw_grab(RectangleType gutter, bool row, bool dragging) {
+    theme::Color ink = theme::text_primary();
+    ink.a = static_cast<unsigned char>(
+        std::lround((dragging ? theme::opacity::kGrabBarDragging
+                              : theme::opacity::kGrabBar) *
+                    255.0));
+    const float w = row ? theme::geometry::split::kGrabWidth
+                        : std::min(theme::geometry::split::kGrabHeight, gutter.width);
+    const float h = row ? std::min(theme::geometry::split::kGrabHeight, gutter.height)
+                        : theme::geometry::split::kGrabWidth;
+    draw_rounded(RectangleType{gutter.x + (gutter.width - w) * 0.5f,
+                               gutter.y + (gutter.height - h) * 0.5f, w, h},
+                 theme::geometry::split::kGrabWidth * 0.5f, ink);
+}
+
+// One outline on the focused panel, in its own stripe, at the silhouette's
+// radius. Drawn as four edges and four arcs' worth of short strokes,
+// because a rounded-lines primitive takes a roundness fraction this
+// renderer quantises badly at 13 on a tall card.
+inline void draw_focus_ring(RectangleType r, float radius) {
+    const float width = theme::stroke::pane_focus_width();
+    theme::Color ink = theme::accent();
+    ink.a = static_cast<unsigned char>(
+        std::lround(theme::stroke::pane_focus_opacity() * 255.0));
+    const float inset = width * 0.5f;
+    const RectangleType q{r.x + inset, r.y + inset, r.width - width,
+                          r.height - width};
+    // Straight runs.
+    afterhours::draw_rectangle(
+        RectangleType{q.x + radius, r.y, q.width - 2 * radius, width}, ink);
+    afterhours::draw_rectangle(RectangleType{q.x + radius, r.y + r.height - width,
+                                             q.width - 2 * radius, width},
+                               ink);
+    afterhours::draw_rectangle(
+        RectangleType{r.x, q.y + radius, width, q.height - 2 * radius}, ink);
+    afterhours::draw_rectangle(RectangleType{r.x + r.width - width, q.y + radius,
+                                             width, q.height - 2 * radius},
+                               ink);
+    // Corners, a point every few degrees at the ring's own width.
+    for (int corner = 0; corner < 4; ++corner) {
+        const bool right = corner == 1 || corner == 2;
+        const bool bottom = corner >= 2;
+        const float cx = right ? r.x + r.width - radius : r.x + radius;
+        const float cy = bottom ? r.y + r.height - radius : r.y + radius;
+        for (int i = 0; i <= 10; ++i) {
+            const double a = (static_cast<double>(i) / 10.0) * 1.5707963;
+            const float dx = static_cast<float>(std::cos(a)) * (radius - inset);
+            const float dy = static_cast<float>(std::sin(a)) * (radius - inset);
+            const float x = cx + (right ? dx : -dx);
+            const float y = cy + (bottom ? dy : -dy);
+            afterhours::draw_circle_v(afterhours::vec2{x, y}, width * 0.5f, ink);
+        }
+    }
+}
+
+// The traffic lights a headless capture can't get from the window server.
+// A real window draws its own, moved as one run to x 14 with the centre
+// 24 from the top (sokol_impl.mm); this is only for the offscreen path,
+// at the platform's measured 14pt diameter and 23pt pitch.
+inline void draw_traffic_lights() {
+    const theme::Color fills[3] = {{255, 95, 87, 255},
+                                   {254, 188, 46, 255},
+                                   {40, 200, 64, 255}};
+    const float d = theme::geometry::window::kTrafficLightDiameterHanabi;
+    for (int i = 0; i < 3; ++i) {
+        const float cx = theme::geometry::window::kTrafficLightCloseX + d * 0.5f +
+                         theme::geometry::window::kTrafficLightPitchHanabi *
+                             static_cast<float>(i);
+        afterhours::draw_circle_v(
+            afterhours::vec2{cx, theme::geometry::window::kTrafficLightCenterY},
+            d * 0.5f, fills[i]);
+        theme::Color edge{0, 0, 0, 36};
+        afterhours::draw_circle_lines(static_cast<int>(cx),
+                                      static_cast<int>(theme::geometry::window::
+                                                           kTrafficLightCenterY),
+                                      d * 0.5f, edge);
+    }
+}
+
+}  // namespace ecs::shell

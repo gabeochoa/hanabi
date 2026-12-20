@@ -183,7 +183,7 @@ struct ClosedEntry {
 };
 
 struct LayoutSettings {
-    int maxDepth = 4;
+    int maxDepth = 36;
     double minFraction = 0.1;
     bool duplicates = false;
     nlohmann::json extra = nlohmann::json::object();
@@ -672,7 +672,7 @@ inline void collect_items(const LayoutNode& node, std::set<std::string>& out) {
 }  // namespace layout_detail
 
 inline void normalize_document(LayoutDocument& doc) {
-    doc.settings.maxDepth = std::clamp(doc.settings.maxDepth, 1, 16);
+    doc.settings.maxDepth = std::clamp(doc.settings.maxDepth, 1, 36);
     doc.settings.minFraction = std::clamp(doc.settings.minFraction, 0.0, 0.5);
     if (doc.windows.empty()) {
         LayoutWindow window;

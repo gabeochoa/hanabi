@@ -363,3 +363,80 @@ extern "C" void macos_set_app_appearance(bool dark) {
         NSApp.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     }
 }
+
+// The shell's window: a transparent titlebar, a hidden title, full-size
+// content and no native window tabbing, with the traffic lights moved as
+// one run to x 14 and their centre 24 from the top. The cards ignore the
+// top safe area because there isn't one any more. Re-applied when the size
+// changes, since AppKit lays the buttons out again on a resize.
+static NSSize g_hanabi_shell_size = {0, 0};
+extern "C" void metal_configure_shell_window(void) {
+    @autoreleasepool {
+        NSWindow* window = [NSApp mainWindow];
+        if (!window) window = [NSApp keyWindow];
+        if (!window) {
+            for (NSWindow* w in [NSApp windows])
+                if ([w isVisible]) { window = w; break; }
+        }
+        if (!window) return;
+        if (NSEqualSizes(window.frame.size, g_hanabi_shell_size) &&
+            (window.styleMask & NSWindowStyleMaskFullSizeContentView))
+            return;
+        g_hanabi_shell_size = window.frame.size;
+        window.styleMask |= NSWindowStyleMaskFullSizeContentView;
+        window.titlebarAppearsTransparent = YES;
+        window.titleVisibility = NSWindowTitleHidden;
+        window.tabbingMode = NSWindowTabbingModeDisallowed;
+        const CGFloat height = window.frame.size.height;
+        const NSWindowButton buttons[3] = {NSWindowCloseButton,
+                                           NSWindowMiniaturizeButton,
+                                           NSWindowZoomButton};
+        for (int i = 0; i < 3; ++i) {
+            NSButton* button = [window standardWindowButton:buttons[i]];
+            if (!button || !button.superview) continue;
+            // Where the button is, in window coordinates, against where the
+            // run belongs. Moving by the difference keeps this honest
+            // whatever AppKit did to the titlebar container.
+            const NSRect inWindow =
+                [button.superview convertRect:button.frame toView:nil];
+            const CGFloat wantX = 14.0 + 23.0 * i;
+            const CGFloat wantCenterY = height - 24.0;  // bottom-left origin
+            NSRect frame = button.frame;
+            frame.origin.x += wantX - inWindow.origin.x;
+            const CGFloat dy =
+                wantCenterY - (inWindow.origin.y + inWindow.size.height / 2.0);
+            frame.origin.y += button.superview.isFlipped ? -dy : dy;
+            button.frame = frame;
+        }
+    }
+}
+
+static NSPoint g_hanabi_drag_offset = {0, 0};
+static bool g_hanabi_dragging_window = false;
+extern "C" void metal_window_drag(int phase) {
+    @autoreleasepool {
+        NSWindow* window = [NSApp mainWindow];
+        if (!window) window = [NSApp keyWindow];
+        if (!window) return;
+        const NSPoint mouse = [NSEvent mouseLocation];
+        if (phase == 0) {
+            g_hanabi_drag_offset =
+                NSMakePoint(mouse.x - window.frame.origin.x,
+                            mouse.y - window.frame.origin.y);
+            g_hanabi_dragging_window = true;
+        } else if (phase == 1 && g_hanabi_dragging_window) {
+            [window setFrameOrigin:NSMakePoint(mouse.x - g_hanabi_drag_offset.x,
+                                               mouse.y - g_hanabi_drag_offset.y)];
+        } else {
+            g_hanabi_dragging_window = false;
+        }
+    }
+}
+
+extern "C" void metal_window_zoom(void) {
+    @autoreleasepool {
+        NSWindow* window = [NSApp mainWindow];
+        if (!window) window = [NSApp keyWindow];
+        if (window) [window zoom:nil];
+    }
+}

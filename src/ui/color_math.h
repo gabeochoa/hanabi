@@ -11,11 +11,8 @@
 // sidebar. The same goes for a derived ink that's rounded before a hairline
 // is composited from it.
 //
-// The searches keep the reference's iteration counts and aims, including the
-// one asymmetry that looks like an oversight: ink_on_tint aims at 4.5
-// exactly, without the extra tenth the other searches allow for 8-bit
-// drawing, so a corrected ink can read 4.49 once it's drawn. Matching the
-// reference means keeping that rather than quietly fixing it here.
+// The searches keep the reference's iteration counts and aims. Every aim
+// sits a tenth past its bar, because the result gets drawn in 8 bits.
 // ---------------------------------------------------------------------------
 
 #include <afterhours/src/drawing_helpers.h>
@@ -203,8 +200,7 @@ inline double tertiary_alpha(Rgb muted, Rgb canvas, Rgb surface) {
     return std::min(1.0, std::ceil(high * 100.0) / 100.0);
 }
 
-// An ink corrected for the tint it sits on. Aims at 4.5 exactly — see the
-// file comment.
+// An ink corrected for the tint it sits on, aiming a tenth past AA.
 inline Rgb ink_on_tint(Rgb c, std::span<const Rgb> surfaces,
                        double fill_opacity) {
     std::array<Rgb, 4> backgrounds{};
@@ -212,7 +208,13 @@ inline Rgb ink_on_tint(Rgb c, std::span<const Rgb> surfaces,
     for (std::size_t i = 0; i < n; ++i)
         backgrounds[i] = tinted(c, surfaces[i], fill_opacity);
     return detail::toward_contrast(c, std::span(backgrounds).first(n), 4.5,
-                                   4.5);
+                                   4.6);
+}
+
+// One ink held to the ground it actually draws on.
+inline Rgb readable_ink(Rgb c, Rgb ground, double bar = 4.5) {
+    const std::array<Rgb, 1> grounds{ground};
+    return detail::toward_contrast(c, grounds, bar, bar + 0.1);
 }
 
 inline Rgb link_ink(Rgb accent, Rgb text_primary, Rgb canvas) {

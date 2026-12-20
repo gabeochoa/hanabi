@@ -9,7 +9,7 @@
 
 namespace hanabi::background {
 
-enum class Preset : int { Off = 0, Gradient, Glow, Aurora, Lava, Embers, Solid, Photo };
+enum class Preset : int { Off = 0, Gradient, Glow, Aurora, Lava, Embers, Solid, Photo, Smoke };
 
 struct Entry {
     Preset preset;
@@ -18,6 +18,7 @@ struct Entry {
 };
 
 inline constexpr Entry kPresets[] = {
+    {Preset::Smoke, "smoke", "Lights in smoke"},
     {Preset::Off, "off", "Off"},
     {Preset::Gradient, "gradient", "Moving Gradient"},
     {Preset::Glow, "glow", "Mouse Glow"},
@@ -298,6 +299,7 @@ inline Scene scene_for(Preset p, const Uniforms& u) {
                                      u.solid, u.solid, u.solid});
             break;
         case Preset::Photo: out.photo = u.photo; break;
+        case Preset::Smoke: break;  // the shell draws it (shell_chrome.h)
     }
     return out;
 }
