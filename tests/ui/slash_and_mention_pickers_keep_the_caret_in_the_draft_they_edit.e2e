@@ -1,0 +1,48 @@
+# The slash menu and the @ picker aren't separate fields: the draft is
+# the filter, so the thing to prove per instance is that editing the
+# draft moves the picker and the picker hands the caret back where the
+# next words belong. Existing scripts cover the commands and the picks
+# themselves; these arms use backspace and a paste inside the query,
+# which a menu that only watched keystrokes would miss.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WEB_BASE_URL=https://web.example.test/chat
+
+require_thread t2
+click_ui composer_reply_input
+wait_frames 6
+expect_focused composer_reply_input
+
+type "/modx"
+wait_frames 8
+key BACKSPACE
+wait_frames 8
+expect_text "Pin the session's model mid-session"
+expect_input_caret composer_reply_input 4
+key ESCAPE
+wait_frames 8
+expect_no_ui slash_menu
+expect_input_text composer_reply_input "/mod"
+expect_focused composer_reply_input
+
+# Clear by the composer's own two-step Escape, then the mention picker.
+key ESCAPE
+wait_frames 6
+key ESCAPE
+wait_frames 8
+expect_input_text composer_reply_input ""
+type "see @"
+set_clipboard "profx"
+key CMD+V
+wait_frames 8
+key BACKSPACE
+wait_frames 10
+assert_ui mention_title_0 text="profiling the disk"
+key ENTER
+wait_frames 10
+expect_input_text composer_reply_input "see https://web.example.test/chat/r5 "
+expect_no_ui slash_menu
+expect_focused composer_reply_input
+type "please"
+wait_frames 6
+expect_input_text composer_reply_input "see https://web.example.test/chat/r5 please"

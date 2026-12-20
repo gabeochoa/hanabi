@@ -21,6 +21,7 @@
 #include "../ui/inline_image.h"
 #include "../ui/overlay_lifecycle.h"
 #include "../ui/secondary_surface.h"
+#include "keyboard_focus.h"
 #include "ui_imports.h"
 #include <afterhours/src/plugins/ui/text_input/text_input.h>
 
@@ -77,7 +78,11 @@ struct SpaceSettingsSheet {
         auto idRow = row(ctx, P, 2, innerW, hanabi::surface::kFieldH + 4, "space_settings_identity");
         field(ctx, idRow.ent(), 1, S.emoji, 52, "space_settings_icon", admin && idle);
         spacer(ctx, idRow.ent(), 2, 8);
-        field(ctx, idRow.ent(), 3, S.name, innerW - 60, "space_settings_name", admin && idle);
+        auto nameField = field(ctx, idRow.ent(), 3, S.name, innerW - 60, "space_settings_name", admin && idle);
+        if (S.focusFrames > 0) {
+            --S.focusFrames;
+            if (admin && idle) ctx.set_focus(focusable_field(nameField.ent()));
+        }
         auto saveRow = row(ctx, P, 3, innerW, hanabi::surface::kButtonH + 6, "space_settings_saves");
         if (small_button(ctx, saveRow.ent(), 1, S.busy == "name" ? "Saving\xe2\x80\xa6" : "Save name", 96,
                          admin && idle && S.name != space->name && !S.name.empty(), "space_settings_save_name"))
@@ -345,14 +350,16 @@ struct SpaceSettingsSheet {
     static afterhours::ui::imm::ElementResult field(UIContext<InputAction>& ctx, Entity& parent, int id,
                                                     std::string& value, float w, const std::string& name,
                                                     bool enabled) {
-        std::string scratch = value;
-        auto f = hanabi::ui::edged_text_input(ctx, mk(parent, id), enabled ? value : scratch,
+        // Disabled means the widget, not a scratch copy: a non-admin must
+        // not get a caret in a field whose character resets next frame.
+        auto f = hanabi::ui::edged_text_input(ctx, mk(parent, id), value,
                                               ComponentConfig{}
                                                   .with_size(ComponentSize{pixels(w), pixels(hanabi::surface::kFieldH)})
                                                   .with_margin(Margin{.top = pixels(4)})
                                                   .with_custom_background(theme::panel_bg_2())
                                                   .with_border(theme::border(), pixels(1.0f))
                                                   .with_corner_radius(hanabi::surface::kControlCorner)
+                                                  .with_disabled(!enabled)
                                                   .with_render_layer(kLayer),
                                               name, hanabi::surface::kFieldH * hanabi::surface::kFieldFontRatio);
         return f;

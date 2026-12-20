@@ -18,10 +18,11 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_ASK_NO_RESOLVE` | `src/api/mock_client.h:562` | 0 |  |
 | `HANABI_ASK_RAISED_GAP` | `src/api/mock_client.h:716` | 1 |  |
 | `HANABI_ASK_VANISH_AFTER` | `src/api/mock_client.h:705` | 1 |  |
-| `HANABI_BIG_EVENTS` | `src/api/mock_client.h:3330` | 0 |  |
+| `HANABI_BIG_EDITS` | `src/api/mock_client.h:3330` | 0 |  |
+| `HANABI_BIG_EVENTS` | `src/api/mock_client.h:3330` | 1 |  |
 | `HANABI_BIG_TABLE_DEMO` | `src/api/mock_client.h:3328` | 1 |  |
-| `HANABI_BIG_TRANSCRIPT` | `src/api/mock_client.h:3329` | 14 |  |
-| `HANABI_BIG_TURNS` | `src/api/mock_client.h:3329` | 0 |  |
+| `HANABI_BIG_TRANSCRIPT` | `src/api/mock_client.h:3329` | 15 |  |
+| `HANABI_BIG_TURNS` | `src/api/mock_client.h:3329` | 1 |  |
 | `HANABI_BRAKES_DEMO` | `src/api/mock_client.h:3332` | 7 |  |
 | `HANABI_CHANGES_DEMO` | `src/api/mock_client.h:3336` | 3 |  |
 | `HANABI_CHART_DEMO` | `src/api/mock_client.h:3324` | 1 |  |
@@ -45,7 +46,7 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_MATH_DEMO` | `src/api/mock_client.h:3324` | 1 |  |
 | `HANABI_MD_DEMO` | `src/api/mock_client.h:3325` | 4 |  |
 | `HANABI_MD_IMAGE_DEMO` | `src/api/mock_client.h:3324` | 2 |  |
-| `HANABI_MESSAGE_FIXTURE_DEMO` | `src/api/mock_client.h:3327` | 0 |  |
+| `HANABI_MESSAGE_FIXTURE_DEMO` | `src/api/mock_client.h:3327` | 1 |  |
 | `HANABI_MODEL_DEMO` | `src/api/mock_client.h:3334` | 1 |  |
 | `HANABI_PLAN_DEMO` | `src/api/mock_client.h:3332` | 6 |  |
 | `HANABI_READ_SEQ_DEMO` | `src/api/mock_client.h:3328` | 3 |  |
@@ -135,7 +136,7 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_MOCK_JOURNAL` | `src/api/mock_journal.h:15` | 4 | path of a JSONL file; every send the mock accepts appends one line {session_id, kind, text, attachments, at_unix_ms, local_id?}; every transcript read appends kind 'attach' with text 'full' or 'since N'; the e2e verb clear_mock_journal truncates it |
 | `HANABI_MOCK_MODELS` | `src/api/mock_client.h:1769` | 3 |  |
 | `HANABI_MOCK_OPEN_ROW_US` | `src/api/mock_faults.h:22` | 0 | and this much more per message the read returns, so a full window costs more than a one-row delta |
-| `HANABI_MOCK_SCALE` | `src/api/mock_scale.h:21` | 2 | <n> (1..1000, default 1): every seeded session gains n-1 clones (<id>x<copy>), each carrying the base transcript n times over with numeric seq ids 1..N, last_seq=N, stepped timestamps; sessions, messages per thread, tool rows and attachments all scale by n, deterministically; the base rows are untouched, so every fixture that names them still holds |
+| `HANABI_MOCK_SCALE` | `src/api/mock_scale.h:21` | 3 | <n> (1..1000, default 1): every seeded session gains n-1 clones (<id>x<copy>), each carrying the base transcript n times over with numeric seq ids 1..N, last_seq=N, stepped timestamps; sessions, messages per thread, tool rows and attachments all scale by n, deterministically; the base rows are untouched, so every fixture that names them still holds |
 | `HANABI_MOCK_SENSITIVE` | `src/api/mock_client.h:2066` | 3 |  |
 | `HANABI_MOCK_SHORTCODES` | `src/api/mock_client.h:2021` | 1 |  |
 | `HANABI_MOCK_SNOOZES` | `src/api/mock_client.h:2537` | 5 |  |

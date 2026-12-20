@@ -1,0 +1,47 @@
+# Home's kickoff composer is its own instance: no thread behind it, no
+# name field beside it, and Enter starts a conversation instead of
+# replying. It still has to take a click, editing, a paste, and the
+# two-step Escape like any other composer, and an empty Enter has to
+# start nothing.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+
+wait_frames 24
+expect_no_ui new_thread_name
+click_ui composer_reply_input
+wait_frames 6
+expect_focused composer_reply_input
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder
+
+# Nothing typed, nothing started.
+key ENTER
+wait_frames 16
+expect_input_text composer_reply_input ""
+expect_no_ui new_thread_name
+
+type "kickoff draftx"
+key BACKSPACE
+set_clipboard " pasted"
+key CMD+V
+wait_frames 6
+expect_input_text composer_reply_input "kickoff draft pasted"
+expect_input_caret composer_reply_input 20
+key SHIFT+LEFT
+wait_frames 4
+expect_input_caret composer_reply_input 19 anchor=20
+key RIGHT
+wait_frames 4
+
+# Escape on Home can't close a pane, so it only does the draft half.
+key ESCAPE
+wait_frames 6
+expect_input_text composer_reply_input "kickoff draft pasted"
+key ESCAPE
+wait_frames 8
+expect_input_text composer_reply_input ""
+
+type "start this from home"
+key ENTER
+wait_frames 60
+expect_text "start this from home"
+expect_input_text composer_reply_input ""

@@ -1,0 +1,42 @@
+# The real AppKit path, not injection: NSApp events with Command held.
+# The Edit menu eats Cmd+A/C whether or not anyone answers, and the bridge
+# used to splice into [NSApp keyWindow] on the first frame -- measured
+# active=0 and keyWindow=nil, so every Edit chord did nothing for that
+# launch, and Copy Conversation's lowercase equivalent ate Cmd+C besides.
+# Headless scripts can't see any of that, which is why this is windowed.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 12
+native_mode on
+wait_frames 4
+open_bug_report
+wait_frames 12
+expect_focused bug_report_text
+native_key 4 h
+native_key 34 i
+wait_frames 8
+native_key 0 a cmd
+wait_frames 8
+expect_selected_text bug_report_text "hi"
+native_key 8 c cmd
+wait_frames 8
+expect_clipboard hi
+native_key 53 -
+wait_frames 10
+expect_no_ui bug_report_panel
+native_click_ui sb_search_text
+wait_frames 8
+native_key 0 a
+native_key 11 b
+native_key 8 c
+wait_frames 8
+native_key 0 a cmd
+wait_frames 8
+expect_selected_text sb_search_text "abc"
+native_key 7 x cmd
+wait_frames 8
+expect_input_text sb_search_text ""
+native_key 9 v cmd
+wait_frames 8
+expect_input_text sb_search_text "abc"

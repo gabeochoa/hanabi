@@ -68,6 +68,8 @@
 #include <string_view>
 #include <unordered_map>
 
+#include <unistd.h>
+
 #include <afterhours/src/plugins/clipboard.h>
 #include "e2e_coord_args.h"
 #include "../api/attachments.h"
@@ -81,6 +83,7 @@
 #include "../native_menu.h"
 #include "../util/capture_clock.h"
 #include "../native_snooze_prompt.h"
+#include "../native_extras.h"
 #include "snooze_store_expect.h"
 #include "tab_keep_flash.h"
 #include "companion_open.h"
@@ -1718,6 +1721,170 @@ struct HandleExpectUiRelCommand
             "expect_ui_rel: '{}' [{:.0f},{:.0f} {:.0f}x{:.0f}] is not {} '{}' [{:.0f},{:.0f} {:.0f}x{:.0f}] (tol {})",
             cmd.arg(0), a.x, a.y, a.width, a.height, rel, cmd.arg(2), b.x, b.y, b.width,
             b.height, tol));
+    }
+};
+
+// mark_ui <label> <name[#n]>... / expect_ui_mark <label> same
+// expect_ui_mark <label> <name[#n]> <x|y|w|h> <min-delta> <max-delta>
+// trace_ui_gap <frames> <a> <b> / trace_scroll <frames> <name> <min-steps>
+//
+// Geometry across TIME, which assert_ui cannot say: it retries until a rect
+// matches or the give-up frame, so a composer that grows a frame before the
+// transcript follows -- or a transcript that jumps 60pt on a keystroke and
+// jumps back when the draft clears -- passes every assertion written after
+// a wait. These read the most recent build ONCE, immediately, and fail with
+// the rects they saw. A name may carry #n to pick the nth built match in
+// x-then-y order (three panes build three transcript_bottom_pads).
+//
+// trace_ui_gap samples b.y-(a.y+a.h) on every frame of its window and fails
+// if the gap ever changes, which is "the two move in the same frame" stated
+// as a thing a frame can break. trace_scroll counts the frames on which a
+// scroll view's rendered offset actually moved, so a glide that collapses
+// into one step fails by count rather than by somebody watching it.
+struct HandleUiMarkCommands
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    static std::optional<RectangleType> find(const std::string& spec) {
+        std::string name = spec;
+        std::size_t nth = 1;
+        if (const std::size_t hash = spec.rfind('#'); hash != std::string::npos) {
+            name = spec.substr(0, hash);
+            nth = static_cast<std::size_t>(std::max(1, std::atoi(spec.c_str() + hash + 1)));
+        }
+        std::vector<RectangleType> hits;
+        for (const auto& e :
+             afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
+            if (!e || !e->has<afterhours::ui::UIComponent>() ||
+                !e->has<afterhours::ui::UIComponentDebug>())
+                continue;
+            if (e->get<afterhours::ui::UIComponentDebug>().name() != name) continue;
+            if (!built_last_frame(e->id)) continue;
+            hits.push_back(afterhours::testing::ui_commands::get_screen_rect(*e));
+        }
+        std::sort(hits.begin(), hits.end(), [](const RectangleType& a, const RectangleType& b) {
+            return a.x != b.x ? a.x < b.x : a.y < b.y;
+        });
+        if (nth > hits.size()) return std::nullopt;
+        return hits[nth - 1];
+    }
+    static std::string show(const RectangleType& r) {
+        return std::format("[{:.1f},{:.1f} {:.1f}x{:.1f}]", r.x, r.y, r.width, r.height);
+    }
+    std::map<std::string, std::vector<std::pair<std::string, RectangleType>>> marks_;
+    // One trace runs at a time; the runner dispatches one command at a time.
+    int traceLeft_ = 0;
+    float traceGap_ = 0.0f;
+    std::vector<float> traceOffsets_;
+
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        if (cmd.is("mark_ui")) {
+            if (!cmd.has_args(2)) { cmd.fail("mark_ui requires <label> <name>..."); return; }
+            std::vector<std::pair<std::string, RectangleType>> rects;
+            for (std::size_t i = 1; i < cmd.args.size(); ++i) {
+                const auto r = find(cmd.arg(i));
+                if (!r) { cmd.fail(std::format("mark_ui: no built widget '{}'", cmd.arg(i))); return; }
+                rects.emplace_back(cmd.arg(i), *r);
+            }
+            marks_[cmd.arg(0)] = std::move(rects);
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("expect_ui_mark")) {
+            if (!cmd.has_args(2)) { cmd.fail("expect_ui_mark requires <label> same|<name> <field> <lo> <hi>"); return; }
+            const auto it = marks_.find(cmd.arg(0));
+            if (it == marks_.end()) { cmd.fail(std::format("expect_ui_mark: no mark '{}'", cmd.arg(0))); return; }
+            if (cmd.arg(1) == "same") {
+                for (const auto& [spec, was] : it->second) {
+                    const auto now = find(spec);
+                    if (!now) { cmd.fail(std::format("expect_ui_mark {}: '{}' is no longer built", cmd.arg(0), spec)); return; }
+                    if (std::fabs(now->x - was.x) > 0.5f || std::fabs(now->y - was.y) > 0.5f ||
+                        std::fabs(now->width - was.width) > 0.5f ||
+                        std::fabs(now->height - was.height) > 0.5f) {
+                        cmd.fail(std::format("expect_ui_mark {}: '{}' moved {} -> {}",
+                                             cmd.arg(0), spec, show(was), show(*now)));
+                        return;
+                    }
+                }
+                cmd.consume();
+                return;
+            }
+            if (!cmd.has_args(5)) { cmd.fail("expect_ui_mark requires <label> <name> <field> <lo> <hi>"); return; }
+            for (const auto& [spec, was] : it->second) {
+                if (spec != cmd.arg(1)) continue;
+                const auto now = find(spec);
+                if (!now) { cmd.fail(std::format("expect_ui_mark: '{}' is no longer built", spec)); return; }
+                const std::string& f = cmd.arg(2);
+                const float a = f == "x" ? was.x : f == "y" ? was.y : f == "w" ? was.width : was.height;
+                const float b = f == "x" ? now->x : f == "y" ? now->y : f == "w" ? now->width : now->height;
+                const float lo = std::atof(cmd.arg(3).c_str()), hi = std::atof(cmd.arg(4).c_str());
+                if (b - a < lo || b - a > hi) {
+                    cmd.fail(std::format("expect_ui_mark {}: '{}' {} changed {:.1f} ({} -> {}), wanted [{}, {}]",
+                                         cmd.arg(0), spec, f, b - a, show(was), show(*now), lo, hi));
+                    return;
+                }
+                cmd.consume();
+                return;
+            }
+            cmd.fail(std::format("expect_ui_mark {}: '{}' was not in the mark", cmd.arg(0), cmd.arg(1)));
+            return;
+        }
+        if (cmd.is("trace_ui_gap") || cmd.is("trace_scroll")) {
+            if (!cmd.has_args(3)) { cmd.fail("trace_ui_gap <frames> <a> <b> / trace_scroll <frames> <name> <min-steps>"); return; }
+            if (traceLeft_ == 0) {
+                traceLeft_ = std::max(1, std::atoi(cmd.arg(0).c_str()));
+                traceOffsets_.clear();
+                traceGap_ = 1e9f;
+                cmd.start_running(30.0f, [] {});
+            }
+            if (cmd.is("trace_ui_gap")) {
+                const auto a = find(cmd.arg(1));
+                const auto b = find(cmd.arg(2));
+                if (!a || !b) { traceLeft_ = 0; cmd.fail("trace_ui_gap: a widget stopped being built"); return; }
+                const float gap = b->y - (a->y + a->height);
+                if (traceGap_ == 1e9f) traceGap_ = gap;
+                if (std::fabs(gap - traceGap_) > 0.5f) {
+                    traceLeft_ = 0;
+                    cmd.fail(std::format("trace_ui_gap: '{}' {} and '{}' {} left a {:.1f} gap, the trace began at {:.1f} -- they did not move in the same frame",
+                                         cmd.arg(1), show(*a), cmd.arg(2), show(*b), gap, traceGap_));
+                    return;
+                }
+            } else {
+                bool found = false;
+                for (const auto& e : afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
+                    if (!e || !e->has<afterhours::ui::HasScrollView>() ||
+                        !e->has<afterhours::ui::UIComponentDebug>())
+                        continue;
+                    if (e->get<afterhours::ui::UIComponentDebug>().name() != cmd.arg(1)) continue;
+                    if (!built_last_frame(e->id)) continue;
+                    traceOffsets_.push_back(e->get<afterhours::ui::HasScrollView>().scroll_offset.y);
+                    found = true;
+                    break;
+                }
+                if (!found) { traceLeft_ = 0; cmd.fail(std::format("trace_scroll: no scroll view '{}'", cmd.arg(1))); return; }
+            }
+            if (--traceLeft_ > 0) { cmd.retry(); return; }
+            if (cmd.is("trace_scroll")) {
+                int steps = 0;
+                float worst = 0.0f;
+                for (std::size_t i = 1; i < traceOffsets_.size(); ++i) {
+                    const float d = std::fabs(traceOffsets_[i] - traceOffsets_[i - 1]);
+                    if (d > 0.5f) ++steps;
+                    worst = std::max(worst, d);
+                }
+                const float total = traceOffsets_.empty() ? 0.0f
+                    : std::fabs(traceOffsets_.back() - traceOffsets_.front());
+                const int want = std::atoi(cmd.arg(2).c_str());
+                if (steps < want || total < 10.0f) {
+                    cmd.fail(std::format("trace_scroll '{}': {} moving frames over {:.1f}pt (worst single step {:.1f}), wanted at least {} moving frames",
+                                         cmd.arg(1), steps, total, worst, want));
+                    return;
+                }
+            }
+            cmd.consume();
+            return;
+        }
     }
 };
 
@@ -3925,11 +4092,9 @@ struct HandleExpectOutboxAttachmentCommand
 // expect_mock_created_at_calls <n>: the app has asked the mock for <n>
 // creation times since launch (Client::session_created_at). Settles on the
 // exact count, so a walk that re-asks for a time it already holds fails.
-// hold_modifier ctrl|shift|alt / release_modifier ...: keep a modifier down
-// across the commands that follow (a Cmd/Ctrl-click), without a press. The
-// harness's own `key` chords release theirs after two frames, and a click
-// cannot carry one (afterhours_gaps.md #49: CMD+ in a script is Ctrl, which
-// hanabi::keys::cmd_or_ctrl_down() takes as Cmd's alias).
+// hold_modifier cmd|ctrl|shift|alt / release_modifier ...: keep a modifier
+// down across the commands that follow (a Cmd-click), without a press. cmd
+// holds real Super, the way the harness's CMD+ chords do.
 struct HandleHoldModifierCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -3938,11 +4103,12 @@ struct HandleHoldModifierCommand
         const bool hold = cmd.is("hold_modifier");
         if (cmd.is_consumed() || (!hold && !cmd.is("release_modifier"))) return;
         if (!cmd.has_args(1)) {
-            cmd.fail("hold_modifier/release_modifier requires ctrl, shift or alt");
+            cmd.fail("hold_modifier/release_modifier requires cmd, ctrl, shift or alt");
             return;
         }
         int key = -1;
-        if (cmd.arg(0) == "ctrl") key = afterhours::keys::LEFT_CONTROL;
+        if (cmd.arg(0) == "cmd") key = afterhours::keys::LEFT_SUPER;
+        else if (cmd.arg(0) == "ctrl") key = afterhours::keys::LEFT_CONTROL;
         else if (cmd.arg(0) == "shift") key = afterhours::keys::LEFT_SHIFT;
         else if (cmd.arg(0) == "alt") key = afterhours::keys::LEFT_ALT;
         if (key < 0) {
@@ -4146,6 +4312,56 @@ struct HandleExpectMockCreateBornSensitiveCommand
         }
         cmd.fail(std::string("expect_mock_create_born_sensitive: last create ") +
                  (got ? "was" : "was not") + " born Sensitive");
+    }
+};
+
+// drop_files_at <x> <y> <path...>: let go of those files at that content
+// point, through the same queue AppKit's performDragOperation feeds -- so a
+// script can drop mid-story, onto a named pane, rather than staging files
+// before the first frame the way HANABI_DROP_TEST does. AppKit's own delivery
+// isn't this command's claim; tests/unit/test_file_drop_bridge.mm holds that.
+// drop_hover_at <x> <y> / drop_hover_clear: the drag hovering, and leaving.
+// drop_oversize_at <x> <y>: one text file a byte over the cap, written to a
+// temp directory because a multi-megabyte fixture doesn't belong in the repo.
+struct HandleFileDropCommands : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
+        if (cmd.is_consumed()) return;
+        if (cmd.is("drop_hover_clear")) {
+            native_simulate_file_drop_hover(0.0f, 0.0f, false);
+            cmd.consume();
+            return;
+        }
+        const bool drop = cmd.is("drop_files_at");
+        const bool hover = cmd.is("drop_hover_at");
+        const bool oversize = cmd.is("drop_oversize_at");
+        if (!drop && !hover && !oversize) return;
+        if (!cmd.has_args(drop ? 3 : 2)) {
+            cmd.fail("drop_files_at/drop_hover_at/drop_oversize_at require <x> <y> [path...]");
+            return;
+        }
+        const float x = std::strtof(cmd.arg(0).c_str(), nullptr);
+        const float y = std::strtof(cmd.arg(1).c_str(), nullptr);
+        if (hover) {
+            native_simulate_file_drop_hover(x, y, true);
+            cmd.consume();
+            return;
+        }
+        if (oversize) {
+            std::error_code ec;
+            const std::filesystem::path file =
+                std::filesystem::temp_directory_path(ec) /
+                ("hanabi-e2e-oversize-" + std::to_string(::getpid()) + ".txt");
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.seekp(static_cast<std::streamoff>(api::attachments::kMaxFileBytes));
+            out.put('x');
+            out.close();
+            native_simulate_file_drop_at(file.string().c_str(), x, y);
+            cmd.consume();
+            return;
+        }
+        for (std::size_t i = 2; i < cmd.args.size(); ++i)
+            native_simulate_file_drop_at(cmd.args[i].c_str(), x, y);
+        cmd.consume();
     }
 };
 
@@ -5976,6 +6192,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectOverlayWriteCommand>());
     sm.register_update_system(std::make_unique<HandleOverlayNegativeCommands>());
     sm.register_update_system(std::make_unique<HandlePressCaptureHotkeyCommand>());
+    sm.register_update_system(std::make_unique<HandleFileDropCommands>());
     sm.register_update_system(std::make_unique<HandleExpectCreateTitleCommand>());
     sm.register_update_system(std::make_unique<HandleExpectDraftContainsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCreateAutocompactCommand>());
@@ -6023,6 +6240,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleSnoozeStoreExpectCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUiRowsJoinCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUiRelCommand>());
+    sm.register_update_system(std::make_unique<HandleUiMarkCommands>());
     sm.register_update_system(std::make_unique<HandleDoubleClickWordCommand>());
     sm.register_update_system(std::make_unique<HandleHoverUICommand>());
     sm.register_update_system(std::make_unique<HandleMouseDownUICommand>());

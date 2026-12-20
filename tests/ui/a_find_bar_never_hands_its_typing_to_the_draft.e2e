@@ -30,7 +30,7 @@
 require_thread t2
 wait_frames 24
 
-key CTRL+F
+key CMD+F
 wait_frames 18
 expect_input_text find_input ""
 

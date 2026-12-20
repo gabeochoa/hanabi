@@ -42,7 +42,7 @@ expect_text "Choose a PNG, JPEG, GIF, WebP, PDF, Markdown, or plain-text file."
 # to -- otherwise this send is another slash command and never reaches a
 # create at all.
 click_ui composer_reply_input
-key CTRL+A
+key CMD+A
 type "a prompt whose create is refused"
 wait_frames 8
 click_ui composer_send

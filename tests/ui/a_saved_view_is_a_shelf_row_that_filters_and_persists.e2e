@@ -27,7 +27,7 @@ click_ui sb_save_view
 wait_frames 12
 expect_text "Save this filter as a view"
 # The suggested name carries the query; we give it our own.
-select_all
+key CMD+A
 type "Backfills"
 wait_frames 6
 click_ui rename_confirm

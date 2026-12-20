@@ -38,7 +38,7 @@ expect_text "the first conversation"
 # composer takes a second conversation normally. A guard that never released
 # would pass every assertion above.
 click_ui composer_reply_input
-key CTRL+A
+key CMD+A
 type "the second conversation, on purpose"
 wait_frames 8
 key ENTER

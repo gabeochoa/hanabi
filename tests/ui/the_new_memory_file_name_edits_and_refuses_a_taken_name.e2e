@@ -1,0 +1,62 @@
+# The browse script types a name and creates it, which says nothing about
+# the field itself: nobody had asked whether a click focuses it, whether
+# Enter creates (it doesn't -- New file is a button), whether paste and
+# backspace work, or where its caret paints. Each of those breaks one
+# call site at a time, because the pending edits only land if this field's
+# wrapper applies them. The conflict at the end comes from the mock's
+# create-only store, so the refusal is the real one.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"memory"}
+# env: HANABI_TEST_OVERLAY=settings
+wait_frames 20
+expect_text "core_memory.md"
+
+click_ui settings_memory_new_name
+wait_frames 6
+expect_focused settings_memory_new_name
+type "notesX"
+wait_frames 8
+key BACKSPACE
+wait_frames 6
+expect_input_text settings_memory_new_name "notes"
+expect_caret_aligned settings_memory_new_name
+key CMD+A
+wait_frames 4
+expect_selected_text settings_memory_new_name "notes"
+set_clipboard field-notes.md
+key CMD+V
+wait_frames 8
+expect_input_text settings_memory_new_name "field-notes.md"
+
+# Enter creates nothing and loses nothing.
+key ENTER
+wait_frames 10
+expect_input_text settings_memory_new_name "field-notes.md"
+expect_no_text "Created."
+assert_ui settings_memory_new_name hidden=false
+
+click_ui settings_memory_create_button
+wait_frames 16
+expect_text "Created."
+click_ui settings_memory_back
+wait_frames 14
+expect_text "field-notes.md"
+
+# The same name again, typed the plain way, is refused in place.
+click_ui settings_memory_new_name
+wait_frames 6
+expect_focused settings_memory_new_name
+type "field-notes.md"
+wait_frames 8
+key CMD+A
+wait_frames 4
+type "field-notes.md"
+wait_frames 8
+click_ui settings_memory_create_button
+wait_frames 16
+expect_text "A file or folder with that name already exists here. Pick another name."
+
+# Escape leaves the tab up; it doesn't close a tab or eat the listing.
+key ESCAPE
+wait_frames 12
+expect_text "core_memory.md"
+assert_ui settings_memory_new_name hidden=false

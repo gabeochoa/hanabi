@@ -694,7 +694,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_roundness(0.0f)
                     .with_debug_name("sb_no_results"));
         }
-        if (!q.empty()) render_search_suggestions(ctx, uiRoot, *app, r);
+        render_search_suggestions(ctx, uiRoot, *app, r);
 
         render_footer(ctx, panel.ent(), *app, r);
         render_drop_line(ctx, uiRoot, *app, r, scrollH);
@@ -4223,6 +4223,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 // copy, and the shorter one -- the field is already inside a
                 // sidebar of conversations.
                 .with_placeholder("Search")
+                // Escape here is the app's three steps (suggestions, query,
+                // blur); the widget blurring itself made steps two and
+                // three unreachable.
+                .with_escape_blurs(false)
                 .with_debug_name("sb_search_text"));
         hanabi::ui::field_caret::align_text_input(searchRes.ent(), ctx.theme);
         s_searchInputId = focusable_field(searchRes.ent());
@@ -5777,8 +5781,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             } else if (!app.searchQuery.empty()) {
                 app.searchQuery.clear();
                 app.searchCursorId.clear();
+                // Or the empty query's suggestions reopen and eat the
+                // press that was meant to blur.
+                app.searchSuggestionsClosedFor = app.searchQuery;
             } else {
-                ctx.set_focus(ctx.ROOT);
+                // FAKE, not ROOT: ROOT lets try_to_grab hand the caret
+                // straight back to this field.
+                ctx.set_focus(ctx.FAKE);
                 app.searchFieldFocused = false;
             }
             return;
@@ -5834,7 +5843,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void render_search_suggestions(UIContext<InputAction>& ctx, Entity& uiRoot,
                                    AppComponent& app,
                                    const LayoutComponent::Rect& r) {
+        // The keyboard runs even on an empty query: Escape's last step is
+        // blurring the field it just cleared.
         drive_search_keyboard(ctx, app);
+        if (app.searchQuery.empty()) return;
         if (!app.searchFieldFocused || app.bulk.selecting) return;
         if (app.searchSuggestionsClosedFor == app.searchQuery) return;
         const auto list = current_suggestions(app);

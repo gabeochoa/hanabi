@@ -13,7 +13,7 @@ require_thread t1
 wait_frames 20
 
 # Split: t1 moves to a pane of its own on the right and takes the keyboard.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 20
 assert_ui split_right hidden=false
 # December shell: the two groups floor the sidebar at 200, so the workspace
@@ -29,17 +29,17 @@ assert_ui pane_focus_ring x=216 y=20 w=434 h=732
 expect_groups "t2,t3|t1" 0 "t2,t1"
 
 # Cmd 2 is the second tab OF THIS PANE: t3, not the window's second tab.
-key CTRL+2
+key CMD+2
 wait_frames 30
 require_thread t3
 expect_groups "t2,t3|t1" 0 "t3,t1"
 
-key CTRL+1
+key CMD+1
 wait_frames 30
 expect_groups "t2,t3|t1" 0 "t2,t1"
 
 # Cmd 9 is the pane's last tab.
-key CTRL+9
+key CMD+9
 wait_frames 30
 expect_groups "t2,t3|t1" 0 "t3,t1"
 
@@ -47,6 +47,6 @@ expect_groups "t2,t3|t1" 0 "t3,t1"
 click 900 400
 wait_frames 12
 assert_ui pane_focus_ring x=658 y=20 w=434 h=732
-key CTRL+2
+key CMD+2
 wait_frames 20
 expect_groups "t2,t3|t1" 1 "t3,t1"

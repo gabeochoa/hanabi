@@ -16,6 +16,7 @@ namespace ecs {
 inline void open_bug_report(AppComponent& app, const std::string& surface) {
     if (app.showBugReport) return;
     app.showBugReport = true;
+    app.bugReportFocusFrames = 3;
     app.bugReportSurface = surface;
     app.bugReportError.clear();
     app.bugReportCapture.clear();

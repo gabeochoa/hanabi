@@ -23,24 +23,24 @@ wait_frames 10
 expect_caret_aligned composer_reply_input
 
 # 90%, then back through 100% to 130%.
-key CTRL+-
+key CMD+-
 wait_frames 12
 expect_caret_aligned composer_reply_input
 assert_ui composer_input_wrap h=50
-key CTRL+0
+key CMD+0
 wait_frames 12
 expect_caret_aligned composer_reply_input
-key CTRL+=
+key CMD+=
 wait_frames 6
-key CTRL+=
+key CMD+=
 wait_frames 6
-key CTRL+=
+key CMD+=
 wait_frames 12
 expect_caret_aligned composer_reply_input
 
 # Six rows at 130% can't fit the ceiling, so the field has to scroll. The
 # caret's row is the one that has to be on screen.
-select_all
+key CMD+A
 wait_frames 4
 type "row 0 HHHHH"
 key SHIFT+ENTER
@@ -64,7 +64,7 @@ expect_text "last café HHH"
 expect_caret_aligned composer_reply_input
 
 # And back at 100%, where six rows still don't fit.
-key CTRL+0
+key CMD+0
 wait_frames 16
 assert_ui composer_input_wrap h=120
 expect_text "last café HHH"

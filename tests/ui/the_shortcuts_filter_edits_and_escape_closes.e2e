@@ -1,0 +1,26 @@
+# The cheat-sheet filter: click, paste, backspace, selection replace.
+# Enter is nobody's here; Escape closes the sheet.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 16
+key CMD+SLASH
+wait_frames 12
+expect_text "Keyboard Shortcuts"
+click_ui shortcuts_filter
+wait_frames 4
+expect_focused shortcuts_filter
+set_clipboard pane tabx
+key CMD+V
+key BACKSPACE
+wait_frames 10
+expect_input_text shortcuts_filter "pane tab"
+expect_text "Go to Pane Tab 3"
+key ENTER
+wait_frames 8
+expect_text "Keyboard Shortcuts"
+key CMD+A
+type "delete the word"
+wait_frames 10
+expect_text "Delete the word before"
+key ESCAPE
+wait_frames 10
+expect_no_text "Keyboard Shortcuts"

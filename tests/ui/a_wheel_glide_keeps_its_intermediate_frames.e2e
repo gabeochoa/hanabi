@@ -1,0 +1,35 @@
+# A wheel notch glides through its intermediate positions, and a live row
+# landing while the reader is scrolled up does not move the reader.
+#
+# The scrolling report was large discrete steps with hundreds of milliseconds
+# of nothing between them. The smoothing was never missing -- the wheel
+# writes the target and the offset eases toward it -- but a frame that costs
+# 50ms of CPU cannot arrive often enough to show it, and the easing covers
+# most of the remaining distance in the one frame that finally lands.
+# scripts/three_pane_gate.sh holds the cost; this script holds the shape, so
+# a later change that snaps the offset straight to the target fails here by
+# count rather than by somebody watching it.
+#
+# trace_scroll counts the frames on which the rendered offset moved. One
+# notch here moves on about thirteen frames; four is the floor that says
+# "a glide" without pinning the easing constant.
+# settings: {"window_width":1800,"window_height":1100,"open_tabs":["rbig","rbigx1","rbigx2"],"active_tab":"rbigx1","tab_layout":{"groups":[{"tabs":["rbig"],"kept":[],"selected":"rbig"},{"tabs":["rbigx1"],"kept":[],"selected":"rbigx1"},{"tabs":["rbigx2"],"kept":[],"selected":"rbigx2"}],"active":"rbigx1","axis":"horizontal"},"theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_BIG_EVENTS=1 HANABI_BIG_EDITS=1 HANABI_BIG_TURNS=60 HANABI_MOCK_SCALE=3 HANABI_MOCK_LIVE=manual HANABI_WIN_W=1800 HANABI_WIN_H=1100
+
+require_thread rbigx1
+wait_frames 30
+mouse_move 1000 500
+scroll_wheel 0 10
+trace_scroll 24 transcript_scroll_2 4
+
+# Scrolled well up, then a row lands on this thread and on its neighbour.
+# The reader's place is an anchor, so neither arrival may move the viewport
+# or the composer under it.
+scroll_wheel 0 40
+wait_frames 30
+mark_ui reading transcript_scroll_2 composer_bar
+mock_live_event rbigx1
+mock_live_event rbig
+wait_frames 30
+expect_live_caught_up rbigx1
+expect_ui_mark reading same

@@ -160,6 +160,25 @@ inline void walk_journey(AppComponent& app, int delta) {
     app.requestOpenTabKeep = true;
 }
 
+// A sheet owns app chords too. Cmd+N/W and the palette used to fire from
+// inside rename and the bug report, and only shortcut recording stood the
+// command system down (triage/global recording didn't). The palette and
+// shortcuts sheet keep their own toggle chord; an open artifact is not in
+// this list because Cmd+F/G belong to it.
+inline bool command_blocked_by_sheet(const AppComponent& app,
+                                     hanabi::shortcuts::Command command) {
+    using C = hanabi::shortcuts::Command;
+    if (app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
+        app.globalRecording >= 0)
+        return true;
+    if (app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
+        app.showBugReport || app.showAuth || app.markupOpen)
+        return true;
+    if (app.paletteOpen) return command != C::OpenPalette;
+    if (app.showShortcuts) return command != C::OpenShortcuts;
+    return false;
+}
+
 inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
                      LayoutComponent* layout) {
     using hanabi::shortcuts::Command;
@@ -573,10 +592,14 @@ struct System : afterhours::System<> {
         int nativeCommand = -1;
         if (menubar_take_command(&nativeCommand) && nativeCommand >= 0 &&
             nativeCommand < static_cast<int>(hanabi::shortcuts::Command::Count))
-            dispatch(static_cast<hanabi::shortcuts::Command>(nativeCommand),
-                     *app, layout);
+            if (!command_blocked_by_sheet(
+                    *app, static_cast<hanabi::shortcuts::Command>(nativeCommand)))
+                dispatch(static_cast<hanabi::shortcuts::Command>(nativeCommand),
+                         *app, layout);
 
-        if (app->shortcutRecording >= 0) return;
+        if (app->shortcutRecording >= 0 || app->triageRecording >= 0 ||
+            app->globalRecording >= 0)
+            return;
         for (const auto& item : hanabi::shortcuts::kDefinitions) {
             const auto bound = Settings::get().get_shortcut(item.command);
             if (bound.empty()) continue;
@@ -586,6 +609,7 @@ struct System : afterhours::System<> {
             const bool pressed = hanabi::keys::shortcut_pressed(bound) ||
                                  (alias && hanabi::keys::shortcut_pressed(*alias));
             if (!pressed) continue;
+            if (command_blocked_by_sheet(*app, item.command)) continue;
             if (!Settings::get().get_shortcut_enabled(item.command)) continue;
             if (!menubar_command_enabled(static_cast<int>(item.command))) continue;
             dispatch(item.command, *app, layout);

@@ -475,6 +475,11 @@ struct AppComponent : public afterhours::BaseComponent {
     // for the reason every gesture in this app is: the widget is rebuilt every
     // frame, so the gesture cannot live in it.
     bool splitDragging = false;
+    // A file drag hovering over the window: the pane it would land in, and
+    // whether anything in it could stage (attachment_intake_system.h reads
+    // AppKit's hover each frame; the main pane draws the highlight).
+    int fileDropHoverPane = -1;
+    bool fileDropHoverSupported = true;
 
     // One-shot: open this thread in a new pane beside the focused one (an open
     // thread is just shown). Empty = nothing asked.
@@ -1090,6 +1095,7 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string busy;     // the write in flight ("" = none)
         std::string failure;  // the last refusal, in the server's words
         bool confirmLeave = false, confirmArchive = false;
+        int focusFrames = 0;  // autofocus window, as the rename prompt does
         std::future<api::Result<nlohmann::json>> rosterFuture, viewerFuture, peopleFuture;
         struct Pending {
             api::space_manage::Write kind;
@@ -1131,6 +1137,7 @@ struct AppComponent : public afterhours::BaseComponent {
     void open_space_settings(const std::string& id) {
         spaceSettings.reset();
         spaceSettings.open = true;
+        spaceSettings.focusFrames = 3;
         spaceSettings.spaceId = id;
         for (const auto& s : spaces)
             if (s.id == id) {
@@ -1300,6 +1307,7 @@ struct AppComponent : public afterhours::BaseComponent {
         bool needsYouFirst = false;
         bool alsoFilters = true;
         std::string error;
+        int focusFrames = 0;
     };
     ViewEditor viewEditor;
 
@@ -2616,6 +2624,7 @@ struct AppComponent : public afterhours::BaseComponent {
     std::string bugReportSurface = "menu";
     std::string bugReportError;
     bool bugReportPending = false;
+    int bugReportFocusFrames = 0;
     std::future<api::Result<api::knots::Filed>> bugReportFuture;
 
     std::uint64_t sessionCatalogRevision = 1;
@@ -3205,8 +3214,14 @@ inline bool overlay_up(const AppComponent& app) {
     // The sidebar beside it stays live -- reaching a conversation from
     // Settings is a click, the same as from any other tab -- and keyboard
     // owners behind it are not covering anything the reader cannot see.
-    return app.renameOpen || app.showShortcuts || app.showAuth ||
-           app.paletteOpen || app.showBugReport || app.markupOpen || app.companionCovers;
+    // The view editor and Space settings belong here too: Escape always
+    // knew about them, but the copies of the ranking that feed composer
+    // yield, typed seeding and the character backlog read this function,
+    // so leaving them out kept the caret in the draft behind the scrim
+    // (typing edited the message and Enter sent it).
+    return app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
+           app.showShortcuts || app.showAuth || app.paletteOpen ||
+           app.showBugReport || app.markupOpen || app.companionCovers;
 }
 
 inline bool composer_strip_surface_up(const AppComponent& app) {

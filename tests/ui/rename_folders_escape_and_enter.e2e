@@ -1,0 +1,48 @@
+# Rename modes: new folder and rename folder. Escape creates and
+# renames nothing; Enter does both through the same prompt.
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark","session_grouping":"folder"}
+# env: HANABI_MOCK_WEB_FOLDERS=1 HANABI_WIN_W=1100 HANABI_WIN_H=1200
+wait_frames 30
+right_click_text "triaging row 212" under=sidebar
+wait_frames 8
+click_ui row_menu_move_folder
+wait_frames 6
+click_ui row_menu_move_folder_new
+wait_frames 8
+expect_text "New folder"
+type "Cancelled"
+key ESCAPE
+wait_frames 10
+expect_no_ui rename_input
+expect_no_text "CANCELLED"
+right_click_text "triaging row 212" under=sidebar
+wait_frames 8
+click_ui row_menu_move_folder
+wait_frames 6
+click_ui row_menu_move_folder_new
+wait_frames 8
+set_clipboard Reading
+key CMD+V
+key ENTER
+wait_frames 30
+expect_text "READING"
+right_click_text "LAUNCH WORK"
+wait_frames 8
+click_ui folder_menu_rename
+wait_frames 8
+expect_text "Rename this folder"
+key CMD+A
+type "Cancelled"
+key ESCAPE
+wait_frames 10
+expect_text "LAUNCH WORK"
+right_click_text "LAUNCH WORK"
+wait_frames 8
+click_ui folder_menu_rename
+wait_frames 8
+key CMD+A
+type "Shippingx"
+key BACKSPACE
+key ENTER
+wait_frames 30
+expect_text "SHIPPING"

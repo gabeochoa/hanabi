@@ -1,0 +1,28 @@
+# While a drag hovers, the pane it would land in says so -- the same pane
+# intake routes to, in the tab drop preview's look. Leaving clears it, and
+# so does letting go.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0,"theme":"dark"}
+# env: HANABI_SPLIT=t6
+
+require_thread t2
+require_thread t6
+expect_panes t2 t6 0
+wait_frames 16
+expect_no_ui file_drop_hover
+
+# Over the right card: the highlight is that card, not the focused one.
+drop_hover_at 850 350
+wait_frames 8
+assert_ui file_drop_hover x=658 y=20 w=434 h=732 hidden=false
+
+drop_hover_at 420 350
+wait_frames 8
+assert_ui file_drop_hover x=216 y=20 w=434 h=732 hidden=false
+
+drop_hover_clear
+wait_frames 8
+expect_no_ui file_drop_hover
+
+# Hovering never staged anything, and focus never moved for a hover.
+expect_panes t2 t6 0
+expect_no_ui composer_attachments

@@ -1,0 +1,19 @@
+# Text zoom reaches the empty composer's hint as well as the draft it
+# stands in for. The field asked for the input size times the zoom
+# while the hint overlay drew at the unzoomed size, so at this setting
+# the first keystroke replaced small hint glyphs with larger text. The
+# probe compares the hint's painted font size with the field's line,
+# and its origin with byte 0, in the same captured frame.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","text_scale":1.25}
+# env: HANABI_WIN_W=1728 HANABI_WIN_H=1117 HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+
+require_thread t2
+wait_frames 12
+click_ui composer_reply_input
+wait_frames 6
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder
+type "Zoomed"
+wait_frames 8
+expect_input_caret composer_reply_input 6
+expect_caret_aligned composer_reply_input

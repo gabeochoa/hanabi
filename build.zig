@@ -146,6 +146,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_companion_container", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_companion_container.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_bulk_select", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_bulk_select.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_link_detect", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_link_detect.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_redact_links", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_redact_links.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_inline_math", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_inline_math.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_work_stretch", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_work_stretch.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_drafts_wire", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_drafts_wire.cpp" }, .frameworks = &.{  } },
@@ -239,6 +240,7 @@ const tests = [_]TestSpec{
     .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_agentcloud_local", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_agentcloud_local.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_native_extras", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_extras.mm", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents" } },
+    .{ .name = "test_file_drop_bridge", .kind = .app, .arc = false, .srcs = &.{ "tests/unit/test_file_drop_bridge.mm", "src/native_extras.mm", "src/sokol_impl.mm" }, .frameworks = &.{  } },
     .{ .name = "test_session_privacy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_session_privacy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_spotlight_catalog", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_spotlight_catalog.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_div_move", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_div_move.cpp" }, .frameworks = &.{  } },
@@ -251,6 +253,7 @@ const tests = [_]TestSpec{
 // test_agentcloud_local are reached by their own steps.
 const run_by_default = [_][]const u8{
     "test_native_extras",
+    "test_file_drop_bridge",
     "test_menubar",
     "test_shortcuts",
     "test_spotlight_catalog",
@@ -439,6 +442,7 @@ const run_by_default = [_][]const u8{
     "test_companion_container",
     "test_bulk_select",
     "test_link_detect",
+    "test_redact_links",
     "test_inline_math",
     "test_work_stretch",
     "test_drafts_wire",
@@ -766,6 +770,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "scaling-gate", .desc = "Scaling gate", .cmds = &.{&.{ "bash", "scripts/scaling_gate.sh" }}, .after = need_app },
         .{ .name = "memory-scaling-gate", .desc = "Memory scaling gate", .cmds = &.{&.{ "bash", "scripts/memory_scaling_gate.sh" }}, .after = need_app },
         .{ .name = "scroll-gate", .desc = "Scroll gate", .cmds = &.{&.{ "bash", "scripts/scroll_gate.sh" }}, .after = need_app },
+        .{ .name = "three-pane-gate", .desc = "Three-pane gate: three long edit-bearing transcripts scrolling, counted (files-changed folds and allocations a frame)", .cmds = &.{&.{ "bash", "scripts/three_pane_gate.sh" }}, .after = need_app },
         .{ .name = "retire-gate", .desc = "Widget retire gate", .cmds = &.{&.{ "bash", "scripts/retire_gate.sh" }}, .after = need_app },
         .{ .name = "digest-gate", .desc = "Digest gate (selftest, then the gate)", .cmds = &.{ &.{ "bash", "scripts/digest_gate.sh", "--selftest" }, &.{ "bash", "scripts/digest_gate.sh" } }, .after = need_app },
         .{ .name = "home-scan-gate", .desc = "Home scan gate (checker, selftest, gate)", .cmds = &.{ &.{ "/usr/bin/python3", "scripts/check_home_scan.py" }, &.{ "bash", "scripts/home_scan_gate.sh", "--selftest" }, &.{ "bash", "scripts/home_scan_gate.sh" } }, .after = need_app },
@@ -1073,8 +1078,14 @@ const TestOpts = struct {
 };
 
 fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
-    // TEST_INCLUDES: -isystem vendor/ -I. -I<branding>
-    const includes = b.dupeStrings(&.{ "-isystem", b.pathFromRoot("vendor"), "-I", b.pathFromRoot(".") });
+    // TEST_INCLUDES: -isystem vendor/ -I. -I<branding>. The app kind also
+    // gets the app's own second vendor root, because a test that links an app
+    // source (the file-drop bridge links sokol_impl.mm for the real window and
+    // view classes) has to find what that source includes.
+    const includes = if (spec.kind == .app)
+        b.dupeStrings(&.{ "-isystem", b.pathFromRoot("vendor"), "-isystem", b.pathFromRoot("vendor/afterhours/vendor"), "-I", b.pathFromRoot(".") })
+    else
+        b.dupeStrings(&.{ "-isystem", b.pathFromRoot("vendor"), "-I", b.pathFromRoot(".") });
     var f = std.ArrayList([]const u8).empty;
     var link = std.ArrayList([]const u8).empty;
     // Unit/perf tests link no graphics backend. The library's config.h

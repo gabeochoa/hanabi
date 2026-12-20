@@ -30,7 +30,7 @@ expect_text "stale widgets 0"
 
 # Split. Several hundred widgets come into existence: a second transcript
 # column, its scroll view, its own copy of every message row.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 30
 assert_ui split_right hidden=false
 assert_ui transcript_scroll_2 hidden=false
@@ -39,7 +39,7 @@ expect_text "stale widgets 0"
 # Close it. Every one of those widgets stops being built on the next frame,
 # and none of them is reachable by any assertion from here -- which is exactly
 # why the count is the only honest way to ask.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 30
 # One group: 8 + 280 sidebar + 8 = x296, leaving 796 to the 8pt inset.
 assert_ui transcript_scroll x=296 w=796
@@ -48,7 +48,7 @@ expect_text "stale widgets 0"
 # And splitting again rebuilds it. A retired widget is one that has to be
 # built from nothing, so this is the half that says the sweep did not leave a
 # hole where the second pane used to be.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 30
 assert_ui transcript_scroll_2 hidden=false
 expect_text "stale widgets 0"

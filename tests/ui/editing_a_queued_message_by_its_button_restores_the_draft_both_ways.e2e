@@ -1,0 +1,57 @@
+# The queued row's own Edit button opens the edit, not only Up from an
+# empty draft. Enter re-queues the rewritten text and brings the
+# stashed draft back; Escape on a second edit re-queues the original
+# untouched and restores the same draft. Both halves matter because
+# they share the field with the draft, and losing either text is the
+# failure a person would actually notice.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_OPEN=t1 HANABI_MOCK_STREAM_HOLD=1
+
+require_thread t1
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "second, queued"
+key ENTER
+wait_frames 20
+expect_queued t1 second, queued
+type "my stashed draft"
+wait_frames 6
+
+click_ui queued_edit_0
+wait_frames 10
+expect_text "Editing this message"
+expect_input_text composer_reply_input "second, queued"
+expect_focused composer_reply_input
+
+# Real editing inside the edit: backspace, paste, a selection.
+key BACKSPACE
+set_clipboard "d, edited"
+key CMD+V
+wait_frames 6
+expect_input_text composer_reply_input "second, queued, edited"
+key SHIFT+LEFT
+wait_frames 4
+expect_selected_text composer_reply_input "d"
+key RIGHT
+wait_frames 4
+
+key ENTER
+wait_frames 20
+expect_queued t1 second, queued, edited
+expect_input_text composer_reply_input "my stashed draft"
+
+# Escape puts the original back exactly as it came off the queue.
+click_ui queued_edit_0
+wait_frames 10
+expect_input_text composer_reply_input "second, queued, edited"
+type " but abandon this"
+wait_frames 6
+key ESCAPE
+wait_frames 20
+expect_queued t1 second, queued, edited
+expect_input_text composer_reply_input "my stashed draft"
+expect_no_text "Editing this message"

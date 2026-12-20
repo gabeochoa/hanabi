@@ -1564,27 +1564,48 @@ bool native_take_open_thread(char* out, int cap) {
 // Both halves answer with a PATH (see the contract in native_extras.h). The
 // C++ core never sees an NSImage, an NSPasteboard or an NSDraggingInfo.
 //
-// WHY A CATEGORY ON MTKView, and not a window delegate or an overlay view.
-// sokol_app owns the window and its content view: it builds the sapp_desc
-// itself inside afterhours (backends/sokol/backend.h), which is vendored and
-// read-only, and it never sets desc.enable_dragndrop — so sokol's own
-// drag-and-drop is unreachable from here (afterhours_gaps.md #60). Of the ways
-// to get a drop into a window we do not own:
+// WHY A CATEGORY ON MTKView, and not the library's own file drop, a window
+// delegate or an overlay view. afterhours can turn sokol's drop on now
+// (RunConfig::enable_file_drop), and that queue was measured before this was
+// kept: sokol registers the WINDOW, hands back bare paths, and has no
+// draggingEntered of ours to run -- so there's no pointer location to route
+// a drop to the pane under it, no hover to highlight with, and no image data
+// for a picture dragged out of a browser. Of the ways to get all of that
+// into a window we don't own:
 //   * replacing the window's delegate would take sokol's resize/close
 //     callbacks away from it;
-//   * an overlay NSView registered for dragged types has to be hit-testable to
-//     be found as a drag destination, and a hit-testable view over the content
-//     view eats every mouse event the UI needs;
-//   * a category adding (never overriding) the NSDraggingDestination methods
-//     to the content view's class costs nothing else: MTKView does not
-//     implement them, this process has exactly one MTKView — sokol's — and the
-//     registration below is what actually turns the behaviour on.
-// The guard in native_filedrop_install() reports honestly if the content view
-// is ever not an MTKView, rather than silently accepting no drops.
+//   * an overlay NSView registered for dragged types has to be hit-testable
+//     to be found as a drag destination, and a hit-testable view over the
+//     content view eats every mouse event the UI needs;
+//   * a category adding the NSDraggingDestination methods to the content
+//     view's class costs nothing else: this process has exactly one MTKView,
+//     sokol's, and the registration below turns the behaviour on.
+//
+// WHAT WAS ACTUALLY BROKEN, measured with real cross-process drags onto the
+// running app rather than guessed from the vendor source. Sokol's registered
+// window does NOT swallow the drop -- AppKit hit-tests first, and the
+// registered content view won every drag, including ones it then refused.
+// A plain supported file worked all along. The failures were ours:
+//   * draggingEntered answered None to any file the message route doesn't
+//     take, so AppKit showed a prohibition sign and never delivered it. A
+//     zip, a log or a movie did nothing and said nothing, and a mixed drop
+//     staged the good files while the rest vanished without a word;
+//   * the view asked for file URLs alone, so pixels dragged out of a browser
+//     had no destination in hanabi at all, though pasting them worked;
+//   * install took whichever window was main, key, or first visible, and if
+//     that one wasn't Metal it marked itself done anyway;
+//   * the queue carried no location, so every drop went to the focused pane
+//     however clearly the person had aimed at the other one, and nothing
+//     highlighted while a drag hovered.
+// Accepting the drop and explaining it in the composer fixes the first two
+// where the explanation already lives. tests/unit/test_file_drop_bridge.mm
+// holds the AppKit half; scripted scripts hold what the composer does next.
 
 #import <MetalKit/MetalKit.h>
 
-// The file types the orchestrator's message route accepts today.
+// The file types the orchestrator's message route accepts today. Only the
+// hover and the pasteboard paste ask any more -- a drop arrives whatever it
+// is, so intake can name what it refused.
 static bool hanabi_is_attachment_path(NSString* path) {
     if (path == nil) return false;
     const char* value = [path fileSystemRepresentation];
@@ -1592,18 +1613,69 @@ static bool hanabi_is_attachment_path(NSString* path) {
            !api::attachments::media_type_for_path(value).empty();
 }
 
-// ---- the pending-drop queue (AppKit writes, the frame loop drains) ---------
-static std::mutex g_drop_mu;
-static std::vector<std::string> g_pending_drops;  // guarded by g_drop_mu
+static std::string write_temp_png(NSData* png, std::string_view ext);
 
-static void push_dropped_path(const std::string& path) {
+// ---- the pending-drop queue (AppKit writes, the frame loop drains) ---------
+struct HanabiPendingDrop {
+    std::string path;
+    NativeDropPoint where;
+};
+static std::mutex g_drop_mu;
+static std::vector<HanabiPendingDrop> g_pending_drops;  // guarded by g_drop_mu
+static NativeDropHover g_drop_hover;                    // guarded by g_drop_mu
+static bool g_drop_activity = false;                    // guarded by g_drop_mu
+
+static void push_dropped_path(const std::string& path,
+                              NativeDropPoint where = {}) {
     if (path.empty()) return;
     std::lock_guard<std::mutex> lk(g_drop_mu);
     // A drop the frame loop has not drained yet is not thrown away, but a user
     // who drags a folder of a hundred images should not be able to make this
-    // grow without bound: the composer caps what it will hold anyway.
+    // grow without bound: the composer caps what it will hold anyway, and the
+    // count cap's notice still fires well before this one bites.
     if (g_pending_drops.size() >= 16) return;
-    g_pending_drops.push_back(path);
+    g_pending_drops.push_back({path, where});
+    g_drop_activity = true;
+}
+
+static void set_drop_hover(NativeDropHover hover) {
+    std::lock_guard<std::mutex> lk(g_drop_mu);
+    g_drop_hover = hover;
+    g_drop_activity = true;
+}
+
+static NSArray<NSURL*>* hanabi_dragged_files(id<NSDraggingInfo> sender) {
+    NSArray<NSURL*>* urls = [[sender draggingPasteboard]
+        readObjectsForClasses:@[ [NSURL class] ]
+                      options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+    return urls != nil ? urls : @[];
+}
+
+static bool hanabi_pasteboard_has_image(NSPasteboard* board) {
+    for (const hanabi::paste_image::Kind& k : hanabi::paste_image::kPreferred)
+        if ([[board types] containsObject:
+                [NSString stringWithUTF8String:std::string(k.uti).c_str()]])
+            return true;
+    return [[board types] containsObject:NSPasteboardTypeTIFF];
+}
+
+// Pixels with no file behind them get one, in their own format where the
+// pasteboard offers it. Size is intake's call, not this one's: an oversize
+// picture should earn the composer's sentence, not vanish here.
+static std::string hanabi_image_file_from_pasteboard(NSPasteboard* board) {
+    for (const hanabi::paste_image::Kind& k : hanabi::paste_image::kPreferred) {
+        NSData* data = [board dataForType:[NSString stringWithUTF8String:std::string(k.uti).c_str()]];
+        if (data != nil && [data length] > 0) return write_temp_png(data, k.extension);
+    }
+    NSImage* img = [[NSImage alloc] initWithPasteboard:board];
+    if (img == nil) return std::string();
+    NSData* tiff = [img TIFFRepresentation];
+    if (tiff == nil) return std::string();
+    NSBitmapImageRep* rep = [NSBitmapImageRep imageRepWithData:tiff];
+    if (rep == nil) return std::string();
+    return write_temp_png([rep representationUsingType:NSBitmapImageFileTypePNG
+                                            properties:@{}],
+                          hanabi::paste_image::kFallbackExtension);
 }
 
 @interface MTKView (HanabiFileDrop) <NSDraggingDestination>
@@ -1611,15 +1683,59 @@ static void push_dropped_path(const std::string& path) {
 
 @implementation MTKView (HanabiFileDrop)
 
-// Only say yes to a drag we would actually take, so the cursor shows the copy
-// badge over an image and the no-entry sign over anything else.
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    NSArray<NSURL*>* urls = [[sender draggingPasteboard]
-        readObjectsForClasses:@[ [NSURL class] ]
-                      options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+// The drag's point in the space the UI lays out in: content points, top-left
+// origin. draggingLocation is window base, bottom-left, and converting
+// through the view keeps that honest if the shell ever insets the content.
+- (NativeDropPoint)hanabiDropPoint:(id<NSDraggingInfo>)sender {
+    const NSPoint point = [self convertPoint:[sender draggingLocation] fromView:nil];
+    NativeDropPoint where;
+    where.x = static_cast<float>(point.x);
+    where.y = static_cast<float>([self bounds].size.height - point.y);
+    where.has_location = true;
+    return where;
+}
+
+// Say yes to anything we can either stage or explain. Answering None is what
+// made an unsupported file look like hanabi didn't take drops at all.
+- (NSDragOperation)hanabiDragOperation:(id<NSDraggingInfo>)sender {
+    NSArray<NSURL*>* urls = hanabi_dragged_files(sender);
+    const bool image = [urls count] == 0 &&
+                       hanabi_pasteboard_has_image([sender draggingPasteboard]);
+    if ([urls count] == 0 && !image) {
+        set_drop_hover(NativeDropHover{});
+        return NSDragOperationNone;
+    }
+    const NativeDropPoint where = [self hanabiDropPoint:sender];
+    NativeDropHover hover;
+    hover.active = true;
+    hover.x = where.x;
+    hover.y = where.y;
+    hover.count = image ? 1 : static_cast<int>([urls count]);
+    hover.supported = image;
     for (NSURL* u in urls)
-        if (hanabi_is_attachment_path([u path])) return NSDragOperationCopy;
-    return NSDragOperationNone;
+        if (hanabi_is_attachment_path([u path])) hover.supported = true;
+    set_drop_hover(hover);
+    return NSDragOperationCopy;
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    return [self hanabiDragOperation:sender];
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    return [self hanabiDragOperation:sender];
+}
+
+- (BOOL)wantsPeriodicDraggingUpdates { return YES; }
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    (void)sender;
+    set_drop_hover(NativeDropHover{});
+}
+
+- (void)draggingEnded:(id<NSDraggingInfo>)sender {
+    (void)sender;
+    set_drop_hover(NativeDropHover{});
 }
 
 - (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
@@ -1628,18 +1744,24 @@ static void push_dropped_path(const std::string& path) {
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    NSArray<NSURL*>* urls = [[sender draggingPasteboard]
-        readObjectsForClasses:@[ [NSURL class] ]
-                      options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+    const NativeDropPoint where = [self hanabiDropPoint:sender];
+    set_drop_hover(NativeDropHover{});
     int taken = 0;
-    for (NSURL* u in urls) {
-        if (!hanabi_is_attachment_path([u path])) continue;
-        const char* p = [[u path] UTF8String];
+    for (NSURL* u in hanabi_dragged_files(sender)) {
+        const char* p = [[u path] fileSystemRepresentation];
         if (p == nullptr) continue;
-        push_dropped_path(std::string(p));
+        push_dropped_path(std::string(p), where);
         ++taken;
     }
-    if (taken > 0) NSLog(@"native_extras: file drop -> %d attachment(s)", taken);
+    if (taken == 0) {
+        const std::string image =
+            hanabi_image_file_from_pasteboard([sender draggingPasteboard]);
+        if (!image.empty()) {
+            push_dropped_path(image, where);
+            ++taken;
+        }
+    }
+    if (taken > 0) NSLog(@"native_extras: file drop -> %d file(s)", taken);
     return taken > 0;
 }
 
@@ -1649,24 +1771,34 @@ void native_filedrop_install(void) {
     static bool installed = false;
     if (installed) return;
     @autoreleasepool {
-        NSWindow* window = [NSApp mainWindow];
-        if (window == nil) window = [NSApp keyWindow];
-        if (window == nil)
-            for (NSWindow* w in [NSApp windows])
-                if ([w isVisible]) { window = w; break; }
+        // The Metal window, found by what it IS rather than by where it stood
+        // in the window order on the first frame. Main and key come first only
+        // to keep a second Metal window, if one ever exists, from winning by
+        // list order.
+        NSMutableArray<NSWindow*>* candidates = [NSMutableArray array];
+        if ([NSApp mainWindow] != nil) [candidates addObject:[NSApp mainWindow]];
+        if ([NSApp keyWindow] != nil) [candidates addObject:[NSApp keyWindow]];
+        [candidates addObjectsFromArray:[NSApp windows]];
+        NSWindow* window = nil;
+        for (NSWindow* candidate in candidates)
+            if ([[candidate contentView] isKindOfClass:[MTKView class]]) {
+                window = candidate;
+                break;
+            }
         if (window == nil) {
-            HLOG(@"native_extras: filedrop install deferred (no window yet)");
-            return;  // not installed — the caller retries next frame
+            HLOG(@"native_extras: filedrop install deferred (no Metal window yet)");
+            return;  // not installed -- the caller retries next frame
         }
-        NSView* view = [window contentView];
-        if (![view isKindOfClass:[MTKView class]]) {
-            NSLog(@"native_extras: filedrop NOT installed — content view is %@,"
-                  @" not MTKView; the drag methods live on MTKView",
-                  [view class]);
-            installed = true;  // retrying cannot help
-            return;
-        }
-        [view registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+        // One destination. Sokol registered the window in its init and would
+        // collect a drop that missed the content view into a buffer nobody
+        // enabled, which is a drop that looked accepted and went nowhere.
+        [window unregisterDraggedTypes];
+        NSMutableArray<NSString*>* types =
+            [NSMutableArray arrayWithObject:NSPasteboardTypeFileURL];
+        for (const hanabi::paste_image::Kind& k : hanabi::paste_image::kPreferred)
+            [types addObject:[NSString stringWithUTF8String:std::string(k.uti).c_str()]];
+        [types addObject:NSPasteboardTypeTIFF];
+        [[window contentView] registerForDraggedTypes:types];
         installed = true;
         NSLog(@"native_extras: file-drop destination installed (attachments)");
     }
@@ -1677,23 +1809,60 @@ bool native_dropped_image_pending(void) {
     return !g_pending_drops.empty();
 }
 
-bool native_take_dropped_image(char* out, int cap) {
+bool native_take_dropped_file(char* out, int cap, NativeDropPoint* where) {
     if (out == nullptr || cap <= 0) return false;
-    std::string path;
+    HanabiPendingDrop drop;
     {
         std::lock_guard<std::mutex> lk(g_drop_mu);
         if (g_pending_drops.empty()) return false;
-        path = g_pending_drops.front();
+        drop = g_pending_drops.front();
         g_pending_drops.erase(g_pending_drops.begin());
     }
-    std::strncpy(out, path.c_str(), static_cast<size_t>(cap - 1));
+    std::strncpy(out, drop.path.c_str(), static_cast<size_t>(cap - 1));
     out[cap - 1] = '\0';
+    if (where != nullptr) *where = drop.where;
     return true;
+}
+
+bool native_take_dropped_image(char* out, int cap) {
+    return native_take_dropped_file(out, cap, nullptr);
+}
+
+void native_file_drop_hover(NativeDropHover* out) {
+    if (out == nullptr) return;
+    std::lock_guard<std::mutex> lk(g_drop_mu);
+    *out = g_drop_hover;
+}
+
+bool native_file_drop_activity(void) {
+    std::lock_guard<std::mutex> lk(g_drop_mu);
+    const bool activity = g_drop_activity || !g_pending_drops.empty();
+    g_drop_activity = false;
+    return activity;
 }
 
 void native_simulate_file_drop(const char* path) {
     if (path == nullptr || path[0] == '\0') return;
     push_dropped_path(std::string(path));
+}
+
+void native_simulate_file_drop_at(const char* path, float x, float y) {
+    if (path == nullptr || path[0] == '\0') return;
+    NativeDropPoint where;
+    where.x = x;
+    where.y = y;
+    where.has_location = true;
+    push_dropped_path(std::string(path), where);
+}
+
+void native_simulate_file_drop_hover(float x, float y, bool active) {
+    NativeDropHover hover;
+    hover.active = active;
+    hover.x = x;
+    hover.y = y;
+    hover.supported = true;
+    hover.count = active ? 1 : 0;
+    set_drop_hover(hover);
 }
 
 int native_pick_attachments(void) {
@@ -1725,8 +1894,9 @@ int native_pick_attachments(void) {
         [NSApp activateIgnoringOtherApps:YES];
         if ([panel runModal] != NSModalResponseOK) return 0;
         int accepted = 0;
+        // Whatever was picked, like a drop: intake stages what it can and
+        // says why about the rest, instead of the panel closing on nothing.
         for (NSURL* url in [panel URLs]) {
-            if (!hanabi_is_attachment_path([url path])) continue;
             const char* path = [[url path] fileSystemRepresentation];
             if (path == nullptr) continue;
             push_dropped_path(path);

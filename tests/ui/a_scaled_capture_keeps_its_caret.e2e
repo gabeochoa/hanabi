@@ -19,7 +19,7 @@ wait_frames 6
 type "Alignment HHH"
 wait_frames 10
 expect_caret_aligned composer_reply_input
-select_all
+key CMD+A
 wait_frames 8
 expect_caret_aligned composer_reply_input with_selection
 type "iiiiiiiiiiii"
@@ -33,7 +33,7 @@ wait_frames 6
 type "Align HHH"
 wait_frames 10
 expect_caret_aligned sb_search_text
-select_all
+key CMD+A
 wait_frames 4
 type "iiiiiiiiiiii"
 wait_frames 10

@@ -1,0 +1,29 @@
+# Shift+Left selects one character, not two (the library default and the
+# bare arrow both used to move); Ctrl is not a second Command here either.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 20
+click_ui sb_search_text
+type "abcdef"
+key SHIFT+LEFT
+expect_input_selection sb_search_text 5 6
+key CTRL+A
+expect_input_selection sb_search_text 0 0
+key CMD+A
+expect_selected_text sb_search_text "abcdef"
+key CMD+C
+expect_clipboard abcdef
+key CTRL+E
+key ALT+BACKSPACE
+expect_input_text sb_search_text ""
+type "one two"
+key CTRL+W
+expect_input_text sb_search_text "one "
+key CMD+BACKSPACE
+expect_input_text sb_search_text ""
+set_clipboard shard
+key CMD+V
+expect_input_text sb_search_text "shard"
+key CMD+Z
+expect_input_text sb_search_text ""
+key CMD+SHIFT+Z
+expect_input_text sb_search_text "shard"

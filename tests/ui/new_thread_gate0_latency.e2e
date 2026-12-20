@@ -76,7 +76,7 @@ expect_text "kick off the parity work"
 click_ui composer_reply_input
 wait_frames 8
 watch_ink new_thread_paste ui attach_chip_0
-key CTRL+V
+key CMD+V
 wait_frames 24
 expect_latency new_thread_paste 10
 

@@ -170,10 +170,14 @@ static void test_line_chords_are_bound_to_command() {
     // Cmd is not the word modifier.
     CHECK(!has_chord(binding_for(m, InputAction::TextWordLeft), keys::LEFT, CMD));
     CHECK(!has_chord(binding_for(m, InputAction::TextWordRight), keys::RIGHT, CMD));
-    // The Ctrl twin is what makes these reachable from a .e2e script, whose
-    // CMD+ prefix the harness turns into Ctrl (afterhours_gaps.md #256).
-    CHECK(has_chord(binding_for(m, InputAction::TextHome), keys::LEFT, CTRL));
-    CHECK(has_chord(binding_for(m, InputAction::TextEnd), keys::RIGHT, CTRL));
+    // Control carries Cocoa's emacs line ends, not a twin of Command: the
+    // harness holds real Super for CMD+ now.
+    CHECK(!has_chord(binding_for(m, InputAction::TextHome), keys::LEFT, CTRL));
+    CHECK(has_chord(binding_for(m, InputAction::TextHome), keys::A, CTRL));
+    CHECK(has_chord(binding_for(m, InputAction::TextEnd), keys::E, CTRL));
+    CHECK(has_chord(binding_for(m, InputAction::TextDeleteLineBack), keys::BACKSPACE, CMD));
+    CHECK(has_chord(binding_for(m, InputAction::TextDeleteLineForward), keys::K, CTRL));
+    CHECK(has_chord(binding_for(m, InputAction::TextDeleteWordBack), keys::W, CTRL));
 }
 
 // Cmd+A. The enumerator existed from the start; the BINDING is what was
@@ -198,7 +202,7 @@ static void test_select_all_is_bound() {
     const auto& vis = binding_for(m, InputAction::TextSelectAll);
     CHECK(!vis.empty());
     CHECK(has_chord(vis, keys::A, input::KeyChord::MOD_SUPER));
-    CHECK(has_chord(vis, keys::A, input::KeyChord::MOD_CTRL));
+    CHECK(!has_chord(vis, keys::A, input::KeyChord::MOD_CTRL));  // Ctrl+A is line start
     // A bare 'a' is a typed character, never select-all.
     CHECK(!has_bare_key(vis, keys::A));
     CHECK(action_value(vis, keys::A) == 0.f);

@@ -22,7 +22,7 @@ expect_no_text "needs a decision before it can go on"
 click_ui sb_save_view
 wait_frames 12
 expect_text "Save this filter as a view"
-select_all
+key CMD+A
 type "Backfills"
 wait_frames 2
 click_ui rename_confirm

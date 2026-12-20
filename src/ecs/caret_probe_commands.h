@@ -3,8 +3,19 @@
 // Measuring a text field's caret against the glyphs the renderer drew:
 //
 //   expect_caret_aligned <field debug name> [with_selection]
+//   expect_caret_aligned <field> with_placeholder <placeholder debug name>
+//   expect_input_caret <field> <caret byte> [anchor=<byte>|anchor=none]
 //
-// A screenshot can show a caret sitting through the last letter, but it
+// The placeholder form is for an empty field whose hint is a sibling
+// overlay rather than the widget's own text (the composer). It holds the
+// hint's painted origin and font size to the line the typed glyphs will
+// use, because a hint placed by a constant can agree with the caret at
+// one window size and sit inside its own first letter at another.
+// expect_input_caret keeps the selection's direction, which a start/end
+// range throws away: the caret is the moving end and the anchor the fixed
+// one, and those differ after a shift-left.
+//
+//// A screenshot can show a caret sitting through the last letter, but it
 // cannot put a number on the error, and the layout rects alone cannot
 // either -- a label's box is not where its glyphs start, because the
 // renderer adds the theme text inset (and text_input's scroll offset)
@@ -74,6 +85,26 @@ struct HandleExpectCaretAlignedCommand
         return out;
     }
 
+    static afterhours::text_input::HasTextInputState* state_of(
+        afterhours::Entity& root) {
+        if (root.has<afterhours::text_input::HasTextAreaState>())
+            return static_cast<afterhours::text_input::HasTextInputState*>(
+                &root.get<afterhours::text_input::HasTextAreaState>());
+        if (root.has<afterhours::text_input::HasTextInputState>())
+            return &root.get<afterhours::text_input::HasTextInputState>();
+        return nullptr;
+    }
+
+    static std::vector<afterhours::Entity*> live_named(
+        const std::string& name) {
+        std::vector<afterhours::Entity*> out;
+        for (const auto& e : afterhours::ui::UICollectionHolder::get()
+                                 .collection.get_entities())
+            if (e && name_of(*e) == name && built_last_frame(e->id))
+                out.push_back(e.get());
+        return out;
+    }
+
     static const afterhours::capture::DrawnCall* drawn(
         const afterhours::Entity& e, const char* opA,
         const char* opB = nullptr) {
@@ -108,18 +139,90 @@ struct HandleExpectCaretAlignedCommand
             .x;
     }
 
+    static void expect_input_caret(
+        afterhours::testing::PendingE2ECommand& cmd) {
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_input_caret requires <field> <byte> "
+                     "[anchor=<byte>|anchor=none]");
+            return;
+        }
+        std::optional<std::optional<std::size_t>> wantAnchor;
+        for (std::size_t i = 2; i < cmd.args.size(); ++i) {
+            const std::string a = cmd.arg(static_cast<int>(i));
+            if (a.rfind("anchor=", 0) != 0) {
+                cmd.fail(std::format("expect_input_caret: unknown arg '{}'", a));
+                return;
+            }
+            const std::string v = a.substr(7);
+            wantAnchor = v == "none"
+                             ? std::optional<std::size_t>()
+                             : std::optional<std::size_t>(
+                                   static_cast<std::size_t>(std::atoi(v.c_str())));
+        }
+        std::vector<afterhours::Entity*> roots;
+        for (auto* e : live_named(cmd.arg(0)))
+            if (state_of(*e) != nullptr) roots.push_back(e);
+        const auto* st = roots.size() == 1 ? state_of(*roots.front()) : nullptr;
+        const std::size_t want =
+            static_cast<std::size_t>(std::atoi(cmd.arg(1).c_str()));
+        const bool ok = st != nullptr && st->cursor_position == want &&
+                        (!wantAnchor.has_value() ||
+                         st->selection_anchor == *wantAnchor);
+        if (ok) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        if (st == nullptr) {
+            cmd.fail(std::format("expect_input_caret '{}': {} live fields",
+                                 cmd.arg(0), roots.size()));
+            return;
+        }
+        cmd.fail(std::format(
+            "expect_input_caret '{}': caret={} anchor={} text='{}', expected "
+            "caret={}{}",
+            cmd.arg(0), st->cursor_position,
+            st->selection_anchor ? std::to_string(*st->selection_anchor)
+                                 : std::string("none"),
+            st->text(), want,
+            wantAnchor ? std::format(" anchor={}",
+                                     *wantAnchor ? std::to_string(**wantAnchor)
+                                                 : std::string("none"))
+                       : std::string()));
+    }
+
     void for_each_with(afterhours::Entity&,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
-        if (cmd.is_consumed() || !cmd.is("expect_caret_aligned")) return;
+        if (cmd.is_consumed()) return;
+        if (cmd.is("expect_input_caret")) {
+            expect_input_caret(cmd);
+            return;
+        }
+        if (!cmd.is("expect_caret_aligned")) return;
         if (!cmd.has_args(1)) {
             cmd.fail(
                 "expect_caret_aligned requires <field name> [with_selection]");
             return;
         }
         const std::string fieldName = cmd.arg(0);
-        const bool wantSelection =
-            cmd.args.size() >= 2 && cmd.arg(1) == "with_selection";
+        bool wantSelection = false;
+        std::string placeholderName;
+        for (std::size_t i = 1; i < cmd.args.size(); ++i) {
+            if (cmd.arg(i) == "with_selection")
+                wantSelection = true;
+            else if (cmd.arg(i) == "with_placeholder" &&
+                     i + 1 < cmd.args.size())
+                placeholderName = cmd.arg(++i);
+            else {
+                cmd.fail(std::format("expect_caret_aligned: unknown arg '{}'",
+                                     cmd.arg(i)));
+                return;
+            }
+        }
         afterhours::Entity* root = find_root(fieldName);
         if (root == nullptr) {
             if (cmd.frames_alive < kGiveUpFrame) {
@@ -324,11 +427,42 @@ struct HandleExpectCaretAlignedCommand
                 bandDx, bandDy, bandDr, band->rect.x, band->rect.y,
                 band->rect.width, band->rect.height);
         }
+        if (!placeholderName.empty()) {
+            const auto hints = live_named(placeholderName);
+            const afterhours::capture::DrawnCall* hint = nullptr;
+            if (hints.size() == 1)
+                for (const auto& call : afterhours::capture::calls())
+                    if (call.entity_id == static_cast<int>(hints.front()->id) &&
+                        call.op == "text" && call.text.size() > 1)
+                        hint = &call;
+            if (!text.empty() || hint == nullptr) {
+                finish(false,
+                       report + std::format(" | placeholder '{}': {} live, "
+                                            "painted {}, draft '{}'",
+                                            placeholderName, hints.size(),
+                                            hint != nullptr ? "yes" : "no",
+                                            text));
+                return;
+            }
+            // wantX is where byte 0's glyph starts, which is the number
+            // the hint has to share. Vertically it keeps its own measured
+            // baseline, so only x and the font size are held here.
+            const float hintDx = hint->rect.x - wantX;
+            const float hintDsize = hint->rect.height - size;
+            ok = ok && std::fabs(hintDx) <= kTolerance &&
+                 std::fabs(hintDsize) <= 0.25f;
+            report += std::format(
+                " | placeholder dx={:+.2f} dsize={:+.2f} hint at "
+                "{:.2f},{:.2f} size={:.2f} '{}'",
+                hintDx, hintDsize, hint->rect.x, hint->rect.y,
+                hint->rect.height, hint->text);
+        }
         finish(ok, report);
     }
 };
 
-// click_text_byte <field debug name> <byte>: a real click on the glyph
+// click_text_byte <field> <byte>, drag_text_bytes <field> <from> <to>, and
+// double_click_text_byte <field> <byte>: real pointer work on the glyph
 // edge before that byte, read off the frame the renderer painted the same
 // way expect_caret_aligned reads it. A coordinate a script measured once
 // would rot with the face, and a click in the middle of a wide letter
@@ -338,14 +472,41 @@ struct HandleExpectCaretAlignedCommand
 struct HandleClickTextByteCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     int armedLine_ = -1;
+    int phase_ = 0;
+    float x1_ = 0, y1_ = 0, x2_ = 0, y2_ = 0;
     using Probe = HandleExpectCaretAlignedCommand;
 
     void for_each_with(afterhours::Entity&,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
-        if (cmd.is_consumed() || !cmd.is("click_text_byte")) return;
-        if (!cmd.has_args(2)) {
-            cmd.fail("click_text_byte requires <field name> <byte>");
+        if (cmd.is_consumed() || (!cmd.is("click_text_byte") &&
+                                  !cmd.is("drag_text_bytes") &&
+                                  !cmd.is("double_click_text_byte")))
+            return;
+        const bool drag = cmd.is("drag_text_bytes");
+        if (!cmd.has_args(drag ? 3 : 2)) {
+            cmd.fail(std::format("{} requires <field name> <byte>{}", cmd.name,
+                                 drag ? " <byte>" : ""));
+            return;
+        }
+        // Later phases of a drag or double click: the points came off the
+        // captured frame, and the pointer now moves across real frames so
+        // the widget sees press, held move, and release the way it would
+        // from a hand.
+        if (phase_ > 0 && armedLine_ == cmd.line_number) {
+            ++phase_;
+            if (drag && phase_ == 2) {
+                afterhours::testing::test_input::set_mouse_position(x2_, y2_);
+                cmd.retry();
+            } else if (drag && phase_ == 3) {
+                afterhours::testing::test_input::simulate_mouse_release();
+                phase_ = 0; armedLine_ = -1; cmd.consume();
+            } else if (!drag && phase_ < 4) {
+                cmd.retry();
+            } else {
+                afterhours::testing::test_input::simulate_click(x1_, y1_);
+                phase_ = 0; armedLine_ = -1; cmd.consume();
+            }
             return;
         }
         afterhours::Entity* root = Probe::find_root(cmd.arg(0));
@@ -355,7 +516,7 @@ struct HandleClickTextByteCommand
                 return;
             }
             cmd.fail(std::format(
-                "click_text_byte: no live text field named '{}'", cmd.arg(0)));
+                "{}: no live text field named '{}'", cmd.name, cmd.arg(0)));
             return;
         }
         if (armedLine_ != cmd.line_number) {
@@ -375,9 +536,9 @@ struct HandleClickTextByteCommand
                        &root->get<afterhours::text_input::HasTextAreaState>())
                  : &root->get<afterhours::text_input::HasTextInputState>();
         const std::string text = state->text();
-        const std::size_t byte = std::min<std::size_t>(
-            static_cast<std::size_t>(std::atoi(cmd.arg(1).c_str())),
-            text.size());
+        const auto point_for = [&](std::size_t wanted)
+            -> std::optional<std::pair<float, float>> {
+        const std::size_t byte = std::min(wanted, text.size());
         std::vector<afterhours::Entity*> tree;
         Probe::collect(*root, tree);
         std::vector<afterhours::Entity*> lines;
@@ -413,27 +574,41 @@ struct HandleClickTextByteCommand
         }
         const auto* call =
             line == nullptr ? nullptr : Probe::drawn(*line, "text");
-        if (call == nullptr) {
+        if (call == nullptr) return std::nullopt;
+        return std::pair{call->rect.x +
+                             Probe::advance(*line, Probe::face_of(*line),
+                                            rowText.substr(0, col),
+                                            call->rect.height),
+                         call->rect.y + call->rect.height * 0.5f};
+        };
+        const auto first = point_for(
+            static_cast<std::size_t>(std::atoi(cmd.arg(1).c_str())));
+        const auto second = drag ? point_for(static_cast<std::size_t>(
+                                       std::atoi(cmd.arg(2).c_str())))
+                                 : first;
+        if (!first || !second) {
             done();
-            if (cmd.frames_alive < kGiveUpFrame) {
-                cmd.retry();
-                return;
-            }
-            cmd.fail(
-                std::format("click_text_byte '{}': the frame painted no glyphs "
-                            "for byte {}",
-                            cmd.arg(0), byte));
+            if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+            cmd.fail(std::format("{} '{}': the frame painted no glyphs",
+                                 cmd.name, cmd.arg(0)));
             return;
         }
-        const float x =
-            call->rect.x + Probe::advance(*line, Probe::face_of(*line),
-                                          rowText.substr(0, col),
-                                          call->rect.height);
-        const float y = call->rect.y + call->rect.height * 0.5f;
-        std::printf("[E2E] click_text_byte %s byte=%zu at %.2f,%.2f\n",
-                    cmd.arg(0).c_str(), byte, x, y);
-        done();
-        afterhours::testing::test_input::simulate_click(x, y);
-        cmd.consume();
+        x1_ = first->first; y1_ = first->second;
+        x2_ = second->first; y2_ = second->second;
+        std::printf("[E2E] %s %s at %.2f,%.2f -> %.2f,%.2f\n",
+                    cmd.name.c_str(), cmd.arg(0).c_str(), x1_, y1_, x2_, y2_);
+        afterhours::capture::disable();
+        if (cmd.is("click_text_byte")) {
+            done();
+            afterhours::testing::test_input::simulate_click(x1_, y1_);
+            cmd.consume();
+            return;
+        }
+        phase_ = 1;
+        if (drag)
+            afterhours::testing::press_mouse_at(x1_, y1_);
+        else
+            afterhours::testing::test_input::simulate_click(x1_, y1_);
+        cmd.retry();
     }
 };

@@ -1,0 +1,52 @@
+# The triage family is the odd one: a recorder takes one key, then waits
+# a second for another, so a letter and a sequence are both bindings and
+# the pause is part of the input. Nothing had recorded one -- the switch
+# script only proved the shipped binding survived being turned on. Both
+# commits are read back off the store with expect_triage, because the
+# row's label could redraw from a binding that never landed.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"keyboard"}
+# env: HANABI_TEST_OVERLAY=settings
+wait_frames 16
+mouse_move 700 400
+scroll_wheel 0 -160
+wait_frames 14
+expect_text "Inbox triage"
+click_ui settings_triage_switch_select
+wait_frames 8
+expect_triage select on x
+
+# One key and a pause: the second the recorder waits out is real time,
+# accumulated from frame dt, so the wait has to outlast it.
+click_ui settings_triage_record_select
+wait_frames 6
+expect_text "Press a key..."
+key Z
+wait_frames 6
+expect_text "Z then..."
+wait 1.6
+wait_frames 10
+expect_triage select on z
+expect_no_text "Press a key..."
+
+# Two keys inside the window make a sequence.
+click_ui settings_triage_record_select
+wait_frames 6
+key Y
+wait_frames 6
+expect_text "Y then..."
+key Q
+wait_frames 10
+expect_triage select on "y q"
+expect_no_text "Press a key..."
+
+# Escape cancels mid-sequence, and the sequence it interrupted is not
+# half-stored: the binding is still the one from before.
+click_ui settings_triage_record_select
+wait_frames 6
+key W
+wait_frames 6
+expect_text "W then..."
+key ESCAPE
+wait_frames 10
+expect_no_text "W then..."
+expect_triage select on "y q"

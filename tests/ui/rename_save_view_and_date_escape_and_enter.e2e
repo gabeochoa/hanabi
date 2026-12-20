@@ -1,0 +1,62 @@
+# Rename modes: save this filter as a view, and last active on. Escape
+# keeps the query, a bad date stays in the prompt, Enter confirms both.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
+require_thread t6
+wait_frames 16
+click_ui composer_reply_input
+type "draft keep"
+click_ui sb_search
+wait_frames 6
+type "backfill"
+wait_frames 10
+click_ui sb_save_view
+wait_frames 12
+expect_text "Save this filter as a view"
+expect_focused rename_input
+key CMD+A
+type "Cancelled"
+key ESCAPE
+wait_frames 10
+expect_no_ui rename_input
+expect_input_text sb_search_text "backfill"
+click_ui sb_save_view
+wait_frames 12
+key CMD+A
+set_clipboard Backfills
+key CMD+V
+key ENTER
+wait_frames 16
+expect_input_text sb_search_text ""
+expect_input_text composer_reply_input "draft keep"
+expect_backend_no_message t6 draft keep
+click_text "Home"
+wait_frames 12
+click_ui sb_search_text
+type "shard"
+wait_frames 6
+click_ui sb_search_filter
+wait_frames 6
+click_ui list_menu_choose_date
+wait_frames 8
+expect_text "Last active on"
+type "2026-01-01"
+key ESCAPE
+wait_frames 10
+expect_no_ui rename_input
+expect_input_text sb_search_text "shard"
+click_ui sb_search_filter
+wait_frames 6
+click_ui list_menu_choose_date
+wait_frames 8
+type "2026-13-40"
+key ENTER
+wait_frames 8
+expect_text "Use a date like 2026-10-02."
+expect_input_text rename_input "2026-13-40"
+key CMD+A
+set_clipboard 2026-09-30
+key CMD+V
+key ENTER
+wait_frames 10
+expect_text "shard last_active:2026-09-30"
+expect_input_text composer_reply_input "draft keep"

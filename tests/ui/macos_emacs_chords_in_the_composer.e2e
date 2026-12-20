@@ -1,0 +1,44 @@
+# macOS text chords, not Windows ones: Cmd+A selects all while Ctrl+A is
+# line start, and the Cocoa emacs set edits the composer. The harness
+# holds real Super for CMD+ (vendor key_codes.h), so these are the chords
+# a Mac sends. Red before: Ctrl+A had a select-all twin.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+click_ui composer_reply_input
+type "alpha beta gamma"
+key CMD+A
+expect_selected_text composer_reply_input "alpha beta gamma"
+key CTRL+A
+expect_input_selection composer_reply_input 0 0
+key CTRL+E
+expect_input_selection composer_reply_input 16 16
+key CTRL+B
+expect_input_selection composer_reply_input 15 15
+key CTRL+F
+expect_input_selection composer_reply_input 16 16
+key CTRL+H
+expect_input_text composer_reply_input "alpha beta gamm"
+key CTRL+A
+key CTRL+D
+expect_input_text composer_reply_input "lpha beta gamm"
+key CTRL+E
+key CTRL+W
+expect_input_text composer_reply_input "lpha beta "
+key CTRL+U
+expect_input_text composer_reply_input ""
+type "keep drop this"
+key CTRL+A
+key ALT+RIGHT
+key CTRL+K
+expect_input_text composer_reply_input "keep"
+# Home/End and Cmd arrows are line ends; Option arrows are words.
+key END
+type "er words here"
+key HOME
+expect_input_selection composer_reply_input 0 0
+key CMD+RIGHT
+expect_input_selection composer_reply_input 17 17
+key CMD+LEFT
+key ALT+RIGHT
+key ALT+DELETE
+expect_input_text composer_reply_input "keeper here"

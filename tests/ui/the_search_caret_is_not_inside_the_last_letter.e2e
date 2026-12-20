@@ -18,7 +18,7 @@ expect_caret_aligned sb_search_text
 type "Align HHHHH"
 wait_frames 10
 expect_caret_aligned sb_search_text
-select_all
+key CMD+A
 wait_frames 8
 expect_caret_aligned sb_search_text with_selection
 
@@ -27,17 +27,17 @@ expect_caret_aligned sb_search_text with_selection
 type "café 你好 🚀 HH"
 wait_frames 10
 expect_caret_aligned sb_search_text
-key CTRL+-
+key CMD+-
 wait_frames 12
 click_ui sb_search_text
 wait_frames 6
 expect_caret_aligned sb_search_text
-key CTRL+0
+key CMD+0
 wait_frames 12
 
 # A query far wider than the field, at the end where the scroll rests and
 # back at the start where it lets go.
-select_all
+key CMD+A
 wait_frames 4
 type "scrolling search text scrolling search text scrolling search text scrolling search text scrolling search text scrolling search text scrolling search text scrolling search text"
 wait_frames 12
@@ -47,7 +47,7 @@ wait_frames 10
 expect_caret_aligned sb_search_text
 
 # A click on the glyph edge before a narrow letter landed two bytes late.
-select_all
+key CMD+A
 wait_frames 4
 type "iiiiiiiiiiii"
 wait_frames 10

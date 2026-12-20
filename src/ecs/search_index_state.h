@@ -24,7 +24,9 @@
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <future>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -71,7 +73,7 @@ struct SearchIndexState {
     hanabi::search::MessageIndex index;
     static constexpr std::size_t kReadPerFrame = 8;
 
-    [[nodiscard]] bool reading() const { return cursor_ < queue_.size(); }
+    [[nodiscard]] bool reading() const { return cursor_ < queue_.size() || pendingDisk_; }
     [[nodiscard]] std::size_t pending() const {
         return reading() ? queue_.size() - cursor_ : 0;
     }
@@ -108,54 +110,90 @@ struct SearchIndexState {
             hanabi::prof::Scope _p("search_index.sync");
             sync(sessions, children, revision, child_revision, open, generation);
         }
+        // Indexing runs on a worker, one job at a time, and the frame only
+        // admits what it finished. Both halves used to run here: a live row
+        // landing on a long thread re-tokenised the whole loaded transcript
+        // in the frame that showed it, and the disk queue read and parsed
+        // eight transcripts a frame until it drained. Either one is a scroll
+        // that stops for as long as the work takes, and with three live panes
+        // refetching a second apart they took turns doing it.
+        if (pending_.valid() &&
+            pending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            for (auto& doc : pending_.get())
+                if (!refused_.count(doc.id)) index.put_prepared(std::move(doc));
+            pendingDisk_ = false;
+        }
+        if (pending_.valid()) return;
+
         // Held transcripts are the freshest lines there are; five cached
         // threads and the open panes are cheap to check every frame, and
-        // a signature keeps the check from becoming a reindex.
-        hanabi::prof::Scope _pheld("search_index.held");
-        for (const api::Session* s : held) {
-            if (s == nullptr || s->summary.id.empty()) continue;
-            if (refused_.count(s->summary.id) ||
-                api::session_modes_refuse_storage(s->summary)) {
-                index.erase(s->summary.id);
-                continue;
+        // a signature keeps the check from becoming a reindex. One changed
+        // transcript a job, so a busy worker never queues a backlog of
+        // snapshots that are stale before they run -- the signature stays
+        // unrecorded and the next quiet frame takes the newest copy.
+        {
+            hanabi::prof::Scope _pheld("search_index.held");
+            for (const api::Session* s : held) {
+                if (s == nullptr || s->summary.id.empty()) continue;
+                if (refused_.count(s->summary.id) ||
+                    api::session_modes_refuse_storage(s->summary)) {
+                    index.erase(s->summary.id);
+                    continue;
+                }
+                std::uint64_t sig = s->messages.size() * 1315423911u;
+                if (!s->messages.empty()) {
+                    const api::Message& last = s->messages.back();
+                    sig ^= std::hash<std::string>{}(last.id + last.text);
+                }
+                if (held_[s->summary.id] == sig && sig != 0) continue;
+                held_[s->summary.id] = sig;
+                hanabi::prof::tick("search_index.held_reindex");
+                hanabi::prof::tick("search_index.held_messages", s->messages.size());
+                auto lines = index_lines_of(*s);
+                const auto* doc = index.doc(s->summary.id);
+                // A tail never replaces a fuller digest.
+                if (doc != nullptr && doc->content && s->has_more_older &&
+                    doc->lines.size() > lines.size())
+                    continue;
+                if (lines.empty()) continue;
+                const std::string id = s->summary.id;
+                pending_ = std::async(std::launch::async, [id, lines = std::move(lines)]() mutable {
+                    std::vector<hanabi::search::MessageIndex::Prepared> out;
+                    out.push_back(hanabi::search::MessageIndex::prepare(id, std::move(lines)));
+                    return out;
+                });
+                return;
             }
-            std::uint64_t sig = s->messages.size() * 1315423911u;
-            if (!s->messages.empty()) {
-                const api::Message& last = s->messages.back();
-                sig ^= std::hash<std::string>{}(last.id + last.text);
-            }
-            if (held_[s->summary.id] == sig && sig != 0) continue;
-            held_[s->summary.id] = sig;
-            hanabi::prof::tick("search_index.held_reindex");
-            hanabi::prof::tick("search_index.held_messages", s->messages.size());
-            auto lines = index_lines_of(*s);
-            const auto* doc = index.doc(s->summary.id);
-            // A tail never replaces a fuller digest.
-            if (doc != nullptr && doc->content && s->has_more_older &&
-                doc->lines.size() > lines.size())
-                continue;
-            if (!lines.empty()) index.put(s->summary.id, std::move(lines));
         }
         hanabi::prof::Scope _preads("search_index.reads");
-        for (std::size_t n = 0; n < kReadPerFrame && reading(); ++n) {
+        std::vector<std::string> batch;
+        for (std::size_t n = 0; n < kReadPerFrame && cursor_ < queue_.size(); ++n) {
             hanabi::prof::tick("search_index.disk_reads");
-            const std::string id = queue_[cursor_].first;
-            loaded_[id] = queue_[cursor_].second;
+            loaded_[queue_[cursor_].first] = queue_[cursor_].second;
+            if (!refused_.count(queue_[cursor_].first)) batch.push_back(queue_[cursor_].first);
             ++cursor_;
-            if (refused_.count(id)) continue;
-            std::vector<hanabi::search::IndexLine> lines;
-            bool whole = false;
-            if (auto disk = api::disk_cache::load_transcript(id)) {
-                lines = index_lines_of(*disk);
-                whole = !disk->has_more_older;
-            }
-            if (!whole)
-                if (auto digest = api::disk_cache::load_search_digest(id)) {
-                    auto decoded = hanabi::search::decode_digest(*digest);
-                    if (decoded.size() > lines.size()) lines = std::move(decoded);
-                }
-            if (!lines.empty()) index.put(id, std::move(lines));
         }
+        if (batch.empty()) return;
+        pendingDisk_ = true;
+        pending_ = std::async(std::launch::async, [batch = std::move(batch)] {
+            std::vector<hanabi::search::MessageIndex::Prepared> out;
+            for (const std::string& id : batch) {
+                std::vector<hanabi::search::IndexLine> lines;
+                bool whole = false;
+                if (auto disk = api::disk_cache::load_transcript(id)) {
+                    lines = index_lines_of(*disk);
+                    whole = !disk->has_more_older;
+                }
+                if (!whole)
+                    if (auto digest = api::disk_cache::load_search_digest(id)) {
+                        auto decoded = hanabi::search::decode_digest(*digest);
+                        if (decoded.size() > lines.size()) lines = std::move(decoded);
+                    }
+                if (!lines.empty())
+                    out.push_back(hanabi::search::MessageIndex::prepare(id, std::move(lines)));
+            }
+            return out;
+        });
     }
 
    private:
@@ -225,6 +263,8 @@ struct SearchIndexState {
         for (Candidate& c : candidates) queue_.emplace_back(std::move(c.id), c.head);
     }
 
+    std::future<std::vector<hanabi::search::MessageIndex::Prepared>> pending_;
+    bool pendingDisk_ = false;
     std::vector<std::pair<std::string, std::int64_t>> queue_;
     std::size_t cursor_ = 0;
     std::uint64_t revision_ = 0;

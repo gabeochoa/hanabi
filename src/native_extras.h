@@ -256,27 +256,57 @@ bool native_take_open_new(void);
 bool native_take_clipboard_image(char* out, int cap);
 const char* native_take_clipboard_image_refusal(void);
 
-// Register the app window as a drag destination for supported attachment files.
-// Idempotent; main-thread + an existing window required, so the frame loop installs it on
-// the first windowed frame alongside the hotkey. NEVER call from the headless
-// path. No-op (with a log) if the window is not up yet — call again next frame.
+// Register the app's Metal content view as the one drag destination: file
+// URLs of every kind, plus raw image data. Idempotent; main thread, so the
+// frame loop installs it on the first windowed frame alongside the hotkey.
+// NEVER call from the headless path. A no-op until the Metal window exists --
+// call again next frame, because install searches every window rather than
+// giving up on whichever one happened to be main first.
 void native_filedrop_install(void);
 
-// One-shot: if a supported file was dropped on the window since the last call,
-// writes its path into `out` (UTF-8, NUL-terminated, up to cap-1 bytes) and
-// returns true, then clears. Returns false (leaving out untouched) when
-// nothing is pending. Drops arrive one path per call — a multi-file drop
-// queues them, so a caller that keeps asking until it answers false drains the
-// whole drop.
+// Where a drop let go, in content-view points with a top-left origin -- the
+// space the UI lays out in. `has_location` is false for the picker and the
+// test seam's bare form, which have no pointer to report.
+struct NativeDropPoint {
+    float x = 0.0f;
+    float y = 0.0f;
+    bool has_location = false;
+};
+
+// One-shot: if a file was dropped on the window since the last call, writes
+// its path into `out` (UTF-8, NUL-terminated, up to cap-1 bytes), fills
+// `where` when the caller wants it, and returns true. Returns false when
+// nothing is pending. Every dropped file arrives, supported or not: saying
+// why a file can't go is the composer's job, and it can only do that for a
+// file AppKit was allowed to deliver. Drops arrive one path per call -- a
+// multi-file drop queues them in order, so a caller that keeps asking until
+// it answers false drains the whole drop.
 bool native_dropped_image_pending(void);
 bool native_take_dropped_image(char* out, int cap);
+bool native_take_dropped_file(char* out, int cap, NativeDropPoint* where);
 
-// TEST SEAM. Pushes `path` into the same pending-drop queue a real AppKit drop
-// feeds, so the frame-loop drain + everything downstream of it can be exercised
-// without a hand on a mouse: a drag is not in the widget tree and the scripted
-// harness cannot produce one. main.cpp calls this once when HANABI_DROP_TEST is
-// set. It does NOT simulate AppKit's delivery — that half stays manual.
+// A drag currently over the window, for the highlight the pane under it draws.
+// `supported` says whether anything in it could stage; the highlight can be
+// honest about a drag that will only earn a refusal notice.
+struct NativeDropHover {
+    bool active = false;
+    float x = 0.0f;
+    float y = 0.0f;
+    bool supported = false;
+    int count = 0;
+};
+void native_file_drop_hover(NativeDropHover* out);
+// True once after the hover or the queue changes, so an idle frame loop wakes
+// for a drag entering, moving, leaving or landing -- and for nothing else.
+bool native_file_drop_activity(void);
+
+// TEST SEAMS. Push into the same queue and hover a real AppKit drop feeds, so
+// the frame-loop drain and everything downstream can be exercised without a
+// hand on a mouse. They do NOT simulate AppKit's delivery; that half is
+// tests/unit/test_file_drop_bridge.mm, against sokol's real classes.
 void native_simulate_file_drop(const char* path);
+void native_simulate_file_drop_at(const char* path, float x, float y);
+void native_simulate_file_drop_hover(float x, float y, bool active);
 int native_pick_attachments(void);
 // ---- 6. Native file picker (NSOpenPanel) -----------------------------------
 //

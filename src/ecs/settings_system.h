@@ -339,14 +339,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // takes it.
         if (!ctx.mouse.just_pressed) {
             if (focus.zone == cat::Zone::Search) {
-                // Only the SEARCH grab is one-shot when hosted in a tab.
-                // A sheet may hold the keyboard for as long as it is up --
-                // nothing else is reachable behind it -- but a tab may not:
-                // the other pane's composer is right there and could not be
-                // typed into at all while this re-took the caret every
-                // frame. Keyboard navigation WITHIN the panel (the anchor
-                // branch below) is untouched, or a Tab between rows would
-                // stop moving.
                 // Hosted in a tab, the grab may KEEP the caret but never
                 // TAKE it: re-focusing the field it already owns is what
                 // makes keyboard navigation in the results work, while
@@ -361,7 +353,25 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 if (searchFocusFrames_ > 0) --searchFocusFrames_;
                 if (mayGrab) ctx.set_focus(searchFieldId_);
             } else if (focusAnchor_ != 0) {
-                ctx.set_focus(focusAnchor_);
+                // The row anchor follows the search field's rule: hosted in
+                // a tab it may keep the caret, never take it. It re-focused
+                // its row on every frame that wasn't a press, so a click on
+                // the other pane's composer lasted one frame whenever a
+                // settings row held the anchor. "Keeping" has to include
+                // the row the anchor moved FROM and the search field, or
+                // Tab and the arrows would stop moving within the panel:
+                // those are the focuses Settings itself last owned. A
+                // composer (or anything else outside) isn't one of them,
+                // so the anchor leaves it alone until the reader clicks
+                // back into Settings.
+                const bool holdsIt = ctx.focus_id == focusAnchor_ ||
+                                     ctx.focus_id == lastAnchor_ ||
+                                     ctx.focus_id == searchFieldId_;
+                const bool nobodyHasIt = ctx.focus_id == ctx.ROOT;
+                if (app->settingsHostW <= 0.0f || holdsIt || nobodyHasIt) {
+                    ctx.set_focus(focusAnchor_);
+                    lastAnchor_ = focusAnchor_;
+                }
             }
         }
         focusAnchor_ = 0;
@@ -3893,8 +3903,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_padding(Padding{.top = pixels(6), .right = pixels(8),
                                           .bottom = pixels(6), .left = pixels(8)})
                     .with_debug_name("settings_memory_editor_wrap"));
+            // The pending edit verbs, applied before the widget builds --
+            // the call every edged field and the composer already made.
+            // Without it Cmd+V here queued a paste the next frame dropped.
+            auto memoryEp = mk(box.ent(), 1);
+            if (memoryEp.first.get().has<afterhours::text_input::HasTextAreaState>())
+                edit_actions::apply_pending(
+                    static_cast<int>(memoryEp.first.get().id),
+                    memoryEp.first.get().get<afterhours::text_input::HasTextAreaState>(),
+                    m.draft, edit_actions::app_clipboard());
             auto memoryField = afterhours::ui::imm::text_area(
-                ctx, mk(box.ent(), 1), m.draft,
+                ctx, memoryEp, m.draft,
                 ComponentConfig{}
                     .with_line_height(pixels(18.0f))
                     .with_max_lines(400)
@@ -5901,6 +5920,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     bool wasOpen_ = false;
     int searchFocusFrames_ = 0;
     afterhours::EntityID focusAnchor_ = 0;
+    // The row the anchor last focused, so a keyboard move to the next row
+    // still counts as Settings keeping a caret it already owns.
+    afterhours::EntityID lastAnchor_ = 0;
     afterhours::EntityID searchFieldId_ = 0;
     afterhours::EntityID restoreId_ = 0;
     int restoreFrames_ = 0;

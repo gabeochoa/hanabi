@@ -1,0 +1,86 @@
+# The active reply composer and the one in the non-active split pane
+# each take real editing, and neither leaks into the other. The widget
+# mechanism is covered deeply elsewhere; what breaks per instance is
+# focus acquisition and where the text lands, so every arm here clicks
+# the field first and then reads both drafts back. The names follow the
+# caret, which is why the same field answers to a different name after
+# the click.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0,"theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_SPLIT=t6
+
+require_thread t2
+require_thread t6
+expect_panes t2 t6 0
+
+# Active pane: type, backspace, paste, then a shift-left selection
+# whose direction the caret assertion can see.
+click_ui composer_reply_input
+wait_frames 6
+expect_focused composer_reply_input
+type "left draftx"
+key BACKSPACE
+wait_frames 4
+set_clipboard " pasted"
+key CMD+V
+wait_frames 6
+expect_input_text composer_reply_input "left draft pasted"
+expect_input_text composer_reply_input_other ""
+expect_input_caret composer_reply_input 17
+key SHIFT+LEFT
+wait_frames 4
+key SHIFT+LEFT
+wait_frames 4
+expect_input_caret composer_reply_input 15 anchor=17
+expect_selected_text composer_reply_input "ed"
+expect_caret_aligned composer_reply_input with_selection
+key RIGHT
+wait_frames 4
+
+# Non-active pane: the click itself has to move the caret and the pane.
+click_ui composer_reply_input_other
+wait_frames 8
+expect_panes t2 t6 1
+expect_focused composer_reply_input
+type "right words here"
+key BACKSPACE
+wait_frames 4
+set_clipboard "e"
+key CMD+V
+wait_frames 6
+expect_input_text composer_reply_input "right words here"
+expect_input_text composer_reply_input_other "left draft pasted"
+
+# Mouse selection in that pane: a drag across glyphs, then typing over
+# what it took. A double click takes the word under it.
+drag_text_bytes composer_reply_input 6 11
+wait_frames 8
+expect_selected_text composer_reply_input "words"
+expect_input_caret composer_reply_input 11 anchor=6
+type "terms"
+wait_frames 6
+expect_input_text composer_reply_input "right terms here"
+wait_wall 0.6
+double_click_text_byte composer_reply_input 7
+wait_frames 8
+expect_selected_text composer_reply_input "terms"
+key RIGHT
+wait_frames 4
+
+# Escape arms first and clears second in this pane; the left draft,
+# typed in the other instance, is untouched by either press.
+key ESCAPE
+wait_frames 6
+expect_input_text composer_reply_input "right terms here"
+key ESCAPE
+wait_frames 8
+expect_input_text composer_reply_input ""
+expect_input_text composer_reply_input_other "left draft pasted"
+
+# Enter from here sends to this pane's thread only.
+type "right sends this"
+key ENTER
+wait_frames 60
+expect_backend_message t6 right sends this
+expect_backend_no_message t2 right sends this
+expect_input_text composer_reply_input_other "left draft pasted"

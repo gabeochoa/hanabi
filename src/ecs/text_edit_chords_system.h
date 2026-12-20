@@ -1,43 +1,20 @@
 #pragma once
 
 // ---------------------------------------------------------------------------
-// The editing chords afterhours has no action for.
+// Edit verbs and the chords the key table can't express.
 //
-// The key table (src/input_mapping.h) covers everything the widget itself can
-// carry out: word motion, word delete, line ends, select-all. macOS has one
-// more that the library has no InputAction for at all — Cmd+Backspace, delete
-// from the caret back to the start of the line — and vendor/afterhours is
-// read-only here, so it is hanabi's to do (afterhours_gaps.md #257).
-//
-// HOW IT DOES IT, AND WHY NOT THE OBVIOUS WAY. The obvious way is to erase the
-// text out of the field's state directly, the way the library's own
-// delete_word_before_cursor does. That does not survive the frame. The widget
-// is immediate-mode and re-seeds itself from the std::string it is bound to on
-// every call:
-//
-//     if (s.text() != text) { s.storage.clear(); s.storage.insert(0, text); }
-//
-// An outside system that erases from the state and not from the bound string
-// leaves the two disagreeing, and that line puts the deleted text straight
-// back — with the caret thrown to the end for good measure. It is why
-// escape-to-clear in main_pane_system.h has to clear BOTH, and why doing this
-// generically that way would mean naming every bound string in the app.
-//
-// So this sets the SELECTION and lets the widget do the deleting. A selection
-// is not text, so the re-seed above never fires on it; the widget's own
-// TextBackspace sees a selection and deletes it, pushes the undo snapshot, and
-// writes the result back to the bound string. One consequence worth stating:
-// this must run BEFORE the pane builds its UI, since the widget consumes the
-// same keypress later in the same frame.
-//
-// Cmd+Backspace is deliberately NOT in the key table. An explicit chord on
-// BACKSPACE would claim the key (suppress_permissive_duplicates in
-// input_system.h) and suppress the plain TextBackspace binding — the very one
-// this relies on to perform the delete. So the modifier is read off the key
-// state instead, and reads Ctrl as well as Cmd for the reason keys.h gives.
+// The table (src/input_mapping.h) now binds line kills explicitly, which
+// retired this file's old Cmd+Backspace selection trick: the library gained
+// a default for that chord, so the trick, the default and the bare
+// Backspace all fired on one press and a multiline field lost its newline
+// too. What stays here is routing (who owns copy/cut/paste/undo, including
+// image paste for a real composer only), the word-motion collapse, and
+// vertical caret chords, which move only the caret and selection -- never
+// text, because the widget re-seeds text from its bound string each frame.
 // ---------------------------------------------------------------------------
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "../keys.h"
@@ -66,6 +43,10 @@ inline EditOwner perform(AppComponent& app, EditVerb verb) {
                               : "";
     const bool refused = refusal != nullptr && refusal[0] != '\0';
     const EditOwner owner = owner_for(verb, focus, image || refused);
+    if (std::getenv("HANABI_DBG_EDIT"))
+        std::fprintf(stderr, "[edit] perform verb=%d composer=%d area=%d field=%d entity=%d owner=%d\n",
+                     (int)verb, (int)focus.composer, (int)focus.area, (int)focus.field,
+                     focused_text_entity(), (int)owner);
     switch (owner) {
         case EditOwner::Image:
             if (refused) AttachmentIntakeSystem::refuse(app, refusal);
@@ -147,6 +128,67 @@ struct TextEditChordsSystem : afterhours::System<> {
         area->clear_selection();
     }
 
+    // Vertical caret chords Cocoa gives every field. Cmd+Up/Down are the
+    // document ends (Option+Up/Down stay conversation navigation), and a
+    // plain Up/Down (or
+    // Ctrl+P/N) inside a multiline area moves a source line when there is
+    // one in that direction. WidgetUp/Down stay unbound because the
+    // composer's history walk reads the caret after the widget would have
+    // moved it; here the arrow intent is spent instead, so one press never
+    // moves the caret AND recalls history. At the first/last line the
+    // intent stands and history keeps the key, as it always has.
+    static void vertical_caret(AppComponent& app) {
+        const bool upKey = hanabi::keys::pressed(hanabi::keys::kUp);
+        const bool downKey = hanabi::keys::pressed(hanabi::keys::kDown);
+        const bool ctrlP = hanabi::keys::ctrl_down() && hanabi::keys::pressed(hanabi::keys::kP);
+        const bool ctrlN = hanabi::keys::ctrl_down() && hanabi::keys::pressed(hanabi::keys::kN);
+        const bool up = upKey || ctrlP;
+        const bool down = downKey || ctrlN;
+        if (up == down) return;
+        auto* st = focused_text_field();
+        if (st == nullptr) return;
+        const std::string text = st->text();
+        const size_t caret = std::min(st->cursor_position, text.size());
+        const auto land = [&](size_t to) {
+            if (hanabi::keys::shift_down()) {
+                if (!st->selection_anchor) st->selection_anchor = caret;
+            } else {
+                st->clear_selection();
+            }
+            st->cursor_position = to;
+            afterhours::text_input::reset_blink(*st);
+            app.arrow = ArrowIntent::None;
+            app.arrowDelta = 0;
+        };
+        if ((upKey || downKey) && hanabi::keys::cmd_down() &&
+            !hanabi::keys::ctrl_down() && !hanabi::keys::option_down()) {
+            land(up ? 0 : text.size());
+            return;
+        }
+        // Plain/Shift arrows and Ctrl+P/N: multiline areas only, and never
+        // under the slash menu, which drives its own selection off them.
+        if (focused_text_area() == nullptr || app.slashMenuOpen) return;
+        if (hanabi::keys::cmd_down() || hanabi::keys::option_down()) return;
+        const size_t start = afterhours::text_input::find_line_start(text, caret);
+        const size_t end = afterhours::text_input::find_line_end(text, caret);
+        const size_t column = caret - start;
+        size_t targetStart = 0, targetEnd = 0;
+        if (up) {
+            if (start == 0) return;  // history keeps it
+            targetEnd = start - 1;
+            targetStart = afterhours::text_input::find_line_start(text, targetEnd);
+        } else {
+            if (end >= text.size()) return;
+            targetStart = end + 1;
+            targetEnd = afterhours::text_input::find_line_end(text, targetStart);
+        }
+        size_t to = std::min(targetStart + column, targetEnd);
+        while (to > targetStart && to < text.size() &&
+               (static_cast<unsigned char>(text[to]) & 0xC0) == 0x80)
+            --to;  // don't land inside a UTF-8 sequence
+        land(to);
+    }
+
     void once(float) override {
         if (auto& pending = edit_actions::pending_field_edits(); !pending.verbs.empty()) {
             std::fprintf(stderr, "[edit-actions] %zu field verb(s) for entity %d were not applied last frame (field not built)\n",
@@ -164,28 +206,7 @@ struct TextEditChordsSystem : afterhours::System<> {
             }
         }
         collapse_before_word_motion();
-        if (!hanabi::keys::cmd_or_ctrl_down()) return;
-        if (!hanabi::keys::pressed(hanabi::keys::kBackspace)) return;
-
-        auto* st = focused_text_field();
-        if (!st) return;
-        // A selection already stands in for the range to delete; macOS deletes
-        // it and nothing more.
-        if (st->has_selection()) return;
-
-        const std::string text = st->text();
-        const size_t caret = std::min(st->cursor_position, text.size());
-        if (caret == 0) return;
-
-        // Back to the start of the line, not the start of the field. The two
-        // are the same in a single-line composer; written this way so it stays
-        // right if the field ever grows a second line.
-        const size_t nl = text.rfind('\n', caret - 1);
-        const size_t line_start = (nl == std::string::npos) ? 0 : nl + 1;
-        if (line_start >= caret) return;
-
-        st->selection_anchor = line_start;
-        st->cursor_position = caret;
+        if (app != nullptr) vertical_caret(*app);
     }
 };
 

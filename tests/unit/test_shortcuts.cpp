@@ -211,6 +211,12 @@ static void test_relative_tab_moves_follow_the_reference() {
     CHECK(native_key_equivalent(definition(Command::PreviousTab).shortcut) == "\x19");
     CHECK(native_key_equivalent(definition(Command::CycleTabsForward).shortcut) ==
           "\xef\x9c\x83");
+    // A lowercase equivalent claims the unshifted chord: Copy Conversation
+    // spelled "c" ate plain Cmd+C in a real window.
+    CHECK(native_key_equivalent(definition(Command::CopyConversation).shortcut) == "C");
+    CHECK(native_key_equivalent(Shortcut{afterhours::keys::C, CommandModifier}) == "c");
+    CHECK(native_key_equivalent(Shortcut{afterhours::keys::LEFT_BRACKET,
+                                         static_cast<std::uint8_t>(CommandModifier | ShiftModifier)}) == "{");
 }
 
 static void test_control_tab_is_the_only_commandless_chord() {

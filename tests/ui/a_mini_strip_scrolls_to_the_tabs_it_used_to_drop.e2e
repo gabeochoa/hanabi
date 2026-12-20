@@ -1,0 +1,31 @@
+# A multiplex cell's mini strip scrolls instead of stopping at its
+# right edge. It used to break out of the tab loop there, so a tab past
+# the edge wasn't merely off-screen -- it didn't exist to click, and a
+# selected tab out there stayed invisible. At this width the imported
+# cell holds t1 and t2 in about a hundred pixels, with t2 selected, so
+# the rail has to start scrolled to t2 and then give t1 back on a swipe.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t9"],"active_tab":"t9","theme":"dark"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/import.settings.json HANABI_WIN_W=640 HANABI_WIN_H=620 HANABI_INVERT_SCROLL=1
+
+wait_frames 60
+assert_ui mini_tab_t2 hidden=false
+expect_no_ui mini_tab_t1
+
+mouse_move 260 75
+scroll_wheel -5 0
+wait_frames 6
+assert_ui mini_tab_t1 hidden=false
+click_ui mini_tab_t1
+wait_frames 30
+assert_ui mini_tab_t1 hidden=false
+
+# The far end clamps rather than scrolling into empty space: after far
+# more swipe than the content has, t2 is the tab at the edge.
+mouse_move 260 75
+scroll_wheel 10 0
+wait_frames 6
+assert_ui mini_tab_t2 hidden=false
+scroll_wheel 10 0
+wait_frames 6
+assert_ui mini_tab_t2 hidden=false

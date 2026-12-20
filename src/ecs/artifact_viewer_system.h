@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "../keys.h"
 #include "../native_extras.h"
 #include "../native_menu.h"
 #include "../ui/artifact_document.h"
@@ -874,6 +875,11 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
             app.viewerFindFocusPending = false;
             ctx.set_focus(focusable_field(field.ent()), afterhours::ui::FocusSource::Grab);
         }
+        if (!p.matches.empty() &&
+            field.ent().has<afterhours::text_input::HasTextInputState>() &&
+            field.ent().get<afterhours::text_input::HasTextInputState>().is_focused &&
+            hanabi::keys::pressed(hanabi::keys::kEnter))
+            app.viewerFindStep += hanabi::keys::shift_down() ? -1 : 1;
         std::string tally;
         if (!p.find_query.empty())
             tally = p.matches.empty()

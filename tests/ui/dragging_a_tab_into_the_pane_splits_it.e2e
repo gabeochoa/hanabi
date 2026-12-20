@@ -34,7 +34,7 @@ assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 
 # Merge the panes (the pane that had the keyboard keeps its tab, t6), then
 # drop in the left quarter: the same tab splits to the left.
-key CTRL+BACKSLASH
+key CMD+BACKSLASH
 wait_frames 30
 expect_groups "t2,t6" 0 "t6"
 assert_ui tab_strip x=296 w=796
