@@ -111,7 +111,7 @@ static void test_a_drag_that_goes_back_past_the_start() {
 
 static void test_a_thread_with_nothing_to_scroll() {
     std::printf("test_a_thread_with_nothing_to_scroll\n");
-    // The rail is not drawn in this case (minimap::worth_showing), but the
+    // The rail is not drawn in this case (minimap::rail_shown), but the
     // gesture must not divide by zero if it ever is: a drag over a thread that
     // fits on screen moves nothing at all.
     CHECK(near(mm::scrub_scale(kRailH, 800.0f, 800.0f), 0.0f));

@@ -235,6 +235,34 @@ static void test_the_mark_filter_hides_exactly_what_it_names() {
     CHECK(keys.size() == hanabi::minimap::kAllMarks.size());
 }
 
+// One predicate, and a rail that stays off the scrollbar and inside its
+// pane. The band used to reserve the lane at sixty messages while the rail
+// showed on content alone, the strip overlapped the bar by 2pt, and the
+// marks' hit target ran 3pt past the pane's right edge.
+static void test_the_rail_shows_by_one_rule_and_clears_the_scrollbar() {
+    std::printf("test_the_rail_shows_by_one_rule_and_clears_the_scrollbar\n");
+    // Content past the viewport is the whole content rule, whatever the
+    // message count was: a short cell's short thread earns its rail, and a
+    // long thread that fits doesn't keep one.
+    CHECK(mm::rail_shown(400.0f, 1000.0f, 300.0f));
+    CHECK(!mm::rail_shown(400.0f, 340.0f, 300.0f));
+    CHECK(!mm::rail_shown(400.0f, 1000.0f, 51.0f));
+    // The width floor is where a 16pt gutter and a 120pt column stop
+    // clearing the rail.
+    CHECK(mm::rail_shown(mm::kMinRailPaneW, 1000.0f, 300.0f));
+    CHECK(!mm::rail_shown(mm::kMinRailPaneW - 1.0f, 1000.0f, 300.0f));
+    CHECK(16.0f + 120.0f <= mm::rail_x(mm::kMinRailPaneW));
+
+    for (float paneW : {156.0f, 250.0f, 804.0f}) {
+        const float x = mm::rail_x(paneW);
+        CHECK(x + mm::kRailW <= paneW - mm::kScrollbarW);  // no ticks on the bar
+        const float hitW = 28.0f;
+        const float hitX = x + mm::mark_hit_offset(hitW);
+        CHECK(hitX + hitW == paneW - mm::kScrollbarW);
+        CHECK(hitX < x);  // the extra target is on the reading side
+    }
+}
+
 int main() {
     std::printf("=== minimap mark grouping ===\n");
     test_a_rail_with_room_keeps_one_mark_per_item();
@@ -245,6 +273,7 @@ int main() {
     test_the_tail_is_not_dropped();
     test_nothing_to_map();
     test_the_mark_filter_hides_exactly_what_it_names();
+    test_the_rail_shows_by_one_rule_and_clears_the_scrollbar();
     if (g_failures == 0) {
         std::printf("all passed\n");
         return 0;

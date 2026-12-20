@@ -84,6 +84,28 @@ inline float reading_band(float pane_w, float rail_w = 0.0f) {
     return std::max(0.0f, pane_w - kScrollerLane - rail_w);
 }
 
+// The two overlays a small pane still has to hold inside itself. The
+// loading-older pill was a flat 190pt centred in the pane, which centres to
+// a negative x in a narrower cell; the jump button took a hand-copied 46pt
+// for the transcript's top, so it sat 6pt low normally and drifted further
+// whenever a refusal banner moved that top.
+inline constexpr float kLoadingPillW = 190.0f;
+inline constexpr float kLoadingPillH = 30.0f;
+inline float loading_pill_w(float pane_w) {
+    return std::clamp(pane_w - 16.0f, 0.0f, kLoadingPillW);
+}
+inline float loading_pill_x(float pane_w) {
+    return (pane_w - loading_pill_w(pane_w)) * 0.5f;
+}
+inline constexpr float kJumpButtonD = 30.0f;
+inline float jump_button_x(float pane_w) {
+    return std::max(4.0f, pane_w - kJumpButtonD - 24.0f);
+}
+inline float jump_button_y(float list_top, float list_h) {
+    return std::max(list_top + 4.0f,
+                    list_top + list_h - kJumpButtonD - 14.0f);
+}
+
 inline float lane(float column, double share) {
     return std::floor(column * static_cast<float>(share));
 }

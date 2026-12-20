@@ -1,0 +1,27 @@
+# A reply arriving doesn't hold the reader at the bottom.
+#
+# Streaming used to be a term in the bottom pin outright, which made the
+# follow latch irrelevant for the whole of a local turn: the wheel broke the
+# latch, the pin ignored it, and there was no way to scroll up and reread
+# while the thread was working. A send still arms the latch once, so the turn
+# starts at the bottom; after that the latch is the reader's.
+#
+# NOTE: expect_no_text takes a BARE single word.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig HANABI_THINK_DEMO=1
+
+require_thread rbig
+wait_frames 15
+expect_text "Thinking"
+expect_no_text #0:
+mouse_move 650 400
+wait_frames 5
+scroll_wheel 0 40
+wait_frames 25
+# The jump affordance only draws when the pane isn't following, and the live
+# row has scrolled out of the window.
+assert_ui jump_to_bottom hidden=false
+expect_no_text Thinking
+wait_frames 20
+assert_ui jump_to_bottom hidden=false

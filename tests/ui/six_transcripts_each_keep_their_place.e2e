@@ -1,0 +1,34 @@
+# Six transcripts on screen each keep a ledger, so wheeling one of them up
+# leaves it where the wheel put it.
+#
+# The ledger store held four slots flat -- a split's working set -- and the
+# fifth transcript turned that into a cycle: every pane missed every frame,
+# every ledger came back empty, and an empty ledger anchors its reader at
+# row 0. Against that build this script's wheel lands on question #0, and no
+# amount of wheeling moves the pane off the top. The stress sessions are the
+# long ones in their cycle (sixty turns each), because five short neighbours
+# wouldn't hold slots the way five real transcripts do.
+#
+# The first pane starts at x=50 and runs about 250 wide with the sidebar
+# folded, so 160 is inside it and nowhere near a divider.
+#
+# NOTE: expect_no_text takes a BARE single word.
+#
+# settings: {"window_width":1600,"window_height":900,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_STRESS_SESSIONS=100 HANABI_LAYOUT_FILE=tests/fixtures/layout/six-transcripts.json
+
+wait_frames 80
+require_thread rbig
+expect_text "Here's the breakdown for step 39:"
+expect_no_text #0:
+
+# A short wheel up: far enough to break the latch, nowhere near the top.
+mouse_move 160 400
+wait_frames 5
+scroll_wheel 0 10
+wait_frames 25
+expect_no_text #0:
+assert_ui jump_to_bottom hidden=false
+# And it stays put, frame after frame, while the other five keep rendering.
+wait_frames 25
+expect_no_text #0:

@@ -564,6 +564,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (&pane == &app.panes[i]) return static_cast<int>(i);
         return 0;
     }
+    // This pane's view of a thread (pane_state.h): the ledger, the render
+    // cache and the scroll state all take this key, and nothing the composer
+    // owns does.
+    static std::string view_key(const AppComponent& app, const Pane& pane,
+                                const std::string& id) {
+        return model::transcript_view_key(pane.layoutTabs,
+                                          pane_index(app, pane), id);
+    }
+    static std::string rollup_key(const AppComponent& app, const Pane& pane) {
+        return model::subagent_rollup_key(
+            pane.layoutTabs, pane_index(app, pane),
+            pane.openSession ? pane.openSession->summary.id : std::string());
+    }
 
     // ---- Per-pane widget names (afterhours_gaps.md #147) -------------------
     // A scroll view is reachable from outside this app ONLY by its debug name
@@ -648,8 +661,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // without shifting it. topY = y of the pill's top edge within the pane.
     static void loading_older_pill(UIContext<InputAction>& ctx, Entity& parent,
                                    float paneW, float topY) {
-        const float w = 190.0f, h = 30.0f;
-        const float x = (paneW - w) * 0.5f;
+        const float w = hanabi::transcript::loading_pill_w(paneW);
+        const float h = hanabi::transcript::kLoadingPillH;
+        const float x = hanabi::transcript::loading_pill_x(paneW);
+        if (w < 48.0f) return;  // no room for a pill that says anything
         auto pill = div(ctx, mk(parent, 7400),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(w), pixels(h)})
@@ -685,7 +700,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("loading_older_ring"));
         div(ctx, mk(pill.ent(), 2),
             ComponentConfig{}
-                .with_label("Loading older messages\xe2\x80\xa6")
+                .with_label(w < 170.0f ? "Loading\xe2\x80\xa6"
+                                       : "Loading older messages\xe2\x80\xa6")
                 .with_size(ComponentSize{children(), pixels(16)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
@@ -700,15 +716,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Floating "jump to bottom" button: a small circular down-chevron pinned
     // to the bottom-right of the transcript pane (just above the composer),
     // shown only when the user has scrolled up. Clicking snaps the transcript
-    // scroll to the newest message (sets the scroll entity's offset to its
-    // content end). paneBottomY = the y of the transcript scroll's bottom edge.
+    // scroll to the newest message, placed from the transcript
+    // scroll itself -- its top and height, so a refusal banner can't leave
+    // the button behind. pinnedY is the ledger's exact bottom this frame,
+    // because a sentinel would clamp against last frame's content size.
     static void jump_to_bottom_button(UIContext<InputAction>& ctx,
                                       Entity& parent, Entity& scrollEnt,
                                       AppComponent& app, Pane& pane,
-                                      float paneW, float paneBottomY) {
-        const float d = 30.0f;
-        const float bx = paneW - d - 20.0f;   // right inset
-        const float by = paneBottomY - d - 14.0f;  // sit above the composer
+                                      float paneW, float listTop, float listH,
+                                      float pinnedY) {
+        const float d = hanabi::transcript::kJumpButtonD;
+        const float bx = hanabi::transcript::jump_button_x(paneW);
+        const float by = hanabi::transcript::jump_button_y(listTop, listH);
         auto btn = button(ctx, mk(parent, 7300),
             ComponentConfig{}
                 .with_label(" ")
@@ -739,11 +758,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("jump_to_bottom"));
         if (btn && scrollEnt.has<afterhours::ui::HasScrollView>()) {
             auto& sv = scrollEnt.get<afterhours::ui::HasScrollView>();
-            sv.scroll_offset.y = 1e9f;
-            hanabi::set_scroll_target_y(sv, 1e9f);  // sync (smooth-scroll patch)
-            sv.clamp_scroll();
+            sv.scroll_offset.y = pinnedY;
+            hanabi::set_scroll_target_y(sv, pinnedY);
             model::FollowMemory& latch = seeded_latch(model::pane_states().touch(
-                model::pane_key(pane_index(app, pane), pane.openSession->summary.id)));
+                view_key(app, pane, pane.openSession->summary.id)));
+            latch.follow = true;  // asking for the bottom means following it
             model::note_follow_pinned(latch, sv.scroll_offset.y,
                                       sv.scroll_target.y);
             app.focusedPane = pane_index(app, pane);
@@ -2606,7 +2625,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto& subs = pane.openSession->sub_agents;
         if (subs.empty()) return 0.0f;
         float total = kSubAgentMargin + kSubAgentRowH + kSubAgentMargin;
-        if (app.expandedPiles.count("__subagents__") != 0) {
+        if (app.expandedPiles.count(rollup_key(app, pane)) != 0) {
             const int rows = (chip_count(subs) + 2) / 3;
             total += 6.0f + rows * (kSubAgentChipH + 6.0f);
         }
@@ -2650,7 +2669,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         std::string verdict = blocked ? "blocked"
                               : (done == static_cast<int>(count) ? "done"
                                                                  : "running");
-        const std::string key = "__subagents__";
+        const std::string key = rollup_key(app, pane);
         const bool open = app.expandedPiles.count(key) != 0;
 
         constexpr float kRowH = kSubAgentRowH;
@@ -2859,7 +2878,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // step, a token or a total change: O(cap * (log N + probes)).
     std::vector<hanabi::minimap::Slot> sample_minimap_slots(
         const model::TranscriptLedger& led,
-        const std::vector<api::Message>& msgs, float subH, float totalH,
+        const std::vector<api::Message>& msgs, float leadH, float totalH,
         float railH, std::string_view hiddenMarks, std::size_t& rowsVisited) {
         std::vector<hanabi::minimap::Slot> out;
         const std::size_t n = led.rows();
@@ -2877,7 +2896,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 const auto mark = row_mark(g, msgs[r], static_cast<int>(r));
                 if (hanabi::minimap::mark_hidden(hiddenMarks, mark)) continue;
                 out.push_back(hanabi::minimap::Slot{static_cast<int>(r),
-                                                    subH + led.top_of(r),
+                                                    leadH + led.top_of(r),
                                                     g.total(), mark});
             }
             return out;
@@ -2909,7 +2928,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 }
             }
             if (!any) continue;
-            out.push_back(hanabi::minimap::Slot{static_cast<int>(r0), subH + y0,
+            out.push_back(hanabi::minimap::Slot{static_cast<int>(r0), leadH + y0,
                                                 y1 - y0, best});
         }
         return out;
@@ -2917,29 +2936,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     void minimap_rail(UIContext<InputAction>& ctx, Entity& parent,
                       Entity& scrollEnt, const model::TranscriptLedger& led,
-                      const std::vector<api::Message>& msgs, float subH,
+                      const std::vector<api::Message>& msgs, float leadH,
                       float paneW, float railTopY, float listH, float totalH,
                       float viewH, float scrollY, bool& follow,
                       hanabi::minimap::DragState& drag, model::PaneState& state,
-                      bool itemsChanged) {
+                      bool itemsChanged, bool shown) {
         // A gesture outlives the frame that started it; a rail does not. When
-        // the rail stops being drawn under a held button — the thread shrank
-        // below worth_showing, the reader switched tabs, the pane got narrow —
-        // the state has to go with it, or the next press inherits a drag
-        // nobody started.
-        if (led.rows() == 0 || !Settings::get().get_show_minimap() ||
-            !hanabi::minimap::worth_showing(totalH, viewH) ||
+        // the rail stops being drawn under a held button — the thread shrank,
+        // the reader switched tabs, the pane got narrow — the state has to go
+        // with it, or the next press inherits a drag nobody started.
+        // `shown` is the caller's one predicate, already used to reserve this
+        // lane in the reading band; asking again here with this frame's total
+        // is how the two came to disagree.
+        if (!shown || led.rows() == 0 ||
             !scrollEnt.has<afterhours::ui::HasScrollView>()) {
             drag = {};
             return;
         }
         const float railH = listH - 12.0f;
-        if (railH < 40.0f) {
-            drag = {};
-            return;
-        }
-        const float railX = paneW - hanabi::minimap::kRailW -
-                            hanabi::minimap::kRailInset;
+        const float railX = hanabi::minimap::rail_x(paneW);
         const float railY = railTopY + 6.0f;
 
         auto rail = div(ctx, mk(parent, 7400),
@@ -2991,12 +3006,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             drag.anchorOffset = sv.scroll_offset.y;
         }
         if (drag.live) {
-            const float want = hanabi::minimap::scrub_offset(
-                drag.anchorOffset, ctx.mouse.pos.y - drag.anchorY, railH, viewH,
-                totalH);
+            // Clamped to the real extent, not through clamp_scroll: that
+            // one still holds last frame's content size.
+            const float want = std::min(
+                hanabi::minimap::scrub_offset(drag.anchorOffset,
+                                              ctx.mouse.pos.y - drag.anchorY,
+                                              railH, viewH, totalH),
+                std::max(0.0f, totalH - viewH));
             sv.scroll_offset.y = want;
             hanabi::set_scroll_target_y(sv, want);
-            sv.clamp_scroll();
             // Scrubbing is leaving the bottom, exactly as clicking a mark or
             // scrolling up by hand is: without this the follow-latch drags the
             // view back to the newest message between frames and the drag
@@ -3014,12 +3032,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool rebuildSlots = itemsChanged || !state.minimapSlots ||
                                   state.minimapTotalH != totalH ||
                                   state.minimapRailH != railH ||
-                                  state.minimapLeadH != subH;
+                                  state.minimapLeadH != leadH;
         if (rebuildSlots) {
             std::size_t visited = 0;
             state.minimapSlots =
                 std::make_shared<const std::vector<hanabi::minimap::Slot>>(
-                    sample_minimap_slots(led, msgs, subH, totalH, railH,
+                    sample_minimap_slots(led, msgs, leadH, totalH, railH,
                                          Settings::get().get_minimap_hidden_marks(),
                                          visited));
             hanabi::prof::tick("minimap.slot_rebuild");
@@ -3027,7 +3045,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::prof::gauge("minimap.frame_probes_max", visited);
             state.minimapTotalH = totalH;
             state.minimapRailH = railH;
-            state.minimapLeadH = subH;
+            state.minimapLeadH = leadH;
         } else {
             hanabi::prof::tick("minimap.slot_cache_hit");
         }
@@ -3035,19 +3053,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::gauge("minimap.items", led.rows());
         hanabi::prof::gauge("minimap.marks", slots->size());
 
-        const float markSlop =
-            std::max(0.0f, hanabi::control::kComfortableHitTarget -
-                               hanabi::minimap::kRailW) *
-            0.5f;
+        const float hitW = std::max(hanabi::minimap::kRailW,
+                                    hanabi::control::kComfortableHitTarget);
+        const float markOffset = hanabi::minimap::mark_hit_offset(hitW);
         auto marks = button(ctx, mk(rail.ent(), 901),
             ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{
-                    pixels(std::max(hanabi::minimap::kRailW,
-                                    hanabi::control::kComfortableHitTarget)),
+                    pixels(hitW),
                     pixels(railH)})
                 .with_absolute_position()
-                .with_translate(-markSlop, 0.0f)
+                .with_translate(markOffset, 0.0f)
                 .with_transparent_bg()
                 .with_custom_hover_bg(afterhours::Color{0, 0, 0, 0})
                 .with_cursor(afterhours::ui::CursorType::Pointer)
@@ -3055,7 +3071,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_skip_tabbing(true)
                 .with_on_draw_fg([slots, totalH, hot,
-                                  markSlop](RectangleType r) {
+                                  markOffset](RectangleType r) {
                     for (const auto& slot : *slots) {
                         const float h = hanabi::minimap::slot_h(
                             slot.height, totalH, r.height);
@@ -3063,7 +3079,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         const float y = r.y + hanabi::minimap::slot_h(
                                                   slot.topY, totalH, r.height);
                         hanabi::minimap::draw_mark(
-                            RectangleType{r.x + markSlop, y,
+                            RectangleType{r.x - markOffset, y,
                                           hanabi::minimap::kRailW, h},
                             slot.mark, hot);
                     }
@@ -3082,10 +3098,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (slot.topY > contentY) break;
                 selected = &slot;
             }
-            const float want = std::max(0.0f, selected->topY - 12.0f);
+            const float want = std::clamp(selected->topY - 12.0f, 0.0f,
+                                          std::max(0.0f, totalH - viewH));
             sv.scroll_offset.y = want;
             hanabi::set_scroll_target_y(sv, want);
-            sv.clamp_scroll();
             follow = false;
         }
 
@@ -5011,7 +5027,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (action(7, "", "pane_header_jump", "Jump to start")) {
             pane.scrollTopPending = true;
             seeded_latch(model::pane_states().touch(
-                model::pane_key(pane_index(app, pane), sum.id))).follow = false;
+                view_key(app, pane, sum.id))).follow = false;
         }
     }
 
@@ -5108,17 +5124,34 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // that band with 16pt insets inside it. Solving it against the
         // whole pane and flooring the gutter at 24 put every narrow pane's
         // bubbles 8pt in from where the reference draws them.
-        const float railW = Settings::get().get_show_minimap() &&
-                                    pane.openSession->messages.size() >= 60
-                                ? hanabi::minimap::kRailW + hanabi::minimap::kRailInset
-                                : 0.0f;
+        const float findClearance = pane.findOpen ? 33.0f : 0.0f;
+        // Measured here, RENDERED further down: the rollup is the first thing
+        // in the column, and where row 0 sits under it decides both the
+        // anchor conversions and the rail's real extent.
+        const float subH = sub_agent_panel_height(app, pane);
+        const float ledgerOriginY = kTranscriptScrollPadTop + findClearance + subH;
+        // The rail decision, made once for the frame from last frame's
+        // ledger: the band below reserves its lane and the rail at the end
+        // of the build takes the same answer, so they can't disagree. A
+        // thread's first frame has no ledger and no rail; the next one has
+        // both, which is also the frame its extent is first known.
+        const model::TranscriptLedger* lastLedger =
+            model::transcript_ledgers().peek(
+                view_key(app, pane, pane.openSession->summary.id));
+        const float lastExtent =
+            lastLedger != nullptr && lastLedger->rows() > 0
+                ? ledgerOriginY + lastLedger->total() + lastLedger->slack_below()
+                : 0.0f;
+        const bool railShown = Settings::get().get_show_minimap() &&
+                               hanabi::minimap::rail_shown(paneW, lastExtent, listH);
+        const float railW =
+            railShown ? hanabi::minimap::kRailW + hanabi::minimap::kRailInset : 0.0f;
         const float band = hanabi::transcript::reading_band(paneW, railW);
         const float column = read_column(band);
         const float kReadCol = std::max(40.0f, column - 2.0f * hanabi::transcript::kReadingInsetSide);
         const float gutter = std::max(0.0f, (band - column) * 0.5f) +
                              hanabi::transcript::kReadingInsetSide;
         const float gutterRight = std::max(0.0f, paneW - gutter - kReadCol);
-        const float findClearance = pane.findOpen ? 33.0f : 0.0f;
 
         auto scrollCfg = preset::ScrollPanel()
                 .with_size(ComponentSize{percent(1.0f), pixels(listH)})
@@ -5146,9 +5179,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // reading column clear of the bar's right strip.
         // (scrollbar now drawn by afterhours)
         hanabi::apply_scroll_prefs(scroll.ent());
+        // Is this scroll view's offset this thread's? Asked before the
+        // empty-transcript return below, because an empty thread still
+        // claims the entity and clamps its offset away.
+        const bool foreignScroll = model::scroll_view_is_foreign(
+            pane.lastTranscriptEntity, pane.lastTranscriptThread,
+            static_cast<long long>(scroll.ent().id),
+            pane.openSession->summary.id);
+        pane.lastTranscriptEntity = static_cast<long long>(scroll.ent().id);
+        pane.lastTranscriptThread = pane.openSession->summary.id;
         if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
             auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
-            sv.scrollbar_thickness = pixels(8.0f);
+            sv.scrollbar_thickness = pixels(hanabi::minimap::kScrollbarW);
             theme::Color track = theme::color::to_color(theme::roles().tab_ink);
             track.a = static_cast<unsigned char>(std::lround(0.08 * 255.0));
             sv.scrollbar_track_color = track;
@@ -5211,25 +5253,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The scroll's symmetric gutters (above) already center the reading
         // area to ~720px, so the message column just fills the padded content
         // width. centered_wrap here only stacks the messages (no re-centering).
-        float colW = kReadCol;
-        if (colW < 120.0f) colW = 120.0f;
+        float colW = std::max(kReadCol, 120.0f);
+        // The floor doesn't get to put text under the scrollbar. Cells run
+        // narrower than their 140pt floor once the floors stop fitting, and
+        // a 120pt column behind a 16pt gutter was wider than some of them.
+        colW = std::min(colW, std::max(24.0f, paneW - gutter -
+                                                  hanabi::minimap::kScrollbarW));
         Entity& col = centered_wrap(ctx, scroll.ent(), 7777, colW, colW);
 
         probe_drawn_turns();
         hanabi::text_select::begin_frame();
         render_cache().reset_for_thread(
-            model::pane_key(pane_index(app, pane), pane.openSession->summary.id));
+            view_key(app, pane, pane.openSession->summary.id),
+            app.active_pane_count());
 
-        // Measured here, RENDERED further down: the rollup is the first thing
-        // in the column, but a short thread gets a leading spacer in front of
-        // it, and the spacer's size isn't known until every item is measured.
-        const float subH = sub_agent_panel_height(app, pane);
-        // Where row 0 sits in the scroll view's content: under the view's own
-        // top padding (which afterhours d90db15 counts into the content and
-        // the scroll range, a738f48) and the rollup panel. Every conversion
-        // between the ledger's y and the view's scroll offset goes through
-        // this one number.
-        const float ledgerOriginY = kTranscriptScrollPadTop + findClearance + subH;
+        // ledgerOriginY, above, is where row 0 sits in the scroll view's
+        // content: under the view's own top padding (which afterhours counts
+        // into the content and the scroll range) and the rollup panel. Every
+        // conversion between the ledger's y and the view's scroll offset goes
+        // through that one number.
 
         const bool streamingHere =
             app.streamActive &&
@@ -5285,7 +5327,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // entry we just touched is the most-recently-used one, so the two
         // touch() calls further down cannot evict it.
         model::PaneState& mark =
-            model::pane_states().touch(model::pane_key(pane_index(app, pane), openId0));
+            model::pane_states().touch(view_key(app, pane, openId0));
         const int64_t lastRead = Settings::get().get_last_read(openId0);
         const int64_t readSeq = Settings::get().get_read_seq(openId0);
         // Recomputed when the thread is first seen, and again if messages were
@@ -5322,8 +5364,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         lf.titles_epoch = app.threadTitlesEpoch;
 
         const std::string paneKey =
-            model::pane_key(pane_index(app, pane), pane.openSession->summary.id);
-        model::TranscriptLedger& led = model::transcript_ledgers().slot(paneKey);
+            view_key(app, pane, pane.openSession->summary.id);
+        model::TranscriptLedger& led =
+            model::transcript_ledgers().slot(paneKey, app.active_pane_count());
         led.counters().reset();
 
         // The reader's place, read off LAST frame's scroll against LAST
@@ -5334,7 +5377,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
             const auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
             scrollYIn = sv.scroll_offset.y;
-            if (sv.viewport_or_zero().y > 1.0f) viewH = sv.viewport_or_zero().y;
+            // A foreign view's viewport is its neighbour's too; the list
+            // height this frame solved is the honest one.
+            if (!foreignScroll && sv.viewport_or_zero().y > 1.0f)
+                viewH = sv.viewport_or_zero().y;
         }
         const auto id_of = [&](std::size_t i) -> std::string {
             const api::Message& m = msgs[i];
@@ -5343,10 +5389,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             return "i" + std::to_string(i);
         };
         // Ledger space starts under the sub-agent rollup: a scroll inside the
-        // rollup is a negative offset into row 0, never clamped away.
-        model::Anchor anchor = led.rows() == 0
-                                   ? model::Anchor{}
-                                   : led.anchor_at(scrollYIn - ledgerOriginY, id_of);
+        // rollup is a negative offset into row 0, never clamped away. A
+        // foreign scroll view seeds from this view's parked anchor instead
+        // of from pixels another thread left behind; with nothing parked
+        // the anchor is empty and a first open's pin decides.
+        model::Anchor anchor = foreignScroll
+                                   ? (mark.haveParkedAnchor ? mark.parkedAnchor
+                                                            : model::Anchor{})
+                                   : led.rows() == 0
+                                         ? model::Anchor{}
+                                         : led.anchor_at(scrollYIn - ledgerOriginY);
 
         // Whether a Tool-role message is one the pile loop absorbs: the
         // sequential build consumed spawn, delivery, compaction and one-line
@@ -5562,7 +5614,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const std::string openId = pane.openSession->summary.id;
         if (pane.anchorPending == openId) pane.anchorPending.clear();
 
-        float scrollY = scrollYIn;
+        float scrollY = foreignScroll
+                            ? ledgerOriginY + led.scroll_for(anchor, viewH)
+                            : scrollYIn;
         float totalH = subH + led.total();
         if (compactingHere) totalH += compaction_row_height();
         bool s_scrollOverride = false;  // a jump or key replaced the anchor
@@ -5613,15 +5667,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         //   * A thread opened for the FIRST time (new tab) lands at the bottom
         //     (newest message). This is driven by pane.scrollBottomPending, set
         //     ONLY in the new-tab open path (switching to an already-open tab
-        //     does NOT set it, so that tab keeps its scroll position).
-        //   * While a thread is streaming here, or the user is already AT the
-        //     bottom, keep them pinned as new messages arrive.
+        //     does NOT set it; that tab seeds from its parked anchor).
+        //   * While the reader is following the bottom, keep them pinned as
+        //     new messages arrive. A send starting arms that latch once; the
+        //     stream itself doesn't hold it.
         //   * If the user scrolled UP, leave their position alone.
-        // scrollBottomPending is cleared only once we've actually pinned
-        // against REAL laid-out content (content_size known) — the first render
-        // frame after an open has no content_size yet, so clearing on frame 0
-        // would clamp 1e9 against a stale height and never reach the true
-        // bottom (the old s_bottomedId bug).
+        // scrollBottomPending is cleared only once the content has really
+        // been laid out. The ledger's bottom is exact before that, but the
+        // request costs nothing to hold for the frame, and clearing it late
+        // is what keeps a fast switch from dropping another thread's open.
         const std::string curId = pane.openSession->summary.id;
         const bool wantOpenBottom = (pane.scrollBottomPending == curId);
 
@@ -5642,11 +5696,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // header has the full account; the short version is that the mouse
         // wheel moved a thread exactly zero pixels.
         //
-        // Keyed PER SESSION (not a single static) so split-view can render two
+        // Keyed per view (not a single static) so split-view can render two
         // transcripts in one frame without their follow/scroll state clobbering
-        // each other. Each pane's curId indexes its own latch.
+        // each other, duplicates included.
         model::PaneState& mem =
-            model::pane_states().touch(model::pane_key(pane_index(app, pane), curId));
+            model::pane_states().touch(view_key(app, pane, curId));
         model::FollowMemory& latch = seeded_latch(mem);
         // A reference, because the minimap rail below is handed the latch and
         // breaks it when a drag scrubs backwards.
@@ -5655,7 +5709,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float contentH = totalH;
         bool contentLaidOut = false;
         bool nearEnd = true;
-        if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
+        if (foreignScroll) {
+            // The latch doesn't step against another thread's offset, target
+            // or content size: any of the three could break or re-arm it for
+            // a gesture this reader never made. Its previous frame resets,
+            // and near-the-end is read off the ledger that was just synced.
+            latch.prevOffset = latch.prevTarget = latch.prevMaxScroll = -1.0f;
+            curOffset = scrollY;
+            contentH = ledgerOriginY + led.total() + led.slack_below();
+            nearEnd = curOffset + viewH >= contentH - model::kFollowRearmPx;
+        } else if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
             const auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
             curOffset = sv.scroll_offset.y;
             if (sv.content_size.y > 1.0f) {
@@ -5701,7 +5764,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     // Handled by the bottom pin below (the latch re-arms).
                 } else {
                     const float want = jumpTop ? 0.0f : sv.scroll_offset.y + delta;
-                    anchor = led.anchor_at(want - ledgerOriginY, id_of);
+                    anchor = led.anchor_at(want - ledgerOriginY);
                     s_scrollOverride = true;
                 }
                 // Scrolling up by hand means "stop following the bottom", the
@@ -5718,7 +5781,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             std::vector<std::int64_t> stamps;
             stamps.reserve(msgs.size());
             for (const auto& m : msgs) stamps.push_back(m.created_at);
-            const auto here = led.anchor_at(curOffset - ledgerOriginY, id_of);
+            const auto here = led.anchor_at(curOffset - ledgerOriginY);
             const auto target = hanabi::day_jump::target(
                 stamps, static_cast<int>(here.row), delta, [](std::int64_t at) {
                     const std::time_t t = static_cast<std::time_t>(at);
@@ -5737,14 +5800,27 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
 
-        // Pin to bottom on a first-open, while streaming here, or whenever the
-        // follow-latch is engaged (user hasn't scrolled up).
+        // An explicit scroll also breaks the latch here, rather than leaving
+        // next frame's step to infer it from the offset drop: that step
+        // refuses to break on a shrinking thread, and measuring the rows at
+        // the top of a jump can shrink the total by more than the jitter
+        // band. The pane then pinned itself back to the bottom one frame
+        // after Jump to Start had apparently worked.
+        if (s_scrollOverride) s_follow = false;
+        // The send's rising edge, read in the scroll path rather than the
+        // composer's: this is the frame that knows whether an explicit
+        // scroll replaced the anchor first (follow_latch.h).
+        model::note_streaming(latch, streamingHere,
+                              pane_index(app, pane) == app.streamPaneIndex,
+                              s_scrollOverride);
+        // Pin to bottom on a first-open, or whenever the follow-latch is
+        // engaged (the reader hasn't scrolled up).
         const bool atBottom = s_follow || nearEnd;
         // Find owns the scroll while it is open with a query: the bottom-pin
         // would drag the view back off the match the moment it landed.
         const bool findDriving = pane.findOpen && !findQ.text.empty();
-        const bool pinBottom =
-            !findDriving && (wantOpenBottom || streamingHere || s_follow);
+        const bool pinBottom = model::pin_to_bottom(
+            {findDriving, s_scrollOverride, wantOpenBottom, s_follow});
         if (pinBottom && n > 0) {
             // Following: a BOTTOM anchor on the last row, resolved after the
             // row is measured this frame, so a token that grows it keeps its
@@ -5829,19 +5905,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (scroll.ent().has<afterhours::ui::HasScrollView>() && n > 0) {
             auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
             const float derived = ledgerOriginY + led.scroll_for(anchor, viewH);
-            const float correction = derived - sv.scroll_offset.y;
-            if (pinBottom) {
-                sv.scroll_offset.y = 1e9f;
-                hanabi::set_scroll_target_y(sv, 1e9f);
-                sv.unbuilt_content_size.y = 0.0f;
-            } else if (s_scrollOverride) {
-                sv.scroll_offset.y = derived;
-                hanabi::set_scroll_target_y(sv, derived);
-            } else if (correction != 0.0f) {
-                sv.scroll_offset.y = derived;
-                sv.scroll_target.y += correction;
-            }
-            scrollY = pinBottom ? ledgerOriginY + led.pinned_bottom_top(viewH) : derived;
+            const float pinned = ledgerOriginY + led.pinned_bottom_top(viewH);
+            const model::ScrollWrite write = model::transcript_scroll_write(
+                pinBottom, s_scrollOverride || foreignScroll, derived, pinned,
+                sv.scroll_offset.y,
+                sv.scroll_target.y);
+            sv.scroll_offset.y = write.offset;
+            hanabi::set_scroll_target_y(sv, write.target);
+            if (pinBottom) sv.unbuilt_content_size.y = 0.0f;
+            scrollY = write.offset;
         }
         if (hanabi::mprobe::on())
             for (std::size_t r = win.first; r < win.last; ++r)
@@ -6012,9 +6084,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
         if (pinBottom && scroll.ent().has<afterhours::ui::HasScrollView>()) {
             auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
-            sv.clamp_scroll();
-            // Both fields, so the next frame does not read our own pin back as
-            // a gesture — on either of the two signals the latch watches.
+            // No clamp here: the scroll view still holds last frame's content
+            // size, and the measure pass after this build clamps against the
+            // content this frame laid out. Both fields, so the next frame
+            // does not read our own pin back as a gesture — on either of the two signals the latch watches.
             model::note_follow_pinned(latch, sv.scroll_offset.y,
                                       sv.scroll_target.y);
         }
@@ -6033,11 +6106,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // so does a drag, which writes the scroll on every frame it is held.
         {
             hanabi::prof::Scope _pm("transcript.minimap");
-            minimap_rail(ctx, parent, scroll.ent(), led, msgs, subH, paneW,
-                         listTop, listH, totalH, viewH, scrollY, s_follow,
-                         mem.minimapDrag, mem,
+            // The real extent, in the scroll offset's own space: the pads,
+            // the rollup and the find clearance above the rows, and the
+            // trailing pad below them. The rail used to map the rows alone
+            // against an offset that includes all of it.
+            minimap_rail(ctx, parent, scroll.ent(), led, msgs, ledgerOriginY,
+                         paneW, listTop, listH,
+                         ledgerOriginY + led.total() + led.slack_below(), viewH,
+                         scrollY, s_follow, mem.minimapDrag, mem,
                          led.counters().rows_measured != 0 ||
-                             led.counters().rows_classified != 0);
+                             led.counters().rows_classified != 0,
+                         railShown);
         }
 
         // Floating "jump to bottom" affordance: a small down-chevron pinned to
@@ -6047,7 +6126,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // absolutely positioned, above the scroll content.)
         if (!pinBottom && !atBottom && contentH > viewH + 40.0f) {
             jump_to_bottom_button(ctx, parent, scroll.ent(), app, pane, paneW,
-                                  46.0f + listH);
+                                  listTop, listH,
+                                  ledgerOriginY + led.pinned_bottom_top(viewH));
         }
 
         // Top "loading older" pill: a small centered spinner + caption pinned
@@ -6062,6 +6142,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (pane.findOpen)
             find_bar(ctx, parent, app, pane, paneW, pane.findCount, findQ,
                      refusalH);
+        // Park where this view ended up, after the rail and the jump button
+        // have had their say, so a tab switch or a shifted cell can seed
+        // from the reader's row rather than from a neighbour's pixels.
+        if (n > 0 && scroll.ent().has<afterhours::ui::HasScrollView>()) {
+            mem.parkedAnchor = led.anchor_at(
+                scroll.ent().get<afterhours::ui::HasScrollView>().scroll_offset.y -
+                ledgerOriginY);
+            mem.haveParkedAnchor = true;
+        }
         hanabi::text_select::end_frame(ctx.mouse.just_pressed);
         // (Composer is rendered once at the pane level — not here.)
         (void)canReply;
@@ -9600,12 +9689,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (!app.pane().openSession) return;
                 Settings::get().set_tool_fold(app.pane().openSession->summary.id,
                                               hanabi::fold::to_int(mode));
-                // The sub-agent rollup shares this set but is not a tool row,
-                // so its own disclosure is left exactly as the reader left it.
-                const bool subs = app.expandedPiles.count("__subagents__") != 0;
+                // The sub-agent rollups share this set but aren't tool rows,
+                // so every view's disclosure is left exactly as its reader
+                // left it.
+                std::vector<std::string> rollups;
+                for (const std::string& key : app.expandedPiles)
+                    if (model::is_subagent_rollup_key(key)) rollups.push_back(key);
                 app.expandedPiles.clear();
                 app.collapsedPiles.clear();
-                if (subs) app.expandedPiles.insert("__subagents__");
+                for (const std::string& key : rollups)
+                    app.expandedPiles.insert(key);
                 model::transcript_ledgers().mark_all_dirty();
                 app.foldPopoverOpen = false;
             });
@@ -14874,14 +14967,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const Pane* pane = painting_pane();
         if (pane == nullptr || !pane->openSession) return;
         const std::string& id = pane->openSession->summary.id;
-        for (int paneIndex = 0; paneIndex < 2; ++paneIndex) {
-            const std::string key = model::pane_key(paneIndex, id);
-            if (messageIndex < 0)
-                model::transcript_ledgers().mark_all_dirty();
-            else
-                model::transcript_ledgers().mark_dirty(
-                    key, static_cast<std::size_t>(messageIndex));
+        if (messageIndex < 0) {
+            model::transcript_ledgers().mark_all_dirty();
+            return;
         }
+        // Both views of a duplicated session, however many panes hold it.
+        // The old loop asked pane_key for panes 0 and 1, which was the same
+        // thread key twice and no other pane at all.
+        model::transcript_ledgers().mark_dirty_ending_with(
+            std::string(1, '\x1f') + id,
+            static_cast<std::size_t>(messageIndex));
     }
 
     bool is_folded(const api::Message& m, int index, int lineCount,

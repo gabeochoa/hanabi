@@ -14,8 +14,9 @@
 #      step 5 is that test, and it is why the release happens off the rail.
 #   3. A press that never moves is still a click on the mark it landed on.
 #
-# The rail is at x=1084..1094, y=73..656 at this window size (measured with
-# `assert_ui minimap_rail x=…`), so 1089 is its centre line. Coordinates
+# The rail is at x=1072..1082 at this window size (minimap_navigator.e2e
+# pins it), so 1077 is its centre line -- and not the scrollbar beside it,
+# which is what the old coordinates were actually dragging. Coordinates
 # rather than `click_ui minimap_mark_N` because the runner has no
 # element-addressed press or move — every *_ui input command is a click
 # (afterhours_gaps.md #285).
@@ -37,7 +38,7 @@ require_thread rbig
 expect_no_text #0:
 
 # 1. Press low on the rail. That is a click, and it lands somewhere late.
-mouse_down 1089 650
+mouse_down 1077 630
 wait_frames 8
 expect_no_text #0:
 
@@ -45,11 +46,11 @@ expect_no_text #0:
 #    teleports the cursor and the 6px drag threshold would otherwise swallow a
 #    whole long move. Then a long sweep past the rail's top edge, which the
 #    scroll clamp turns into "the top of the thread".
-mouse_move 1089 620
+mouse_move 1077 600
 wait_frames 4
-mouse_move 1089 300
+mouse_move 1077 300
 wait_frames 6
-mouse_move 1089 5
+mouse_move 1077 5
 wait_frames 12
 expect_text "Follow-up question #0:"
 
@@ -62,12 +63,12 @@ expect_text "Follow-up question #0:"
 
 # 4. The release ENDED it. Sweeping back down the rail with the button up
 #    moves nothing; a latched drag would have scrubbed to the far end.
-mouse_move 1089 650
+mouse_move 1077 630
 wait_frames 14
 expect_text "Follow-up question #0:"
 
 # 5. And a press that never moves is still the click it always was.
-mouse_down 1089 300
+mouse_down 1077 300
 wait_frames 6
 mouse_up
 wait_frames 14

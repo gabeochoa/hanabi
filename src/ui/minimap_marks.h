@@ -92,16 +92,43 @@ inline std::string toggle_mark(std::string_view hidden, Mark mark) {
     return out;
 }
 
-// Rail geometry.
-inline constexpr float kRailW = 10.0f;      // the strip itself
-inline constexpr float kRailInset = 6.0f;   // gap to the pane's right edge
+// Rail geometry. The scrollbar owns the pane's last 8pt, so the rail ends
+// 2pt before it starts: at a 6pt inset the two overlapped, and the marks
+// read as ticks painted on the bar rather than as a map beside it.
+inline constexpr float kRailW = 10.0f;       // the strip itself
+inline constexpr float kScrollbarW = 8.0f;   // the scroll view's own bar
+inline constexpr float kRailInset = kScrollbarW + 2.0f;
 inline constexpr float kDotW = 6.0f;        // a mark's drawn width
 inline constexpr float kMinDotH = 2.0f;     // and its smallest drawn height
 inline constexpr float kMaxDotH = 10.0f;    // and its largest
 
-// A rail is only worth the space when there is something off screen to reach.
-inline bool worth_showing(float contentH, float viewH) {
-    return contentH > viewH + 40.0f;
+inline float rail_x(float paneW) { return paneW - kRailW - kRailInset; }
+
+// Where the marks' hit target starts, relative to the rail. The target is
+// wider than the strip, and centring it ran 3pt past the pane's right edge,
+// where it could take a press meant for the pane next door. The extra width
+// all goes on the reading side instead, and the target stops where the
+// scrollbar starts.
+inline float mark_hit_offset(float hitW) {
+    return kRailW + (kRailInset - kScrollbarW) - hitW;
+}
+
+// Whether the rail shows, as the ONE predicate both halves consult. The
+// reading band used to reserve the rail's lane at sixty messages while the
+// rail itself showed whenever content ran 40pt past the viewport, so a
+// short cell drew a rail over a column that had never made room for it.
+//
+// `contentH` is the scroll view's real extent -- the rows, the rollup and
+// clearances above them, the pads below -- and the caller freezes the answer
+// for the frame, because the band is solved before the ledger syncs and the
+// rail is drawn after it. The width floor is the transcript's own floors:
+// a 16pt gutter and a 120pt column have to clear the rail, or the text runs
+// under it. The height floor is the rail's: listH less its 12pt of air has
+// to leave 40pt to scrub in.
+inline constexpr float kMinRailPaneW = 16.0f + 120.0f + kRailW + kRailInset;
+inline bool rail_shown(float paneW, float contentH, float viewH) {
+    return paneW >= kMinRailPaneW && viewH >= 52.0f &&
+           contentH > viewH + 40.0f;
 }
 
 // The slot height for an item of `itemH` in a transcript of `totalH`, on a

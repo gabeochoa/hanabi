@@ -252,8 +252,8 @@ struct Pane {
     // render pins the scroll to the bottom (newest message) while this matches
     // the open thread, then clears it once the content is laid out and pinned,
     // so a freshly-opened thread lands at the bottom exactly once. Switching
-    // back to an existing tab leaves this empty, so the user's scroll position
-    // in that tab is preserved.
+    // back to an existing tab leaves this empty, and that tab's parked
+    // anchor (PaneState) is what preserves its scroll position.
     std::string scrollBottomPending;
     bool scrollTopPending = false;
 
@@ -397,6 +397,12 @@ struct Pane {
     // Set when the current match changes; the transcript scrolls it into view
     // on the next frame it lays out, then clears this.
     bool findScrollPending = false;
+    // The scroll entity and thread this pane last built a transcript into.
+    // Pane structs travel with their strip when a layout materialises, so
+    // this is the record that can tell a shifted cell from a settled one;
+    // the reader's place itself parks in the view's PaneState.
+    long long lastTranscriptEntity = -1;
+    std::string lastTranscriptThread;
     std::uint64_t transcriptVersion = 1;
     hanabi::find_memo::Memo findMemo;
 
