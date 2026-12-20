@@ -152,10 +152,17 @@ is untraceable and unreported, by design -- never "no processes left". `scripts/
 proves the policy against a stub executable that opens nothing;
 `tests/runner_policy/launch_policy_check.cpp` is the in-process predicate's
 standalone check.
-Every object is its own node with a depfile, cached by content: an edit to a
+Every object is its own node with a depfile, cached by content, and every
+executable that links the same command shares that one node: an edit to a
 header rebuilds exactly the objects that include it, a new commit rebuilds
-only `build_stamp.cpp` (three lines) and relinks, and a no-op `zig build`
-does nothing (about two seconds). Everything that RUNS -- a test,
+only `build_stamp.cpp` (three lines) and relinks, and a no-op build compiles
+nothing. The depfiles name the headers this project owns -- the repo, the
+generated branding header, OpenSSL -- and not the macOS SDK's, which were
+97% of their entries and most of what zig spent a build opening and hashing
+(`scripts/compile_object.py` says why `-MMD` is not the answer here). An
+Xcode or SDK update therefore does not by itself recompile the tree, just as
+it never changed the cache key of the compiler doing the compiling: run
+`make clean` once after one. Everything that RUNS -- a test,
 a gate, a capture -- runs every time it is asked for; nothing is served from
 the cache.
 
@@ -173,8 +180,24 @@ a proof patch). `-Dwerror=false` shows a warning instead of stopping on it --
 a compile's stderr is printed either way -- while you work on it; the suite
 does not accept it.
 
+**After a `git pull`, run `git submodule update --init --recursive`.** A pull
+moves hanabi without moving `vendor/afterhours`, and hanabi is written
+against the commit it pins, so a stale vendor is missing whatever the new
+code calls. The build checks the pin before it compiles anything and stops
+with that command if the two disagree, rather than reporting it as a C++
+error in whichever header happens to want the new API first. Working on the
+library on purpose is not blocked: a dirty vendor at the pin builds with a
+warning, a staged pin bump (`git add vendor/afterhours`) is the new pin, and
+`-Dallow-vendor-mismatch=true` (or `HANABI_ALLOW_VENDOR_MISMATCH=1`) builds
+against whatever is checked out. A tarball or export with no git metadata
+has no pin to check and builds as it is. `zig build check-vendor` runs just
+the check.
+
 Options: `-Dtls=false` for an HTTP-only build with no OpenSSL dependency
-(`-Dtls=true` requires it), `-Dopt=0` for an unoptimised app, `-Dapp-name=`
+(`-Dtls=true` requires it), `-Dopt=0` for an unoptimised app,
+`-Dfull-debug=true` for full DWARF in the optimised app (the default line
+tables still resolve inlined code through `atos`; variables need this, and
+`-Dopt=0` already implies it), `-Dapp-name=`
 `-Dbundle-id=` `-Dexecutable-name=` `-Durl-scheme=` for an alternate identity.
 `make <target>` still works: the makefile is a forwarder to the step of the
 same name (`zig build test` runs `zig build test`).
