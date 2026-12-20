@@ -1,0 +1,107 @@
+# Twelve tabs in a narrow split pane scroll the way every other scroll
+# view in the app does. The strip had its own wheel arithmetic, and it
+# never asked whether the reader uses natural scrolling: on a Mac with
+# that setting on (HANABI_INVERT_SCROLL=1 here, the same override the
+# scroll views honour) a swipe toward the off-screen tabs pushed the
+# offset into its clamp at zero and nothing moved at all. The test
+# machine has natural scrolling off, which is how this stayed green.
+#
+# The arms cover the whole lane, because scroll that's only checked as
+# an offset can still leave clicks behind: horizontal and vertical
+# wheel over the rail, clean clamping at both ends, a click and a close
+# on tabs that started off-screen, and the keyboard bringing a
+# scrolled-away selection back into view.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3","t4","t5","t6","t7","t8","t9","t10","r1","r2","r4"],"active_tab":"t1","tab_layout":{"groups":[{"tabs":["t1"],"kept":[],"selected":"t1"},{"tabs":["t2","t3","t4","t5","t6","t7","t8","t9","t10","r1","r2","r4"],"kept":[],"selected":"t2"}],"active":"t1","axis":"horizontal"},"theme":"dark"}
+# env: HANABI_INVERT_SCROLL=1
+
+require_thread t1
+wait_frames 30
+assert_ui tab_strip_2 x=658 y=20 w=434 h=37
+expect_no_ui tab_t6
+expect_no_ui tab_r4
+
+# A horizontal swipe over the rail reveals the next tabs; the left
+# pane's strip doesn't move with it.
+mouse_move 850 38
+scroll_wheel 1 0
+wait_frames 4
+assert_ui tab_t6 hidden=false
+assert_ui tab_strip x=216
+
+# A vertical wheel over the rail does the same job.
+scroll_wheel 0 1
+wait_frames 4
+assert_ui tab_t7 hidden=false
+expect_no_ui tab_t2
+
+# Far more scroll than the content has clamps at the end: the last tab
+# sits fully inside the rail, and more scrolling doesn't move it into
+# empty space.
+scroll_wheel 20 0
+wait_frames 4
+expect_ui_rel tab_r4 inside tab_strip_2
+assert_ui tab_r4 x=954
+scroll_wheel 20 0
+wait_frames 4
+assert_ui tab_r4 x=954
+
+# The tab you can see is the tab you click: slot arithmetic has to know
+# the offset, or this press lands on whichever tab owns the unscrolled
+# slot under the pointer.
+click_ui tab_r4
+wait_frames 30
+expect_panes t1 r4 1
+
+# The keyboard reaches the first tab and the rail brings it back.
+key CMD+1
+wait_frames 30
+expect_panes t1 t2 1
+expect_ui_rel tab_active inside tab_strip_2
+
+# And the last slot brings the far end back with it.
+key CMD+9
+wait_frames 30
+expect_panes t1 r4 1
+expect_ui_rel tab_active inside tab_strip_2
+
+# The other end clamps too, with no empty space before the first tab.
+mouse_move 850 38
+scroll_wheel -30 0
+wait_frames 4
+assert_ui tab_t3 x=772
+scroll_wheel -30 0
+wait_frames 4
+assert_ui tab_t3 x=772
+
+# A close button after scrolling closes the tab it's drawn on, and a
+# reopened tab comes back into view rather than staying off-screen.
+mouse_move 850 38
+scroll_wheel 30 0
+wait_frames 4
+assert_ui tab_r2 hidden=false
+hover_ui tab_r2
+wait_frames 4
+click_ui tab_close_r2
+wait_frames 30
+expect_tab r2 absent
+key CMD+SHIFT+T
+wait_frames 40
+expect_tab r2 unpinned
+expect_panes t1 r2 1
+expect_ui_rel tab_active inside tab_strip_2
+
+# A drag that starts on a scrolled-in tab reorders that tab. The press
+# sits on the active tab at the rail's far end; unscrolled slot maths
+# would hand the gesture to a tab several slots earlier.
+mouse_down 1000 38
+wait_frames 2
+mouse_move 920 38
+wait_frames 2
+mouse_move 850 38
+wait_frames 2
+mouse_up
+wait_frames 30
+expect_panes t1 r2 1
+assert_ui tab_active x=850
+assert_ui tab_r1 x=954

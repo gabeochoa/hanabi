@@ -1,0 +1,58 @@
+# A click that wobbles six pixels is still a click. The strip latches
+# "dragging" past four horizontal pixels and never lets go, so the
+# release used to treat an ordinary click on the other pane's tab as a
+# reorder onto the slot it already occupied: the pane took focus on the
+# press, but the tab and transcript -- what a person judges by -- never
+# changed. A clean click always worked, which is why this needs a real
+# press, move, and release rather than click_ui for the wobbly arm.
+#
+# The last arm keeps the deliberate rule on the other side: a real drag
+# that lands on another slot reorders and does not switch.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t1","tab_layout":{"groups":[{"tabs":["t1"],"kept":[],"selected":"t1"},{"tabs":["t2","t3"],"kept":[],"selected":"t2"}],"active":"t1","axis":"horizontal"},"theme":"dark"}
+
+require_thread t1
+wait_frames 30
+expect_groups "t1|t2,t3" 0 "t1,t2"
+
+# A clean click on the unfocused pane's unselected tab switches it.
+click_ui tab_t3
+wait_frames 30
+expect_panes t1 t3 1
+
+# Focus the left pane again by its transcript, then click t2 with the
+# pointer drifting six pixels while the button is down. The right strip
+# starts at 658, its run at 667, and two tabs share 384, so t2's centre
+# is about 761.
+click 300 400
+wait_frames 14
+expect_groups "t1|t2,t3" 0 "t1,t3"
+mouse_down 761 38
+wait_frames 2
+mouse_move 767 38
+wait_frames 2
+mouse_up
+wait_frames 30
+expect_panes t1 t2 1
+expect_groups "t1|t2,t3" 1 "t1,t2"
+
+# t2 still carries the global ActiveTab marker after the left pane's
+# body takes focus. Clicking it has to bring the reader back to its
+# pane rather than only keeping a tab they aren't looking at.
+click 300 400
+wait_frames 14
+expect_groups "t1|t2,t3" 0 "t1,t2"
+click_ui tab_t2
+wait_frames 20
+expect_panes t1 t2 1
+
+# A real drag across a slot reorders without switching the selection.
+mouse_down 956 38
+wait_frames 2
+mouse_move 850 38
+wait_frames 2
+mouse_move 760 38
+wait_frames 2
+mouse_up
+wait_frames 30
+expect_groups "t1|t3,t2" 1 "t1,t2"
