@@ -1,0 +1,11 @@
+# A fixture for scripts/harness_gate.sh: leave durable state on disk, the
+# way a real script that sends something does. The kept outbox record is
+# the dangerous kind of leftover, because the next launch restores it on
+# purpose and raises a notice for it. If the runner ever lets two scripts
+# share a home or a cache, leak_b_reader.e2e sees this record and fails.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+
+wait_frames 10
+seed_outbox hanabi:surface/settings planted leak from another script
+expect_outbox hanabi:surface/settings planted leak from another script
