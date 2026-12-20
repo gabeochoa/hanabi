@@ -20,6 +20,11 @@
 #              paint share one space.
 #   target     the pointer in paint space is inside the hot widget's rect --
 #              the widget under the pointer is the widget the UI called hot.
+#   aimed      the pointer in paint space IS the point that was posted, to
+#              a pixel. Agreement and target alone can't see a constant
+#              offset: a pointer shifted by a titlebar is still inside
+#              whatever row it lands on, and both spaces agree about the
+#              wrong place.
 #   did run    at least 3 settled frames were read; zero reads as "did not
 #              run", not as "aligned".
 #
@@ -80,6 +85,14 @@ run_arm() {
     [ "$bad_agree" = 0 ] || { echo "  FAIL agreement: $bad_agree settled frames where the hit-test pointer != the paint pointer"; fail=1; }
     [ "$bad_res" = 0 ] || { echo "  FAIL agreement: $bad_res settled frames where the recorded resolution != the window"; fail=1; }
     [ "$bad_target" = 0 ] || { echo "  FAIL target: $bad_target settled frames where the hot widget is not under the pointer"; fail=1; }
+    local bad_aimed
+    bad_aimed=$(printf '%s\n' "$settled" | awk -v want="$point" '{
+        split(want,w,",");
+        for (i=1;i<=NF;i++) if ($i ~ /^window=/) v=$i;
+        split(substr(v,8),a,",");
+        dx=a[1]-w[1]; dy=a[2]-w[2]; if (dx<0) dx=-dx; if (dy<0) dy=-dy;
+        if (dx>1.0 || dy>1.0) print }' | wc -l | tr -d ' ')
+    [ "$bad_aimed" = 0 ] || { echo "  FAIL aimed: $bad_aimed settled frames where the pointer isn't the posted point $point"; fail=1; }
     if [ "$fail" -ne 0 ]; then
         overall=1
         grep '^\[pointer-probe\]' "$LOG" | tail -3 | sed 's/^/        /'

@@ -215,3 +215,35 @@ Timing percentiles are printed, not gated: the box is shared.
 - `nextDrawable` waits at a new size (up to 30 ms wall on the big scene) are
   CAMetalLayer allocating drawables for the new drawable size on every step;
   not touched here.
+
+## The smoke backdrop, December shell
+
+The shell keyed its smoke texture on the exact window size and a
+half-second clock step, and re-evaluated the whole CPU field on the
+frame thread whenever either moved. Measured on Boulder (M1 Pro,
+1100x760 at 2x, mock t2, the gate's pattern, load average 13-15):
+live frames cost 15.4-16.3 ms of thread CPU each against a 2.25 ms p50
+with the backdrop off, and no drag finished -- the step crossing
+mid-frame destroyed the texture the bed had already queued, so sokol
+aborted at the flush ("view no longer alive"). The same abort landed
+on the first frame whenever startup straddled a step, which is why the
+windowed scripts that survived Aspen died here.
+
+`shell_chrome.h` now decides the texture once per frame, stretches it
+while the size is moving (the draw samples by fraction, so the field
+stays unbroken), and evaluates the next field off the frame thread
+once the size has held still for 150 ms. The same drag then reads
+cpu_p50 2.30-2.56 ms and cpu_p95 4.4-4.8 over three runs, one
+synchronous texture per process, none skipped; the 3,672-message
+fixture reads 2.48 ms p50 without the audit and 3.17 with it. Idle
+frames, which used to pay the full regeneration every half second at
+30-49 ms, read 4.5-7.4 ms. The gate counts `smoke.sync_regen` and
+`smoke.async_regen` and puts an 8 ms ceiling on the typical scene's
+cpu_p50; thread CPU doesn't move with the box's load the way wall
+clock does, so the ceiling is a real one.
+
+Two gate failures on this box aren't the smoke's. The settle check
+lands 10-13 px from the pointer on some runs (AppKit coalescing
+posted drag events under load, #594's slack grown), and `--selftest`
+can't plant its regression any more because the library's same-step
+draw has no opt-out (#626).

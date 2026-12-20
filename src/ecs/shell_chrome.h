@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "../ui/decode_to_fit.h"
 #include "../ui/smoke.h"
 #include "../ui/theme.h"
+#include "../util/prof.h"
 #include "background_pane.h"
 #include "ui_clock.h"
 #include "ui_imports.h"
@@ -50,10 +52,27 @@ inline float strip_height(bool mini = false) {
 
 namespace detail {
 
+struct SmokePixels {
+    std::string key;
+    int w = 0, h = 0;
+    std::vector<unsigned char> pixels;
+};
+
 struct SmokeTexture {
     TextureType tex{};
     int w = 0, h = 0;
     std::string key;
+    // The texture this frame is drawing, decided once. Every draw in a
+    // frame reads the same one, however the clock or the size moves
+    // while the frame is being built.
+    std::uint32_t frame = 0;
+    bool frame_decided = false;
+    // Replaced last frame; destroyed on a later frame, never while a
+    // draw queued against it might still be waiting for the flush.
+    TextureType retired{};
+    std::future<SmokePixels> pending;
+    float last_win_w = 0.0f, last_win_h = 0.0f;
+    double size_changed_at = -1.0;
 };
 
 inline SmokeTexture& smoke_texture() {
@@ -61,13 +80,97 @@ inline SmokeTexture& smoke_texture() {
     return t;
 }
 
+inline SmokePixels make_smoke_pixels(std::string key, float winW, float winH,
+                                     hanabi::smoke::Palette palette,
+                                     double step, std::uint32_t hash) {
+    SmokePixels out;
+    out.key = std::move(key);
+    out.w = std::max(8, static_cast<int>(winW / 3.0f));
+    out.h = std::max(8, static_cast<int>(winH / 3.0f));
+    out.pixels.resize(static_cast<std::size_t>(out.w) * out.h * 4);
+    for (int y = 0; y < out.h; ++y)
+        for (int x = 0; x < out.w; ++x) {
+            const auto c = hanabi::smoke::field(
+                (x + 0.5) * winW / out.w, (y + 0.5) * winH / out.h, winH,
+                palette, step, hash);
+            const theme::Color px = theme::color::to_color(c);
+            const std::size_t at =
+                (static_cast<std::size_t>(y) * out.w + x) * 4;
+            out.pixels[at] = px.r;
+            out.pixels[at + 1] = px.g;
+            out.pixels[at + 2] = px.b;
+            out.pixels[at + 3] = 255;
+        }
+    return out;
+}
+
+inline void install_smoke(SmokeTexture& cache, SmokePixels made) {
+    const hanabi::AutoreleaseFrame pool;
+    TextureType tex = afterhours::metal_texture_detail::load_texture_from_pixels(
+        made.pixels.data(), made.w, made.h);
+    hanabi::decode_to_fit::detail::reject_if_unsamplable(tex);
+    if (tex.img_id == 0) return;
+    if (cache.retired.img_id != 0) afterhours::unload_texture(cache.retired);
+    cache.retired = cache.tex;
+    cache.tex = tex;
+    cache.w = made.w;
+    cache.h = made.h;
+    cache.key = std::move(made.key);
+}
+
 // The smoke at a third of window size, cached. It moves slowly enough
 // that a new texture every half second is motion and not a slideshow,
 // and the capture clock pins it outright in a fixture.
+//
+// Three rules keep it from eating frames, or the process:
+//
+//   One texture per frame. The decision happens on the frame's first
+//   draw and every later draw reuses it. Regenerating mid-frame -- the
+//   half-second step crossing while corners were still being cut --
+//   destroyed the texture the bed had already queued, and sokol
+//   aborted the whole app at the flush ("view no longer alive",
+//   measured on the first frame and inside almost every resize).
+//
+//   No new texture while the size is moving. The existing one
+//   stretches over the new window (draw_field samples by fraction, so
+//   it stays unbroken), and a fresh one is asked for once the size has
+//   held still for a beat. Keying the cache on the exact size used to
+//   re-evaluate the whole CPU field for every pixel of a drag: about
+//   14 ms of a 16 ms live-resize frame.
+//
+//   The field is evaluated off the frame thread. A windowed frame only
+//   ever uploads pixels that are already made; it draws the old smoke
+//   while the next one cooks. The first texture and every headless
+//   capture stay synchronous, because neither has an old texture to
+//   draw or a later frame to catch up in.
 inline TextureType* smoke(float winW, float winH) {
 #if defined(AFTER_HOURS_USE_METAL)
     SmokeTexture& cache = smoke_texture();
+    const std::uint32_t frame =
+        afterhours::graphics::metal_detail::g_frame_index;
+    if (cache.frame_decided && cache.frame == frame)
+        return cache.tex.img_id != 0 ? &cache.tex : nullptr;
+    cache.frame = frame;
+    cache.frame_decided = true;
+    if (cache.retired.img_id != 0) {
+        const hanabi::AutoreleaseFrame pool;
+        afterhours::unload_texture(cache.retired);
+        cache.retired = TextureType{};
+    }
+
     const double now = hanabi::ui_clock::now_seconds();
+    if (cache.pending.valid() &&
+        cache.pending.wait_for(std::chrono::seconds(0)) ==
+            std::future_status::ready) {
+        install_smoke(cache, cache.pending.get());
+        hanabi::prof::tick("smoke.installed");
+    }
+    if (winW != cache.last_win_w || winH != cache.last_win_h) {
+        cache.last_win_w = winW;
+        cache.last_win_h = winH;
+        cache.size_changed_at = now;
+    }
+
     const double step = hanabi::ui_clock::reduce_motion()
                             ? 0.0
                             : std::floor(now * 2.0) / 2.0;
@@ -83,34 +186,28 @@ inline TextureType* smoke(float winW, float winH) {
                             ":" + std::to_string(step) + ":" +
                             (theme::is_dark() ? "d" : "l");
     if (cache.key == key && cache.tex.img_id != 0) return &cache.tex;
-    const int w = std::max(8, static_cast<int>(winW / 3.0f));
-    const int h = std::max(8, static_cast<int>(winH / 3.0f));
+
     const auto& ro = theme::roles();
     const hanabi::smoke::Palette palette{ro.canvas, ro.stripe, ro.tab_ink,
                                          ro.stamp, theme::is_dark()};
     const std::uint32_t hash = hanabi::background::hash_id(thread_id());
-    std::vector<unsigned char> pixels(static_cast<std::size_t>(w) * h * 4);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const auto c = hanabi::smoke::field(
-                (x + 0.5) * winW / w, (y + 0.5) * winH / h, winH, palette,
-                step, hash);
-            const theme::Color out = theme::color::to_color(c);
-            const std::size_t at = (static_cast<std::size_t>(y) * w + x) * 4;
-            pixels[at] = out.r;
-            pixels[at + 1] = out.g;
-            pixels[at + 2] = out.b;
-            pixels[at + 3] = 255;
-        }
-    if (cache.tex.img_id != 0) afterhours::unload_texture(cache.tex);
-    const hanabi::AutoreleaseFrame pool;
-    cache.tex = afterhours::metal_texture_detail::load_texture_from_pixels(
-        pixels.data(), w, h);
-    hanabi::decode_to_fit::detail::reject_if_unsamplable(cache.tex);
-    cache.w = w;
-    cache.h = h;
-    cache.key = key;
-    return cache.tex.img_id != 0 ? &cache.tex : nullptr;
+    if (cache.tex.img_id == 0 || hanabi::ui_clock::headless_run()) {
+        hanabi::prof::tick("smoke.sync_regen");
+        install_smoke(cache,
+                      make_smoke_pixels(key, winW, winH, palette, step, hash));
+        return cache.tex.img_id != 0 ? &cache.tex : nullptr;
+    }
+    // Still moving, or already cooking exactly this: stretch the old one.
+    constexpr double kSizeSettleSeconds = 0.15;
+    if (now - cache.size_changed_at < kSizeSettleSeconds)
+        return &cache.tex;
+    if (cache.pending.valid()) return &cache.tex;
+    hanabi::prof::tick("smoke.async_regen");
+    cache.pending = std::async(std::launch::async, [key, winW, winH, palette,
+                                                    step, hash] {
+        return make_smoke_pixels(key, winW, winH, palette, step, hash);
+    });
+    return &cache.tex;
 #else
     (void)winW;
     (void)winH;

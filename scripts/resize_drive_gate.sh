@@ -43,10 +43,19 @@
 #                 misses a frame (measured, b6d82ef); with it, ~330 hits
 #                 against ~60 misses. Counts, not milliseconds, so it holds
 #                 on a loaded box.
-#   fail closed   a non-zero exit, a missing SUMMARY, or a missing prof table
-#                 is a FAIL, not a skip.
+#   smoke         the backdrop makes its first texture and then stretches
+#                 it for the whole drag (smoke.sync_regen <= 2, a handful of
+#                 async requests at most), and the typical scene's live
+#                 frame CPU stays under a ceiling. Keying the smoke cache
+#                 on the exact size re-evaluated the whole CPU field per
+#                 pixel -- cpu_p50 about 16 ms against 2.3 with the stretch,
+#                 and the half-second step crossing mid-frame aborted the
+#                 app outright -- so the ceiling sits at 8 ms, halfway in
+#                 thread-CPU terms, which a loaded box doesn't move.
+#   fail closed   a non-zero exit, a missing SUMMARY, a missing prof table,
+#                 or a missing smoke counter is a FAIL, not a skip.
 # It also PRINTS the timing percentiles (app frame CPU/wall, inter-frame gap,
-# resize-step gap) for the log, ungated.
+# resize-step gap) for the log; only the smoke ceiling above is gated.
 #
 # Planted control: HANABI_RESIZE_SYNC_DRAW=0 turns off the same-step draw and
 # sizes_skipped goes to 7-24 per 170 steps on this machine (three runs each
@@ -106,12 +115,17 @@ check_scene() {  # name expect_audited(0|1) -> prints, returns 0/1
     mismatch=$(grep -oE 'cache\.natural_mismatch +[0-9]+' "$LOG" | awk '{print $2}'); mismatch=${mismatch:-0}
     interval=$(grep -oE 'cache\.interval_hit +[0-9]+' "$LOG" | awk '{print $2}'); interval=${interval:-0}
     misses=$(grep -oE 'cache\.msgrender_miss +[0-9]+' "$LOG" | awk '{print $2}'); misses=${misses:-0}
+    local smoke_sync smoke_async cpu_p50
+    smoke_sync=$(grep -oE 'smoke\.sync_regen +[0-9]+' "$LOG" | awk '{print $2}')
+    smoke_async=$(grep -oE 'smoke\.async_regen +[0-9]+' "$LOG" | awk '{print $2}'); smoke_async=${smoke_async:-0}
+    cpu_p50=$(field "$summary" cpu_p50)
     printf '  %-14s live_starts=%s live_ends=%s\n' liveness "$starts" "$ends"
     printf '  %-14s frames=%s applied_sizes=%s sizes_skipped=%s same_step_draws=%s\n' progression "$frames" "$notes" "$skipped" "$syncd"
     printf '  %-14s window=%s last_frame=%s settle_frames=%s (pointer left it at 1100x760)\n' settle "$final" "$lastframe" "$settle"
     printf '  %-14s natural_audited=%s natural_mismatch=%s\n' exactness "$audited" "$mismatch"
     printf '  %-14s interval_hits=%s render_misses=%s\n' reuse "$interval" "$misses"
     printf '  %-14s %s\n' timing "$(grep -oE 'cpu_p50=.* gap_max=[^ ]*' <<< "$summary")"
+    printf '  %-14s sync_regen=%s async_regen=%s cpu_p50=%sms\n' smoke "${smoke_sync:-none}" "$smoke_async" "${cpu_p50:-none}"
     printf '  %-14s %s\n' cadence "$(sed 's/\[resize-drive\] CADENCE //' <<< "$cadence")"
     [ "$starts" = 1 ] && [ "$ends" = 1 ] || { echo "  FAIL liveness: AppKit's live resize did not start and end once"; fail=1; }
     [ -n "$notes" ] && [ "$notes" -ge 20 ] || { echo "  FAIL progression: fewer than 20 sizes applied (${notes:-none}) -- the drag did not happen"; fail=1; }
@@ -137,6 +151,12 @@ check_scene() {  # name expect_audited(0|1) -> prints, returns 0/1
     if [ "$want_audited" = 1 ]; then
         [ "$interval" -ge 100 ] || { echo "  FAIL reuse: the fit interval served $interval hits on a fixture whose every assistant turn wraps"; fail=1; }
         [ "$misses" -lt "$interval" ] || { echo "  FAIL reuse: render-cache misses ($misses) are not under interval hits ($interval) -- wrapped messages are re-measuring per step"; fail=1; }
+    fi
+    [ -n "$smoke_sync" ] || { echo "  FAIL smoke: no smoke.sync_regen counter -- the backdrop's cost wasn't measured"; fail=1; }
+    if [ -n "$smoke_sync" ] && [ "$smoke_sync" -gt 2 ]; then echo "  FAIL smoke: $smoke_sync synchronous smoke textures in one drag -- the field is being re-evaluated on the frame thread"; fail=1; fi
+    [ "$smoke_async" -le 6 ] || { echo "  FAIL smoke: $smoke_async async smoke requests in one drag -- the size isn't being allowed to settle"; fail=1; }
+    if [ "$want_audited" = 0 ] && [ -n "$cpu_p50" ]; then
+        awk -v c="$cpu_p50" 'BEGIN { exit !(c > 8.0) }' && { echo "  FAIL smoke: live-resize cpu_p50 ${cpu_p50}ms is over the 8ms ceiling"; fail=1; }
     fi
     return $fail
 }

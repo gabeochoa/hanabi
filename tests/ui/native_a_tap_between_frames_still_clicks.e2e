@@ -1,0 +1,72 @@
+# Every control a person reaches for, tapped rather than held: a sidebar
+# row at literal coordinates, a tab, the pane header's search and its
+# close, the composer and Send, New Chat, Settings, and both tab closes.
+#
+# native_tap posts move + down + up in one batch through NSApp, so both
+# edges arrive before any frame can sample the button's level. That is a
+# trackpad tap, and it is also any ordinary click that lands inside one
+# slow frame. The UI derives its edges from the level on rendered
+# frames, so without the click latch (src/util/click_latch.h) none of
+# these do anything at all -- while injected clicks, and native clicks
+# held across frames, keep passing and hide it. The smoke backdrop stays
+# on (the default), because its frames are the slow ones.
+#
+# The lookup in native_tap_ui only picks the point from the painted
+# rect; the events still enter through AppKit's queue, sokol maps them,
+# and the hit test decides. A wrong mapping lands the tap somewhere
+# else and the assertion after it says so.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 10
+native_mode on
+
+# A sidebar row, by the coordinates it's drawn at.
+native_tap 140 400
+wait_frames 30
+expect_open r7
+
+# Back by the tab itself, then the header control and its close.
+native_tap_ui tab_t2
+wait_frames 20
+expect_open t2
+native_tap_ui pane_header_search
+wait_frames 10
+assert_ui find_bar hidden=false
+native_tap_ui find_close
+wait_frames 10
+expect_no_ui find_bar
+
+# The composer takes the tap and the typing; Send takes a tap too.
+native_tap_ui composer_reply_input
+wait_frames 6
+native_key 0 a
+native_key 11 b
+wait_frames 6
+expect_input_text composer_reply_input "ab"
+native_tap_ui composer_send
+wait_frames 60
+expect_backend_message t2 ab
+
+# New Chat in the brand row -- inside the native titlebar's old band,
+# which the full-size content view now owns.
+native_tap_ui sb_new_chat
+wait_frames 30
+expect_open -
+native_tap_ui tab_t6
+wait_frames 20
+expect_open t6
+
+# Settings from the sidebar footer, closed by its tab's close glyph,
+# then an ordinary tab closed the same way.
+native_tap_ui sb_settings
+wait_frames 30
+assert_ui settings_pane_scroll hidden=false
+native_tap_ui tab_close
+wait_frames 20
+expect_no_ui settings_pane_scroll
+expect_open t6
+native_tap_ui tab_close
+wait_frames 20
+expect_no_ui tab_t6

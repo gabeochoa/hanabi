@@ -1066,6 +1066,12 @@ struct HandleResizeDeferredCommand
 //                              later (so press-activated and release-activated
 //                              widgets both see their edge on a frame)
 //   native_right_click x y
+//   native_tap x y / native_tap_ui <name> / native_tap_text "<text>"
+//                        -- move + down + up in ONE batch, so both edges
+//                           arrive before any frame can sample the button:
+//                           a trackpad tap, or a click inside one slow
+//                           frame. The ordinary native_click holds the
+//                           button across frames and cannot reproduce it.
 //   native_drag_resize dw dh [steps]
 //                           -- drag the bottom-right corner through AppKit's
 //                              tracking loop; the window ends (dw, dh) larger
@@ -1234,7 +1240,8 @@ struct HandleNativeMouseCommand
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
         if (cmd.is_consumed()) return;
-        const bool click = cmd.is("native_click");
+        const bool click = cmd.is("native_click") || cmd.is("native_tap");
+        const bool tap = cmd.is("native_tap");
         const bool rclick = cmd.is("native_right_click");
         const bool move = cmd.is("native_move");
         if (!click && !rclick && !move) return;
@@ -1256,6 +1263,11 @@ struct HandleNativeMouseCommand
                 return;
             }
             hanabi_native_mouse_down(x, y, rclick ? 1 : 0);
+            if (tap) {
+                hanabi_native_mouse_up(x, y, 0);
+                cmd.consume();
+                return;
+            }
             cmd.retry();
             return;
         }
@@ -1295,8 +1307,9 @@ struct HandleNativeClickTargetCommand
         const bool rightByName = cmd.is("native_right_click_ui") || cmd.is("native_right_click_ui_quick");
         const bool rightByText = cmd.is("native_right_click_text");
         const bool rightByLink = cmd.is("native_right_click_link");
-        const bool byName = cmd.is("native_click_ui") || rightByName;
-        const bool byText = cmd.is("native_click_text") || rightByText;
+        const bool tap = cmd.is("native_tap_ui") || cmd.is("native_tap_text");
+        const bool byName = cmd.is("native_click_ui") || cmd.is("native_tap_ui") || rightByName;
+        const bool byText = cmd.is("native_click_text") || cmd.is("native_tap_text") || rightByText;
         if (!byName && !byText && !rightByLink) return;
         const int right = (rightByName || rightByText || rightByLink) ? 1 : 0;
         if (!cmd.has_args(1)) {
@@ -1332,6 +1345,12 @@ struct HandleNativeClickTargetCommand
             target_ = std::make_pair(static_cast<float>(pos->x), static_cast<float>(pos->y));
             hanabi_native_mouse_move(target_->first, target_->second);
             hanabi_native_mouse_down(target_->first, target_->second, right);
+            if (tap) {
+                hanabi_native_mouse_up(target_->first, target_->second, right);
+                target_.reset();
+                cmd.consume();
+                return;
+            }
             if (right && cmd.is("native_right_click_ui_quick")) {
                 // The FAST click: release on the very next frame, so the row's
                 // release-activated hit test (`is_right_click` needs one frame
