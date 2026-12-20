@@ -1,0 +1,41 @@
+# A drop belongs to the pane under the pointer, not to whichever pane had the
+# caret. Every drop used to go to the focused composer, so letting go over
+# the right thread staged the file under the left one -- from where the
+# person was looking, the drop hadn't done anything.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0,"theme":"dark"}
+# env: HANABI_SPLIT=t6
+
+require_thread t2
+require_thread t6
+expect_panes t2 t6 0
+wait_frames 16
+
+# Over the right pane, while the left one has the keyboard. Letting go there
+# chooses that pane, the way clicking it would.
+drop_files_at 850 350 tests/fixtures/attachments/sample.txt
+wait_frames 12
+expect_panes t2 t6 1
+expect_text "sample.txt"
+assert_ui composer_attachments hidden=false
+expect_no_ui composer_attachments_other
+
+# And back the other way: the second file is the left pane's, the first one
+# stays where it was put, and neither composer borrowed the other's chip.
+drop_files_at 420 350 tests/fixtures/attachments/sample.md
+wait_frames 12
+expect_panes t2 t6 0
+expect_text "sample.md"
+expect_text "sample.txt"
+assert_ui composer_attachments hidden=false
+assert_ui composer_attachments_other hidden=false
+
+# The proof that isn't layout: sending from the left pane carries its own
+# file to its own thread, and the right thread gets neither.
+click_ui composer_reply_input
+type "left brief only"
+key ENTER
+wait_frames 55
+expect_backend_message t2 "left brief only"
+expect_backend_attachment t2 sample.md
+expect_backend_no_message t6 "left brief only"
+expect_text "sample.txt"

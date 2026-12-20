@@ -20,7 +20,9 @@
 // ---------------------------------------------------------------------------
 
 #include <cstdlib>
+#include <map>
 #include <string>
+#include <vector>
 
 #include "../api/attachments.h"
 #include "../api/disk_cache.h"
@@ -30,6 +32,7 @@
 #include "components.h"
 #include "keyboard_focus.h"
 #include "pane_state.h"
+#include "shell_layout.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -39,11 +42,11 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         auto* app = find_singleton<AppComponent>();
         if (!app) return;
 
-        // Diagnostic, fires once: HANABI_DROP_TEST=<path> pushes a path into
-        // the same queue AppKit's drop delivers into, so everything below the
-        // drag is reachable from a script. A drag is not in the widget tree
-        // and the injector cannot produce one (afterhours_gaps.md #60 for why
-        // sokol's own drop support is out of reach).
+        // Diagnostic, fires once: HANABI_DROP_TEST=<path> stages a path the
+        // way a drained drop does, so the composer half stays reachable from
+        // a script that only needs files staged. Scripts about the drop
+        // itself use drop_files_at, which carries a point; AppKit's delivery
+        // is held by tests/unit/test_file_drop_bridge.mm.
         if (!dropTestFired_) {
             ++dropTestFrames_;
             if (dropTestFrames_ >= 6) {
@@ -64,11 +67,83 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
 
-        char path[1024];
+        // The hover, resolved to a pane here rather than in the renderer:
+        // this system already decides where a drop lands, and the highlight
+        // has to promise exactly that pane.
+        NativeDropHover hover;
+        native_file_drop_hover(&hover);
+        app->fileDropHoverPane =
+            hover.active ? pane_at(*app, hover.x, hover.y) : -1;
+        app->fileDropHoverSupported = hover.supported;
 
         // A drop is a push: whatever AppKit queued drains in one pass, so a
-        // multi-image drop arrives as a multi-image drop.
-        while (native_take_dropped_image(path, sizeof(path))) add(*app, path);
+        // multi-file drop arrives as one drop. Refusals are collected rather
+        // than written as they happen, because a good file after a refused
+        // one used to clear the notice and the refused file simply wasn't
+        // there, with nothing anywhere saying so.
+        char path[1024];
+        std::map<int, std::string> refusals;
+        NativeDropPoint where;
+        while (native_take_dropped_file(path, sizeof(path), &where)) {
+            const int pane = where.has_location
+                                 ? pane_at(*app, where.x, where.y)
+                                 : app->clamp_pane(app->focusedPane);
+            if (where.has_location && pane != app->clamp_pane(app->focusedPane)) {
+                // Letting go over a pane is choosing it, the way clicking it
+                // is; otherwise the chips land in a composer that isn't the
+                // one with the caret.
+                app->focusedPane = pane;
+                app->paneFocusPending = pane;
+            }
+            if (const std::string why = add_to(*app, pane, path); !why.empty())
+                refusals.emplace(pane, why);
+        }
+        for (const auto& [pane, why] : refusals) {
+            const api::OutgoingTarget target = app->composer_target_for(pane);
+            model::pane_states()
+                .touch(model::pane_key(target.pane_index, target.draft_key))
+                .attachmentNotice = why;
+        }
+    }
+
+    // The pane under a content point, or the focused pane when the point
+    // isn't over a composer-bearing pane at all (the sidebar, a gutter, Home).
+    // The shell frame is rebuilt from the same inputs the main pane uses, so
+    // routing and drawing can't disagree; the smallest leaf wins, which is
+    // what makes a Multiplex cell reachable inside the pane holding it.
+    static int pane_at(const AppComponent& app, float x, float y) {
+        const int focused = app.clamp_pane(app.focusedPane);
+        // Native points are the view's; layout is in logical pixels.
+        x /= hanabi::viewport::scale();
+        y /= hanabi::viewport::scale();
+        auto* layout = find_singleton<LayoutComponent>();
+        const auto* window = app.layoutDocument.live_window();
+        if (app.view != SmartView::Chat || layout == nullptr || window == nullptr)
+            return focused;
+        const auto& ws = layout->workspace;
+        const model::ShellFrame frame = model::shell_frame(
+            app.layoutDocument, *window,
+            model::LayoutRect{ws.x, ws.y, ws.width, ws.height},
+            layout->tabStripHeight);
+        const model::ShellLeaf* best = nullptr;
+        for (const model::ShellLeaf& leaf : frame.leaves) {
+            if (leaf.group_selected || !leaf.rect.contains(x, y)) continue;
+            if (best == nullptr || leaf.rect.area() < best->rect.area()) best = &leaf;
+        }
+        if (best == nullptr) return focused;
+        const int pane = app.clamp_pane(best->pane);
+        // A surface has no composer to stage into. Prefer the focused pane,
+        // then any pane that has one, over filing the drop where no chip can
+        // ever be seen.
+        const auto is_surface = [&app](int i) {
+            return model::is_surface_tab(
+                app.panes[static_cast<std::size_t>(i)].selectedId);
+        };
+        if (!is_surface(pane)) return pane;
+        if (!is_surface(focused)) return focused;
+        for (int i = 0; i < static_cast<int>(app.active_pane_count()); ++i)
+            if (!is_surface(i)) return i;
+        return focused;
     }
 
     static void refuse(AppComponent& app, const char* why) {
@@ -79,7 +154,14 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static void add(AppComponent& app, const char* path) {
-        const api::OutgoingTarget target = app.current_composer_target();
+        (void)add_to(app, app.clamp_pane(app.focusedPane), path);
+    }
+
+    // Stage one file into one pane's composer. Answers the refusal sentence
+    // when it couldn't, having also written it where the composer reads it,
+    // so a batch can put the first refusal back after later successes.
+    static std::string add_to(AppComponent& app, int pane, const char* path) {
+        const api::OutgoingTarget target = app.composer_target_for(pane);
         auto& state = model::pane_states().touch(
             model::pane_key(target.pane_index, target.draft_key));
         const std::string persistedKey = model::persisted_reply_key(
@@ -99,17 +181,17 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         // single notice channel (ecs/composer_notice.h), which has a dismiss.
         if (state.attachments.size() >= api::attachments::kMaxCount) {
             state.attachmentNotice = "A message can carry at most five files.";
-            return;
+            return state.attachmentNotice;
         }
         auto staged = api::attachments::stage(path);
         if (!staged.ok) {
             state.attachmentNotice = staged.error;
-            return;
+            return state.attachmentNotice;
         }
         auto retained = api::disk_cache::retain_attachment(staged.value);
         if (!retained.ok) {
             state.attachmentNotice = retained.error;
-            return;
+            return state.attachmentNotice;
         }
         state.attachments.push_back(std::move(retained.value));
         state.attachmentNotice.clear();
@@ -117,6 +199,7 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
             persistedKey,
             api::disk_cache::Draft{state.replyDraft, state.attachments});
         state.persistedAttachments = state.attachments;
+        return std::string();
     }
 
   private:

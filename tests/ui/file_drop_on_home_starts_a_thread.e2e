@@ -1,0 +1,21 @@
+# Dropping a file on Home stages it in the kickoff composer and the create
+# carries it. The point isn't over any pane there, so this is also the
+# fallback: no pane under the pointer means the focused composer, never a
+# file filed nowhere.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+
+wait_frames 16
+drop_files_at 700 400 tests/fixtures/attachments/sample.png tests/fixtures/attachments/sample.pdf
+wait_frames 12
+expect_text "sample.png"
+expect_text "sample.pdf"
+assert_ui attach_chip_0 hidden=false
+assert_ui attach_chip_1 hidden=false
+
+click_ui composer_reply_input
+type "start from these two"
+click_ui composer_send
+wait_frames 60
+expect_text "start from these two"
+assert_ui message_attachment_0 text="sample.png" hidden=false
+assert_ui message_attachment_1 text="sample.pdf" hidden=false

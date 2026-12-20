@@ -503,6 +503,39 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                 cr.height, composerKickoff, cr.x, cr.y);
             }
         }
+        // A file drag over the window lights the pane it would land in, in
+        // the tab drop preview's own look. Nothing staged a highlight
+        // before, so a drag gave no sign hanabi wanted the file until the
+        // chips appeared -- or didn't.
+        if (app->fileDropHoverPane >= 0) {
+            RectangleType target{layout->workspace.x, layout->workspace.y,
+                                 layout->workspace.width, layout->workspace.height};
+            if (const model::ShellLeaf* leaf =
+                    shellFrame_.leaf_for_pane(app->fileDropHoverPane);
+                chat && leaf != nullptr && !leaf->group_selected)
+                target = RectangleType{static_cast<float>(leaf->rect.x),
+                                       static_cast<float>(leaf->rect.y),
+                                       static_cast<float>(leaf->rect.width),
+                                       static_cast<float>(leaf->rect.height)};
+            const bool supported = app->fileDropHoverSupported;
+            div(ctx, mk(uiRoot, 2791),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(target.width), pixels(target.height)})
+                    .with_absolute_position()
+                    .with_translate(target.x, target.y)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(9)
+                    .with_on_draw_fg([target, supported](RectangleType) {
+                        theme::Color tint =
+                            supported ? theme::accent() : theme::text_secondary();
+                        tint.a = 46;
+                        shell::draw_rounded(target, theme::radius::kWindowFrame, tint);
+                        if (supported)
+                            shell::draw_focus_ring(target, theme::radius::kWindowFrame);
+                    })
+                    .with_debug_name("file_drop_hover"));
+        }
         render_message_menu(ctx, uiRoot, *app);
     }
 

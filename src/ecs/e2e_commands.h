@@ -68,6 +68,8 @@
 #include <string_view>
 #include <unordered_map>
 
+#include <unistd.h>
+
 #include <afterhours/src/plugins/clipboard.h>
 #include "e2e_coord_args.h"
 #include "../api/attachments.h"
@@ -81,6 +83,7 @@
 #include "../native_menu.h"
 #include "../util/capture_clock.h"
 #include "../native_snooze_prompt.h"
+#include "../native_extras.h"
 #include "snooze_store_expect.h"
 #include "tab_keep_flash.h"
 #include "companion_open.h"
@@ -4149,6 +4152,56 @@ struct HandleExpectMockCreateBornSensitiveCommand
     }
 };
 
+// drop_files_at <x> <y> <path...>: let go of those files at that content
+// point, through the same queue AppKit's performDragOperation feeds -- so a
+// script can drop mid-story, onto a named pane, rather than staging files
+// before the first frame the way HANABI_DROP_TEST does. AppKit's own delivery
+// isn't this command's claim; tests/unit/test_file_drop_bridge.mm holds that.
+// drop_hover_at <x> <y> / drop_hover_clear: the drag hovering, and leaving.
+// drop_oversize_at <x> <y>: one text file a byte over the cap, written to a
+// temp directory because a multi-megabyte fixture doesn't belong in the repo.
+struct HandleFileDropCommands : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
+        if (cmd.is_consumed()) return;
+        if (cmd.is("drop_hover_clear")) {
+            native_simulate_file_drop_hover(0.0f, 0.0f, false);
+            cmd.consume();
+            return;
+        }
+        const bool drop = cmd.is("drop_files_at");
+        const bool hover = cmd.is("drop_hover_at");
+        const bool oversize = cmd.is("drop_oversize_at");
+        if (!drop && !hover && !oversize) return;
+        if (!cmd.has_args(drop ? 3 : 2)) {
+            cmd.fail("drop_files_at/drop_hover_at/drop_oversize_at require <x> <y> [path...]");
+            return;
+        }
+        const float x = std::strtof(cmd.arg(0).c_str(), nullptr);
+        const float y = std::strtof(cmd.arg(1).c_str(), nullptr);
+        if (hover) {
+            native_simulate_file_drop_hover(x, y, true);
+            cmd.consume();
+            return;
+        }
+        if (oversize) {
+            std::error_code ec;
+            const std::filesystem::path file =
+                std::filesystem::temp_directory_path(ec) /
+                ("hanabi-e2e-oversize-" + std::to_string(::getpid()) + ".txt");
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.seekp(static_cast<std::streamoff>(api::attachments::kMaxFileBytes));
+            out.put('x');
+            out.close();
+            native_simulate_file_drop_at(file.string().c_str(), x, y);
+            cmd.consume();
+            return;
+        }
+        for (std::size_t i = 2; i < cmd.args.size(); ++i)
+            native_simulate_file_drop_at(cmd.args[i].c_str(), x, y);
+        cmd.consume();
+    }
+};
+
 // press_capture_hotkey [app name...]: the screenshot chord, as if pressed with
 // that app in front (HANABI_TEST_CAPTURE decides what the capture returns).
 struct HandlePressCaptureHotkeyCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
@@ -5976,6 +6029,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectOverlayWriteCommand>());
     sm.register_update_system(std::make_unique<HandleOverlayNegativeCommands>());
     sm.register_update_system(std::make_unique<HandlePressCaptureHotkeyCommand>());
+    sm.register_update_system(std::make_unique<HandleFileDropCommands>());
     sm.register_update_system(std::make_unique<HandleExpectCreateTitleCommand>());
     sm.register_update_system(std::make_unique<HandleExpectDraftContainsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCreateAutocompactCommand>());
