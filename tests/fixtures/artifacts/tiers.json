@@ -1,0 +1,13 @@
+{
+  "run": "2026-12-19",
+  "accounts": 4812,
+  "matched": true,
+  "largest_delta_percent": 0.3,
+  "tiers": [
+    {"name": "Supporter", "accounts": 2104, "largest_delta_percent": 0.1},
+    {"name": "Insider", "accounts": 1928, "largest_delta_percent": 0.3},
+    {"name": "Patron", "accounts": 780, "largest_delta_percent": 0.2}
+  ],
+  "retry": {"attempts": 2, "stops_after": "one retry", "alert": null},
+  "notes": []
+}
