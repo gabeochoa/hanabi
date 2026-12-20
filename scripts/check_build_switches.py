@@ -45,6 +45,8 @@ VARIANTS = {
         "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h", "src/keys.h", "src/main.cpp",
         "src/native_extras.mm", "src/test_hooks.h", "src/ui/accessibility.h", "src/ui/audio_player.h",
         "src/ui/link_detect.h", "src/util/clipboard.h", "src/util/stress.h",
+        # Only the scripted build may plant the click gate's known-bad.
+        "src/util/click_sweep.h",
         "tests/unit/test_clipboard_isolation.cpp", "tests/unit/test_knots.cpp"},
 }
 EXTS = (".h", ".hpp", ".cpp", ".mm", ".m")
