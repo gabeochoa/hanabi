@@ -45,7 +45,7 @@ for s in "${SCRIPTS[@]}"; do
         printf '  %-34s PASS\n' "$name"
         PASS=$((PASS+1))
     else
-        printf '  %-34s FAIL  /tmp/hanabi_uitest_%s.log\n' "$name" "$name"
+        printf '  %-34s FAIL  %s/hanabi_uitest_%s.log\n' "$name" "${HANABI_UI_LOG_DIR:-/tmp}" "$name"
         FAIL=$((FAIL+1))
         FAILED_NAMES="$FAILED_NAMES $name"
     fi

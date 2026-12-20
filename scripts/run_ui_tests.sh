@@ -94,6 +94,13 @@ fi
 
 MANIFEST="${HANABI_UI_MANIFEST:-/tmp/hanabi_uitest_manifest.jsonl}"
 : > "$MANIFEST"
+# Sibling checkouts routinely run this suite at the same time, and an isolated
+# manifest doesn't help if every lane then overwrites the same per-script logs
+# under /tmp: the verdict would be one lane's and the evidence another's.
+# HANABI_UI_LOG_DIR moves the logs with the manifest; the default stays /tmp
+# so the scripts that read a log back by its old path keep working.
+LOG_DIR="${HANABI_UI_LOG_DIR:-/tmp}"
+mkdir -p "$LOG_DIR"
 sha256_of() {
     if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" 2>/dev/null | cut -c1-64
     elif command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" 2>/dev/null | cut -c1-64
@@ -191,7 +198,7 @@ echo "=== scripted UI tests ($DIR) === policy: $POLICY === manifest: $MANIFEST"
 [ -n "$SEED" ] && echo "=== shuffled order, seed $SEED ==="
 for s in "${SCRIPTS[@]}"; do
     name="$(basename "$s" .e2e)"
-    log="/tmp/hanabi_uitest_${name}.log"
+    log="$LOG_DIR/hanabi_uitest_${name}.log"
     script_sha="$(sha256_of "$s")"
 
     env_lines="$(sed -nE 's/^# env:[[:space:]]*//p' "$s")"
