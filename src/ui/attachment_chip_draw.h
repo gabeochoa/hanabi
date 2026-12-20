@@ -48,11 +48,12 @@ inline void draw_icon(Kind kind, float cx, float cy, theme::Color c) {
             line(3.2f, 1.2f, 5.4f, 4.4f);
             return;
         case Kind::Pdf:
+            // An outline page with its lines, in the chip's muted ink.
+            // A filled band made the least important attachment in the
+            // bubble the one with the most contrast.
             page();
-            // The band a PDF reader puts across the foot of its page.
-            afterhours::draw_rectangle(
-                RectangleType{cx - 4.5f * u, cy + 2.4f * u, 9.0f * u, 3.6f * u},
-                c);
+            line(-2.4f, 0.4f, 2.4f, 0.4f);
+            line(-2.4f, 3.0f, 1.2f, 3.0f);
             return;
         case Kind::Text:
             page();

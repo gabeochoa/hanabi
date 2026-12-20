@@ -2682,6 +2682,12 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     // so the settings screen can verify setup. Same async + poll pattern as the
     // transcript/list fetches.
     void drive_settings(AppComponent& app) {
+        // Once a backend is up, its identity read runs on its own: the
+        // reader's name belongs to every transcript, not only to the
+        // settings screen that used to be the one place asking for it.
+        if (app.client && app.settingsState == LoadState::Idle &&
+            !app.settingsPending && app.client->supports_settings())
+            app.requestSettings = true;
         if (app.requestSettings && !app.settingsPending && app.client) {
             app.requestSettings = false;
             if (!app.client->supports_settings()) {

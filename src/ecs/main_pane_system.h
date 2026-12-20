@@ -52,6 +52,7 @@
 #include "../ui/harness_names.h"
 #include "../ui/thinking_tags.h"
 #include "../ui/thinking_elapsed.h"
+#include "../ui/reader_name.h"
 #include "../ui/run_outcome_label.h"
 #include "../ui/tool_clock.h"
 #include "../ui/transcript_metrics.h"
@@ -4092,6 +4093,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // there is no single Puffin constant this equals. The 3 is the difference
     // between the two arithmetics on the frozen frame.
     static constexpr float kRunOutcomeGapTop = 6.0f;
+    // And the air under it. The rule stood 15pt above the next bubble
+    // where the reference leaves 22, so a divider read as a caption on
+    // the turn below it rather than a boundary between two.
+    static constexpr float kRunOutcomeGapBot = 7.0f;
 
     // Every rule hanabi draws inside a transcript: one hairline over the
     // pane ground. The quarter-opacity muted grey this used to carry came
@@ -4146,7 +4151,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_justify_content(JustifyContent::Center)
-                .with_margin(Margin{.top = pixels(kRunOutcomeGapTop)})
+                .with_margin(Margin{.top = pixels(kRunOutcomeGapTop), .bottom = pixels(kRunOutcomeGapBot)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("run_outcome_divider"));
@@ -5536,7 +5541,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                            (msgs[i - 1].role != api::Role::Assistant &&
                             msgs[i - 1].role != api::Role::Tool);
             if (draws_outcome(m, i == n - 1))
-                c.after = kRunOutcomeH + kRunOutcomeGapTop;
+                c.after = kRunOutcomeH + kRunOutcomeGapTop + kRunOutcomeGapBot;
             return c;
         };
         const auto measure = [&](std::size_t idx) -> model::RowMeasure {
@@ -5573,7 +5578,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         : event_row_height();
                     r.validLo=colW; r.validHi=colW; break;
                 case model::RowGeom::RunOutcome:
-                    r.h = kRunOutcomeH + kRunOutcomeGapTop;
+                    r.h = kRunOutcomeH + kRunOutcomeGapTop + kRunOutcomeGapBot;
                     break;
                 case model::RowGeom::Thinking:
                     r.h = thinking_height(app, m, i, colW);
@@ -14090,17 +14095,43 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return !local.empty() && hanabi::inline_image::available(local) ? local
                                                                           : std::string{};
     }
-    static float attachment_stack_h(const std::vector<api::Attachment>& all) {
-        float h = 0.0f;
+    // The room inside a bubble that isn't a label's. The bubble pads 6
+    // and a label insets 6 more, so words start 12 from the edge; a
+    // picture and a chip have to start there too, and stop 12 short of
+    // the far edge, or they hang out of the column the words keep to.
+    static float attachment_room(float textW) {
+        return std::max(0.0f, textW - 2.0f * kLabelInsetX);
+    }
+    static hanabi::attachment_chip::PictureSize attachment_picture_size(
+        const std::string& picture, float textW) {
+        float nw = 0.0f, nh = 0.0f;
+        hanabi::inline_image::natural_size(picture, nw, nh);
+        return hanabi::attachment_chip::picture_size(nw, nh,
+                                                     attachment_room(textW));
+    }
+    static bool has_attachment_picture(const std::vector<api::Attachment>& all) {
         for (const auto& a : all)
+            if (!attachment_picture(a).empty()) return true;
+        return false;
+    }
+    static float attachment_stack_h(const std::vector<api::Attachment>& all,
+                                    float textW) {
+        float h = 0.0f;
+        for (const auto& a : all) {
+            const std::string picture = attachment_picture(a);
             h += hanabi::attachment_chip::kStackGap +
-                 hanabi::attachment_chip::chip_h(!attachment_picture(a).empty());
+                 (picture.empty()
+                      ? hanabi::attachment_chip::kChipH
+                      : attachment_picture_size(picture, textW).h);
+        }
         return h;
     }
-    // One chip per file, the same on both sides of the conversation. The
-    // name is measured at the size it draws at, an image shows itself when
-    // this Mac has the bytes, and a click opens what it can: the local file
-    // where there is one, the durable file in the web app otherwise.
+    // What the bubble holds, the same on both sides of the conversation.
+    // A picture this Mac has stands in the bubble at up to 260pt wide,
+    // with rounded corners and no filename; everything else is a quiet
+    // one-line chip in the stamp ink. A click opens what it can: the
+    // local file where there is one, the durable file in the web app
+    // otherwise.
     void render_attachment_chips(UIContext<InputAction>& ctx, Entity& parent,
                                  const std::vector<api::Attachment>& all,
                                  float available, bool user) {
@@ -14108,31 +14139,59 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const theme::Color ground = theme::over_opacity(
             theme::roles().canvas,
             user ? theme::roles().user : theme::roles().bot, 0.40);
-        const theme::Color ink = theme::color::to_color(
-            user ? theme::roles().user_ink : theme::roles().bot_ink);
+        const theme::Color ink = theme::color::to_color(theme::roles().stamp);
+        const float room = attachment_room(available);
         for (std::size_t i = 0; i < all.size(); ++i) {
             const api::Attachment& a = all[i];
             const std::string picture = attachment_picture(a);
-            const bool thumb = !picture.empty();
             const chip::Kind kind = chip::kind_of(a.name, a.media_type);
+            const std::string route = chip::view_path(a.file_id);
+            const std::string opens = !a.path.empty() ? chip::file_url(a.path)
+                                      : !route.empty() ? md_web_base() + route
+                                                       : std::string{};
+            if (!picture.empty()) {
+                const auto size = attachment_picture_size(picture, available);
+                auto cfg = ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(size.w), pixels(size.h)})
+                    .with_margin(Margin{.top = pixels(chip::kStackGap),
+                                        .left = pixels(kLabelInsetX)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_on_draw_fg([picture](RectangleType r) {
+                        hanabi::inline_image::draw_rounded(
+                            picture, r.x, r.y, r.width, r.height,
+                            chip::kPictureRadius);
+                    })
+                    .with_debug_name("message_attachment_picture_" +
+                                     std::to_string(i));
+                if (!opens.empty())
+                    cfg = cfg.with_cursor(afterhours::ui::CursorType::Pointer);
+                auto row = div(ctx, mk(parent, 40 + static_cast<int>(i)), cfg);
+                if (!opens.empty()) {
+                    row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+                        [](Entity&) {});
+                    if (row.ent().get<afterhours::ui::HasClickListener>().down)
+                        hanabi::links::open(opens);
+                }
+                hanabi::a11y::set_name(row.ent(), a.name);
+                continue;
+            }
             const float w = chip::chip_w(
-                theme::text_px(a.name, caption_px(11.0f)), available, thumb);
-            const float h = chip::chip_h(thumb);
+                theme::text_px(a.name, caption_px(11.0f)), room, false);
+            const float h = chip::kChipH;
             auto cfg = ComponentConfig{}
                 .with_size(ComponentSize{pixels(w), pixels(h)})
-                .with_margin(Margin{.top = pixels(chip::kStackGap)})
+                .with_margin(Margin{.top = pixels(chip::kStackGap),
+                                    .left = pixels(kLabelInsetX)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.right = pixels(chip::kPadR),
                                       .left = pixels(chip::kPadL)})
                 .with_custom_background(ground)
-                .with_corner_radius(thumb ? 8.0f : h * 0.5f)
+                .with_corner_radius(h * 0.5f)
                 .with_debug_name("message_attachment_chip_" + std::to_string(i));
-            const std::string route = chip::view_path(a.file_id);
-            const std::string opens = !a.path.empty() ? chip::file_url(a.path)
-                                      : !route.empty() ? md_web_base() + route
-                                                       : std::string{};
             if (!opens.empty()) {
                 cfg = cfg.with_cursor(afterhours::ui::CursorType::Pointer)
                           .with_custom_hover_bg(theme::hover_over(ground));
@@ -14145,48 +14204,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     hanabi::links::open(opens);
             }
             hanabi::a11y::set_name(row.ent(), a.name);
-            if (thumb) {
-                div(ctx, mk(row.ent(), 1),
-                    ComponentConfig{}
-                        .with_label(" ")
-                        .with_size(ComponentSize{pixels(chip::kThumbW),
-                                                 pixels(chip::kThumbH)})
-                        .with_margin(Margin{.right = pixels(chip::kGap)})
-                        .with_transparent_bg()
-                        .with_roundness(0.0f)
-                        .with_on_draw_fg([picture](RectangleType r) {
-                            float nw = 0.0f, nh = 0.0f;
-                            hanabi::inline_image::natural_size(picture, nw, nh);
-                            if (nw <= 0.0f || nh <= 0.0f) return;
-                            const float k = std::min(r.width / nw, r.height / nh);
-                            const float dw = nw * k, dh = nh * k;
-                            hanabi::inline_image::draw(
-                                picture, r.x + (r.width - dw) * 0.5f,
-                                r.y + (r.height - dh) * 0.5f, dw, dh);
-                        })
-                        .with_debug_name("message_attachment_thumb_" +
-                                         std::to_string(i)));
-            } else {
-                div(ctx, mk(row.ent(), 1),
-                    ComponentConfig{}
-                        .with_label(" ")
-                        .with_size(ComponentSize{pixels(chip::kIconW),
-                                                 pixels(chip::kIconW)})
-                        .with_margin(Margin{.right = pixels(chip::kGap)})
-                        .with_transparent_bg()
-                        .with_roundness(0.0f)
-                        .with_on_draw_fg([kind, ink](RectangleType r) {
-                            hanabi::attachment_chip::draw_icon(
-                                kind, r.x + r.width * 0.5f,
-                                r.y + r.height * 0.5f, ink);
-                        })
-                        .with_debug_name(std::string("message_attachment_icon_") +
-                                         chip::name_of(kind)));
-            }
+            div(ctx, mk(row.ent(), 1),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(chip::kIconW),
+                                             pixels(chip::kIconW)})
+                    .with_margin(Margin{.right = pixels(chip::kGap)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_on_draw_fg([kind, ink](RectangleType r) {
+                        hanabi::attachment_chip::draw_icon(
+                            kind, r.x + r.width * 0.5f,
+                            r.y + r.height * 0.5f, ink);
+                    })
+                    .with_debug_name(std::string("message_attachment_icon_") +
+                                     chip::name_of(kind)));
             div(ctx, mk(row.ent(), 2),
                 ComponentConfig{}
                     .with_label(a.name)
-                    .with_size(ComponentSize{pixels(chip::label_w(w, thumb)),
+                    .with_size(ComponentSize{pixels(chip::label_w(w, false)),
                                              pixels(15)})
                     .with_text_inset(0.0f, 0.0f)
                     .with_transparent_bg()
@@ -14198,6 +14234,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("message_attachment_" + std::to_string(i)));
         }
     }
+
     static float md_image_h(const hanabi::md_image::Image& im, float textW) {
         const auto t = md_image_target(im);
         if (t.kind == hanabi::md_image::Kind::Local && hanabi::inline_image::available(t.where))
@@ -15081,7 +15118,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // the bubble's configured pad is 7 and the ink still sits 9
             // from the edge. Footer and link cards stack below it.
             return kTurnGapTop + authorH + (kBubblePadTop - kBodyPad) +
-                   mr.height + attachment_stack_h(m.attachments) +
+                   mr.height + attachment_stack_h(m.attachments, box.textW) +
                    (kBubblePadBot - kBodyPad) + footer_h(isLive) + stripH +
                    kTurnGapBot;
         }
@@ -15115,7 +15152,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::inline_image::available(m.image_path))
             h += 4.0f + hanabi::inline_image::fitted_height(m.image_path, textW);
         if (!m.attachments.empty())
-            h += attachment_stack_h(m.attachments);
+            h += attachment_stack_h(m.attachments, textW);
         if (!isLive && app) h += link_strip_h(*app, m, mkey);
         return h;
     }
@@ -15538,14 +15575,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // draws at, never past the lane. A flat 190 truncated a long filename
     // in a pane with room to spare and overflowed a narrow one.
     static float attachment_floor(const api::Message& m, float maxTextW) {
+        // A picture takes the message lane, the way the reference's
+        // attachment stack does: the bubble doesn't hug a short sentence
+        // and then squeeze the picture into what's left of it.
+        if (has_attachment_picture(m.attachments)) return maxTextW;
         float need = 190.0f;
         for (const auto& a : m.attachments)
             need = std::max(need, hanabi::attachment_chip::chip_w(
                                       theme::text_px(a.name, caption_px(11.0f)),
-                                      maxTextW,
-                                      !attachment_picture(a).empty()));
+                                      attachment_room(maxTextW), false) +
+                                      2.0f * kLabelInsetX);
         return std::min(maxTextW, need);
     }
+
     UserBox user_box(const api::Message& m, float paneWidth, bool isLive,
                      int index, AppComponent::StreamPhase phase) {
         // The reader's lane holds the avatar and the bubble.
@@ -17984,7 +18026,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                         .right = pixels(avatar_gap())})
                     .with_transparent_bg()
                     .with_roundness(0.0f)
-                    .with_on_draw_fg([name = m.author_name](RectangleType rc) {
+                    .with_on_draw_fg([name = hanabi::reader::choose(
+                                         m.author_name,
+                                         app_singleton() ? app_singleton()->settings.display_name
+                                                         : std::string_view{},
+                                         hanabi::reader::local_name())](RectangleType rc) {
                         draw_user_avatar(rc, name);
                     })
                     .with_debug_name("user_avatar"));
@@ -19851,9 +19897,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if(!m.notice_info.empty()){ if(!t.empty()) t+="\n"; t+=m.notice_info; }
         return t;
     }
+    static constexpr float kNoticeH = 23.0f;  // a 13pt line, 5 either side
     static float notice_height(AppComponent& app,const api::Message& m,int i,float colW){
-        if(app.expandedNotices.count(notice_key(m,i))==0) return event_row_height();
-        return event_row_height()+rich_body_h(strip_inline_md(notice_full(m)),colW-22.0f)+22.0f;
+        if(app.expandedNotices.count(notice_key(m,i))==0) return kNoticeH+6.0f;
+        return kNoticeH+6.0f+rich_body_h(strip_inline_md(notice_full(m)),colW-22.0f)+22.0f;
     }
     static float ask_history_height(const api::Message& m,float colW){
         if(m.ask().action.empty()) return 32.0f+6.0f;
@@ -19866,16 +19913,27 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void render_notice_row(UIContext<InputAction>& ctx,Entity& parent,int index,const api::Message& m,float colW){
         AppComponent* app=app_singleton(); const std::string key=notice_key(m,index);
         const bool open=app&&app->expandedNotices.count(key)!=0;
+        const EventStyle st=event_style(m);
+        // The notice is a band in its severity's tint, not a faint line
+        // on the ground: 12% over the canvas, 8pt in from the sides, 5
+        // above and below a 13pt line, with the chevron, the heading and
+        // the sentence all in the severity ink. "Conversation lost" at
+        // the weight of a timestamp is how the one warm object in the
+        // transcript went missing.
+        const theme::Color band =
+            theme::over_opacity(st.tint, theme::canvas(), 0.12);
         auto wrap=div(ctx,mk(parent,3600+index*10),ComponentConfig{}
             .with_size(ComponentSize{pixels(colW),children()})
             .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
-            .with_margin(Margin{.bottom=pixels(6)}).with_transparent_bg().with_roundness(0.0f)
+            .with_margin(Margin{.bottom=pixels(6)})
+            .with_custom_background(band).with_corner_radius(6.0f)
             .with_debug_name("notice_block"));
         auto head=div(ctx,mk(wrap.ent(),1),ComponentConfig{}
-            .with_size(ComponentSize{pixels(colW),pixels(kEventRowH)})
+            .with_size(ComponentSize{pixels(colW),pixels(kNoticeH)})
             .with_flex_direction(FlexDirection::Row).with_flex_wrap(FlexWrap::NoWrap)
-            .with_align_items(AlignItems::Center).with_padding(Padding{.left=pixels(6),.right=pixels(6)})
-            .with_transparent_bg().with_custom_hover_bg(theme::over_opacity(theme::roles().tab_ink,theme::canvas(),0.09))
+            .with_align_items(AlignItems::Center)
+            .with_padding(Padding{.top=pixels(5),.left=pixels(8),.right=pixels(8),.bottom=pixels(5)})
+            .with_transparent_bg().with_custom_hover_bg(theme::hover_over(band))
             .with_corner_radius(6.0f).with_cursor(afterhours::ui::CursorType::Pointer)
             .with_debug_name("event_row"));
         head.ent().addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&){});
@@ -19885,17 +19943,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         div(ctx,mk(head.ent(),1),ComponentConfig{}.with_label(" ")
             .with_size(ComponentSize{pixels(10),pixels(13)}).with_margin(Margin{.right=pixels(6)})
-            .with_transparent_bg().with_on_draw_fg([open](RectangleType r){hanabi::glyph::chevron(r,!open,stamp_ink(true),3.0f);})
+            .with_transparent_bg()
+            .with_on_draw_fg([open, ink = st.tint](RectangleType r){hanabi::glyph::chevron(r,!open,ink,3.0f);})
             .with_debug_name("notice_chev"));
-        const EventStyle st=event_style(m);
-        // Severity ink at full strength; the sentence itself is bare metadata.
-        div(ctx,mk(head.ent(),2),haloed(ComponentConfig{}
-            .with_styled_label({{std::string(api::notice_kinds::title(api::notice_kinds::from_wire(m.subtitle)))+"   ",st.tint},
-                                {api::notice_kinds::one_line(m.text),stamp_ink()}})
-            .with_size(ComponentSize{pixels(std::max(40.0f,colW-28.0f)),pixels(13)})
+        div(ctx,mk(head.ent(),2),ComponentConfig{}
+            .with_styled_label({{std::string(api::notice_kinds::title(api::notice_kinds::from_wire(m.subtitle)))+"   ",st.tint,theme::type::EMPHASIS},
+                                {api::notice_kinds::one_line(m.text),st.tint}})
+            .with_size(ComponentSize{pixels(std::max(40.0f,colW-32.0f)),pixels(13)})
+            .with_text_inset(0.0f,0.0f)
             .with_transparent_bg().with_font_size(caption_px()).with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
-            .with_debug_name("notice_summary")));
+            .with_debug_name("notice_summary"));
         if(!open)return;
         auto body=div(ctx,mk(wrap.ent(),2),ComponentConfig{}
             .with_size(ComponentSize{pixels(colW-22.0f),children()})
@@ -19911,6 +19969,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::test_hooks::record_clipboard_text(notice_full(m));
         }
     }
+
     void render_ask_history(UIContext<InputAction>& ctx,Entity& parent,int index,const api::Message& m,float colW){
         const bool pending=m.ask().action.empty();
         auto card=div(ctx,mk(parent,3600+index*10),ComponentConfig{}

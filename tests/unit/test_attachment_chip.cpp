@@ -54,6 +54,24 @@ int main() {
     CHECK(chip::view_path("1&next=/api/other") == "");
     CHECK(chip::view_path("") == "");
 
+    // The fixture's 900x500 picture at the film's three widths: 260pt
+    // where the bubble has room, the room itself where it doesn't, and
+    // a portrait scaled down whole instead of cropped.
+    CHECK(chip::picture_size(900, 500, 486).w == 260.0f);
+    CHECK(std::fabs(chip::picture_size(900, 500, 486).h - 144.44f) < 0.1f);
+    CHECK(chip::picture_size(900, 500, 214).w == 214.0f);
+    CHECK(chip::picture_size(100, 80, 486).w == 100.0f);
+    CHECK(chip::picture_size(500, 2000, 486).h == chip::kPictureMaxH);
+    CHECK(chip::picture_size(500, 2000, 486).w == 80.0f);
+    CHECK(chip::picture_size(0, 500, 486).w == 0.0f);
+    // The chords a rounded slice keeps: full width through the middle,
+    // a radius in at the very edge, and symmetric top to bottom.
+    CHECK(chip::picture_slice_inset(72, 144, 8) == 0.0f);
+    CHECK(std::fabs(chip::picture_slice_inset(0, 144, 8) - 8.0f) < 0.01f);
+    CHECK(std::fabs(chip::picture_slice_inset(2, 144, 8) -
+                    chip::picture_slice_inset(142, 144, 8)) < 0.01f);
+    CHECK(chip::picture_slice_inset(2, 144, 8) > chip::picture_slice_inset(6, 144, 8));
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

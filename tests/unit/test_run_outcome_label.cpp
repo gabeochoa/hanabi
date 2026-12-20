@@ -16,12 +16,12 @@ static int failures = 0;
 
 int main() {
     std::printf("=== test_run_outcome_label ===\n");
-    CHECK(ro::label("interrupted") == "Stopped by you");
+    CHECK(ro::label("interrupted") == "interrupted");
     CHECK(ro::label("handed_off") == "Handed off");
     CHECK(ro::label("failed") == "failed");
     CHECK(ro::label("completed") == "completed");
     CHECK(ro::label("") == "");
-    CHECK(ro::label("interrupted", "") == "Stopped by you");
+    CHECK(ro::label("interrupted", "") == "interrupted");
     CHECK(ro::label("failed", "2 calls never dispatched") == "failed \xc2\xb7 2 calls never dispatched");
     if (failures == 0) {
         std::printf("OK\n");

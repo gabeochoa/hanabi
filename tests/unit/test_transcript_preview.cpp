@@ -5,6 +5,7 @@
 #include "../../src/api/ask_history.h"
 #include "../../src/api/notice_kinds.h"
 #include "../../src/api/wake_detail.h"
+#include "../../src/ui/reader_name.h"
 #include "../../src/ui/reading_column.h"
 #include "../../src/ui/tool_clock.h"
 #include "../../src/ui/transcript_metrics.h"
@@ -39,6 +40,16 @@ int main(){
  CHECK(tr::initials("Gabe Ochoa",16)=="G");
  CHECK(tr::initials("12345",20).empty());
  CHECK(theme::color::contrast(theme::color::kWhite,tr::avatar_fill("Gabe Ochoa"))>=4.5);
+ // The disc's name: an author the wire named, else the reader the
+ // backend named, else this Mac's owner. An ordinary thread names no
+ // author, which is why every own message drew a generic person.
+ CHECK(hanabi::reader::choose("Janet","Fixture","Gabe Ochoa")=="Janet");
+ CHECK(hanabi::reader::choose("","Fixture","Gabe Ochoa")=="Fixture");
+ CHECK(hanabi::reader::choose("","","Gabe Ochoa")=="Gabe Ochoa");
+ CHECK(hanabi::reader::choose("","","").empty());
+ CHECK(hanabi::reader::clean_gecos("Gabe Ochoa,,,")=="Gabe Ochoa");
+ CHECK(hanabi::reader::clean_gecos("  Gabe Ochoa ,room")=="Gabe Ochoa");
+ CHECK(tr::initials(hanabi::reader::choose("","Fixture",""),20)=="F");
 
  tc::Timing t; t.session_running=true;
  CHECK(tc::caption(t,1000)=="receiving arguments");

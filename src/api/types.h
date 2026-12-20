@@ -1280,6 +1280,7 @@ inline bool session_may_halt(const Session& s) {
 struct UserSettings {
     bool ok = false;              // true once a real fetch populated this
     std::string user_id;          // account identity (e.g. userId)
+    std::string display_name;     // the reader's name, where the backend sends one
     std::string bank_id;          // memory/bank identity (e.g. bankId)
     int64_t session_count = -1;   // counts.sessions   (-1 = unknown)
     int64_t asset_count = -1;     // counts.assets

@@ -88,13 +88,46 @@ inline Kind kind_of(std::string_view name, std::string_view media_type) {
     return Kind::File;
 }
 
-// The chip's parts. A thumbnail earns a taller chip, because a 14pt
-// screenshot isn't a picture of anything; everything else keeps the
-// reference's one-line pill.
+// The chip's parts, for the files that aren't pictures this Mac has.
+// A picture isn't a chip at all in the reference: it stands in the
+// bubble at up to 260pt wide with 8pt corners and no filename, because
+// a 64pt thumbnail beside "north-field.png" isn't a picture of
+// anything a reader can make out.
 inline constexpr float kChipH = 21.0f;
-inline constexpr float kThumbChipH = 48.0f;
+inline constexpr float kThumbChipH = 48.0f;  // legacy chip pricing only
 inline constexpr float kThumbW = 64.0f;
 inline constexpr float kThumbH = 40.0f;
+inline constexpr float kPictureMaxW = 260.0f;
+inline constexpr float kPictureMaxH = 320.0f;
+inline constexpr float kPictureRadius = 8.0f;
+
+struct PictureSize { float w = 0.0f; float h = 0.0f; };
+// The picture's drawn size: never wider than 260, the room the bubble
+// has, or the file itself, and never taller than a markdown image is
+// allowed to stand. A portrait screenshot scales down whole rather
+// than cropping, so nothing the sender attached goes missing.
+inline PictureSize picture_size(float natural_w, float natural_h,
+                                float available) {
+    if (natural_w <= 0.0f || natural_h <= 0.0f || available <= 0.0f)
+        return {};
+    float w = std::min({kPictureMaxW, available, natural_w});
+    float h = natural_h * (w / natural_w);
+    if (h > kPictureMaxH) {
+        h = kPictureMaxH;
+        w = natural_w * (h / natural_h);
+    }
+    return {w, h};
+}
+// How far a horizontal slice of a rounded picture stands in from its
+// edges. The texture has no rounded clip, so the draw lays the picture
+// down in slices and this is the chord each slice keeps.
+inline float picture_slice_inset(float y, float h, float radius) {
+    if (radius <= 0.0f || h <= 0.0f) return 0.0f;
+    const float r = std::min(radius, h * 0.5f);
+    const float d = y < r ? r - y : (y > h - r ? y - (h - r) : 0.0f);
+    if (d <= 0.0f) return 0.0f;
+    return r - std::sqrt(std::max(0.0f, r * r - d * d));
+}
 inline constexpr float kIconW = 14.0f;
 inline constexpr float kGap = 6.0f;
 inline constexpr float kPadL = 7.0f;

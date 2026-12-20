@@ -62,6 +62,7 @@
 // the Metal backend only.
 // ---------------------------------------------------------------------------
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <list>
@@ -72,6 +73,7 @@
 #include "../util/autorelease.h"     // a texture load autoreleases; pool it
 #include "../util/gpu_mem.h"        // texture_bytes() + the GPU ledger
 #include "../util/texture_budget.h"  // the LRU policy, with no texture in it
+#include "attachment_chip.h"
 #include "decode_to_fit.h"           // decode to the size it is DRAWN at (#125)
 #include "theme.h"     // theme::Color (== afterhours::Color) for the tint
 
@@ -229,6 +231,36 @@ inline void draw(const std::string& path, float x, float y, float colW,
                                  RectangleType{x, y, drawW, drawnH},
                                  Vector2Type{0, 0}, 0.0f,
                                  theme::Color{255, 255, 255, 255});
+}
+
+// A picture with rounded corners, laid down in horizontal slices
+// because the texture path has no rounded clip. The middle is one
+// slice; only the two radius bands pay for the chords, at a point
+// apiece, so a tall picture costs the same as a short one.
+inline void draw_rounded(const std::string& path, float x, float y, float w,
+                         float h, float radius) {
+    if (!available(path) || w <= 0.0f || h <= 0.0f) return;
+    const auto& t = get(path);
+    const float sw = static_cast<float>(t.width);
+    const float sh = static_cast<float>(t.height);
+    const auto slice = [&](float top, float bottom) {
+        if (bottom <= top) return;
+        const float inset = attachment_chip::picture_slice_inset(
+            (top + bottom) * 0.5f, h, radius);
+        if (w - 2.0f * inset <= 0.0f) return;
+        afterhours::draw_texture_pro(
+            t,
+            RectangleType{sw * inset / w, sh * top / h,
+                          sw * (w - 2.0f * inset) / w, sh * (bottom - top) / h},
+            RectangleType{x + inset, y + top, w - 2.0f * inset, bottom - top},
+            Vector2Type{0, 0}, 0.0f, theme::Color{255, 255, 255, 255});
+    };
+    const float r = std::min(radius, h * 0.5f);
+    for (float top = 0.0f; top < r; top += 1.0f)
+        slice(top, std::min(r, top + 1.0f));
+    slice(r, h - r);
+    for (float top = h - r; top < h; top += 1.0f)
+        slice(top, std::min(h, top + 1.0f));
 }
 
 }  // namespace hanabi::inline_image

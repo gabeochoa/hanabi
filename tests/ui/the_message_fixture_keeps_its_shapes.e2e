@@ -39,12 +39,14 @@ scroll_wheel 0 80
 wait_frames 10
 scroll_wheel 0 80
 wait_frames 10
-assert_ui message_attachment_0 text="north-field.png" hidden=false
-assert_ui message_attachment_thumb_0 hidden=false
+# The picture stands in the bubble at 260pt with no filename beside it;
+# the PDF under it is the only chip.
+assert_ui message_attachment_picture_0 w=260 hidden=false
+expect_no_text "north-field.png"
 assert_ui message_attachment_1 text="harvest-notes.pdf" hidden=false
 assert_ui message_attachment_icon_pdf hidden=false
 expect_text "Conversation lost"
-expect_text "Stopped by you"
+expect_text "interrupted"
 click_text "3 steps"
 wait_frames 10
 assert_any_ui thinking_head

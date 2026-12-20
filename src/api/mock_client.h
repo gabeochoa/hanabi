@@ -1264,6 +1264,7 @@ class MockClient : public Client {
         UserSettings s;
         s.ok = true;
         s.user_id = "mock-user@example.invalid";
+        s.display_name = "Fixture";
         s.bank_id = "mock-bank";
         s.session_count = static_cast<int64_t>(seed_ptr()->size());
         s.asset_count = 0;

@@ -3,6 +3,8 @@
 require_thread rstop
 wait_frames 12
 expect_text "the upload loop, the token refresh, and"
-expect_text "Stopped by you"
-expect_no_text "interrupted"
+# The divider prints the server's own word. An interrupted run wasn't
+# necessarily stopped by the reader, so the row doesn't claim an author.
+expect_text "interrupted"
+expect_no_text "Stopped by you"
 expect_ui_rel run_outcome_label inside run_outcome_divider
