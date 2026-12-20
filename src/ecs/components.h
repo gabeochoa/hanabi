@@ -2715,7 +2715,7 @@ struct LayoutComponent : public afterhours::BaseComponent {
     // strip, and the content plane starts at 67). tabStripTabHeight is the tab
     // itself; the difference is the clear band.
     float tabStripHeight = 67.0f;
-    float tabStripTabHeight = 34.0f;
+    float tabStripTabHeight = 37.0f;  // the selected tab; the rest are 33
     // Station layout (kt-4m8b): two extra rows above the tabs.
     static constexpr float kStationWorkspaceRowH = 26.0f;
     static constexpr float kStationChipRowH = 26.0f;
@@ -2797,6 +2797,12 @@ struct TabStripComponent : public afterhours::BaseComponent {
         size_t visibleActiveIndex = std::numeric_limits<size_t>::max();
         size_t visibleTabCount = 0;
         float visibleRunWidth = -1.0f;
+        // Closing several tabs freezes the count the widths are computed
+        // from until the pointer leaves, so the next close mark stays under
+        // the cursor instead of the strip re-laying itself out each time.
+        size_t frozenCount = 0;
+        double lastEmptyPress = -1.0;
+        float lastEmptyX = 0.0f;
     };
     std::vector<RunState> runStates;
     RunState& run_state(size_t index) {

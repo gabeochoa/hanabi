@@ -42,9 +42,17 @@
 
 namespace ecs::model {
 
-inline constexpr float kTabMinWidth = 120.0f;
-inline constexpr float kTabMaxWidth = 220.0f;
-inline constexpr float kTabGap = 4.0f;
+// The December strip's numbers: tabs share width uniformly from 212 down to
+// a 98 floor (72 of title, 20 of padding, 6 of spacing), then the strip
+// scrolls. The selected tab is taller and merges into its pane.
+inline constexpr float kTabMinWidth = 98.0f;
+inline constexpr float kTabMaxWidth = 212.0f;
+inline constexpr float kTabGap = 6.0f;
+inline constexpr float kTabSelectedH = 37.0f;
+inline constexpr float kTabUnselectedH = 33.0f;
+inline constexpr float kTabStripInset = 9.0f;   // the foot's reach
+inline constexpr float kTabGlyphShedW = 120.0f;
+inline constexpr float kNewTabColumnW = 41.0f;
 
 // Graphics-free equivalent of ui_imports.h's find_singleton_entity<Tab,
 // ActiveTab>() — the render header keeps its own; this one has no UI deps.

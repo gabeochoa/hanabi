@@ -98,7 +98,22 @@ inline afterhours::Color close_hover(afterhours::Color backdrop) {
 inline afterhours::Color border() { return theme::border(); }
 inline afterhours::Color tab_outline() { return theme::chrome::divider(); }
 inline afterhours::Color accent() { return theme::accent(); }
-inline constexpr float kTabCorner = theme::chrome::RADIUS;
+// An unselected tab keeps a silhouette: its ground at 78%, rising to 90% on
+// hover, with a hairline of text ink at 8%. The selected tab has no full
+// stroke, only a top hairline at 14%. Over the strip these are quiet; over a
+// backdrop they are what lets the backdrop through a tab nobody is reading.
+inline afterhours::Color tab_silhouette(bool hovered) {
+    afterhours::Color c = hovered ? theme::panel_bg_2() : theme::panel_bg();
+    c.a = hovered ? 230 : 199;
+    return c;
+}
+inline afterhours::Color tab_hairline(bool selected) {
+    afterhours::Color c = theme::text_primary();
+    c.a = selected ? 36 : 20;
+    return c;
+}
+inline constexpr float kTabCorner = 10.0f;
+inline constexpr float kTabFootReach = 9.0f;
 inline constexpr float kTabBorderPx = 1.0f;
 // The chip's own horizontal padding, and the close mark's box, both read out
 // of `TabStrip.swift`: `TabChip.body` is `.padding(.horizontal, 10)` and its

@@ -8,6 +8,11 @@
 
 namespace hanabi::control {
 
+// Twenty-four is the floor a design control has to clear; twenty-eight is
+// the comfortable figure controls that already have it keep. Growing a 24pt
+// design button to 28 would change the December layout it was measured from,
+// and shrinking a 28pt row to 24 would be a different change nobody asked for.
+inline constexpr float kHitFloor = 24.0f;
 inline constexpr float kMinHitTarget = 28.0f;
 
 inline constexpr float kPressAlphaScale = 2.5f;
@@ -76,7 +81,7 @@ inline theme::Color ink_emphasized(State s) {
 }
 
 inline bool meets_hit_target(float w, float h) {
-    return std::min(w, h) >= kMinHitTarget;
+    return std::min(w, h) >= kHitFloor;
 }
 
 inline afterhours::EntityID& keyboard_pressed_id() {

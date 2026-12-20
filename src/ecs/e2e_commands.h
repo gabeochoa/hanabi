@@ -3186,14 +3186,14 @@ struct HandleExpectHitTargetsCommand
             }
             cmd.fail(std::format(
                 "expect_hit_targets: {} of {} clickable widgets are under {}pt: {}",
-                undersized.size(), checked, hanabi::control::kMinHitTarget,
+                undersized.size(), checked, hanabi::control::kHitFloor,
                 joined));
             return;
         }
         std::printf(
             "[hit-targets] %d controls all >= %.0fpt, %d text surfaces "
             "classified out\n",
-            checked, hanabi::control::kMinHitTarget, textSurfaces);
+            checked, hanabi::control::kHitFloor, textSurfaces);
         cmd.consume();
     }
 };

@@ -42,6 +42,7 @@
 #include "../ui/accessibility.h"
 #include "../ui/context_menu.h"
 #include "../ui/control_state.h"
+#include "../ui/design_buttons.h"
 #include "pointer_state_system.h"
 #include "../util/switch_probe.h"
 #include "../ui/icons.h"
@@ -444,17 +445,17 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // shelf the tabs stand on.
             const float tabH = std::min(layout.tabStripTabHeight, r.height);
             const float tabY = r.y + r.height - tabH - 1.0f;
-            // Reference geometry: a tab is a fixed 220 wide with a 4px gap, and the
-            // run starts 4px in from the pane's left edge. Tabs only shrink from
-            // there when too many are open to fit.
+            // The December strip: 212 at most, 6 between tabs, and the run
+            // starts a foot's reach in so the first selected tab's foot lands
+            // on the pane's edge.
             const float minW = model::kTabMinWidth;
             const float maxWCap = model::kTabMaxWidth;
             const float gap = model::kTabGap;
             // The strip's own left inset: the first tab does not touch the divider.
-            const float stripPadL = 4.0f;
+            const float stripPadL = model::kTabStripInset;
             // Room reserved at the right end for the new-tab (+) button, so a full
             // strip of tabs never runs underneath it.
-            const float kNewTabW = 34.0f;
+            const float kNewTabW = model::kNewTabColumnW;
             // Right edge the tabs must never cross.
             const float stripRight = r.x + r.width - kNewTabW;
             // Left edge of the tab run (the strip's inset).
@@ -474,8 +475,14 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // The width the tab run may use: the strip less its left inset and the
             // + button's reserved slot.
             const float runW = std::max(0.0f, r.width - stripPadL - kNewTabW);
+            // A close burst holds the widths where they were until the
+            // pointer leaves the strip.
+            const bool pointerInStrip = afterhours::ui::is_mouse_inside(
+                ctx.mouse.pos, RectangleType{r.x, tabY, r.width, tabH});
+            if (!pointerInStrip || nTabs >= st.frozenCount) st.frozenCount = nTabs;
+            const size_t widthCount = std::max(nTabs, st.frozenCount);
             const float uniformW =
-                model::compute_tab_width(runW, nTabs, minW, maxWCap, gap);
+                model::compute_tab_width(runW, widthCount, minW, maxWCap, gap);
 
             // The per-tab horizontal advance (a full slot: tab width + the gap).
             const float slotStride = uniformW + gap;
@@ -536,6 +543,30 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // stripRight]. When scrollOff==0 (everything fits) baseX==r.x, so the
             // no-overflow path is byte-identical to before.
             const float baseX = r.x + stripPadL - scrollOff;
+
+            // Empty trailing strip space double-clicks into a new conversation
+            // in that exact strip, unless a close burst has frozen the widths
+            // -- then the empty space is where the closed tabs were, and the
+            // reader is still closing.
+            if (ctx.mouse.just_pressed && st.frozenCount == nTabs) {
+                const float tabsEnd = baseX + model::compute_content_width(nTabs, uniformW, gap);
+                if (ctx.mouse.pos.x > tabsEnd && ctx.mouse.pos.x < stripRight &&
+                    ctx.mouse.pos.y >= tabY && ctx.mouse.pos.y < tabY + tabH) {
+                    const double now = hanabi::ui_clock::now_seconds();
+                    if (st.lastEmptyPress >= 0.0 && now - st.lastEmptyPress < 0.4 &&
+                        std::abs(ctx.mouse.pos.x - st.lastEmptyX) < 6.0f) {
+                        st.lastEmptyPress = -1.0;
+                        if (app.groupCount > 1) {
+                            app.focusedPane = run.group;
+                            app.paneFocusPending = run.group;
+                        }
+                        app.requestNewThread = true;
+                    } else {
+                        st.lastEmptyPress = now;
+                        st.lastEmptyX = ctx.mouse.pos.x;
+                    }
+                }
+            }
 
             // ---- Drag-to-reorder input (manual hit-testing, mirrors the strip's
             // own is_mouse_inside checks). We only ever *record* intent here; the
@@ -810,12 +841,12 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     isActive || (app.groupCount > 1 && run.group < static_cast<int>(app.panes.size()) &&
                                  app.panes[static_cast<std::size_t>(run.group)].selectedId == tab.sessionId);
                 bool isDragged = dragging && i == dragFrom;
-                // A preview tab keeps the recessed fill even while it is the one
-                // you are reading: the accent bar above still says "this is the
-                // current tab", and the un-raised surface says "and it is not one
-                // you have kept". That is the whole visual difference — a glance
-                // does not get to look like a commitment.
                 const bool isPreview = !tab.keptOpen;
+                (void)isPreview;  // the slot behaves; it no longer looks different
+                // Bottom-aligned, and the shown tab is taller: it merges into
+                // the pane below rather than sitting on the strip as a chip.
+                const float ownH = shownInPane ? model::kTabSelectedH : model::kTabUnselectedH;
+                const float ownY = tabY + tabH - ownH;
 
                 float tabW = uniformW;
                 tabX = render_x(i);
@@ -859,34 +890,15 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                hanabi::test_hooks::force_hover("tab:" +
                                                                tab.sessionId);
 
-                afterhours::Color bg = (shownInPane && !isPreview)
-                                           ? tab_colors::tab_active()
-                                       : hovered ? tab_colors::tab_hover()
-                                                 : tab_colors::tab_inactive();
-                afterhours::Color txt = (shownInPane && !isPreview)
-                                            ? tab_colors::tab_text_act()
-                                            : tab_colors::tab_text();
+                afterhours::Color bg = shownInPane ? tab_colors::tab_active()
+                                                   : tab_colors::tab_silhouette(hovered);
+                afterhours::Color txt = shownInPane ? tab_colors::tab_text_act()
+                                                    : tab_colors::tab_text();
 
-                // The × on an UNPINNED tab is drawn at rest, not on hover.
-                //
-                // `TabChip.body` ends its HStack with `if !tab.isKeptOpen {
-                // closeButton }` -- no hover condition anywhere in the file. The
-                // rule this replaces ("the reference shows a clean title on every
-                // tab, active one included, and the close affordance only under
-                // the cursor") was read off `ref/01_home.png`, whose two tabs are
-                // BOTH PINNED -- the one state in which Puffin also draws no ×.
-                // `ref/02_thread.png` has the unpinned tab, and it draws one:
-                // x483..490, y46..53, 8px of ink hanabi was putting nowhere.
-                //
-                // A pinned tab keeps hanabi's hover ×, which Puffin does not have.
-                // Puffin can afford to: `closeRequest` REFUSES a pinned tab and
-                // springs its pin instead, and its context menu carries a Close
-                // Tab item that goes through the same refusal. hanabi's menu has
-                // no close item, so hiding the mark outright would leave Cmd+W and
-                // middle-click as the only ways out of a pinned tab. Declared in
-                // REFERENCE.md; invisible in both references, which capture no
-                // hover.
-                bool showClose = hovered || !tab.pinned;
+                // The shown tab keeps its close; the rest show it on hover,
+                // and its slot is only laid out where the tab is wide enough
+                // to have one.
+                bool showClose = shownInPane || hovered;
                 // The thread's status, drawn from the same model and the same ink
                 // the sidebar row uses -- a tab that disagreed with the row about
                 // the same thread would be a question the reader cannot settle.
@@ -902,7 +914,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     statusOf != nullptr ? ecs::model::status_glyph(*statusOf)
                                         : ecs::model::StatusGlyph::Idle;
                 const bool showStatus =
-                    statusOf != nullptr && !clipped &&
+                    statusOf != nullptr && !clipped && uniformW >= model::kTabGlyphShedW &&
                     ecs::model::status_shows_on_tab(status);
                 // A SURFACE tab carries the surface's own glyph where a
                 // conversation carries its status mark -- the reference's
@@ -910,7 +922,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 // bffecaf6). Same slot, same inset, so the title starts where it
                 // would with a mark.
                 const bool showSurfaceGlyph =
-                    !clipped && model::is_settings_tab(tab.sessionId);
+                    !clipped && uniformW >= model::kTabGlyphShedW &&
+                    model::is_settings_tab(tab.sessionId);
                 constexpr float kStatusSlotPx = 14.0f;
                 // A pinned tab spends its left gutter on the pin, so the title
                 // starts further in. Both numbers are measured off the reference:
@@ -955,10 +968,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_label(" ")
                         .with_size(
                             ComponentSize{pixels(tabW - tab_colors::kRasterGrow),
-                                          pixels(tabH - tab_colors::kRasterGrow)})
+                                          pixels(ownH - tab_colors::kRasterGrow)})
                         .with_absolute_position()
                         .with_translate(tabX + tab_colors::kRasterGrow,
-                                        tabY + tab_colors::kRasterGrow)
+                                        ownY + tab_colors::kRasterGrow)
                         .with_custom_background(bg)
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
@@ -969,8 +982,39 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_corner_radius(tab_colors::kTabCorner)
                         .with_rounded_corners(
                             tab_colors::tab_corners_top_round_bottom_square())
-                        .with_border(bg, pixels(tab_colors::kTabBorderPx))
+                        .with_border(shownInPane ? bg : tab_colors::tab_hairline(false),
+                                                 pixels(tab_colors::kTabBorderPx))
                         .with_render_layer(baseLayer)
+                        .with_on_draw_fg([shownInPane, bg](RectangleType box) {
+                            if (!shownInPane) return;
+                            // Concave feet into the pane below, and the one
+                            // top hairline a selected tab gets. A quadratic
+                            // fillet, drawn as a fan because there is no path
+                            // primitive to ask for one.
+                            const float reach = tab_colors::kTabFootReach;
+                            const float bottom = box.y + box.height;
+                            for (int side = 0; side < 2; ++side) {
+                                const float edge = side == 0 ? box.x : box.x + box.width;
+                                const float dir = side == 0 ? -1.0f : 1.0f;
+                                afterhours::vec2 previous{edge + dir * reach, bottom};
+                                for (int step = 1; step <= 8; ++step) {
+                                    const float t = static_cast<float>(step) / 8.0f;
+                                    const float u = 1.0f - t;
+                                    const afterhours::vec2 point{
+                                        u * u * (edge + dir * reach) + 2 * u * t * edge + t * t * edge,
+                                        u * u * bottom + 2 * u * t * bottom +
+                                            t * t * (bottom - reach)};
+                                    afterhours::draw_triangle(afterhours::vec2{edge, bottom},
+                                                              previous, point, bg);
+                                    previous = point;
+                                }
+                            }
+                            afterhours::draw_rectangle(
+                                RectangleType{box.x + tab_colors::kTabCorner, box.y,
+                                              std::max(0.0f, box.width - 2 * tab_colors::kTabCorner),
+                                              1.0f},
+                                tab_colors::tab_hairline(true));
+                        })
                         // The ACTIVE tab carries a fixed name: "which tab is
                         // current" is a thing tests need to assert, and the accent
                         // bar they used to assert on is gone.
@@ -985,7 +1029,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     ComponentConfig{}
                         .with_label(labelText)
                         .with_size(ComponentSize{
-                            percent(1.0f), pixels(tabH - tab_colors::kRasterGrow)})
+                            percent(1.0f), pixels(ownH - tab_colors::kRasterGrow)})
                         .with_transparent_bg()
                         // An unpadded child is NOT unpadded: afterhours applies
                         // Spacing::sm (a fraction of the SCREEN) when every side is
@@ -1042,7 +1086,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                 .with_size(ComponentSize{pixels(10), pixels(12)})
                                 .with_absolute_position()
                                 .with_translate(tabX + 11.0f,
-                                                tabY + (tabH - 12.0f) * 0.5f)
+                                                ownY + (ownH - 12.0f) * 0.5f)
                                 .with_transparent_bg()
                                 .with_roundness(0.0f)
                                 .with_render_layer(baseLayer + 1)
@@ -1073,7 +1117,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                 .with_size(ComponentSize{pixels(12), pixels(16)})
                                 .with_absolute_position()
                                 .with_translate(tabX + (tab.pinned ? 25.0f : 11.0f),
-                                                tabY + (tabH - 16.0f) * 0.5f)
+                                                ownY + (ownH - 16.0f) * 0.5f)
                                 .with_transparent_bg()
                                 .with_roundness(0.0f)
                                 .with_render_layer(baseLayer + 1)
@@ -1100,7 +1144,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                 .with_size(ComponentSize{pixels(12), pixels(16)})
                                 .with_absolute_position()
                                 .with_translate(tabX + (tab.pinned ? 25.0f : 11.0f),
-                                                tabY + (tabH - 16.0f) * 0.5f)
+                                                ownY + (ownH - 16.0f) * 0.5f)
                                 .with_transparent_bg()
                                 .with_roundness(0.0f)
                                 .with_render_layer(baseLayer + 1)
@@ -1114,24 +1158,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         std::string(ecs::model::status_label(status)));
                 }
 
-                // No accent bar and no bridge: the fill delta IS the
-                // active-tab cue (the reference has neither), and the strip's
-                // hairline runs unbroken under every tab.
+                // No accent bar, no theme stripe and no preview face. The
+                // shown tab's feet are the cue, and a preview tab in the
+                // reference's layout shell looks like the tab it is.
 
-                // Preview marker: a short bar in the tab's left gutter, over the
-                // padding the label never uses, so saying "this one is temporary"
-                // costs the title no width. There is at most one on screen.
-                if (isPreview)
-                    div(ctx, mk(uiRoot, 940 + static_cast<int>(i) + idBase),
-                        ComponentConfig{}
-                            .with_size(
-                                ComponentSize{pixels(3), pixels(tabH - 14.0f)})
-                            .with_absolute_position()
-                            .with_translate(tabX + 4.0f, tabY + 7.0f)
-                            .with_custom_background(tab_colors::tab_text())
-                            .with_roundness(0.5f)
-                            .with_render_layer(baseLayer + 1)
-                            .with_debug_name("tab_preview"));
 
                 // Click-to-focus is now resolved on RELEASE (see the drag-input
                 // block above) so a press that turns into a drag doesn't also
@@ -1147,7 +1177,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     // where the reference's xmark actually lands.
                     float closeW = tab_colors::kCloseBoxPx;
                     float closeX = tabX + tabW - tab_colors::kChipPadPx - closeW;
-                    float closeY = tabY + (tabH - closeW) * 0.5f;
+                    float closeY = ownY + (ownH - closeW) * 0.5f;
                     // Don't draw the × past the visible strip right edge.
                     if (closeX + closeW <= stripRight) {
                         bool closeHovered =
@@ -1158,7 +1188,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         const std::string& closeAccessible =
                             model::tab_close_accessible_label(tab);
                         const auto closeSlop = hanabi::control::grow_to_target(
-                            closeX, closeY, closeW, closeW);
+                            closeX, closeY, closeW, closeW, hanabi::control::kHitFloor);
                         const float chipDX = closeX - closeSlop.x;
                         const float chipDY = closeY - closeSlop.y;
                         const theme::Color chipFill =
@@ -1230,29 +1260,36 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // + is always in the same place. The glyph is a sprite blit, not a
             // typed '+', for the same reason the pin is drawn.
             {
-                const float plusD = hanabi::control::kMinHitTarget;
-                const float plusX = r.x + r.width - 17.0f - plusD * 0.5f;
-                const float plusY = tabY + (tabH - plusD) * 0.5f;
+                // The whole column takes the click; only the centred 24 plate
+                // lights, which is the design icon button inside a strip.
+                const float plusX = r.x + r.width - kNewTabW;
                 bool plusHovered = afterhours::ui::is_mouse_inside(
-                    ctx.mouse.pos, RectangleType{plusX, plusY, plusD, plusD});
+                    ctx.mouse.pos, RectangleType{plusX, tabY, kNewTabW, tabH});
+                hanabi::control::State plusState;
+                plusState.hovered = plusHovered;
                 auto plusBtn = button(
                     ctx, mk(uiRoot, 968 + idBase),
-                    ComponentConfig{}
+                    hanabi::design::icon(7, plusState, tab_colors::strip_bg())
                         .with_label(" ")
-                        .with_size(ComponentSize{pixels(plusD), pixels(plusD)})
+                        .with_size(ComponentSize{pixels(kNewTabW), pixels(tabH)})
                         .with_absolute_position()
-                        .with_translate(plusX, plusY)
-                        .with_custom_background(plusHovered
-                                                    ? tab_colors::tab_hover()
-                                                    : tab_colors::strip_bg())
-                        .with_click_activation(ClickActivationMode::Press)
-                        .with_corner_radius(4.0f)
-                        .with_render_layer(7)
+                        .with_translate(plusX, tabY)
+                        .with_transparent_bg()
+                        .with_custom_hover_bg(afterhours::Color{0, 0, 0, 0})
+                        .with_on_draw_bg([plusHovered](RectangleType box) {
+                            if (!plusHovered) return;
+                            const float plate = hanabi::design::kIconPlate;
+                            afterhours::draw_rectangle_rounded(
+                                RectangleType{box.x + (box.width - plate) * 0.5f,
+                                              box.y + (box.height - plate) * 0.5f, plate, plate},
+                                hanabi::design::kRadius / (plate * 0.5f), 6,
+                                tab_colors::tab_hover(), std::bitset<4>().set());
+                        })
                         .with_on_draw_fg(hanabi::icons::draw_fg(
                             "plus", "+",
                             plusHovered ? tab_colors::tab_text_act()
                                         : tab_colors::tab_text(),
-                            15.0f, tab_colors::kPlusYBias))
+                            16.0f, tab_colors::kPlusYBias))
                         .with_debug_name(runIndex == 0 ? std::string("tab_new")
                                               : "tab_new_" + std::to_string(runIndex + 1)));
                 hanabi::a11y::set_name(plusBtn.ent(), "New tab");
