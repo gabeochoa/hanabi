@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <string_view>
 #include <thread>
 
 #include "../../vendor/nlohmann/json.hpp"
@@ -1290,6 +1291,62 @@ void HttpClient::send_message_streaming(const std::string& session_id,
     final.role = Role::Assistant;
     final.text = assembled;
     sink.emit_done(final);
+}
+
+// The loader's overload: fresh turns stream, interrupts steer synchronously.
+void HttpClient::send_message_streaming(const std::string& session_id,
+                                        const OutgoingMessage& message,
+                                        const StreamSink& sink) {
+    // No attachment support on this transport (docs/SERVER_API.md): refuse
+    // before any network rather than streaming the text stripped of its files.
+    if (!message.attachments.empty()) {
+        sink.emit_error("this backend does not support attachments");
+        return;
+    }
+    // Interrupt-with-text rides the synchronous steer path, exactly as the
+    // base overload does — the SSE stream is for fresh turns only.
+    if (message.interrupt()) {
+        Client::send_message_streaming(session_id, message, sink);
+        return;
+    }
+    send_message_streaming(session_id, message.text, sink);
+}
+
+// The shipped effort default, stamped on every create by the kickoff
+// boundary (AppComponent::request_kickoff) and named as the default by the
+// effort menu. Kept beside Settings::default_effort_ by hand: api/ never
+// reads mutable Settings (the worker must not), so the default is matched by
+// value, not consulted. A person who changed their stored default stamps a
+// different string, which still reads as a choice and is refused below.
+inline constexpr std::string_view kHttpDroppedDefaultEffort = "high";
+
+Result<CreateOutcome> HttpClient::create_with_message(
+    const OutgoingMessage& message, const StreamSink& sink) {
+    (void)sink;
+    // No attachment support on this transport (docs/SERVER_API.md): refuse
+    // before any network rather than creating a thread stripped of its files.
+    if (!message.attachments.empty())
+        return Result<CreateOutcome>::failure(
+            "this backend does not support attachments");
+    LaunchTuning launch = message.launch;
+    // A default nobody chose per-thread is not launch tuning: drop the
+    // stamped effort pin when it names the default. Whatever remains was
+    // chosen and is refused with the base's sentence, not sent stripped.
+    if (launch.effort == kHttpDroppedDefaultEffort) launch.effort.clear();
+    if (!launch.empty()) {
+        CreateOutcome refused;
+        refused.created = false;
+        refused.create_failure.kind = SendFailureKind::Rejected;
+        refused.create_failure.message =
+            "This backend cannot start a conversation with a chosen "
+            "model or effort";
+        return Result<CreateOutcome>::success(std::move(refused));
+    }
+    Result<std::string> created = create_session(message.text);
+    if (!created.ok) return Result<CreateOutcome>::failure(created.error);
+    CreateOutcome outcome;
+    outcome.session_id = std::move(created.value);
+    return Result<CreateOutcome>::success(std::move(outcome));
 }
 
 // --- Device-code auth transport (Phase AUTH) --------------------------------

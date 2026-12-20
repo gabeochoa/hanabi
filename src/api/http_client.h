@@ -113,6 +113,28 @@ class HttpClient : public Client {
                                 const std::string& prompt,
                                 const StreamSink& sink) override;
 
+    // The overload the loader actually calls: it always sends an
+    // OutgoingMessage, so without this the base-class synchronous fallback
+    // runs and an http endpoint never streams. Fresh turns ride the SSE path
+    // above with the message text — the HTTP contract (docs/SERVER_API.md)
+    // carries no attachments, launch tuning, node, title, or idempotency
+    // key, and a reply to an existing session leaves those alone anyway, so
+    // the text is everything the contract allows. An interrupt rides the
+    // synchronous steer path, exactly as the base overload does.
+    void send_message_streaming(const std::string& session_id,
+                                const OutgoingMessage& message,
+                                const StreamSink& sink) override;
+
+    // Kick off a NEW session from a full OutgoingMessage. The base refuses
+    // any launch tuning, but the kickoff boundary stamps the stored effort
+    // default ("high" out of the box) on every create — a pin nobody chose
+    // per-thread. That default is dropped rather than refused; anything that
+    // remains (a model, a non-default effort, a Sensitive birth, a compaction
+    // boundary) was chosen and still says it isn't supported, and files are
+    // refused like the base (the contract carries no attachments).
+    Result<CreateOutcome> create_with_message(
+        const OutgoingMessage& message, const StreamSink& sink) override;
+
   private:
     // Perform an authenticated GET against base_url + path. Returns the raw
     // body on success. Implemented in http_client.cpp.

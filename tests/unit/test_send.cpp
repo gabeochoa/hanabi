@@ -244,6 +244,93 @@ static void test_steer_vs_send_decision() {
     CHECK(!decide_steer(h, api::ThreadState::Running));
 }
 
+// ==== HTTP create (Phase SEND over the generic adapter) =====================
+
+// --- A default effort pin nobody chose must not block a New Thread. ---------
+// The kickoff boundary stamps the stored effort default ("high" out of the
+// box) on every create, and the base create_with_message refuses any launch
+// tuning — so out of the box every http New Thread was refused. The http
+// override drops the default pin: with no base URL the create now fails at
+// the transport ("not configured"), NOT with the "chosen model or effort"
+// refusal. On the pre-fix bytes this fails — the base refused the default.
+static void test_http_create_drops_default_effort() {
+    std::printf("test_http_create_drops_default_effort\n");
+    api::Config c;  // unconfigured: no base URL, so no network happens.
+    api::HttpClient h(c);
+
+    api::OutgoingMessage m;
+    m.text = "start on the queue";
+    m.launch.effort = "high";  // the stamped stored default.
+    auto r = h.create_with_message(m, api::StreamSink{});
+    CHECK(!r.ok);
+    CHECK(r.error.find("not configured") != std::string::npos);
+    CHECK(r.error.find("model or effort") == std::string::npos);
+}
+
+// --- ...while an explicitly chosen effort still says it isn't supported. ----
+// A non-default pin was somebody's choice, so it is refused with the base's
+// sentence rather than created untuned. (Passes on the pre-fix bytes too —
+// the base refused everything; it locks the explicit half of the rule.)
+static void test_http_create_refuses_explicit_effort() {
+    std::printf("test_http_create_refuses_explicit_effort\n");
+    api::Config c;
+    api::HttpClient h(c);
+
+    api::OutgoingMessage m;
+    m.text = "start on the queue";
+    m.launch.effort = "max";  // chosen, not the default.
+    auto r = h.create_with_message(m, api::StreamSink{});
+    CHECK(r.ok);  // a DEFINITE local rejection: nothing was attempted.
+    CHECK(!r.value.created);
+    CHECK(r.value.create_failure.kind == api::SendFailureKind::Rejected);
+    CHECK(r.value.create_failure.message.find("model or effort") !=
+          std::string::npos);
+}
+
+// --- An explicitly chosen model is refused the same way. --------------------
+static void test_http_create_refuses_explicit_model() {
+    std::printf("test_http_create_refuses_explicit_model\n");
+    api::Config c;
+    api::HttpClient h(c);
+
+    api::OutgoingMessage m;
+    m.text = "start on the queue";
+    m.launch.model = "model-a";
+    auto r = h.create_with_message(m, api::StreamSink{});
+    CHECK(r.ok);
+    CHECK(!r.value.created);
+    CHECK(r.value.create_failure.kind == api::SendFailureKind::Rejected);
+    CHECK(r.value.create_failure.message.find("model or effort") !=
+          std::string::npos);
+}
+
+// --- Files are refused before any network (the contract carries none). ------
+static void test_http_create_refuses_attachments() {
+    std::printf("test_http_create_refuses_attachments\n");
+    api::Config c;
+    api::HttpClient h(c);
+
+    api::OutgoingMessage m;
+    m.text = "see attached";
+    m.attachments.push_back(api::Attachment{});
+    auto r = h.create_with_message(m, api::StreamSink{});
+    CHECK(!r.ok);
+    CHECK(r.error.find("attachments") != std::string::npos);
+}
+
+// --- A plain create (no tuning at all) behaves exactly as before. -----------
+static void test_http_create_plain_reaches_transport() {
+    std::printf("test_http_create_plain_reaches_transport\n");
+    api::Config c;  // unconfigured: fails at the transport, not at tuning.
+    api::HttpClient h(c);
+
+    api::OutgoingMessage m;
+    m.text = "start on the queue";
+    auto r = h.create_with_message(m, api::StreamSink{});
+    CHECK(!r.ok);
+    CHECK(r.error.find("not configured") != std::string::npos);
+}
+
 int main() {
     std::printf("=== test_send ===\n");
     test_supports_send();
@@ -257,6 +344,11 @@ int main() {
     test_mock_steer_unknown_session();
     test_http_supports_steer_opt_in();
     test_steer_vs_send_decision();
+    test_http_create_drops_default_effort();
+    test_http_create_refuses_explicit_effort();
+    test_http_create_refuses_explicit_model();
+    test_http_create_refuses_attachments();
+    test_http_create_plain_reaches_transport();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

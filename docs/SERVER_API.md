@@ -355,7 +355,9 @@ agent doesn't answer inline.
 There's no idempotency key on this transport, no attachment support, and no
 launch tuning. A create that carries files or a chosen model is refused
 client-side before any network, with a sentence saying so, rather than being
-sent stripped. Retries come from the client's outbox (section 14.3), so a
+sent stripped. The one exception is the stored effort default the client
+stamps on every create: a pin nobody chose per-thread is dropped, not
+refused, so a New Thread works out of the box. Retries come from the client's outbox (section 14.3), so a
 server that can't deduplicate should expect the occasional repeated prompt
 after an ambiguous failure.
 
