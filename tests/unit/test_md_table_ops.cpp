@@ -57,6 +57,14 @@ int main() {
         CHECK(!mt::is_separator("| Check | Count |"));
         CHECK(!mt::is_separator("---"));
     }
+    {
+        // A wrapped header grows by its line, and a body row by its own.
+        CHECK(mt::row_height(1, true) == 27.0f);
+        CHECK(mt::row_height(2, true) == 42.0f);
+        CHECK(mt::row_height(1, false) == 24.0f);
+        CHECK(mt::row_height(3, false) == 56.0f);
+        CHECK(mt::row_height(0, true) == 27.0f);
+    }
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

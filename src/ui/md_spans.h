@@ -20,6 +20,36 @@
 
 namespace hanabi::md {
 
+// The globe before a web link, as an inline object: a priced box, so it
+// wraps with the first word of its label instead of floating at the end
+// of the line above. The width is in the label's font size, the way the
+// library prices inline objects, and it carries the small gap before the
+// words. ui/link_globe.h draws it.
+inline constexpr const char* kLinkGlobeKey = "hanabi:link-globe";
+inline constexpr float kLinkGlobeWidthEm = 1.05f;
+
+// Advance of text that may hold globes, for the paths that re-derive a
+// layout from plain text (underlines, selection, line counts). The
+// placeholder character has whatever width a face gives a missing glyph,
+// which is nobody's answer; the box is.
+template <typename Measure>
+inline float advance_with_globes(std::string_view text, float font_px,
+                                 Measure&& measure) {
+    const std::string_view box = afterhours::ui::kInlineObjectText;
+    float total = 0.0f;
+    std::size_t at = 0;
+    while (true) {
+        const std::size_t hit = text.find(box, at);
+        if (hit == std::string_view::npos) {
+            if (at < text.size()) total += measure(text.substr(at));
+            return total;
+        }
+        if (hit > at) total += measure(text.substr(at, hit - at));
+        total += kLinkGlobeWidthEm * font_px;
+        at = hit + box.size();
+    }
+}
+
 struct Palette {
     afterhours::Color base;
     afterhours::Color code;
@@ -115,6 +145,20 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
     const std::size_t n = line.size();
     std::size_t i = 0;
     const auto push_link = [&](std::string_view label, std::string_view url) {
+        // Every web link carries its globe, named or bare. No space after
+        // it: the box holds the gap, and a space would let the wrapper
+        // strand the globe at the end of a line. The link's own range
+        // starts at the words, so the underline doesn't run under the
+        // disc.
+        out.visible += afterhours::ui::kInlineObjectText;
+        {
+            afterhours::ui::TextSpan span{
+                .text = afterhours::ui::kInlineObjectText,
+                .color = afterhours::Color{255, 255, 255, 255}};
+            span.object = afterhours::ui::InlineObject{
+                kLinkGlobeKey, kLinkGlobeWidthEm, ""};
+            out.spans.push_back(std::move(span));
+        }
         const std::size_t off = out.visible.size();
         detail::push_run(out, label, linkInk);
         out.links.push_back(InlineLink{off, label.size(), std::string(url)});
@@ -194,8 +238,14 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
                     Palette{palette.strong, palette.code, palette.strong,
                             palette.link});
                 const std::size_t base = out.visible.size();
-                for (const auto& sp : inner.spans)
-                    detail::push_run(out, sp.text, sp.color, Weight::Bold);
+                for (const auto& sp : inner.spans) {
+                    if (sp.object) {
+                        out.visible += sp.text;
+                        out.spans.push_back(sp);
+                    } else {
+                        detail::push_run(out, sp.text, sp.color, Weight::Bold);
+                    }
+                }
                 for (auto l : inner.links) {
                     l.off += base;
                     out.links.push_back(std::move(l));

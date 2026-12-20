@@ -41,6 +41,7 @@
 
 #include "link_find.h"
 #include "text_select.h"
+#include "md_spans.h"
 #include "theme.h"
 
 namespace hanabi::links {
@@ -73,9 +74,7 @@ inline std::vector<RectangleType> rects_for(RectangleType rect,
     if (fm == nullptr) return out;
     const afterhours::Font font = fm->get_active_font();
     const auto measure = [&](const std::string& s) {
-        return hanabi::atlas::check(
-            s, fontPx,
-            afterhours::measure_text(font, s.c_str(), fontPx, 1.0f).x);
+        return hanabi::md::advance_with_globes(s, fontPx, [&](std::string_view v) { return hanabi::atlas::check(std::string(v), fontPx, afterhours::measure_text(font, std::string(v).c_str(), fontPx, 1.0f).x); });
     };
     const size_t from = off;
     const size_t to = off + len;
@@ -155,18 +154,99 @@ inline void record_painted(const std::string& id, const RectangleType& r) {
 }
 #endif
 
+// The same rectangles, derived from the styled runs the label actually
+// drew. Plain text can't answer this any more: bold is wider than the
+// regular face the old path measured in, a message body isn't the chrome
+// face, and a link's globe is a box rather than a glyph, so an underline
+// re-derived from plain text drifted a word away from its link.
+inline std::vector<RectangleType> rects_for_spans(
+    RectangleType rect, const std::string& text,
+    const std::vector<afterhours::ui::TextSpan>& spans, size_t off,
+    size_t len, float fontPx, const std::string& face, float lineH,
+    const find_highlight::Leading& lead = {}) {
+    std::vector<RectangleType> out;
+    auto* fm = afterhours::EntityHelper::get_singleton_cmp<
+        afterhours::ui::FontManager>();
+    if (fm == nullptr || spans.empty() || rect.width <= 0.0f) return out;
+    const std::string base =
+        face.empty() ? std::string(afterhours::ui::UIComponent::DEFAULT_FONT)
+                     : face;
+    const auto measure = [&](const std::string& t,
+                             afterhours::colors::FontWeight w) {
+        return afterhours::ui::measure_text_line(
+                   t, fm->resolve_weighted(base, w), fontPx)
+            .x;
+    };
+    const float maxW = rect.width - find_highlight::kWrapInset;
+    if (maxW <= 0.0f) return out;
+    const auto lines = afterhours::ui::detail::wrap_runs_to_width(
+        spans, maxW, measure, fontPx);
+    if (lineH <= 0.0f)
+        lineH = afterhours::measure_text(fm->get_font(base), "Ag", fontPx,
+                                         1.0f)
+                    .y;
+    size_t pos = 0;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::string joined;
+        for (const auto& sp : lines[i]) joined += sp.text;
+        if (joined.empty()) continue;
+        const size_t at = text.find(joined, pos);
+        if (at == std::string::npos) break;
+        pos = at + joined.size();
+        const size_t from = off, to = off + len;
+        if (to <= at || from >= pos) continue;
+        const size_t a = from > at ? from - at : 0;
+        const size_t b = std::min(to - at, joined.size());
+        if (b <= a) continue;
+        float lineW = 0.0f;
+        const std::vector<float> offsets =
+            afterhours::ui::detail::text_run_offsets(lines[i], measure,
+                                                     lineW, fontPx);
+        const auto x_at = [&](size_t byte) {
+            size_t runAt = 0;
+            for (size_t k = 0; k < lines[i].size(); ++k) {
+                const auto& sp = lines[i][k];
+                if (byte < runAt + sp.text.size() ||
+                    (byte == runAt + sp.text.size() &&
+                     k + 1 == lines[i].size())) {
+                    if (sp.object)
+                        return offsets[k] +
+                               (byte > runAt ? sp.object->width_em * fontPx
+                                             : 0.0f);
+                    return offsets[k] +
+                           measure(sp.text.substr(0, byte - runAt),
+                                   sp.weight);
+                }
+                runAt += sp.text.size();
+            }
+            return lineW;
+        };
+        out.push_back(RectangleType{
+            rect.x + find_highlight::kTextMarginX + x_at(a),
+            find_highlight::line_y(rect, lineH, lines.size(), i, lead),
+            x_at(b) - x_at(a), lineH});
+    }
+    return out;
+}
+
 // Underline every link in `text` as it is laid out inside `rect`. Called from
 // on_draw_fg so the rule sits over the element's own fill, under nothing.
-inline void draw_underlines(RectangleType rect, const std::string& text,
-                            const std::vector<Link>& links, float fontPx,
-                            const find_highlight::Leading& lead = {}) {
+inline void draw_underlines(
+    RectangleType rect, const std::string& text,
+    const std::vector<Link>& links, float fontPx,
+    const find_highlight::Leading& lead = {},
+    const std::vector<afterhours::ui::TextSpan>& spans = {},
+    const std::string& face = {}, float lineH = 0.0f) {
     if (links.empty()) return;
     for (const Link& l : links) {
         const theme::Color c = l.id.rfind("http", 0) == 0
                                    ? theme::message_link()
                                    : theme::link();
-        for (const RectangleType& r : rects_for(rect, text, l.off, l.len,
-                                                fontPx, lead)) {
+        for (const RectangleType& r :
+             spans.empty()
+                 ? rects_for(rect, text, l.off, l.len, fontPx, lead)
+                 : rects_for_spans(rect, text, spans, l.off, l.len, fontPx,
+                                   face, lineH, lead)) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
             record_painted(l.id, r);
 #endif
@@ -198,12 +278,18 @@ inline void audit(const char* what, const std::string& id, float px, float py,
 }
 
 // Which link, if any, is under (px, py). Empty id when the point is on prose.
-inline std::string hit(RectangleType rect, const std::string& text,
-                       const std::vector<Link>& links, float fontPx, float px,
-                       float py, const find_highlight::Leading& lead = {}) {
+inline std::string hit(
+    RectangleType rect, const std::string& text,
+    const std::vector<Link>& links, float fontPx, float px, float py,
+    const find_highlight::Leading& lead = {},
+    const std::vector<afterhours::ui::TextSpan>& spans = {},
+    const std::string& face = {}, float lineH = 0.0f) {
     for (const Link& l : links)
-        for (const RectangleType& r : rects_for(rect, text, l.off, l.len,
-                                                fontPx, lead)) {
+        for (const RectangleType& r :
+             spans.empty()
+                 ? rects_for(rect, text, l.off, l.len, fontPx, lead)
+                 : rects_for_spans(rect, text, spans, l.off, l.len, fontPx,
+                                   face, lineH, lead)) {
             const bool in = px >= r.x && px <= r.x + r.width && py >= r.y &&
                             py <= r.y + r.height;
             audit(in ? "HIT" : "miss", l.id, px, py, r);

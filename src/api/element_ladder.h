@@ -458,7 +458,24 @@ inline std::string door_url(std::string_view placement,
 }
 
 inline const char* door_label(bool answers) {
-    return answers ? "Answer on the web" : "Open on the web";
+    return answers ? "Answer in web" : "Open in web";
+}
+
+// The caption over a card: [Card · harvest], but [Acme.Widget · gadget]
+// for a collection Hanabi doesn't own. Dropping the collection renamed
+// the element, and a reader meeting Widget alone can't tell whose it is.
+inline std::string caption(std::string_view type, std::string_view instance) {
+    std::string kind(type);
+    if (kind.rfind("std/", 0) == 0)
+        kind = kind.substr(4);
+    else {
+        std::replace(kind.begin(), kind.end(), '/', '.');
+        if (!kind.empty() && kind[0] >= 'a' && kind[0] <= 'z')
+            kind[0] = static_cast<char>(kind[0] - 'a' + 'A');
+    }
+    return "[" + kind +
+           (instance.empty() ? "" : " \xc2\xb7 " + std::string(instance)) +
+           "]";
 }
 
 // Plans, kept by session, instance, revision and tree hash: a re-emit replans,

@@ -134,6 +134,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_changed_files", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_changed_files.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_unified_diff", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_unified_diff.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_md_table_ops", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_md_table_ops.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_syntax", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_syntax.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_read_cursor", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_read_cursor.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_mock_scale", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_mock_scale.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_switch_probe", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_switch_probe.cpp" }, .frameworks = &.{  } },
