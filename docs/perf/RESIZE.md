@@ -247,3 +247,75 @@ lands 10-13 px from the pointer on some runs (AppKit coalescing
 posted drag events under load, #594's slack grown), and `--selftest`
 can't plant its regression any more because the library's same-step
 draw has no opt-out (#626).
+
+## The post-frame catalog, and a real corner drag (2026-12-20)
+
+The smoke fix wasn't enough, and the frame numbers above explain why it
+looked like it should be: the measured frame was never the whole resize
+step. `app_frame_body` does its catalog work after `frame_end()` -- menu
+counts over every session, the Spotlight catalog (a stable sort of the
+whole catalog plus 2,000 items, real backend only), then notification
+transitions, which copied every title into a map, built muted, children
+and automation sets, ran `transitions()` twice and remade the snapshot map.
+All of it ran on every rendered frame, and none of it depends on the
+window's size.
+
+This time the stimulus was the window server's. An external process posted
+`CGEvent` mouse-down, 120 drags at 8 ms and mouse-up on the real
+bottom-right corner, on Boulder's 120 Hz display, at the shape that was
+actually slow: a 1709x1050 window (the screen clamps 1074), the nested
+multiplex tree with three long transcripts visible, smoke, text scale 0.9,
+an expanded 283 pt sidebar, 9,000 mock sessions with 3,107 archived and
+1,088 starred in settings. The driver needs user-interactive QoS and an
+absolute schedule -- a plain `usleep(8000)` was coalesced to about 30 ms,
+which briefly read as a 34 Hz drag that was entirely the driver's fault.
+
+`resize_drive.mm` now reports the step whole (`PHASES`: before the frame,
+`begin_drawing`, the systems, `end_drawing`, and after the frame) and what
+the display showed (`PRESENTED`, from a `nextDrawable` probe with a
+presented handler; the handler's arrival is on our clock, unlike
+`presentedTime`). Before:
+
+| | p50 |
+|---|---|
+| app frame CPU / wall | 5.95 / 6.04 ms |
+| pre / begin / systems / end | 0.06 / 0.47 / 5.12 / 0.40 ms |
+| post-frame catalog | 6.64 ms |
+| whole step / inter-frame gap | 12.73 / 13.75 ms |
+| presented | 71.8 Hz, gap p50 13.8 ms, p95 28.2 ms |
+
+AppKit applied every size and skipped none, `begin_drawing` and
+`end_drawing` were under half a millisecond, and the layer reads
+`presentsWithTransaction=0 displaySyncEnabled=1 maximumDrawableCount=3`.
+The drawable and sokol weren't the stall. Half the step was catalog work
+the profiler didn't report, and the real backend paid more than the mock
+did here: the Spotlight rebuild alone measures about 0.65 ms at 9,000
+sessions in isolation, and the mock skips it.
+
+The counts, the Spotlight catalog and the notification transitions now
+rebuild only when `sessionCatalogRevision` moves, which is the same signal
+the sidebar buckets already trust. Visibility settings join the counts'
+key, the sensitive set joins Spotlight's, and the Spotlight sync gate still
+runs every frame against the cached catalog, because a refused retraction
+comes due on its own clock. A catalog change is cheaper too: only threads
+whose activity moved pay for a title and the sets, and
+`advance_snapshot` updates the snapshot instead of remaking its map unless
+something left.
+
+Three runs after, same fixture and drag: post-frame 0.01 ms p50, whole step
+7.26-7.33 ms, presented 113-117 Hz with an 8.3 ms p50 gap -- the display's
+own interval. The collapsed-sidebar shape read 117 Hz. `begin_drawing`
+rising to about 1.9 ms is the drawable wait pacing us to the display now
+that the step fits inside a refresh, not new work. The gate counts
+`catalog.counts_rebuild` and `catalog.notify_rebuild` (2 each over 380 live
+frames) and requires the `PHASES` and `PRESENTED` lines, so catalog work
+creeping back onto the frame fails by count. Its settle check still fails
+on this box for the posted-event reason above; every other assertion,
+including the new ones, passes.
+
+What's left in the step is real UI: the systems read about 4.9 ms p50 with
+three transcripts, of which transcript build is under a millisecond and
+the rest is immediate-mode layout, text and the sidebar's deliberate
+catalog scans. Search indexing reads eight transcripts a frame until its
+queue drains, so a drag in the first minute after launch pays that too;
+it didn't need deferring to reach the display's rate here.

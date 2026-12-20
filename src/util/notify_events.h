@@ -161,4 +161,20 @@ inline Snapshot snapshot(
     return s;
 }
 
+// Advance a snapshot without rebuilding its map. Most catalog changes move a
+// handful of threads in a catalog of thousands, and remaking every node to
+// record those few was a visible share of a resize step. A size mismatch
+// after the updates means something left, and only then is the snapshot
+// remade -- a vanished thread that returns must read as first seen again.
+inline void advance_snapshot(
+    Snapshot& previous,
+    const std::vector<std::pair<std::string, Activity>>& current) {
+    for (const auto& [id, activity] : current) {
+        auto it = previous.find(id);
+        if (it == previous.end()) previous.emplace(id, activity);
+        else it->second = activity;
+    }
+    if (previous.size() != current.size()) previous = snapshot(current);
+}
+
 }  // namespace hanabi::notify

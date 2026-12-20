@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <MetalKit/MetalKit.h>
+#import <objc/runtime.h>
 
 #include "resize_drive.h"
 
@@ -211,6 +213,11 @@ struct Sample {
     bool live;         // inside windowWillStart..DidEndLiveResize
     unsigned notes;    // windowDidResize notifications since the last frame
     unsigned callbacks;  // backend frame callbacks since the last frame (incl. this one)
+    // Wall time by phase. The frame's own CPU was never the whole resize
+    // step: work before it (signals, shell window) and after it (menus,
+    // catalog alerts) runs inside the same tracking-loop step, and
+    // begin_drawing can wait on a drawable the CPU clock doesn't see.
+    double pre_ms = 0, begin_ms = 0, systems_ms = 0, end_ms = 0, post_ms = 0;
 };
 
 struct State {
@@ -239,6 +246,12 @@ struct State {
     std::vector<double> callback_t;   // ms since arm, every callback
     std::vector<double> note_t;       // ms since arm, every windowDidResize
     std::vector<double> event_t;      // ms since arm, every posted drag event
+    std::vector<double> presented_t;  // ms since arm, every drawable shown
+    std::vector<double> drawable_t;   // ms since arm, every drawable handed out
+    double t0_uptime = 0;
+    std::chrono::steady_clock::time_point callback_wall0;
+    std::chrono::steady_clock::time_point phase_wall[3];
+    double phase_pre_ms = 0;
     std::mutex times_mu;
     unsigned long long frame_cpu0 = 0;
     std::chrono::steady_clock::time_point frame_wall0;
@@ -421,7 +434,77 @@ void summarize() {
         last ? last->fb_h : 0, frames_after_live_end, metal_sync_draw_count(),
         pct(tick_gaps(), 50), pct(tick_gaps(), 95),
         tick_gaps().empty() ? 0.0 : *std::max_element(tick_gaps().begin(), tick_gaps().end()));
+    {
+        std::vector<double> pre, begin, systems, end, post, step;
+        double live0 = -1, live1 = -1;
+        for (const Sample& x : s.samples) if (x.live) {
+            if (live0 < 0) live0 = x.t_ms - x.wall_ms;
+            live1 = x.t_ms;
+            pre.push_back(x.pre_ms); begin.push_back(x.begin_ms);
+            systems.push_back(x.systems_ms); end.push_back(x.end_ms);
+            post.push_back(x.post_ms);
+            step.push_back(x.pre_ms + x.wall_ms + x.post_ms);
+        }
+        std::vector<double> shown, shown_gaps, handed;
+        std::size_t total_drawables = 0, total_presented = 0;
+        {
+            std::lock_guard<std::mutex> g(s.times_mu);
+            total_drawables = s.drawable_t.size();
+            total_presented = s.presented_t.size();
+            for (double t : s.presented_t)
+                if (live0 >= 0 && t >= live0 - 20 && t <= live1 + 250) shown.push_back(t);
+            for (double t : s.drawable_t)
+                if (live0 >= 0 && t >= live0 - 20 && t <= live1 + 20) handed.push_back(t);
+        }
+        std::sort(shown.begin(), shown.end());
+        for (std::size_t i = 1; i < shown.size(); ++i) shown_gaps.push_back(shown[i] - shown[i-1]);
+        const double span = shown.size() > 1 ? shown.back() - shown.front() : 0;
+        std::printf("[resize-drive] PHASES live pre_p50=%.2f begin_p50=%.2f systems_p50=%.2f end_p50=%.2f post_p50=%.2f post_p95=%.2f step_p50=%.2f step_p95=%.2f\n",
+            pct(pre,50), pct(begin,50), pct(systems,50), pct(end,50), pct(post,50), pct(post,95), pct(step,50), pct(step,95));
+        std::printf("[resize-drive] PRESENTED total_drawables=%zu total_presented=%zu drawables=%zu live_presented=%zu presented_hz=%.1f gap_p50=%.1f gap_p95=%.1f gap_max=%.1f first_lag=%.1f last_lag=%.1f\n",
+            total_drawables, total_presented, handed.size(), shown.size(), span > 0 ? (shown.size()-1) * 1000.0 / span : 0.0,
+            pct(shown_gaps,50), pct(shown_gaps,95), shown_gaps.empty()?0.0:*std::max_element(shown_gaps.begin(),shown_gaps.end()),
+            shown.empty()?0.0:shown.front()-live0, shown.empty()?0.0:shown.back()-live1);
+    }
     std::fflush(stdout);
+}
+
+using NextDrawableFn = id (*)(id, SEL);
+inline NextDrawableFn& orig_next_drawable() { static NextDrawableFn f = nullptr; return f; }
+inline id probed_next_drawable(id layer, SEL sel) {
+    id drawable = orig_next_drawable()(layer, sel);
+    State& s = st();
+    if (drawable != nil && s.installed) {
+        { std::lock_guard<std::mutex> g(s.times_mu); s.drawable_t.push_back(ms_since(s.t0)); }
+        [(id<MTLDrawable>)drawable addPresentedHandler:^(id<MTLDrawable> d) {
+            State& st2 = st();
+            std::lock_guard<std::mutex> g(st2.times_mu);
+            (void)d;  // presentedTime is on a different clock; arrival is ours
+            st2.presented_t.push_back(ms_since(st2.t0));
+        }];
+    }
+    return drawable;
+}
+inline void install_presented_probe(NSWindow* win) {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    Method m = class_getInstanceMethod([CAMetalLayer class], @selector(nextDrawable));
+    if (m == nullptr) return;
+    orig_next_drawable() = reinterpret_cast<NextDrawableFn>(method_getImplementation(m));
+    method_setImplementation(m, reinterpret_cast<IMP>(probed_next_drawable));
+    if (CALayer* layer = [[win contentView] layer]; [layer isKindOfClass:[CAMetalLayer class]]) {
+        CAMetalLayer* ml = (CAMetalLayer*)layer;
+        NSView* v = [win contentView];
+        std::printf("[resize-drive] LAYER presentsWithTransaction=%d displaySyncEnabled=%d maximumDrawableCount=%lu drawableSize=%.0fx%.0f contentsScale=%.2f autoResizeDrawable=%d preferredFPS=%ld enableSetNeedsDisplay=%d framebufferOnly=%d\n",
+            (int)ml.presentsWithTransaction, (int)ml.displaySyncEnabled,
+            (unsigned long)ml.maximumDrawableCount, ml.drawableSize.width, ml.drawableSize.height,
+            ml.contentsScale, [v isKindOfClass:[MTKView class]] ? (int)[(MTKView*)v autoResizeDrawable] : -1,
+            [v isKindOfClass:[MTKView class]] ? (long)[(MTKView*)v preferredFramesPerSecond] : -1L,
+            [v isKindOfClass:[MTKView class]] ? (int)[(MTKView*)v enableSetNeedsDisplay] : -1,
+            (int)ml.framebufferOnly);
+        std::fflush(stdout);
+    }
 }
 
 void tick() {
@@ -563,6 +646,8 @@ void install() {
     if (!win) return;
     s.installed = true;
     s.t0 = std::chrono::steady_clock::now();
+    s.t0_uptime = [[NSProcessInfo processInfo] systemUptime];
+    install_presented_probe(win);
     HanabiResizeDriveObserver* o = [[HanabiResizeDriveObserver alloc] init];
     NSNotificationCenter* c = [NSNotificationCenter defaultCenter];
     [c addObserver:o selector:@selector(willStart:) name:NSWindowWillStartLiveResizeNotification object:win];
@@ -602,6 +687,7 @@ void callback() {
     if (!armed()) return;
     State& s = st();
     if (!s.installed) return;
+    s.callback_wall0 = std::chrono::steady_clock::now();
     s.callbacks_total.fetch_add(1);
     s.callbacks_since_frame.fetch_add(1);
     std::lock_guard<std::mutex> g(s.times_mu);
@@ -613,6 +699,8 @@ void frame_begin() {
     State& s = st();
     s.frame_cpu0 = thread_cpu_ns();
     s.frame_wall0 = std::chrono::steady_clock::now();
+    s.phase_pre_ms = std::chrono::duration<double, std::milli>(s.frame_wall0 - s.callback_wall0).count();
+    s.phase_wall[0] = s.phase_wall[1] = s.phase_wall[2] = s.frame_wall0;
     if (g_sampler) g_sampler->in_app_frame.store(true);
 }
 
@@ -647,12 +735,31 @@ void frame_end() {
     x.wall_ms = ms_since(s.frame_wall0);
     x.live = s.live.load();
     if (!x.live && s.live_ends > 0) s.frames_since_live_end.fetch_add(1);
+    x.pre_ms = s.phase_pre_ms;
+    x.begin_ms = std::chrono::duration<double, std::milli>(s.phase_wall[0] - s.frame_wall0).count();
+    x.systems_ms = std::chrono::duration<double, std::milli>(s.phase_wall[1] - s.phase_wall[0]).count();
+    x.end_ms = std::chrono::duration<double, std::milli>(s.phase_wall[2] - s.phase_wall[1]).count();
     x.notes = s.notes_since_frame.exchange(0);
     x.callbacks = s.callbacks_since_frame.exchange(0);
     s.samples.push_back(x);
     std::printf("[resize-drive] frame %zu t=%.1f win=%dx%d fb=%dx%d cpu=%.2f wall=%.2f live=%d notes=%u callbacks=%u\n",
                 s.samples.size(), x.t_ms, x.win_w, x.win_h, x.fb_w, x.fb_h, x.cpu_ms, x.wall_ms,
                 x.live ? 1 : 0, x.notes, x.callbacks);
+}
+
+void phase(int n) {
+    if (!armed()) return;
+    State& s = st();
+    if (n >= 0 && n < 3) s.phase_wall[n] = std::chrono::steady_clock::now();
+}
+
+void post_end() {
+    if (!armed()) return;
+    State& s = st();
+    if (s.samples.empty()) return;
+    Sample& x = s.samples.back();
+    if (x.post_ms != 0) return;
+    x.post_ms = ms_since(s.t0) - x.t_ms;
 }
 
 bool finished() {

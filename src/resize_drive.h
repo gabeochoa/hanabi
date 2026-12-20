@@ -56,6 +56,11 @@ void callback();
 // can attribute CPU and wall time to the size the frame was drawn at.
 void frame_begin();
 void frame_end();
+// Phase marks inside the frame (0 after begin_drawing, 1 after the
+// systems, 2 after end_drawing), and the end of the whole callback,
+// so a resize step can be read whole rather than only its frame.
+void phase(int n);
+void post_end();
 
 // True once the pattern has run out and the summary is printed; the frame
 // loop quits on it.

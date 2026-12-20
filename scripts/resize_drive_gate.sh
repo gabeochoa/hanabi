@@ -52,6 +52,16 @@
 #                 and the half-second step crossing mid-frame aborted the
 #                 app outright -- so the ceiling sits at 8 ms, halfway in
 #                 thread-CPU terms, which a loaded box doesn't move.
+#   catalog       the post-frame catalog work (menu counts, notification
+#                 transitions) rebuilds a handful of times in a whole drag,
+#                 not once a frame. It ran per rendered frame until
+#                 2026-12-20 and cost 6.6 ms of a 12.7 ms resize step at
+#                 9,000 sessions -- after the measured frame, so the frame
+#                 looked cheap while the drag presented at 72 Hz. Counts,
+#                 not milliseconds. PHASES and PRESENTED lines are printed
+#                 and must exist: presented drawables are what a person
+#                 sees, and a gate that can't read them isn't measuring the
+#                 drag.
 #   fail closed   a non-zero exit, a missing SUMMARY, a missing prof table,
 #                 or a missing smoke counter is a FAIL, not a skip.
 # It also PRINTS the timing percentiles (app frame CPU/wall, inter-frame gap,
@@ -127,6 +137,14 @@ check_scene() {  # name expect_audited(0|1) -> prints, returns 0/1
     printf '  %-14s %s\n' timing "$(grep -oE 'cpu_p50=.* gap_max=[^ ]*' <<< "$summary")"
     printf '  %-14s sync_regen=%s async_regen=%s cpu_p50=%sms\n' smoke "${smoke_sync:-none}" "$smoke_async" "${cpu_p50:-none}"
     printf '  %-14s %s\n' cadence "$(sed 's/\[resize-drive\] CADENCE //' <<< "$cadence")"
+    local phases presented counts_rebuild notify_rebuild
+    phases=$(grep -m1 '\[resize-drive\] PHASES' "$LOG" || true)
+    presented=$(grep -m1 '\[resize-drive\] PRESENTED' "$LOG" || true)
+    counts_rebuild=$(grep -oE 'catalog\.counts_rebuild +[0-9]+' "$LOG" | awk '{print $2}')
+    notify_rebuild=$(grep -oE 'catalog\.notify_rebuild +[0-9]+' "$LOG" | awk '{print $2}')
+    printf '  %-14s %s\n' phases "$(sed 's/\[resize-drive\] PHASES //' <<< "$phases")"
+    printf '  %-14s %s\n' presented "$(sed 's/\[resize-drive\] PRESENTED //' <<< "$presented")"
+    printf '  %-14s counts_rebuild=%s notify_rebuild=%s over %s live frames\n' catalog "${counts_rebuild:-none}" "${notify_rebuild:-none}" "$frames"
     [ "$starts" = 1 ] && [ "$ends" = 1 ] || { echo "  FAIL liveness: AppKit's live resize did not start and end once"; fail=1; }
     [ -n "$notes" ] && [ "$notes" -ge 20 ] || { echo "  FAIL progression: fewer than 20 sizes applied (${notes:-none}) -- the drag did not happen"; fail=1; }
     if [ -n "$frames" ] && [ -n "$notes" ]; then
@@ -158,6 +176,15 @@ check_scene() {  # name expect_audited(0|1) -> prints, returns 0/1
     if [ "$want_audited" = 0 ] && [ -n "$cpu_p50" ]; then
         awk -v c="$cpu_p50" 'BEGIN { exit !(c > 8.0) }' && { echo "  FAIL smoke: live-resize cpu_p50 ${cpu_p50}ms is over the 8ms ceiling"; fail=1; }
     fi
+    [ -n "$phases" ] || { echo "  FAIL catalog: no PHASES line -- the resize step wasn't measured whole"; fail=1; }
+    [ -n "$presented" ] || { echo "  FAIL catalog: no PRESENTED line -- what the display showed wasn't measured"; fail=1; }
+    if [ -n "$presented" ]; then
+        local shown; shown=$(field "$presented" live_presented)
+        [ -n "$shown" ] && [ "$shown" -gt 0 ] || { echo "  FAIL catalog: no drawable was presented during the drag"; fail=1; }
+    fi
+    [ -n "$counts_rebuild" ] && [ -n "$notify_rebuild" ] || { echo "  FAIL catalog: no catalog rebuild counters -- the post-frame work wasn't measured"; fail=1; }
+    if [ -n "$counts_rebuild" ] && [ "$counts_rebuild" -gt 10 ]; then echo "  FAIL catalog: menu counts rebuilt $counts_rebuild times in one drag -- catalog work is back on the frame"; fail=1; fi
+    if [ -n "$notify_rebuild" ] && [ "$notify_rebuild" -gt 10 ]; then echo "  FAIL catalog: notification transitions rebuilt $notify_rebuild times in one drag -- catalog work is back on the frame"; fail=1; fi
     return $fail
 }
 

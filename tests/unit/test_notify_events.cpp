@@ -19,6 +19,7 @@ static int g_failures = 0;
     } while (0)
 
 using hanabi::notify::Activity;
+using hanabi::notify::advance_snapshot;
 using hanabi::notify::Event;
 using hanabi::notify::snapshot;
 using hanabi::notify::Snapshot;
@@ -280,6 +281,30 @@ static void test_each_kind_has_its_own_switch() {
     CHECK(!cue_for(next, true).chime);
 }
 
+void test_advancing_a_snapshot_matches_remaking_it() {
+    Snapshot seen = snapshot({{"a", Activity::Other}, {"b", Activity::Other},
+                              {"gone", Activity::Blocked}});
+    const std::vector<std::pair<std::string, Activity>> moved = {
+        {"a", Activity::Blocked}, {"b", Activity::Other}, {"gone", Activity::Blocked}};
+    advance_snapshot(seen, moved);
+    CHECK(seen == snapshot(moved));
+    // A new thread joins without a rebuild being observable.
+    const std::vector<std::pair<std::string, Activity>> joined = {
+        {"a", Activity::Blocked}, {"b", Activity::Other},
+        {"gone", Activity::Blocked}, {"c", Activity::Finished}};
+    advance_snapshot(seen, joined);
+    CHECK(seen == snapshot(joined));
+    // One leaves: it must drop out, or its return would read as a transition
+    // instead of a first sighting.
+    const std::vector<std::pair<std::string, Activity>> shrank = {
+        {"a", Activity::Blocked}, {"b", Activity::Other}, {"c", Activity::Finished}};
+    advance_snapshot(seen, shrank);
+    CHECK(seen == snapshot(shrank));
+    CHECK(transitions(seen, {{"a", Activity::Blocked}, {"b", Activity::Other},
+                             {"c", Activity::Finished}, {"gone", Activity::Blocked}},
+                      {{"gone", "back again"}}).empty());
+}
+
 int main() {
     test_each_kind_has_its_own_switch();
     test_an_automation_finishing_is_quiet_but_blocking_is_not();
@@ -298,6 +323,7 @@ int main() {
     test_a_subagent_is_silent_until_the_reader_asks();
     test_a_muted_subagent_stays_muted_when_asked_for();
     test_the_chime_is_not_under_the_master();
+    test_advancing_a_snapshot_matches_remaking_it();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;
