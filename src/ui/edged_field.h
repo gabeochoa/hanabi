@@ -20,6 +20,7 @@
 #include <afterhours/src/plugins/ui/text_input/component.h>
 #include "../ecs/text_edit_actions.h"
 #include "../ecs/ui_imports.h"
+#include "field_caret.h"
 #include "field_chrome.h"
 #include "secondary_surface.h"
 #include "theme.h"
@@ -63,6 +64,9 @@ inline afterhours::ui::imm::ElementResult edged_text_input(
             .with_debug_name(name);
     if (!placeholder.empty()) fieldCfg.with_placeholder(placeholder);
     auto field = afterhours::ui::imm::text_input(ctx, fieldEp, value, std::move(fieldCfg));
+    // The caret the widget placed sits the text inset left of the glyphs
+    // (afterhours_gaps.md #644); field_caret.h has the measurements.
+    hanabi::ui::field_caret::align_text_input(field.ent(), ctx.theme);
 
     const bool focused =
         field.ent().template has<afterhours::text_input::HasTextInputState>() &&

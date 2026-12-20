@@ -1196,9 +1196,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return 8.0f * h / 720.0f;
     }
     static float composer_field_h(size_t rows) {
-        return static_cast<float>(composer_rows_clamped(rows)) *
-                   composer_line_h() +
-               composer_field_pad();
+        // Never taller than the box it sits in, in the box's own terms:
+        // the box carries 12 around its lines where the field carries its
+        // resolved padding, so the ceiling is the box with that swapped.
+        // Uncapped, a six-row field stood 134 tall inside a 120 box, the
+        // widget saw a viewport every row fitted, and the row the caret
+        // was on painted under the toolbar instead of scrolling into
+        // view. Below the ceiling the two numbers agree exactly, so
+        // nothing that fits moves.
+        return std::min(static_cast<float>(composer_rows_clamped(rows)) *
+                                composer_line_h() +
+                            composer_field_pad(),
+                        composer_box_h(rows) - 12.0f + composer_field_pad());
     }
     static float wrap_width(float paneW) {
         float innerW = paneW - 48.0f;
@@ -11648,6 +11657,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_alignment(TextAlignment::Left)
                 .with_corner_radius(7.0f)
                 .with_debug_name(cname("composer_reply_input")));
+        // The caret the widget placed sits below its line, by the field's
+        // padding counted twice (afterhours_gaps.md #644).
+        hanabi::ui::field_caret::align_text_area(inputRes.ent(), ctx.theme);
         ctx.theme.font_muted = savedMuted;
         // The two things text_area does to this field that text_input did
         // not, undone: it paints an opaque Theme::Usage::Secondary fill over

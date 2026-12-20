@@ -18,6 +18,7 @@
 #include <string>
 
 #include "../api/knots_runner.h"
+#include "../ui/field_caret.h"
 #include "../ui/overlay_lifecycle.h"
 #include "../ui/secondary_surface.h"
 #include "../version.h"
@@ -118,7 +119,7 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
                                       .bottom = pixels(6), .left = pixels(8)})
                 .with_render_layer(11)
                 .with_debug_name("bug_report_text_wrap"));
-        afterhours::ui::imm::text_area(
+        auto bugField = afterhours::ui::imm::text_area(
             ctx, mk(box.ent(), 1), app->bugReportText,
             ComponentConfig{}
                 .with_line_height(pixels(18.0f))
@@ -132,6 +133,7 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
                 .with_disabled(app->bugReportPending)
                 .with_render_layer(11)
                 .with_debug_name("bug_report_text"));
+        hanabi::ui::field_caret::align_text_area(bugField.ent(), ctx.theme);
 
         // Which board: named by what it is for, not by namespace.
         auto boards = div(ctx, mk(panel.ent(), 4),

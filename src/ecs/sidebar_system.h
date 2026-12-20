@@ -88,6 +88,7 @@
 #include "bug_report_open.h"
 #include "snooze_wake.h"
 #include "catalog_board_data.h"
+#include "../ui/field_caret.h"
 #include "../ui/field_chrome.h"
 #include "ui_imports.h"
 
@@ -3467,6 +3468,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_placeholder("Search settings")
                 .with_debug_name("settings_search"));
+        hanabi::ui::field_caret::align_text_input(res.ent(), ctx.theme);
         hanabi::a11y::set_name(res.ent(), "Search settings");
         s_inputId = res.ent().id;
         hosted_search_field() = focusable_field(res.ent());
@@ -4220,6 +4222,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 // sidebar of conversations.
                 .with_placeholder("Search")
                 .with_debug_name("sb_search_text"));
+        hanabi::ui::field_caret::align_text_input(searchRes.ent(), ctx.theme);
         s_searchInputId = focusable_field(searchRes.ent());
         hanabi::ui::field_chrome::clear_focus_border(s_searchInputId);
         // The rail's search glyph, or Cmd+Y, opened the sidebar to type here.

@@ -3891,7 +3891,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_padding(Padding{.top = pixels(6), .right = pixels(8),
                                           .bottom = pixels(6), .left = pixels(8)})
                     .with_debug_name("settings_memory_editor_wrap"));
-            afterhours::ui::imm::text_area(
+            auto memoryField = afterhours::ui::imm::text_area(
                 ctx, mk(box.ent(), 1), m.draft,
                 ComponentConfig{}
                     .with_line_height(pixels(18.0f))
@@ -3904,6 +3904,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_alignment(TextAlignment::Left)
                     .with_disabled(m.doc->linked || m.doc->version.empty())
                     .with_debug_name("settings_memory_editor"));
+            hanabi::ui::field_caret::align_text_area(memoryField.ent(), ctx.theme);
             auto actions = bar_row(704, "settings_memory_actions");
             if (small_button(actions.ent(), 1, m.busy() ? "Saving\xe2\x80\xa6" : "Save", 90,
                              "settings_memory_save", m.can_save()))
