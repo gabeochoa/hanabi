@@ -1,0 +1,31 @@
+# The strip is a budget, not a breakpoint. A notice as long as the server
+# likes, a plan, sub-agents and a model name used to add up to more than
+# the pane while every individual width rule said yes, and flex resolved
+# the contradiction by painting the right cluster -- Send included --
+# outside the row. Measured in the crash report at a 537.5pt row, and in
+# this fixture at every width below.
+#
+# settings: {"window_width":1420,"window_height":860,"open_tabs":["t2","t6"],"active_tab":"t2","split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0,"theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_SPLIT=t6 HANABI_PLAN_DEMO=1
+require_thread t2
+require_thread t6
+click_ui composer_reply_input
+type "/nosuchverbwithaverylongname"
+wait_frames 6
+key ENTER
+wait_frames 10
+expect_children_inside composer_meta
+expect_children_inside composer_meta_other
+assert_ui composer_send hidden=false
+assert_ui composer_plan hidden=false
+resize 1180 760
+wait_frames 12
+expect_children_inside composer_meta
+expect_children_inside composer_meta_other
+assert_ui composer_send hidden=false
+resize 900 700
+wait_frames 12
+expect_children_inside composer_meta
+expect_children_inside composer_meta_other
+assert_ui composer_send hidden=false
+assert_ui composer_plan hidden=false

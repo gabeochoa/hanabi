@@ -77,4 +77,57 @@ inline std::size_t distinct_skills_loaded(const api::Session& s) {
     return seen.size();
 }
 
+// What the strip can actually hold, measured rather than guessed from a
+// breakpoint.
+//
+// The rungs above shed WORDS by pane width, which is the reference's rule
+// for the reference's strip. Hanabi's strip carries more than that strip
+// does -- an attach button, a tool-fold chip, a status caption, a files
+// chip, Send itself -- and several of those are as long as a server or a
+// model name likes, so no pane width promises they fit. Measured in the
+// crash report this came from: a 155pt right cluster starting at 502 in a
+// 537.5pt row, in a pane just past the 560 "compact" line, because every
+// individual rule had said yes and nobody had added them up.
+//
+// So the row is a budget. The right cluster claims first, Send before
+// anything, because a composer whose Send has left the pane is not a
+// composer. The tail chips are reserved next, there being no other way
+// to reach a plan. What's left goes to the counts, the model, the context
+// reading and the caption, and the caption -- the one item that is
+// prose -- is the one that ellipsises rather than the one that pushes.
+struct StripBudget {
+    float room = 0.0f;   // points available to this cluster
+    float used = 0.0f;
+
+    [[nodiscard]] float left() const { return room - used; }
+    // Take `width` whether it fits or not. Send is the only caller: in a
+    // pane too narrow even for Send, optional controls must not inherit
+    // the room its failed claim would otherwise leave behind.
+    void claim_required(float width) { used += std::max(0.0f, width); }
+    // Take `width` if it fits beside `reserve`, and say whether it did.
+    bool claim(float width, float reserve = 0.0f) {
+        if (width <= 0.0f || used + width + reserve > room + 0.5f) return false;
+        used += width;
+        return true;
+    }
+    // Take as much of `width` as fits beside `reserve`, down to `floor`.
+    // Zero when even the floor doesn't fit, which is the caller shedding
+    // the item rather than drawing a sliver of it.
+    float claim_flexible(float width, float floor, float reserve = 0.0f) {
+        const float granted = std::min(width, left() - reserve);
+        if (granted < floor) return 0.0f;
+        used += granted;
+        return granted;
+    }
+};
+
+// One strip chip's whole cost: its box (4 pad, a 12 glyph, 4 of gap, the
+// words, 4 pad) and the 10 of margin after it. The renderer sizes the box
+// from the same numbers, in strip_chip_cfg.
+inline constexpr float kStripChipChrome = 24.0f;
+inline constexpr float kStripChipMargin = 10.0f;
+[[nodiscard]] inline float strip_chip_cost(float textPx) {
+    return kStripChipChrome + textPx + kStripChipMargin;
+}
+
 }  // namespace ecs::model
