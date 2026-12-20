@@ -972,6 +972,23 @@ brighter colour is not the library — it is that hanabi bundles no bold face
 one harmless. An app that loads `DEFAULT_FONT@bold` gets real bold runs today.
 Verified by reading the vendored source, not by running it.
 
+**RECHECKED 2026-12-20 at cc889090 — the face and the slant are still the
+ceiling.** `TextSpan` (`plugins/ui/ui_core_components.h:611`) is now
+`{text, color, weight, object}`, and the new field matters: an inline object
+is a priced box, so a link's globe can wrap with its label. Nothing beside it
+names a font or an oblique. The styled draw paths resolve only the weight
+against the label's base face (`rendering.h`, `resolve_weighted(base_font,
+run.weight)`), and `FontManager` has no per-run face to resolve to. Inline
+code therefore can't take the mono face the reference gives it, and italics
+and a block quote can't lean; Hanabi leaves all three in the prose face and
+ink rather than borrowing a colour that would make an identifier read as a
+link. What was wanted hasn't changed: an optional font name on the run, with
+the wrap, selection and draw paths measuring each stretch in its own face.
+True italics would then still need an oblique face registered, which is the
+app's half. This round also separated the ceiling from a capture mistake
+that was hiding behind it — bold was working in the windowed app all along,
+and only the headless comparison had lost the machine's faces.
+
 ## gap #28 RESOLVED (2026-08-03): nested custom-bg child + on_draw_fg now fires
 After the afterhours bump (edfe234 -> f24508a), a 2nd child of the custom-bg user bubble WITH
 on_draw_fg now renders (verified with a probe box, then the real glyph). This unblocked the true

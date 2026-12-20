@@ -293,6 +293,26 @@ Face family_face(std::string_view family) {
     return {"hanabi.family." + found->choice.key, found->point_scale};
 }
 
+bool family_weight_is_real(std::string_view family, std::string_view weight) {
+    const Family* found = find_family(family);
+    if (found == nullptr || !found->paths.contains(weight) ||
+        !found->paths.contains("regular") ||
+        found->paths.at(std::string(weight)) == found->paths.at("regular"))
+        return false;
+    auto* manager = afterhours::EntityHelper::get_singleton_cmp<
+        afterhours::ui::FontManager>();
+    if (manager == nullptr) return false;
+    const std::string base = "hanabi.family." + found->choice.key;
+    const auto regular = manager->fonts.find(base);
+    const auto weighted = manager->fonts.find(
+        weight == "regular" ? base : base + "@" + std::string(weight));
+    return regular != manager->fonts.end() &&
+           weighted != manager->fonts.end() &&
+           afterhours::is_font_loaded(regular->second) &&
+           afterhours::is_font_loaded(weighted->second) &&
+           (weight == "regular" || weighted->second.id != regular->second.id);
+}
+
 std::string effective_family(std::string_view requested) {
     return family_available(requested) ? std::string(requested) : "default";
 }

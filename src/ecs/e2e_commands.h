@@ -4723,7 +4723,29 @@ struct HandleExpectFontFaceCommand
     void for_each_with(afterhours::Entity&,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
-        if (cmd.is_consumed() || !cmd.is("expect_font_face")) return;
+        if (cmd.is_consumed()) return;
+        // expect_family_font_face <family> <weight>: the weighted base a
+        // message body draws in, which the default-family report above
+        // can't speak for.
+        if (cmd.is("expect_family_font_face")) {
+            if (!cmd.has_args(2)) {
+                cmd.fail("expect_family_font_face requires <family> <weight>");
+                return;
+            }
+            if (hanabi::fonts::family_weight_is_real(cmd.arg(0), cmd.arg(1))) {
+                cmd.consume();
+                return;
+            }
+            if (cmd.frames_alive < kGiveUpFrame) {
+                cmd.retry();
+                return;
+            }
+            cmd.fail(std::format(
+                "family {} has no real {} face beside its message base",
+                cmd.arg(0), cmd.arg(1)));
+            return;
+        }
+        if (!cmd.is("expect_font_face")) return;
         if (!cmd.has_args(3)) {
             cmd.fail("expect_font_face requires <alias> <weight> <real|fallback> [family]");
             return;

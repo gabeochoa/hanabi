@@ -54,6 +54,13 @@ struct Face {
     float point_scale = 1.0f;
 };
 Face family_face(std::string_view family);
+// Whether a family's weighted base really carries that weight: the family
+// has a file for it, and the face registered beside the base isn't the
+// regular one under another name. A headless run without the machine's
+// faces answers no for every weight, because the bundled faces are
+// Regular only -- which is exactly how a comparison capture once lost
+// bold and about seven percent of its body width without any code moving.
+bool family_weight_is_real(std::string_view family, std::string_view weight);
 std::string effective_weight(std::string_view family,
                              std::string_view requested);
 float measure_advance(const char* text, float size,
