@@ -206,38 +206,34 @@ inline std::uint64_t now_us() {
             .count());
 }
 
-enum class InkDirection { Gained, Lost };
-
-inline InkDirection ink_direction(Outcome outcome) {
-    switch (outcome) {
-        case Outcome::UiAppears:
-        case Outcome::TextAppears:
-        case Outcome::FocusGained:
-        case Outcome::PressHeld:
-        case Outcome::HoverHeld:
-            return InkDirection::Gained;
-        case Outcome::UiDisappears:
-        case Outcome::TextDisappears:
-        case Outcome::FocusLost:
-            return InkDirection::Lost;
-    }
-    std::unreachable();
-}
-
-inline const char* ink_direction_name(Outcome outcome) {
-    return ink_direction(outcome) == InkDirection::Gained ? "gained" : "lost";
-}
-
-inline int directional_ink(Outcome outcome, const Difference& difference) {
-    // A press or hover repaints a control that was already ink, so it gains
-    // none. Counting only gained pixels passed while the disabled send disc
-    // sat within tolerance of its ground, and failed when its correct token
-    // made it visible at rest.
-    if (outcome == Outcome::PressHeld || outcome == Outcome::HoverHeld)
-        return difference.changed;
-    return ink_direction(outcome) == InkDirection::Gained
-               ? difference.ink_gained
-               : difference.ink_lost;
+// The paint a frame has to show is its changed pixels, whatever the
+// outcome's direction. Gained and lost stay in the reading as diagnostics,
+// but they can't carry the gate: both classify a pixel against its frame's
+// modal luma, and under a backdrop that classification says nothing about
+// whether ink arrived. The smoke is most of the window and sits far from
+// the modal value, so an opaque dock growing its shelf over it -- a pasted
+// chip appearing, exactly the feedback being timed -- reads as 33,343
+// pixels of ink lost and ten gained. Revealing the backdrop by closing a
+// panel inverts it. A press or hover was the first case of the same
+// lesson: it repaints a control that was already ink, so it gains none,
+// and counting only gained pixels passed while the disabled send disc sat
+// within tolerance of its ground and failed when its correct token made it
+// visible at rest.
+//
+// Direction never attributed the pixels to the target anyway; it filtered
+// them by an unrelated ground. What keeps the gate honest is the
+// conjunction around this count, and none of it moves: the target must
+// start in the opposite state, the basis is the immediately preceding
+// presented frame, the named outcome must be reached on the very frame
+// whose paint is counted, and the floor sits above a caret. Nothing
+// happening still paints nothing, an outcome banked on a quiet frame
+// still isn't settled by later paint, and paint before the outcome still
+// settles nothing. The limit worth naming is that a whole-frame count
+// can't separate the target's paint from unrelated paint on that same
+// frame -- direction couldn't either, and cropping could, but the text and
+// disappearance targets have no rect this header can reach today.
+inline int required_ink(const Difference& difference) {
+    return difference.changed;
 }
 
 inline bool expects_present(Outcome outcome) {
@@ -432,7 +428,7 @@ inline void presented(std::optional<Frame> frame, std::uint64_t confirmed_at_us,
             fail(*watch, "first-ink pixel probe changed shape");
             return;
         }
-        const int requiredInk = directional_ink(watch->outcome, *delta);
+        const int requiredInk = required_ink(*delta);
         const bool inkNow =
             requiredInk >= kInkFloor && frame->ink() >= kInkFloor;
         watch->ink_seen = watch->ink_seen || inkNow;

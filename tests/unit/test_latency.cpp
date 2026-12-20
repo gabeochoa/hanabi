@@ -71,35 +71,26 @@ static void test_directional_pixels_and_caret() {
     CHECK(!latency::difference(base, frame({kPermanent}, 81, 40)).has_value());
 }
 
-static void test_every_outcome_uses_its_direction() {
-    using latency::InkDirection;
+static void test_every_outcome_counts_the_frames_changed_paint() {
     using latency::Outcome;
-    const std::array gained = {Outcome::UiAppears, Outcome::TextAppears,
-                               Outcome::FocusGained, Outcome::PressHeld,
-                               Outcome::HoverHeld};
-    const std::array lost = {Outcome::UiDisappears, Outcome::TextDisappears,
-                             Outcome::FocusLost};
-    static_assert(gained.size() + lost.size() ==
+    const std::array present = {Outcome::UiAppears, Outcome::TextAppears,
+                                Outcome::FocusGained, Outcome::PressHeld,
+                                Outcome::HoverHeld};
+    const std::array absent = {Outcome::UiDisappears, Outcome::TextDisappears,
+                               Outcome::FocusLost};
+    static_assert(present.size() + absent.size() ==
                       static_cast<std::size_t>(Outcome::HoverHeld) + 1,
-                  "every Outcome must be in exactly one direction array");
+                  "every Outcome must be in exactly one expectation array");
+    // Changed isn't gained plus lost: a pixel can move from one ink to
+    // another, or stay inside the modal band while still being repainted.
     const latency::Difference values{200, 71, 83};
 
-    for (const Outcome outcome : gained) {
-        CHECK(latency::ink_direction(outcome) == InkDirection::Gained);
-        CHECK(latency::directional_ink(outcome, values) ==
-              (outcome == Outcome::PressHeld || outcome == Outcome::HoverHeld
-                   ? 200 : 71));
-        CHECK(latency::expects_present(outcome));
-    }
-    for (const Outcome outcome : lost) {
-        CHECK(latency::ink_direction(outcome) == InkDirection::Lost);
-        CHECK(latency::directional_ink(outcome, values) == 83);
-        CHECK(!latency::expects_present(outcome));
-    }
+    CHECK(latency::required_ink(values) == 200);
+    for (const Outcome outcome : present) CHECK(latency::expects_present(outcome));
+    for (const Outcome outcome : absent) CHECK(!latency::expects_present(outcome));
 }
 
-static void test_wrong_direction_never_settles_any_outcome() {
-    using latency::InkDirection;
+static void test_paint_against_the_modal_background_settles_every_outcome() {
     using latency::Outcome;
     const std::array outcomes = {
         Outcome::UiAppears,      Outcome::UiDisappears, Outcome::TextAppears,
@@ -111,49 +102,38 @@ static void test_wrong_direction_never_settles_any_outcome() {
                   "every Outcome must be exercised here");
 
     for (const Outcome outcome : outcomes) {
-        const bool gained =
-            latency::ink_direction(outcome) == InkDirection::Gained;
+        const bool present = latency::expects_present(outcome);
         latency::reset();
         CHECK(
-            !latency::arm("direction", outcome, "target", !gained).has_value());
+            !latency::arm("direction", outcome, "target", !present).has_value());
         latency::presented(frame({kPermanent, kRemovableGlyph}), 100, 4,
                            [](const latency::Watch&) { return false; });
         CHECK(latency::event_queued(1'000) == latency::EventResult::Fired);
         latency::input_delivered();
+        // The backdrop cases. A target that arrives as an opaque ground
+        // over pixels far from the modal luma loses ink by the old
+        // classification, and a target that leaves by revealing those
+        // pixels gains it; a press or hover repaints ink that was already
+        // there. Every one of them painted, and the named outcome arrived
+        // on this frame, so every one settles here.
         latency::presented(
-            gained ? frame({kPermanent})
-                   : frame({kPermanent, kRemovableGlyph, kNewGlyph}),
+            present ? frame({kPermanent})
+                    : frame({kPermanent, kRemovableGlyph, kNewGlyph}),
             2'000, 50, [](const latency::Watch&) { return true; });
         auto* watch = latency::find("direction");
-        const bool repaint = outcome == Outcome::PressHeld ||
-                             outcome == Outcome::HoverHeld;
-        if (repaint) {
-            // A press repaints ink that was already there, so a change in
-            // either direction is the feedback.
-            CHECK(watch != nullptr && watch->reading.has_value());
-            continue;
-        }
-        CHECK(watch != nullptr && !watch->reading.has_value());
-        // The right-direction ink is what THIS frame paints, so the frame is
-        // written as the paint it makes rather than as a cumulative screen: a
-        // gained arm gains the glyph the wrong-direction frame did not, and a
-        // lost arm loses the glyph that frame added.
-        latency::presented(frame({kPermanent, kNewGlyph}), 3'000, 50,
-                           [](const latency::Watch&) { return true; });
         CHECK(watch != nullptr && watch->phase == latency::Phase::Settled);
         CHECK(watch != nullptr && watch->reading.has_value());
         if (watch != nullptr && watch->reading.has_value()) {
-            CHECK(watch->reading->frames == 2);
-            CHECK(watch->reading->required_ink == 96);
-            CHECK(watch->reading->required_ink ==
-                  (gained ? watch->reading->ink_gained
-                          : watch->reading->ink_lost));
+            CHECK(watch->reading->frames == 1);
+            CHECK(watch->reading->changed == 96);
+            CHECK(watch->reading->required_ink == watch->reading->changed);
+            CHECK((present ? watch->reading->ink_gained
+                           : watch->reading->ink_lost) == 0);
         }
     }
 }
 
-static void test_real_caret_never_satisfies_the_opposite_direction() {
-    using latency::InkDirection;
+static void test_a_real_caret_alone_never_satisfies_any_outcome() {
     using latency::Outcome;
     const std::array outcomes = {
         Outcome::UiAppears,      Outcome::UiDisappears, Outcome::TextAppears,
@@ -164,21 +144,28 @@ static void test_real_caret_never_satisfies_the_opposite_direction() {
                       static_cast<std::size_t>(Outcome::HoverHeld) + 1,
                   "every Outcome must be exercised here");
 
+    // A caret blink is 34 changed pixels whichever way it goes, and the
+    // floor is what keeps it from carrying an outcome that painted
+    // nothing of its own. Both blinks run against every outcome.
     for (const Outcome outcome : outcomes) {
-        const bool gained =
-            latency::ink_direction(outcome) == InkDirection::Gained;
-        latency::reset();
-        CHECK(!latency::arm("caret", outcome, "target", !gained).has_value());
-        latency::presented(
-            gained ? frame({kPermanent, kCaret}) : frame({kPermanent}), 100, 4,
-            [](const latency::Watch&) { return false; });
-        CHECK(latency::event_queued(1'000) == latency::EventResult::Fired);
-        latency::input_delivered();
-        latency::presented(
-            gained ? frame({kPermanent}) : frame({kPermanent, kCaret}), 2'000,
-            50, [](const latency::Watch&) { return true; });
-        auto* watch = latency::find("caret");
-        CHECK(watch != nullptr && !watch->reading.has_value());
+        for (const bool caretLeaves : {true, false}) {
+            latency::reset();
+            CHECK(!latency::arm("caret", outcome, "target",
+                                !latency::expects_present(outcome))
+                       .has_value());
+            latency::presented(
+                caretLeaves ? frame({kPermanent, kCaret}) : frame({kPermanent}),
+                100, 4, [](const latency::Watch&) { return false; });
+            CHECK(latency::event_queued(1'000) == latency::EventResult::Fired);
+            latency::input_delivered();
+            latency::presented(
+                caretLeaves ? frame({kPermanent})
+                            : frame({kPermanent, kCaret}),
+                2'000, 50, [](const latency::Watch&) { return true; });
+            auto* watch = latency::find("caret");
+            CHECK(watch != nullptr && !watch->ink_seen);
+            CHECK(watch != nullptr && !watch->reading.has_value());
+        }
     }
 }
 
@@ -474,7 +461,7 @@ static void test_a_held_outcome_settles_on_the_frame_its_own_ink_lands() {
         CHECK(watch->reading->frames == 2);
 }
 
-static void test_wrong_direction_ink_inside_the_window_never_settles() {
+static void test_an_opaque_surface_over_the_backdrop_settles_inside_the_window() {
     latency::reset();
     const auto reached = [](const latency::Watch&) { return true; };
 
@@ -484,17 +471,26 @@ static void test_wrong_direction_ink_inside_the_window_never_settles() {
     CHECK(latency::event_queued(1'000) == latency::EventResult::Fired);
     latency::input_delivered();
 
+    // The pasted chip in miniature: the target arrives on this frame as a
+    // ground close to the modal luma, covering pixels that sat far from
+    // it. The modal classification sees only ink lost, but the frame
+    // plainly painted, so the arm settles inside the window.
     latency::presented(frame({kPermanent}), 2'000, 50, reached);
     auto* watch = latency::find("inside");
-    CHECK(watch != nullptr && !watch->ink_seen);
-    CHECK(watch != nullptr && !watch->reading.has_value());
+    CHECK(watch != nullptr && watch->ink_seen);
+    CHECK(watch != nullptr && watch->phase == latency::Phase::Settled);
+    if (watch != nullptr && watch->reading.has_value()) {
+        CHECK(watch->reading->ink_gained == 0);
+        CHECK(watch->reading->ink_lost == 96);
+        CHECK(watch->reading->required_ink == 96);
+    }
 }
 
 int main() {
     test_directional_pixels_and_caret();
-    test_every_outcome_uses_its_direction();
-    test_wrong_direction_never_settles_any_outcome();
-    test_real_caret_never_satisfies_the_opposite_direction();
+    test_every_outcome_counts_the_frames_changed_paint();
+    test_paint_against_the_modal_background_settles_every_outcome();
+    test_a_real_caret_alone_never_satisfies_any_outcome();
     test_refusals_and_unresolved_results();
     test_event_and_delivery_boundaries();
     test_a_late_target_is_measured_at_the_target_not_the_first_ink();
@@ -504,7 +500,7 @@ int main() {
     test_a_frame_whose_predecessor_went_unread_is_not_measured();
     test_ink_settles_only_inside_the_render_lag_window();
     test_a_held_outcome_settles_on_the_frame_its_own_ink_lands();
-    test_wrong_direction_ink_inside_the_window_never_settles();
+    test_an_opaque_surface_over_the_backdrop_settles_inside_the_window();
     if (failures == 0) std::printf("OK\n");
     return failures == 0 ? 0 : 1;
 }
