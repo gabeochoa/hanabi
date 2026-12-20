@@ -1,0 +1,27 @@
+# A cell too narrow for a reading column and a rail drops the rail.
+#
+# The band reserved the rail's lane at sixty messages while the rail showed
+# whenever content ran past the viewport, and no code checked the narrow
+# case the comment mentioned: below about 150pt the column's floor ran the
+# text under both the rail and the scrollbar. One predicate decides now,
+# with the transcript's own floors as its width floor. The same six long
+# transcripts that each keep a rail at 1600 wide
+# (six_transcripts_each_keep_their_place.e2e) have none here.
+#
+# NOTE: expect_no_text takes a BARE single word.
+#
+# settings: {"window_width":900,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_STRESS_SESSIONS=100 HANABI_LAYOUT_FILE=tests/fixtures/layout/six-transcripts.json
+
+wait_frames 80
+resize 900 760
+wait_frames 30
+require_thread rbig
+expect_no_ui minimap_rail
+# The panes still scroll, and the jump button stays inside its cell.
+mouse_move 110 350
+wait_frames 5
+scroll_wheel 0 10
+wait_frames 25
+assert_ui jump_to_bottom hidden=false
+expect_no_ui minimap_rail

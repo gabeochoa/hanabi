@@ -84,6 +84,15 @@ int main(){
  std::string many; for(int i=0;i<130;++i)many+="\xc3\xa9";
  const auto folded=api::notice_kinds::one_line(many);
  CHECK(folded.size()==119*2+3);
+ // Small panes hold their overlays inside themselves, and the jump button
+ // follows the transcript's real top rather than a hand-copied one.
+ CHECK(tr::loading_pill_w(800)==190 && tr::loading_pill_x(800)==305);
+ CHECK(tr::loading_pill_w(140)==124 && tr::loading_pill_x(140)==8);
+ CHECK(tr::loading_pill_x(80)>=0 && tr::loading_pill_x(80)+tr::loading_pill_w(80)<=80);
+ CHECK(tr::jump_button_y(40,557)==553);
+ CHECK(tr::jump_button_y(76,521)==553);  // a banner moves the top, not the foot
+ CHECK(tr::jump_button_y(40,30)==44);
+ CHECK(tr::jump_button_x(140)==86 && tr::jump_button_x(40)==4);
  if(failures==0){std::printf("OK\n");return 0;}
  return 1;
 }

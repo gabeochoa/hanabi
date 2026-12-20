@@ -8081,8 +8081,8 @@ share with the down/move/up trio.
   coordinate-only ones.
 - **`assert_ui <name> x=…` first, then use the number** — a script has no
   variables. The number has to be read by a human from a deliberately failing
-  assertion and pasted back in as a literal, which is how this test's `1089`
-  and `73` were obtained.
+  assertion and pasted back in as a literal, which is how this test's `1077`
+  was obtained.
 - **Give the rail a debug name and click it** — a click is not a drag. That is
   the gap.
 
@@ -8096,7 +8096,7 @@ nothing to do with what is under test, and every other pane's geometry is now
 load-bearing for a test about the minimap.
 
 
-**Hanabi reference.** `tests/ui/minimap_drag.e2e` (`mouse_down 1089 650`) — The minimap drag test still uses absolute coordinates because no element-addressed press/move exists. `src/ecs/main_pane_system.h` (`minimap_rail(UIContext<InputAction>& ctx`) — The app implements the minimap rail as an addressable UI element, but the script cannot drag it by name. Tests: `tests/ui/minimap_drag.e2e` (`expect_text "Follow-up question #0:"`) — The script asserts the drag moves the transcript while the button is held.
+**Hanabi reference.** `tests/ui/minimap_drag.e2e` (`mouse_down 1077 630`) — The minimap drag test still uses absolute coordinates because no element-addressed press/move exists. `src/ecs/main_pane_system.h` (`minimap_rail(UIContext<InputAction>& ctx`) — The app implements the minimap rail as an addressable UI element, but the script cannot drag it by name. Tests: `tests/ui/minimap_drag.e2e` (`expect_text "Follow-up question #0:"`) — The script asserts the drag moves the transcript while the button is held.
 
 
 **Minimal upstream fix.** `mouse_down_ui <name> [dx dy]` and `mouse_move_ui
@@ -8174,7 +8174,7 @@ will also have the parent-relative numbers in hand and no reason to distrust
 them.
 
 
-**Hanabi reference.** `src/ecs/main_pane_system.h` (`const auto railRect = rail.ent().get<afterhours::ui::UIComponent>().rect()`) — The minimap rail reads the laid-out retained rect rather than hit-testing against configured parent-relative translate values. Tests: `tests/ui/minimap_drag.e2e` (`The rail is at x=1084..1094, y=73..656`) — The UI test records the measured absolute rail rect used by coordinate gestures.
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`const auto railRect = rail.ent().get<afterhours::ui::UIComponent>().rect()`) — The minimap rail reads the laid-out retained rect rather than hit-testing against configured parent-relative translate values. Tests: `tests/ui/minimap_drag.e2e` (`The rail is at x=1072..1082`) — The UI test records the measured absolute rail rect used by coordinate gestures.
 
 
 **Minimal upstream fix.** Either resolve `with_translate` against the parent's

@@ -1137,6 +1137,12 @@ class TranscriptLedgers {
         }
         return found->second.ledger;
     }
+    // Read without creating or promoting: the reading band asks what last
+    // frame's extent was before it knows whether this frame has a rail.
+    const TranscriptLedger* peek(const std::string& key) const {
+        auto found = slots_.find(key);
+        return found == slots_.end() ? nullptr : &found->second.ledger;
+    }
     void mark_all_dirty() {
         for (auto& kv : slots_) kv.second.ledger.mark_all_dirty();
     }
