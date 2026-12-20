@@ -1,7 +1,9 @@
-# MM3 stopped at the sidebar rows. The pane header bypassed the shared
-# mark for a running thread -- the one state you'd most want the face
-# for -- an idle thread got no mark at all, and the shelf faces were
-# dead code with no caller.
+# MM3 reaches the shelf and the header states that want the reader, and
+# nowhere else. The reference film shows exactly one change under MM3 in
+# a live transcript -- a successful tool call's glyph -- while the header
+# keeps its small orange working dot, so a face there would be Hanabi
+# inventing a surface. An idle thread draws no mark at all, which is
+# what lets its title start at the band's edge.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t5"],"active_tab":"t5","theme":"dark","icon_set":"mm3"}
 
@@ -9,8 +11,12 @@ wait_frames 20
 assert_any_ui sv_icon_mm3_home hidden=false
 assert_any_ui sv_icon_mm3_blocked hidden=false
 set_session_state t5 running
-expect_header_mm3 t5 blink blink
+wait_frames 6
+assert_any_ui pane_header_working_dot hidden=false
+expect_no_ui pane_header_mark
 set_session_state t5 idle
-expect_header_mm3 t5 still smile
+wait_frames 6
+expect_no_ui pane_header_working_dot
+expect_no_ui pane_header_mark
 set_session_state t5 asking
 expect_header_mm3 t5 angry wave

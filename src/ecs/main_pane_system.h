@@ -55,6 +55,7 @@
 #include "../ui/reader_name.h"
 #include "../ui/run_outcome_label.h"
 #include "../ui/tool_clock.h"
+#include "../ui/transcript_chrome.h"
 #include "../ui/transcript_metrics.h"
 #include "../api/ask_history.h"
 #include "element_renderer.h"
@@ -657,64 +658,109 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
-    // Top-of-transcript "loading older messages" pill: a small accent ring +
-    // caption in a rounded chip, horizontally centered near the top of the
-    // pane. Overlay (absolute on the parent) so it floats over the content
-    // without shifting it. topY = y of the pill's top edge within the pane.
-    static void loading_older_pill(UIContext<InputAction>& ctx, Entity& parent,
-                                   float paneW, float topY) {
-        const float w = hanabi::transcript::loading_pill_w(paneW);
-        const float h = hanabi::transcript::kLoadingPillH;
-        const float x = hanabi::transcript::loading_pill_x(paneW);
-        if (w < 48.0f) return;  // no room for a pill that says anything
-        auto pill = div(ctx, mk(parent, 7400),
+    // The connecting banner: 31pt in the header's own ground, a three-dot
+    // ellipsis and "Your last copy" on the left, the copy's age on the
+    // right. The transcript under it is the real one, header and all.
+    static float connecting_banner(UIContext<InputAction>& ctx, Entity& parent,
+                                   Pane& pane, float paneW) {
+        namespace chrome = hanabi::transcript_chrome;
+        std::int64_t at = pane.openSession->summary.updated_at;
+        if (at <= 0 && !pane.openSession->messages.empty())
+            at = pane.openSession->messages.back().created_at;
+        auto band = div(ctx, mk(parent, 39),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(w), pixels(h)})
-                .with_absolute_position()
-                .with_translate(x, topY)
+                .with_size(ComponentSize{pixels(paneW), pixels(chrome::kConnectingH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.right = pixels(16), .left = pixels(12)})
+                .with_custom_background(theme::header())
+                .with_roundness(0.0f)
+                .with_render_layer(2)
+                .with_debug_name("connecting_banner"));
+        div(ctx, mk(band.ent(), 1), ComponentConfig{}.with_label(" ")
+            .with_size(ComponentSize{pixels(16), pixels(10)})
+            .with_margin(Margin{.right = pixels(6)})
+            .with_transparent_bg().with_roundness(0.0f)
+            .with_on_draw_fg([](RectangleType r) {
+                hanabi::status_glyph::draw_ellipsis(
+                    r.x + r.width * 0.5f, r.y + r.height * 0.5f,
+                    theme::over_opacity(theme::roles().stamp, theme::header(), 0.60),
+                    capture_clock::anim_time(afterhours::graphics::get_time()),
+                    hanabi::status_mark::mm3_motion().reduceMotion);
+            })
+            .with_debug_name("connecting_ellipsis"));
+        div(ctx, mk(band.ent(), 2), ComponentConfig{}.with_label("Your last copy")
+            .with_size(ComponentSize{children(), pixels(16)})
+            .with_text_inset(0.0f, 0.0f).with_transparent_bg()
+            .with_custom_text_color(stamp_ink())
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_alignment(TextAlignment::Left).with_roundness(0.0f)
+            .with_debug_name("connecting_label"));
+        const std::string age =
+            chrome::updated_label(at, capture_clock::display_now());
+        if (!age.empty())
+            div(ctx, mk(band.ent(), 3), ComponentConfig{}.with_label(age)
+                .with_size(ComponentSize{pixels(std::max(40.0f, paneW - 180.0f)), pixels(16)})
+                .with_text_inset(0.0f, 0.0f).with_transparent_bg()
+                .with_custom_text_color(stamp_ink())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Right).with_roundness(0.0f)
+                .with_debug_name("connecting_age"));
+        return chrome::kConnectingH;
+    }
+
+    // The earlier-history row at the top of the column. At rest it's the
+    // reader's control; while a page is in flight it's three quiet dots
+    // in a row of their own, not a labelled pill floating over the
+    // divider behind it.
+    static void earlier_history_row(UIContext<InputAction>& ctx, Entity& parent,
+                                    Pane& pane, float colW) {
+        namespace chrome = hanabi::transcript_chrome;
+        const auto state = chrome::earlier_state(
+            pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder);
+        if (state == chrome::Earlier::None) return;
+        auto row = div(ctx, mk(parent, 29999),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(colW), pixels(chrome::kEarlierRowH)})
+                .with_margin(Margin{.bottom = pixels(chrome::kEarlierGap)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_justify_content(JustifyContent::Center)
-                .with_padding(Padding{.right = pixels(12), .left = pixels(12)})
-                .with_custom_background(theme::over(theme::panel_bg_2(),
-                                                    theme::panel_bg()))
-                .with_border(theme::border(), pixels(1.0f))
-                .with_roundness(0.5f)
-                .with_render_layer(9)
-                .with_debug_name("loading_older_pill"));
-        div(ctx, mk(pill.ent(), 1),
-            ComponentConfig{}
-                .with_label(" ")
-                .with_size(ComponentSize{pixels(14), pixels(14)})
-                .with_transparent_bg()
-                .with_margin(Margin{.right = pixels(8)})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name(state == chrome::Earlier::Paging
+                                     ? "earlier_history_paging"
+                                     : "earlier_history"));
+        if (state == chrome::Earlier::Paging) {
+            div(ctx, mk(row.ent(), 1), ComponentConfig{}.with_label(" ")
+                .with_size(ComponentSize{pixels(16), pixels(10)})
+                .with_transparent_bg().with_roundness(0.0f)
                 .with_on_draw_fg([](RectangleType r) {
-                    hanabi::status_glyph::draw_spinner(
-                        r.x + r.width * 0.5f, r.y + r.height * 0.5f, 6.5f,
-                        theme::accent(),
-                        theme::over(theme::panel_bg_2(), theme::panel_bg()),
-                        capture_clock::anim_time(
-                            afterhours::graphics::get_time()),
+                    hanabi::status_glyph::draw_ellipsis(
+                        r.x + r.width * 0.5f, r.y + r.height * 0.5f,
+                        theme::over_opacity(theme::roles().stamp, theme::canvas(), 0.55),
+                        capture_clock::anim_time(afterhours::graphics::get_time()),
                         hanabi::status_mark::mm3_motion().reduceMotion);
                 })
-                .with_render_layer(9)
-                .with_debug_name("loading_older_ring"));
-        div(ctx, mk(pill.ent(), 2),
-            ComponentConfig{}
-                .with_label(w < 170.0f ? "Loading\xe2\x80\xa6"
-                                       : "Loading older messages\xe2\x80\xa6")
-                .with_size(ComponentSize{children(), pixels(16)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_render_layer(9)
-                .with_debug_name("loading_older_txt"));
+                .with_debug_name("earlier_history_ellipsis"));
+            return;
+        }
+        auto load = button(ctx, mk(row.ent(), 1),
+            ComponentConfig{}.with_label("Load earlier messages")
+                .with_size(ComponentSize{children(), pixels(chrome::kEarlierRowH)})
+                .with_text_inset(0.0f, 0.0f).with_transparent_bg()
+                .with_custom_hover_bg(theme::over_opacity(theme::roles().tab_ink, theme::canvas(), 0.09))
+                .with_custom_text_color(theme::message_link())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Center)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_debug_name("earlier_history_load"));
+        if (load) pane.requestLoadOlder = true;
     }
 
-    // Top-of-transcript "loading older" pill placement mirror lives above; the
-    // jump-to-bottom button:
     // Floating "jump to bottom" button: a small circular down-chevron pinned
     // to the bottom-right of the transcript pane (just above the composer),
     // shown only when the user has scrolled up. Clicking snaps the transcript
@@ -4899,6 +4945,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // the pane's filed header so the tab opens into its own header. No fade
     // below it and no resting/scrolled shares -- content clips at the
     // transcript's top.
+    //
+    // The band stays, and so does the Working capsule. A hosted transcript
+    // that isn't a layout panel paints neither at rest, which is what the
+    // comparison film caught; the reference's preview baseline and its
+    // Multiplex film both show the solid band, and Multiplex shows the
+    // capsule and the orange dot inside it. Hanabi's panes are layout
+    // panels, so matching the hosted film here would be matching the
+    // wrong surface.
     void render_pane_header(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, Pane& pane, float paneW) {
         const auto& sum = pane.openSession->summary;
@@ -4915,18 +4969,26 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_render_layer(2)
                 .with_debug_name("pane_header_" + std::to_string(pane_index(app, pane))));
-        // The shared mark, in the sidebar's own 16pt slot. The header used
-        // to bypass it for exactly the state you'd most want it for -- a
-        // running thread got an amber dot, so its MM3 face never reached
-        // the pane -- and an idle thread got no mark in either icon set.
-        // The catalog row speaks where there is one, since it's the copy
-        // the list polls keep current.
+        // The mark beside the title, only where there's something to
+        // report. An idle thread used to wear a grey square in a 16pt
+        // slot that pushed every title 27pt right of the band's edge,
+        // and a working one wore a blue arc spinner -- or, under MM3, a
+        // face the reference never puts here. The catalog row speaks
+        // where there is one, since it's the copy the list polls keep
+        // current.
         const api::SessionSummary* catalog = app.find_summary(sum.id);
         const api::SessionSummary& status_of = catalog != nullptr ? *catalog : sum;
         const auto glyph = ecs::model::status_glyph(status_of);
-        const float markW = 16.0f;
+        const auto mark = hanabi::transcript_chrome::header_mark(glyph);
+        using Mark = hanabi::transcript_chrome::HeaderMark;
+        const float markW = mark == Mark::None ? 0.0f
+                            : mark == Mark::WorkingDot ? 7.0f
+                                                       : 12.0f;
+        const float markGap = mark == Mark::None ? 0.0f
+                              : mark == Mark::WorkingDot ? 8.0f
+                                                         : 6.0f;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (hanabi::status_mark::mm3_on())
+        if (mark == Mark::Status && hanabi::status_mark::mm3_on())
             if (const auto mk3 = hanabi::mm3::mark_for(
                     glyph, status_of.tag == api::ThreadTag::Failed)) {
                 const auto& motion = hanabi::status_mark::mm3_motion();
@@ -4936,24 +4998,38 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                              motion.windowVisible)};
             }
 #endif
-        div(ctx, mk(band.ent(), 1),
-            ComponentConfig{}
-                .with_label(" ")
-                .with_size(ComponentSize{pixels(markW), pixels(24)})
-                .with_margin(Margin{.right = pixels(6)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_on_draw_fg([glyph,
-                                  failed = status_of.tag == api::ThreadTag::Failed](RectangleType rc) {
-                    hanabi::status_mark::draw(rc, glyph, theme::header(), failed);
-                })
-                .with_debug_name("pane_header_mark"));
-        const float actionsW = 24.0f * 5.0f + 8.0f * 4.0f + (running ? 76.0f : 0.0f);
+        if (mark != Mark::None)
+            div(ctx, mk(band.ent(), 1),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(markW), pixels(24)})
+                    .with_margin(Margin{.right = pixels(markGap)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_on_draw_fg([mark, glyph,
+                                      failed = status_of.tag == api::ThreadTag::Failed](RectangleType rc) {
+                        if (mark == Mark::WorkingDot) {
+                            afterhours::draw_circle_v(
+                                {rc.x + rc.width * 0.5f, rc.y + rc.height * 0.5f},
+                                3.5f, theme::warning());
+                            return;
+                        }
+                        hanabi::status_mark::draw(rc, glyph, theme::header(), failed);
+                    })
+                    .with_debug_name(mark == Mark::WorkingDot
+                                         ? "pane_header_working_dot"
+                                         : "pane_header_mark"));
+        const float workingW = running
+            ? theme::text_px("Working", theme::type::CHROME_BODY) + 16.0f
+            : 0.0f;
+        const float actionsW =
+            24.0f * 4.0f + 8.0f * 3.0f + (running ? workingW + 8.0f : 0.0f);
         div(ctx, mk(band.ent(), 2),
             ComponentConfig{}
                 .with_label(fmtutil::display_title(sum.title))
                 .with_size(ComponentSize{
-                    pixels(std::max(30.0f, paneW - 32.0f - markW - 6.0f - actionsW)), pixels(24)})
+                    pixels(std::max(30.0f, paneW - 32.0f - markW - markGap - actionsW)), pixels(24)})
+                .with_text_inset(0.0f, 0.0f)
                 .with_transparent_bg()
                 .with_custom_text_color(theme::color::to_color(theme::roles().header_ink))
                 .with_font_size(theme::type::CHROME_BODY)
@@ -4966,16 +5042,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(band.ent(), 3),
                 ComponentConfig{}
                     .with_label("Working")
-                    .with_size(ComponentSize{pixels(68), pixels(22)})
+                    .with_size(ComponentSize{pixels(workingW), pixels(19)})
                     .with_margin(Margin{.right = pixels(8)})
+                    .with_text_inset(0.0f, 0.0f)
                     .with_custom_background(theme::over_opacity(
-                        theme::roles().tab_ink, theme::header(), 0.10))
+                        theme::roles().canvas, theme::header(), 0.40))
                     .with_custom_text_color(theme::text_primary())
                     .with_font_size(theme::type::CHROME_BODY)
                     .with_alignment(TextAlignment::Center)
                     .with_justify_content(JustifyContent::Center)
                     .with_align_items(AlignItems::Center)
-                    .with_corner_radius(11.0f)
+                    .with_corner_radius(9.5f)
                     .with_debug_name("pane_header_working"));
         const auto action = [&](int id, const char* icon, const char* dbg,
                                 const char* name) {
@@ -4994,18 +5071,34 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             theme::color::to_color(theme::roles().header_icon);
                         const float cx = r.x + r.width * 0.5f;
                         const float cy = r.y + r.height * 0.5f;
-                        if (id == 5) {  // a link, two open rings
-                            afterhours::draw_ring(cx - 2.5f, cy + 2.5f, 3.0f, 4.0f, 24, ink);
-                            afterhours::draw_ring(cx + 2.5f, cy - 2.5f, 3.0f, 4.0f, 24, ink);
+                        if (id == 5) {
+                            // A chain link: two capsule outlines on the
+                            // diagonal, overlapping where they meet. Two
+                            // plain rings read as a nodes glyph, which is
+                            // a different promise from copying a link.
+                            const float d = 0.7071f;
+                            const auto capsule = [&](float mx, float my) {
+                                const float r = 2.7f, half = 2.4f, t = 1.5f;
+                                const float ax = mx - d * half, ay = my + d * half;
+                                const float bx = mx + d * half, by = my - d * half;
+                                afterhours::draw_line_ex({ax + d * r, ay + d * r},
+                                                         {bx + d * r, by + d * r}, t, ink);
+                                afterhours::draw_line_ex({ax - d * r, ay - d * r},
+                                                         {bx - d * r, by - d * r}, t, ink);
+                                afterhours::draw_ring_segment(ax, ay, r - t, r, 45.0f, 225.0f, 16, ink);
+                                afterhours::draw_ring_segment(bx, by, r - t, r, 225.0f, 405.0f, 16, ink);
+                            };
+                            capsule(cx - 2.6f, cy + 2.6f);
+                            capsule(cx + 2.6f, cy - 2.6f);
                         } else if (id == 6) {
                             for (float dx : {-5.0f, 0.0f, 5.0f})
                                 afterhours::draw_circle_v({cx + dx, cy}, 1.3f, ink);
                         } else if (id == 7) {  // to the start
                             afterhours::draw_line_ex({cx - 6.0f, cy - 6.0f},
-                                                     {cx + 6.0f, cy - 6.0f}, 1.4f, ink);
-                            afterhours::draw_line_ex({cx, cy + 6.0f}, {cx, cy - 3.0f}, 1.4f, ink);
-                            afterhours::draw_line_ex({cx - 3.5f, cy}, {cx, cy - 3.5f}, 1.4f, ink);
-                            afterhours::draw_line_ex({cx + 3.5f, cy}, {cx, cy - 3.5f}, 1.4f, ink);
+                                                     {cx + 6.0f, cy - 6.0f}, 1.1f, ink);
+                            afterhours::draw_line_ex({cx, cy + 6.5f}, {cx, cy - 3.0f}, 1.1f, ink);
+                            afterhours::draw_line_ex({cx - 3.5f, cy + 0.5f}, {cx, cy - 3.0f}, 1.1f, ink);
+                            afterhours::draw_line_ex({cx + 3.5f, cy + 0.5f}, {cx, cy - 3.0f}, 1.1f, ink);
                         } else {
                             hanabi::icons::draw_at(icon, cx, cy, 14.0f, ink);
                         }
@@ -5016,12 +5109,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         };
         if (action(4, "search", "pane_header_search", "Search in thread"))
             pane.findOpen = true;
-        if (action(8, "layers", "pane_header_companion", "Companion")) {
-            // The composer strip prices its chips by width and sheds them;
-            // the header is where a reader can always reach what the
-            // conversation produced.
-            app.companionRosterOpen = true;
-        }
+        // Four actions, the reference's four. The Companion keeps its
+        // command, its menu row and its composer chip; a fifth layers
+        // glyph here crowded the icon row 31pt early at every width.
         if (action(5, "network", "pane_header_link", "Copy link"))
             hanabi::clipboard::set_text(link_url(app, sum.id));
         if (action(6, "sliders", "pane_header_menu", "Thread menu")) {
@@ -5073,7 +5163,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 panel_placeholder(ctx, parent, app, pane.selectedId);
             return;
         }
-        if (pane.transcriptState == LoadState::Error) {
+        const bool copyIsTarget =
+            pane.openSession && (pane.selectedId.empty() ||
+                                 pane.openSession->summary.id == pane.selectedId);
+        if (pane.transcriptState == LoadState::Error && !copyIsTarget) {
             note(ctx, parent, pane.transcriptError, paneW, pane);
             return;
         }
@@ -5091,15 +5184,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             render_chat_welcome(ctx, parent, app, paneW, paneH);
             return;
         }
-        // Per-thread switch spinner: if we're loading a thread whose content is
-        // NOT what's currently in openSession (a fresh switch, no stale paint
-        // to reuse), show a spinner instead of blank/wrong content. When stale
-        // data for the SAME id is present, keep showing it (stale-while-
-        // revalidate) rather than flashing a spinner. (Data layer guarantees
-        // the fetch/parse is off the UI thread — no beachball.)
-        if (pane.transcriptState == LoadState::Loading &&
-            !pane.transcriptLoadingId.empty() &&
-            pane.openSession->summary.id != pane.transcriptLoadingId) {
+        // A copy of the thread being asked for stays on screen under a
+        // connecting banner, whether the state calls itself Loading or a
+        // revalidate is simply still in flight behind a disk paint. A
+        // copy of a different thread isn't this thread's last copy, so
+        // that switch keeps the spinner. (The data layer guarantees the
+        // fetch and parse are off the UI thread either way.)
+        const std::string& openIdNow = pane.openSession->summary.id;
+        const auto load = hanabi::transcript_chrome::load_state(
+            true, copyIsTarget,
+            pane.transcriptState == LoadState::Loading,
+            (pane.transcriptPending && pane.transcriptPendingId == openIdNow) ||
+                (pane.diskReadPending && pane.diskReadId == openIdNow));
+        if (load == hanabi::transcript_chrome::Load::Spinner &&
+            pane.transcriptState == LoadState::Loading) {
             loading_spinner(ctx, parent, "Loading conversation\xe2\x80\xa6");
             return;
         }
@@ -5107,8 +5205,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         renderMessages_ = &pane.openSession->messages;
 
         float refusalH = 0.0f;
+        if (load == hanabi::transcript_chrome::Load::Connecting)
+            refusalH += connecting_banner(ctx, parent, pane, paneW);
         if (const std::string* why = app.attach_refusal_reason(pane.selectedId))
-            refusalH = refusal_banner(ctx, parent, *why, paneW);
+            refusalH += refusal_banner(ctx, parent, *why, paneW);
 
         // The composer is rendered ONCE at the pane level; paneH here is
         // already the CONTENT height (pane minus composer), so the transcript
@@ -5135,7 +5235,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // in the column, and where row 0 sits under it decides both the
         // anchor conversions and the rail's real extent.
         const float subH = sub_agent_panel_height(app, pane);
-        const float ledgerOriginY = kTranscriptScrollPadTop + findClearance + subH;
+        const float earlierH = hanabi::transcript_chrome::earlier_h(
+            hanabi::transcript_chrome::earlier_state(
+                pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder));
+        const float ledgerOriginY =
+            kTranscriptScrollPadTop + findClearance + earlierH + subH;
         // The rail decision, made once for the frame from last frame's
         // ledger: the band below reserves its lane and the rail at the end
         // of the build takes the same answer, so they can't disagree. A
@@ -5623,24 +5727,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float scrollY = foreignScroll
                             ? ledgerOriginY + led.scroll_for(anchor, viewH)
                             : scrollYIn;
-        float totalH = subH + led.total();
+        float totalH = earlierH + subH + led.total();
         if (compactingHere) totalH += compaction_row_height();
         bool s_scrollOverride = false;  // a jump or key replaced the anchor
-        // (b) TRIGGER + PREFETCH: when the user is near the TOP and there are
-        //     older messages, request a load. A generous threshold (2 viewports)
-        //     PREFETCHES before the user hits the very top, so older content is
-        //     usually already there by the time they reach it — and reaching
-        //     the top faster (fast scroll-up) just triggers sooner. Guarded by
-        //     loadingOlder (loader clears it) so it fires once per page.
-        if (pane.hasMoreOlder && !pane.loadingOlder && !pane.requestLoadOlder &&
-            !hanabi::test_hooks::no_older_prefetch() &&
-            pane.anchorPending.empty() && scrollY <= viewH * 2.0f) {
-            pane.requestLoadOlder = true;
-        }
         if (pane.scrollTopPending && n > 0) {
             anchor.id = id_of(0);
             anchor.row = 0;
-            anchor.offset = 0.0f;
+            // The start is the top of the column, earlier-history row
+            // and all, not row 0 with that row already scrolled away.
+            anchor.offset = -ledgerOriginY;
             anchor.bottom = false;
             s_scrollOverride = true;
             pane.scrollTopPending = false;
@@ -5837,6 +5932,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             anchor.bottom = true;
         }
 
+        // Prefetch once the reader has scrolled toward the top of a
+        // thread taller than the pane (ui/transcript_chrome.h). The
+        // generous threshold stays, so older content is usually already
+        // there by the time they reach it; a short or bottom-pinned
+        // thread keeps its resting "Load earlier messages" row instead
+        // of fetching the whole history on open.
+        if (hanabi::transcript_chrome::should_prefetch(
+                pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder,
+                hanabi::test_hooks::no_older_prefetch() ||
+                    !pane.anchorPending.empty(),
+                pinBottom, scrollY, viewH,
+                ledgerOriginY + led.total() + led.slack_below()))
+            pane.requestLoadOlder = true;
+
         // ---- Materialize: exact rows for the viewport, budgeted overscan --
         // Every row that intersects the viewport is measured before it is
         // built; the overscan (half a viewport each side) is measured until
@@ -5866,7 +5975,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     if (!led.geom(r).hidden) led.set_measure(r, measure(r));
         }
         const float ledgerH = led.total();
-        totalH = subH + ledgerH;
+        totalH = earlierH + subH + ledgerH;
         if (compactingHere) totalH += compaction_row_height();
         hanabi::prof::gauge("ledger.rows", led.rows());
         // What the thread is made of, for scripts/events_gate.sh (which
@@ -5948,6 +6057,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // starts directly under the tab strip with the dead space BELOW. The
         // spacer is gone so a short thread top-anchors the way the reference
         // does. (Long threads are unaffected — they never had one.)
+        earlier_history_row(ctx, col, pane, colW);
         sub_agent_panel(ctx, col, app, pane, colW);
         {
         hanabi::prof::Scope _p2("transcript.pass2_build");
@@ -5963,7 +6073,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         if (n > 0) {
             spacer(1, led.top_of(win.first));
-            float y = subH + led.top_of(win.first);
+            float y = earlierH + subH + led.top_of(win.first);
             for (std::size_t r = win.first; r < win.last; ++r) {
                 const model::RowGeom& g = led.geom(r);
                 if (g.hidden) continue;
@@ -6136,15 +6246,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                   ledgerOriginY + led.pinned_bottom_top(viewH));
         }
 
-        // Top "loading older" pill: a small centered spinner + caption pinned
-        // to the TOP of the transcript pane while a load-older fetch is in
-        // flight, so the load has visible feedback instead of a silent
-        // freeze/snap. Overlay (absolute on the parent pane) so it doesn't
-        // shift the scroll content / fight the anchor math. kHeaderH offsets it
-        // below the title header.
-        if (pane.loadingOlder) {
-            loading_older_pill(ctx, parent, paneW, listTop + 6.0f);
-        }
         if (pane.findOpen)
             find_bar(ctx, parent, app, pane, paneW, pane.findCount, findQ,
                      refusalH);

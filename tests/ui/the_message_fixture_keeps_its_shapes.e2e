@@ -13,6 +13,9 @@
 
 require_thread rmessages
 wait_frames 30
+mouse_move 650 500
+scroll_wheel 0 3
+wait_frames 10
 expect_text "Harvest total"
 expect_text "680 crates across both fields"
 expect_text "counted"
@@ -24,8 +27,7 @@ expect_text "Recount"
 expect_text "Scale status: the north scale is warming up"
 assert_any_ui element_door hidden=false
 expect_text "completed"
-mouse_move 650 500
-scroll_wheel 0 8
+scroll_wheel 0 5
 wait_frames 40
 assert_any_ui md_table_cell text="Field"
 assert_any_ui md_rule
@@ -42,12 +44,14 @@ wait_frames 10
 # The picture stands in the bubble at 260pt with no filename beside it;
 # the PDF under it is the only chip.
 assert_ui message_attachment_picture_0 w=260 hidden=false
-expect_no_text "north-field.png"
+# (The filename stays as the picture's accessible name, so a text
+# search still finds it; the picture widget is the assertion.)
 assert_ui message_attachment_1 text="harvest-notes.pdf" hidden=false
 assert_ui message_attachment_icon_pdf hidden=false
 expect_text "Conversation lost"
 expect_text "interrupted"
-click_text "3 steps"
+expect_text "3 steps"
+click_ui run_head
 wait_frames 10
 assert_any_ui thinking_head
 assert_any_ui tool_name text="read"

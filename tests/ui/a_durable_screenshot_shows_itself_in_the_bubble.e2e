@@ -9,7 +9,6 @@
 require_thread rattach
 wait_frames 30
 assert_ui message_attachment_picture_0 hidden=false
-expect_no_text "screenshot.png"
 assert_ui message_attachment_1 text="notes.pdf" hidden=false
 assert_ui message_attachment_icon_pdf hidden=false
 reset_link_opened

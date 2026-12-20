@@ -1430,6 +1430,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             Resume,
             MoveSpace,
             MoveFolder,
+            Companion,
             Divider,  // a group hairline; never activates
         };
         std::vector<Action> actions;
@@ -1461,6 +1462,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         add("Open & Pin", "row_menu_open_pin", Action::OpenPinned, "open_pin");
         divider("row_menu_divider_open");
         add("Open in Split", "row_menu_open_split", Action::OpenSplit, "open_split", alreadyOpen);
+        // The Companion's roster lives here rather than as a fifth header
+        // glyph. It needs the conversation open, because the roster reads
+        // what that conversation produced.
+        add("Companion", "row_menu_companion", Action::Companion, "companion",
+            !alreadyOpen);
         divider("row_menu_divider_split");
         add("Rename\xe2\x80\xa6", "row_menu_rename", Action::Rename, "rename",
             !(app.client && app.client->supports_rename()));
@@ -1740,6 +1746,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     break;
                 case Action::OpenSplit:
                     app.requestSplitOpen = targetId;
+                    break;
+                case Action::Companion:
+                    app.companionRosterOpen = true;
                     break;
                 case Action::Rename:
                     app.renameOpen = true;

@@ -5620,6 +5620,11 @@ class MockClient : public Client {
                 s.messages.push_back(
                     {"mf10", Role::User, fix::kUserThanks, t0 + 120, ""});
                 s.messages.push_back(last);
+                // The reference's transcript offers earlier messages at
+                // the top of every one of these threads, so the fixture
+                // says more history exists rather than leaving the row
+                // nothing to stand on.
+                s.has_more_older = true;
                 v.push_back(std::move(s));
 
                 // The short settled thread a loading or loading-older
@@ -5636,6 +5641,7 @@ class MockClient : public Client {
                     {"mfs1", Role::User, fix::kUserShort, t0, ""},
                     briefReply,
                 };
+                brief.has_more_older = true;
                 v.push_back(std::move(brief));
             }
 
@@ -5661,6 +5667,7 @@ class MockClient : public Client {
                          "running", fix::kLiveBashOut),
                 };
                 s.messages[1].thinking_streaming = true;
+                s.has_more_older = true;
                 if (live == "reply")
                     s.messages.push_back({"mfl6", Role::Assistant,
                                           fix::kLiveReply, now - 4, ""});

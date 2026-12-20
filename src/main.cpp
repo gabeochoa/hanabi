@@ -2172,7 +2172,12 @@ static void apply_loading_demo(ecs::AppComponent* app) {
     if (!(d && *d && std::string(d) != "0")) return;
     app->view = ecs::SmartView::Chat;
     app->pane().transcriptState = ecs::LoadState::Loading;
-    app->pane().transcriptLoadingId = "__loading_demo__";
+    // The thread on screen is the one loading, so the capture gets its
+    // last copy under the connecting banner. A mismatched id here used
+    // to force the blank spinner over a conversation the pane held.
+    app->pane().transcriptLoadingId =
+        app->pane().openSession ? app->pane().openSession->summary.id
+                                : std::string("__loading_demo__");
 }
 
 static void apply_test_knobs(ecs::AppComponent* app) {
@@ -2389,17 +2394,20 @@ static void apply_test_knobs(ecs::AppComponent* app) {
         app->pane().selectedId.clear();
     }
 
-    // Screenshot affordance: HANABI_LOADING_DEMO=1 forces the per-thread
-    // transcript switch spinner (transcriptState=Loading + a mismatched
-    // transcriptLoadingId, so the pane shows the "Loading conversation…"
-    // ring instead of stale/blank content). Render-only; no network.
+    // Screenshot affordance: HANABI_LOADING_DEMO=1 forces the open
+    // thread's connecting state, so the pane keeps its last copy under
+    // the banner rather than blanking. Render-only; no network.
     apply_loading_demo(app);
-    // Screenshot affordance: HANABI_OLDER_DEMO=1 forces the top
-    // "loading older messages…" pill (loadingOlder=true) over the open
-    // transcript, so a headless capture can photograph it. Render-only.
+    // Screenshot affordance: HANABI_OLDER_DEMO=1 forces the
+    // earlier-history row into its paging ellipsis (loadingOlder=true),
+    // so a headless capture can photograph it. Render-only.
     if (const char* d = std::getenv("HANABI_OLDER_DEMO"); d && *d &&
         std::string(d) != "0") {
         app->pane().loadingOlder = true;
+        // A page is in flight because the reader went to the top, so the
+        // capture stands there too rather than at the bottom with the row
+        // scrolled away.
+        app->pane().scrollTopPending = true;
     }
     // Screenshot affordance: HANABI_KICKOFF_DEMO=<text> fires the Home
     // landing composer's kickoff ONCE (create_session for a NEW thread),
