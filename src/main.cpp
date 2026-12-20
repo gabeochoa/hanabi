@@ -73,7 +73,7 @@
 #include "api/disk_cache.h"
 #include "api/http_client.h"
 #include "api/token_store.h"
-#include "ecs/components.h"
+#include "ecs/system_prelude.h"  // the components and the UI layer, precompiled
 #include "ecs/surface_tabs.h"
 #include "ecs/layout_import.h"
 #include "ecs/catalog_board_data.h"
