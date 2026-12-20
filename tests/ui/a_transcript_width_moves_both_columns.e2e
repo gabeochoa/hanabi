@@ -1,22 +1,25 @@
-# Transcript width is a REAL setting: the reading column both the transcript
-# and the composer centre on follows it. Comfortable is a 768 column, Wide
-# 1024, Full width the pane. The composer's input box sits inside that column
-# at a 12 inset, so its x proves the column moved.
+# Transcript width is a REAL setting, and it moves the transcript's
+# reading column alone. Comfortable is a 768 column, Wide 1024, Full
+# unbounded -- each solved in the band the scroller leaves and centred
+# there with 16 insets inside it. The composer's dock doesn't take the
+# column at all: it's flush with its pane at the pane's width, so its
+# field sits at x=298 under every choice below. The old name of this
+# script says "both columns" because the dock used to follow; holding
+# the transcript's move and the dock's stillness together is what stops
+# either from drifting back.
 #
-# At 1100 wide the pane is 1100-280 = 820: Comfortable gutter (820-768)/2 = 26
-# -> x = 280+26+12 = 318 (composer_rule_spans_the_pane pins the same 318);
-# Full width: the column is the pane, but the composer keeps the pane's
-# 24 edge inset (a column never touches the pane's edge) -> 280+24 = 304.
-# At 1100 Wide would coincide with Full, so the window is widened for the
-# second half: 1440 -> pane 1160: Wide (1160-1024)/2 = 68 -> 360;
-# Comfortable 196+12 -> 488; Full stays 304.
+# The pane starts at 296 and the scroller lane is 17.
+# 1100 (band 779): Comfortable content 736 at 296+5.5+16 = 317.5;
+#   Full is the band itself, content 747 at 312.
+# 1440 (pane 1136, band 1119): Full content 1087 at 312; Wide content
+#   992 at 359.5; Comfortable content 736 at 487.5.
 #
-# (Pinned to the Comfortable column: the coordinates below are worked from
-# its 768. Fit to pane, the default, is a_fit_to_pane_column_grows_with_the_pane.e2e.)
+# (Fit to pane, the default, is a_fit_to_pane_column_grows_with_the_pane.e2e.)
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","transcript_width_choice":"comfortable"}
 require_thread t2
 wait_frames 16
-assert_ui composer_input_wrap x=318
+assert_ui user_row x=318 w=736
+assert_ui composer_input_wrap x=298
 
 click_ui sb_settings
 wait_frames 16
@@ -28,18 +31,21 @@ click_text "Full width" under=settings_transcript_width_group
 wait_frames 8
 click_ui tab_close
 wait_frames 12
-assert_ui composer_input_wrap x=304
+assert_ui user_row x=312 w=747
+assert_ui composer_input_wrap x=298
 
 resize 1440 900
 wait_frames 12
-assert_ui composer_input_wrap x=304
+assert_ui user_row x=312 w=1087
+assert_ui composer_input_wrap x=298
 click_ui sb_settings
 wait_frames 16
 click_text "Wide" under=settings_transcript_width_group
 wait_frames 8
 click_ui tab_close
 wait_frames 12
-assert_ui composer_input_wrap x=360
+assert_ui user_row x=360 w=992
+assert_ui composer_input_wrap x=298
 
 click_ui sb_settings
 wait_frames 16
@@ -47,4 +53,5 @@ click_text "Comfortable" under=settings_transcript_width_group
 wait_frames 8
 click_ui tab_close
 wait_frames 12
-assert_ui composer_input_wrap x=488
+assert_ui user_row x=488 w=736
+assert_ui composer_input_wrap x=298

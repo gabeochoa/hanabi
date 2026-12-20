@@ -5160,7 +5160,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_restore_views_row(UIContext<InputAction>& ctx, Entity& parent,
                                   AppComponent& app) {
-        (void)app;
         row_name(ctx, parent, 800, "Your views", "settings_views_label");
         const auto& store = Settings::get().saved_views();
         int saved = 0;
@@ -5177,6 +5176,70 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                       (saved == 1 ? " saved view: " : " saved views: ") +
                                       names,
                      "settings_views_value", false);
+        // Delete lives here, where the reference puts edit and delete for
+        // ordinary views (only a pack shelf loses them). Custom views
+        // stopped drawing as panel rows, which took the old row menu with
+        // them and left a view nobody could remove. These buttons don't go
+        // through action_button: its rowActivate_ arm would let Return on
+        // the catalog row delete every view at once.
+        {
+            std::vector<std::pair<std::string, std::string>> mine;
+            for (const auto& view : store.all())
+                if (!view.builtIn) mine.emplace_back(view.id, view.name);
+            int at = 0;
+            for (const auto& [id, name] : mine) {
+                auto row = div(ctx, mk(parent, 20000 + at++),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_align_items(AlignItems::Center)
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_debug_name("settings_view_row_" + id));
+                div(ctx, mk(row.ent(), 1),
+                    ComponentConfig{}
+                        .with_label(name)
+                        .with_size(ComponentSize{
+                            pixels(std::max(40.0f, content_w() - 84.0f)), pixels(20)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_primary())
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Left)
+                        .with_text_overflow(TextOverflow::Ellipsis)
+                        .with_roundness(0.0f)
+                        .with_debug_name("settings_view_name_" + id));
+                auto del = button(ctx, mk(row.ent(), 2),
+                    ComponentConfig{}
+                        .with_label("Delete")
+                        .with_size(ComponentSize{pixels(76), pixels(24)})
+                        .with_custom_background(theme::button_secondary())
+                        .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
+                        .with_border(theme::border(), pixels(1.0f))
+                        .with_custom_text_color(theme::danger())
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Center)
+                        .with_justify_content(JustifyContent::Center)
+                        .with_align_items(AlignItems::Center)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(6.0f)
+                        .with_debug_name("settings_view_delete_" + id));
+                if (del) {
+                    const bool wasLit = app.savedViewId == id;
+                    if (Settings::get().saved_views_mut().remove(id)) {
+                        Settings::get().save_views();
+                        if (wasLit) {
+                            app.savedViewId.clear();
+                            Settings::get().set_selected_view("");
+                            app.sidebarPanel = "home";
+                            Settings::get().set_sidebar_panel("home");
+                        }
+                    }
+                    return;
+                }
+            }
+        }
         const bool missing = store.has_deleted_built_ins();
         help_line(ctx, parent, 802,
                   missing ? "An original view is missing. Restoring brings the "

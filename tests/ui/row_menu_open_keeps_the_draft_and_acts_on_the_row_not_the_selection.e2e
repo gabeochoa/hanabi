@@ -11,6 +11,11 @@ type "half a reply"
 wait_frames 6
 expect_input_text composer_reply_input "half a reply"
 expect_reply_draft t2 0 "half a reply"
+# The carved list (Needs you, then Personal) puts this row below the fold
+# at 760pt, so scroll the list the way a reader does before reaching it.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
 right_click_text "SKU backfill" under=sidebar
 wait_frames 8
 key ESCAPE

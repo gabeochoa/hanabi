@@ -13,6 +13,7 @@
 // every rule to the source.
 // ---------------------------------------------------------------------------
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -22,18 +23,147 @@
 
 namespace ecs::model {
 
-// The rung a width buys is the best whose threshold it meets (StripFit.swift:
-// full 902, chipGlyphs 777, countsOnly 533, bareCounts 490, plainModel 414);
-// each flag below is "the rung is BETTER than the one that sheds it", so the
-// unit survives down to 777, the state word to 533, the model's detail to 490.
+// The reference's rungs stay, but its width thresholds don't: those were
+// calibration readings for its chips, and settle_strip below measures
+// ours. Each flag is "the rung is better than the one that sheds it".
 struct StripFit {
-    bool counts_keep_unit;        // "2 nodes" rather than "2"        (>= 777)
-    bool counts_keep_state_word;  // "1 running" rather than "1"      (>= 533)
-    bool model_keeps_detail;      // "(High)" beside the model         (>= 490)
+    bool counts_keep_unit;        // "2 nodes" rather than "2"
+    bool counts_keep_state_word;  // "1 running" rather than "1"
+    bool model_keeps_detail;      // "(High)" beside the model
 };
 
-inline StripFit strip_fit(float paneW) {
-    return StripFit{paneW >= 777.0f, paneW >= 533.0f, paneW >= 490.0f};
+// The December ladder, measured rather than copied. The reference's
+// thresholds are calibration readings its budget adjusts by the chips it
+// actually draws, so this settle step prices hanabi's own drawn chips and
+// actions: hidden items simply aren't in the vectors, toggles shed their
+// words before anything leaves, and stacking takes two facts -- the
+// squeezed rung, and that row still being wider than the room. Below the
+// widths the reference can reach, the strip and then the actions wrap,
+// which keeps every control inside whatever pane it's handed.
+enum class StripRung : int {
+    Full = 0,
+    ChipGlyphs,
+    CountsOnly,
+    BareCounts,
+    PlainModel,
+    ShortModel,
+    Squeezed,
+};
+inline constexpr int kStripRungs = 7;
+inline constexpr float kStripHysteresis = 16.0f;
+inline constexpr float kStripRowH = 24.0f;
+inline constexpr float kStripRowGap = 6.0f;
+// A caption on one line needs at least this much to say anything; under it,
+// the dock stacks and gives the caption a row of its own.
+inline constexpr float kStripCaptionMin = 48.0f;
+
+inline StripFit strip_fit_for_rung(int rung) {
+    return StripFit{rung <= static_cast<int>(StripRung::ChipGlyphs),
+                    rung <= static_cast<int>(StripRung::CountsOnly),
+                    rung <= static_cast<int>(StripRung::BareCounts)};
+}
+
+// One drawn chip's slot at each rung, margins included, richest first.
+struct StripItem {
+    std::array<float, kStripRungs> widths{};
+};
+
+struct StripPlan {
+    int rung = 0;
+    bool stacked = false;
+    int chip_rows = 1;
+    int action_rows = 1;
+    bool caption_row = false;
+    float room = 0.0f;
+    float chips_w = 0.0f;    // one-row total at the chosen rung
+    float actions_w = 0.0f;  // one-row reserve
+    float extra_h = 0.0f;    // over the resting toolbar band
+};
+
+inline int strip_pack_rows(const std::vector<float>& slots, float room,
+                           float gap) {
+    if (slots.empty()) return 0;
+    int rows = 1;
+    float used = 0.0f;
+    for (const float slot : slots) {
+        const float need = used > 0.0f ? gap + slot : slot;
+        if (used > 0.0f && used + need > room) {
+            ++rows;
+            used = slot;
+        } else {
+            used += need;
+        }
+    }
+    return rows;
+}
+
+inline StripPlan settle_strip(float paneW,
+                              const std::vector<StripItem>& chips,
+                              const std::vector<float>& actions,
+                              float caption_min, int previous_rung = -1) {
+    StripPlan plan;
+    plan.room = std::max(0.0f, paneW - 28.0f);
+    float actions_w = 0.0f;
+    for (std::size_t i = 0; i < actions.size(); ++i)
+        actions_w += actions[i] + (i > 0 ? 6.0f : 0.0f);
+    plan.actions_w = actions_w;
+    const auto chips_at = [&](int rung) {
+        float total = 0.0f;
+        for (const StripItem& item : chips)
+            total += item.widths[static_cast<std::size_t>(rung)];
+        return total;
+    };
+    const auto one_row = [&](int rung) {
+        float total = chips_at(rung) + actions_w;
+        if (!chips.empty() && !actions.empty()) total += 6.0f;
+        if (caption_min > 0.0f) total += caption_min + 10.0f;
+        return total;
+    };
+    int best = -1;
+    for (int rung = 0; rung < kStripRungs; ++rung) {
+        if (one_row(rung) <= plan.room) {
+            best = rung;
+            break;
+        }
+    }
+    if (best >= 0) {
+        // Hysteresis only resists upgrading on a drag: a previous rung
+        // that still fits stands until a richer one fits with room spare.
+        // It never keeps a rung that no longer fits.
+        if (previous_rung > best && previous_rung < kStripRungs &&
+            one_row(previous_rung) <= plan.room &&
+            one_row(best) + kStripHysteresis > plan.room)
+            best = previous_rung;
+        plan.rung = best;
+        plan.chips_w = chips_at(best);
+        return plan;
+    }
+    plan.rung = static_cast<int>(StripRung::Squeezed);
+    plan.stacked = true;
+    plan.caption_row = caption_min > 0.0f;
+    std::vector<float> slots;
+    for (const StripItem& item : chips)
+        slots.push_back(std::min(plan.room, item.widths.back()));
+    plan.chips_w = chips_at(plan.rung);
+    plan.chip_rows = strip_pack_rows(slots, plan.room, 0.0f);
+    plan.action_rows = std::max(1, strip_pack_rows(actions, plan.room, 6.0f));
+    float band = 6.0f + 8.0f;  // below the hairline, above the bottom
+    int sections = 0;
+    if (plan.chip_rows > 0) {
+        band += static_cast<float>(plan.chip_rows) * kStripRowH +
+                static_cast<float>(plan.chip_rows - 1) * kStripRowGap;
+        ++sections;
+    }
+    if (plan.caption_row) {
+        band += kStripRowH;
+        ++sections;
+    }
+    band += static_cast<float>(plan.action_rows) * kStripRowH +
+            static_cast<float>(plan.action_rows - 1) * kStripRowGap;
+    ++sections;
+    band += static_cast<float>(std::max(0, sections - 1)) * kStripRowGap;
+    plan.extra_h = band - 38.0f;
+    return plan;
 }
 
 // ChildRow.label: the running count with its state word while any child
@@ -75,59 +205,6 @@ inline std::size_t distinct_skills_loaded(const api::Session& s) {
             seen.push_back(name);
     }
     return seen.size();
-}
-
-// What the strip can actually hold, measured rather than guessed from a
-// breakpoint.
-//
-// The rungs above shed WORDS by pane width, which is the reference's rule
-// for the reference's strip. Hanabi's strip carries more than that strip
-// does -- an attach button, a tool-fold chip, a status caption, a files
-// chip, Send itself -- and several of those are as long as a server or a
-// model name likes, so no pane width promises they fit. Measured in the
-// crash report this came from: a 155pt right cluster starting at 502 in a
-// 537.5pt row, in a pane just past the 560 "compact" line, because every
-// individual rule had said yes and nobody had added them up.
-//
-// So the row is a budget. The right cluster claims first, Send before
-// anything, because a composer whose Send has left the pane is not a
-// composer. The tail chips are reserved next, there being no other way
-// to reach a plan. What's left goes to the counts, the model, the context
-// reading and the caption, and the caption -- the one item that is
-// prose -- is the one that ellipsises rather than the one that pushes.
-struct StripBudget {
-    float room = 0.0f;   // points available to this cluster
-    float used = 0.0f;
-
-    [[nodiscard]] float left() const { return room - used; }
-    // Take `width` whether it fits or not. Send is the only caller: in a
-    // pane too narrow even for Send, optional controls must not inherit
-    // the room its failed claim would otherwise leave behind.
-    void claim_required(float width) { used += std::max(0.0f, width); }
-    // Take `width` if it fits beside `reserve`, and say whether it did.
-    bool claim(float width, float reserve = 0.0f) {
-        if (width <= 0.0f || used + width + reserve > room + 0.5f) return false;
-        used += width;
-        return true;
-    }
-    // Take as much of `width` as fits beside `reserve`, down to `floor`.
-    // Zero when even the floor doesn't fit, which is the caller shedding
-    // the item rather than drawing a sliver of it.
-    float claim_flexible(float width, float floor, float reserve = 0.0f) {
-        const float granted = std::min(width, left() - reserve);
-        if (granted < floor) return 0.0f;
-        used += granted;
-        return granted;
-    }
-};
-
-// One strip chip's whole cost: its box (4 pad, a 12 glyph, 4 of gap, the
-// words, 4 pad) and the 10 of margin after it. The renderer sizes the box
-// from the same numbers, in strip_chip_cfg.
-inline constexpr float kStripChipChrome = 24.0f;
-inline constexpr float kStripChipMargin = 10.0f;
-[[nodiscard]] inline float strip_chip_cost(float textPx) {
-    return kStripChipChrome + textPx + kStripChipMargin;
 }
 
 }  // namespace ecs::model

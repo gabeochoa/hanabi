@@ -12,8 +12,11 @@
 require_thread rthink
 
 expect_text "The budget is per-request"
-# The reasoning is not — only the row that offers it.
-expect_text "Thought for 6s"
+# The reasoning is not — only the row that offers it. Settled, that row
+# says "Thinking" beside the thought's italic tail, in the 75% lane.
+expect_text "Thinking"
+expect_text "already past it"
+assert_ui thinking_head w=558 h=21
 expect_no_text "The backoff doubles from 200ms"
 
 click_ui thinking_head
@@ -26,7 +29,8 @@ wait_frames 8
 expect_no_text "The backoff doubles from 200ms"
 expect_text "The budget is per-request"
 
-# The row says how MUCH reasoning it is folding. The label was the constant
-# "Thought for a moment" above four lines and above four hundred alike, which
-# is the one thing a reader deciding whether to open it cannot use.
-expect_text "words"
+# The row doesn't price the reasoning in words or seconds once it's
+# settled -- the reference keeps elapsed time for a row still streaming,
+# and the tail is the hint a reader gets about what's folded.
+expect_no_text words
+expect_text "already past it"

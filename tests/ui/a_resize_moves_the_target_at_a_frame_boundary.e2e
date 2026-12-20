@@ -24,17 +24,20 @@
 require_thread t2
 wait_frames 24
 
-# Nothing deferred yet.
+# Nothing deferred yet. At 760 the sidebar's ceiling is the binding
+# number, not its 200 minimum: 760 less a 480 pane-group floor and 24 of
+# insets/gutter leaves 256, so the one card is exactly the 480 it reserved.
 expect_resizes_applied 0
-assert_ui sidebar w=220
-assert_ui composer_row x=220 w=540
+assert_ui sidebar x=8 w=256
+assert_ui composer_row x=272 w=480
 
 resize 1100 620
 
-# The layout moved on the frame that asked for it...
+# The layout moved on the frame that asked for it. At 1100 the reader's
+# 280 sidebar fits again, putting the card at x=296 with 796 points.
 wait_frames 24
-assert_ui sidebar w=280
-assert_ui composer_row x=280 w=820
+assert_ui sidebar x=8 w=280
+assert_ui composer_row x=296 w=796
 
 # ...and the render target moved exactly once, at a frame boundary.
 expect_resizes_applied 1

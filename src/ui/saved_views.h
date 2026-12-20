@@ -438,6 +438,9 @@ class Store {
     // User views only: a built-in is its definition and cannot be edited.
     bool update(const SavedView& v) {
         if (v.builtIn || built_in(v.id) != nullptr) return false;
+        // An edit owes a usable name the same as an add does, or the
+        // editor stores a blank dropdown row and closes over it.
+        if (!usable_name(v.name)) return false;
         for (auto& existing : views_)
             if (existing.id == v.id) {
                 existing = v;

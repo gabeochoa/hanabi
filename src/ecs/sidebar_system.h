@@ -398,6 +398,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_transparent_bg()
                 .with_debug_name("sidebar_scroll"));
+        // Each list keeps its own place in the shared entity, restored
+        // before the window below reads the offset.
+        keep_scroll_place(scroll.ent(), listScroll_, list_scroll_key(*app));
         // Match the OS "natural scrolling" setting (see util/scroll_prefs.h).
         hanabi::apply_scroll_prefs(scroll.ent());
         // Overlay scrollers, the way Puffin's list has them
@@ -1934,6 +1937,50 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
             app.requestOpenTabKeep = true;
             return;
+        }
+        // In Settings the shelf is how the reader gets back, so a panel
+        // click also returns the pane to a conversation -- the nearest
+        // tab in this group, Settings left open behind it. Recording the
+        // panel alone gave no feedback at all, because showSettings keeps
+        // the settings list in the lower half and lights no panel. With
+        // Settings as the only tab there's nothing to return to, so
+        // closing it is the way back to Home.
+        if (app.showSettings) {
+            const std::string settingsId =
+                model::surface_tab_id(model::Surface::Settings);
+            std::string back;
+            if (const auto* strip = find_singleton<TabStripComponent>()) {
+                int at = -1;
+                int settingsGroup = app.focusedPane;
+                for (auto tabId : strip->tabOrder) {
+                    auto o = EntityHelper::getEntityForID(tabId);
+                    if (o.valid() && o->has<Tab>() &&
+                        o->get<Tab>().sessionId == settingsId)
+                        settingsGroup = o->get<Tab>().group;
+                }
+                std::vector<std::string> group;
+                for (auto tabId : strip->tabOrder) {
+                    auto o = EntityHelper::getEntityForID(tabId);
+                    if (!o.valid() || !o->has<Tab>()) continue;
+                    if (o->get<Tab>().group != settingsGroup) continue;
+                    if (o->get<Tab>().sessionId == settingsId)
+                        at = static_cast<int>(group.size());
+                    group.push_back(o->get<Tab>().sessionId);
+                }
+                for (int d = 1; back.empty() && d < static_cast<int>(group.size()); ++d)
+                    for (int i : {at - d, at + d})
+                        if (i >= 0 && i < static_cast<int>(group.size()) &&
+                            group[static_cast<std::size_t>(i)] != settingsId) {
+                            back = group[static_cast<std::size_t>(i)];
+                            break;
+                        }
+            }
+            if (!back.empty()) {
+                app.requestOpenTab = back;
+                app.requestOpenTabKeep = true;
+            } else {
+                app.requestCloseActiveTab = true;
+            }
         }
         app.sidebarPanel = id;
         Settings::get().set_sidebar_panel(id);
@@ -3628,11 +3675,26 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_render_layer(2)
                 .with_debug_name("sb_footer_rule"));
+        // The version is measured, not guessed: 2d5383fb gave it a commit
+        // count and hash, and a fixed 90 truncated it. The four 20pt
+        // actions and the 10 trailing pad set what it may spend, with the
+        // sheet's 8 spacer kept between them, so a narrow column
+        // ellipsizes the version instead of running it under the buttons.
+        // The focus audit is test-only and keeps its whole reading.
+        const float versionRoom = std::max(0.0f, r.width - 90.0f - 8.0f -
+                                                      footer_status::kFooterPadX);
+        const std::string versionShown =
+            hanabi::test_hooks::focus_audit()
+                ? version
+                : fit_to_width(version, theme::type::CAPTION, versionRoom);
+        const float versionW =
+            std::ceil(theme::text_px(versionShown.c_str(), theme::type::CAPTION)) +
+            2.0f * footer_status::kAhTextInset;
         div(ctx, mk(parent, 12),
             ComponentConfig{}
-                .with_label(version)
+                .with_label(versionShown)
                 .with_size(ComponentSize{
-                    pixels(hanabi::test_hooks::focus_audit() ? 200.0f : 90.0f),
+                    pixels(versionW),
                     pixels(kSbFooterH - 1.0f)})
                 .with_absolute_position()
                 .with_translate(
@@ -4285,6 +4347,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     mutable model::VisibilityRules viewCountsRules_;
     mutable ViewCounts viewCounts_;
     mutable bool viewCountsValid_ = false;
+    // One scroll entity serves every panel, saved view and the sub-agent
+    // list, so the memory keys the offset by which list is showing --
+    // the same rule the digest screens needed before panels replaced them.
+    hanabi::ui::ScrollMemory listScroll_;
+    static int list_scroll_key(const AppComponent& app) {
+        std::string key = app.subagentSidebarOpen
+                              ? "subagents"
+                              : !app.savedViewId.empty() ? "view:" + app.savedViewId
+                                                         : "panel:" + app.sidebarPanel;
+        std::size_t h = std::hash<std::string>{}(key);
+        return static_cast<int>(h & 0x3fffffffU);
+    }
     // The folded rail (kt-9vy8): its dots, scroll, hover card, and the
     // card's last-sent line.
     std::vector<std::string> railSessions_;
@@ -4530,7 +4604,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         auto btn = button(ctx, mk(row.ent(), 3),
             ComponentConfig{}
                 .with_label(manage)
-                .with_size(ComponentSize{pixels(manageW), pixels(22)})
+                .with_size(ComponentSize{pixels(manageW), pixels(24)})
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
                 .with_custom_text_color(theme::text_secondary())
@@ -6015,10 +6089,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // identical no matter which of {row, star} currently owns hot.
         // An unhovered row stays plain.
 
-        // The wash insets 4 and rounds at 6; the content pads 4 more, so
-        // the mark slot starts at 8 and the title at 34, which is where the
-        // preview crop puts them. A selected row draws stripe at 25% and
-        // hover never stacks on it.
+        // The wash fills the padded row and pads its content 4, and the
+        // row's own leading inset is 8, so the mark slot stands 12 in from
+        // the card and title ink 34 in. The preview crop says the same:
+        // titles at x=38 with the card at 4, section headings at 35
+        // because a header spends only its 8. Only the trailing 4 comes
+        // off the row itself. A selected row draws stripe at 25% and hover
+        // never stacks on it.
         bool selected = false;
         for (const auto& pane : app.panes)
             if (pane.selectedId == s.id) selected = true;
@@ -6027,15 +6104,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             theme::chrome::selected_on(theme::chrome::sidebar());
         auto row = div(ctx, mk(parent, id),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(panelW - 8.0f), pixels(kRowHeight)})
-                .with_margin(Margin{.left = pixels(4), .right = pixels(4)})
+                .with_size(ComponentSize{pixels(panelW - 4.0f), pixels(kRowHeight)})
+                .with_margin(Margin{.right = pixels(4)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.top = pixels(5),
-                                      .right = pixels(8),
+                                      .right = pixels(4),
                                       .bottom = pixels(5),
-                                      .left = pixels(4)})
+                                      .left = pixels(12)})
                 .with_custom_background(selected ? selectedFill
                                                  : theme::Color{0, 0, 0, 0})
                 .with_custom_hover_bg(selected ? selectedFill
@@ -6183,7 +6260,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         }
 
         // One ink for every live title; unread goes bold and archived mutes.
-        // There's no face, star, colour bar or "N new" on an ordinary row:
+        // There's no face, star or "N new" on an ordinary row:
         // unread is a trailing stripe dot, counts stay fixed while the
         // title truncates, and the age reads now/Nm/Nh/Nd forever.
         const int unread = s.muted ? 0
@@ -6209,7 +6286,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const float countW = countLabel.empty() ? 0.0f : 52.0f;
         const bool showPin = s.starred && sectionKey != "pinned";
         const bool showArchive = archived && childIndex_.count_for(s.id) == 0;
+        // The thread's own theme mark, when the reader keeps thread
+        // colours on and this thread carries an accent.
+        const hanabi::session_theme::Choice threadTheme =
+            Settings::get().get_thread_colours()
+                ? hanabi::session_theme::parse(Settings::get().get_session_theme(s.id))
+                : hanabi::session_theme::Choice{};
         float trailing = ageW + countW;
+        if (!threadTheme.accent.empty()) trailing += 20.0f;
         if (unread > 0) trailing += 22.0f;
         if (showPin) trailing += 20.0f;
         if (s.muted) trailing += 20.0f;
@@ -6217,10 +6301,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // Title wins at narrow widths: trailing marks drop before the
         // title falls under a readable floor.
         const float contentW = panelW - 8.0f - 4.0f - 8.0f;
-        if (contentW - kGlyphW - 6.0f - trailing < 40.0f) trailing = ageW;
+        // The renderer insets a label 5, so a 1pt margin is the 6pt glyph
+        // spacing the reader sees, and the title box takes those 5 back.
+        const bool marksFit = contentW - kGlyphW - 1.0f - trailing >= 40.0f;
+        if (!marksFit) trailing = ageW;
         const float rowTitleW =
-            std::max(16.0f, contentW - kGlyphW - 6.0f - trailing);
-        const bool marksFit = trailing > ageW || unread == 0;
+            std::max(16.0f, contentW - kGlyphW - 1.0f - trailing);
         const std::string_view rawTitle =
             app.generatedTitleWait.is_pending(
                 s.id, s.title,
@@ -6261,7 +6347,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     }
                 })
                 .with_size(ComponentSize{pixels(rowTitleW), pixels(18)})
-                .with_margin(Margin{.left = pixels(6)})
+                .with_margin(Margin{.left = pixels(1)})
                 .with_transparent_bg()
                 .with_custom_text_color(titleColor)
                 .with_font_size(theme::type::LIST_ROW)
@@ -6273,6 +6359,20 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, titleEp, cfg);
         }
         bool bellClicked = false;
+        if (marksFit && !threadTheme.accent.empty()) {
+            const theme::Color mark = theme::accent_color(threadTheme.accent, theme::mode());
+            div(ctx, mk(row.ent(), 98),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(20), pixels(18)})
+                    .with_transparent_bg()
+                    .with_on_draw_fg([mark](RectangleType rc) {
+                        afterhours::draw_ring_segment(
+                            rc.x + rc.width * 0.5f, rc.y + rc.height * 0.5f, 0.0f,
+                            hanabi::viewport::px(5.0f), 0.0f, 360.0f, 28, mark);
+                    })
+                    .with_debug_name("thread_colour_" + s.id));
+        }
         if (marksFit && unread > 0)
             div(ctx, mk(row.ent(), 4),
                 ComponentConfig{}
@@ -6282,7 +6382,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_on_draw_fg([](RectangleType rc) {
                         afterhours::draw_ring_segment(
                             rc.x + rc.width * 0.5f, rc.y + rc.height * 0.5f, 0.0f,
-                            hanabi::viewport::px(5.0f), 0.0f, 360.0f, 28, theme::accent());
+                            hanabi::viewport::px(6.0f), 0.0f, 360.0f, 28, theme::accent());
                     })
                     .with_debug_name("row_unread_dot"));
         const auto trailing_mark = [&](int mid, const char* icon, const char* dbg) {

@@ -19,7 +19,6 @@
 # env: HANABI_ELEMENTS_DEMO=1 HANABI_OPEN=relements
 
 require_thread relements
-expect_text "show me the shard health table"
 
 # E1/E2: the pinned table -- heading is its title, the provenance line says
 # where it is placed, which element it is, and that this is the second
@@ -68,3 +67,12 @@ expect_no_text "element_emitted"
 expect_text "Here is the current shard health."
 expect_text "Shard C recovered; the table above is updated in place."
 expect_text "Nothing else needs you."
+
+# The prompt that started it is just above the fold now -- the thread opens
+# at its foot, and the stacked header, the 98 dock and the bubbles' 9
+# padding leave its timestamp on screen without the words. Scroll it back
+# in rather than dropping the check.
+mouse_move 650 400
+scroll_wheel 0 10
+wait_frames 12
+expect_text "show me the shard health table"

@@ -11,7 +11,7 @@ wait_frames 12
 expect_access t2 owner halt=yes
 right_click_ui chat_row_id_t2
 wait_frames 8
-click_text "Halt"
+click_ui row_menu_halt
 wait_frames 24
 expect_text "(sent, not confirmed)"
 release_halt_observe

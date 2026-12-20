@@ -1,3 +1,7 @@
+# A one-line bubble is 34: a 16 line with the reference's 9 vertical
+# padding either side, from transcript_metrics.h's bubble_pad_y.
+# The dock's 56 field floor follows text zoom, (56 * entryScale)
+# rounded, so it reads 56/62/67/73/50 across the zooms below.
 # env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
 # Every number below was measured with installed fonts allowed (the C35 sweep
 # set this for the whole suite); under the bundled faces the wraps and the
@@ -6,18 +10,19 @@
 require_thread t2
 wait_frames 16
 expect_text "Reconcile this cycle's Stars payouts"
-assert_ui user_bubble h=35
+assert_ui user_bubble h=34
 assert_ui user_avatar w=20 h=20
 assert_ui composer_reply_input h=29
-assert_ui composer_input_wrap h=46
+assert_ui composer_input_wrap h=56
 assert_ui sidebar w=280
 assert_ui tab_active h=36
 key CTRL+=
 wait_frames 12
-assert_ui user_bubble h=37
+assert_ui user_bubble h=36
 assert_ui composer_reply_input h=31
-assert_ui composer_input_wrap h=48
-assert_ui user_avatar w=20 h=20
+assert_ui composer_input_wrap h=62
+# The avatar scales with zoom: 20 at 100%, 22 one step up.
+assert_ui user_avatar w=22 h=22
 assert_ui sidebar w=280
 assert_ui tab_active h=36
 key CTRL+=
@@ -25,56 +30,56 @@ wait_frames 12
 # Two zoom steps up the question wraps to a second line: the reader's
 # message keeps to the 80% message lane (D122693862), so it wraps one step
 # sooner than it did across the whole column.
-assert_ui user_bubble h=57
+assert_ui user_bubble h=56
 assert_ui composer_reply_input h=33
-assert_ui composer_input_wrap h=50
+assert_ui composer_input_wrap h=67
 key CTRL+=
 wait_frames 12
-assert_ui user_bubble h=61
+assert_ui user_bubble h=60
 expect_ui_rel user_bubble inside user_row
 expect_ui_rel user_bubble right_edge user_row
 assert_ui composer_reply_input h=35
-assert_ui composer_input_wrap h=52
+assert_ui composer_input_wrap h=73
 click_ui tab_t6
 wait_frames 16
 expect_open t6
 click_ui tab_t2
 wait_frames 16
 expect_open t2
-assert_ui user_bubble h=61
+assert_ui user_bubble h=60
 expect_ui_rel user_bubble inside user_row
 key CTRL+0
 wait_frames 12
-assert_ui user_bubble h=35
+assert_ui user_bubble h=34
 assert_ui composer_reply_input h=29
-assert_ui composer_input_wrap h=46
+assert_ui composer_input_wrap h=56
 key CTRL+SHIFT+=
 wait_frames 12
-assert_ui user_bubble h=37
+assert_ui user_bubble h=36
 assert_ui composer_reply_input h=31
-assert_ui composer_input_wrap h=48
+assert_ui composer_input_wrap h=62
 key CTRL+0
 wait_frames 12
-assert_ui user_bubble h=35
+assert_ui user_bubble h=34
 key CTRL+SHIFT+-
 wait_frames 12
-assert_ui user_bubble h=35
+assert_ui user_bubble h=34
 assert_ui composer_reply_input h=29
-assert_ui composer_input_wrap h=46
+assert_ui composer_input_wrap h=56
 key CTRL+-
 wait_frames 12
-assert_ui user_bubble h=33
+assert_ui user_bubble h=32
 assert_ui composer_reply_input h=27
-assert_ui composer_input_wrap h=44
+assert_ui composer_input_wrap h=50
 assert_ui sidebar w=280
 assert_ui tab_active h=36
 reload_settings
 wait_frames 12
-assert_ui user_bubble h=33
+assert_ui user_bubble h=32
 assert_ui composer_reply_input h=27
-assert_ui composer_input_wrap h=44
+assert_ui composer_input_wrap h=50
 key CTRL+0
 wait_frames 12
-assert_ui user_bubble h=35
+assert_ui user_bubble h=34
 assert_ui composer_reply_input h=29
-assert_ui composer_input_wrap h=46
+assert_ui composer_input_wrap h=56

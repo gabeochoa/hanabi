@@ -8,6 +8,11 @@ click_ui composer_reply_input
 wait_frames 4
 type "/"
 wait_frames 8
+# The one autocomplete popover: at most eight 26 rows, 4+4 padding and a
+# 26 footer make 242, however long the ranked catalog behind it is.
+assert_ui slash_menu h=242
+assert_ui slash_item_7 h=26 hidden=false
+expect_no_ui slash_item_8
 expect_text "Start a new thread and send your typed text"
 expect_text "Compact the session's context now"
 

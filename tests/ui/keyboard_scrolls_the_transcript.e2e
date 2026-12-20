@@ -15,13 +15,11 @@
 require_thread rbig
 
 expect_no_text #0:
-# Bottom-pad y values are 22 px lower than they were at afterhours 1ac6db2: at
-# d90db15 (a738f48, measure_scroll_content) the scroll view's own padding --
-# 12 px above, 10 px below the transcript -- is part of its content size, so
-# the bottom padding is finally reachable and the bottom-pinned view rests 22
-# px further down. The rows themselves did not move: the first turn after HOME
-# is still at y=147, and a wheel notch still moves the view by the same pixels.
-assert_ui transcript_bottom_pad y=624
+# The bottom pad rests at 614 by arithmetic, not by measurement alone:
+# 760 window, less the 8 bottom inset and the flush 98 dock, is a
+# transcript foot at 654; the 12 bottom reading inset and the 28 pad
+# itself put the pad's top at 614.
+assert_ui transcript_bottom_pad y=614
 
 key HOME
 wait_frames 10
@@ -30,15 +28,16 @@ expect_text "Follow-up question #0:"
 # absolute y here too; with the viewport-bounded ledger the rows between the
 # top and the far-off bottom are estimates until visited, so that number is
 # not a promise any more. What IS promised is where the visible row lands.)
-assert_ui_text "Follow-up question #0: can you dig into the memory regression and report what you find?" y=147
+assert_ui_text "Follow-up question #0: can you dig into the memory regression and report what you find?" y=166
 
 key END
 wait_frames 10
 expect_no_text #0:
-assert_ui transcript_bottom_pad y=624
+assert_ui transcript_bottom_pad y=614
 
-# A page back from the end moves, but not all the way to the top.
+# A page back from the end moves, but not all the way to the top. One page
+# is the 557 viewport less two 16 lines = 525, so 614+525 = 1139.
 key PAGE_UP
 wait_frames 14
-assert_ui transcript_bottom_pad y=1187
+assert_ui transcript_bottom_pad y=1139
 expect_no_text #0:

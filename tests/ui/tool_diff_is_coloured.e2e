@@ -24,10 +24,9 @@ require_thread r1
 
 expect_text "auto-stars"
 
-# The edit call sits in a PILE with the calls around it, and the pile is what
-# the reader clicks — one head, addressed by its label, since every tool head
-# shares a debug name.
-click_text "tool calls"
+# The edit call sits in a run with the calls around it, and the bare run
+# header is what the reader clicks to open its full-column cards.
+click_text "2 steps"
 wait_frames 6
 
 # The patch, read line by line. These names exist only because the classifier

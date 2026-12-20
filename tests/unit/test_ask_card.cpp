@@ -363,8 +363,14 @@ static void test_a_reserved_note_costs_exactly_one_note() {
     for (const int rows : {1, 2, 3, 5, ask::kMaxNoteLines})
         CHECK(ask::chrome_h(a, 1, true, rows) - ask::chrome_h(a, 1, false, rows)
               == ask::kNoteH * static_cast<float>(rows));
-    CHECK(ask::chrome_h(a, 1, true, ask::kMaxNoteLines + 7) ==
-          ask::chrome_h(a, 1, true, ask::kMaxNoteLines));
+    // The cap lives in note_lines, and it yields to the file caveat;
+    // chrome_h prices whatever lines it's handed.
+    CHECK(ask::note_lines(ask::kMaxNoteLines + 7, false) == ask::kMaxNoteLines);
+    CHECK(ask::note_lines(ask::kMaxNoteLines + 7, true) ==
+          ask::kMaxNoteLines + 7);
+    CHECK(ask::chrome_h(a, 1, true, ask::kMaxNoteLines + 7) -
+              ask::chrome_h(a, 1, true, ask::kMaxNoteLines) ==
+          ask::kNoteH * 7.0f);
     const float withNote = ask::card_h(a, 1, true, 3, 0, m, 400.0f);
     const float without = ask::card_h(a, 1, false, 3, 0, m, 400.0f);
     CHECK(withNote <= 400.0f + 0.01f);

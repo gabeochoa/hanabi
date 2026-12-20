@@ -16,8 +16,10 @@
 # (composer_attach -> native_pick_attachments -> the same queue AppKit's drop
 # drains) and a paste (Cmd/Ctrl+V -> native_take_clipboard_image -> the same
 # AttachmentIntakeSystem::add). No fixture writes a chip directly.
-# (Pinned to the Comfortable column: the coordinates below are worked from
-# its 768. Fit to pane, the default, is a_fit_to_pane_column_grows_with_the_pane.e2e.)
+# (Comfortable stays pinned, but nothing below is worked from its 768 any
+# more: the dock takes the pane width, and the staged order is asserted by
+# the chips' own names rather than by where an intermediate chip width
+# happens to put them.)
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","transcript_width_choice":"comfortable"}
 # env: HANABI_PICK_FILE_TEST='tests/fixtures/attachments/sample.pdf;tests/fixtures/attachments/sample.md' HANABI_PASTE_IMAGE_TEST=tests/fixtures/attachments/sample.png
 
@@ -82,15 +84,16 @@ key ESCAPE
 wait_frames 12
 expect_input_text composer_reply_input ""
 
-# All three files are still staged, IN THE ORDER THEY WERE STAGED. The chips
-# lay out left to right, so each name's own x pins its position: a reordered
-# or dropped file moves the others and every one of these fails.
-assert_ui_text "sample.pdf" x=350 y=644
-assert_ui_text "sample.md" x=598 y=644
-assert_ui_text "sample.png" x=846 y=644
-assert_ui attach_chip_0 x=318 hidden=false
-assert_ui attach_chip_1 x=566 hidden=false
-assert_ui attach_chip_2 x=814 hidden=false
+# All three files are still staged, IN THE ORDER THEY WERE STAGED. Each
+# chip carries its own name, so a reordered or dropped file fails here by
+# name; the chips also share a row on the dock shelf, whose 14 inset is
+# what puts the first one at 296 + 14 = 310.
+assert_ui attach_name_0 text="sample.pdf" hidden=false
+assert_ui attach_name_1 text="sample.md" hidden=false
+assert_ui attach_name_2 text="sample.png" hidden=false
+assert_ui attach_chip_0 x=310 hidden=false
+expect_ui_rel attach_chip_1 same_y attach_chip_0
+expect_ui_rel attach_chip_2 same_y attach_chip_0
 
 # And the way OUT is the per-file remove, which is explicit, visible and
 # keyboard-reachable -- so protecting the files strands nobody.

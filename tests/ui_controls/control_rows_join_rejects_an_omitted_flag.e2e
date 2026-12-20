@@ -1,10 +1,13 @@
-# control: fail expect_ui_rows_join 10
+# control: fail expect_ui_rows_join 13
 # FAILURE CONTROL -- this script must FAIL. The join text is the journaled
 # input minus one flag ("--skip-reconcile-check "): the rows carry it, the
 # text does not, so the join has extra characters and must be refused. If it
 # passes, an omission in the expectation is being blessed.
-# settings: {"window_width":340,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_ASK_DEMO=longapproval HANABI_WIN_W=340 HANABI_WIN_H=620
+# The positive script's 140 pane and its quoting: the old single quotes
+# lost the JSON's own double quotes to the parser, so this refused at
+# column 1 instead of at the flag it was written for.
+# settings: {"window_width":198,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","sidebar_collapsed":true}
+# env: HANABI_ASK_DEMO=longapproval HANABI_WIN_W=198 HANABI_WIN_H=620
 require_thread t2
 expect_text "The agent needs approval  ·  bash"
-expect_ui_rows_join ask_approval_input '{"command":"./scripts/release_batch.sh --force --cycle=2026-09 --ledger=/var/finance/payouts/2026-09/ledger.csv --out=/var/finance/payouts/2026-09/settled.csv --notify=payout-owner@example.test --allow-outside-workspace"}'
+expect_ui_rows_join ask_approval_input "{\"command\":\"./scripts/release_batch.sh --force --cycle=2026-09 --ledger=/var/finance/payouts/2026-09/ledger.csv --out=/var/finance/payouts/2026-09/settled.csv --notify=payout-owner@example.test --allow-outside-workspace\"}"

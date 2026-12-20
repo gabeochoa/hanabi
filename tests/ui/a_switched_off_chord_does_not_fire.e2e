@@ -4,7 +4,8 @@
 # The switch used to write a value only the settings sheet read, so a disabled
 # chord still worked and the control was decoration.
 #
-# The assertion is the sidebar's SETTLED width -- 280 open, 52 folded -- taken
+# The assertion is the sidebar's SETTLED width -- 280 open, the 34 rail
+# folded below the lights at y=40 -- taken
 # after the frames the fold would need. Asserting visible text instead passes
 # on the pre-fold frame and proves nothing.
 wait_frames 10
@@ -35,4 +36,4 @@ wait_frames 10
 
 key CMD+B
 wait_frames 16
-assert_ui sidebar w=52
+assert_ui sidebar x=8 y=40 w=34 h=712

@@ -4,6 +4,10 @@ require_thread t9
 wait_frames 20
 assert_ui tab_t2 hidden=false
 expect_backend_state t9 running
+# A snoozed thread leaves Home for the Snoozed panel, so its row menu
+# lives there until the snooze wakes.
+click_text "Snoozed" under=sidebar
+wait_frames 8
 right_click_ui chat_row_id_t9
 wait_frames 8
 expect_text "Snoozed until 1:00 PM"
@@ -11,6 +15,8 @@ wait_frames 32
 key ESCAPE
 wait_frames 4
 expect_input_text composer_reply_input ""
+click_text "Home" under=sidebar
+wait_frames 8
 click_ui composer_send
 wait_frames 16
 expect_backend_state t9 ready

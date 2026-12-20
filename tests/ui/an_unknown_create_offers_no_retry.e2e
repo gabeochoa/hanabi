@@ -22,4 +22,8 @@ expect_input_text composer_reply_input "a prompt with an unheard fate"
 expect_text "we never heard whether the conversation was created"
 # No Retry: the discriminator between this script and its refused twin.
 # (The control is asserted by the copy, which is what a reader can act on.)
+# The catalog card counts here too. A failed create isn't a failed list,
+# and the list standing fully loaded behind "Couldn't load your
+# conversations" would tell the reader the wrong story twice.
+expect_no_ui sb_catalog_failure
 expect_no_text "Retry"

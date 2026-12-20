@@ -42,8 +42,12 @@ expect_text "unknown"
 expect_text "quota_ledger_rebalanced"
 
 # A delivery is folded — it has a body worth reading, so it discloses rather
-# than being ellipsized into a stamp. Closed, the head shows; the body does not.
-expect_text "delivered"
+# than being ellipsized into a stamp. Its bare wake label now names the
+# source itself (the real wire supplies lines like a finished sub-agent or
+# "Delivered — scheduled resume"), so there is no generic "delivered"
+# prefix in front of this fixture's own "child". Closed, that head shows;
+# the body does not.
+assert_ui delivery_summary text="child"
 expect_no_text "No divergences"
 
 # Opening it shows the body.

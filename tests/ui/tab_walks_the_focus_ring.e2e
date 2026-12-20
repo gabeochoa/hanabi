@@ -20,7 +20,9 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_FOCUS_AUDIT=1
 
-# At rest the ring is away, and focus is parked on the first view row.
+# At rest the ring is away and nothing is focused. Focus used to park
+# itself on the first focusable widget, which December made New Chat, so
+# a bare Return opened a conversation nobody asked for.
 require_thread t2
 
 expect_text "ring off"
@@ -30,10 +32,27 @@ expect_text "ring off"
 # (ui/focus_visible.h) asked the library for.
 expect_no_text "ring off Home"
 
-# Each Tab is one step down the list, and the ring goes with it.
+# Each Tab is one step down the column, and the ring goes with it. New
+# Chat comes first now that the reader chooses it rather than inheriting
+# it, then the collapse toggle beside it. Both are glyphs with no words
+# of their own, so the audit can't name them and the focus reading does.
+# Settings and Review aren't panel rows on a fresh install any more.
 key TAB
 wait_frames 6
-expect_text "ring on Settings"
+expect_text "ring on"
+expect_focused sb_new_chat
+
+key TAB
+wait_frames 6
+expect_focused sb_collapse
+
+key TAB
+wait_frames 6
+expect_text "ring on Search"
+
+key TAB
+wait_frames 6
+expect_text "ring on Home"
 
 key TAB
 wait_frames 6
@@ -41,7 +60,7 @@ expect_text "ring on Blocked"
 
 key TAB
 wait_frames 6
-expect_text "ring on Review"
+expect_text "ring on Archived"
 
 # A pointer press puts the ring away — but focus itself follows the click, so
 # the next Tab starts from where the pointer left it rather than from the top.

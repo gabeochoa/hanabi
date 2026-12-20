@@ -7,6 +7,11 @@
 # env: HANABI_MOCK_ARCHIVE_HOLD=1
 
 wait_frames 20
+# The carved list (Needs you, then Personal) puts this row below the fold
+# at 760pt, so scroll the list the way a reader does before reaching it.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
 right_click_text "SKU backfill" under=sidebar
 wait_frames 6
 click_ui row_menu_archive

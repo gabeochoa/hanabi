@@ -1,33 +1,20 @@
-# The composer runs to the window's floor, and the status it displaced is in
-# the sidebar footer.
+# The composer runs to its pane's floor, and no status strip is reserved
+# under it anywhere.
 #
-# hanabi used to carve 26px off the bottom of the MAIN column for a full-width
-# status strip ("N blocked on you" left, "N sessions" right). Puffin has no
-# such surface: `MainWindowShell`'s root is an HStack — sidebar beside content
-# — and its only bottom-anchored chrome is `SidebarColumn.sidebarFooter`, a
-# 28pt safeAreaInset on the sidebar column alone. So hanabi's composer, its
-# meta row, its pills and its rule all sat 26px above the reference's, and the
-# whole band was scored against the wrong rows. That was 0.63 structural
-# points of ref/02_thread.png, and it was the largest single term left in the
-# composer band — bigger than anything about the composer's own design.
+# hanabi used to carve 26px off the bottom of the MAIN column for a
+# full-width status strip ("N blocked on you" left, "N sessions" right).
+# The reference has no such surface, so hanabi's composer sat 26px above
+# where it belongs. The count briefly lived in the sidebar footer instead;
+# the December footer dropped it for good -- the footer is version, About,
+# Memory, bug report and Settings now, which is why the count's absence is
+# asserted below rather than its place.
 #
-# This pins the geometry that fixed it and the placement that paid for it.
-#
-# The window is the reference's own 1180x949, so these are the reference's own
-# coordinates. 851 is where ref/02_thread.png draws the composer's hairline
-# (PUFFIN_SPEC.md, and REFERENCE.md's measured table). 851 + 98 = 949: the
-# strip's bottom edge IS the window's floor, with nothing reserved under it.
-#
-# Verified to fail without the fix: restoring `contentH = h - barH` in
-# layout_system.h and re-running gives
-#
-#   assert_ui 'composer_bar': y=851 but got 825          (line 41)
-#   assert_ui timed out after 30 frames                  (lines 46, 47)
-#   assert_ui_text timed out after 30 frames             (line 50)
-#
-# — 26 exactly, and the three timeouts are the footer half neutered with it:
-# `sb_session_count`, `sb_activity_dot` and the string do not exist on that
-# build, because the count is drawn by the strip instead.
+# THE ARITHMETIC, at 1180x949. Cards stand 8 in from the window, so the
+# pane's floor is 941, not 949. The resting dock is 98
+# (3 + 56 field + 1 rule + 6 + 24 toolbar + 8), which puts its top at 843
+# and the hairline under the words at 902. Anything reserved under the
+# composer moves all three numbers together, which is what makes this a
+# test of the reservation and not of a taste in heights.
 #
 # The window size comes from `# env:`, not from `# settings:`: the scripted
 # runner writes the settings blob but the uitest binary sizes its offscreen
@@ -42,29 +29,17 @@ require_thread r9
 
 wait_frames 30
 
-# Nothing is reserved beneath the composer.
-assert_ui composer_bar y=851 h=98
+# Nothing is reserved beneath the composer: 843 + 98 = 941 = 949 - 8.
+assert_ui composer_bar y=843 h=98
+assert_ui composer_divider y=902 h=1
 
-# The information the strip carried is in the sidebar footer, in the band
-# Puffin reserves for its own bottom chrome: 949 - 28 + 1 = 922. It is inside
-# the sidebar's 280px column, not spanning the window.
-assert_ui sb_session_count y=922
-# 932, not the 933 this line read until feat/vis-footer: the light's origin is
-# SNAPPED to a whole pixel now. At the band's true centre of 932.5 afterhours
-# drew a 6px box five rows tall — six wide and five high, a circle that was not
-# round — because it never rounds a position and the rasterizer has no
-# antialiasing (gaps #110, #92). This assertion cannot see that property; it
-# rounds. `tests/unit/test_footer_geometry.cpp` holds it.
-assert_ui sb_activity_dot y=932
+# The session count didn't move somewhere else. December's footer lost it
+# by design, dot and all, so neither widget nor words are on screen.
+expect_no_ui sb_session_count
+expect_no_ui sb_activity_dot
+expect_no_text "20 sessions"
 
-# And it says the same thing it said in the strip.
-assert_ui_text "20 sessions" hidden=false
-
-# The blocked count is NOT in the footer, and that is the decision rather than
-# an omission: the sidebar already badges it on the Blocked row — where Puffin
-# puts it too — and menubar.mm states it in words on the macOS menu bar. The
-# strip was the second and third rendering of one fact, and the two disagreed:
-# it counted `tag == Blocked` and said 3 where the badge counts
-# `ecs::model::in_blocked_view` (Blocked OR Failed, Puffin's own rule) and says
-# 6. This is the surviving one, on the fixture the whole suite shares.
+# The blocked count was never the footer's to carry: the sidebar badges it
+# on the Blocked panel, where the reference puts it too. That badge is the
+# surviving rendering, on the fixture the whole suite shares.
 assert_ui_text "6" hidden=false

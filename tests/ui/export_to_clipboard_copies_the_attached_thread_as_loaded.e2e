@@ -60,6 +60,11 @@ expect_focused composer_reply_input
 # not pass: min=2), its reply is DRAWN (a within= render receipt -- the cache
 # filling is not the transcript rendering), then the pane is back on t2 with
 # t6 still kept.
+# The carved list (Needs you, then Personal) puts this row below the fold
+# at 760pt, so scroll the list the way a reader does before reaching it.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
 click_ui chat_row_id_t6
 expect_open t6
 expect_tab t6 preview within=60

@@ -20,12 +20,17 @@ require_thread rbig
 
 expect_no_text #0:
 
-click 1089 77
+# The rail is 10 wide, 6 from the pane's trailing edge, and it aims at
+# the transcript's own top edge now that nothing floats over the column:
+# x=1076, y=103, 545 tall over the 557 viewport. The first mark sits a
+# few points in, under the rollup's share of the total.
+assert_ui minimap_rail x=1076 y=103 w=10 h=545
+click 1081 106
 wait_frames 12
 expect_text "Follow-up question #0:"
 
 # A mark in the middle goes to the middle, and does not drift back.
-click 1089 366
+click 1081 390
 wait_frames 12
 expect_text "Follow-up question #20:"
 expect_no_text #0:

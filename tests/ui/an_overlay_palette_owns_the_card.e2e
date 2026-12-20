@@ -22,7 +22,9 @@
 require_thread t2
 expect_text "The agent is asking"
 expect_text "Answer any one of these to submit"
-expect_text "Command palette"
+# No field box and no title (sheet 06): the panel is the box, and the
+# field's placeholder is what names it.
+expect_text "Search Hanabi or start a session"
 
 focus_ui ask_option_q1_0
 # Out of the focus ring while the palette owns the keyboard.
@@ -31,19 +33,22 @@ expect_unread_key SPACE
 wait_frames 12
 expect_text "Answer any one of these to submit"
 
-type "zzzqq"
+# A plain query always creates Start session (sheet 06), so Enter on
+# "zzzqq" would quite rightly start one. A scoped prefix creates no
+# synthetic row, and term: with nothing matching really is empty.
+type "term: zzzqq"
 wait_frames 8
 key ENTER
 wait_frames 12
-# No consequence (the query matches nothing, so the palette itself has
-# nothing to run; Enter with a live selection would quite rightly run it). The card is still here and still unanswered: Enter did not
+# No consequence (the scoped query matches nothing, so the palette
+# itself has nothing to run; Enter with a live selection would run it). The card is still here and still unanswered: Enter did not
 # reach it, so nothing was submitted and nothing was retired.
 expect_text "The agent is asking"
 expect_text "Answer any one of these to submit"
 
 key ESCAPE
 wait_frames 120
-expect_no_text "Command palette"
+expect_no_text "Search Hanabi or start a session"
 
 # Control arm. With the palette gone the card has its keys back: SPACE picks...
 focus_ui ask_option_q1_0

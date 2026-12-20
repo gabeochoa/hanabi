@@ -1,14 +1,19 @@
-# settings: {"window_width":1100,"window_height":1400,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MOCK_BULK_FAIL=t6
 # Three selected, one write refused: the two that archived leave the
 # selection and the toolbar names the one that did not; the toast offers one
 # Undo over exactly the two that were filed, and Escape leaves the mode.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_BULK_FAIL=t6
 wait_frames 20
 click_ui sb_search_filter
 wait_frames 6
 click_ui list_menu_select
 wait_frames 6
-click_ui chat_row_id_t2
+# The carved list puts Personal's middle rows below the fold at 760pt, so
+# scroll there first and pick three rows a reader can see together.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
+click_ui chat_row_id_t8
 wait_frames 4
 click_ui chat_row_id_t6
 wait_frames 4
@@ -20,12 +25,15 @@ wait_frames 40
 expect_text "1 failed"
 expect_text "2 threads archived"
 assert_ui row_selected_t6 hidden=false
-expect_no_ui chat_row_id_t2
-expect_no_ui chat_row_id_t9
+# Home carries Archived at its foot now, so "the row is nowhere in the
+# list" isn't the claim. Personal's count is: it loses exactly the two
+# that filed, while the refused row keeps its place.
+expect_text "PERSONAL (9)"
 click_ui toast_undo
 wait_frames 40
-assert_ui chat_row_id_t2 hidden=false
+assert_ui chat_row_id_t8 hidden=false
 assert_ui chat_row_id_t9 hidden=false
+expect_text "PERSONAL (11)"
 expect_text "1 failed"
 key ESCAPE
 wait_frames 6

@@ -10,5 +10,6 @@ wait_frames 40
 require_thread fork1
 expect_text "BTW: why did it refuse?"
 expect_text "why did it refuse?"
-expect_text "File · sample.md"
+# The fork's first bubble carries the name-only attachment chip.
+assert_ui message_attachment_0 text="sample.md" hidden=false
 screenshot /tmp/hanabi_session_btw_fork.png

@@ -7,6 +7,10 @@
 require_thread t2
 wait_frames 6
 press_capture_hotkey Safari
-wait_frames 20
-expect_text "Screen Recording"
+# The capture runs off the frame and the toast lands when its future does, so
+# this waits on the toast itself within a budget rather than hoping a fixed
+# frame count outlasts a thread: headless frames are far faster than the
+# windowed ones the count was written against, and that race was the suite's
+# one baseline failure.
+expect_text_drawn "Screen Recording" within=600
 expect_no_text "safari-window.png"

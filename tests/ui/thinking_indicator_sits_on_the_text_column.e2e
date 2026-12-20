@@ -23,18 +23,20 @@
 #
 # The numbers below are that arithmetic, and the reader can check every one:
 #
-#   asst_bubble    x=322
-#   thinking_row   x=329   = 322 + kBubbleCfgPadX(7)
-#   thinking_dot   x=335   = 322 + kBubblePadX(13), the glyph column
+#   asst_bubble    x=318   (Comfortable: 296 pane + 5.5 centring in the
+#                           779 band + 16 inset = 317.5)
+#   thinking_row   x=325   = 318 + kBubbleCfgPadX(7)
+#   thinking_dot   x=331   = 318 + kBubblePadX(13), the glyph column
 #   thinking_row   h=20    = body_text_h(1) = kLinePitch(16) + 2*kBodyPad(2)
 #   thinking_dot   w=14    = the halo's own max diameter (5 + 2), so the box
 #                            IS the ink and the dot's extent is arithmetic
 #                            rather than something measured off a screenshot
 #                            (gap #114).
 #
-# 335 is the glyph column and not an assertion about one: in the SAME fixture
-# without the thinking demo, `assert_ui asst_line` reports x=329, and a label's
-# first glyph lands kLabelInsetX inside its rect -- 329 + 6 = 335. The dot's
+# 331 is the glyph column and not an assertion about one: in the SAME fixture
+# without the thinking demo, a prose line's rect starts at the bubble's
+# content edge, and a label's first glyph lands kLabelInsetX inside its
+# rect -- the same 13 the dot takes. The dot's
 # box begins exactly where a prose line's first glyph begins.
 #
 # Verified to fail without the fix: restoring `pixels(24.0f)` for the row, the
@@ -57,6 +59,6 @@ require_thread r9
 
 wait_frames 14
 
-assert_all_ui asst_bubble x=322
-assert_ui thinking_row x=329 h=20
-assert_ui thinking_dot x=335 w=14 h=14
+assert_all_ui asst_bubble x=318
+assert_ui thinking_row x=325 h=20
+assert_ui thinking_dot x=331 w=14 h=14

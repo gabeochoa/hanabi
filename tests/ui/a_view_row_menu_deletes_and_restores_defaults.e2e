@@ -1,61 +1,62 @@
-# Delete on a shelf row removes THAT view. Deleting the lit view moves the
-# selection to what the store resolves (Home), and the persisted selection
-# follows; deleting an unlit view moves nothing. A built-in can be deleted
-# too -- its row is gone and the store remembers -- and only then does the
-# menu offer Restore Default Views, which brings every missing built-in back
-# in its place while a saved view and the selection stay.
+# Hiding a locked panel, bringing it back, and deleting a saved view.
+#
+# December split the old shelf-row menu in two. Panels are locked, so
+# their menu hides and moves them, and the hidden line's Manage menu is
+# the way back; custom views live in the Saved views dropdown, where a
+# reader should be able to delete one they made. The reference's Custom
+# Views pane keeps edit and delete buttons for ordinary views (only a
+# pack shelf loses them), so delete isn't a feature December dropped.
 #
 # A conversation is open so every title assertion is about the SIDEBAR LIST.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark","selected_view":"v-1","saved_views":[{"id":"home","name":"Home","built_in":true},{"id":"settings","name":"Settings","built_in":true},{"id":"blocked","name":"Blocked","built_in":true},{"id":"review","name":"Review","built_in":true},{"id":"pinned","name":"Pinned","built_in":true},{"id":"archived","name":"Archived","built_in":true},{"id":"v-1","name":"Backfills","glyph":"sliders","scope":"catalog","attention":"any","query":"backfill","built_in":false},{"id":"v-2","name":"Decisions","glyph":"sliders","scope":"catalog","attention":"any","query":"decision","built_in":false}]}
 require_thread t6
 wait_frames 16
-# v-1 is lit and filters the list to the backfill thread.
-assert_ui sb_view_selected_v-1 hidden=false
+# v-1 is lit, its name stands on the dropdown, and the list is filtered.
+assert_ui sb_saved_label text="Backfills"
 expect_text "SKU backfill — my name for it"
 expect_no_text "needs a decision before it can go on"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
 
-# Delete the UNLIT view: v-1 stays lit, the filter stays.
-right_click_ui sb_view_v-2
-wait_frames 4
-click_ui view_menu_delete
-wait_frames 8
-expect_no_text "Decisions"
-assert_ui sb_view_selected_v-1 hidden=false
-expect_no_text "needs a decision before it can go on"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills" -
+# Nothing is hidden yet, so there's no hidden line to manage.
+expect_no_ui sb_manage
 
-# Delete the LIT view: the selection falls back to Home and the filter lifts.
-right_click_ui sb_view_v-1
-wait_frames 4
-click_ui view_menu_delete
-wait_frames 12
-expect_no_text "Backfills"
-expect_no_ui sb_view_selected_v-1
-expect_text "needs a decision before it can go on"
-expect_text "SKU backfill — my name for it"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived" -
-
-# Nothing to restore while every built-in is present.
-right_click_text "Blocked"
-wait_frames 4
-expect_no_ui view_menu_restore_defaults
-# Delete the built-in: its row is gone and the store remembers it.
-click_ui view_menu_delete
-wait_frames 8
-expect_no_text "Blocked"
-expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived" blocked
+# Hide Blocked from its panel menu: the row goes, the store remembers,
+# and the lit view doesn't move.
+right_click_text "Blocked" under=sidebar
+wait_frames 6
+click_ui view_menu_hide
+wait_frames 10
+expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" blocked
+assert_ui sb_saved_label text="Backfills"
+expect_text "1 hidden"
 
 # The store on disk says the same after a reload.
 reload_settings
 wait_frames 12
-expect_no_text "Blocked"
-expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived" blocked
+expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" blocked
 
-# Now Restore is offered, from any shelf row, and puts Blocked back in place.
-right_click_text "Review"
-wait_frames 4
-click_ui view_menu_restore_defaults
+# Manage brings it back in its place, saved views untouched.
+click_ui sb_manage
 wait_frames 8
+expect_text "Show Blocked"
+click_ui manage_show_blocked
+wait_frames 10
 expect_text "Blocked"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+
+# Deleting the view the reader made, by the route the reference gives:
+# Manage views in the dropdown opens Settings > Custom Views, where each
+# ordinary view carries its own Delete.
+click_ui sb_saved_views
+wait_frames 8
+click_ui saved_menu_manage
+wait_frames 20
+expect_text "Your views"
+click_ui settings_view_delete_v-1
+wait_frames 12
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+# The lit view is gone, so Home takes the list back unfiltered. The Home
+# panel is also the way out of Settings.
+click_text "Home" under=sidebar
+wait_frames 20
+expect_text "needs a decision before it can go on"

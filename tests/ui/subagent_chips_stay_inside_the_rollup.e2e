@@ -42,6 +42,8 @@ click_ui subrollup_head
 wait_frames 8
 
 # The chip row is the rollup: same left edge, same width. The indent the chips
-# get is inside it.
-assert_ui subrollup x=326 w=736
-assert_ui subrollup_chips x=326 w=736
+# get is inside it. Comfortable at 1100: pane x=296 w=796, band 779 after
+# the 17 scroller lane, column 768 centred in the band with its 16 insets
+# inside, so content starts at 296+5.5+16 = 317.5 and is 736 wide.
+assert_ui subrollup x=318 w=736
+assert_ui subrollup_chips x=318 w=736

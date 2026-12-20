@@ -104,6 +104,18 @@ Preload& Preload::make_singleton() {
         }
         {
             ui::init_ui_plugin<InputAction>();
+            // Nothing is focused until the reader, or a surface, claims
+            // it. The library otherwise parks focus on the frame's first
+            // focusable widget -- New Chat in the brand row -- so a bare
+            // Enter meant for a list cursor, a menu or an ask card also
+            // presses that button and throws the thread away. With the
+            // grab off, focus stays at ROOT; the first Tab takes the first
+            // control explicitly, clicks still focus what they land on,
+            // and the app's own claims (composer, palette, settings) are
+            // unchanged. Arrows weren't moving this focus anyway.
+            EntityHelper::get_singleton_cmp_enforce<
+                ui::UIContext<InputAction>>()
+                .grab_initial_focus = false;
         }
     }
 

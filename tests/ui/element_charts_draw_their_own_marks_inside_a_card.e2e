@@ -4,9 +4,15 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_ELEMENTS_TREE=chart HANABI_OPEN=relementtree
 require_thread relementtree
-expect_text "Depth by queue"
+# The thread opens at its foot and the taller stacked header and 98 dock
+# leave the first chart's title above the viewport. Scroll it back in;
+# its legend and the second chart are the part that starts on screen.
 expect_text "deletions"
 expect_text "exports"
 expect_text "Share of work"
 expect_text "trees"
+mouse_move 650 400
+scroll_wheel 0 20
+wait_frames 12
+expect_text "Depth by queue"
 screenshot /tmp/hanabi_element_chart.png

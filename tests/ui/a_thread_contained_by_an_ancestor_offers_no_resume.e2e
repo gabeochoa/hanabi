@@ -9,6 +9,10 @@ require_thread bz5
 wait_frames 12
 expect_text "Halted by an ancestor thread — the parent halted the whole subtree"
 expect_halt bz5 contained attempts=0
+# The brakes rows sit below Needs you and Personal, so scroll to them.
+mouse_move 140 600
+scroll_wheel 0 -30
+wait_frames 12
 right_click_ui chat_row_id_bz5
 wait_frames 8
 expect_text "Copy"

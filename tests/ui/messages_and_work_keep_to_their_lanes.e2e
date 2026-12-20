@@ -1,12 +1,12 @@
-# Each kind of row keeps to a lane of the reading column (the reference's
-# TranscriptLane, D122693862): messages at most 80% of it, flush to their side
-# (the reader's avatar included), tool calls and thinking at most 75% from the
-# leading edge -- so the two sides of the conversation always leave open
-# column between them, and a run of work ends short of the replies.
+# Each kind of row keeps to a lane of the reading column: messages at most
+# 80% of it, flush to their side (the reader's avatar included), thinking
+# at most 75%, and tool cards the whole column under a bare run header.
+# That last lane is the preview change -- work no longer ends short of the
+# replies, because the card is the column's full measure.
 #
-# Resized to 1800 wide: pane 1520, Fit to pane column 1280 -> the content column is
-# 1280 - 32 = 1248: a reply is floor(0.8 * 1248) = 998 wide (the reference's
-# PixelProbe: 998pt), and a tool row floor(0.75 * 1248) = 936.
+# Resized to 1800 wide: pane 1496, band 1479 after the scroller, Fit capped
+# at 1280 -> the content column is 1280 - 32 = 1248: a reply is
+# floor(0.8 * 1248) = 998 wide, and the tool pile is all 1248.
 #
 # settings: {"window_width":1100,"window_height":900,"open_tabs":["rfold"],"active_tab":"rfold","theme":"dark"}
 # env: HANABI_FOLD_DEMO=1
@@ -14,4 +14,4 @@ require_thread rfold
 resize 1800 900
 wait_frames 20
 assert_all_ui asst_bubble w=998
-assert_any_ui tool_pile w=936
+assert_any_ui tool_pile w=1248

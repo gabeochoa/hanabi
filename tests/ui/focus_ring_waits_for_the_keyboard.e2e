@@ -29,6 +29,6 @@ expect_text "ring on"
 
 # And a click puts it away again: the pointer says where focus is going, so a
 # ring left behind is noise.
-click_ui sb_new
+click_ui sb_new_chat
 wait_frames 6
 expect_text "ring off"

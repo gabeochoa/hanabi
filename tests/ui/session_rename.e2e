@@ -22,8 +22,14 @@
 expect_text "SKU backfill — my name for it"
 
 # Open the thread first, so the rename has a tab caption to reach as well.
-# By TITLE, not a y coordinate: the row pitch is the reference's 34 now and
-# the list carries section headers, so a hardcoded y names the neighbour.
+# By TITLE, not a y coordinate: rows pitch at 25 under section headers
+# (a 15pt title line plus 5 and 5, measured on the preview crop), so a
+# hardcoded y names the neighbour.
+# The carved list (Needs you, then Personal) puts this row below the fold
+# at 760pt, so scroll the list the way a reader does before reaching it.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
 click_text "SKU backfill" under=sidebar
 wait_frames 8
 expect_text "Backfill in progress"

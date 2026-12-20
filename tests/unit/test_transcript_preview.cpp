@@ -71,9 +71,11 @@ int main(){
  auto ev=api::wake::from_delivery(json{{"subscription",17},{"key",json{{"kind","event"},{"source","phabricator"},{"event_type","diff.landed"},{"entity","D1"}}}},json::object());
  CHECK(ev.label=="event sub-17: phabricator diff.landed D1");
 
+ // One wake row and two runs is one wake: runs are tool groups, so they
+ // aren't evidence that another wake happened off the page.
  hanabi::stretch::Facts f; f.runs=2; f.steps=5; f.wakes=1; f.span_ms=3600000;
- CHECK(hanabi::stretch::wake_header(f).find("Woke up 2 times")==0);
- f.attributed_wakes=2;
+ CHECK(hanabi::stretch::wake_header(f).find("Woke up 1 time")==0);
+ f.wakes=2; f.attributed_wakes=2;
  CHECK(hanabi::stretch::wake_header(f).find("Woke up for 2 subagents")==0);
  f.waiting_ms=90000;
  CHECK(hanabi::stretch::run_line(f).find("Waiting")==0);

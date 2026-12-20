@@ -4,8 +4,8 @@
 
 require_thread t2
 
-assert_ui transcript_scroll x=280
-assert_ui transcript_scroll w=820
+# A single restored group gets the ordinary card: x=296, w=796.
+assert_ui transcript_scroll x=296 w=796
 expect_text "Tab: needs a decision before it can go on, active"
 expect_no_text "Tab: kicker-tick"
 expect_no_text "Recurring: kick the pending queue every ten minutes."

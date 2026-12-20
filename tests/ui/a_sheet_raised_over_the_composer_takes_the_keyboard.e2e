@@ -55,7 +55,10 @@ expect_input_text composer_reply_input "mine again"
 key CTRL+BACKSLASH
 wait_frames 20
 assert_ui split_right hidden=false
-assert_ui split_focus_edge x=693
+# December shell: the two groups floor the sidebar at 200, so the workspace
+# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
+# y=20, and the focused one wears the full pane ring, not a hairline edge.
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 
 click_ui composer_reply_input
 wait_frames 10
@@ -72,5 +75,5 @@ expect_input_text composer_reply_input "mine again"
 key ESCAPE
 wait_frames 16
 expect_no_text "Keyboard shortcuts"
-assert_ui split_focus_edge x=693
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 expect_input_text composer_reply_input "mine again"

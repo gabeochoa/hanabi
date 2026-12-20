@@ -1393,7 +1393,26 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     app.composerRestore.offerRetry = verdict.offer_retry;
                     app.composerRestore.pending = true;
                 }
-                if (!verdict.notice.empty()) app.listError = verdict.notice;
+                // A create notice isn't a catalog failure, so none of it
+                // belongs in listError: the sidebar card and the empty-list
+                // state both read that field as "the list couldn't load".
+                // Most verdicts restored the draft above and already carry
+                // their notice here. The one exception is a conversation
+                // that exists while its first message's fate is unknown --
+                // the message is parked, so nothing was restored. Give that
+                // session's composer the exact notice too (already adopted,
+                // because there's no draft to push into the field); the
+                // generic outbox line waits underneath it.
+                if (!verdict.notice.empty() && !verdict.restore_draft) {
+                    app.composerRestore.target =
+                        api::OutgoingTarget{app.kickoffPaneIndex,
+                                            message.target.session_id,
+                                            message.target.draft_key};
+                    app.composerRestore.notice = verdict.notice;
+                    app.composerRestore.offerRetry = verdict.offer_retry;
+                    app.composerRestore.pending = false;
+                    app.composerRestore.adopted = true;
+                }
             }
         }
 

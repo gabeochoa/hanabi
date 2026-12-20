@@ -7,8 +7,7 @@
 # tool_icon_read IS the assertion that the call was read as a read and drawn
 # with the page mark. A folder tool is named by its kind's word or, unknown,
 # spelled as words; a bare name stays what the fleet calls it (bash is bash).
-# An unknown tool keeps the plain wrench (tool_icon, no suffix). A pile of mixed kinds keeps the wrench on its
-# head and gives each sub-row its own mark.
+# An unknown tool keeps the plain wrench (tool_icon, no suffix). A pile of mixed kinds gives each card its own mark.
 #
 # settings: {"window_width":1100,"window_height":1400,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TOOLS_DEMO=1 HANABI_OPEN=rtools
@@ -31,12 +30,13 @@ assert_all_ui tool_icon hidden=false
 expect_no_text "weather__forecast_daily"
 expect_text "weather forecast daily"
 
-# The mixed pile: wrench on the head, each sub-row its own mark.
-click_text "tool calls"
+# The mixed pile folds behind a bare run header with no wrench of its own;
+# opening it gives each full-column card its own mark.
+click_text "3 steps"
 wait_frames 6
-assert_ui sub_icon_read hidden=false
-assert_ui sub_icon_shell hidden=false
-assert_ui sub_icon_edit hidden=false
+assert_any_ui tool_icon_read hidden=false
+assert_any_ui tool_icon_shell hidden=false
+assert_any_ui tool_icon_edit hidden=false
 
 # Then the earlier calls, above the window.
 mouse_move 700 500

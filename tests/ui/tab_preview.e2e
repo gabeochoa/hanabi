@@ -4,14 +4,15 @@
 # behind per glance, so the assertions are about SLOTS: the active tab sits
 # at slot 0 while different threads are looked at in turn, and only once a tab
 # has been kept does the next glance get a slot beside it. There is no preview
-# marker to assert on any more -- the reference's layout shell draws a preview
-# tab like the tab it is, and the slot behaviour is the whole feature. Tabs
-# are 212 wide on a 6px pitch, a foot's reach in from the pane edge, and the
-# harness reads the raster-compensated position (afterhours_gaps.md #80).
+# marker to assert on -- the reference's layout shell draws a preview tab
+# like the tab it is, and the slot behaviour is the whole feature.
 #
-# Rows are clicked by coordinate because the harness cannot name one row of a
-# list (a coordinate, not a name): the band starts at y=380 with 24px rows, so
-# y=386 / y=410 / y=434 are the first three threads.
+# The card starts at x=296. Over the backdrop a selected first tab is flush:
+# it covers the 9pt strip inset, sheds its leading foot, and is 221 wide
+# (212 + 9), read one point in for raster compensation. Slot 1 keeps the
+# ordinary origin -- 296 + 9 + 212 + 6 gap, plus that same point, is 524.
+# Rows have stable names now, so the carved sidebar's pitch can't quietly
+# turn this into a test of three other threads.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 
@@ -19,21 +20,26 @@ mouse_move 650 400
 wait_frames 10
 
 # One click: a preview tab, and it is the current tab.
-click 140 386
+click_ui chat_row_id_t1
 wait_frames 8
-assert_ui tab_active x=290
+assert_ui tab_active x=297 w=220
+expect_tab t1 preview
 
 # A second thread REUSES that tab rather than opening another, so there is
 # still exactly one tab and it is still a preview.
-click 140 410
+click_ui chat_row_id_r7
 wait_frames 8
-assert_ui tab_active x=290
+assert_ui tab_active x=297 w=220
+expect_tab t1 absent
+expect_tab r7 preview
 
 # Clicking the tab you are already reading is the second look, and the second
 # look keeps it. The next glance can no longer take that slot: it opens beside
 # the kept tab instead.
 click_ui tab_label
 wait_frames 8
-click 140 444
+click_ui chat_row_id_t2
 wait_frames 8
-assert_ui tab_active x=508
+assert_ui tab_active x=524 w=211
+expect_tab r7 kept
+expect_tab t2 preview

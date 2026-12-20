@@ -5,13 +5,12 @@
 // ---------------------------------------------------------------------------
 // :focus-visible, by hand.
 //
-// afterhours parks focus on the first focusable widget of the frame
-// (context.h try_to_grab) and ComputeVisualFocusId paints the ring on whatever
-// holds focus, regardless of how it got there. There is no notion of a focus
-// ring that appears only once the keyboard has been used — the CSS
-// :focus-visible rule every desktop toolkit implements — so an app that opens
-// with a focusable row at the top of a list opens with a blue box around that
-// row, in every screenshot, before the user has touched anything.
+// preload.cpp turns the library's automatic focus grab off, so nothing is
+// focused until a Tab, a click or a surface claims it. ComputeVisualFocusId
+// still paints the ring on whatever holds focus regardless of how it got
+// there, though: there is no notion of a focus ring that appears only once
+// the keyboard has been used — the CSS :focus-visible rule every desktop
+// toolkit implements — so a click would leave a blue box behind it.
 //
 // FocusSource is not a way out. It is reset to Grab at the top of every frame
 // (BeginUIContextManager), so by the time anything renders it reports Grab for

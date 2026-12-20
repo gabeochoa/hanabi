@@ -16,6 +16,10 @@ wait_frames 12
 # dump prints owners; a rendered one would be a line -- none is asserted by
 # the registry read as well (the reply's fragment is in no run either).
 expect_no_text "2.1M rows"
+# The carved list puts t6 below the fold at 760; scroll it in first.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
 click_ui chat_row_id_t6
 expect_text_drawn "61% through 2.1M rows" within=120
 # Present as a rendered LABEL (the barrier's own read, re-asserted with a

@@ -7,7 +7,24 @@ key ESCAPE
 wait_frames 4
 key CMD+K
 wait_frames 8
-expect_text "Command palette"
+# Sheet 06: no field box or title; the placeholder names the panel.
+expect_text "Search Hanabi or start a session"
 assert_ui palette_fades hidden=false
 expect_ui_rel palette_fades inside palette_panel
+# The fades stand over a real scroller, not a nine-row window: the wheel
+# moves the uncapped list (five notches is 100pt), rows past the ninth
+# build, and the first row leaves.
+assert_ui palette_row_0 hidden=false
+mouse_move 650 350
+scroll_wheel 0 -5
+wait_frames 30
+expect_scroll_y palette_results 100
+expect_no_ui palette_row_0
+assert_ui palette_row_11 hidden=false
+# An arrow is the selection moving, so the list centres it again --
+# clamped at the top here, where the second row lives.
+key DOWN
+wait_frames 12
+expect_scroll_y palette_results 0
+assert_ui palette_row_0 hidden=false
 key ESCAPE

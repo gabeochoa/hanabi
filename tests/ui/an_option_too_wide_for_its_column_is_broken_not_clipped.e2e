@@ -9,9 +9,24 @@
 # With the measure routed through ask_wrap_spans it measures the 3 rows it
 # draws, so the wrapped path runs and the reader sees where the text ran out.
 #
-# settings: {"window_width":340,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_ASK_DEMO=token HANABI_WIN_W=340 HANABI_WIN_H=620
+# The floor is a 140pt pane: sheet 01 gives split children the larger
+# of a tenth and 140, and no sheet states a window minimum, so 140 is
+# the narrowest pane the design actually asks for. A 480 pane-group
+# fixture would prove little, while the old 340 window left 116 -- under
+# every stated floor. This fixture reaches 140 with the 34pt collapsed
+# rail in a 198 window (8 + 34 + 8 + 140 + 8) rather than a split,
+# because a split whose focused pane should be t2 draws no ask card at
+# all right now; the pane arithmetic is the split child's either way.
+# Card: 140 - 14 - 14 = 112, less 12 padding either side is 88, less
+# the scrollbar's 10 when the body scrolls is 78.
+# settings: {"window_width":198,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","sidebar_collapsed":true}
+# env: HANABI_ASK_DEMO=token HANABI_WIN_W=198 HANABI_WIN_H=620
 
 require_thread t2
-assert_ui ask_option_line_q1_0_0 w=50
-assert_ui ask_option_line_q1_0_1 w=50
+# The option insets give before the words do, so the lines hold the
+# 40pt text floor inside the 88 body instead of coming out w=0. Three
+# rows is the option cap; the ellipsis on the third says where it ran out.
+assert_ui ask_option_line_q1_0_0 w=40
+assert_ui ask_option_line_q1_0_1 w=40
+assert_ui ask_option_line_q1_0_2 w=40
+expect_ui_rel ask_option_line_q1_0_0 inside ask_body

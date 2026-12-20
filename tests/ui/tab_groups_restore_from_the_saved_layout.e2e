@@ -3,6 +3,9 @@
 require_thread t1
 require_thread t3
 expect_groups "t1|t2,t3" 1 "t1,t3"
-assert_ui tab_strip x=280 w=408
-assert_ui tab_strip_2 x=693 w=407
-assert_ui split_focus_edge x=693
+# December shell: the two groups floor the sidebar at 200, so the workspace
+# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
+# y=20, and the focused one wears the full pane ring, not a hairline edge.
+assert_ui tab_strip x=216 y=20 w=434 h=37
+assert_ui tab_strip_2 x=658 y=20 w=434 h=37
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732

@@ -4,7 +4,7 @@
 expect_text "needs a decision before it can go on"
 wait_frames 12
 
-expect_a11y "New conversation" role=AXButton
+expect_a11y "New Chat (⌘N)" role=AXButton
 expect_a11y "Open settings" role=AXButton
 
 right_click 120 410

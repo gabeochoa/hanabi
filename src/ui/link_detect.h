@@ -35,6 +35,10 @@
 #include <string>
 #include <vector>
 
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+#include <afterhours/src/plugins/ui/entity_management.h>
+#endif
+
 #include "link_find.h"
 #include "text_select.h"
 #include "theme.h"
@@ -108,14 +112,46 @@ inline std::vector<RectangleType> rects_for(RectangleType rect,
 // command aims at its centre. Nothing outside the e2e binary compiles this,
 // and a script that names an id that is not on screen fails saying which ids
 // were.
+//
+// Each rect carries the build frame that painted it, and a read drops
+// anything older than the last one. Without that the map kept the last
+// rect per id forever: a link clipped at the transcript foot stopped
+// painting, and click_link went on aiming at where it had been before
+// the reply below it arrived, which reads as a broken link rather than
+// a stale registry. Painting runs after the post-layout pass advances
+// ui_build_frame, so a live rect is stamped with the current frame or
+// the one before it, depending on when the handler asks -- the same
+// floor built_last_frame uses.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-inline std::map<std::string, RectangleType>& painted_rects() {
+inline std::map<std::string, RectangleType>& painted_rect_store() {
     static std::map<std::string, RectangleType> m;
     return m;
 }
+inline std::map<std::string, std::size_t>& painted_frame_store() {
+    static std::map<std::string, std::size_t> m;
+    return m;
+}
+
+inline const std::map<std::string, RectangleType>& painted_rects() {
+    const std::size_t frame = afterhours::ui::imm::ui_build_frame;
+    const std::size_t floor = frame == 0 ? 0 : frame - 1;
+    auto& rects = painted_rect_store();
+    auto& stamps = painted_frame_store();
+    for (auto it = rects.begin(); it != rects.end();) {
+        const auto stamp = stamps.find(it->first);
+        if (stamp != stamps.end() && stamp->second >= floor) {
+            ++it;
+            continue;
+        }
+        stamps.erase(it->first);
+        it = rects.erase(it);
+    }
+    return rects;
+}
 
 inline void record_painted(const std::string& id, const RectangleType& r) {
-    painted_rects()[id] = r;
+    painted_rect_store()[id] = r;
+    painted_frame_store()[id] = afterhours::ui::imm::ui_build_frame;
 }
 #endif
 

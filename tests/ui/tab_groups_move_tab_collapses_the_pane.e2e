@@ -8,7 +8,8 @@ move_tab t3 0
 wait_frames 30
 expect_groups "t1,t2,t3" 0 "t3"
 require_thread t3
-assert_ui transcript_scroll w=820
+# Collapsed to one group, the sidebar is 280 again: x=296, w=796.
+assert_ui transcript_scroll x=296 w=796
 move_tab t1 1
 wait_frames 30
 expect_groups "t2,t3|t1" 1 "t3,t1"

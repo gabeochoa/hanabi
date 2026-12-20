@@ -41,7 +41,8 @@ expect_text "stale widgets 0"
 # why the count is the only honest way to ask.
 key CTRL+BACKSLASH
 wait_frames 30
-assert_ui transcript_scroll w=820
+# One group: 8 + 280 sidebar + 8 = x296, leaving 796 to the 8pt inset.
+assert_ui transcript_scroll x=296 w=796
 expect_text "stale widgets 0"
 
 # And splitting again rebuilds it. A retired widget is one that has to be

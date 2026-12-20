@@ -29,7 +29,8 @@
 # asserted at the top of the script as well as after the round trip, so a layout
 # change fails as "the pinned position moved" rather than as "the wheel broke".
 #
-# 706 is 646 + 60, and the 60 is 3 notches x 20 px. The injector
+# 674 is 614 + 60, and the 60 is 3 notches x 20 px (the 646/706 pair in
+# the history above predates the stacked header and 98 dock). The injector
 # now delivers a wheel edge exactly once, matching a real wheel event.
 #
 # HERMETIC: opens its own thread through HANABI_OPEN and starts from no tabs, so
@@ -46,20 +47,18 @@
 require_thread rbig
 mouse_move 650 400
 wait_frames 10
-# Bottom-pad y values are 22 px lower than they were at afterhours 1ac6db2: at
-# d90db15 (a738f48, measure_scroll_content) the scroll view's own padding --
-# 12 px above, 10 px below the transcript -- is part of its content size, so
-# the bottom padding is finally reachable and the bottom-pinned view rests 22
-# px further down. The rows themselves did not move: the first turn after HOME
-# is still at y=147, and a wheel notch still moves the view by the same pixels.
-assert_ui transcript_bottom_pad y=624
+# The bottom pad rests at 614 by arithmetic, not by measurement alone:
+# 760 window, less the 8 bottom inset and the flush 98 dock, is a
+# transcript foot at 654; the 12 bottom reading inset and the 28 pad
+# itself put the pad's top at 614.
+assert_ui transcript_bottom_pad y=614
 
 # 2. One notch of the wheel, with the pointer over the transcript, moves the
 #    transcript. This one line is the whole bug report.
 scroll_wheel 0 3
 wait_frames 25
 assert_ui jump_to_bottom hidden=false
-assert_ui transcript_bottom_pad y=684
+assert_ui transcript_bottom_pad y=674
 
 # 3. Scrolling up broke the follow-latch — which is what the jump-to-bottom
 #    affordance above means, since it is drawn only when the pane is NOT
@@ -88,4 +87,4 @@ expect_no_text #0:
 # 5. ...and re-arms the latch, so the pane is pinned to the end again — exactly
 #    where step 1 found it, not merely near it. A pane that had stopped
 #    following would sit wherever the last notch left it.
-assert_ui transcript_bottom_pad y=624
+assert_ui transcript_bottom_pad y=614

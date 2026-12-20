@@ -4,7 +4,9 @@
 require_thread t2
 expect_text "Couldn’t load this conversation"
 expect_text "The conversation could not be refreshed."
-assert_ui main_error x=304 w=772
+# The pane starts at 296 (8 inset + 280 sidebar + 8 gutter) and is 796
+# wide; the error card keeps 24 either side of it.
+assert_ui main_error x=320 w=748
 assert_ui main_error_retry hidden=false
 click_ui main_error_retry
 wait_frames 20

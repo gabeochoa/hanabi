@@ -12,14 +12,14 @@
 # is holding a caret it gave up. This is the case where it never had one, which
 # is the same leak one surface later and the half that survived.
 #
-# The second arm is the split. There is ONE composer strip and it serves the
-# focused pane, so "the other pane's composer" is that strip re-aimed: the find
-# bar left open in the pane behind must not stop it taking a claim, the draft
+# The second arm is the split. Each card has its own dock now, and the
+# unsuffixed composer is the focused pane's: the find bar left open in the
+# pane behind must not stop that dock taking a claim, the draft
 # that grows must be the newly focused pane's, and the pane holding the bar must
 # still have the draft it had. Reading both halves by session id rather than off
 # the screen is what makes that last part assertable at all.
 #
-# The transcript click that moves the focus edge deliberately does NOT move the
+# The transcript click that moves the pane ring deliberately does NOT move the
 # caret: pane_click_takes_caret asks composer_typing_live first and an open find
 # bar answers no (components.h). That is the existing ranking and it is not what
 # this script is about, so the claim is made with a click on the field.
@@ -48,7 +48,10 @@ expect_reply_draft t2 0 "left"
 
 click 900 300
 wait_frames 16
-assert_ui split_focus_edge x=693
+# December shell: the two groups floor the sidebar at 200, so the workspace
+# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
+# y=20, and the focused one wears the full pane ring, not a hairline edge.
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 
 click_ui composer_reply_input
 wait_frames 14

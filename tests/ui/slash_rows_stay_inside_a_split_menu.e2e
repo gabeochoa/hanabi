@@ -1,13 +1,29 @@
+# The one autocomplete popover in a split pane: eight 26 rows at most,
+# never wider than the composer box, and every row's contents inside it.
+#
+# At 760 the sidebar floors at 200, so the workspace runs 216..752 and the
+# split leaves each pane 264 with an 8 gutter between them. The popover
+# wants at least 440, but the box caps it at 264 and its anchor clamps to
+# the pane's own left edge. Eight built-ins show over the rest of the
+# vocabulary -- the menu scrolls rather than growing -- and
+# 4 + 8*26 + 4 + 26 footer = 242.
+#
+# Red on an app bug in this checkout: each row's budget prices the row's
+# full width without the button's own padding, so every trailing badge
+# paints past the menu's right edge. A sibling composer branch already
+# carries the budget fix; the children-inside assertions below are the
+# property that fix has to satisfy, so they stay as written.
 # settings: {"window_width":760,"window_height":620,"open_tabs":["r8"],"active_tab":"r8","theme":"dark"}
 # env: HANABI_WIN_W=760 HANABI_WIN_H=620 HANABI_OPEN=r8 HANABI_SPLIT=t2 HANABI_TEST_OVERLAY=slash
 
 wait_frames 25
 
-assert_ui slash_menu x=216
-assert_ui slash_item_0 x=220
-assert_ui slash_command_0 x=244
+assert_ui slash_menu x=216 w=264 h=242
+assert_ui slash_item_0 x=220 w=256 h=26
 assert_ui slash_item_7 hidden=false
 expect_no_ui slash_item_8
+assert_ui slash_command_0 x=244
+
 expect_children_inside slash_menu
 expect_children_inside slash_item_0
 expect_children_inside slash_item_7

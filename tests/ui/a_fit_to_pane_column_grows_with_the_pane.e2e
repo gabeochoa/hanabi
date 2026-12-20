@@ -1,21 +1,30 @@
-# Fit to pane, the default Transcript width (the reference's D122632847): the
-# reading column is the whole pane up to 768, then three quarters of every
-# point the pane gains, up to 1280 -- min(pane, 0.75*pane + 192, 1280). The
-# composer's input box sits in that column at a 12 inset (never closer than
-# the pane's 24 edge inset), so its x proves where the column is.
+# Fit to pane, the default Transcript width: the reading column is solved
+# in the band the scroller leaves, as
+# max(0, min(band, 0.75*band + 192, 1280)), and centred in that band with
+# 16 insets inside it. The composer proves nothing about the column any
+# more, and it shouldn't: the dock is flush with its pane and takes the
+# pane width rather than the reading column, so its field starts 2 inside
+# the pane at every width. This script holds both facts, because a dock
+# that started following the column again would be as wrong as a column
+# that stopped growing.
 #
-# 1100 wide: pane 820, column min(820, 807) = 807, gutter 6.5 -> the 24 edge
-#   inset wins: x = 280 + 24 = 304.
-# 1440 wide: pane 1160, column 1062, gutter 49 -> x = 280 + 49 + 12 = 341.
-# 1800 wide: pane 1520, column capped at 1280, gutter 120 -> x = 412.
+# The pane starts at 296 (8 inset + 280 sidebar + 8 gutter) and loses 8 at
+# the trailing edge. The 17 scroller lane is hanabi's chosen number; the
+# reference doesn't state it.
+# 1100: pane 796, band 779, column 776.25, content 744.25 at x=313.375.
+# 1440: pane 1136, band 1119, column 1031.25, content 999.25 at 355.875.
+# 1800: pane 1496, band 1479, column capped at 1280, content 1248 at 411.5.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 require_thread t2
 wait_frames 16
-assert_ui composer_input_wrap x=304
+assert_ui user_row x=313 w=744
+assert_ui composer_input_wrap x=298 w=792
 resize 1440 760
 wait_frames 20
-assert_ui composer_input_wrap x=341
+assert_ui user_row x=356 w=999
+assert_ui composer_input_wrap x=298 w=1132
 resize 1800 760
 wait_frames 20
-assert_ui composer_input_wrap x=412
+assert_ui user_row x=412 w=1248
+assert_ui composer_input_wrap x=298 w=1492

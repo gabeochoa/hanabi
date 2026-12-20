@@ -14913,3 +14913,19 @@ CLASS: UI / FOOTGUN
 **Cost of the workaround.** Hanabi depends on a private sokol field and on the order of its own frame hooks around `begin_drawing` and `end_drawing`. That breaks at compile time if upstream moves the field, which is the right failure, but it isn't an API.
 
 CLASS: GRAPHICS / WINDOWING
+
+<a id="gap-636"></a>
+
+### #636 — end-of-frame cleanup doesn't run when nothing is focused, so a press on a disabled widget keeps the pointer and every later click is a no-op
+
+**Class:** UI / WRONG (cc889090. `plugins/ui/systems.h:695` `EndUIContextManager` returns at once when `focus_id` is `ROOT` or `FAKE`. The return was presumably meant for the focus fallback below it, but it also skips releasing `active_id`, retiring `focused_ids`, resetting `prev_focus_index`, and calling `TextMeasureCache::end_frame()`.)
+
+**What happens.** Hit testing still picks a disabled widget as the winner, so pressing one claims `active_id`; `HandleClicks` rightly gives it neither activation nor focus. If nothing else was focused, release doesn't retire the pointer. The disabled widget stays active, later presses can't satisfy hit testing's `is_active(ROOT)` claim, and enabled controls stop responding until something manages to take focus by keyboard. Hanabi only saw it after turning `grab_initial_focus` off, because the automatic grab had been masking the skipped cleanup. Three unrelated scripts failed the same way: a disabled Rename row before Copy Session ID, an empty bug report's disabled Send before the board choice, and a refused Archive and Close before plain Archive. Pressing Tab first made all three pass, which is what pinned the cause on cleanup rather than on any surface needing to claim focus. The stale focus set is quieter but real: ids from unfocused frames accumulate, so a later fallback can think a removed widget is still live.
+
+**What was wanted.** `EndUIContextManager` doing its pointer and per-frame cleanup unconditionally, with only the focus fallback gated on a real focused widget. While the button is down, an unclaimed press should still become `FAKE`; on release `active_id` should return to `ROOT` regardless of focus. A library test belongs beside the existing focus-fallback cases: set focus to `ROOT`, make a row active with the button up, end the frame, and require the pointer and focus set to be retired, then repeat it for `FAKE`.
+
+**Hanabi reference.** `src/ecs/pointer_state_system.h` (`retire_unfocused_frame`) runs exactly the skipped cleanup after the post-layout UI systems, only at `ROOT` or `FAKE`. `src/preload.cpp` is where Hanabi turns the automatic grab off.
+
+**Cost of the workaround.** Hanabi has to know which parts of the library's frame ending are public and safe to repeat, and the stand-in will silently become redundant if upstream fixes the gate. It also can't be the proof upstream needs on its own; the test above is.
+
+CLASS: UI / WRONG

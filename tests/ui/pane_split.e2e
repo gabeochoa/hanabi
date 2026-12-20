@@ -14,84 +14,89 @@
 
 require_thread t2
 
-# One pane. The transcript's scroll view spans the whole main pane.
+# One pane. The sidebar card is 280 at x=8, an 8pt gutter puts the
+# workspace at x=296, and 796 remains to the far 8pt inset.
 assert_ui transcript_scroll hidden=false
-assert_ui transcript_scroll x=280
-assert_ui transcript_scroll w=820
+assert_ui transcript_scroll x=296 w=796
 
 # Split it.
 key CTRL+BACKSLASH
 wait_frames 20
 
-# Two columns and a divider, and they tile the pane exactly: 820 = 408 + 5 +
-# 407. The left column's width is the persisted ratio (0.5) of the USABLE
-# width -- the pane less the divider, 815 -- rounded; the right takes what is
-# left, so a pane width that does not halve evenly leaves no gap and no
-# overlap. That the three add up is the property; which side gets the odd
-# pixel is arbitrary.
+# Two groups change the sidebar first: its ceiling reserves 480 per group
+# plus gutters and insets, which at 1100 is below the 200 minimum, so the
+# sidebar floors at 200. The workspace is therefore x=216 and 876 wide.
+# An even split around the full 8pt gutter is exact: 876 = 434 + 8 + 434.
+# Cards start below the 20pt drag band, their 37pt strips leave bodies at
+# y=57, and each 98pt dock leaves a 597 body (732 - 37 - 98).
 #
-# The divider is 5px WIDE and paints a 1px line down its middle. The width is
-# the hit target: a 1px bar is not something a person can grab. Puffin has no
-# 5px rules anywhere, which is why the ink and the target are different sizes.
-# Both panes give the composer row its height now: each pane carries its own
-# composer (the reference draws one per pane), so neither runs to the bottom.
-assert_ui split_left x=280 w=408 h=595
-assert_ui split_divider x=688 w=5 h=693
-assert_ui split_right x=693 w=407 h=595
+# The divider widget is the whole gutter because that is the reference's
+# hit band; the 5x46 grab capsule is only the ink centred inside it. Pane
+# 0's body shares main_content with the content wrapper, so its rect is
+# matched with assert_any_ui rather than by an ambiguous first hit.
+assert_any_ui main_content x=216 y=57 w=434 h=597
+assert_ui split_divider x=650 y=20 w=8 h=732
+assert_ui split_right x=658 y=57 w=434 h=597
 
 # Each pane has its own scroll view, and the second one has its own NAME. That
 # is not cosmetic: a scroll view is reachable from outside this app only by
 # debug name (afterhours_gaps.md #147), so two of them under one name would be
 # two widgets a driver cannot tell apart. Both are the width of their column.
-assert_ui transcript_scroll w=408
-assert_ui transcript_scroll_2 w=407
+assert_ui transcript_scroll w=434
+assert_ui transcript_scroll_2 w=434
 
-# The tab that was split out has the keyboard, and the marker says which.
-assert_ui split_focus_edge x=693
+# The tab that was split out has the keyboard, and the full-card ring in
+# that pane's stripe says which one it is.
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 
 # Clicking into the left pane's COMPOSER moves focus there: the caret's
 # pane is the focused pane, and both panes keep their height (each has a
 # composer of its own now, the reference's shape).
 click 400 700
 wait_frames 10
-assert_ui split_focus_edge x=280
-assert_ui split_left h=595
-assert_ui split_right h=595
+assert_ui pane_focus_ring x=216 y=20 w=434 h=732
+assert_any_ui main_content x=216 h=597
+assert_ui split_right h=597
 
 # The same on the right moves focus back.
 click 900 700
 wait_frames 10
-assert_ui split_focus_edge x=693
-assert_ui split_left h=595
-assert_ui split_right h=595
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+assert_any_ui main_content x=216 h=597
+assert_ui split_right h=597
 
 # The divider drags, and the panes follow it.
 #
 # The movement is a DELTA, not a position: imm::divider reports how far the
-# mouse moved while it was down, so grabbing the bar off centre moves it by
-# that much rather than snapping the bar under the cursor. 690 -> 560 is -130
-# over a usable 815, so the ratio goes 0.5 -> 0.341 and the left column
-# 408 -> 280, the minimum usable transcript/composer pane.
-mouse_down 690 400
-mouse_move 640 400
-mouse_move 560 400
+# mouse moved while it was down, so grabbing the gutter off centre moves it
+# by that much rather than snapping it under the cursor. The gutter centre
+# is x=654; moving to 524 is -130, so the left card goes 434 -> 304, the
+# gutter lands at 520, and the right card takes 868 - 304 = 564.
+mouse_down 654 400
+mouse_move 600 400
+mouse_move 524 400
 mouse_up
 wait_frames 10
-assert_ui split_left w=280
-assert_ui split_divider x=560
-assert_ui split_right w=535
+assert_any_ui main_content x=216 w=304
+assert_ui split_divider x=520 w=8
+assert_ui split_right x=528 w=564
 
-# Dragging farther left holds the 280px minimum instead of collapsing the pane.
-mouse_down 560 400
+# Dragging farther left holds the reference's child floor -- the larger of
+# 10% of 868 and 140, so 140 -- instead of collapsing the pane. The old
+# flat renderer's 280 minimum is gone with that renderer.
+mouse_down 524 400
 mouse_move 300 400
 mouse_move 0 400
 mouse_up
 wait_frames 10
-assert_ui split_left w=280
+assert_any_ui main_content x=216 w=140
+assert_ui split_divider x=356 w=8
+assert_ui split_right x=364 w=728
 
-# Close it. The single pane is full width again -- which is also the assertion
-# that the right pane is gone, since there is no negative form of assert_ui.
+# Close it. The single pane is full width again, and the right pane and
+# ring are gone: one pane has no keyboard ambiguity for a ring to settle.
 key CTRL+BACKSLASH
 wait_frames 20
-assert_ui transcript_scroll x=280
-assert_ui transcript_scroll w=820
+assert_ui transcript_scroll x=296 w=796
+expect_no_ui split_right
+expect_no_ui pane_focus_ring

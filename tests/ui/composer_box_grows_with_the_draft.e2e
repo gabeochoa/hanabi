@@ -1,4 +1,5 @@
-# The composer box GROWS with the draft, and stops at six rows.
+# The composer field GROWS with the draft, past its two-line floor, and
+# stops at the 120 ceiling.
 #
 # WHY THIS IS A TEST AND NOT A SCREENSHOT. The spike that made the composer
 # multiline left the box a fixed 46px while the field inside it grew, so a
@@ -9,17 +10,20 @@
 # outgrows its own box is the most visible thing the multiline move can do
 # wrong and it was invisible to all three.
 #
-# WHAT THE NUMBERS ARE. 46 is the one-row box (a 29px field plus 17px of box),
-# and every reference measurement in main_pane_system.h is written against it.
-# Each further row is one line height, 21px, so two rows is 67 and three is 88.
-# Six is the ceiling (kComposerMaxRows), which puts the box at 151 and holds
-# there however much more is typed -- the field scrolls to the caret instead.
+# WHAT THE NUMBERS ARE. The dock's field floors at 56 -- two lines tall, the
+# December resting shape that makes the dock 3 + 56 + 1 + 6 + 24 + 8 = 98 --
+# and its ceiling is 120. Between them the field is its lines plus the text
+# container's 6 above and 6 below, at a 21 line here: three lines is
+# 3*21 + 12 = 75, five is 117, and six would be 138, so the ceiling has it
+# before the row cap does. One line and two both stand at the floor, which
+# is why this script asserts the flat stretch as well as the growth: a field
+# that grew for the second line would be the old one-row box back.
 #
 # THE WAITS ARE LONG ON PURPOSE. The box's height is last frame's row count,
 # taken from the field's own layout cache so the two can never disagree (see
 # composerRows_). Growth therefore takes a frame to reach the box and another
 # to reach the strip's reserved height, and the pane relayouts behind it.
-# `wait_frames 8` was not enough and read 46 for a two-line draft -- a green
+# `wait_frames 8` was not enough and read the floor for a grown draft -- a green
 # assertion on a stale layout is the failure mode this comment exists to stop
 # the next person walking into.
 #
@@ -32,8 +36,8 @@ expect_text "needs a decision"
 click_ui composer_reply_input
 wait_frames 6
 
-# One row, and this is the number the whole composer band is measured against.
-assert_ui composer_input_wrap h=46
+# Empty, at the 56 floor the whole 98 dock is measured against.
+assert_ui composer_input_wrap h=56
 
 type "one"
 wait_frames 8
@@ -41,42 +45,45 @@ key SHIFT+ENTER
 wait_frames 24
 type "two"
 wait_frames 24
-assert_ui composer_input_wrap h=67
+# Two lines still fit the floor.
+assert_ui composer_input_wrap h=56
 
 key SHIFT+ENTER
 wait_frames 24
 type "three"
 wait_frames 24
-assert_ui composer_input_wrap h=88
+assert_ui composer_input_wrap h=75
 
-# Past the ceiling. Three more breaks takes the draft to six rows (151), and
-# the seventh must not make it 172.
+# Five lines is the last height the lines themselves decide; six hits the
+# 120 ceiling, and the seventh must not move it.
 key SHIFT+ENTER
 wait_frames 16
 type "four"
 key SHIFT+ENTER
 wait_frames 16
 type "five"
+wait_frames 24
+assert_ui composer_input_wrap h=117
 key SHIFT+ENTER
 wait_frames 24
 type "six"
 wait_frames 24
-assert_ui composer_input_wrap h=151
+assert_ui composer_input_wrap h=120
 
 key SHIFT+ENTER
 wait_frames 16
 type "seven"
 wait_frames 24
-assert_ui composer_input_wrap h=151
+assert_ui composer_input_wrap h=120
 
 # And it comes back down. Esc clears the draft in two presses -- the first
-# arms and leaves the six rows standing -- and the box then returns to one row
-# rather than staying tall around an empty field.
+# arms and leaves the draft standing at the ceiling -- and the field then
+# returns to its floor rather than staying tall around an empty draft.
 key ESCAPE
 wait_frames 16
-assert_ui composer_input_wrap h=151
+assert_ui composer_input_wrap h=120
 key ESCAPE
 wait_frames 24
-assert_ui composer_input_wrap h=46
+assert_ui composer_input_wrap h=56
 
 wait_frames 10

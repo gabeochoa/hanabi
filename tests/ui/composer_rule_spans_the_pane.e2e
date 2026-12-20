@@ -1,44 +1,37 @@
-# The composer's hairline runs the WHOLE pane; the input is inset inside it.
+# The composer's hairline runs the WHOLE pane, and so does the field: the
+# dock is flush with its pane, with no margin, corner or reading column of
+# its own.
 #
-# These are two halves of one shape and they were both wrong the same way. The
-# composer bar carried its own horizontal padding, so the 1px rule that opens
-# the strip was a child of the padded box and came out only as wide as the
-# reading column — a 720px rule floating in an 820px pane, which reads as a
-# card sitting on the transcript rather than as a footer under it. Puffin's
-# `Divider()` is a SIBLING of the padded composer (AgentcloudChatView), so its
-# rule spans the pane and only the content is inset. The fix moves the gutter
-# off the bar and onto each content row, and there is no way to see from the
-# code alone that it stayed moved: put the padding back on the bar and every
-# other thing in the strip still looks right.
+# These were both wrong the same way once. The composer bar carried its own
+# horizontal padding, so the 1px rule under the words was a child of the
+# padded box and came out only as wide as the reading column, which reads as
+# a card sitting on the transcript rather than as a footer under it. The
+# reference's dock takes the pane width rather than the reading column
+# either way -- applying the column to it by habit is the mistake this
+# script exists to prevent, which is why it still pins the Comfortable
+# column: the transcript centres on 768 here and the dock must not follow.
 #
-# The inset itself is the second half. Puffin centres a 768pt column
-# (`AgentcloudTranscriptView.columnWidth`) and pads 12 inside it; hanabi had
-# guessed 720 with no inset, which put every horizontal edge in the strip 12px
-# in from the reference. At this window the pane is 820 wide, so the content is
-# 820 - 2*((820-768)/2 + 12) = 744, and the input is that less the 19px send
-# disc and its 9px gap.
+# THE ARITHMETIC, at 1100 wide. The sidebar card stands 8 in and 280 wide,
+# then an 8 gutter, so the pane starts at 296; the workspace keeps 8 at the
+# window's right, so the pane is 1100 - 296 - 8 = 796 wide. The rule is
+# that whole width. The field pads 2 on each side, which puts it at 298 and
+# 792 wide, and it rests at its 56 floor.
 #
-# WHY LITERALS AND NOT ARITHMETIC: assert_ui compares against a number, and a
-# number is the point — these are the measurements taken off
-# docs/visual-parity/ref/01_home.png, scaled to this window's pane. A test that
-# recomputed them from the same constants the view uses would pass whatever the
-# view did.
+# WHY LITERALS AND NOT ARITHMETIC: assert_ui compares against a number, and
+# a number is the point. A test that recomputed them from the same constants
+# the view uses would pass whatever the view did.
 #
-# (Pinned to the Comfortable column: the coordinates below are worked from
-# its 768. Fit to pane, the default, is a_fit_to_pane_column_grows_with_the_pane.e2e.)
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","transcript_width_choice":"comfortable"}
-# The pane, for the numbers below to be read against.
 require_thread t2
 
-assert_ui composer_divider x=280
+# The dock itself, flush with the pane.
+assert_ui composer_bar x=296 w=796 h=98
 
 # The rule: the full pane, not the reading column.
-assert_ui composer_divider w=820
+assert_ui composer_divider x=296
+assert_ui composer_divider w=796
 
-# The content: inset inside that rule, on Puffin's 768 + 12.
-assert_ui composer_input_wrap x=318
-assert_ui composer_input_wrap w=707
-
-# 46, not 45: a 1px border draws ON the box edge, so 46 paints the 47 rows the
-# reference's box paints (y=884 through y=930).
-assert_ui composer_input_wrap h=46
+# The field: 2 of padding on each side, and nothing else inset.
+assert_ui composer_input_wrap x=298
+assert_ui composer_input_wrap w=792
+assert_ui composer_input_wrap h=56

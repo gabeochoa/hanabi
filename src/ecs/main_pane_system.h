@@ -326,23 +326,49 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         for (int i = 0; i < paneCount; ++i) {
             const std::string& id = app->panes[static_cast<std::size_t>(app->clamp_pane(i))].selectedId;
             if (chat && (model::is_reserved_tab(id) || model::is_empty_cell(id))) continue;
-            const float own = kComposerBaseH +
-                              attachments_h(*app, app->composer_target_for(i)) +
+            float leafW = layout->composer.width;
+            float leafContentH = app->lastPaneContentH;
+            for (const model::ShellLeaf& leaf : shellFrame_.leaves)
+                if (leaf.pane == i && !leaf.group_selected) {
+                    leafW = static_cast<float>(leaf.rect.width);
+                    leafContentH = static_cast<float>(leaf.rect.height) -
+                                   (leaf.mini ? shell::strip_height(true)
+                                              : layout->tabStripHeight);
+                }
+            const float own = kComposerBaseH + toolbarExtra_[static_cast<std::size_t>(i)] +
+                              attachments_h(*app, app->composer_target_for(i), leafW) +
                               composer_extra_h(composerRows_[static_cast<std::size_t>(i)]) +
                               queue_h(*app, i);
-            composerHeights_[static_cast<std::size_t>(i)] = own;
+            float askH = 0.0f;
+            if (chat) {
+                const AskPaneScope askScope(
+                    app->panes[static_cast<std::size_t>(app->clamp_pane(i))],
+                    leafW, leafContentH, own,
+                    i == app->clamp_pane(app->focusedPane));
+                askH = ask_card_h(*app);
+            }
+            composerHeights_[static_cast<std::size_t>(i)] = own + askH;
         }
         const int focused = app->clamp_pane(app->focusedPane);
-        if (focused < paneCount && composerHeights_[static_cast<std::size_t>(focused)] > 0.0f)
-            composerHeights_[static_cast<std::size_t>(focused)] += ask_card_h(*app);
+        // A focused surface or empty cell has no composer to retire the
+        // keyboard flags, so this frame does it here.
+        if (chat && (focused >= paneCount ||
+                     composerHeights_[static_cast<std::size_t>(focused)] <= 0.0f)) {
+            app->askOnScreen = false;
+            app->askFocused = false;
+        }
         app->lastComposerChromeH =
-            kComposerBaseH + attachments_h(*app) +
+            kComposerBaseH + toolbarExtra_[static_cast<std::size_t>(focused)] +
+            attachments_h(*app) +
             composer_extra_h(composerRows_[static_cast<std::size_t>(focused)]);
         layout->composerHeight = reservedTab ? 0.0f
                                              : composerHeights_.empty()
                                                    ? kComposerBaseH
                                                    : composerHeights_[static_cast<std::size_t>(std::min(focused, paneCount - 1))];
-        if (!chat) layout->composerHeight = kComposerBaseH + attachments_h(*app);
+        if (!chat)
+            layout->composerHeight = kComposerBaseH +
+                                     toolbarExtra_[static_cast<std::size_t>(focused)] +
+                                     attachments_h(*app);
         const bool composerKickoff =
             !(app->view == SmartView::Chat && app->pane().openSession) &&
             !model::is_surface_tab(app->pane().selectedId);
@@ -1095,9 +1121,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return rows < 1 ? 1 : rows > kComposerMaxRows ? kComposerMaxRows : rows;
     }
     static float composer_box_h(size_t rows) {
+        // The floor follows text zoom, (56 * entryScale).rounded(), while
+        // the 120 ceiling doesn't move. composer_extra_h still measures
+        // against the unscaled 56 in the 98 base, so a zoomed field grows
+        // the dock and a shrunk one gives the transcript its points back.
         return std::clamp(static_cast<float>(composer_rows_clamped(rows)) *
                                   composer_line_h() + 12.0f,
-                          kComposerBoxH1, 120.0f);
+                          zoomed(kComposerBoxH1), 120.0f);
     }
     static float composer_extra_h(size_t rows) {
         return composer_box_h(rows) - kComposerBoxH1;
@@ -1822,6 +1852,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (composerFocusedLast_.size() < panes)
             composerFocusedLast_.resize(panes, false);
         if (composerIdsLast_.size() < panes) composerIdsLast_.resize(panes);
+        if (toolbarExtra_.size() < panes) toolbarExtra_.resize(panes, 0.0f);
+        if (toolbarRung_.size() < panes) toolbarRung_.resize(panes, -1);
     }
     double lastTextZoom_ = 1.0;
     bool liveBody_ = false;
@@ -1831,6 +1863,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Whether each pane's field had the caret last frame (the caret-follow
     // rule acts on the rising edge).
     std::vector<bool> composerFocusedLast_;
+    // Each pane's settled toolbar: the extra band height next frame's dock
+    // pricing reads (the composerRows_ idiom, because the exact caption
+    // and chips only exist inside render_composer), and the last rung, for
+    // the ladder's hysteresis on a drag. Vectors, grown with the panes in
+    // grow_composer_memory, for the reason stated there.
+    std::vector<float> toolbarExtra_;
+    std::vector<int> toolbarRung_;
     std::vector<model::ComposerIds> composerIdsLast_;
     float listY_ = 0.0f;
     float listCursorY_ = -1.0f;
@@ -1886,6 +1925,41 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // A paged ask card turned its page by Next or Return: put the caret on
     // the new page's primary button once it is built.
     bool askFocusPrimary_ = false;
+    // The pane whose ask card is being measured or drawn. A card belongs
+    // to its thread's dock, not to the keyboard: reading app.pane()
+    // throughout made a waiting approval vanish whenever its pane wasn't
+    // focused, even though the thread and dock were both on screen. This
+    // is a build cursor like building_pane(), narrowed to the ask helpers
+    // because they sit many signatures below render_composer; nothing
+    // written through it outlives the scope. Width, content height and
+    // dock chrome travel with it, since the last-pane globals describe
+    // whichever composer happened to render last.
+    struct AskPane {
+        const Pane* pane = nullptr;
+        float width = 0.0f;
+        float contentH = 0.0f;
+        float chromeH = 0.0f;
+        bool focused = true;
+    };
+    static AskPane& ask_pane_cursor() {
+        static AskPane value;
+        return value;
+    }
+    struct AskPaneScope {
+        AskPane prev;
+        AskPaneScope(const Pane& pane, float width, float contentH,
+                     float chromeH, bool focused)
+            : prev(ask_pane_cursor()) {
+            ask_pane_cursor() = AskPane{&pane, width, contentH, chromeH, focused};
+        }
+        ~AskPaneScope() { ask_pane_cursor() = prev; }
+        AskPaneScope(const AskPaneScope&) = delete;
+        void operator=(const AskPaneScope&) = delete;
+    };
+    static const Pane& ask_pane(const AppComponent& app) {
+        const Pane* pane = ask_pane_cursor().pane;
+        return pane != nullptr ? *pane : app.pane();
+    }
 
     void list_extent(float h) { listY_ += h; }
 
@@ -2949,18 +3023,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const float ratio = std::clamp(
                 (ctx.mouse.pos.y - railRect.y) / railRect.height, 0.0f, 1.0f);
             const float contentY = ratio * totalH;
-            if (contentY >= slots->front().topY) {
-                const hanabi::minimap::Slot* selected = &slots->front();
-                for (const auto& slot : *slots) {
-                    if (slot.topY > contentY) break;
-                    selected = &slot;
-                }
-                const float want = std::max(0.0f, selected->topY - 12.0f);
-                sv.scroll_offset.y = want;
-                hanabi::set_scroll_target_y(sv, want);
-                sv.clamp_scroll();
-                follow = false;
+            // The first slot starts under the rollup's share of the total,
+            // so the rail's first point or so lands before it. Clamp to
+            // that slot rather than doing nothing: clicking the very top
+            // of the rail means the top of the thread.
+            const hanabi::minimap::Slot* selected = &slots->front();
+            for (const auto& slot : *slots) {
+                if (slot.topY > contentY) break;
+                selected = &slot;
             }
+            const float want = std::max(0.0f, selected->topY - 12.0f);
+            sv.scroll_offset.y = want;
+            hanabi::set_scroll_target_y(sv, want);
+            sv.clamp_scroll();
+            follow = false;
         }
 
         // Where the viewport is, drawn LAST: the render buffer takes a
@@ -6534,17 +6610,22 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kAttachChipH = 38.0f;
     static constexpr float kAttachNoteH = 16.0f;
     static constexpr float kAttachMinSlotW = 140.0f;
-    static float attachment_content_w(const AppComponent& app) {
-        float gutter = (app.lastComposerPaneW - read_column(app.lastComposerPaneW)) * 0.5f +
-                       kComposerColInset;
-        if (gutter < kContentInset) gutter = kContentInset;
-        return std::max(80.0f, app.lastComposerPaneW - 2.0f * gutter);
+    static float attachment_content_w(const AppComponent& app,
+                                      float paneW = 0.0f) {
+        // Staged files stand on the dock shelf at 14/14, like the ask card.
+        // The reading-column gutter the dock itself abandoned used to
+        // price them, so at a 796 pane they started at the shelf's 14 and
+        // left 46 trailing. No 80 floor either: a floor wider than the
+        // shelf only pushes chips out of a narrow pane.
+        const float width = paneW > 0.0f ? paneW : app.lastComposerPaneW;
+        return std::max(0.0f, width - kDockShelfInset * 2.0f);
     }
     static std::size_t attachment_columns(const AppComponent& app,
-                                          std::size_t count) {
+                                          std::size_t count,
+                                          float paneW = 0.0f) {
         if (count == 0) return 1;
         const auto fit = static_cast<std::size_t>(
-            std::max(1.0f, std::floor(attachment_content_w(app) /
+            std::max(1.0f, std::floor(attachment_content_w(app, paneW) /
                                       kAttachMinSlotW)));
         return std::min(count, fit);
     }
@@ -6553,7 +6634,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static float attachments_h(AppComponent& app) {
         return attachments_h(app, app.current_composer_target());
     }
-    static float attachments_h(AppComponent& app, const api::OutgoingTarget& target) {
+    static float attachments_h(AppComponent& app, const api::OutgoingTarget& target,
+                               float paneW = 0.0f) {
         auto& state = staged_state(target);
         const std::size_t count = state.attachments.size();
         if (count == 0) {
@@ -6564,7 +6646,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             state.attachmentLayoutHeight = 0.0f;
             return 0.0f;
         }
-        const std::size_t columns = attachment_columns(app, count);
+        const std::size_t columns = attachment_columns(app, count, paneW);
         const std::size_t rows = (count + columns - 1) / columns;
         state.attachmentLayoutHeight =
             kAttachChipH * static_cast<float>(rows) + kAttachNoteH + 6.0f +
@@ -6574,7 +6656,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static std::size_t open_ask_index(const AppComponent& app) {
-        const auto* asks = app.asks_for(app.pane().openSession->summary.id);
+        const auto* asks = app.asks_for(ask_pane(app).openSession->summary.id);
         if (asks == nullptr || asks->empty()) return 0;
         std::vector<hanabi::ask::AskShown> rows;
         rows.reserve(asks->size());
@@ -6592,9 +6674,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The whole ask on screen: what a Submit, a Decline or a Cancel sends,
     // and what "is anything still unanswered" reads.
     static const api::PendingAsk* open_ask_full(const AppComponent& app) {
-        if (app.view != SmartView::Chat || !app.pane().openSession)
+        if (app.view != SmartView::Chat || !ask_pane(app).openSession)
             return nullptr;
-        const auto* asks = app.asks_for(app.pane().openSession->summary.id);
+        const auto* asks = app.asks_for(ask_pane(app).openSession->summary.id);
         if (asks == nullptr || asks->empty()) return nullptr;
         return &(*asks)[open_ask_index(app)];
     }
@@ -6646,8 +6728,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static constexpr float kComposerBaseH = 98.0f;
+    // The dock shelf's inset, leading and trailing. The dock takes the
+    // pane width rather than the reading column, and everything standing
+    // on the shelf -- the ask card included -- reads this one number.
+    static constexpr float kDockShelfInset = 14.0f;
     static constexpr float kAskMinTranscriptH = 120.0f;
-    static constexpr float kAskMinCardW = 240.0f;
     static constexpr float kAskActionW = 96.0f;
     static constexpr float kAskActionGap = 8.0f;
     static constexpr float kAskScrollbarW = 10.0f;
@@ -6660,7 +6745,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kAskOptionInset = 26.0f;
 
     static float ask_option_text_w(float bodyTextW) {
-        return bodyTextW - kAskOptionInset * 2.0f;
+        // A floor, because a narrow tile can otherwise hand the wrapper
+        // nothing at all and the option lines come out w=0. The inset is
+        // what gives at that size, not the words.
+        return std::max(40.0f, bodyTextW - kAskOptionInset * 2.0f);
     }
     static constexpr const char* kAskFileHint =
         "A file cannot be attached from hanabi.";
@@ -6668,9 +6756,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         "Couldn't reach the sub-agent — answer this in its own thread.";
     static constexpr const char* kAskChildFileHint =
         "This one may take a file — answer it in the sub-agent's thread.";
-    // The reading column both the transcript and the composer centre on:
-    // the transcript-width setting's column, capped at the pane. "full" is
-    // the pane itself. (Was a fixed 768; the reference's TranscriptWidth.)
+    // The transcript's reading column for a band: the transcript-width
+    // setting's column, capped at the band. "full" is the band itself.
+    // The composer dock doesn't take this column at all.
     static constexpr float kComposerReadCol = 768.0f;
     static float read_column(float paneW) {
         const std::string& tw = Settings::get().get_transcript_width();
@@ -6734,8 +6822,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static int ask_action_count(const AppComponent& app) {
-        if (!app.pane().openSession) return 2;
-        const auto* all = app.asks_for(app.pane().openSession->summary.id);
+        if (!ask_pane(app).openSession) return 2;
+        const auto* all = app.asks_for(ask_pane(app).openSession->summary.id);
         return (all != nullptr && all->size() > 1) ? 3 : 2;
     }
 
@@ -6748,19 +6836,22 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static float ask_card_w(const AppComponent& app) {
-        const float paneW = app.lastComposerPaneW > 0.0f
+        const float scopedW = ask_pane_cursor().width;
+        const float paneW = scopedW > 0.0f ? scopedW
+                            : app.lastComposerPaneW > 0.0f
                                 ? app.lastComposerPaneW
                                 : hanabi::viewport::width();
-        float gutter = (paneW - read_column(paneW)) * 0.5f + kComposerColInset;
-        if (gutter < kContentInset) gutter = kContentInset;
-        const float w = paneW - gutter * 2.0f;
-        const float widest = paneW - kContentInset * 2.0f;
-        const float want = kAskMinCardW < widest ? kAskMinCardW : widest;
-        return w < want ? want : w;
+        // The card stands on the dock shelf at 14/14. It used to centre
+        // on the reading column with a 24 floor, which the dock itself
+        // stopped doing: at a 796 pane the card started at the shelf's
+        // 14 and left 34 trailing. No minimum card either -- a floor
+        // wider than the shelf only pushes the card out of its pane, and
+        // what a tile that narrow should look like needs a ruling.
+        return std::max(0.0f, paneW - kDockShelfInset * 2.0f);
     }
 
     static float ask_text_w(const AppComponent& app) {
-        return ask_card_w(app) - hanabi::ask::kPad * 2.0f;
+        return std::max(40.0f, ask_card_w(app) - hanabi::ask::kPad * 2.0f);
     }
 
     static int ask_message_lines(const api::PendingAsk& ask, float textW) {
@@ -6831,8 +6922,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (note.empty()) return 1;
         std::vector<std::pair<std::size_t, std::size_t>> spans;
         ask_wrap_spans(note, textW, spans);
-        return hanabi::ask::clamp_note_lines(
-            spans.empty() ? 1 : static_cast<int>(spans.size()));
+        return hanabi::ask::note_lines(
+            spans.empty() ? 1 : static_cast<int>(spans.size()),
+            note.find("file question will be left unanswered") !=
+                std::string::npos);
     }
 
     static std::string ask_wrapped_line(
@@ -6969,7 +7062,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                    ask_decline_label(app, ask)) +
                    " to try again.";
         if (tooShort)
-            return "Too short to show the questions — make the window taller.";
+            return hanabi::ask::with_file_caveat(
+                ask, "Too short to show the questions — make the window taller.");
         const auto known = app.askState.answers.find(askId);
         const api::AskAnswer none;
         const api::AskAnswer& answer =
@@ -7001,10 +7095,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static float ask_height_budget(const AppComponent& app) {
-        const float contentH = app.lastPaneContentH > 0.0f
+        const AskPane& scoped = ask_pane_cursor();
+        const float contentH = scoped.contentH > 0.0f ? scoped.contentH
+                               : app.lastPaneContentH > 0.0f
                                    ? app.lastPaneContentH
                                    : hanabi::viewport::height();
-        const float chrome = app.lastComposerChromeH > 0.0f
+        const float chrome = scoped.chromeH > 0.0f ? scoped.chromeH
+                             : app.lastComposerChromeH > 0.0f
                                  ? app.lastComposerChromeH
                                  : kComposerBaseH;
         float budget = contentH - chrome - kAskMinTranscriptH - 8.0f;
@@ -7122,7 +7219,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     api::AskAction action) {
         if (ask_expired(app, ask)) return;
         if (!app.askState.busyId.empty()) return;
-        if (!app.pane().openSession) return;
+        if (!ask_pane(app).openSession) return;
         if (!app.client || !app.client->supports_resolve_ask()) return;
         if (action == api::AskAction::Accept &&
             hanabi::ask::submit_blocked(ask,
@@ -7139,7 +7236,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // input this app can build, and Approve stayed live behind it.
         if (action == api::AskAction::Accept && ask_layout(app, ask).tooShort)
             return;
-        app.requestAskSessionId = app.pane().openSession->summary.id;
+        app.requestAskSessionId = ask_pane(app).openSession->summary.id;
         app.requestAsk = ask;
         app.requestAskAction = action;
     }
@@ -7292,9 +7389,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                          afterhours::ui::imm::ElementResult& bar,
                          AppComponent& app, float gutter) {
         const api::PendingAsk* found = open_ask(app);
-        app.askOnScreen = found != nullptr;
+        // Every pane draws its card, but the global keyboard flags still
+        // describe the focused pane: a waiting card next door shouldn't
+        // stop bare typing from reaching this pane's composer.
+        const bool focusedPane = ask_pane_cursor().focused;
+        if (focusedPane) app.askOnScreen = found != nullptr;
         if (found == nullptr) {
-            app.askFocused = false;
+            if (focusedPane) app.askFocused = false;
             return;
         }
         const api::PendingAsk& ask = *found;
@@ -7338,13 +7439,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                       .left = pixels(hanabi::ask::kPad)})
                 .with_custom_background(theme::panel_bg_2())
                 .with_border(theme::accent(), pixels(1.0f))
-                .with_corner_radius(8.0f)
+                .with_corner_radius(hanabi::ask::kCorner)
                 .with_debug_name("ask_card"));
 
         hanabi::prof::tick("ask.cards_drawn");
         if (bodyNaturalH > bodyH) hanabi::prof::tick("ask.cards_scrolling");
 
-        const auto* asks = app.asks_for(app.pane().openSession->summary.id);
+        const auto* asks = app.asks_for(ask_pane(app).openSession->summary.id);
         std::string head = hanabi::ask::head_text(ask);
         if (asks != nullptr && asks->size() > 1)
             head += "  ·  " + std::to_string(open_ask_index(app) + 1) +
@@ -7370,7 +7471,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
         const auto* tabStrip = find_singleton<TabStripComponent>();
         const bool tabMenu = tabStrip != nullptr && tabStrip->menuOpen;
-        const bool keysLive = ecs::ask_keys_live(app, tabMenu);
+        const bool keysLive = focusedPane && ecs::ask_keys_live(app, tabMenu);
         const bool inputLive = ecs::ask_input_live(app, tabMenu);
 
         auto body = div(ctx, mk(card.ent(), 10),
@@ -7709,7 +7810,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             int oi = 0;
             for (const api::AskOption& option : q.options) {
                 const bool on = answer.picked(q.key, option.value);
-                const bool atCursor = app.askFocused &&
+                const bool atCursor = focusedPane && app.askFocused &&
                                       cursor.question == q.key &&
                                       cursor.option == option.value;
                 const int optLines =
@@ -7876,7 +7977,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_click_activation(ClickActivationMode::Press)
                     .with_debug_name("ask_page_next"));
             ask_set_tab_stop(pageNext.ent(), !nextOff);
-            if (askFocusPrimary_ && !nextOff) {
+            if (focusedPane && askFocusPrimary_ && !nextOff) {
                 ctx.set_focus(pageNext.ent().id);
                 askFocusPrimary_ = false;
             }
@@ -7916,7 +8017,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_click_activation(ClickActivationMode::Press)
                 .with_debug_name("ask_submit"));
         ask_set_tab_stop(submit.ent(), !submitOff);
-        if (askFocusPrimary_) {
+        if (focusedPane && askFocusPrimary_) {
             ctx.set_focus(submit.ent().id);
             askFocusPrimary_ = false;
         }
@@ -7927,7 +8028,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
 
         const auto* allAsks =
-            app.asks_for(app.pane().openSession->summary.id);
+            app.asks_for(ask_pane(app).openSession->summary.id);
         if (allAsks != nullptr && allAsks->size() > 1) {
             auto next = button(ctx, mk(actions.ent(), 3),
                 ComponentConfig{}
@@ -8004,7 +8105,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             submit_ask(app, full, api::AskAction::Decline);
         }
 
-        app.askFocused = clicked || ctx.focus_in_subtree(card.ent().id);
+        if (focusedPane)
+            app.askFocused = clicked || ctx.focus_in_subtree(card.ent().id);
         const bool actionFocused = ctx.focus_in_subtree(actions.ent().id);
         const bool widgetOwnsEnter = actionFocused;
         auto& cur = app.askState.cursor_for(ask.id());
@@ -8042,7 +8144,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ctx.set_focus(ctx.ROOT);
             }
         }
-        askEnterRow_ = 0;
+        if (focusedPane) askEnterRow_ = 0;
         drive_ask_keyboard(ctx, app, ask, &body.ent(), widgetOwnsEnter,
                            keysLive);
     }
@@ -8155,7 +8257,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(chip.ent(), 2),
                 ComponentConfig{}
                     .with_label(att.name)
-                    .with_size(ComponentSize{pixels(std::max(24.0f, chipW - 56.0f)),
+                    // Thumb, its gap, the remove control, and the chip's
+                    // own padding come off first; the old 56 forgot the
+                    // padding and overflowed every chip by 8.
+                    .with_size(ComponentSize{pixels(std::max(0.0f, chipW - 64.0f)),
                                              pixels(20)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
@@ -9449,7 +9554,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The strip's rungs and chip labels: src/ecs/composer_strip.h (pure, so
     // tests/unit/test_composer_strip.cpp can hold them to the reference's rules).
     using StripFit = ecs::model::StripFit;
-    static StripFit strip_fit(float paneW) { return ecs::model::strip_fit(paneW); }
     static std::string sub_agents_chip_label(int total, int running, const StripFit& fit) {
         return ecs::model::sub_agents_chip_label(total, running, fit);
     }
@@ -9466,19 +9570,23 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // One strip chip, the reference's StripChipFace: a glyph and a label, no outline
     // ("an outlined capsule made the two counting chips the loudest things in
     // a row"). The label's ink is the chip's tint; the glyph shares it.
+    static float strip_chip_w(const std::string& label) {
+        // Glyph-only is the 24 hit floor; words take the glyph, its gap,
+        // and the chip's own padding.
+        return label.empty()
+                   ? 24.0f
+                   : 20.0f + theme::text_px(label, theme::type::STRIP_LABEL) + 4.0f;
+    }
     static ComponentConfig strip_chip_cfg(const std::string& label,
                                           const char* icon, theme::Color tint,
                                           const std::string& debugName) {
         constexpr float kIcon = 12.0f;
-        constexpr float kIconGap = 4.0f;
         constexpr float kPad = 4.0f;
-        const float textX = kPad + kIcon + kIconGap;
         std::string iconName = icon;
+        const bool glyphOnly = label.empty();
         return ComponentConfig{}
             .with_label(label)
-            .with_size(ComponentSize{
-                pixels(textX + theme::text_px(label, theme::type::STRIP_LABEL) + kPad),
-                pixels(24)})
+            .with_size(ComponentSize{pixels(strip_chip_w(label)), pixels(24)})
             .with_margin(Margin{.right = pixels(10)})
             .with_transparent_bg()
             .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
@@ -9488,9 +9596,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_alignment(TextAlignment::Left)
             .with_click_activation(ClickActivationMode::Press)
             .with_corner_radius(6.0f)
-            .with_on_draw_fg([iconName, tint](RectangleType rr) {
-                hanabi::icons::draw_at(iconName, rr.x + kPad + kIcon * 0.5f,
-                                       rr.y + rr.height * 0.5f, kIcon, tint);
+            .with_on_draw_fg([iconName, tint, glyphOnly](RectangleType rr) {
+                hanabi::icons::draw_at(
+                    iconName,
+                    glyphOnly ? rr.x + rr.width * 0.5f : rr.x + kPad + kIcon * 0.5f,
+                    rr.y + rr.height * 0.5f, kIcon, tint);
             })
             .with_debug_name(debugName);
     }
@@ -10052,22 +10162,30 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             targetKickoff ? (canSend && hasContent && !app.kickoffPending)
                           : (canSend && hasContent && !brake.refuses_input);
 
-        // Center the composer's CONTENT under the reading column. Two numbers,
-        // not one, because Puffin's composer is a column inside a column: the
-        // pane centres a 768pt band (`AgentcloudTranscriptView.columnWidth`,
-        // which the transcript uses too) and the composer then insets itself
-        // 12pt inside that band (`.padding(.horizontal, 12)` on its VStack).
-        // The earlier single 720 was a guess off the picture and put every
-        // horizontal edge in this strip ~12px in from the reference: measured
-        // on ref/01_home.png the input box is x=357..1072 and the pill row ends
-        // at x=1099, which is 768/2 either side of the pane centre less the 12.
-        // Written as the two constants it came from so the next person reading
-        // it can check them against Puffin's source rather than against a
-        // downsample.
-        const float composerGutter = 14.0f;
+        // The dock is flush with its pane and takes the pane width; its
+        // shelf, toolbar and ask card all stand at the same 14 inset. It
+        // used to centre under the reading column, which is why this
+        // comment once priced a 768 band -- the transcript kept that
+        // column and the dock left it.
+        const float composerGutter = kDockShelfInset;
         const float queueH = queue_h(app, paneIndex);
-        const float askH = activeComposer ? ask_card_h(app) : 0.0f;
-        const float attachH = attachments_h(app, composerTarget);
+        const float attachH = attachments_h(app, composerTarget, paneW);
+        float askContentH = app.lastPaneContentH;
+        if (const model::ShellLeaf* leaf = shellFrame_.leaf_for_pane(paneIndex);
+            leaf != nullptr && !leaf->group_selected) {
+            const auto* layout = find_singleton<LayoutComponent>();
+            askContentH = static_cast<float>(leaf->rect.height) -
+                          (leaf->mini || layout == nullptr
+                               ? shell::strip_height(leaf->mini)
+                               : layout->tabStripHeight);
+        }
+        const AskPaneScope askScope(
+            ownPane, paneW, askContentH,
+            kComposerBaseH + toolbarExtra_[static_cast<std::size_t>(paneIndex)] +
+                attachH + composer_extra_h(composerRows_[static_cast<std::size_t>(paneIndex)]) +
+                queueH,
+            paneIndex == focused);
+        const float askH = ask_card_h(app);
         const float fieldH = 3.0f + composer_box_h(composerRows_[static_cast<std::size_t>(paneIndex)]);
 
         auto barCfg = ComponentConfig{}
@@ -10153,7 +10271,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
             : theme::color::to_color(theme::roles().field);
         auto shelfBand = band(11, askH + attachH, dockGround, "composer_shelf");
-        if (activeComposer && askH > 0.0f) render_ask_card(ctx, shelfBand, app, composerGutter);
+        // No askH gate: render_ask_card is the only writer of askOnScreen
+        // and askFocused, so skipping the call once a card leaves left the
+        // composer yielding its caret to a card that wasn't there.
+        render_ask_card(ctx, shelfBand, app, composerGutter);
         auto attachBand = div(ctx, mk(shelfBand.ent(), 90),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(attachH)})
@@ -10170,14 +10291,216 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     theme::color::to_color(theme::roles().dock)))
                 .with_roundness(0.0f)
                 .with_debug_name(cname("composer_divider")));
-        auto toolbarBand = band(13, 38.0f, dockGround,
-                                "composer_toolbar");
-
         // Whether Send is really STEER: the agent is running and the backend
-        // can interrupt it. Read here because both the meter row's caption
-        // (below) and the send button (further down) turn on it.
+        // can interrupt it. Read here because the toolbar budget, the meter
+        // row's caption and the send button all turn on it.
         const bool steerMode =
             !targetKickoff && app.should_steer(composerTarget);
+        const bool uploadCancelable =
+            app.transfer &&
+            app.transfer->phase.load() ==
+                static_cast<int>(api::UploadPhase::Uploading) &&
+            app.transfer->sentBytes.load() < app.transfer->totalBytes.load();
+        const bool toolbarStop = steerMode && !brake.refuses_input && hasContent &&
+                                 !targetKickoff && app.client &&
+                                 app.client->supports_interrupt();
+
+        // THE TOOLBAR BUDGET. Price the chips and actions that will
+        // actually draw, choose the richest faces that fit, and stack only
+        // when the squeezed row still doesn't (composer_strip.h has the
+        // rules). This replaces a 560 breakpoint that dropped the Tools
+        // chip and the context meter whole while letting everything else
+        // run off a narrow pane. The extra band height rides to next
+        // frame's dock pricing the way composerRows_ does, because the
+        // exact caption and chips only exist in here.
+        const api::Session* tbSession =
+            ownPane.openSession ? &*ownPane.openSession : nullptr;
+        const api::Session::ServingModel* tbServing =
+            tbSession ? &tbSession->model : nullptr;
+        const bool tbServingKnown = tbServing && !tbServing->serving.empty();
+        const std::string tbModelName = hanabi::models::display_name(
+            tbServingKnown ? tbServing->serving
+                           : (tbServing && !tbServing->requested.empty()
+                                  ? tbServing->requested
+                                  : Settings::get().get_default_model()));
+        std::string tbModelFull = tbModelName;
+        if (tbServing && !tbServing->requested_effort.empty())
+            tbModelFull += " (" + tbServing->requested_effort + ")";
+        const bool tbFellBack = tbServingKnown && tbServing->fallback;
+        if (tbFellBack) tbModelFull += " (fell back)";
+        const std::string tbModelShort =
+            tbModelName.substr(0, tbModelName.find(' '));
+        const std::string tbFoldText =
+            "Tools: " + hanabi::fold::chip_label(fold_mode());
+        int64_t tbContextTok = 0;
+        int64_t tbContextBudget = 0;
+        bool tbContextCounted = false;
+        std::string tbContextLabel;
+        if (canSend && tbSession) {
+            const api::ContextUsage& usage = tbSession->context;
+            tbContextCounted = usage.counted();
+            tbContextTok = tbContextCounted ? usage.used_tokens
+                                            : estimated_tokens(*tbSession);
+            tbContextBudget = usage.has_denominator()
+                                  ? usage.budget_tokens
+                                  : app.configuredContextBudget;
+            if (tbContextTok > 0) {
+                tbContextLabel = tbContextCounted
+                                     ? fmtutil::compact_count(tbContextTok)
+                                     : "~" + fmtutil::compact_count(tbContextTok);
+                if (tbContextBudget > 0)
+                    tbContextLabel += " / " + fmtutil::compact_count(tbContextBudget);
+                tbContextLabel += " tokens";
+                if (usage.stale) tbContextLabel += " \xc2\xb7 stale";
+            }
+        }
+        const bool tbRestore = app.composerRestore.live() &&
+                               app.composerRestore.target == composerTarget;
+        model::ComposerEscapeInput tbEscape;
+        tbEscape.slot = composerStateKey;
+        tbEscape.text = replyDraft;
+        for (const api::Attachment& staged : composerState.attachments)
+            tbEscape.attachments.push_back(staged.name);
+        tbEscape.now_ms = model::escape_now_ms();
+        const bool tbNotice =
+            (tbRestore && !app.composerRestore.notice.empty()) ||
+            (!targetKickoff && app.outboxRetry.count_for(openId) > 0 &&
+             !composerState.outboxNoticeDismissed) ||
+            (app.slashNoticePane == paneIndex && !app.slashNotice.empty()) ||
+            !composerState.attachmentNotice.empty();
+        const bool tbCaption =
+            app.composerEscape.armed_for_now(composerStateKey,
+                                             tbEscape.identity(),
+                                             tbEscape.now_ms) ||
+            brake.engaged || tbNotice || !canSend ||
+            (app.transfer && app.transfer->phase.load() >= 0 &&
+             (app.kickoffPending || app.streamCollecting || app.forkPending)) ||
+            history.editingQueued != 0 || sending || queued > 0 || hasText;
+        // Dismiss and Retry ride with the caption, so its minimum carries
+        // them too -- otherwise the sentence shrinks to pay for its own
+        // controls at exactly the width where the ladder said it fit.
+        const float tbCaptionControls =
+            (tbNotice ? 20.0f : 0.0f) +
+            (tbRestore && app.composerRestore.offerRetry
+                 ? theme::text_px("Retry", theme::type::STRIP_LABEL) + 21.0f
+                 : 0.0f);
+        std::vector<model::StripItem> tbChips;
+        const auto tbItem = [&](auto widthAt) {
+            model::StripItem item;
+            for (int rung = 0; rung < model::kStripRungs; ++rung)
+                item.widths[static_cast<std::size_t>(rung)] = widthAt(rung);
+            tbChips.push_back(item);
+        };
+        const auto tbChip = [&](auto labelAt) {
+            tbItem([&](int rung) { return strip_chip_w(labelAt(rung)) + 10.0f; });
+        };
+        if (tbSession && tbSession->summary.sub_agent_count > 0)
+            tbChip([&](int rung) {
+                return sub_agents_chip_label(
+                    tbSession->summary.sub_agent_count,
+                    tbSession->summary.sub_agent_running_count,
+                    model::strip_fit_for_rung(rung));
+            });
+        {
+            const std::size_t n = tbSession ? tbSession->attached_nodes.size()
+                                            : (app.pendingNodeId.empty() ? 0 : 1);
+            tbChip([&](int rung) {
+                return nodes_chip_label(n, model::strip_fit_for_rung(rung));
+            });
+        }
+        tbItem([&](int rung) {
+            if (rung == static_cast<int>(model::StripRung::Squeezed))
+                return 24.0f;
+            const std::string& text =
+                rung < static_cast<int>(model::StripRung::PlainModel)
+                    ? tbModelFull
+                    : rung == static_cast<int>(model::StripRung::ShortModel)
+                          ? tbModelShort
+                          : tbModelName;
+            return theme::text_px(text, theme::type::STRIP_LABEL) +
+                   afterhours::ui::kTextInset;
+        });
+        if (tbSession)
+            tbItem([&](int rung) {
+                return 4.0f + strip_chip_w(rung == 0 ? tbFoldText : std::string());
+            });
+        if (tbContextTok > 0 && tbContextBudget > 0)
+            tbItem([](int) { return 53.0f; });  // 5 gap + the 48 track
+        if (tbContextTok > 0)
+            tbItem([&](int rung) {
+                // The figure leaves at bare counts when the meter itself
+                // still says it; with no meter, the figure is the reading.
+                if (tbContextBudget > 0 &&
+                    rung >= static_cast<int>(model::StripRung::BareCounts))
+                    return 0.0f;
+                return theme::text_px(tbContextLabel, theme::type::STRIP_LABEL) +
+                       10.0f + (tbContextBudget > 0 ? 0.0f : 5.0f);
+            });
+        if (!app.chatSelection.empty())
+            tbChip([](int rung) {
+                return rung < static_cast<int>(model::StripRung::PlainModel)
+                           ? std::string("Add to chat")
+                           : std::string();
+            });
+        if (const std::string sel = hanabi::text_select::selected_text();
+            !sel.empty())
+            tbItem([&](int) {
+                return theme::text_px(std::to_string(sel.size()) + " selected",
+                                      theme::type::STRIP_LABEL) +
+                       15.0f;
+            });
+        if (tbSession && distinct_skills_loaded(*tbSession) > 0) {
+            const std::size_t skills = distinct_skills_loaded(*tbSession);
+            tbChip([&](int rung) {
+                return skills_chip_label(skills, model::strip_fit_for_rung(rung));
+            });
+        }
+        if (targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted)
+            tbChip([&](int rung) {
+                if (rung >= static_cast<int>(model::StripRung::PlainModel))
+                    return std::string();
+                return std::string(app.newThreadBornSensitive
+                                       ? "Sensitive: start"
+                                       : app.newThreadSensitiveAsk
+                                             ? "Sensitive: may ask"
+                                             : "Sensitive: off");
+            });
+        if (tbSession && !changes_for(*tbSession).empty()) {
+            const auto sum = api::changes::summary(changes_for(*tbSession));
+            tbChip([&](int rung) {
+                return api::changes::chip_label(
+                    sum, rung <= static_cast<int>(model::StripRung::ChipGlyphs));
+            });
+        }
+        if (tbSession &&
+            ((tbSession->plan && !tbSession->plan->steps.empty()) ||
+             (tbSession->goal &&
+              tbSession->goal->phase != api::GoalPhase::Cleared))) {
+            const std::string planText =
+                tbSession->plan && !tbSession->plan->steps.empty()
+                    ? tbSession->plan->chip_label()
+                    : std::string("Goal");
+            tbChip([&](int rung) {
+                // "2 of 5" is already bare; a finished plan's outcome
+                // word is what the squeezed rung sheds.
+                return rung == static_cast<int>(model::StripRung::Squeezed) &&
+                               planText.find(" of ") == std::string::npos
+                           ? std::string()
+                           : planText;
+            });
+        }
+        std::vector<float> tbActions = {24.0f};  // attach
+        if (uploadCancelable) tbActions.push_back(24.0f);
+        if (toolbarStop) tbActions.push_back(24.0f);
+        tbActions.push_back(24.0f);  // Send, always
+        const model::StripPlan stripPlan = model::settle_strip(
+            paneW, tbChips, tbActions,
+            tbCaption ? model::kStripCaptionMin + tbCaptionControls : 0.0f,
+            toolbarRung_[static_cast<std::size_t>(paneIndex)]);
+        toolbarRung_[static_cast<std::size_t>(paneIndex)] = stripPlan.rung;
+        toolbarExtra_[static_cast<std::size_t>(paneIndex)] = stripPlan.extra_h;
+        auto toolbarBand = band(13, 38.0f + stripPlan.extra_h, dockGround,
+                                "composer_toolbar");
 
         // Meta row ABOVE the input: the model label and the capacity meter at
         // the left, the control pills at the right — Puffin's arrangement
@@ -10190,21 +10513,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // `StripMetrics.horizontalPadding`, which insets the strip inside the
         // composer's 12 and is what puts the last pill's edge at 1099 instead
         // of at the content edge.
-        const bool compactComposer = paneW < 560.0f;
-        if (compactComposer) {
-            app.foldPopoverOpen = false;
-        }
+        const auto tbSectionH = [](int rows) {
+            return rows <= 0 ? 0.0f
+                             : static_cast<float>(rows) * model::kStripRowH +
+                                   static_cast<float>(rows - 1) *
+                                       model::kStripRowGap;
+        };
+        const float tbCaptionW =
+            stripPlan.stacked
+                ? stripPlan.room
+                : tbCaption ? std::max(0.0f, stripPlan.room - stripPlan.chips_w -
+                                                 stripPlan.actions_w - 6.0f)
+                            : 0.0f;
         auto meta = div(ctx, mk(toolbarBand.ent(), 3),
             ComponentConfig{}
                 .with_size(ComponentSize{
-                    percent(1.0f), pixels(24)})
+                    percent(1.0f), pixels(24.0f + stripPlan.extra_h)})
                 .with_margin(Margin{.top = pixels(6)})
                 .with_padding(Padding{.right = pixels(composerGutter),
                                       .left = pixels(composerGutter)})
-                .with_flex_direction(FlexDirection::Row)
+                .with_flex_direction(stripPlan.stacked ? FlexDirection::Column
+                                                       : FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_justify_content(JustifyContent::SpaceBetween)
+                .with_align_items(stripPlan.stacked ? AlignItems::FlexStart
+                                                    : AlignItems::Center)
+                .with_justify_content(stripPlan.stacked
+                                          ? JustifyContent::FlexStart
+                                          : JustifyContent::SpaceBetween)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name(cname("composer_meta")));
@@ -10213,14 +10548,32 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // the compaction budget, which three tests assert by text.
         auto leftMeta = div(ctx, mk(meta.ent(), 1),
             ComponentConfig{}
+                .with_size(stripPlan.stacked
+                               ? ComponentSize{pixels(stripPlan.room),
+                                               pixels(tbSectionH(stripPlan.chip_rows))}
+                               : ComponentSize{children(), pixels(24)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(stripPlan.stacked ? FlexWrap::Wrap
+                                                  : FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(cname("composer_leftmeta")));
+        // The caption's own box, so it can take exactly the room the
+        // budget left it -- or a whole row once the dock stacks.
+        auto captionMeta = div(ctx, mk(meta.ent(), 4),
+            ComponentConfig{}
                 .with_size(ComponentSize{
-                    children(), pixels(24)})
+                    pixels(tbCaptionW),
+                    pixels(stripPlan.stacked && !stripPlan.caption_row ? 0.0f
+                                                                       : 24.0f)})
+                .with_margin(Margin{.top = pixels(stripPlan.caption_row ? 6 : 0)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_debug_name(cname("composer_leftmeta")));
+                .with_debug_name(cname("composer_captionmeta")));
 
         // RIGHT cluster: the live controls. Puffin's three pills are `Tools`,
         // `Thinking`, `Deliveries`; hanabi's are the model picker, the effort
@@ -10229,11 +10582,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // do (see the report).
         auto rightMeta = div(ctx, mk(meta.ent(), 2),
             ComponentConfig{}
-                .with_size(ComponentSize{
-                    children(), pixels(24)})
+                .with_size(stripPlan.stacked
+                               ? ComponentSize{pixels(stripPlan.room),
+                                               pixels(tbSectionH(stripPlan.action_rows))}
+                               : ComponentSize{children(), pixels(24)})
+                .with_margin(Margin{.top = pixels(stripPlan.stacked ? 6 : 0)})
                 .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_flex_wrap(stripPlan.stacked ? FlexWrap::Wrap
+                                                  : FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
+                .with_justify_content(stripPlan.stacked
+                                          ? JustifyContent::FlexEnd
+                                          : JustifyContent::FlexStart)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name(cname("composer_rightmeta")));
@@ -10276,74 +10636,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // (when any loaded), plan (when there is one); glyph + count each,
         // units shed by width (strip_fit). The nodes chip used to hide under
         // 560 and the plan chip sat at the right; both were the old strip.
-        const StripFit fit = strip_fit(paneW);
+        const StripFit fit = model::strip_fit_for_rung(stripPlan.rung);
+        const bool tbSqueezed =
+            stripPlan.rung == static_cast<int>(model::StripRung::Squeezed);
+        const bool tbPlainOrBelow =
+            stripPlan.rung >= static_cast<int>(model::StripRung::PlainModel);
         const api::Session* stripSession =
             ownPane.openSession ? &*ownPane.openSession : nullptr;
 
-        // The row's budget (ecs/composer_strip.h). Everything below claims
-        // its measured width before it draws, in the order a reader would
-        // miss it: Send and the right cluster first, the plan and its
-        // neighbours reserved, then the counts and the context reading, and
-        // the caption ellipsising into whatever is left. Nothing here asks
-        // the pane width whether it fits, because that question has a
-        // different answer for every model name and server sentence.
-        const bool uploadCancelable =
-            app.transfer &&
-            app.transfer->phase.load() ==
-                static_cast<int>(api::UploadPhase::Uploading) &&
-            app.transfer->sentBytes.load() < app.transfer->totalBytes.load();
-        const bool stripStopBeside = steerMode && !brake.refuses_input && hasContent &&
-                                     !targetKickoff && app.client &&
-                                     app.client->supports_interrupt();
-        const std::string foldText =
-            ownPane.openSession && !compactComposer
-                ? "Tools: " + hanabi::fold::chip_label(fold_mode())
-                : std::string();
-        const auto chip_cost = [](const std::string& label) {
-            return ecs::model::strip_chip_cost(
-                theme::text_px(label, theme::type::STRIP_LABEL));
-        };
-        ecs::model::StripBudget rightBudget{
-            std::max(0.0f, paneW - 2.0f * composerGutter), 0.0f};
-        rightBudget.claim_required(30.0f);  // Send, with its margin: never shed
-        const bool showCancel = uploadCancelable && rightBudget.claim(96.0f);
-        const bool showStop = stripStopBeside && rightBudget.claim(36.0f);
-        const bool showAttach = rightBudget.claim(24.0f);
-        const bool showFold =
-            !foldText.empty() &&
-            rightBudget.claim(4.0f + chip_cost(foldText) -
-                              ecs::model::kStripChipMargin);
-        ecs::model::StripBudget stripBudget{rightBudget.left(), 0.0f};
-        // The tail, named now so its width can be reserved before the
-        // caption takes the row. The chips themselves still draw at the
-        // end, in the reference's order.
-        std::string skillsText, sensitiveText, changesText, planText;
-        if (stripSession) {
-            if (const std::size_t skills = distinct_skills_loaded(*stripSession);
-                skills > 0)
-                skillsText = skills_chip_label(skills, fit);
-            if (const auto& changed = changes_for(*stripSession); !changed.empty())
-                changesText = api::changes::chip_label(api::changes::summary(changed));
-            if (stripSession->plan && !stripSession->plan->steps.empty())
-                planText = stripSession->plan->chip_label();
-            else if (stripSession->goal &&
-                     stripSession->goal->phase != api::GoalPhase::Cleared)
-                planText = "Goal";
-        }
-        if (targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted)
-            sensitiveText = app.newThreadBornSensitive ? "Sensitive: start"
-                            : app.newThreadSensitiveAsk ? "Sensitive: may ask"
-                                                        : "Sensitive: off";
-        float tailReserve = 0.0f;
-        for (const std::string* label :
-             {&skillsText, &sensitiveText, &changesText, &planText})
-            if (!label->empty()) tailReserve += chip_cost(*label);
-        tailReserve = std::min(tailReserve, stripBudget.room);
         if (stripSession && stripSession->summary.sub_agent_count > 0) {
             const int total = stripSession->summary.sub_agent_count;
             const int running = stripSession->summary.sub_agent_running_count;
             const std::string label = sub_agents_chip_label(total, running, fit);
-            if (stripBudget.claim(chip_cost(label), tailReserve)) {
             // the reference tints the face with the running group's accent while a
             // child runs, the muted ink otherwise (SubAgentChip.faceColor).
             const theme::Color tint =
@@ -10359,14 +10663,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.subagentSidebarOpen = !app.subagentSidebarOpen;
                 Settings::get().set_subagent_sidebar_open(app.subagentSidebarOpen);
             }
-            }
         }
         {
             std::size_t n = 0;
             if (stripSession) n = stripSession->attached_nodes.size();
             else if (!app.pendingNodeId.empty()) n = 1;
             const std::string nodeText = nodes_chip_label(n, fit);
-            if (stripBudget.claim(chip_cost(nodeText), tailReserve)) {
             auto nodeChip = button(ctx, mk(leftMeta.ent(), 22),
                 strip_chip_cfg(nodeText, "node", theme::text_secondary(),
                                cname("composer_nodes")));
@@ -10387,9 +10689,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.nodePopoverOpen = false;
             if (ownsPopovers)
                 render_node_popover(ctx, parent, app, nodeChip.ent(), stripSession);
-            } else if (ownsPopovers) {
-                app.nodePopoverOpen = false;
-            }
         }
         {
             // ONE chip, the reference's: the session's model, with its effort
@@ -10398,40 +10697,37 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // what the next conversation will start with, so that is the name
             // shown -- the panel then says the rows cannot act until the
             // conversation exists.
-            const api::Session::ServingModel* serving =
-                ownPane.openSession ? &ownPane.openSession->model : nullptr;
-            const bool servingKnown = serving && !serving->serving.empty();
-            // The chip names what RUNS -- the pin, or the default it resolves
-            // to (the reference's chip: "Opus 5 (high)" on an untuned session).
-            // With no session yet, the launch default the next conversation
-            // starts with; "default" there means the server's own choice.
-            std::string modelText = hanabi::models::display_name(
-                servingKnown ? serving->serving
-                             : (serving && !serving->requested.empty()
-                                    ? serving->requested
-                                    : Settings::get().get_default_model()));
-            if (serving && !serving->requested_effort.empty())
-                modelText += " (" + serving->requested_effort + ")";
-            const bool fellBack = servingKnown && serving->fallback;
-            if (fellBack) modelText += " (fell back)";
-            // A long model name ellipsises before it evicts the plan.
-            const float modelW = stripBudget.claim_flexible(
-                run_box(modelText, 0.0f), 32.0f, tailReserve);
-            if (modelW > 0.0f) {
+            // The chip names what RUNS (priced above, so the budget and
+            // the paint read one spelling). The ladder sheds its detail,
+            // then shortens it, and the squeezed rung sheds the name for
+            // a glyph rather than squeezing words into room they don't have.
+            const std::string modelText =
+                stripPlan.rung < static_cast<int>(model::StripRung::PlainModel)
+                    ? tbModelFull
+                    : stripPlan.rung ==
+                              static_cast<int>(model::StripRung::ShortModel)
+                          ? tbModelShort
+                          : tbModelName;
+            const theme::Color modelTint =
+                tbFellBack ? theme::status_review() : theme::text_secondary();
             auto modelChip = button(ctx, mk(leftMeta.ent(), 1),
-                ComponentConfig{}
-                    .with_label(modelText)
-                    .with_size(ComponentSize{pixels(modelW), pixels(24)})
-                    .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::color::to_color(theme::roles().dock)))
-                    .with_custom_text_color(fellBack ? theme::status_review()
-                                                     : theme::text_secondary())
-                    .with_font_size(theme::type::STRIP_LABEL)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_alignment(TextAlignment::Left)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_debug_name(cname("composer_model")));
+                tbSqueezed
+                    ? strip_chip_cfg("", "cpu", modelTint, cname("composer_model"))
+                          .with_margin(Margin{})
+                    : ComponentConfig{}
+                          .with_label(modelText)
+                          .with_size(ComponentSize{
+                              pixels(run_box(modelText, 0.0f)), pixels(24)})
+                          .with_transparent_bg()
+                          .with_custom_hover_bg(theme::hover_over(
+                              theme::color::to_color(theme::roles().dock)))
+                          .with_custom_text_color(modelTint)
+                          .with_font_size(theme::type::STRIP_LABEL)
+                          .with_cursor(afterhours::ui::CursorType::Pointer)
+                          .with_alignment(TextAlignment::Left)
+                          .with_click_activation(ClickActivationMode::Press)
+                          .with_debug_name(cname("composer_model")));
+            if (tbSqueezed) hanabi::a11y::set_name(modelChip.ent(), "Model");
             if (modelChip) {
                 app.modelPopoverOpen = !app.modelPopoverOpen;
                 app.composerPopoverPane = paneIndex;
@@ -10440,18 +10736,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.modelPopoverOpen = false;
             if (ownsPopovers)
                 render_model_popover(ctx, parent, app, modelChip.ent(), ownPane);
-            } else if (ownsPopovers) {
-                app.modelPopoverOpen = false;
-            }
         }
 
-        if (showAttach || showCancel) {
+        {
             // the reference's strip has no attach button: files arrive by drop and
             // paste, which hanabi also takes (AttachmentIntakeSystem). The
             // button stays because it is the one pointer path to the file
             // picker -- as a bare glyph at the strip's right, where the reference
             // keeps its own optional controls, rather than a worded pill.
-            if (showAttach) {
             auto attachButton = button(ctx, mk(rightMeta.ent(), 1),
                 ComponentConfig{}
                     .with_label("")
@@ -10471,40 +10763,52 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name(cname("composer_attach")));
             hanabi::a11y::set_name(attachButton.ent(), "Attach files");
             if (attachButton) native_pick_attachments();
-            }
-            if (showCancel) {
+            if (uploadCancelable) {
+                // A 24 icon, like every other dock action. The old 92
+                // worded pill was wider than a whole narrow pane's room,
+                // and the caption beside it already says what's uploading.
                 auto cancel = button(ctx, mk(rightMeta.ent(), 4),
                     ComponentConfig{}
-                        .with_label("Cancel upload")
-                        .with_size(ComponentSize{
-                            pixels(92),
-                            pixels(hanabi::control::kComfortableHitTarget)})
-                        .with_margin(Margin{.left = pixels(4)})
+                        .with_label("")
+                        .with_size(ComponentSize{pixels(24), pixels(24)})
+                        .with_margin(Margin{.left = pixels(6)})
                         .with_transparent_bg()
-                        .with_border(theme::border(), pixels(1.0f))
-                        .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
-                        .with_custom_text_color(theme::text_secondary())
-                        .with_font_size(theme::type::STRIP_LABEL)
+                        .with_custom_hover_bg(theme::hover_over(dockGround))
                         .with_cursor(afterhours::ui::CursorType::Pointer)
-                        .with_alignment(TextAlignment::Center)
                         .with_click_activation(ClickActivationMode::Press)
-                        .with_corner_radius(9.0f)
+                        .with_corner_radius(6.0f)
+                        .with_on_draw_fg([](RectangleType rr) {
+                            hanabi::icons::draw_at("close",
+                                                   rr.x + rr.width * 0.5f,
+                                                   rr.y + rr.height * 0.5f,
+                                                   12.0f,
+                                                   theme::text_secondary());
+                        })
                         .with_debug_name(cname("composer_upload_cancel")));
+                hanabi::a11y::set_name(cancel.ent(), "Cancel upload");
                 if (cancel) app.transfer->cancel.store(true);
             }
         }
 
-        if (showFold) {
+        if (ownPane.openSession) {
             // the reference draws its disclosure chips (Tools / Thinking /
             // Deliveries) only behind a preference and the reference has
             // them off; hanabi's tool-fold control has no such preference
             // yet and five scripts drive it, so it stays -- in the chip
             // face the rest of the strip wears, not the old outlined pill.
+            // A disclosure toggle never leaves for width; it sheds its
+            // words below the full rung, and it joins the strip once the
+            // dock stacks.
             const hanabi::fold::Mode currentFold = fold_mode();
-            auto foldChip = button(ctx, mk(rightMeta.ent(), 3),
-                strip_chip_cfg(foldText, "layers", theme::text_secondary(),
+            Entity& foldParent =
+                stripPlan.stacked ? leftMeta.ent() : rightMeta.ent();
+            auto foldChip = button(ctx, mk(foldParent, 3),
+                strip_chip_cfg(stripPlan.rung == 0 ? tbFoldText : std::string(),
+                               "layers", theme::text_secondary(),
                                cname("composer_fold"))
                     .with_margin(Margin{.left = pixels(4), .right = pixels(0)}));
+            if (stripPlan.rung != 0)
+                hanabi::a11y::set_name(foldChip.ent(), "Tools");
             if (foldChip.ent().has<afterhours::ui::HasLabel>())
                 foldChip.ent().get<afterhours::ui::HasLabel>().text_x_offset =
                     kStripChipTextX - kLabelInset;
@@ -10609,51 +10913,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                   : "Enter";
             caption = std::string(key) + (steerMode ? " to steer" : " to send");
         }
-        // What the caption wants, known before the context reading claims
-        // anything: a key hint or a brake outranks a token count, so the
-        // meter fits beside the caption rather than the other way round.
-        const bool serverSentence = noticeHere && caption == notices.visible();
-        const float captionDesired =
-            caption.empty() ? 0.0f
-            : serverSentence
-                ? std::min(theme::text_px(caption, theme::type::STRIP_LABEL) +
-                               kLabelInset,
-                           std::max(160.0f, paneW * 0.42f))
-                : theme::text_px(caption, theme::type::STRIP_LABEL) + 2.0f * kLabelInset;
-        const float captionReserve =
-            caption.empty() ? 0.0f
-                            : 10.0f + captionDesired +
-                                  (serverSentence ? 20.0f : 0.0f) +
-                                  (restoreHere && app.composerRestore.offerRetry
-                                       ? 10.0f + run_box("Retry", 6.0f)
-                                       : 0.0f);
         // Conversation size against the budget that will compact it. The
         // numerator is the provider's own count when the backend reports one
         // and a chars/4 estimate otherwise, and only the estimate wears a "~".
         // The denominator is the session's compaction budget, or the declared
         // one for a backend that reports none; with neither, the bar is absent
         // rather than filled to something invented.
-        if (!compactComposer && canSend && ownPane.openSession) {
+        if (canSend && ownPane.openSession) {
             const api::ContextUsage& usage = ownPane.openSession->context;
-            const bool counted = usage.counted();
-            const int64_t tok =
-                counted ? usage.used_tokens : estimated_tokens(*ownPane.openSession);
-            const int64_t budget = usage.has_denominator()
-                                       ? usage.budget_tokens
-                                       : app.configuredContextBudget;
+            const bool counted = tbContextCounted;
+            const int64_t tok = tbContextTok;
+            const int64_t budget = tbContextBudget;
             if (tok > 0) {
-                std::string label = counted
-                                        ? fmtutil::compact_count(tok)
-                                        : "~" + fmtutil::compact_count(tok);
-                if (budget > 0)
-                    label += " / " + fmtutil::compact_count(budget);
-                label += " tokens";
-                // A reading the server has not caught up with says so. Hiding
-                // it would present a stale number as a live one.
-                if (usage.stale) label += " \xc2\xb7 stale";
-                if (stripBudget.claim((budget > 0 ? 53.0f : 5.0f) +
-                                          run_box(label, kLabelInset),
-                                      tailReserve + captionReserve)) {
+                const std::string& label = tbContextLabel;
                 // Puffin's order, left to right: the track first, then the
                 // figure. Measured on the reference: the track is 48x5 at
                 // x=441..489 — 10px after the model label — and the figure
@@ -10709,6 +10981,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         render_context_popover(ctx, parent, app, meter.ent(), ownPane, usage,
                                                tok, budget, counted);
                 }
+                if (budget <= 0 ||
+                    stripPlan.rung < static_cast<int>(model::StripRung::BareCounts))
                 div(ctx, mk(leftMeta.ent(), 12),
                     ComponentConfig{}
                         .with_label(label)
@@ -10730,7 +11004,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 } else if (ownsPopovers) {
                     app.contextPopoverOpen = false;
                 }
-            }
         }
 
         // The status caption rides at the end of the left cluster: what is
@@ -10741,29 +11014,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             std::fprintf(stderr, "[halt] status_div pane=%d built=%d caption='%s'\n",
                          composerTarget.pane_index, caption.empty() ? 0 : 1, caption.c_str());
         if (!caption.empty()) {
-            // A notice carries the server's own sentence and can be as long
-            // as the server likes. Every other caption here is a few words and
-            // sizes to its children; a notice is bounded and ellipsised,
-            // because a caption that grows without limit pushes the Attach
-            // pill and the pickers off the right edge of the pane.
-            // The one flexible item in the row. It takes what the chips
-            // and the reserved tail left it and ellipsises there, where a
-            // children()-sized box used to take whatever it wanted and
-            // let flex resolve the contradiction by painting Send outside
-            // the pane.
-            const float captionCost = stripBudget.claim_flexible(
-                10.0f + captionDesired, 46.0f,
-                tailReserve + (serverSentence ? 20.0f : 0.0f) +
-                    (restoreHere && app.composerRestore.offerRetry
-                         ? 10.0f + run_box("Retry", 6.0f)
-                         : 0.0f));
-            if (captionCost > 0.0f)
-            div(ctx, mk(leftMeta.ent(), 11),
+            // The caption takes the room the budget left it and ellipsises
+            // there. A notice used to carry a 160 floor, which in a narrow
+            // pane was a promise the dock couldn't keep without pushing
+            // the actions off the right edge.
+            const float captionTextW = std::min(
+                theme::text_px(caption, theme::type::STRIP_LABEL) + kLabelInset,
+                std::max(0.0f, tbCaptionW - (stripPlan.stacked ? 0.0f : 10.0f) -
+                                   tbCaptionControls));
+            div(ctx, mk(captionMeta.ent(), 11),
                 ComponentConfig{}
                     .with_label(caption)
-                    .with_size(ComponentSize{pixels(captionCost - 10.0f), pixels(16)})
+                    .with_size(ComponentSize{pixels(captionTextW), pixels(16)})
                     .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_margin(Margin{.left = pixels(10)})
+                    .with_margin(Margin{.left = pixels(stripPlan.stacked ? 0 : 10)})
                     .with_transparent_bg()
                     // A brake reads at the secondary weight, not the faint
                     // one every other caption uses: the faint token is for
@@ -10781,9 +11045,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // a notice gets one: the live-status arms below (sending, uploading,
         // the send-key hint) are conditions, and dismissing a condition would
         // only hide it until the next frame put it back.
-        if (noticeHere && caption == notices.visible() &&
-            stripBudget.claim(20.0f, tailReserve)) {
-            auto dismiss = button(ctx, mk(leftMeta.ent(), 20),
+        if (noticeHere && caption == notices.visible()) {
+            auto dismiss = button(ctx, mk(captionMeta.ent(), 20),
                 ComponentConfig{}
                     .with_label(" ")
                     .with_size(ComponentSize{pixels(16), pixels(16)})
@@ -10803,10 +11066,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // conversations (api/create_outcome.h). It does not carry its own copy
         // of the send: it presses the composer's own Send, one frame later, so
         // there is one submit path and a retry cannot drift from it.
-        if (restoreHere && app.composerRestore.offerRetry &&
-            stripBudget.claim(10.0f + run_box("Retry", 6.0f), tailReserve)) {
+        if (restoreHere && app.composerRestore.offerRetry) {
             const std::string retryText = "Retry";
-            auto retry = button(ctx, mk(leftMeta.ent(), 21),
+            auto retry = button(ctx, mk(captionMeta.ent(), 21),
                 ComponentConfig{}
                     .with_label(retryText)
                     .with_size(ComponentSize{pixels(run_box(retryText, 6.0f)),
@@ -10832,10 +11094,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (hanabi::text_select::selected_text().empty() && app.chatSelectionGrace > 0 &&
             --app.chatSelectionGrace == 0)
             app.chatSelection.clear();
-        if (!app.chatSelection.empty() &&
-            stripBudget.claim(chip_cost("Add to chat"), tailReserve)) {
+        if (!app.chatSelection.empty()) {
             auto add = button(ctx, mk(leftMeta.ent(), 15),
-                strip_chip_cfg("Add to chat", "chat_bubbles", theme::text_secondary(),
+                strip_chip_cfg(tbPlainOrBelow ? "" : "Add to chat", "chat_bubbles", theme::text_secondary(),
                                cname("composer_add_selection")));
             if (add.ent().has<afterhours::ui::HasLabel>())
                 add.ent().get<afterhours::ui::HasLabel>().text_x_offset = kStripChipTextX - kLabelInset;
@@ -10855,17 +11116,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // text and easy to miss on a short run.
         if (const std::string sel = hanabi::text_select::selected_text();
             !sel.empty()) {
-            const std::string selText = std::to_string(sel.size()) + " selected";
-            if (stripBudget.claim(
-                    10.0f + theme::text_px(selText, theme::type::STRIP_LABEL) +
-                        2.0f * kLabelInset,
-                    tailReserve))
             div(ctx, mk(leftMeta.ent(), 14),
                 ComponentConfig{}
-                    .with_label(selText)
+                    .with_label(std::to_string(sel.size()) + " selected")
                     .with_size(ComponentSize{
-                        pixels(theme::text_px(selText, theme::type::STRIP_LABEL) +
-                               2.0f * kLabelInset),
+                        pixels(theme::text_px(std::to_string(sel.size()) + " selected",
+                                              theme::type::STRIP_LABEL) +
+                               kLabelInset),
                         pixels(16)})
                     .with_margin(Margin{.left = pixels(10)})
                     .with_transparent_bg()
@@ -10915,10 +11172,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The strip's tail, after the context reading: skills loaded, then the
         // plan -- the reference's order. Created here, after the caption, so they
         // follow it in the row.
-        if (stripSession && !skillsText.empty() &&
-            stripBudget.claim(chip_cost(skillsText))) {
-            {
-                const std::string& label = skillsText;
+        if (stripSession) {
+            const std::size_t skills = distinct_skills_loaded(*stripSession);
+            if (skills > 0) {
+                const std::string label = skills_chip_label(skills, fit);
                 auto skillChip = button(ctx, mk(leftMeta.ent(), 23),
                     strip_chip_cfg(label, "skills", theme::text_secondary(),
                                    cname("composer_skills")));
@@ -10933,12 +11190,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // "start" is born Sensitive -- the first message already runs under
         // the policy, permanently (the reference's bornSensitiveLabel).
         // The chip cycles off -> may ask -> start -> off.
-        if (!sensitiveText.empty() && stripBudget.claim(chip_cost(sensitiveText))) {
+        if (targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted) {
             const bool born = app.newThreadBornSensitive;
             const bool ask = !born && app.newThreadSensitiveAsk;
             const bool on = born || ask;
             auto sens = button(ctx, mk(leftMeta.ent(), 24),
-                strip_chip_cfg(sensitiveText,
+                strip_chip_cfg(tbPlainOrBelow ? ""
+                               : born ? "Sensitive: start" : ask ? "Sensitive: may ask"
+                                                               : "Sensitive: off",
                                "hand",
                                on ? theme::text_primary() : theme::text_secondary(),
                                cname("composer_sensitive")));
@@ -10965,8 +11224,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // the panel it opens (the reference's 0.8.9).
         if (stripSession) {
             const auto& changed = changes_for(*stripSession);
-            if (!changed.empty() && stripBudget.claim(chip_cost(changesText))) {
-                const std::string& label = changesText;
+            if (!changed.empty()) {
+                const auto sum = api::changes::summary(changed);
+                const std::string label = api::changes::chip_label(
+                    sum, stripPlan.rung <=
+                             static_cast<int>(model::StripRung::ChipGlyphs));
                 auto filesChip = button(ctx, mk(leftMeta.ent(), 25),
                     strip_chip_cfg(label, "layers", theme::text_secondary(),
                                    cname("composer_changes")));
@@ -10985,13 +11247,24 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.changesPopoverOpen = false;
             }
         }
-        if (!planText.empty() && stripBudget.claim(chip_cost(planText))) {
+        const bool hasPlan = stripSession && stripSession->plan &&
+                             !stripSession->plan->steps.empty();
+        const bool hasGoal = stripSession && stripSession->goal &&
+                             stripSession->goal->phase != api::GoalPhase::Cleared;
+        if (hasPlan || hasGoal) {
+            const std::string planText =
+                hasPlan ? stripSession->plan->chip_label() : std::string("Goal");
             auto planChip = button(ctx, mk(leftMeta.ent(), 24),
-                strip_chip_cfg(planText, "checklist", theme::text_secondary(),
+                strip_chip_cfg(tbSqueezed &&
+                                       planText.find(" of ") == std::string::npos
+                                   ? std::string()
+                                   : planText,
+                               "checklist", theme::text_secondary(),
                                cname("composer_plan")));
             if (planChip.ent().has<afterhours::ui::HasLabel>())
                 planChip.ent().get<afterhours::ui::HasLabel>().text_x_offset =
                     kStripChipTextX - kLabelInset;
+            if (tbSqueezed) hanabi::a11y::set_name(planChip.ent(), "Plan");
             if (planChip) {
                 app.planPopoverOpen = !app.planPopoverOpen;
                 app.composerPopoverPane = paneIndex;
@@ -11016,7 +11289,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name(cname("composer_row")));
 
-        const bool stopBeside = showStop;
+        const bool stopBeside = toolbarStop;
         const float inputRoom = paneW - 4.0f; (void)stopBeside;
         float inputW = inputRoom < 1.0f ? 1.0f : inputRoom;
 
@@ -12487,7 +12760,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label("")
                     .with_size(ComponentSize{pixels(sendW), pixels(sendH)})
-                    .with_margin(Margin{.left = pixels(6), .right = pixels(6)})
+                    .with_margin(Margin{.left = pixels(6)})
                     .with_custom_background(theme::highlight_fill())
                     .with_custom_hover_bg(theme::highlight_hover())
                     .with_custom_text_color(theme::window_bg())
@@ -12695,13 +12968,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (!r.unavailable.empty()) rowConfig = rowConfig.with_opacity(0.55f);
                 auto row = button(ctx, mk(menu.ent(), static_cast<int>(i)), rowConfig);
                 hanabi::slash_row::Slots slot;
-                // The button carries its own 16px padding on both sides;
-                // budgeting the row's full width painted every badge
-                // outside a narrow menu.
-                const float avail = std::max(0.0f, menuW - 8.0f - 32.0f - hanabi::slash_row::kPad);
-                slot.status = r.badge.empty() ? 0.0f : std::min(72.0f, avail * 0.34f);
-                slot.command = std::min({theme::text_px(command, theme::type::SM) + 16.0f,
-                                         avail * 0.48f, avail - slot.status});
+                // The content box, not the row: the button's own padding
+                // and the left pad come off first, then the badge, then
+                // the command, and the blurb takes what's left.
+                const float avail = std::max(
+                    0.0f, menuW - 8.0f - hanabi::slash_row::kRowInset -
+                              hanabi::slash_row::kPad);
+                slot.status = r.badge.empty() ? 0.0f : std::min(64.0f, avail * 0.34f);
+                slot.command = std::min(
+                    {theme::text_px(command, theme::type::SM) + 16.0f,
+                     avail * 0.48f, avail - slot.status});
                 slot.blurb = std::max(0.0f, avail - slot.command - slot.status);
                 const std::string commandName =
                     r.kind == Kind::Template ? "slash_template_" + r.name
@@ -12767,12 +13043,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (m.archived) tail += "Archived  ";
                 if (!m.space) tail += fmtutil::relative_time(m.updated_at);
                 if (m.alreadyNamed) tail += "  \xe2\x9c\x93";
-                constexpr float kTailW = 120.0f;
-                // The slash rows' own budget: the row's inset and left pad
-                // come off first, then the tail, the title takes the rest.
-                const float titleW = std::max(
-                    40.0f, menuW - 8.0f - hanabi::slash_row::kRowInset -
-                               hanabi::slash_row::kPad - kTailW);
+                // The slash rows' own budget: the button's padding and the
+                // left pad come off first, the tail keeps a share rather
+                // than a fixed 120 a narrow menu hasn't got, and the title
+                // takes the rest. No floor under the title -- a floor wider
+                // than the room is what painted the tail outside.
+                const float avail = std::max(
+                    0.0f, menuW - 8.0f - hanabi::slash_row::kRowInset -
+                              hanabi::slash_row::kPad);
+                const float kTailW = std::min(120.0f, avail * 0.40f);
+                const float titleW = std::max(0.0f, avail - kTailW);
                 div(ctx, mk(row.ent(), 1),
                     ComponentConfig{}
                         .with_label(m.title)
@@ -12838,8 +13118,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             .with_roundness(0.0f).with_render_layer(13)
                             .with_debug_name("slash_hint"));
                 };
-                hint(1, "\xe2\x86\x91\xe2\x86\x93", "move");
-                hint(2, "\xe2\x86\xa9", "choose");
+                // The three hints need roughly 200; a menu narrower than
+                // that keeps the one a person needs to leave.
+                if (menuW >= 220.0f) {
+                    hint(1, "\xe2\x86\x91\xe2\x86\x93", "move");
+                    hint(2, "\xe2\x86\xa9", "choose");
+                }
                 hint(3, "esc", "close");
             }
         }
@@ -14225,8 +14509,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 (!isLive && app) ? link_strip_h(*app, m, mkey) : 0.0f;
             // kBubblePadTop/Bot are the bubble's OWN padding, the same two
             // numbers render_bubble hands to with_padding. The old code used a
-            // single kUserPadV=14 here while the draw padded 8+9=17, so every
-            // user message measured 3px shorter than it drew.
+            // single kUserPadV=14 here while the draw padded more, so every
+            // user message measured shorter than it drew.
             // The flat label box carries 2pt either side of its line, so
             // the bubble's configured pad is 7 and the ink still sits 9
             // from the edge. Footer and link cards stack below it.
@@ -14501,8 +14785,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // them. Measured on the reference: bubble left 752, first lit pixel 765.
     static constexpr float kBubblePadX = 13.0f;   // bubble edge -> first glyph
     static constexpr float kBubbleCfgPadX = kBubblePadX - kLabelInsetX;
-    static constexpr float kBubblePadTop = 8.0f;
-    static constexpr float kBubblePadBot = 7.0f;
+    // The sheet's 9 either side of the line, read from the metrics value
+    // rather than restated. The old 8/7 were measured off a capture, and
+    // subtracting the user label box's 2 from them left both sides 3 short.
+    static constexpr float kBubblePadTop =
+        hanabi::transcript::kReference.bubble_pad_y;
+    static constexpr float kBubblePadBot =
+        hanabi::transcript::kReference.bubble_pad_y;
     // `RoundedRectangle(cornerRadius: 10)`. Confirmed on the reference: the
     // top row of the bubble is inset 6.9px from its left edge, which is the
     // chord of a radius-10 arc at half a pixel down and nothing else.

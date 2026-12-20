@@ -1,43 +1,51 @@
-# A tab dragged DOWN out of the strip and dropped on a pane moves into a pane
-# of its own beside it: the half the pointer is over decides the side -- the
-# right half splits to the right, the left half to the left (Puffin's
-# tab-to-split drop, the same split as the tab menu's). While it is held over a
-# half, that half is tinted so the reader can see where it will land.
+# A tab dragged down out of the strip and dropped in a pane's outer quarter
+# moves into a pane of its own beside it. The December resolver is more
+# precise than the old halves: the strip wins first, the panel has a 64pt
+# dead band at the top, side quarters split before top and bottom, and the
+# middle joins. While a tab is held over a quarter, the preview is exactly
+# the half its new pane would take.
+#
+# The single card runs x=296..1092, so its quarters end at 495 and 893.
+# This script drops at 950 and then 400, well inside them rather than on a
+# boundary. The old floating split-close cross is gone with the flat
+# renderer -- the reference strip has tabs and the new-tab column, with no
+# such control over either -- so merging between arms uses the split
+# toggle, the same door the other split scripts exercise.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark"}
 
 require_thread t2
 wait_frames 10
-expect_no_ui split_close
 expect_groups "t2,t6" 0 "t2"
 
-mouse_down 560 48
+# t6 is slot 1: 296 + 9 inset + 212 + 6 gap puts it at x=523.
+mouse_down 600 38
 wait_frames 2
-mouse_move 600 120
+mouse_move 700 140
 wait_frames 2
-mouse_move 900 400
+mouse_move 950 400
 wait_frames 4
-assert_ui tab_split_drop_zone hidden=false
-mouse_up 900 400
-wait_frames 20
+assert_ui tab_split_drop_zone x=694 y=20 w=398 h=732
+mouse_up 950 400
+wait_frames 30
 expect_no_ui tab_split_drop_zone
-assert_ui split_close hidden=false
 expect_groups "t2|t6" 1 "t2,t6"
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 
-# Close the split (the pane that had the keyboard keeps its tab, t6), then
-# drop on the LEFT half: the tab splits to the left.
-click_ui split_close
-wait_frames 20
-expect_no_ui split_close
+# Merge the panes (the pane that had the keyboard keeps its tab, t6), then
+# drop in the left quarter: the same tab splits to the left.
+key CTRL+BACKSLASH
+wait_frames 30
 expect_groups "t2,t6" 0 "t6"
-mouse_down 560 48
+assert_ui tab_strip x=296 w=796
+mouse_down 600 38
 wait_frames 2
 mouse_move 520 200
 wait_frames 2
 mouse_move 400 400
 wait_frames 4
-assert_ui tab_split_drop_zone hidden=false
+assert_ui tab_split_drop_zone x=296 y=20 w=398 h=732
 mouse_up 400 400
-wait_frames 20
-assert_ui split_close hidden=false
+wait_frames 30
 expect_groups "t6|t2" 0 "t6,t2"
+assert_ui pane_focus_ring x=216 y=20 w=434 h=732

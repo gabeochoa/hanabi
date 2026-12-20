@@ -410,6 +410,10 @@ static void setup_app_state() {
             }
         } else {
             app.client = api::make_client(api::Config{});
+            // Mock has no endpoint record to carry a web base, so the
+            // ordinary configured one still applies. A selected endpoint
+            // above keeps its own, empty included, and never borrows this.
+            app.webBaseUrl = cfg.web_base_url;
             if (endpointFile ||
                 choice.id != app.backendSettings.default_endpoint)
                 api::disk_cache::set_namespace("endpoint:mock", false);

@@ -1,7 +1,7 @@
 # A tab belongs to a pane, and clicking it shows it THERE -- in the pane whose
 # strip it sits in -- leaving the other pane alone.
 #
-# Each pane has its own strip over its own tabs (Puffin's tab groups), and a
+# Each pane has its own strip over its own tabs (the reference's tab groups), and a
 # thread is in one pane at a time: splitting MOVES the focused tab into a new
 # pane to the right. So "which pane did the click change" is a fact about the
 # tab, and expect_groups asserts it directly: the tabs of each pane, which
@@ -22,7 +22,10 @@ expect_no_text "Recurring: kick the pending queue every ten minutes."
 key CTRL+BACKSLASH
 wait_frames 30
 assert_ui split_right hidden=false
-assert_ui split_focus_edge x=693
+# December shell: the two groups floor the sidebar at 200, so the workspace
+# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
+# y=20, and the focused one wears the full pane ring, not a hairline edge.
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 expect_groups "t9,t1|t2" 1 "t9,t2"
 require_thread t9
 expect_text "Recurring: kick the pending queue every ten minutes."
@@ -33,7 +36,7 @@ expect_text "Reconcile this cycle's Stars payouts against the ledger"
 click_ui tab_t1
 wait_frames 30
 expect_groups "t9,t1|t2" 0 "t1,t2"
-assert_ui split_focus_edge x=280
+assert_ui pane_focus_ring x=216 y=20 w=434 h=732
 expect_text "Reconcile this cycle's Stars payouts against the ledger"
 
 # The other direction, so this is a rule and not an accident of which pane is
@@ -41,7 +44,7 @@ expect_text "Reconcile this cycle's Stars payouts against the ledger"
 # and it is the left pane that changed again.
 click 900 400
 wait_frames 10
-assert_ui split_focus_edge x=693
+assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 click_ui tab_t9
 wait_frames 30
 expect_groups "t9,t1|t2" 0 "t9,t2"
@@ -52,4 +55,5 @@ require_thread t9
 key CTRL+BACKSLASH
 wait_frames 30
 expect_groups "t9,t1,t2" 0 "t9"
-assert_ui transcript_scroll w=820
+# One group again: sidebar 280, so x=296 and 1100 - 296 - 8 = 796.
+assert_ui transcript_scroll x=296 w=796

@@ -2833,15 +2833,13 @@ struct HandleExpectLatencyCommand
         const auto reading = *watch->reading;
         std::fprintf(stderr,
                      "[latency] %s event_to_ink_us=%llu frames=%ld changed=%d "
-                     "ink_gained=%d ink_lost=%d required_direction=%s "
+                     "ink_gained=%d ink_lost=%d "
                      "required_ink=%d ink_before=%d ink_after=%d probe_us=%llu "
                      "budget_frames=%d\n",
                      label.c_str(),
                      static_cast<unsigned long long>(reading.event_to_ink_us),
                      reading.frames, reading.changed, reading.ink_gained,
-                     reading.ink_lost,
-                     hanabi::latency::ink_direction_name(watch->outcome),
-                     reading.required_ink, reading.ink_before,
+                     reading.ink_lost, reading.required_ink, reading.ink_before,
                      reading.ink_after,
                      static_cast<unsigned long long>(reading.probe_us), budget);
         hanabi::latency::mark_reported(*watch);

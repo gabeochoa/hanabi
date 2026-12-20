@@ -125,14 +125,18 @@ inline std::string summary(const Facts& f) {
     return text + " \xe2\x80\x94 " + counts + trouble(f);
 }
 
-// A stretch with wake rows -- or no steps at all -- reads as wakes, with
-// the runs as the floor: a wake the page didn't carry still happened, and
-// the run it started is the evidence. "For N subagents" is earned only
-// when every run has a wake attributed to it.
+// A stretch with wake rows reads as wakes, and it counts the wake rows
+// it actually has. The run count isn't evidence of wakes the page didn't
+// carry: a run here is a group of tool rows, so a thought between calls
+// splits one hourly run in two, and the first run in a stretch may be
+// the one the reader asked for. Flooring wakes at runs therefore told a
+// reader "Woke up 3 times" over two wake rows. A wake the page didn't
+// carry may well have happened, but nothing in these facts says so, and
+// the header shouldn't either. "For N subagents" is earned only when
+// every run has a wake attributed to it.
 inline std::string wake_header(const Facts& f) {
-    if (f.wakes == 0 && f.steps > 0) return {};
-    const int n = std::max(f.wakes, f.runs);
-    if (n == 0) return {};
+    if (f.wakes == 0) return {};
+    const int n = f.wakes;
     std::string text =
         f.runs > 0 && f.attributed_wakes >= f.runs
             ? "Woke up for " + count(n, "subagent", "subagents")

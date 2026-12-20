@@ -76,7 +76,20 @@ int main() {
         ws::Facts onlyWakes;
         onlyWakes.wakes = 3;
         CHECK(ws::line(onlyWakes) == "Woke up 3 times");
-        CHECK(ws::line(f).starts_with("Woke up 15 times"));
+        // The header counts wake rows, never runs. A run is a group of
+        // tool rows -- a thought splits one hourly run in two, and the
+        // first run may be the one the reader asked for -- so flooring
+        // wakes at runs invented wakes on screen: this stretch has 14
+        // wake rows and says 14, however many runs stand beside them.
+        CHECK(ws::line(f).starts_with("Woke up 14 times"));
+        ws::Facts split;
+        split.runs = 3; split.steps = 5; split.wakes = 2;
+        split.span_ms = 4'860'000;
+        CHECK(ws::line(split) ==
+              "Woke up 2 times across 1h 21m \xe2\x80\x94 3 runs \xc2\xb7 5 steps");
+        // No wake row, no wake sentence, even with nothing else to say.
+        ws::Facts none;
+        CHECK(ws::wake_header(none).empty());
     }
 
     if (failures == 0) std::printf("OK\n");

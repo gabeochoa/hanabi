@@ -1,6 +1,6 @@
 # Every New Thread entry point is reachable from the keyboard alone.
 #
-# The sidebar's + was skip_tabbing with no accessible name, so the one entry
+# The sidebar's New Chat glyph was skip_tabbing with no accessible name, so the one entry
 # point sitting in the sidebar could not be reached by keyboard at all while
 # the tab strip's identical + could. This walks to it with Tab and presses it,
 # and the surface it opens is the same one every other entry point opens.
@@ -11,11 +11,14 @@ wait_frames 16
 
 # The name is what a screen reader would say, and what makes the control
 # findable at all -- it had none.
-expect_text "New conversation"
+# The brand row's glyph is icon-only at 28x28, with the tooltip the
+# reference gives it as its accessible name.
+expect_text "New Chat (⌘N)"
+assert_ui sb_new_chat w=28 h=28
 
 # Reached and pressed with no pointer.
-focus_ui sb_new
-expect_focused sb_new
+focus_ui sb_new_chat
+expect_focused sb_new_chat
 enter
 wait_frames 24
 expect_text "What can I help with?"

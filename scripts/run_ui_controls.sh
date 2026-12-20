@@ -20,12 +20,18 @@
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIR="$ROOT/tests/ui_controls"
-out="$(HANABI_UI_TESTS="$DIR" bash "$ROOT/scripts/run_ui_tests.sh" 2>&1)"
+# One control is windowed by design -- the native-mode text registry
+# only exists in a real window -- so this driver runs the "all" policy
+# rather than inheriting headless-only. Skipping it quietly is how it
+# stopped running at all, and a control that never runs proves nothing.
+# A caller can still ask for headless-only, and the driver will then
+# report that control broken instead of pretending the set is whole.
+out="$(HANABI_UI_POLICY="${HANABI_UI_POLICY:-all}" HANABI_UI_TESTS="$DIR" bash "$ROOT/scripts/run_ui_tests.sh" 2>&1)"
 echo "$out" | grep -E "^  control_"
 bad=0; seen=0
 for s in "$DIR"/control_*.e2e; do
     name="$(basename "$s" .e2e)"
-    log="/tmp/hanabi_uitest_${name}.log"
+    log="${HANABI_UI_LOG_DIR:-/tmp}/hanabi_uitest_${name}.log"
     # "# control: fail <command> <line>" or "# control: pass"
     spec="$(sed -nE 's/^# control:[[:space:]]*//p' "$s" | head -1)"
     if [ -z "$spec" ]; then echo "CONTROL BROKEN: $name has no '# control:' header"; bad=1; continue; fi

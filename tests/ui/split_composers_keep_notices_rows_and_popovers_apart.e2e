@@ -3,7 +3,8 @@
 #   * a slash refusal raised in the LEFT pane stays under the left pane while
 #     the right pane's draft changes frame after frame (a shared "last draft"
 #     used to clear it every frame the two drafts differed);
-#   * a two-line draft grows the field it was typed in, and only that one;
+#   * a three-line draft grows the field it was typed in, and only that one
+#     (two lines fit the 56 resting floor, so they'd prove nothing);
 #   * the plan chip's picker opens under the pane that has a plan even though
 #     the other pane (no plan) is drawn every frame too.
 #
@@ -36,15 +37,16 @@ expect_text "Usage: /fast <on | off>"
 # The notice is the left pane's: it sits in the other composer's row.
 assert_ui composer_notice_dismiss_other hidden=false
 
-# A two-line draft in the RIGHT pane grows the right field only.
+# A three-line draft in the RIGHT pane grows the right field only:
+# 3*21 + 12 = 75 there, the 56 floor on the left.
 key SHIFT+ENTER
 wait_frames 24
 type "second line"
 key SHIFT+ENTER
-type "third line"
-key SHIFT+ENTER
-type "fourth line"
 wait_frames 24
+type "third line"
+wait_frames 24
+assert_ui composer_input_wrap h=75
 assert_ui composer_input_wrap_other h=56
 
 # The plan chip is the left pane's (t2 has the plan), and it opens from there

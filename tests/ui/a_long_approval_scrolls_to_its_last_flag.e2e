@@ -5,44 +5,48 @@
 # The body was then its own full height, so there was nothing to scroll: the
 # tail of the command was unreachable, not merely off-screen.
 #
-# The extent comes from the same spans now. At 340x620 the viewport is 177px
-# over 360px of content, so 183px of travel, and that is exactly enough to
-# bring the last row inside the viewport.
+# The extent comes from the same spans now, so the travel is exactly
+# enough to bring the last row inside the viewport.
 #
-# settings: {"window_width":340,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_ASK_DEMO=longapproval HANABI_WIN_W=340 HANABI_WIN_H=620
+# The floor is a 140pt pane: sheet 01 gives split children the larger
+# of a tenth and 140, and no sheet states a window minimum, so 140 is
+# the narrowest pane the design actually asks for. A 480 pane-group
+# fixture would prove little, while the old 340 window left 116 -- under
+# every stated floor. This fixture reaches 140 with the 34pt collapsed
+# rail in a 198 window (8 + 34 + 8 + 140 + 8) rather than a split,
+# because a split whose focused pane should be t2 draws no ask card at
+# all right now; the pane arithmetic is the split child's either way.
+# Card: 140 - 14 - 14 = 112, less 12 padding either side is 88, less
+# the scrollbar's 10 when the body scrolls is 78.
+# settings: {"window_width":198,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","sidebar_collapsed":true}
+# env: HANABI_ASK_DEMO=longapproval HANABI_WIN_W=198 HANABI_WIN_H=620
 
-# At cc889090 grapheme breaking packs the command into 18 rows, so the
-# last is _17. Break points were re-pinned at afterhours 1ac6db2: upstream 82145f9 measures text
-# by advance instead of the ink box, so the same column packs one more
-# glyph per row (16 rather than 15) and the command is 19 rows, not 20.
-# Inspected at 340x620: every row whole, nothing clipped.
 require_thread t2
 disable_animations
 
-# The viewport is 177px tall from y=300, so its bottom edge is 477. The last
-# row starts at 642 --- 165px below it, unreachable if the extent were the
-# clipped 144px the old measure reported.
-assert_ui ask_body y=300 h=177
-# The last row exists and starts BELOW the viewport's bottom edge -- its
-# exact y is the card's header height in the face in use (624 under Roboto,
-# 588 under the reference face; every row moved by that one constant).
-expect_ui_rel ask_approval_input_17 outside_below ask_body
-expect_no_text "--allow-outside-"
+# At 140 the dock toolbar stacks to two chip rows over its actions:
+# 6 + 24 + 6 + 24 + 6 + 24 + 8 = 98, sixty over the resting 38. The ask
+# budget reads that chrome, so its body gives up exactly those sixty
+# (175 - 60 = 115) while the card's top stays put.
+wait_frames 20
+expect_ui_rel composer_toolbar inside composer_bar
+# 22 rows at 78pt under a 115 viewport. The last row exists below the
+# fold, unreachable if the extent were the clipped copy.
+assert_ui ask_body y=291 h=115 w=88
+expect_ui_rel ask_approval_input_21 outside_below ask_body
+expect_no_text "--allow-outsi"
 
-mouse_move 250 400
+mouse_move 120 380
 scroll_wheel 0 -40
 wait_frames 30
 
-# 183px of travel, all of it used: the last two rows are inside the viewport
-# and the flag this approval is about can finally be read.
-expect_ui_rel ask_approval_input_17 inside ask_body
-expect_ui_rel ask_approval_input_16 inside ask_body
-expect_text "--allow-outside-"
-expect_text "--skip-reconcile-"
+# The last two rows are inside the viewport and the flag this approval
+# is about can finally be read, wrapped at the column rather than cut.
+expect_ui_rel ask_approval_input_21 inside ask_body
+expect_ui_rel ask_approval_input_20 inside ask_body
+expect_text "--allow-outsi"
+expect_text "--skip-reconc"
 
-# The first row moved the same 183px the other way, so the body scrolled
-# rather than re-laying itself out at a new height.
-# ... and out of the top: the first row is now above the viewport, so the body
-# SCROLLED rather than re-laying itself out at a new height.
+# The first row is now above the viewport, so the body SCROLLED rather
+# than re-laying itself out at a new height.
 expect_ui_rel ask_approval_input_0 above ask_body

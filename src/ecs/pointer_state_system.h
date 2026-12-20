@@ -73,9 +73,39 @@ struct PointerStateSystem : afterhours::System<UIContext<InputAction>> {
         const afterhours::EntityID want = pressed_this_frame(*ctx);
         if (want != ctx->ROOT) apply_press(want);
         if (keyPressed_ != -1 && keyPressed_ != want) apply_press(keyPressed_);
+        retire_unfocused_frame(*ctx);
     }
 
    private:
+    // afterhours_gaps.md #636: EndUIContextManager returns before its
+    // end-of-frame cleanup whenever focus is ROOT or FAKE. A disabled
+    // widget still wins hit testing and claims active_id on press, but it
+    // doesn't take focus, so releasing it left the pointer active and
+    // every later click failed hit testing's is_active(ROOT) claim.
+    //
+    // This system already runs after the post-layout UI systems, so it can
+    // do exactly the cleanup that was skipped, and only in the two states
+    // that skipped it. While the button is down an unclaimed press becomes
+    // FAKE, matching the library: a press that began on empty space mustn't
+    // be claimed by a widget the pointer reaches later. The focus set goes
+    // too, since nothing after post-layout reads it and stale ids would make
+    // a later fallback think a removed widget was still live. The text
+    // cache's public end_frame() only advances its prune generation, so
+    // calling it here can't double-run — the library didn't reach it.
+    static void retire_unfocused_frame(UIContext<InputAction>& ctx) {
+        if (ctx.focus_id != ctx.ROOT && ctx.focus_id != ctx.FAKE) return;
+        if (ctx.mouse.left_down) {
+            if (ctx.is_active(ctx.ROOT)) ctx.set_active(ctx.FAKE);
+        } else {
+            ctx.set_active(ctx.ROOT);
+        }
+        ctx.prev_focus_index = -1;
+        ctx.focused_ids.clear();
+        if (auto* cache = afterhours::EntityHelper::get_singleton_cmp<
+                afterhours::ui::TextMeasureCache>())
+            cache->end_frame();
+    }
+
     static void record_hot(const UIContext<InputAction>& ctx) {
         PointerState& state = pointer_state();
         ++state.frame;
