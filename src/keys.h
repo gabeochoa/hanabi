@@ -138,12 +138,12 @@ inline bool shortcut_pressed(hanabi::shortcuts::Shortcut shortcut) {
         if (shift_down()) raw |= hanabi::shortcuts::ShiftModifier;
         if (option_down()) raw |= hanabi::shortcuts::OptionModifier;
         if (ctrl_down()) raw |= hanabi::shortcuts::ControlModifier;
-        return pressed(shortcut.key) && shortcut.modifiers == raw;
+        return shortcut.modifiers == raw && pressed(shortcut.key);
     }
 #endif
-    // The key first: a chord whose modifiers do not match was still polled,
-    // which is what an e2e unread-press check can see.
-    return pressed(shortcut.key) && shortcut.modifiers == shortcut_modifiers();
+    // Modifiers first: a plain E isn't Export's key to poll, and polling it
+    // would make an off triage layer look as though it read the letter.
+    return shortcut.modifiers == shortcut_modifiers() && pressed(shortcut.key);
 }
 
 inline std::optional<hanabi::shortcuts::Shortcut> capture_shortcut() {

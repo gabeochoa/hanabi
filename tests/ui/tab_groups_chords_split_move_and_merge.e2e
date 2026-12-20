@@ -5,7 +5,7 @@ expect_groups "t1,t2,t3" 0 "t1"
 key CMD+ALT+BACKSLASH
 wait_frames 30
 expect_groups "t2,t3|t1" 1 "t2,t1"
-key CMD+CTRL+SHIFT+LEFT
+key CMD+CTRL+ALT+LEFT
 wait_frames 30
 expect_groups "t1|t2,t3" 0 "t1,t2"
 key CMD+CTRL+RIGHT

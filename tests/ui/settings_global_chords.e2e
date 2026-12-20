@@ -17,11 +17,14 @@ click_ui settings_global_switch_global_new_task
 wait_frames 10
 expect_text "Brings the app forward and opens a new task, whatever you were in."
 
+mouse_move 700 400
+scroll_wheel 0 -20
+wait_frames 12
 click_ui settings_chord_switch_open_palette
 wait_frames 10
 
 mouse_move 700 500
-scroll_wheel 0 -100
+scroll_wheel 0 -180
 wait_frames 12
 expect_text "Reset all to defaults"
 

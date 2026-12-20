@@ -29,6 +29,9 @@ scroll_wheel 0 -600
 wait_frames 8
 click_ui sb_settings_nav_shortcuts
 wait_frames 10
+mouse_move 700 400
+scroll_wheel 0 -24
+wait_frames 12
 click_ui settings_chord_switch_toggle_sidebar
 wait_frames 10
 click_ui tab_close

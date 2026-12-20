@@ -6,8 +6,7 @@
 require_thread t6
 wait_frames 12
 expect_text "Search Hanabi or start a session"
-expect_text "Toggle Sidebar"
-expect_text "Keyboard Shortcuts"
+expect_text "About Hanabi"
 expect_no_text "Close Kept Tab"
 key ESCAPE
 wait_frames 8

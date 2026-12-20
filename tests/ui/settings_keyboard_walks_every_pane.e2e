@@ -65,7 +65,7 @@ wait_frames 4
 key DOWN
 wait_frames 6
 # (the pane has no subtitle now; its first row says which pane is up)
-expect_text "Keyboard shortcuts"
+expect_text "Inbox triage keys"
 expect_text "Start a task from anywhere"
 
 key DOWN
