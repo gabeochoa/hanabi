@@ -9,6 +9,7 @@
 #include "disk_cache.h"
 #include "inbox_state_wire.h"
 #include "attachments.h"
+#include "element_events.h"
 #include "element_rows.h"
 #include "tool_kinds.h"
 #include "wire_envelope.h"
@@ -1404,15 +1405,24 @@ bool element_facts_from_value(const json& value, ElementFacts* out) {
     f.placement = str_or(value, "placement", "");
     if (!value.contains("element") || !value.at("element").is_string()) return false;
     f.element = value.at("element").get<std::string>();
-    if (!value.contains("projection") || !value.at("projection").is_string())
+    // A card without a projection still parses when it carries a tree (a
+    // widget once vanished whole for lacking one); with neither, there is
+    // nothing to draw and the degraded row is the honest answer.
+    if (value.contains("projection") && value.at("projection").is_string())
+        f.projection = elements::truncate_utf8(value.at("projection").get<std::string>(),
+                                                elements::kProjectionMaxBytes);
+    else if (!value.contains("tree"))
         return false;
-    f.projection = value.at("projection").get<std::string>();
     f.title = str_or(value, "title", "");
     if (!value.contains("run") || !value.at("run").is_number_unsigned()) return false;
     f.run = value.at("run").get<std::uint64_t>();
     const json& handle = obj_at(value, "artifact");
     f.artifact_id = str_or(handle, "artifact_id", "");
     f.artifact_version_id = str_or(handle, "version_id", "");
+    f.artifact_url = str_or(value, "meta_artifact_url", "");
+    // The annotated tree, kept whole. Past the byte cap it stays off the row
+    // and the projection draws, the way the reference bounds it.
+    f.tree_json = elements::tree_bytes(obj_at(value, "tree"));
     // A table's cells ride the tree's props (kt-nooi).
     f.table_text = elements::table_text_from_props(f.element, obj_at(obj_at(value, "tree"), "p"));
     // A table nested in a Card (or any container) draws its rows in place of
@@ -1664,7 +1674,34 @@ ElementSeedOutcome parse_element_state(const std::string& hello_json, Session& o
     out.elements_advertised =
         !hello.is_discarded() && capabilities_of(hello, out).has("elements_v1");
     if (hello.is_discarded()) return {};
-    return fold_element_seed(obj_at(hello, "state"), out);
+    // The viewer's own element sends, so a control answered before this
+    // attach reads as sent rather than asking again.
+    out.element_sends.clear();
+    const json& state = obj_at(hello, "state");
+    static const json kNoSends = json::array();
+    const json& sends = state.contains("element_sends") ? state.at("element_sends") : kNoSends;
+    if (sends.is_array())
+        for (const json& send : sends) {
+            Session::ElementSendRecord record{str_or(send, "instance", ""),
+                                              str_or(send, "event", ""),
+                                              str_or(send, "id", "")};
+            if (!record.instance.empty() && !record.event.empty())
+                out.element_sends.push_back(std::move(record));
+        }
+    const ElementSeedOutcome outcome = fold_element_seed(obj_at(hello, "state"), out);
+    // Each seeded send takes the revision its card stands at now, so a
+    // re-emit revives the control instead of the seed settling it forever.
+    for (auto& record : out.element_sends)
+        for (const Message& m : out.messages) {
+            if (m.kind != EventKind::Element) continue;
+            if (m.element().instance == record.instance ||
+                m.element().tree_json.find("\"i\":\"" + record.instance + "\"") !=
+                    std::string::npos) {
+                record.revision = m.element().revision;
+                break;
+            }
+        }
+    return outcome;
 }
 
 namespace {
@@ -3224,6 +3261,84 @@ Result<std::string> AgentcloudClient::rename_session(
         SessionSummary echoed;
         if (agentcloud::fold_session_renamed(msg.dump(), echoed))
             return Result<std::string>::success(echoed.title);
+    }
+}
+
+// A press on a card: an ordinary input with no text, its element event in the
+// metadata. The hello must advertise elements_v1, and its snapshot's input
+// keys settle a keyed retry that already landed -- that send journals nothing
+// new, so there would be no echo to wait for. Otherwise the durable
+// user_input echo carrying our key is the acknowledgement, an error frame is
+// the refusal, and twenty seconds of silence is unconfirmed.
+Result<std::string> AgentcloudClient::send_element_event(const std::string& session_id,
+                                                          const ElementEventRequest& request) {
+    const auto fail = [](const std::string& why) { return Result<std::string>::failure(why); };
+    if (session_id.empty() || request.instance.empty() || request.event.empty() ||
+        request.idempotency_key.empty())
+        return fail("the press does not name a control");
+    const auto& cfg = auth_.config();
+    std::string auth_err;
+    const auto token = auth_.get(&auth_err);
+    if (token.empty()) return fail(auth_err);
+    const auto qOwned = std::make_shared<FrameQueue>();
+    FrameQueue& q = *qOwned;
+    const std::string url = ws_chat_url(cfg);
+    ws_config wc{};
+    wc.url = url.c_str();
+    wc.proxy_host = cfg.proxy_host.c_str();
+    wc.proxy_port = cfg.proxy_port;
+    wc.on_text = fq_text_cb;
+    wc.on_close = fq_close_cb;
+    wc.user = &q;
+    ws_conn* conn = ws_open_owned(&wc, qOwned);
+    if (conn == nullptr) return fail("could not parse " + url);
+    struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
+    const json attach_env = {
+        {"sub", 1},
+        {"payload",
+         {{"cmd", "attach"},
+          {"session_id", session_id},
+          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+    const std::string attach_wire = attach_env.dump();
+    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+        return fail("socket closed before attach was sent");
+    const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
+    if (hello.is_discarded()) return fail("no hello for " + session_id + " (" + q.why_closed() + ")");
+    if (str_or(hello, "type", "") == "error")
+        return fail("attach refused: " + str_or(hello, "message", "(no message)"));
+    if (!agentcloud::hello_has_capability(hello.dump(), "elements_v1"))
+        return fail("this session does not accept element interactions");
+    const json& keys = obj_at(obj_at(hello, "state"), "input_keys");
+    if (keys.contains(request.idempotency_key))
+        return Result<std::string>::success(request.idempotency_key);
+    const int64_t boundary = int_or(hello, "boundary", 0);
+    json payload = json::parse(request.payload_json, nullptr, false);
+    if (!payload.is_object()) payload = json::object();
+    elements::Tap tap;
+    tap.instance = request.instance;
+    tap.event = request.event;
+    tap.payload = std::move(payload);
+    tap.revision = request.revision_seen;
+    tap.key = request.idempotency_key;
+    const json env = {{"sub", 1}, {"payload", elements::input_command(tap)}};
+    const std::string wire = env.dump();
+    if (!ws_send_text(conn, wire.data(), wire.size()))
+        return fail("socket closed before the press was sent");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    for (;;) {
+        const json msg = q.wait_for_next(deadline);
+        if (msg.is_discarded()) return fail(elements::kUnconfirmed);
+        const std::string type = str_or(msg, "type", "");
+        if (type == "error")
+            return Result<std::string>::refusal(
+                elements::refusal_reason(str_or(msg, "message", "the press was refused")));
+        if (type != "frame" || str_or(msg, "frame", "") != "durable" ||
+            int_or(msg, "seq", 0) <= boundary)
+            continue;
+        const json& e = obj_at(msg, "event");
+        if (str_or(e, "type", "") == "user_input" &&
+            str_or(e, "idempotency_key", "") == request.idempotency_key)
+            return Result<std::string>::success(request.idempotency_key);
     }
 }
 

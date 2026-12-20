@@ -253,8 +253,33 @@ class MockClient : public Client {
         static MockFolders m;
         return m;
     }
+    // The element broker and presses, in memory: a declared queue, one
+    // meta diff, and a press that confirms at once (HANABI_ELEMENTS_TREE).
+    bool supports_element_events() const override { return true; }
+    Result<std::string> send_element_event(const std::string& session_id,
+                                            const ElementEventRequest& request) override {
+        (void)session_id;
+        if (request.instance.empty() || request.event.empty())
+            return Result<std::string>::failure("element event rejected: no instance");
+        return Result<std::string>::success(request.idempotency_key);
+    }
     Result<WebReply> web_call(const std::string& method, const std::string& path,
                               const std::string& body) override {
+        if (method == "POST" && path == "/api/elements/query") {
+            const auto b = nlohmann::json::parse(body, nullptr, false);
+            const std::string id = b.is_object() ? b.value("queryId", std::string()) : "";
+            if (id == "meta.diff")
+                return Result<WebReply>::success({200, R"({"result":{"title":"Keep the annotated tree instead of flattening it","status":"needs_review","author":"ada","summary":"The card draws piece by piece now, and a nested chart no longer swallows its card."}})"});
+            if (id == "meta.task")
+                return Result<WebReply>::success({200, R"({"result":{"title":"Element renderer","status":"in_progress","owner":"ada","priority":"high"}})"});
+            if (id == "meta.session")
+                return Result<WebReply>::success({200, R"({"result":{"title":"Rollout watch","state":"running","status":"watching phase 3"}})"});
+            if (id == "meta.person")
+                return Result<WebReply>::success({200, R"({"result":{"name":"Ada Lovelace","title":"Engineer","team":"Elements"}})"});
+            if (id == "meta.artifact")
+                return Result<WebReply>::success({200, R"({"result":{"title":"Rollout report","status":"done"}})"});
+            return Result<WebReply>::success({200, R"({"result":{"diffs":[{"id":"D101","title":"Tree and ladder","state":"landed","pct":100},{"id":"D102","title":"Table grid","state":"in review","pct":70},{"id":"D103","title":"Chart marks","state":"building","pct":35}]}})"});
+        }
         using nlohmann::json;
         std::lock_guard<std::mutex> lk(overlay_mu());
         MockFolders& m = seeded_web_store();
@@ -3012,7 +3037,7 @@ class MockClient : public Client {
         "HANABI_MODEL_DEMO",       "HANABI_COMPACT_DEMO",
         "HANABI_ARTIFACT_DEMO",    "HANABI_MOCK_ARTIFACT_FAIL_ONCE",
         "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
-        "HANABI_ELEMENTS_DEMO", "HANABI_ELEMENTS_KINDS", "HANABI_ELEMENTS_CHART",
+        "HANABI_ELEMENTS_DEMO", "HANABI_ELEMENTS_KINDS", "HANABI_ELEMENTS_CHART", "HANABI_ELEMENTS_TREE",
         "HANABI_MOCK_SNOOZES",     "HANABI_MOCK_INBOX_GET", "HANABI_MOCK_INBOX_POST",
         "HANABI_MOCK_ROW_CLOCKS",    "HANABI_MOCK_JOURNAL",
         "HANABI_MOCK_PAGE_DELAY_MS", "HANABI_MOCK_OPEN_FAIL_ONCE",
@@ -4602,7 +4627,7 @@ class MockClient : public Client {
                 // e2e goes red (projection below deliberately differs).
                 ElementFacts empty; empty.instance = "blitz-empty"; empty.revision = 1; empty.placement = "inline";
                 empty.element = "std/EmptyState"; empty.title = "Inbox zero"; empty.projection = "nothing here";
-                empty.table_text = elements::native_text_from_tree("std/EmptyState", nlohmann::json{{"p", {{"title", "All caught up"}, {"message", "No new items"}}}}); empty.run = 1;
+                empty.table_text = elements::native_text_from_tree("std/EmptyState", nlohmann::json{{"p", {{"title", "All caught up"}, {"description", "No new items"}}}}); empty.run = 1;
                 elements::fold_element(s.messages, empty, 11, hrs_ago(1));
                 ElementFacts crumbs; crumbs.instance = "blitz-crumbs"; crumbs.revision = 1; crumbs.placement = "inline";
                 crumbs.element = "std/Breadcrumbs"; crumbs.title = "Trail"; crumbs.projection = "3 crumbs";
@@ -4610,7 +4635,7 @@ class MockClient : public Client {
                 elements::fold_element(s.messages, crumbs, 12, hrs_ago(1));
                 ElementFacts sw; sw.instance = "blitz-switch"; sw.revision = 1; sw.placement = "inline";
                 sw.element = "std/Switch"; sw.title = "Prefs"; sw.projection = "toggle";
-                sw.table_text = elements::native_text_from_tree("std/Switch", nlohmann::json{{"p", {{"label", "Alerts"}, {"checked", true}}}}); sw.run = 1;
+                sw.table_text = elements::native_text_from_tree("std/Switch", nlohmann::json{{"p", {{"label", "Alerts"}, {"on", true}}}}); sw.run = 1;
                 elements::fold_element(s.messages, sw, 13, hrs_ago(1));
                 // std/Chart from rows+encoding (the data layer), only
                 // under HANABI_ELEMENTS_CHART so the kinds rows above keep
@@ -4636,6 +4661,78 @@ class MockClient : public Client {
             card.artifact_version_id = "v1";
             card.run = 1;
             elements::fold_element(s.messages, card, 8, hrs_ago(1));
+            v.push_back(std::move(s));
+        }
+
+
+        // Annotated element trees, one screen per value, so each e2e can
+        // screenshot what it asserts. The trees are wire-shaped -- own text,
+        // a layout for a kind Hanabi does not claim, live rows -- because
+        // that is the whole point of keeping them.
+        if (const char* tr = std::getenv("HANABI_ELEMENTS_TREE"); tr != nullptr && *tr) {
+            const std::string which = tr;
+            Session s;
+            s.summary = calm("relementtree", "annotated element cards", hrs_ago(1),
+                             "active", ThreadState::Unknown, "element tree fixture");
+            s.messages = {{"t1", Role::User, "show me the card", hrs_ago(2), ""}};
+            s.elements_advertised = true;
+            s.access = SessionAccess::Owner;
+            const auto add = [&](const char* instance, const char* kind, const char* tree,
+                                 std::uint64_t seq) {
+                ElementFacts f;
+                f.instance = instance; f.revision = 1; f.placement = "inline";
+                f.element = kind; f.projection = "projection the tree should replace";
+                f.run = 1; f.tree_json = elements::tree_bytes(nlohmann::json::parse(tree));
+                elements::fold_element(s.messages, f, seq, hrs_ago(1));
+            };
+            if (which == "card") {
+                add("rollout", "std/Card", R"JSON({"t":"std/Card","i":"rollout","o":"Rollout","p":{"title":"Rollout","subtitle":"orchestrator 2026-10-16","info":"Phase 3 waits on CI."},"c":[
+                  {"t":"std/Progress","o":"Phase 3 of 3: 80%","p":{"label":"Phase 3 of 3","value":80}},
+                  {"t":"std/KeyValue","o":"Region atn","p":{"pairs":[["Region","atn"],["Owner","paul"],["Started","2026-10-16"]]}},
+                  {"t":"std/Callout","o":"Heads up","p":{"tone":"warning","title":"Heads up"},"c":["Two diffs have waited on CI for more than an hour."]},
+                  {"t":"std/Switch","i":"wrap","o":"Wrap","a":true,"p":{"label":"Wrap","on":false}},
+                  {"t":"std/Table","o":"Table: 3 rows","p":{"cols":["Stage","State"],"rows":[["canary","shipped"],["10%","shipped"],["100%","queued"]]}},
+                  {"t":"std/Text","o":"Next check in 10 minutes.","c":["Next check in 10 minutes."]},
+                  {"t":"std/Actions","i":"rollout-actions","o":"Advance","a":true,"p":{"buttons":[{"id":"advance","label":"Advance phase","tone":"primary"},{"id":"hold","label":"Hold"}]}}
+                ]})JSON", 3);
+            } else if (which == "table") {
+                add("audit", "std/Card", R"JSON({"t":"std/Card","i":"audit","o":"Queue audit","p":{"title":"Queue audit","subtitle":"figures, formats and tools"},"c":[
+                  {"t":"std/Table","i":"audit-table","o":"Table: 6 rows","p":{"caption":"By region","cols":["Region","Jobs","Share","Change","Revenue","p","Trend"],"formats":["text","compact","percent","delta","usd","pvalue","sparkline"],"sortable":true,"filter":true,"copy":true,"totals":true,"pageSize":4,"rows":[
+                    ["atn",1240000,0.42,1204,98400,0.004,[3,5,4,8,7,9]],
+                    ["prn",860000,0.29,-340,61100,0.13,[8,7,7,5,6,5]],
+                    ["frc",410000,0.14,95,29800,0.0004,[2,3,3,4,4,5]],
+                    [{"text":"D123456","href":"https://www.internalfb.com/diff/D123456"},220000,0.08,12,14200,0.42,[4,4,5,4,5,5]],
+                    ["lhr",130000,0.05,-18,9100,0.9,[5,4,4,4,3,3]],
+                    ["sin",60000,0.02,4,4300,0.07,[1,2,2,3,3,3]]]}},
+                  {"t":"std/Steps","o":"Steps","p":{"title":"Run","steps":[
+                    {"label":"Build","status":"completed","durationMs":192000},
+                    {"label":"Unit tests","status":"completed","detail":"187 of 187 green","durationMs":480},
+                    {"label":"Screenshots","status":"in_progress","detail":"four screens"},
+                    {"label":"Land","status":"pending"}]}}
+                ]})JSON", 3);
+            } else if (which == "chart") {
+                add("charts", "std/Card", R"JSON({"t":"std/Card","i":"charts","o":"Charts","p":{"title":"Queue depth"},"c":[
+                  {"t":"std/Chart","o":"Chart","p":{"title":"Depth by queue","kind":"bar","categories":["Mon","Tue","Wed","Thu","Fri"],"series":[{"name":"deletions","values":[4,7,5,9,6]},{"name":"exports","values":[1,3,2,4,5]}],"references":[{"value":8,"label":"budget"}],"yLabel":"jobs"}},
+                  {"t":"std/Chart","o":"Chart","p":{"title":"Share of work","kind":"donut","segments":[{"label":"trees","value":42},{"label":"tables","value":28},{"label":"charts","value":18},{"label":"live","value":12}]}}
+                ]})JSON", 3);
+            } else if (which == "live") {
+                add("queue", "std/Card", R"JSON({"t":"std/Card","i":"queue","o":"Live","p":{"title":"Live queue"},"c":[
+                  {"t":"std/Query","o":"Live query","p":{"declared":"design_review.queue","each":"diffs","key":"id","empty":"Nothing here."},"c":[
+                    {"t":"std/Card","o":"{row.title}","p":{"title":"{row.id}  {row.title}","subtitle":"{row.state}"},"c":[
+                      {"t":"std/Progress","o":"progress","p":{"label":"Progress","value":"{row.pct}"}}]}]},
+                  {"t":"meta/Diff","o":"D123456","p":{"id":"D123456","title":"the agent's stale title"}}
+                ]})JSON", 3);
+            } else {
+                // Ladder: an unknown kind with a filled layout, a fallen
+                // control, and the one door.
+                add("widget", "std/Card", R"JSON({"t":"std/Card","i":"widget","o":"Widget","p":{"title":"From a collection Hanabi has never heard of"},"c":[
+                  {"t":"acme/Gauge","o":"Gauge at 62","lp":true,"a":true,
+                   "l":{"t":"std/Stack","c":[{"t":"std/Heading","o":"Capacity","p":{"level":3},"c":["Capacity"]},{"t":"std/Progress","o":"62%","p":{"label":"Used","value":62}},{"t":"std/Children"}]},
+                   "c":[{"t":"std/Text","o":"The real child, standing at the mark.","c":["The real child, standing at the mark."]}]},
+                  {"t":"acme/Mystery","o":"Its own text still reads, and its children still climb.","c":[
+                    {"t":"std/Badge","o":"nested","p":{"tone":"ok"},"c":["nested badge"]}]}
+                ]})JSON", 3);
+            }
             v.push_back(std::move(s));
         }
 

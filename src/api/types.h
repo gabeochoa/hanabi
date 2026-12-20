@@ -106,6 +106,16 @@ struct ElementFacts {
     // inline series, rows+encoding, or segments; empty when the emit
     // carried no drawable chart and the text lines are all there is.
     std::string chart_source;
+    // The annotated tree the server journaled with the card, as its JSON
+    // bytes (api/element_tree.h), capped at parse time. Empty for a card
+    // journaled before annotations, one past the cap, and every fixture
+    // built by hand -- those keep the projection reading above. Kept as
+    // bytes rather than structs so the disk cache, equality and the plan
+    // cache's hash all read the same thing the wire sent.
+    std::string tree_json;
+    // A saved artifact's viewer address, when the emit carried one. The
+    // web door points there instead of at the session.
+    std::string artifact_url;
 
     [[nodiscard]] bool present() const { return !instance.empty(); }
     bool operator==(const ElementFacts&) const = default;
@@ -1020,6 +1030,18 @@ struct Session {
     bool capabilities_advertised = false;
     std::vector<std::string> capabilities;
     std::vector<std::string> connection_capabilities;
+    // The element events this viewer already sent in the session, as the
+    // attach reported them (instance, event, the payload's id when it named
+    // one), newest last. A control answered before this attach -- on another
+    // device, or before a relaunch -- reads as sent from here.
+    struct ElementSendRecord {
+        std::string instance;
+        std::string event;
+        std::string id;
+        std::uint64_t revision = 0;
+        bool operator==(const ElementSendRecord&) const = default;
+    };
+    std::vector<ElementSendRecord> element_sends;
     // The compaction owed, from the attach (see PendingCompaction).
     std::optional<PendingCompaction> pending_compaction;
     // Every idempotency key a `compact` on this session already carried ->

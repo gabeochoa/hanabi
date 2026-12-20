@@ -12,6 +12,7 @@
 #include <vector>
 #include "../../vendor/nlohmann/json.hpp"
 #include "element_chart.h"
+#include "element_tree.h"
 namespace api::elements {
 inline std::string kind_str(const nlohmann::json& v) {
     if (v.is_string()) return v.get<std::string>();
@@ -52,6 +53,12 @@ inline std::vector<std::string> kind_children_text(const nlohmann::json& tree) {
         for (auto& c: tree["c"]) { auto s=kind_child_text(c); if(!s.empty()) out.push_back(s); if(out.size()>=50) break; }
     return out;
 }
+inline std::string kind_words(const nlohmann::json& tree) {
+    std::string out;
+    if (tree.is_object() && tree.contains("c") && tree["c"].is_array())
+        for (const auto& c : tree["c"]) if (c.is_string()) out += c.get<std::string>();
+    return out;
+}
 struct NativeKind { std::string text; std::string tone; std::string chart_source; };
 inline NativeKind native_from_tree(const std::string& el, const nlohmann::json& tree) {
     NativeKind r; if (!tree.is_object()) return r;
@@ -87,21 +94,26 @@ inline NativeKind native_from_tree(const std::string& el, const nlohmann::json& 
         for(auto& k: kids) r.text+="\n"+k; return r;
     }
     if (el=="std/Tabs") {
-        // children are PageTab-like nodes with p.label/id, or p.tabs array
+        // The wire says `options` ([{id, label}]), not `tabs`: the old parser
+        // read a prop no emit carries and could not fire on a real card.
         std::vector<std::string> labels;
-        if(tree.contains("c")&&tree["c"].is_array()) for(auto& c: tree["c"]) { auto l=kind_prop(c.contains("p")?c["p"]:nlohmann::json::object(),"label","title"); if(!l.empty()) labels.push_back(l); }
-        if(labels.empty()&&p.is_object()&&p.contains("tabs")&&p["tabs"].is_array()) for(auto& t: p["tabs"]) { auto l=kind_prop(t,"label","title"); if(!l.empty()) labels.push_back(l); }
+        if(p.is_object()&&p.contains("options")&&p["options"].is_array()) for(auto& t: p["options"]) { auto l=kind_prop(t,"label","id"); if(!l.empty()) labels.push_back(l); }
         if(labels.empty()) return r;
-        r.text="["+labels[0]+"]"; for(size_t i=1;i<labels.size();++i) r.text+=" | "+labels[i];
+        const std::string chosen=kind_prop(p,"default");
+        std::size_t at=0;
+        if(!chosen.empty()) for(std::size_t i=0;i<p["options"].size()&&i<labels.size();++i) if(kind_prop(p["options"][i],"id")==chosen) at=i;
+        for(std::size_t i=0;i<labels.size();++i){ if(i) r.text+=" | "; r.text+= i==at ? "["+labels[i]+"]" : labels[i]; }
         for(auto& k: kids) r.text+="\n"+k; return r;
     }
     if (el=="std/Grid") {
-        if(kids.empty()) return r; int cols=2; if(p.is_object()&&p.contains("columns")&&p["columns"].is_number_integer()) cols=(int)p["columns"].get<long long>(); if(cols<1) cols=1; if(cols>6) cols=6;
+        if(kids.empty()) return r; int cols=(int)clamp_int(p.is_object()&&p.contains("columns")?p["columns"]:nlohmann::json(),1,4,2);
         for(size_t i=0;i<kids.size();i+=cols){ if(i) r.text+="\n"; for(int j=0;j<cols&&i+j<kids.size();++j){ if(j) r.text+=" | "; r.text+=kids[i+j]; } } return r;
     }
     if (el=="std/Timer") {
-        auto label=kind_prop(p,"label","title"); auto val=kind_prop(p,"endsAt","deadline"); if(val.empty()) val=kind_prop(p,"seconds","duration");
-        if(label.empty()&&val.empty()) return r; r.text="\xe2\x8f\xb1 "+label+(val.empty()?"":" \xe2\x80\x94 "+val); return r;
+        // startedAt/endedAt are the wire; endsAt/seconds never were. The
+        // annotated renderer ticks this clock; the text reading names it.
+        auto label=kind_prop(p,"label"); auto started=kind_prop(p,"startedAt"); auto ended=kind_prop(p,"endedAt");
+        if(started.empty()) return r; r.text="\xe2\x8f\xb1 "+(label.empty()?started:label+" \xc2\xb7 "+started)+(ended.empty()?"":" \xe2\x80\x93 "+ended); return r;
     }
     if (el=="std/Chart") {
         // Data as lines (values readable) AND a plot: the converter
@@ -115,12 +127,8 @@ inline NativeKind native_from_tree(const std::string& el, const nlohmann::json& 
         return r;
     }
     if (el=="std/Query") {
-        // Live rows (std.data / GraphQL, b7d2981d): the host that runs the
-        // query stamps one child per row into this tree (or re-emits the
-        // children as their own elements); Hanabi has no client query
-        // channel to run graphql/data itself -- see the bank README for
-        // the seam. What draws here is the query's own description plus
-        // any stamped children the tree already carries.
+        // The text reading only: an annotated Query runs through the broker
+        // in the renderer. A row without annotations keeps this description.
         std::string src=kind_prop(p,"declared");
         if(src.empty()&&p.is_object()&&p.contains("data")&&p["data"].is_object()) {
             auto eng=kind_prop(p["data"],"engine"); src=eng;
@@ -142,43 +150,44 @@ inline NativeKind native_from_tree(const std::string& el, const nlohmann::json& 
     // Dialog, SelectableCards, ClickableCard, Toolbar, Menu, Popover, Delta)
     // are documented divergences in the bank README, not built here.
     if (el=="std/EmptyState") {
-        auto title=kind_prop(p,"title","heading"); auto msg=kind_prop(p,"message","description"); if(title.empty()) title=msg, msg="";
+        auto title=kind_prop(p,"title","heading"); auto msg=kind_prop(p,"description"); if(title.empty()) title=msg, msg="";
         if(title.empty()&&!kids.empty()) title=kids[0];
         if(title.empty()) return r; r.text=title; if(!msg.empty()) r.text+="\n"+msg;
         for(auto& k: kids) if(k!=title) r.text+="\n"+k; return r;
     }
     if (el=="std/Quote") {
-        auto text=kind_prop(p,"text","quote"); auto by=kind_prop(p,"author","source"); auto cite=kind_prop(p,"citation");
-        if(text.empty()&&!kids.empty()) text=kids[0]; if(text.empty()) return r;
-        r.text="\xe2\x80\x9c"+text+"\xe2\x80\x9d"; if(!by.empty()) r.text+="\n\xe2\x80\x94 "+by+(cite.empty()?"":" ("+cite+")"); return r;
+        // The words are string children; `cite` attributes them.
+        auto text=kind_words(tree); auto cite=kind_prop(p,"cite");
+        if(text.empty()) return r;
+        r.text="\xe2\x80\x9c"+text+"\xe2\x80\x9d"; if(!cite.empty()) r.text+="\n\xe2\x80\x94 "+cite; return r;
     }
     if (el=="std/Kbd") {
-        std::vector<std::string> keys;
-        if(p.is_object()&&p.contains("keys")) keys=kind_tags(p["keys"]);
-        if(keys.empty()&&p.is_object()&&p.contains("shortcuts")&&p["shortcuts"].is_array()) for(auto& s:p["shortcuts"]) { auto k=kind_prop(s,"keys","key"); if(!k.empty()) keys.push_back(k); }
-        auto single=kind_prop(p,"key","shortcut"); if(single.empty()) single=kind_prop(p,"label"); if(keys.empty()&&!single.empty()) keys.push_back(single);
-        if(keys.empty()) return r; r.text="["+keys[0]+"]"; for(size_t i=1;i<keys.size();++i) r.text+=" + ["+keys[i]+"]"; return r;
+        // keys is one string joined with +: "mod+k".
+        const std::string keys=kind_prop(p,"keys"); if(keys.empty()) return r;
+        std::string cur; bool first=true;
+        const auto flush=[&]{ if(cur.empty()) return; if(!first) r.text+=" + "; first=false; r.text+="["+(cur=="mod"?"\xe2\x8c\x98":cur)+"]"; cur.clear(); };
+        for(char c: keys){ if(c=='+') flush(); else cur+=c; } flush();
+        return r;
     }
     if (el=="std/Facts"||el=="std/Tokens") {
-        std::string out=kind_prop(p,"title"); bool any=false;
-        auto add=[&](const std::string& l,const std::string& v){ if(l.empty()||v.empty()) return; if(!out.empty()) out+="\n"; out+=l+": "+v; any=true; };
-        const char* arrKey = el=="std/Facts"?"facts":"tokens";
-        if(p.is_object()&&p.contains(arrKey)&&p[arrKey].is_array()) for(auto& f:p[arrKey]) add(kind_prop(f,"label","name"),kind_prop(f,"value","text"));
-        else if(p.is_object()&&p.contains(arrKey)&&p[arrKey].is_object()) for(auto& [k,v]:p[arrKey].items()) add(k,kind_str(v));
-        else if(p.is_object()&&p.contains("items")&&p["items"].is_array()) for(auto& f:p["items"]) add(kind_prop(f,"label","name"),kind_prop(f,"value","text"));
-        if(!any) return r; r.text=out; return r;
+        // Items are {label, icon, href} and {label, color, icon}. No item
+        // carries a `value`, so requiring one made both parsers dead.
+        if(!p.is_object()||!p.contains("items")||!p["items"].is_array()) return r;
+        for(auto& f:p["items"]){ auto l=kind_prop(f,"label"); if(l.empty()) continue; if(!r.text.empty()) r.text+= el=="std/Facts" ? " \xc2\xb7 " : " "; r.text+= el=="std/Facts" ? l : "("+l+")"; }
+        return r;
     }
     if (el=="std/Spinner") { auto l=kind_prop(p,"label","text"); r.text="\xe2\x97\x8c "+(l.empty()?"Loading\xe2\x80\xa6":l); return r; }
     if (el=="std/Skeleton") {
-        int lines=3; if(p.is_object()&&p.contains("lines")&&p["lines"].is_number_integer()) lines=(int)p["lines"].get<long long>(); if(p.is_object()&&p.contains("rows")&&p["rows"].is_number_integer()) lines=(int)p["rows"].get<long long>(); if(lines<1)lines=1; if(lines>12)lines=12;
+        const std::string shape=kind_prop(p,"shape");
+        const int lines=shape=="table"?5:shape=="card"?4:1;
         for(int i=0;i<lines;++i){ if(i) r.text+="\n"; r.text+= i%3==2?"\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88":"\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88"; } return r;
     }
     if (el=="std/AvatarGroup") {
         std::vector<std::string> names;
         const char* keysArr[3]={"people","members","items"};
-        if(p.is_object()) for(auto* kk:keysArr) if(p.contains(kk)&&p[kk].is_array()) for(auto& a:p[kk]) { auto n=kind_prop(a,"name","label"); if(n.empty()) n=kind_str(a); if(!n.empty()) names.push_back(n); }
+        if(p.is_object()) for(auto* kk:keysArr) if(p.contains(kk)&&p[kk].is_array()) for(auto& a:p[kk]) { auto n=kind_prop(a,"name","unix"); if(n.empty()) n=kind_str(a); if(!n.empty()) names.push_back(n); }
         if(names.empty()) names=kids; if(names.empty()) return r;
-        int maxShow=5; if(p.is_object()&&p.contains("max")&&p["max"].is_number_integer()) maxShow=(int)p["max"].get<long long>(); if(maxShow<1)maxShow=1;
+        int maxShow=(int)clamp_int(p.is_object()&&p.contains("max")?p["max"]:nlohmann::json(),1,10,5);
         for(size_t i=0;i<names.size()&&i<(size_t)maxShow;++i){ if(i) r.text+=" "; std::string ini; { std::string w; for(char c:names[i]){ if(c==' '){ if(!w.empty()) ini+=w[0]; w.clear(); } else w+=c; } if(!w.empty()) ini+=w[0]; if(ini.size()>2) ini.resize(2); for(auto& ch:ini) if(ch>='a'&&ch<='z') ch-=32; } r.text+="("+ini+")"; }
         if(names.size()>(size_t)maxShow) r.text+=" +"+std::to_string(names.size()-maxShow); return r;
     }
@@ -190,12 +199,12 @@ inline NativeKind native_from_tree(const std::string& el, const nlohmann::json& 
     }
     if (el=="std/Switch") {
         auto label=kind_prop(p,"label","title"); if(label.empty()) return r;
-        bool on=false; bool has=false; if(p.is_object()) for(const char* k:{"checked","on","enabled","value"}) if(p.contains(k)&&p[k].is_boolean()){ on=p[k].get<bool>(); has=true; break; }
+        bool on=false; bool has=false; if(p.is_object()) for(const char* k:{"on"}) if(p.contains(k)&&p[k].is_boolean()){ on=p[k].get<bool>(); has=true; break; }
         r.text=label+(has?(on?" [on]":" [off]"):""); auto d=kind_prop(p,"description"); if(!d.empty()) r.text+=" \xe2\x80\x94 "+d; return r;
     }
     if (el=="std/Person") {
-        auto name=kind_prop(p,"name","label"); if(name.empty()&&!kids.empty()) name=kids[0]; if(name.empty()) return r;
-        auto sub=kind_prop(p,"subtitle","role"); auto mail=kind_prop(p,"email","meta"); r.text=name; if(!sub.empty()) r.text+=" \xe2\x80\x94 "+sub; if(!mail.empty()) r.text+=" ("+mail+")"; return r;
+        auto name=kind_prop(p,"name","unix"); if(name.empty()) return r;
+        auto detail=kind_prop(p,"detail"); r.text=name; if(!detail.empty()) r.text+=" \xc2\xb7 "+detail; return r;
     }
     if (el=="std/Sources") {
         if(!p.is_object()||!p.contains("items")||!p["items"].is_array()) { if(kids.empty()) return r; r.text=kids[0]; for(size_t i=1;i<kids.size();++i) r.text+="\n"+kids[i]; return r; }
@@ -203,10 +212,11 @@ inline NativeKind native_from_tree(const std::string& el, const nlohmann::json& 
     }
     if (el=="std/Icon") { auto n=kind_prop(p,"name","icon"); if(n.empty()) return r; auto l=kind_prop(p,"label"); r.text="\xe2\x97\x86 "+n+(l.empty()?"":" \xe2\x80\x94 "+l); return r; }
     if (el=="std/Code") {
-        auto code=kind_prop(p,"code","text"); auto lang=kind_prop(p,"language","lang"); if(code.empty()) return r; r.text=(lang.empty()?"":lang+"\n")+code; return r;
+        // The wire says `source`, with `title` heading it.
+        auto code=kind_prop(p,"source"); auto title=kind_prop(p,"title"); if(code.empty()) return r; r.text=(title.empty()?"":title+"\n")+code; return r;
     }
     if (el=="std/Artifact") {
-        auto name=kind_prop(p,"title","name"); auto file=kind_prop(p,"file","filename"); if(name.empty()&&file.empty()) return r; r.text=name+(file.empty()?"":" \xe2\x80\x94 "+file); return r;
+        auto name=kind_prop(p,"title"); auto file=kind_prop(p,"caption"); if(name.empty()&&file.empty()) return r; r.text=name+(file.empty()?"":" \xe2\x80\x94 "+file); return r;
     }
     return r;
 }

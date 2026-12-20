@@ -163,6 +163,9 @@ class AgentcloudClient : public Client {
     bool supports_web_routes() const override { return supports_inbox_state(); }
     Result<WebReply> web_call(const std::string& method, const std::string& path,
                               const std::string& body) override;
+    bool supports_element_events() const override { return ready(); }
+    Result<std::string> send_element_event(const std::string& session_id,
+                                           const ElementEventRequest& request) override;
     Result<bool> refile_session(const std::string& session_id,
                                 const std::string& space_id) override;
     Result<nlohmann::json> graphql(const std::string& body) override;

@@ -642,17 +642,22 @@ static void test_a_malformed_element_frame_is_the_degraded_row_at_its_seq() {
         "]}";
     const auto out = parse_page_frames(reply);
     CHECK(out.size() == 6);
-    for (std::size_t i = 0; i < 5; ++i) {
+    // The long instance is a coordinate, kept whole: it parses now.
+    for (std::size_t i : {0u, 1u, 3u, 4u}) {
         CHECK(out[i].kind == api::EventKind::Unsupported);
         CHECK(out[i].subtitle == "element_emitted");
         CHECK(out[i].id == std::to_string(i + 1));
     }
+    CHECK(out[2].kind == api::EventKind::Element);
+    CHECK(out[2].element().instance == long_instance);
     CHECK(out[5].kind == api::EventKind::Element);
     CHECK(out[5].text == "ok");
     const std::string huge(16 * 1024 + 1, 'p');
     const auto big = parse_page_frames("{\"type\":\"page\",\"frames\":[" +
                                        element_frame(7, "big", 1, huge.c_str()) + "]}");
-    CHECK(big.size() == 1 && big[0].kind == api::EventKind::Unsupported);
+    // An oversized projection truncates; the card still stands.
+    CHECK(big.size() == 1 && big[0].kind == api::EventKind::Element);
+    CHECK(big[0].element().projection.size() == 16 * 1024);
     const auto sparse = parse_page_frames(R"({"type":"page","frames":[
       {"seq":8,"event":{"type":"element_emitted","element":{"instance":"bare","revision":1,"placement":"inline","element":"std/Note","projection":"","run":0}}},
       {"seq":9,"event":{"type":"element_emitted","element":{"instance":"runless","revision":1,"placement":"inline","element":"std/Note","projection":"x"}}}

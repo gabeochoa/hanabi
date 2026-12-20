@@ -1,0 +1,12 @@
+# Annotated element trees draw piece by piece (the reference). Regression:
+# flatten the tree at parse again, or plan only the root, and the nested
+# pieces below go back to one projection line.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ELEMENTS_TREE=chart HANABI_OPEN=relementtree
+require_thread relementtree
+expect_text "Depth by queue"
+expect_text "deletions"
+expect_text "exports"
+expect_text "Share of work"
+expect_text "trees"
+screenshot /tmp/hanabi_element_chart.png

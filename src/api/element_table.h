@@ -9,8 +9,10 @@
 // way the reference bounds them: at most kRowCap rows and kColCap columns,
 // kCellCap bytes a cell; anything past a cap is dropped and an ellipsis line
 // says so. The emit's own `maxRows` holds rows back and says how many. Cells
-// are scalars -- strings, numbers, booleans, null; anything else is not a
-// table this client draws, and the row falls back to the projection.
+// are scalars, an object carrying its words in `text` (a link, a badge, a
+// person, a two-line cell), or an array of numbers (an interval, a
+// sparkline); anything else is not a table this client draws, and the row
+// falls back to the projection. One link cell used to lose the whole table.
 
 #include <optional>
 #include <string>
@@ -18,12 +20,13 @@
 #include <vector>
 
 #include "../../vendor/nlohmann/json.hpp"
+#include "element_tree.h"
 
 namespace api::elements {
 
 inline constexpr const char* kTableElement = "std/Table";
-inline constexpr std::size_t kRowCap = 200;
-inline constexpr std::size_t kColCap = 20;
+inline constexpr std::size_t kRowCap = 500;
+inline constexpr std::size_t kColCap = 40;
 inline constexpr std::size_t kCellCap = 2000;
 
 struct Table {
@@ -42,6 +45,22 @@ inline bool cell_text(const nlohmann::json& v, std::string* out, bool* truncated
     else if (v.is_number_float()) {
         *out = v.dump();
     } else if (v.is_null()) out->clear();
+    else if (v.is_object() && v.contains("text") && v["text"].is_string()) {
+        *out = v["text"].get<std::string>();
+        if (v.contains("description") && v["description"].is_string() &&
+            !v["description"].get_ref<const std::string&>().empty())
+            *out += " \xe2\x80\x94 " + v["description"].get<std::string>();
+    } else if (v.is_array()) {
+        *out = "[";
+        bool first = true;
+        for (const auto& item : v) {
+            if (!item.is_number()) return false;
+            if (!first) *out += ", ";
+            first = false;
+            *out += item.dump();
+        }
+        *out += "]";
+    }
     else return false;
     for (char& c : *out)
         if (c == '\n' || c == '\r' || c == '\t') c = ' ';
@@ -62,8 +81,8 @@ inline std::optional<Table> table_from_props(const nlohmann::json& p) {
     const auto& rawRows = p["rows"];
     Table t;
     std::size_t printable = rawRows.size();
-    if (p.contains("maxRows") && p["maxRows"].is_number_integer()) {
-        const long long cap = p["maxRows"].get<long long>();
+    if (p.contains("maxRows")) {
+        const long long cap = clamp_int(p["maxRows"], 0, 100000, 0);
         if (cap > 0 && rawRows.size() > static_cast<std::size_t>(cap)) {
             t.heldBack = rawRows.size() - static_cast<std::size_t>(cap);
             printable = static_cast<std::size_t>(cap);
@@ -132,7 +151,7 @@ inline std::string table_summary(const nlohmann::json& p) {
             if (!cols.empty()) cols += ", ";
             cols += c.is_string() ? c.get<std::string>() : c.dump();
         }
-    return caption + ": " + std::to_string(rows) + " rows (" + cols + ")";
+    return caption + ": " + std::to_string(rows) + (rows == 1 ? " row (" : " rows (") + cols + ")";
 }
 
 inline constexpr std::size_t kNestedTableCap = 16;

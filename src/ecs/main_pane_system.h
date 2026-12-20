@@ -52,6 +52,7 @@
 #include "../ui/thinking_elapsed.h"
 #include "../ui/run_outcome_label.h"
 #include "../ui/tool_pace.h"
+#include "element_renderer.h"
 #include "keyboard_focus.h"
 #include "digest_layout.h"
 #include "home_buckets.h"
@@ -17112,7 +17113,54 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto e = chart_entry(m.element().chart_source);
         return e && e->parse.ok() ? e : nullptr;
     }
-    static float element_height(const api::Message& m, float colW) {
+    // The element renderer's host: what only the transcript owns. The
+    // pieces themselves live in element_renderer.h.
+    element_ui::Host element_host(int index = -1) {
+        element_ui::Host h;
+        AppComponent* app = app_singleton();
+        Pane* pane = painting_pane();
+        if (app != nullptr) {
+            h.client = app->client;
+            if (pane != nullptr && pane->openSession) {
+                h.session_id = pane->openSession->summary.id;
+                h.session_page = model::web_url_for(app->webBaseUrl, h.session_id);
+                h.origin = model::web_base_for(app->webBaseUrl);
+                if (h.origin.empty()) {
+                    h.origin = std::string("https://") + api::agentcloud_hosts::kWebOrigin;
+                    h.session_page = h.origin + "/" + h.session_id;
+                }
+                h.advertised = pane->openSession->elements_advertised;
+                h.owner = api::access_is_owner(pane->openSession->access);
+                h.sends = pane->openSession->element_sends;
+            }
+        }
+        h.markdown_h = [](const std::string& text, float w) { return rich_body_h(text, w); };
+        h.markdown = [this](UIContext<InputAction>& ctx, Entity& parent,
+                            const std::string& text, float w) {
+            render_rich_body(ctx, parent, text, w);
+        };
+        h.dirty = [index] { invalidate_item_geometry(index); };
+        h.open_url = [](const std::string& url) { hanabi::links::open(url); };
+        h.frame = pointer_state().frame;
+        return h;
+    }
+    std::shared_ptr<const api::elements::CardPlan> element_plan(
+        const api::Message& m, const element_ui::Host& h) {
+        if (m.element().tree_json.empty()) return nullptr;
+        const bool broker = h.client && h.client->supports_web_routes();
+        return api::elements::plan_cache().plan(
+            h.session_id, m.element().instance, m.element().revision,
+            m.element().tree_json, {broker, h.owner});
+    }
+    float element_height(const api::Message& m, float colW) {
+        // An annotated tree draws piece by piece; anything else keeps the
+        // projection reading below exactly as it was.
+        element_ui::Host host = element_host();
+        if (const auto plan = element_plan(m, host)) {
+            element_ui::Renderer r(host, m.element(), nullptr);
+            return r.card(*plan, colW - kEventInset - kThinkingInset, {},
+                          theme::panel_bg()) + kThinkingPadBot;
+        }
         const std::string prov = api::elements::provenance(m.element());
         float h = event_row_height() + (prov.empty() ? 0.0f : kElementProvenanceH) +
                   kElementBodyGap + kThinkingPadBot;
@@ -17143,6 +17191,28 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (wrap.ent().has<afterhours::HasColor>())
             wrap.ent().get<afterhours::HasColor>().skip_hover_override = true;
         offer_message_menu(ctx, wrap.ent(), m);
+        {
+            element_ui::Host h = element_host(index);
+            if (const auto plan = element_plan(m, h)) {
+                static std::set<std::string> logged;
+                const std::string line = api::elements::rung_log(*plan);
+                if (logged.insert(h.session_id + m.element().instance +
+                                  std::to_string(m.element().revision)).second)
+                    std::fprintf(stderr, "%s\n", line.c_str());
+                auto body = div(ctx, mk(wrap.ent(), 3),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(textW), children()})
+                        .with_flex_direction(FlexDirection::Column)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_margin(Margin{.bottom = pixels(kThinkingPadBot),
+                                            .left = pixels(kThinkingInset)})
+                        .with_transparent_bg().with_roundness(0.0f)
+                        .with_debug_name("element_body"));
+                element_ui::Renderer r(h, m.element(), &ctx);
+                r.card(*plan, textW, {&body.ent(), 0.0f, 0.0f}, theme::panel_bg());
+                return;
+            }
+        }
 
         div(ctx, mk(wrap.ent(), 1),
             ComponentConfig{}
