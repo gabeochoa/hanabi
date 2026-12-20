@@ -764,6 +764,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "scaling-gate", .desc = "Scaling gate", .cmds = &.{&.{ "bash", "scripts/scaling_gate.sh" }}, .after = need_app },
         .{ .name = "memory-scaling-gate", .desc = "Memory scaling gate", .cmds = &.{&.{ "bash", "scripts/memory_scaling_gate.sh" }}, .after = need_app },
         .{ .name = "scroll-gate", .desc = "Scroll gate", .cmds = &.{&.{ "bash", "scripts/scroll_gate.sh" }}, .after = need_app },
+        .{ .name = "three-pane-gate", .desc = "Three-pane gate: three long edit-bearing transcripts scrolling, counted (files-changed folds and allocations a frame)", .cmds = &.{&.{ "bash", "scripts/three_pane_gate.sh" }}, .after = need_app },
         .{ .name = "retire-gate", .desc = "Widget retire gate", .cmds = &.{&.{ "bash", "scripts/retire_gate.sh" }}, .after = need_app },
         .{ .name = "digest-gate", .desc = "Digest gate (selftest, then the gate)", .cmds = &.{ &.{ "bash", "scripts/digest_gate.sh", "--selftest" }, &.{ "bash", "scripts/digest_gate.sh" } }, .after = need_app },
         .{ .name = "home-scan-gate", .desc = "Home scan gate (checker, selftest, gate)", .cmds = &.{ &.{ "/usr/bin/python3", "scripts/check_home_scan.py" }, &.{ "bash", "scripts/home_scan_gate.sh", "--selftest" }, &.{ "bash", "scripts/home_scan_gate.sh" } }, .after = need_app },

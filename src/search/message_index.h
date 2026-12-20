@@ -250,12 +250,23 @@ class MessageIndex {
     // indexed always updates, evicting the last-admitted conversations
     // if its growth needs the room.
     bool put(const std::string& id, std::vector<IndexLine> lines) {
-        const auto existing = docs_.find(id);
-        const bool known = existing != docs_.end();
-        if (!known && docs_.size() >= kMaxIndexedSessions) {
+        if (docs_.find(id) == docs_.end() && docs_.size() >= kMaxIndexedSessions) {
             ceiling_ = true;
             return false;
         }
+        return put_prepared(prepare(id, std::move(lines)));
+    }
+
+    // One session's document, built without touching the index: retaining
+    // the lines and tokenising them is nearly all of what indexing costs,
+    // and it is the half a worker can do while the frame thread keeps
+    // drawing. Admission -- the ceilings, the eviction, the version --
+    // stays in put_prepared, on the thread that reads the index.
+    struct Prepared {
+        std::string id;
+        IndexDoc doc;
+    };
+    static Prepared prepare(const std::string& id, std::vector<IndexLine> lines) {
         IndexDoc doc;
         doc.lines = retain(std::move(lines), doc.truncated);
         // Prose spends the token budget first, then status, then tools.
@@ -288,6 +299,18 @@ class MessageIndex {
             }
         }
         doc.accounted_bytes = accounted_of(id, doc);
+        return Prepared{id, std::move(doc)};
+    }
+
+    bool put_prepared(Prepared prepared) {
+        const std::string& id = prepared.id;
+        IndexDoc& doc = prepared.doc;
+        const auto existing = docs_.find(id);
+        const bool known = existing != docs_.end();
+        if (!known && docs_.size() >= kMaxIndexedSessions) {
+            ceiling_ = true;
+            return false;
+        }
         if (doc.accounted_bytes > byte_budget_) {
             ceiling_ = true;
             return false;

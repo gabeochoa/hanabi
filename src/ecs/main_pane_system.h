@@ -1951,13 +1951,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static void keep_place(Entity& scrollEnt, hanabi::ui::ScrollMemory& memory, int key) {
         keep_scroll_place(scrollEnt, memory, key);
     }
-    // The files-changed fold for the session the strip shows, kept until a
-    // tool row it reads changes (changes_for).
+    // The files-changed fold for each session a strip shows, kept until a
+    // tool row it reads changes (changes_for). One slot was the sluggishness
+    // with three panes open: every pane evicted the previous pane's fold, so
+    // every frame re-parsed every edit's JSON and re-diffed its lines for
+    // every pane -- 50ms of a 56ms frame on the edit-bearing fixture, and
+    // the reason a scroll arrived in steps rather than gliding. Bounded, and
+    // the bound only has to cover the panes a window can show.
     struct ChangesMemo {
         std::string sessionId;
         std::size_t signature = 0;
         std::vector<api::changes::File> files;
-    } changesMemo_;
+    };
+    std::vector<ChangesMemo> changesMemos_;
+    // The strip's other whole-transcript facts, on the same terms: the
+    // distinct skills and the token estimate each walked every message,
+    // three walks a pane a frame, to answer questions that only move when
+    // the transcript does. Keyed by the pane's mutation revision, so a
+    // streamed token or a settled tool row re-derives them and a scroll
+    // never does.
+    struct StripFacts {
+        std::string sessionId;
+        std::uint64_t revision = 0;
+        std::size_t messages = 0;
+        std::size_t skills = 0;
+        int64_t tokens = 0;
+    };
+    std::vector<StripFacts> stripFacts_;
     struct AskRowId {
         const std::string* question;
         const std::string* option;
@@ -5743,13 +5763,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // Every row that intersects the viewport is measured before it is
         // built; the overscan (half a viewport each side) is measured until
         // the budget runs out; beyond the window a row's estimate positions
-        // it and nothing else. Nothing estimated is ever built or hit.
+        // it and nothing else. Nothing estimated is ever built or hit. A
+        // pending-glide overscan was tried here and bought a tenth of the
+        // built rows for a wheel that could no longer reach the top of a
+        // thread, because anchor_at searches forward for an exact row.
+        const float overscanPx = viewH * 0.5f;
         model::LedgerWindow win;
         {
             hanabi::prof::Scope _p("transcript.materialize");
             constexpr std::size_t kOverscanBudget = 64;
             if (n > 0)
-                win = led.materialize(anchor, viewH, viewH * 0.5f,
+                win = led.materialize(anchor, viewH, overscanPx,
                                       kOverscanBudget, measure);
             // The frames that indexed the thread (an open, a load-older)
             // also proportion its unvisited rows by what the visited ones
@@ -5835,8 +5859,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                                led.geom(r).after);
         // Paragraph windowing inside a bubble reads these: where the viewport
         // is, with a margin, in content coordinates.
-        const float visTop = scrollY - viewH * 0.5f;
-        const float visBot = scrollY + viewH * 1.5f;
+        const float visTop = scrollY - overscanPx;
+        const float visBot = scrollY + viewH + overscanPx;
 
         // ---- Pass 2: one spacer, the window's rows, one spacer. -----------
         auto spacer = [&](int tag, float h) {
@@ -8938,26 +8962,54 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // changed: the signature walks the rows (no allocation) and the parse runs
     // when it moves.
     const std::vector<api::changes::File>& changes_for(const api::Session& session) {
-        std::size_t sig = session.messages.size();
+        // Only the rows the fold reads: counting every message meant a
+        // live prose row landing re-parsed and re-diffed every edit in the
+        // thread, in the frame that showed it.
+        std::size_t sig = 0;
         for (std::size_t i = 0; i < session.messages.size(); ++i) {
             const api::Message& m = session.messages[i];
             if (m.tool_input.empty()) continue;
             sig = sig * 1000003u + i * 31u + m.tool_input.size() * 7u +
                   m.tool_status.size();
         }
-        if (changesMemo_.sessionId != session.summary.id ||
-            changesMemo_.signature != sig) {
+        ChangesMemo* memo = nullptr;
+        for (ChangesMemo& m : changesMemos_)
+            if (m.sessionId == session.summary.id) memo = &m;
+        if (memo == nullptr) {
+            if (changesMemos_.size() >= 8) changesMemos_.erase(changesMemos_.begin());
+            changesMemos_.push_back(ChangesMemo{session.summary.id, 0, {}});
+            memo = &changesMemos_.back();
+            memo->signature = sig + 1;  // fold below, whatever sig is
+        }
+        if (memo->signature != sig) {
+            hanabi::prof::Scope _p("composer.changes_fold");
+            hanabi::prof::tick("composer.changes_folds");
             std::vector<api::changes::Call> calls;
             for (const api::Message& m : session.messages) {
                 if (m.tool_input.empty()) continue;
                 calls.push_back({m.subtitle, m.tool_input, m.tool_status == "completed",
                                  m.tool_node});
             }
-            changesMemo_.files = api::changes::fold(calls);
-            changesMemo_.sessionId = session.summary.id;
-            changesMemo_.signature = sig;
+            memo->files = api::changes::fold(calls);
+            memo->signature = sig;
         }
-        return changesMemo_.files;
+        return memo->files;
+    }
+
+    const StripFacts& strip_facts(const api::Session& session, std::uint64_t revision) {
+        for (StripFacts& f : stripFacts_)
+            if (f.sessionId == session.summary.id && f.revision == revision &&
+                f.messages == session.messages.size())
+                return f;
+        if (stripFacts_.size() >= 8) stripFacts_.erase(stripFacts_.begin());
+        StripFacts f;
+        f.sessionId = session.summary.id;
+        f.revision = revision;
+        f.messages = session.messages.size();
+        f.skills = ecs::model::distinct_skills_loaded(session);
+        f.tokens = estimated_tokens(session);
+        stripFacts_.push_back(std::move(f));
+        return stripFacts_.back();
     }
 
     // The files-changed panel: the list (name, folder, +adds -dels), and one
@@ -10524,7 +10576,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const api::ContextUsage& usage = tbSession->context;
             tbContextCounted = usage.counted();
             tbContextTok = tbContextCounted ? usage.used_tokens
-                                            : estimated_tokens(*tbSession);
+                                            : strip_facts(*tbSession, ownPane.transcriptMutation.revision).tokens;
             tbContextBudget = usage.has_denominator()
                                   ? usage.budget_tokens
                                   : app.configuredContextBudget;
@@ -10671,8 +10723,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                       theme::type::STRIP_LABEL) +
                        15.0f;
             });
-        if (tbSession && distinct_skills_loaded(*tbSession) > 0) {
-            const std::size_t skills = distinct_skills_loaded(*tbSession);
+        const std::size_t tbSkills =
+            tbSession ? strip_facts(*tbSession, ownPane.transcriptMutation.revision).skills : 0;
+        if (tbSession && tbSkills > 0) {
+            const std::size_t skills = tbSkills;
             tbChip([&](int rung) {
                 return skills_chip_label(skills, model::strip_fit_for_rung(rung));
             });
@@ -11408,7 +11462,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // plan -- the reference's order. Created here, after the caption, so they
         // follow it in the row.
         if (stripSession) {
-            const std::size_t skills = distinct_skills_loaded(*stripSession);
+            const std::size_t skills = tbSkills;
             if (skills > 0) {
                 const std::string label = skills_chip_label(skills, fit);
                 auto skillChip = button(ctx, mk(leftMeta.ent(), 23),
