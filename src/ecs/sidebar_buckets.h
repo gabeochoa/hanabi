@@ -29,8 +29,9 @@
 // AND THEN IT KEEPS THE ANSWER. With no query the carve is a pure function
 // of the catalog revision and the options, and the catalog already
 // publishes a revision that every mutation bumps, which is also what makes
-// the cached SessionSummary* safe. A query always rebuilds, because the
-// disk cache behind content matches publishes no revision of its own.
+// the cached SessionSummary* safe. A query reuses its carve only when
+// the hooks publish the content-index, read-state, Space, child-catalog
+// and calendar revisions it read; an unversioned test hook still rebuilds.
 //
 // tests/unit/test_sidebar_buckets.cpp holds the carve section by section.
 // ---------------------------------------------------------------------------
@@ -43,6 +44,7 @@
 #include <ctime>
 #include <functional>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 #include <string>
@@ -138,12 +140,43 @@ inline bool title_is_hidden(std::string_view title, std::string_view pattern) {
     if (pattern.empty()) return false;
     if (pattern == kDefaultHidePattern)
         return title.substr(0, kHideTitlePrefix.size()) == kHideTitlePrefix;
-    try {
-        return std::regex_search(std::string(title),
-                                 std::regex(std::string(pattern)));
-    } catch (const std::regex_error&) {
-        return false;
+    // A custom pattern is the catalog's hot predicate: the carve, badges,
+    // palette, rail and alerts all ask it about the same titles. libc++
+    // recompiled the regex for every question -- 1.64 million allocations
+    // in one panel click at 3,606 sessions -- and even a compiled search
+    // costs about 3 us a title. Compile the one current pattern once and
+    // remember its verdict by title; changing the pattern drops both.
+    struct TitleHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view v) const {
+            return std::hash<std::string_view>{}(v);
+        }
+    };
+    struct Cache {
+        std::string pattern;
+        std::optional<std::regex> compiled;
+        std::unordered_map<std::string, bool, TitleHash, std::equal_to<>> verdicts;
+    };
+    thread_local Cache cache;
+    if (cache.pattern != pattern) {
+        cache.pattern = std::string(pattern);
+        cache.compiled.reset();
+        cache.verdicts.clear();
+        try {
+            cache.compiled.emplace(cache.pattern);
+        } catch (const std::regex_error&) {
+            return false;
+        }
     }
+    if (!cache.compiled) return false;
+    if (const auto it = cache.verdicts.find(title);
+        it != cache.verdicts.end())
+        return it->second;
+    const bool hidden =
+        std::regex_search(title.begin(), title.end(), *cache.compiled);
+    if (cache.verdicts.size() >= 32768) cache.verdicts.clear();
+    cache.verdicts.emplace(std::string(title), hidden);
+    return hidden;
 }
 
 // A hidden thread that's shown anyway doesn't wear the machinery in its
@@ -272,6 +305,9 @@ struct SearchHooks {
     std::function<void(const api::SessionSummary&,
                        hanabi::sidebar_query::Query::Facts&)>
         enrich;
+    // What content, enrichment and children were read from. Empty means
+    // the caller publishes no revision, so a query cannot reuse a carve.
+    std::string revision;
 };
 
 inline constexpr int kArchivedPage = 50;
@@ -287,7 +323,10 @@ class SidebarBuckets {
                  const SearchHooks& hooks, const KeepFn& keep = {},
                  const std::string& keepKey = {},
                  const std::vector<api::SessionSummary>* children = nullptr) {
-        if (valid_ && q.empty() && query_.empty() &&
+        if (valid_ && q == query_ &&
+            ((q.empty() && keepKey.empty()) ||
+             (!hooks.revision.empty() &&
+                           hooks.revision == hooksRevision_)) &&
             revision_ == catalogRevision && options == options_ &&
             keepKey_ == keepKey) {
             hanabi::prof::tick("sidebar.scan_reuse");
@@ -302,6 +341,7 @@ class SidebarBuckets {
         query_ = q;
         options_ = options;
         keepKey_ = keepKey;
+        hooksRevision_ = hooks.revision;
         valid_ = true;
         sections_.clear();
         automationCount_ = 0;
@@ -331,9 +371,10 @@ class SidebarBuckets {
                 facts.sectionLabels.push_back("Personal");
             return facts;
         };
-        const auto shelf_admits = [&](const api::SessionSummary& row, bool child) {
+        const auto shelf_admits = [&](const api::SessionSummary& row, bool child,
+                                      bool hidden) {
             const bool automation = api::is_automation_born(row);
-            if (is_hidden_session(row, options.visibility)) return false;
+            if (hidden) return false;
             const bool archived = is_archived(row);
             const bool snoozed = options.snoozed.count(row.id) > 0;
             if (shelf == "snoozed") {
@@ -343,8 +384,9 @@ class SidebarBuckets {
             }
             if (shelf == "automations") {
                 if (!automation || archived) return false;
-            } else if (!sidebar_visible(row, options.visibility, lifts)) {
-                return false;
+            } else if (!row.starred && !options.visibility.showAutomation &&
+                       !lifts && automation) {
+                return false;  // sidebar_visible, with hidden already answered
             }
             if (shelf == "blocked" && (archived || !in_blocked_view(row))) return false;
             if (shelf == "review" && (archived || !in_review_view(row))) return false;
@@ -361,35 +403,50 @@ class SidebarBuckets {
         std::vector<const api::SessionSummary*> pool;
         pool.reserve(sessions.size());
         for (const api::SessionSummary& row : sessions) {
-            const bool automation = api::is_automation_born(row);
-            if (automation && !row.starred && !is_archived(row) &&
-                !is_hidden_session(row, options.visibility))
+            const bool hidden = is_hidden_session(row, options.visibility);
+            if (api::is_automation_born(row) && !row.starred &&
+                !is_archived(row) && !hidden)
                 ++automationCount_;
-            if (is_hidden_session(row, options.visibility)) ++hiddenCount_;
-            if (shelf_admits(row, false)) pool.push_back(&row);
+            if (hidden) ++hiddenCount_;
+            if (shelf_admits(row, false, hidden)) pool.push_back(&row);
         }
         if (wantChildren)
             for (const api::SessionSummary& row : *children)
-                if (shelf_admits(row, true)) pool.push_back(&row);
+                if (shelf_admits(row, true,
+                                 is_hidden_session(row, options.visibility)))
+                    pool.push_back(&row);
+
+        // Facts only when a query or saved view can read them, and once a
+        // row when both the before-query carve and the query need them. An
+        // ordinary panel click used to enrich the whole pool and throw it
+        // away.
+        std::vector<hanabi::sidebar_query::Query::Facts> poolFacts;
+        if (searching || keep) {
+            poolFacts.reserve(pool.size());
+            for (const api::SessionSummary* row : pool)
+                poolFacts.push_back(facts_of(*row));
+        }
 
         // Section totals before the query, so a header can read N of M
         // and a titled section with zero hits stays a header.
         std::vector<ListSection> before;
         if (searching) {
-            auto unqueried = pool;
+            std::vector<const api::SessionSummary*> unqueried;
+            unqueried.reserve(pool.size());
             // A saved view narrows the shelf itself, query or not.
-            if (keep)
-                std::erase_if(unqueried, [&](const api::SessionSummary* row) {
-                    return !keep(*row, facts_of(*row));
-                });
+            for (std::size_t i = 0; i < pool.size(); ++i)
+                if (!keep || keep(*pool[i], poolFacts[i]))
+                    unqueried.push_back(pool[i]);
             carve(unqueried, options, false);  // the search-shaped buckets
             before = std::move(sections_);
             sections_.clear();
         }
 
         std::vector<const api::SessionSummary*> rows;
-        for (const api::SessionSummary* row : pool) {
-            const auto facts = facts_of(*row);
+        if (!searching && !keep) rows = pool;
+        for (std::size_t i = 0; i < pool.size() && (searching || keep); ++i) {
+            const api::SessionSummary* row = pool[i];
+            const auto& facts = poolFacts[i];
             if (keep && !keep(*row, facts)) continue;
             if (!searching) {
                 rows.push_back(row);
@@ -766,6 +823,7 @@ class SidebarBuckets {
     int automationCount_ = 0;
     int hiddenCount_ = 0;
     std::string keepKey_;
+    std::string hooksRevision_;
     bool valid_ = false;
 };
 
