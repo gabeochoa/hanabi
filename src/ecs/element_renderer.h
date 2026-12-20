@@ -6,7 +6,8 @@
 // its boxes only when it is handed a parent, so the ledger's number and the
 // glyphs on screen come from the same arithmetic. The pieces follow the
 // reference's geometry where the audit and the token set name it -- a card
-// at radius 8 with its tone at 14%, element spacing of 2/4/8/12/20, a 24pt
+// at radius 12, its tone at 22% or the bot surface at 50% when it has no
+// tone, element spacing of 2/4/8/12/20, a 24pt
 // button, a 190pt chart plot, hairlines at text secondary 20% -- and they
 // pre-blend every tint over the ground they actually sit on, because the
 // fill cannot alpha-blend and a callout inside a toned card is not a callout
@@ -153,7 +154,7 @@ inline Color tint(Color c, float a, Color ground) {
 inline Color tone_color(std::string_view tone) {
     if (tone == "info" || tone == "accent") return theme::accent();
     if (tone == "success" || tone == "ok") return theme::status_review();
-    if (tone == "warning" || tone == "warn") return theme::role_system();
+    if (tone == "warning" || tone == "warn") return theme::warning();
     if (tone == "danger") return theme::destructive();
     return theme::text_secondary();
 }
@@ -195,7 +196,10 @@ struct TextStyle {
     bool mono = false;
 };
 
-inline float line_h_for(float px) { return std::round(px * 1.28f); }
+// px is already the face's point-scaled pixel height, which sits within a
+// point of the ramp's line height at every step. Scaling it again gave a
+// 13pt body a 21pt line, and cards padded themselves out with the surplus.
+inline float line_h_for(float px) { return std::round(px); }
 
 inline const std::vector<std::string>& wrapped(const std::string& text, float w,
                                                float px, Weight weight) {
@@ -257,6 +261,7 @@ class Renderer {
     int depth_ = 0;
     std::string row_key_;  // the Query row being drawn, for slots and payloads
     std::string row_field_;
+    bool not_live_root_ = false;
 
     bool drawing() const { return ctx_ != nullptr; }
     std::string slot(const el::Planned& p,
@@ -838,8 +843,17 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
     if (t == "std/Card" || t == "std/ClickableCard") {
         const bool clickable = t == "std/ClickableCard";
         const std::string tone = el::prop_string(p.node, "tone");
-        const Color c = tone_color(tone.empty() ? "neutral" : tone);
-        const Color fill = tint(c, 0.14f, ground);
+        // A toned container wears its tone at the filed 22%. A card with
+        // no tone isn't a grey slab: it's the bot surface at half strength
+        // over the ground, which is what the reference's card composites
+        // to in both themes.
+        const bool neutral = tone.empty() || tone == "neutral";
+        const Color fill =
+            neutral ? theme::over_opacity(theme::roles().bot, ground, 0.50)
+                    : tint(tone_color(tone),
+                           static_cast<float>(
+                               theme::opacity::kElementContainerTone),
+                           ground);
         const float pad = 12.0f;
         const float inner = std::max(40.0f, w - 2 * pad);
         const std::string title = el::prop_string(p.node, "title");
@@ -893,7 +907,11 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
                 }
             }
             if (!subtitle.empty())
-                step(text_block(subtitle, inner, supporting(fill, dim),
+                step(text_block(subtitle, inner,
+                                {theme::type::CAPTION,
+                                 dimmed(theme::text_secondary(), fill, dim),
+                                 Weight::Regular,
+                                 line_h_for(theme::type::CAPTION)},
                                 {parent, y > 0 ? 2.0f : 0.0f, 0},
                                 "element_card_subtitle"),
                      2.0f);
@@ -907,8 +925,12 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
         // Head and children are two boxes so the gap between them is exact.
         const float head_h = content(nullptr);
         const float kids_h = column(p, inner, nullptr, fill, 8.0f, dim);
-        const float inner_h =
-            head_h + (head_h > 0 && kids_h > 0 ? 8.0f : 0.0f) + kids_h;
+        const float note_h = not_live_root_ && p.path.empty()
+                                 ? line_h_for(theme::type::CAPTION)
+                                 : 0.0f;
+        const float inner_h = head_h +
+                              (head_h > 0 && kids_h > 0 ? 8.0f : 0.0f) +
+                              kids_h + (note_h ? 6.0f + note_h : 0.0f);
         const float h = inner_h + 2 * pad;
         if (!drawing() || at.parent == nullptr) return h;
         const std::string border_style = el::prop_string(p.node, "borderStyle");
@@ -964,7 +986,7 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
         Entity* root =
             box(at, w, h, FlexDirection::Column,
                 clickable ? "element_clickable_card" : "element_card", fill,
-                8.0f, dashed ? std::nullopt : std::optional<Color>(edge),
+                12.0f, dashed ? std::nullopt : std::optional<Color>(edge),
                 edge_w, std::move(edge_draw));
         Entity* inside = box({root, pad, pad}, inner, inner_h,
                              FlexDirection::Column, "element_card_inside");
@@ -979,6 +1001,11 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
                     FlexDirection::Column, "element_card_children");
             column(p, inner, kids, fill, 8.0f, dim);
         }
+        if (note_h)
+            text_block("Not live in this session.", inner,
+                       {theme::type::CAPTION, theme::text_secondary(),
+                        Weight::Regular, note_h},
+                       {inside, 6, 0}, "element_not_live");
         if (clickable && root) {
             // Buttons inside keep their own presses because they draw after
             // this listener's box; the card acts on what is left.
@@ -1554,7 +1581,7 @@ inline float Renderer::button_row(const el::Planned& p,
                 ? 28.0f
                 : std::min(
                       w,
-                      std::ceil(theme::text_px(label, 11.0f, Weight::Medium)) +
+                      std::ceil(theme::text_px(label, theme::type::DESIGN_BUTTON, Weight::SemiBold)) +
                           24.0f +
                           (!el::field_string(b, "icon").empty() ? 16 : 0));
         if (!line.empty() && used + 8 + bw > w) {
@@ -1624,23 +1651,40 @@ inline float Renderer::button_row(const el::Planned& p,
         for (auto& it : l) {
             auto& b = it.b;
             std::string tone = el::field_string(b, "tone");
+            // Filled for primary and danger, a ghost for everything else:
+            // the reference's secondary has no fill or border at rest and
+            // only washes under the pointer.
+            const bool filled = tone == "primary" || tone == "danger";
             Color fill = tone == "primary"  ? theme::button_primary()
                          : tone == "danger" ? theme::destructive()
-                         : tone == "ghost"
-                             ? ground
-                             : tint(theme::text_primary(),
-                                    theme::is_dark() ? 0.10f : 0.06f, ground);
-            Color ink = (tone == "primary" || tone == "danger")
-                            ? ink_on(Color{255, 255, 255, 255}, fill)
-                            : theme::text_primary();
+                                            : ground;
+            Color ink = filled ? ink_on(Color{255, 255, 255, 255}, fill)
+                               : theme::text_primary();
             bool dis = el::field_bool(b, "disabled") || sent ||
                        (!live_controls() &&
                         el::resolve_href(el::field_string(b, "href"), h_.origin,
                                          h_.session_page)
                             .empty());
             if (dis) {
-                fill = tint(fill, .45f, ground);
-                ink = tint(ink, .5f, ground);
+                // The filed disabled opacities, applied once. The config
+                // doesn't also say disabled, because the library darkens
+                // disabled label text by another half and the primary
+                // vanished into its own fill; the press is refused below.
+                if (filled) {
+                    fill = tint(fill,
+                                static_cast<float>(
+                                    theme::opacity::kDisabledFilledFill),
+                                ground);
+                    ink = tint(ink,
+                               static_cast<float>(
+                                   theme::opacity::kDisabledFilledLabel),
+                               fill);
+                } else {
+                    ink = tint(ink,
+                               static_cast<float>(
+                                   theme::opacity::kDisabledUnfilledContent),
+                               ground);
+                }
             }
             std::string label = el::field_bool(b, "iconOnly")
                                     ? ""
@@ -1654,18 +1698,17 @@ inline float Renderer::button_row(const el::Planned& p,
                     .with_custom_hover_bg(dis ? fill : theme::hover_over(fill))
                     .with_corner_radius(6)
                     .with_custom_text_color(ink)
-                    .with_font_size(11)
-                    .with_font_weight(Weight::Medium)
+                    .with_font_size(theme::type::DESIGN_BUTTON)
+                    .with_font_weight(filled ? Weight::SemiBold
+                                             : Weight::Medium)
                     .with_alignment(TextAlignment::Center)
-                    .with_disabled(dis)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_cursor(dis ? afterhours::ui::CursorType::Default
+                                     : afterhours::ui::CursorType::Pointer)
                     .with_debug_name(
                         "element_button_" +
                         sanitized(el::field_string(b, "id").empty()
                                       ? label
                                       : el::field_string(b, "id")));
-            if (tone != "primary" && tone != "danger" && tone != "ghost")
-                cfg = cfg.with_border(hairline(ground), pixels(1));
             if (!first) cfg = cfg.with_margin(Margin{.left = pixels(8.0f)});
             first = false;
             auto hit = button(*ctx_, mk(*row, next_id_++), cfg);
@@ -2023,14 +2066,18 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                 .with_disabled(dis)
                 .with_debug_name("element_switch_button")
                 .with_on_draw_fg([on, ground](RectangleType r) {
-                    Color track =
-                        on ? theme::accent()
-                           : tint(theme::text_secondary(), .55f, ground);
-                    afterhours::draw_rectangle_rounded(r, .5f, 12, track);
+                    (void) ground;
+                    Color track = on ? theme::accent()
+                                     : theme::switch_off_track();
+                    // Roundness is a fraction of half the short side, so
+                    // a capsule is 1, not a half.
+                    afterhours::draw_rectangle_rounded(r, 1.0f, 12, track);
                     afterhours::draw_circle_v(
                         afterhours::vec2{on ? r.x + r.width - 13 : r.x + 13,
                                          r.y + 13},
-                        11, Color{255, 255, 255, 255});
+                        11,
+                        on ? Color{255, 255, 255, 255}
+                           : theme::switch_off_knob());
                 });
         if (button(*ctx_, mk(*row, next_id_++), cfg) && !dis) {
             st_.toggled[key] = !on;  // optimistic; poll failure noted below,
@@ -2063,10 +2110,9 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
                           FlexDirection::Row, "element_progress_head");
         text_block(label, bar_w - 56, body(ground, dim), {row, 0, 0},
                    "element_progress_label");
-        TextStyle s = body(ground, dim);
-        s.ink = theme::text_secondary();
+        TextStyle s{theme::type::CAPTION, theme::text_secondary(),
+                    Weight::Medium, line_h_for(theme::type::BODY)};
         s.align = TextAlignment::Right;
-        s.weight = Weight::Medium;
         text_block(std::to_string((long long) std::llround(v)) + "%", 56, s,
                    {row, 0, 0}, "element_progress_percent");
         Color c = tone_color(el::prop_string(p.node, "tone").empty()
@@ -2079,7 +2125,7 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
                     afterhours::draw_rectangle_rounded(
                         RectangleType{r.x, r.y, r.width * (float) v / 100,
                                       r.height},
-                        .5f, 8, c);
+                        1.0f, 8, c);
             });
         return h;
     }
@@ -3379,7 +3425,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
     std::vector<bool> short_col(ncols, true);
     for (size_t c = 0; c < ncols; c++) {
         float nat =
-            theme::text_px(words_of(cols[c]), 12, Weight::SemiBold) + 18;
+            theme::text_px(words_of(cols[c]), theme::type::TABLE_HEADER, Weight::SemiBold) + 18;
         for (auto& i : order) {
             if (c >= rows[i].size()) continue;
             std::string s =
@@ -3409,9 +3455,15 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                                         // grid spreads it
         for (auto& x : widths) x += (avail - sum) / ncols;
     }
+    // Off keeps the heuristic -- short columns on one line, long ones
+    // wrapped -- so nothing truncates by default. On wraps everything,
+    // headers included, and the rows grow by what they took.
+    const bool wrap_on = st_.toggled[key + "|wrap"];
     auto cell_style = [&](size_t c, bool head = false) {
         TextStyle s =
-            head ? TextStyle{12.5f, theme::text_primary(), Weight::SemiBold, 16}
+            head ? TextStyle{theme::type::TABLE_HEADER,
+                             theme::text_primary(), Weight::SemiBold,
+                             line_h_for(theme::type::TABLE_HEADER)}
                  : body(ground, dim);
         s.align = aligns[c] == "right"    ? TextAlignment::Right
                   : aligns[c] == "center" ? TextAlignment::Center
@@ -3424,7 +3476,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
             return 22.0f;
         std::string s = fmt::cell_text(v, formats[c], units[c]);
         TextStyle st = cell_style(c);
-        if (short_col[c]) st.max_lines = 1;
+        if (short_col[c] && !wrap_on) st.max_lines = 1;
         float h = s.empty() ? 16 : text_block(s, widths[c] - 16, st, {}, "x");
         if (v.is_object() && !el::field_string(v, "description").empty())
             h += 2 + text_block(el::field_string(v, "description"),
@@ -3511,6 +3563,40 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
             }
             y += 34;
         }
+        {
+            if (parent) {
+                Entity* row = box({parent, 0, 0}, w, 24, FlexDirection::Row,
+                                  "element_table_wrap_row");
+                text_block("Wrap", std::max(40.0f, w - 46), body(ground, dim),
+                           {row, 3, 0}, "element_table_wrap_label");
+                auto cfg =
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(38.0f), pixels(22.0f)})
+                        .with_margin(Margin{.left = pixels(8.0f),
+                                            .top = pixels(1.0f)})
+                        .with_transparent_bg()
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_debug_name("element_table_wrap")
+                        .with_on_draw_fg([wrap_on](RectangleType r) {
+                            afterhours::draw_rectangle_rounded(
+                                r, 1.0f, 12,
+                                wrap_on ? theme::accent()
+                                        : theme::switch_off_track());
+                            afterhours::draw_circle_v(
+                                afterhours::vec2{
+                                    wrap_on ? r.x + r.width - 11 : r.x + 11,
+                                    r.y + 11},
+                                9,
+                                wrap_on ? Color{255, 255, 255, 255}
+                                        : theme::switch_off_knob());
+                        });
+                if (button(*ctx_, mk(*row, next_id_++), cfg)) {
+                    st_.toggled[key + "|wrap"] = !wrap_on;
+                    changed();
+                }
+            }
+            y += 30;
+        }
         if (!groups.empty()) {
             if (parent) {
                 Entity* row = box({parent, 0, 0}, w, 20, FlexDirection::Row,
@@ -3523,8 +3609,9 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                     float gw = 0;
                     for (int i = 0; i < span && c < ncols; i++, c++)
                         gw += widths[c];
-                    TextStyle s{11, theme::text_secondary(), Weight::SemiBold,
-                                14};
+                    TextStyle s{theme::type::CAPTION,
+                                theme::text_secondary(), Weight::SemiBold,
+                                line_h_for(theme::type::CAPTION)};
                     s.align = TextAlignment::Center;
                     text_block(el::field_string(g, "label"), gw, s, {row, 2, 0},
                                "element_table_group");
@@ -3532,8 +3619,13 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
             }
             y += 20;
         }
-        // header
-        float hh = 30;
+        // Header: 31 plus its rule, or whatever wrapped labels took.
+        float hh = 31;
+        if (wrap_on)
+            for (size_t c = 0; c < ncols; c++)
+                hh = std::max(hh, text_block(cols[c], widths[c] - 16,
+                                             cell_style(c, true), {}, "x") +
+                                      12);
         if (parent) {
             Entity* head = box({parent, 0, 0}, w, hh, FlexDirection::Row,
                                "element_table_head");
@@ -3543,7 +3635,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                     label += st_.sort[key].second ? " \xe2\x86\x91"
                                                   : " \xe2\x86\x93";
                 TextStyle s = cell_style(c, true);
-                s.max_lines = 1;
+                if (!wrap_on) s.max_lines = 1;
                 if (el::prop_bool(p.node, "sortable")) {
                     auto cfg =
                         ComponentConfig{}
@@ -3580,7 +3672,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
         y += 1;
         auto draw_row = [&](const std::vector<el::Json>& cells, bool total,
                             size_t src_index) {
-            float rh = 32;
+            float rh = 31;
             for (size_t c = 0; c < ncols && c < cells.size(); c++)
                 rh = std::max(rh, cell_h(cells[c], c) + 12);
             if (parent) {
@@ -3596,7 +3688,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                         box({row, 0, 0}, widths[c], rh, FlexDirection::Column,
                             "element_table_cell");
                     TextStyle s = cell_style(c);
-                    if (short_col[c]) s.max_lines = 1;
+                    if (short_col[c] && !wrap_on) s.max_lines = 1;
                     if (total) s.weight = Weight::SemiBold;
                     // delta tone against higherIsBetter
                     if (formats[c] == "delta" && el::finite_number(v)) {
@@ -3705,11 +3797,13 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
             std::vector<el::Json> cells;
             for (auto& v : rows[order[ri]]) cells.push_back(v);
             y += draw_row(cells, false, order[ri]);
-            if (parent && ri + 1 < order.size())
+            // Every row keeps its rule, the last one included: a table
+            // that just stops reads as though more rows were cut off.
+            if (parent)
                 box({parent, 0, 0}, w, 1, FlexDirection::Column,
                     "element_table_rule",
                     tint(theme::text_secondary(), .12f, ground));
-            if (ri + 1 < order.size()) y += 1;
+            y += 1;
         }
         // totals
         auto& totals = el::prop(p.node, "totals");
@@ -3734,10 +3828,17 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                         if (any) cells[c] = s;
                     }
             }
+            if (order.empty()) {
+                if (parent)
+                    box({parent, 0, 0}, w, 1, FlexDirection::Column,
+                        "element_table_rule", hairline(ground));
+                y += 1;
+            }
+            y += draw_row(cells, true, 0);
             if (parent)
                 box({parent, 0, 0}, w, 1, FlexDirection::Column,
                     "element_table_rule", hairline(ground));
-            y += 1 + draw_row(cells, true, 0);
+            y += 1;
         }
         if (hidden)
             y += 4 + text_block("(+" + std::to_string(hidden) + " more rows)",
@@ -4870,45 +4971,71 @@ inline float Renderer::piece(const el::Planned& p, float w, Place at,
 inline float Renderer::card(const el::CardPlan& plan, float w, Place at,
                             Color ground) {
     if (st_.hidden.count(facts_.instance)) return 0;
-    // One muted caption: [Card · rollout]
-    std::string kind = plan.root.node.type;
-    if (auto slash = kind.find('/'); slash != std::string::npos)
-        kind = kind.substr(slash + 1);
-    std::string caption =
-        "[" + kind +
-        (facts_.instance.empty() ? "" : " \xc2\xb7 " + facts_.instance) + "]";
-    float cap_h = 16;
+    // The caption is content, not a debug annotation: chrome body in the
+    // primary ink, qualified where the collection isn't Hanabi's.
+    const std::string caption =
+        el::caption(plan.root.node.type, facts_.instance);
+    const float cap_h = line_h_for(theme::type::CHROME_BODY);
+    // Controls that can't act say so once, under the card, rather than
+    // leaving a person pressing a button that was never going to answer.
+    const auto needs_live = [](const el::Planned& p, auto&& self) -> bool {
+        const std::string& t = p.node.type;
+        if (t == "std/Actions") {
+            for (const auto& b :
+                 detail_ui::objects(el::prop(p.node, "buttons"), 20))
+                if (el::field_string(b, "href").empty()) return true;
+        } else if (t == "std/Confirm" || t == "std/Select" ||
+                   t == "std/Switch" || t == "std/Ask") {
+            return true;
+        }
+        for (const auto& c : p.children)
+            if (self(c, self)) return true;
+        return false;
+    };
+    const bool not_live =
+        !live_controls() && needs_live(plan.root, needs_live);
+    const bool root_card = plan.root.node.type == "std/Card" ||
+                           plan.root.node.type == "std/ClickableCard";
+    not_live_root_ = not_live && root_card;
+    const float note_h = not_live && !root_card
+                             ? line_h_for(theme::type::CAPTION)
+                             : 0.0f;
     float body_h = piece(plan.root, w, {}, ground);
     float door_h = 0;
     std::string url = plan.door
                           ? el::door_url(facts_.placement, facts_.instance,
                                          h_.session_page, facts_.artifact_url)
                           : "";
-    if (plan.door && !url.empty()) door_h = 28;
-    float h = cap_h + 4 + body_h + (door_h ? 6 + door_h : 0);
+    if (plan.door && !url.empty()) door_h = 20;
+    float h = cap_h + 4 + body_h + (note_h ? 6 + note_h : 0) +
+              (door_h ? 6 + door_h : 0);
     if (!drawing() || !at.parent) return h;
     Entity* root = box(at, w, h, FlexDirection::Column, "element_card_root");
-    TextStyle cs{10.5f, theme::text_faint(), Weight::Regular, 14};
+    TextStyle cs{theme::type::CHROME_BODY, theme::text_primary(),
+                 Weight::Regular, cap_h};
     text_block(caption, w, cs, {root, 0, 0}, "element_caption");
     piece(plan.root, w, {root, 4, 0}, ground);
+    if (note_h)
+        text_block("Not live in this session.", w,
+                   {theme::type::CAPTION, theme::text_secondary(),
+                    Weight::Regular, note_h},
+                   {root, 6, 0}, "element_not_live");
     if (door_h) {
         Entity* row =
-            box({root, 6, 0}, w, 24, FlexDirection::Row, "element_door_row");
+            box({root, 6, 0}, w, 20, FlexDirection::Row, "element_door_row");
         std::string label =
             std::string(el::door_label(plan.door_answers)) + " \xe2\x86\x97";
-        float bw = std::ceil(theme::text_px(label, 11.5f, Weight::Medium)) + 20;
+        float bw = std::ceil(theme::text_px(label, theme::type::CHROME_BODY, Weight::Regular)) + 4;
         auto cfg = ComponentConfig{}
                        .with_label(label)
-                       .with_size(ComponentSize{pixels(bw), pixels(24.0f)})
+                       .with_size(ComponentSize{pixels(bw), pixels(20.0f)})
                        .with_text_inset(0, 0)
                        .with_transparent_bg()
                        .with_custom_hover_bg(theme::hover_over(ground))
-                       .with_border(hairline(ground), pixels(1))
                        .with_corner_radius(6)
-                       .with_custom_text_color(ink_on(theme::link(), ground))
-                       .with_font_size(11.5f)
-                       .with_font_weight(Weight::Medium)
-                       .with_alignment(TextAlignment::Center)
+                       .with_custom_text_color(ink_on(theme::accent(), ground))
+                       .with_font_size(theme::type::CHROME_BODY)
+                       .with_alignment(TextAlignment::Left)
                        .with_cursor(afterhours::ui::CursorType::Pointer)
                        .with_debug_name("element_door");
         if (button(*ctx_, mk(*row, next_id_++), cfg) && h_.open_url)

@@ -173,8 +173,13 @@ static void test_except_paths_and_doors() {
     CHECK_EQ(el::door_url("artifact", "r", page, "https://example.com/a/1"),
              page);
     CHECK_EQ(el::door_url("inline", "r", page, ""), page);
-    CHECK(std::string(el::door_label(true)) == "Answer on the web");
-    CHECK(std::string(el::door_label(false)) == "Open on the web");
+    CHECK(std::string(el::door_label(true)) == "Answer in web");
+    CHECK(std::string(el::door_label(false)) == "Open in web");
+    CHECK_EQ(el::caption("std/Card", "harvest"),
+             std::string("[Card \xc2\xb7 harvest]"));
+    CHECK_EQ(el::caption("acme/Widget", "gadget"),
+             std::string("[Acme.Widget \xc2\xb7 gadget]"));
+    CHECK_EQ(el::caption("std/Table", ""), std::string("[Table]"));
 }
 
 static void test_clamping_and_links() {

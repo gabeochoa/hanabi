@@ -20259,8 +20259,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         element_ui::Host host = element_host();
         if (const auto plan = element_plan(m, host)) {
             element_ui::Renderer r(host, m.element(), nullptr);
-            return r.card(*plan, colW - kEventInset - kThinkingInset, {},
-                          theme::panel_bg()) + kThinkingPadBot;
+            // A planned card is content at the transcript's own margin,
+            // not an event row: the event and thinking insets together
+            // hung it 14pt off the left edge while its right edge stayed.
+            return r.card(*plan, colW, {}, theme::panel_bg()) +
+                   kThinkingPadBot;
         }
         const std::string prov = api::elements::provenance(m.element());
         float h = event_row_height() + (prov.empty() ? 0.0f : kElementProvenanceH) +
@@ -20276,6 +20279,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const std::string prov = api::elements::provenance(m.element());
         const std::string body_text = element_body(m);
         const float textW = element_text_w(colW);
+        {
+            element_ui::Host h = element_host(index);
+            if (const auto plan = element_plan(m, h)) {
+                static std::set<std::string> logged;
+                const std::string line = api::elements::rung_log(*plan);
+                if (logged.insert(h.session_id + m.element().instance +
+                                  std::to_string(m.element().revision)).second)
+                    std::fprintf(stderr, "%s\n", line.c_str());
+                auto body = div(ctx, mk(parent, 3700 + index * 10),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(colW), children()})
+                        .with_flex_direction(FlexDirection::Column)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_margin(Margin{.bottom = pixels(kThinkingPadBot)})
+                        .with_transparent_bg().with_roundness(0.0f)
+                        .with_debug_name("element_block"));
+                body.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+                    [](Entity&) {});
+                body.ent().addComponentIfMissing<afterhours::ui::SkipWhenTabbing>();
+                if (body.ent().has<afterhours::HasColor>())
+                    body.ent().get<afterhours::HasColor>().skip_hover_override = true;
+                offer_message_menu(ctx, body.ent(), m);
+                element_ui::Renderer r(h, m.element(), &ctx);
+                r.card(*plan, colW, {&body.ent(), 0.0f, 0.0f}, theme::panel_bg());
+                return;
+            }
+        }
 
         auto wrap = div(ctx, mk(parent, 3700 + index * 10),
             ComponentConfig{}
@@ -20292,28 +20322,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (wrap.ent().has<afterhours::HasColor>())
             wrap.ent().get<afterhours::HasColor>().skip_hover_override = true;
         offer_message_menu(ctx, wrap.ent(), m);
-        {
-            element_ui::Host h = element_host(index);
-            if (const auto plan = element_plan(m, h)) {
-                static std::set<std::string> logged;
-                const std::string line = api::elements::rung_log(*plan);
-                if (logged.insert(h.session_id + m.element().instance +
-                                  std::to_string(m.element().revision)).second)
-                    std::fprintf(stderr, "%s\n", line.c_str());
-                auto body = div(ctx, mk(wrap.ent(), 3),
-                    ComponentConfig{}
-                        .with_size(ComponentSize{pixels(textW), children()})
-                        .with_flex_direction(FlexDirection::Column)
-                        .with_flex_wrap(FlexWrap::NoWrap)
-                        .with_margin(Margin{.bottom = pixels(kThinkingPadBot),
-                                            .left = pixels(kThinkingInset)})
-                        .with_transparent_bg().with_roundness(0.0f)
-                        .with_debug_name("element_body"));
-                element_ui::Renderer r(h, m.element(), &ctx);
-                r.card(*plan, textW, {&body.ent(), 0.0f, 0.0f}, theme::panel_bg());
-                return;
-            }
-        }
 
         div(ctx, mk(wrap.ent(), 1),
             ComponentConfig{}
