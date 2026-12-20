@@ -3073,7 +3073,7 @@ class MockClient : public Client {
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_FOLDER_DEMO",
-        "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
+        "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_STRESS_ARCHIVED_COUNT", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
         "HANABI_BRAKES_DEMO",      "HANABI_PLAN_DEMO",
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
         "HANABI_MODEL_DEMO",       "HANABI_COMPACT_DEMO",
@@ -5401,6 +5401,15 @@ class MockClient : public Client {
         };
         const int pinnedPct = stressPct("HANABI_STRESS_PINNED");
         const int archivedPct = stressPct("HANABI_STRESS_ARCHIVED");
+        // HANABI_STRESS_ARCHIVED_COUNT=<n>: exactly n of the synthetic rows
+        // archived, spread evenly rather than clustered at one end. A
+        // percentage cannot say 3,107 of 3,585, and the click sweep is
+        // sized at a measured catalog (docs/perf/CLICKS.md), so it needs
+        // the count the measurement gave. Wins over the percentage.
+        const int archivedCount = [] {
+            const char* v = std::getenv("HANABI_STRESS_ARCHIVED_COUNT");
+            return v != nullptr && *v != '\0' ? std::atoi(v) : -1;
+        }();
         if (const char* n = std::getenv("HANABI_STRESS_SESSIONS");
             n != nullptr && *n != '\0') {
             const int count = std::atoi(n);
@@ -5448,7 +5457,12 @@ class MockClient : public Client {
                 // ThreadState::Archived, not status="archived": is_archived
                 // reads the state (under the user's local override), and the
                 // status string is a free-form field nothing derives from.
-                if (k % 100 < archivedPct) {
+                const bool archivedRow =
+                    archivedCount >= 0 && count > 0
+                        ? (static_cast<long long>(k + 1) * archivedCount / count >
+                           static_cast<long long>(k) * archivedCount / count)
+                        : k % 100 < archivedPct;
+                if (archivedRow) {
                     s.summary.status = "archived";
                     s.summary.state = ThreadState::Archived;
                 }

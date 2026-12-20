@@ -54,6 +54,7 @@
 #include "../api/disk_cache.h"
 #include "surface_tabs.h"
 #include "../settings.h"
+#include "../util/prof.h"
 #include "../version.h"
 #include "../native_extras.h"  // hanabi::os_is_dark_mode (System theme)
 #include "../keys.h"
@@ -123,6 +124,7 @@ void render_settings_pane_list(UIContext<InputAction>& ctx, Entity& parent,
 
 struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
+        hanabi::prof::Scope _sys("system.settings");
         auto* app = find_singleton<AppComponent>();
         if (!app) return;
 

@@ -56,6 +56,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr std::size_t kVisible = 9;
 
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
+        hanabi::prof::Scope _sys("system.palette");
         auto* app = find_singleton<AppComponent>();
         auto* layout = find_singleton<LayoutComponent>();
         if (!app) return;

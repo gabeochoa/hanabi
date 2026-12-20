@@ -144,6 +144,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     std::vector<float> composerHeights_;
 
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override {
+        hanabi::prof::Scope _sys("system.main_pane");
         hanabi::audio::advance(dt);
         {
             // MM3 faces' clock and motion gates (ui/status_mark.h).

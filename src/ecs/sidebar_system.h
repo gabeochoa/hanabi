@@ -93,6 +93,7 @@ namespace ecs {
 
 struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override {
+        hanabi::prof::Scope _sys("system.sidebar");
         auto* layout = find_singleton<LayoutComponent>();
         auto* app = find_singleton<AppComponent>();
         if (!layout || !app) return;
@@ -1946,6 +1947,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // to save the current filter or clear the lit one. Custom views don't
     // draw as panel rows whatever they hold.
     void render_saved_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+        hanabi::prof::Scope _p("sidebar.saved_menu");
         auto& store = Settings::get().saved_views_mut();
         std::vector<hanabi::surface::MenuItem> items;
         {
@@ -2131,6 +2133,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // title-shape "scheduled threads" guess the reference doesn't have is
     // gone.
     void render_list_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+        hanabi::prof::Scope _p("sidebar.list_menu");
         const std::string active = hanabi::sidebar_query::last_active_value(app.searchQuery);
         const bool isDate = !active.empty() && active != "today" && active != "yesterday";
         const auto tick = [](std::string label, bool on) {
@@ -2772,6 +2775,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     using ViewCounts = model::PanelCounts;
     ViewCounts view_counts(const AppComponent& app,
                            const std::set<std::string>& snoozed) const {
+        hanabi::prof::Scope _p("sidebar.view_counts");
         ViewCounts c;
         const auto rules = visibility_rules(app);
         for (const auto& s : app.sessions) {
@@ -5733,6 +5737,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // at a time with the view's own tally.
     void render_view_sections(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app, float panelW) {
+        hanabi::prof::Scope _p("sidebar.view_sections");
         if (!app.searchQuery.empty() || app.sidebarPanel != "home" ||
             !app.savedViewId.empty())
             return;

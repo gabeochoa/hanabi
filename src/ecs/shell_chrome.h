@@ -29,6 +29,7 @@
 #include "../ui/smoke.h"
 #include "../ui/theme.h"
 #include "../util/prof.h"
+#include "../util/click_sweep.h"
 #include "background_pane.h"
 #include "ui_clock.h"
 #include "ui_imports.h"
@@ -165,7 +166,10 @@ inline void install_smoke(SmokeTexture& cache, SmokePixels made) {
 //   ever uploads pixels that are already made; it draws the old smoke
 //   while the next one cooks. The first texture and every headless
 //   capture stay synchronous, because neither has an old texture to
-//   draw or a later frame to catch up in.
+//   draw or a later frame to catch up in. The click sweep is the one
+//   headless run that takes the windowed path: it has later frames, and
+//   charging a tab switch for a synchronous field the real app cooks
+//   off-thread would measure the harness, not the click.
 inline TextureType* smoke(float winW, float winH) {
 #if defined(AFTER_HOURS_USE_METAL)
     SmokeTexture& cache = smoke_texture();
@@ -235,7 +239,8 @@ inline TextureType* smoke(float winW, float winH) {
     }
     const FieldSpec palette = spec;
     const std::uint32_t hash = hanabi::background::hash_id(thread_id());
-    if (cache.tex.img_id == 0 || hanabi::ui_clock::headless_run()) {
+    if (cache.tex.img_id == 0 ||
+        (hanabi::ui_clock::headless_run() && !hanabi::click_sweep::enabled())) {
         hanabi::prof::tick("smoke.sync_regen");
         install_smoke(cache,
                       make_smoke_pixels(key, winW, winH, palette, step, hash));

@@ -1,0 +1,132 @@
+# The composer's popovers, slash, mentions, the palette and the search
+# panel. The palette and the mention picker both rank the whole catalog,
+# so cold and warm are different questions here.
+
+wait_frames 30
+
+perf_begin model_open_cold
+click_ui composer_model
+wait_frames 8
+perf_end
+assert_ui model_popover hidden=false
+perf_begin model_family
+click_ui model_family_Claude
+wait_frames 8
+perf_end
+key ESCAPE
+wait_frames 8
+perf_begin model_open_warm
+click_ui composer_model
+wait_frames 8
+perf_end
+perf_begin effort_section
+click_ui effort_section
+wait_frames 8
+perf_end
+perf_begin effort_pick
+click_ui effort_row_xhigh
+wait_frames 12
+perf_end
+click_ui composer_model
+wait_frames 8
+perf_begin harness_section
+click_ui harness_section
+wait_frames 8
+perf_end
+key ESCAPE
+wait_frames 8
+
+click_ui tab_t2
+wait_frames 20
+perf_begin context_meter_open
+click_ui composer_meter
+wait_frames 10
+perf_end
+key ESCAPE
+wait_frames 8
+click_ui tab_rbig
+wait_frames 16
+
+click_ui composer_reply_input
+wait_frames 6
+perf_begin slash_open
+type "/"
+wait_frames 10
+perf_end
+assert_ui slash_menu hidden=false
+perf_begin slash_type
+type "comp"
+wait_frames 10
+perf_end
+key ESCAPE
+wait_frames 8
+key CMD+A
+key BACKSPACE
+wait_frames 8
+
+perf_begin mention_open
+type "see @the"
+wait_frames 12
+perf_end
+perf_begin mention_type_more
+type " quota"
+wait_frames 12
+perf_end
+key ESCAPE
+wait_frames 8
+key CMD+A
+key BACKSPACE
+wait_frames 8
+
+perf_begin palette_open_cold
+key CMD+K
+wait_frames 12
+perf_end
+assert_ui palette_panel hidden=false
+perf_begin palette_type_broad
+type "the"
+wait_frames 16
+perf_end
+perf_begin palette_type_more
+type " quota shard"
+wait_frames 16
+perf_end
+perf_begin palette_close
+key ESCAPE
+wait_frames 8
+perf_end
+perf_begin palette_open_warm
+key CMD+K
+wait_frames 12
+perf_end
+key ESCAPE
+wait_frames 8
+
+# The search panel tab, through the filter menu's own door.
+click_ui sb_search_filter
+wait_frames 6
+perf_begin search_panel_open
+click_ui list_menu_search_panel
+wait_frames 16
+perf_end
+perf_begin search_panel_type
+click_ui search_panel_input
+type "the quota"
+wait_frames 20
+perf_end
+perf_begin search_panel_filter
+click_ui search_panel_funnel
+wait_frames 8
+perf_end
+perf_begin search_panel_live
+click_ui search_panel_live
+wait_frames 12
+perf_end
+perf_begin search_panel_refresh
+click_ui search_panel_refresh
+wait_frames 16
+perf_end
+perf_begin search_panel_sort
+click_ui search_panel_sort
+wait_frames 12
+perf_end

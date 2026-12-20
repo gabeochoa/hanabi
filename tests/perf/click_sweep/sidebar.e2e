@@ -1,0 +1,260 @@
+# The sidebar at the measured catalog's scale: the filter and Saved views
+# buttons Gabe reported, every panel, the filter popover's own controls,
+# collapse and expand, and search. scripts/click_sweep_gate.py owns the
+# fixture; this file only clicks and asserts each click landed.
+
+wait_frames 30
+expect_text "Saved views"
+
+perf_begin idle_frame
+wait_frames 4
+perf_end
+
+# The reported one, cold and warm.
+perf_begin filter_open_cold
+click_ui sb_search_filter
+wait_frames 4
+perf_end
+expect_text "Group by"
+perf_begin filter_close_escape
+key ESCAPE
+wait_frames 4
+perf_end
+expect_no_text "Group by"
+perf_begin filter_open_warm
+click_ui sb_search_filter
+wait_frames 4
+perf_end
+expect_text "Group by"
+
+# The popover's submenus and what picking from them costs. Grouping
+# recarves the whole list, so the pick is the expensive half.
+perf_begin filter_group_submenu
+click_ui list_menu_group
+wait_frames 4
+perf_end
+expect_text "Folder (web app)"
+perf_begin filter_group_folder
+click_ui list_menu_group_group:folder
+wait_frames 6
+perf_end
+click_ui sb_search_filter
+wait_frames 4
+click_ui list_menu_group
+wait_frames 4
+perf_begin filter_group_status
+click_ui list_menu_group_group:status
+wait_frames 6
+perf_end
+
+click_ui sb_search_filter
+wait_frames 4
+click_ui list_menu_sort
+wait_frames 4
+perf_begin filter_sort_oldest
+click_ui list_menu_sort_sort:oldest
+wait_frames 8
+perf_end
+click_ui sb_search_filter
+wait_frames 4
+click_ui list_menu_sort
+wait_frames 4
+click_ui list_menu_sort_sort:activity
+wait_frames 6
+
+click_ui sb_search_filter
+wait_frames 4
+click_ui list_menu_show_only
+wait_frames 4
+perf_begin filter_show_only_unread
+click_ui list_menu_show_only_token:is:unread
+wait_frames 8
+perf_end
+perf_begin filter_clear_query
+click_ui sb_search_clear
+wait_frames 8
+perf_end
+
+click_ui sb_search_filter
+wait_frames 4
+perf_begin filter_last_active_today
+click_ui list_menu_today
+wait_frames 8
+perf_end
+click_ui sb_search_clear
+wait_frames 8
+
+click_ui sb_search_filter
+wait_frames 4
+perf_begin filter_needs_you_first
+click_ui list_menu_needs_first
+wait_frames 6
+perf_end
+click_ui sb_search_filter
+wait_frames 4
+click_ui list_menu_needs_first
+wait_frames 6
+
+click_ui sb_search_filter
+wait_frames 4
+perf_begin filter_automations_on
+click_ui list_menu_automations
+wait_frames 8
+perf_end
+click_ui sb_search_filter
+wait_frames 4
+click_ui list_menu_automations
+wait_frames 8
+
+click_ui sb_search_filter
+wait_frames 4
+perf_begin filter_include_archived_off
+click_ui list_menu_include_archived
+wait_frames 6
+perf_end
+click_ui sb_search_filter
+wait_frames 4
+click_ui list_menu_include_archived
+wait_frames 6
+
+click_ui sb_search_filter
+wait_frames 4
+perf_begin filter_show_hidden
+click_ui list_menu_hidden
+wait_frames 8
+perf_end
+click_ui sb_search_filter
+wait_frames 4
+click_ui list_menu_hidden
+wait_frames 8
+
+# Saved views: the menu counts every view against the whole catalog.
+perf_begin saved_views_open_cold
+click_ui sb_saved_views
+wait_frames 6
+perf_end
+expect_text "Needs me"
+key ESCAPE
+wait_frames 6
+perf_begin saved_views_open_warm
+click_ui sb_saved_views
+wait_frames 6
+perf_end
+expect_text "Needs me"
+perf_begin saved_view_pick
+click_ui saved_menu_v-needs
+wait_frames 8
+perf_end
+expect_text "Needs me"
+click_text "Home" under=sidebar
+wait_frames 8
+
+# Every panel. Each one recarves the list under it.
+perf_begin panel_blocked
+click_text "Blocked" under=sidebar
+wait_frames 8
+perf_end
+assert_ui sb_panel_selected_blocked hidden=false
+perf_begin panel_review
+click_text "Review" under=sidebar
+wait_frames 8
+perf_end
+assert_ui sb_panel_selected_review hidden=false
+perf_begin panel_pinned
+click_text "Pinned" under=sidebar
+wait_frames 8
+perf_end
+assert_ui sb_panel_selected_pinned hidden=false
+perf_begin panel_archived
+click_text "Archived" under=sidebar
+wait_frames 8
+perf_end
+assert_ui sb_panel_selected_archived hidden=false
+perf_begin panel_snoozed
+click_text "Snoozed" under=sidebar
+wait_frames 8
+perf_end
+assert_ui sb_panel_selected_snoozed hidden=false
+perf_begin panel_automations
+click_text "Automations" under=sidebar
+wait_frames 8
+perf_end
+assert_ui sb_panel_selected_automations hidden=false
+perf_begin panel_spaces
+click_text "Spaces" under=sidebar
+wait_frames 8
+perf_end
+assert_ui sb_panel_selected_spaces hidden=false
+perf_begin panel_home
+click_text "Home" under=sidebar
+wait_frames 8
+perf_end
+assert_ui sb_panel_selected_home hidden=false
+perf_begin panel_blocked_warm
+click_text "Blocked" under=sidebar
+wait_frames 8
+perf_end
+click_text "Home" under=sidebar
+wait_frames 8
+
+# Search: typing recarves on every keystroke, and a broad query keeps
+# most of the catalog.
+click_ui sb_search
+wait_frames 6
+perf_begin search_type_broad
+type "the"
+wait_frames 10
+perf_end
+perf_begin search_type_more
+type " quota"
+wait_frames 10
+perf_end
+perf_begin search_clear
+click_ui sb_search_clear
+wait_frames 8
+perf_end
+
+click_ui sb_search
+wait_frames 6
+perf_begin search_operator
+type "is:needs-me"
+wait_frames 10
+perf_end
+click_ui sb_search_clear
+wait_frames 8
+
+# Collapse to the rail and back. The rail draws a dot per Home thread.
+perf_begin sidebar_collapse
+click_ui sb_collapse
+wait_frames 10
+perf_end
+expect_no_text "Saved views"
+perf_begin rail_frame
+wait_frames 4
+perf_end
+perf_begin sidebar_expand
+click_ui sb_collapse
+wait_frames 10
+perf_end
+expect_text "Saved views"
+
+# A row's own menu, and the sub-agent sidebar the filter offers.
+perf_begin row_menu_open
+right_click_ui chat_row_id_s0
+wait_frames 6
+perf_end
+key ESCAPE
+wait_frames 6
+
+click_ui sb_search_filter
+wait_frames 4
+perf_begin subagent_sidebar_on
+click_ui list_menu_subagents
+wait_frames 12
+perf_end
+click_ui sb_search_filter
+wait_frames 4
+perf_begin subagent_sidebar_off
+click_ui list_menu_subagents
+wait_frames 12
+perf_end

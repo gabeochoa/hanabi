@@ -97,6 +97,7 @@
 #include "../util/clipboard.h"
 #include "../util/gfx_resize.h"
 #include "../util/latency.h"
+#include "../util/click_sweep.h"
 #include "../ui/control_state.h"
 #include "../ui/reply_quote.h"
 #include "../ui/tooltip.h"
@@ -2715,6 +2716,37 @@ struct LatencyInputEventSystem
         cmd.name = "__hanabi_latency_delayed_input";
         cmd.retry();
     }
+};
+
+
+// perf_begin <label> / perf_end: the click sweep's window (util/
+// click_sweep.h). Every whole step between them prints one line; the
+// script asserts the outcome after perf_end, so an assertion's own frames
+// never pad the window and a click that did nothing still fails.
+struct HandlePerfWindowCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        if (cmd.is("perf_begin")) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("perf_begin requires <label>");
+                return;
+            }
+            hanabi::click_sweep::arm(cmd.arg(0));
+            cmd.consume();
+        } else if (cmd.is("perf_end")) {
+            hanabi::click_sweep::disarm();
+            cmd.consume();
+        }
+    }
+};
+
+// Registered after every command handler and before the app's systems, so
+// its mark is where the harness stops and the app starts.
+struct ClickSweepBoundarySystem : afterhours::System<> {
+    void once(float) override { hanabi::click_sweep::boundary(); }
 };
 
 struct HandleWatchInkCommand
@@ -5748,6 +5780,7 @@ struct HandleExpectLiveInputTextCommand
 inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleUiKindCommands>());
     sm.register_update_system(std::make_unique<HandleExpectLiveInputTextCommand>());
+    sm.register_update_system(std::make_unique<HandlePerfWindowCommand>());
     sm.register_update_system(std::make_unique<HandleWatchInkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectInkTextCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLatencyCommand>());

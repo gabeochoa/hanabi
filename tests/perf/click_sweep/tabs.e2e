@@ -1,0 +1,94 @@
+# Tabs at scale: a cold long transcript, a warm one, new, close, reopen,
+# find, and Home. The restored tabs beyond the active one have not loaded
+# until they are clicked, so the first switch is the cold one a person
+# meets after launch.
+
+wait_frames 30
+
+perf_begin tab_switch_cold_long
+click_ui tab_s0
+wait_frames 20
+perf_end
+perf_begin tab_switch_cold_long_2
+click_ui tab_s187
+wait_frames 20
+perf_end
+perf_begin tab_switch_warm_big
+click_ui tab_rbig
+wait_frames 12
+perf_end
+perf_begin tab_switch_warm
+click_ui tab_s0
+wait_frames 12
+perf_end
+click_ui tab_rbig
+wait_frames 12
+
+# A thread that is not a tab yet, opened from the sidebar.
+perf_begin sidebar_row_open_cold
+click_ui chat_row_id_s7
+wait_frames 20
+perf_end
+
+perf_begin tab_menu_open
+right_click_ui tab_active
+wait_frames 6
+perf_end
+key ESCAPE
+wait_frames 6
+
+perf_begin tab_new
+click_ui tab_new
+wait_frames 12
+perf_end
+expect_text "What can I help with?"
+key ESCAPE
+wait_frames 8
+key ESCAPE
+wait_frames 12
+
+perf_begin new_chat_sidebar
+click_ui sb_new_chat
+wait_frames 12
+perf_end
+key ESCAPE
+wait_frames 8
+key ESCAPE
+wait_frames 12
+
+perf_begin tab_close
+key CMD+W
+wait_frames 12
+perf_end
+perf_begin tab_reopen_closed
+key CMD+SHIFT+T
+wait_frames 20
+perf_end
+
+# Find in the long transcript.
+click_ui tab_rbig
+wait_frames 12
+perf_begin find_open
+key CMD+F
+wait_frames 8
+perf_end
+perf_begin find_type
+type "parser_cache"
+wait_frames 16
+perf_end
+perf_begin find_next
+key ENTER
+wait_frames 10
+perf_end
+key ESCAPE
+wait_frames 10
+
+perf_begin transcript_scroll
+mouse_move 1000 500
+scroll_wheel 0 8
+wait_frames 10
+perf_end
+perf_begin transcript_jump_bottom
+key CMD+DOWN
+wait_frames 10
+perf_end
