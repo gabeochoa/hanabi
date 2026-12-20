@@ -1,6 +1,6 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=shortcuts
-expect_text "Keyboard shortcuts"
+expect_text "Keyboard Shortcuts"
 assert_ui shortcuts_fades hidden=false
 expect_ui_rel shortcuts_fades inside shortcuts_panel
 key ESCAPE

@@ -1,23 +1,10 @@
 # settings: {"window_width":600,"window_height":500,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=shortcuts
-
 resize 600 500
 wait_frames 8
-assert_ui shortcuts_panel x=24 y=24 w=552 h=452
-assert_ui shortcuts_cols x=48 y=96 w=504 h=360
-assert_ui shortcuts_commands x=48 y=96 w=504 h=1730
-assert_ui shortcuts_reference x=48 y=1826 w=504 h=454
-expect_text "CUSTOMIZABLE COMMANDS"
-# The customizable list is what the reference sits under in one column, so
-# every command added to it pushes the reference further down and the reach
-# further with it: nine tab chords (Alt+Cmd 1 to Cmd 9) add 306pt on their own,
-# nine workspace chords (Cmd 1 to Cmd 9, kt-4m8b) another 306pt,
-# the six relative tab moves (Cmd [ / ], Cmd Opt arrows, Ctrl Tab) 204pt, and
-# Archive Current Conversation 34pt, Report a Bug 34pt, Focus Previous and
-# Next Pane 68pt, Split Right and Down, Move Pane Left and Right 136pt,
-# and Search Sessions (09cfd415) one more 34pt row: 1696 + 34 = 1730, and
-# the reference under it moves from 1792 to 1826.
-mouse_move 300 300
-scroll_wheel 0 -80
-wait_frames 12
-expect_text "EDITING TEXT"
+expect_text "Keyboard Shortcuts"
+expect_text "GLOBAL (WORK ANYWHERE)"
+click_ui shortcuts_filter
+type "toggle sidebar"
+wait_frames 8
+expect_text "Toggle Sidebar"

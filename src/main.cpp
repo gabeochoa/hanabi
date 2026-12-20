@@ -2149,11 +2149,9 @@ static void apply_test_knobs(ecs::AppComponent* app) {
         else if (os == "composer") app->requestNewThread = true;
         else if (os == "shortcuts") app->showShortcuts = true;
         else if (os == "shortcuts-recording") {
-            app->showShortcuts = true;
+            ecs::commands::open_settings_pane(*app, "keyboard");
             app->shortcutRecording = static_cast<int>(
                 hanabi::shortcuts::Command::OpenPalette);
-            app->shortcutMessage =
-                "Press a shortcut with Command. Escape cancels.";
         }
         else if (os == "find") app->pane().findOpen = true;
         else if (os == "palette") app->paletteOpen = true;

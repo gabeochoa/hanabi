@@ -29,12 +29,15 @@ struct SessionChip {
 struct WorkspaceSwitcher {
     std::vector<Workspace> workspaces{Workspace{"Workspace", {}}};
     int activeIndex = 0;
+    int previousIndex = -1;
 
     int count() const { return static_cast<int>(workspaces.size()); }
     bool valid(int i) const { return i >= 0 && i < count(); }
 
     void select(int i) {
-        if (valid(i)) activeIndex = i;
+        if (!valid(i) || i == activeIndex) return;
+        previousIndex = activeIndex;
+        activeIndex = i;
     }
     int add() {
         workspaces.push_back(Workspace{"Workspace " + std::to_string(count() + 1), {}});

@@ -1,20 +1,35 @@
 #pragma once
 
+// The keyboard cheat sheet (Cmd+/), generated from the menu.
+//
+// It used to be a second recorder in two columns, with a hardcoded reference
+// column whose "Anywhere on the desktop" rows named Cmd+Shift+N and
+// Cmd+Shift+K whatever the reader had rebound them to, or whether they were
+// off. Now it's the reference's sheet at the preview's size: globals first,
+// then each menu with its commands in title order, chords as boxed keycaps,
+// and a filter that requires every typed word to match. Switched-off commands
+// are absent because the app isn't listening for them. Editing keys keep a
+// section at the end -- the reference doesn't have one, and it's useful --
+// while recording itself lives in Settings, where the switches are.
+
 #include <algorithm>
 #include <array>
-#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "../global_hotkeys.h"
 #include "../keys.h"
-#include "../ui/control_state.h"
-#include "../menubar.h"
+#include "../menu_catalog.h"
 #include "../settings.h"
+#include "../ui/control_state.h"
+#include "../ui/edged_field.h"
 #include "../ui/icons.h"
-#include "keycap_row.h"
 #include "../ui/overlay_lifecycle.h"
+#include "../ui/screen_capture.h"
 #include "../ui/secondary_surface.h"
-#include "global_hotkey_apply.h"
+#include "keycap_row.h"
+#include "keyboard_focus.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -25,7 +40,7 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
         std::string_view title;
     };
 
-    static constexpr std::array<ReferenceRow, 17> kReferenceRows{{
+    static constexpr std::array<ReferenceRow, 14> kReferenceRows{{
         {"", "Editing text"},
         {"Opt Left/Right", "Move a word"},
         {"Opt Backspace", "Delete the word before"},
@@ -40,72 +55,67 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
         {"Page Up / Down", "Move a screenful"},
         {"Up / Down", "Move a few lines"},
         {"Cmd C", "Copy the selected text"},
-        {"", "Anywhere on the desktop"},
-        {"Cmd Shift N", "Bring the app forward and start a task"},
-        {"Cmd Shift K", "Bring the app forward and search"},
     }};
 
-    static constexpr float kPanelW = 900.0f;
-    static constexpr float kPanelH = 590.0f;
-    static constexpr float kColGap = 28.0f;
-    static constexpr float kTwoColumnMinPanelW = 700.0f;
-    static constexpr float kPadH = hanabi::surface::kSheetPadH;
-    static constexpr float kPadV = hanabi::surface::kSheetPadV;
-    static constexpr float kHeaderH = hanabi::surface::kHeaderH;
-    static constexpr float kCommandRowH = 34.0f;
-    static constexpr float kReferenceRowH = 26.0f;
-    static constexpr float kSectionH = 30.0f;
-    static constexpr float kKeyColW = 150.0f;
+    static constexpr float kPanelW = 620.0f;
+    static constexpr float kPanelH = 560.0f;
+    static constexpr float kHeaderH = 62.0f;
+    static constexpr float kFilterH = 44.0f;
+    static constexpr float kRowH = 30.0f;
+    static constexpr float kSectionH = 38.0f;
+
+    struct Row {
+        std::string title;
+        std::string chord;
+        std::string debug;
+    };
 
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
         auto* app = find_singleton<AppComponent>();
-        if (app == nullptr || !app->showShortcuts) return;
-
+        if (app == nullptr) return;
+        if (!app->showShortcuts) {
+            wasOpen_ = false;
+            return;
+        }
+        if (!wasOpen_) {
+            wasOpen_ = true;
+            focusFrames_ = 3;
+            app->shortcutsFilter.clear();
+        }
         ctx.theme.background = theme::panel_bg();
         ctx.theme.font_muted = theme::text_secondary();
-
-        if (app->escape == EscapeIntent::CancelShortcutRecording) {
-            app->shortcutRecording = -1;
-            app->shortcutMessage = "Recording cancelled.";
-        } else if (app->escape == EscapeIntent::CloseShortcuts) {
+        if (app->escape == EscapeIntent::CloseShortcuts) {
             close(*app);
             return;
         }
 
-        if (app->shortcutRecording >= 0) capture(*app);
-
         Entity& uiRoot = ui_imm::getUIRootEntity();
         const auto panelRect = hanabi::surface::centered(
-            hanabi::viewport::width(), hanabi::viewport::height(), kPanelW,
-            kPanelH);
-        const float contentW = panelRect.width - kPadH * 2.0f;
-        const bool twoColumns = panelRect.width >= kTwoColumnMinPanelW;
-        const float colW = twoColumns ? (contentW - kColGap) * 0.5f
-                                      : contentW;
-
+            hanabi::viewport::width(), hanabi::viewport::height(), kPanelW, kPanelH);
         auto backdrop = button(
             ctx, mk(uiRoot, 8300),
             hanabi::surface::scrim(hanabi::viewport::width(),
                                    hanabi::viewport::height(), 10)
                 .with_debug_name("shortcuts_backdrop"));
-        if (hanabi::overlay::dismisses(static_cast<bool>(backdrop),
-                                       ctx.mouse.pos.x, ctx.mouse.pos.y,
-                                       panelRect)) {
+        if (hanabi::overlay::dismisses(static_cast<bool>(backdrop), ctx.mouse.pos.x,
+                                       ctx.mouse.pos.y, panelRect)) {
             close(*app);
             return;
         }
-
         auto panel = div(ctx, mk(uiRoot, 8310),
                          hanabi::surface::sheet(panelRect, 11)
                              .with_debug_name("shortcuts_panel"));
+        const float contentW = panelRect.width - hanabi::surface::kSheetPadH * 2.0f;
         render_header(ctx, panel.ent(), *app, contentW);
+        if (!app->showShortcuts) return;
 
         auto cols = div(
-            ctx, mk(panel.ent(), 2),
+            ctx, mk(panel.ent(), 3),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(contentW),
-                                         pixels(panelRect.height - kPadV * 2.0f -
-                                                kHeaderH)})
+                .with_size(ComponentSize{
+                    pixels(contentW),
+                    pixels(panelRect.height - hanabi::surface::kSheetPadV * 2.0f -
+                           kHeaderH - kFilterH)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_overflow(Overflow::Scroll, Axis::Y)
@@ -113,93 +123,109 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_render_layer(11)
                 .with_debug_name("shortcuts_cols"));
-        hanabi::surface::edge_fades(ctx, panel.ent(), 3, cols.ent(),
+        hanabi::surface::edge_fades(ctx, panel.ent(), 4, cols.ent(),
                                     theme::panel_bg(), 12, "shortcuts_fades");
+        int id = 1;
+        const std::string& query = app->shortcutsFilter;
+        const auto section_rows = [&](const std::string& title,
+                                      const std::vector<Row>& rows) {
+            std::vector<Row> kept;
+            for (const Row& r : rows)
+                if (hanabi::menu_catalog::filter_matches(
+                        title + " " + r.title + " " + r.chord, query))
+                    kept.push_back(r);
+            if (kept.empty()) return;
+            section(ctx, cols.ent(), id++, title, contentW);
+            for (const Row& r : kept) row(ctx, cols.ent(), id++, r, contentW);
+        };
 
-        auto content = div(
-            ctx, mk(cols.ent(), 1),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(contentW), children()})
-                .with_flex_direction(twoColumns ? FlexDirection::Row
-                                                : FlexDirection::Column)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_render_layer(11)
-                .with_debug_name("shortcuts_content"));
+        // Every global this build registers, at the chord it actually holds.
+        std::vector<Row> globals;
+        for (const auto& g : hanabi::globals::kDefinitions)
+            if (Settings::get().get_global_enabled(g.slot))
+                globals.push_back({std::string(g.title),
+                                   hanabi::shortcuts::display(
+                                       Settings::get().get_global_shortcut(g.slot)),
+                                   std::string("shortcuts_global_") + std::string(g.key)});
+        if (Settings::get().get_capture_hotkey_enabled())
+            globals.push_back({"Screenshot to composer",
+                               std::string(hanabi::screen_capture::kChordLabel),
+                               "shortcuts_global_capture"});
+        section_rows("Global (work anywhere)", globals);
 
-        auto left = div(ctx, mk(content.ent(), 1),
-                        ComponentConfig{}
-                            .with_size(ComponentSize{pixels(colW), children()})
-                            .with_margin(Margin{.right = pixels(twoColumns ? kColGap : 0.0f)})
-                            .with_flex_direction(FlexDirection::Column)
-                            .with_flex_wrap(FlexWrap::NoWrap)
-                            .with_transparent_bg()
-                            .with_roundness(0.0f)
-                            .with_render_layer(11)
-                            .with_debug_name("shortcuts_commands"));
-        auto right = div(ctx, mk(content.ent(), 2),
-                         ComponentConfig{}
-                             .with_size(ComponentSize{pixels(colW), children()})
-                             .with_flex_direction(FlexDirection::Column)
-                             .with_flex_wrap(FlexWrap::NoWrap)
-                             .with_transparent_bg()
-                             .with_roundness(0.0f)
-                             .with_render_layer(11)
-                             .with_debug_name("shortcuts_reference"));
-
-        section(ctx, left.ent(), 1, "Customizable commands", colW);
-        int id = 20;
-        for (const auto& item : hanabi::shortcuts::kDefinitions)
-            command_row(ctx, left.ent(), id++, item, *app, colW);
-
-        id = 200;
-        for (const auto& row : kReferenceRows) {
-            if (row.keys.empty())
-                section(ctx, right.ent(), id++, row.title, colW);
-            else
-                reference_row(ctx, right.ent(), id++, row.keys, row.title, colW);
+        for (const auto& menu : hanabi::menu_catalog::menus()) {
+            std::vector<Row> rows;
+            for (const auto& entry : menu.items) {
+                using Kind = hanabi::menu_catalog::Item::Kind;
+                if (entry.kind == Kind::Command) {
+                    const auto bound = Settings::get().get_shortcut(entry.command);
+                    if (bound.empty() || !Settings::get().get_shortcut_enabled(entry.command))
+                        continue;
+                    const auto& def = hanabi::shortcuts::definition(entry.command);
+                    rows.push_back({std::string(def.title),
+                                    hanabi::shortcuts::display(bound),
+                                    std::string("shortcut_keys_") + std::string(def.key)});
+                } else if (entry.kind == Kind::System && !entry.chord.empty() &&
+                           (entry.selector == "onQuit:" || entry.selector == "undo:" ||
+                            entry.selector == "redo:" || entry.selector == "cut:" ||
+                            entry.selector == "copy:" || entry.selector == "paste:" ||
+                            entry.selector == "selectAll:")) {
+                    rows.push_back({hanabi::menu_catalog::title_of(entry),
+                                    hanabi::shortcuts::display(entry.chord),
+                                    "shortcuts_system_" + std::string(entry.selector)});
+                }
+            }
+            std::sort(rows.begin(), rows.end(),
+                      [](const Row& a, const Row& b) { return a.title < b.title; });
+            section_rows(hanabi::menu_catalog::named(menu.title, "Hanabi"), rows);
         }
+
+        // Triage commands that are on, because a sheet that says "menu
+        // commands and global chords" shouldn't then hide twelve letters.
+        std::vector<Row> triage;
+        for (const auto& d : hanabi::triage::kDefinitions)
+            if (Settings::get().get_triage_enabled(std::string(d.key)))
+                triage.push_back({std::string(d.label),
+                                  hanabi::triage::display(hanabi::triage::parse_binding(
+                                      Settings::get().get_triage_binding(std::string(d.key)))),
+                                  std::string("shortcuts_triage_") + std::string(d.key)});
+        section_rows("Inbox triage", triage);
+
+        std::string open;
+        std::vector<Row> reference;
+        int referenceAt = 0;
+        const auto flush = [&] {
+            if (!open.empty()) section_rows(open, reference);
+            reference.clear();
+        };
+        for (const auto& r : kReferenceRows) {
+            if (r.keys.empty()) {
+                flush();
+                open = r.title;
+            } else {
+                reference.push_back({std::string(r.title), std::string(r.keys),
+                                     "shortcuts_reference_" +
+                                         std::to_string(referenceAt) + "_key"});
+            }
+            ++referenceAt;
+        }
+        flush();
     }
 
    private:
+    bool wasOpen_ = false;
+    int focusFrames_ = 0;
+
     static void close(AppComponent& app) {
         app.showShortcuts = false;
-        app.shortcutRecording = -1;
-        app.shortcutMessage.clear();
-        menubar_set_shortcut_recording(-1);
+        app.shortcutsFilter.clear();
     }
 
-    static void capture(AppComponent& app) {
-        std::optional<hanabi::shortcuts::Shortcut> candidate;
-        int key = 0;
-        unsigned char modifiers = 0;
-        if (menubar_take_recorded_shortcut(&key, &modifiers))
-            candidate = hanabi::shortcuts::Shortcut{key, modifiers};
-        else
-            candidate = hanabi::keys::capture_shortcut();
-        if (!candidate.has_value()) return;
-
-        const auto command = static_cast<hanabi::shortcuts::Command>(
-            app.shortcutRecording);
-        const auto result = Settings::get().set_shortcut(command, *candidate);
-        if (!result.ok) {
-            app.shortcutMessage = result.explanation;
-            return;
-        }
-        app.shortcutMessage =
-            "Saved " + std::string(hanabi::shortcuts::definition(command).title) +
-            " as " + hanabi::shortcuts::display(*candidate) + ".";
-        app.shortcutRecording = -1;
-        menubar_set_shortcut_recording(-1);
-    }
-
-    static void render_header(UIContext<InputAction>& ctx, Entity& parent,
-                              AppComponent& app, float contentW) {
+    void render_header(UIContext<InputAction>& ctx, Entity& parent,
+                       AppComponent& app, float contentW) {
         auto header = div(ctx, mk(parent, 1),
                           ComponentConfig{}
-                              .with_size(ComponentSize{pixels(contentW),
-                                                       pixels(kHeaderH)})
+                              .with_size(ComponentSize{pixels(contentW), pixels(kHeaderH)})
                               .with_flex_direction(FlexDirection::Column)
                               .with_flex_wrap(FlexWrap::NoWrap)
                               .with_transparent_bg()
@@ -207,11 +233,7 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
                               .with_debug_name("shortcuts_header"));
         auto titleRow = div(ctx, mk(header.ent(), 1),
                             ComponentConfig{}
-                                .with_size(ComponentSize{
-                                    pixels(contentW),
-                                    pixels(std::max(
-                                        hanabi::surface::kTitleH,
-                                        hanabi::control::kComfortableHitTarget))})
+                                .with_size(ComponentSize{pixels(contentW), pixels(30)})
                                 .with_flex_direction(FlexDirection::Row)
                                 .with_flex_wrap(FlexWrap::NoWrap)
                                 .with_align_items(AlignItems::Center)
@@ -220,8 +242,8 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
                                 .with_debug_name("shortcuts_title_row"));
         div(ctx, mk(titleRow.ent(), 1),
             ComponentConfig{}
-                .with_label("Keyboard shortcuts")
-                .with_size(ComponentSize{pixels(contentW - 190.0f), pixels(24)})
+                .with_label("Keyboard Shortcuts")
+                .with_size(ComponentSize{pixels(contentW - 36.0f), pixels(28)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::H1)
@@ -229,60 +251,52 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("shortcuts_title"));
-        auto restore = button(
+        auto closeButton = button(
             ctx, mk(titleRow.ent(), 2),
             ComponentConfig{}
-                .with_label("Restore defaults")
-                .with_size(ComponentSize{pixels(142), pixels(28)})
-                .with_custom_background(theme::panel_bg_2())
-                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
-                .with_border(theme::border(), pixels(1.0f))
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_corner_radius(hanabi::surface::kControlCorner)
-                .with_debug_name("shortcuts_restore_defaults"));
-        auto closeButton = button(
-            ctx, mk(titleRow.ent(), 3),
-            ComponentConfig{}
                 .with_label(" ")
-                .with_size(ComponentSize{
-                    pixels(hanabi::control::kComfortableHitTarget),
-                    pixels(hanabi::control::kComfortableHitTarget)})
-                .with_margin(Margin{.left = pixels(8)})
+                .with_size(ComponentSize{pixels(28), pixels(28)})
                 .with_custom_background(theme::panel_bg())
                 .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
                 .with_click_activation(ClickActivationMode::Press)
                 .with_corner_radius(hanabi::surface::kControlCorner)
-                .with_on_draw_fg(hanabi::icons::draw_fg(
-                    "close", "\xc3\x97", theme::text_secondary(), 14.0f))
+                .with_on_draw_fg(hanabi::icons::draw_fg("close", "\xc3\x97",
+                                                       theme::text_secondary(), 14.0f))
                 .with_debug_name("shortcuts_close"));
-        const std::string subtitle = app.shortcutMessage.empty()
-                                         ? "Choose a command, then press a new shortcut"
-                                         : app.shortcutMessage;
+        // Which list this is, rather than implying it's every key there is.
         div(ctx, mk(header.ent(), 2),
             ComponentConfig{}
-                .with_label(subtitle)
-                .with_size(ComponentSize{pixels(contentW),
-                                         pixels(hanabi::surface::kSubtitleH)})
-                .with_margin(Margin{.top = pixels(4)})
+                .with_label("Menu commands and global chords")
+                .with_size(ComponentSize{pixels(contentW), pixels(18)})
                 .with_transparent_bg()
-                .with_custom_text_color(app.shortcutMessage.empty()
-                                            ? theme::text_secondary()
-                                            : theme::accent())
+                .with_custom_text_color(theme::text_secondary())
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("shortcuts_subtitle"));
-        if (restore) {
-            Settings::get().reset_shortcuts();
-            app.shortcutRecording = -1;
-            app.shortcutMessage =
-                apply_global_hotkeys_from_settings()
-                    ? "Default shortcuts restored."
-                    : "Default shortcuts restored. Another app already owns a "
-                      "global chord.";
+        if (closeButton) {
+            close(app);
+            return;
         }
-        if (closeButton) close(app);
+        auto filter = div(ctx, mk(parent, 2),
+                          ComponentConfig{}
+                              .with_size(ComponentSize{pixels(contentW), pixels(kFilterH)})
+                              .with_flex_direction(FlexDirection::Row)
+                              .with_flex_wrap(FlexWrap::NoWrap)
+                              .with_align_items(AlignItems::Center)
+                              .with_transparent_bg()
+                              .with_roundness(0.0f)
+                              .with_debug_name("shortcuts_filter_row"));
+        auto input = hanabi::ui::edged_text_input(
+            ctx, mk(filter.ent(), 1), app.shortcutsFilter,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(contentW), pixels(28)})
+                .with_render_layer(11),
+            "shortcuts_filter", theme::type::MD, "Filter", false);
+        if (focusFrames_ > 0) {
+            --focusFrames_;
+            ctx.set_focus(focusable_field(input.ent()));
+        }
     }
 
     static void section(UIContext<InputAction>& ctx, Entity& parent, int id,
@@ -291,112 +305,52 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label(fmtutil::to_upper(std::string(title)))
                 .with_size(ComponentSize{pixels(width), pixels(kSectionH)})
+                .with_padding(Padding{.top = pixels(14)})
                 .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::MICRO)
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_font_weight(theme::type::EMPHASIS)
                 .with_letter_spacing(0.8f)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("shortcuts_section"));
     }
 
-    static void command_row(UIContext<InputAction>& ctx, Entity& parent, int id,
-                            const hanabi::shortcuts::Definition& item,
-                            AppComponent& app, float width) {
-        auto row = div(ctx, mk(parent, id),
-                       ComponentConfig{}
-                           .with_size(ComponentSize{pixels(width),
-                                                    pixels(kCommandRowH)})
-                           .with_flex_direction(FlexDirection::Row)
-                           .with_flex_wrap(FlexWrap::NoWrap)
-                           .with_align_items(AlignItems::Center)
-                           .with_transparent_bg()
-                           .with_roundness(0.0f)
-                           .with_debug_name("shortcut_command_row"));
-        div(ctx, mk(row.ent(), 1),
+    static void row(UIContext<InputAction>& ctx, Entity& parent, int id,
+                    const Row& r, float width) {
+        auto line = div(ctx, mk(parent, id),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{pixels(width), pixels(kRowH)})
+                            .with_flex_direction(FlexDirection::Row)
+                            .with_flex_wrap(FlexWrap::NoWrap)
+                            .with_align_items(AlignItems::Center)
+                            .with_justify_content(JustifyContent::SpaceBetween)
+                            .with_transparent_bg()
+                            .with_roundness(0.0f)
+                            .with_debug_name(r.debug + "_row"));
+        div(ctx, mk(line.ent(), 1),
             ComponentConfig{}
-                .with_label(std::string(item.title))
-                .with_size(ComponentSize{pixels(width - kKeyColW - 12.0f),
-                                         pixels(22)})
+                .with_label(r.title)
+                .with_size(ComponentSize{pixels(width - 190.0f), pixels(22)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::MD)
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name("shortcut_command_label"));
-        const bool active = app.shortcutRecording == static_cast<int>(item.command);
-        const std::string display =
-            hanabi::shortcuts::display(Settings::get().get_shortcut(item.command));
-        const bool caps = !active && !hanabi::keycaps::split(display).empty();
-        const std::string label = active ? "Press shortcut..." : caps ? "" : display;
-        auto recorder = button(
-            ctx, mk(row.ent(), 2),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{
-                    pixels(kKeyColW),
-                    pixels(hanabi::control::kComfortableHitTarget)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.left = pixels(8)})
-                .with_custom_background(active ? theme::selected_bg()
-                                               : theme::panel_bg_2())
-                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
-                .with_border(active ? theme::accent() : theme::border(),
-                             pixels(1.0f))
-                .with_custom_text_color(active ? theme::text_primary()
-                                               : theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_corner_radius(hanabi::surface::kControlCorner)
-                .with_debug_name("shortcut_record_" + std::string(item.key)));
-        if (caps)
-            keycap_row::render(ctx, recorder.ent(), 1, display,
-                       "shortcut_keys_" + std::string(item.key), false);
-        if (recorder) {
-            app.shortcutRecording = static_cast<int>(item.command);
-            app.shortcutMessage = "Press a shortcut with Command. Escape cancels.";
-            ctx.set_focus(recorder.ent().id);
-        }
-    }
-
-    static void reference_row(UIContext<InputAction>& ctx, Entity& parent, int id,
-                              std::string_view keys, std::string_view title,
-                              float width) {
-        auto row = div(ctx, mk(parent, id),
-                       ComponentConfig{}
-                           .with_size(ComponentSize{pixels(width),
-                                                    pixels(kReferenceRowH)})
-                           .with_flex_direction(FlexDirection::Row)
-                           .with_flex_wrap(FlexWrap::NoWrap)
-                           .with_align_items(AlignItems::Center)
-                           .with_transparent_bg()
-                           .with_roundness(0.0f)
-                           .with_debug_name("shortcuts_reference_row"));
-        auto keyCol = div(ctx, mk(row.ent(), 1),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(kKeyColW), pixels(keycap_row::kCapH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("shortcuts_reference_keys"));
-        keycap_row::render(ctx, keyCol.ent(), 1, keys,
-                   "shortcuts_reference_" + std::to_string(id - 200) + "_key", true);
-        div(ctx, mk(row.ent(), 2),
-            ComponentConfig{}
-                .with_label(std::string(title))
-                .with_size(ComponentSize{pixels(width - kKeyColW - 12.0f),
-                                         pixels(19)})
-                .with_margin(Margin{.left = pixels(12)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::MD)
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("shortcuts_reference_title"));
+                .with_debug_name(r.debug + "_label"));
+        auto caps = div(ctx, mk(line.ent(), 2),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{pixels(180), pixels(keycap_row::kCapH)})
+                            .with_flex_direction(FlexDirection::Row)
+                            .with_flex_wrap(FlexWrap::NoWrap)
+                            .with_align_items(AlignItems::Center)
+                            .with_justify_content(JustifyContent::FlexEnd)
+                            .with_transparent_bg()
+                            .with_roundness(0.0f)
+                            .with_debug_name(r.debug + "_caps"));
+        keycap_row::render(ctx, caps.ent(), 1, r.chord, r.debug, true);
     }
 };
 
-}
+}  // namespace ecs

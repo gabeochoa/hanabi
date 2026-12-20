@@ -56,6 +56,7 @@
 #include "../api/ask_history.h"
 #include "element_renderer.h"
 #include "companion_open.h"
+#include "../util/day_jump.h"
 #include "markdown_host.h"
 #include "keyboard_focus.h"
 #include "digest_layout.h"
@@ -3395,6 +3396,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 render_transcript(ctx, col.ent(), app, pane, transcriptW, transcriptH);
             }
         }
+        apply_pane_nudge(app);
         // Gutters, with their grab bars. One divider at every depth.
         for (std::size_t d = 0; d < shellFrame_.dividers.size(); ++d)
             shell_divider(ctx, uiRoot, app, shellFrame_.dividers[d], static_cast<int>(d));
@@ -3512,6 +3514,55 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (create) {
             app.focusedPane = paneIndex;
             app.requestNewThread = true;
+        }
+    }
+
+    // A divider nudge a chord asked for. The divider enclosing the focused
+    // pane on the side the reader pointed moves, or the one on the other
+    // side when the pane stands at that edge; the clamp is the drag's own, so
+    // a chord can't make a pane the mouse couldn't.
+    void apply_pane_nudge(AppComponent& app) {
+        if (!app.requestPaneNudge) return;
+        const auto nudge = *app.requestPaneNudge;
+        app.requestPaneNudge.reset();
+        const model::ShellLeaf* leaf = shellFrame_.leaf_for_pane(app.focusedPane);
+        if (leaf == nullptr) return;
+        const model::ShellDivider* chosen = nullptr;
+        const model::ShellDivider* fallback = nullptr;
+        for (const auto& d : shellFrame_.dividers) {
+            if (d.row != nudge.row) continue;
+            const double leafLo = d.row ? leaf->rect.x : leaf->rect.y;
+            const double leafHi = leafLo + (d.row ? leaf->rect.width : leaf->rect.height);
+            const double gutter = d.row ? d.gutter.x : d.gutter.y;
+            const double otherLo = d.row ? leaf->rect.y : leaf->rect.x;
+            const double otherHi = otherLo + (d.row ? leaf->rect.height : leaf->rect.width);
+            const double gLo = d.row ? d.gutter.y : d.gutter.x;
+            const double gHi = gLo + (d.row ? d.gutter.height : d.gutter.width);
+            if (otherHi <= gLo + 1.0 || otherLo >= gHi - 1.0) continue;
+            const bool after = std::abs(gutter - leafHi) < 9.0;
+            const bool before = std::abs(gutter + model::kLayoutGutter - leafLo) < 9.0;
+            if (!after && !before) continue;
+            if ((nudge.points > 0) == after) chosen = &d;
+            else fallback = &d;
+        }
+        const model::ShellDivider* d = chosen != nullptr ? chosen : fallback;
+        if (d == nullptr || d->pair_extent <= 1.0 || d->pair_fraction <= 0.0) return;
+        const double usable = (d->row ? d->split_rect.width : d->split_rect.height) -
+                              model::kLayoutGutter;
+        const double floor = std::min(std::max(0.1 * usable, model::kLayoutMinPane),
+                                      d->pair_extent / 2.0);
+        const double first = std::clamp(d->first_extent + nudge.points, floor,
+                                        d->pair_extent - floor);
+        if (model::layout_resize_split(app.layoutDocument, d->split, d->index,
+                                       d->pair_fraction * first / d->pair_extent)) {
+            if (const auto* window = app.layoutDocument.live_window()) {
+                const auto panes = model::layout_panes(*window);
+                app.paneShares.clear();
+                for (const auto& pane : panes)
+                    app.paneShares.push_back(static_cast<float>(pane.share));
+                if (panes.size() == 2)
+                    app.splitRatio = static_cast<float>(panes.front().share);
+            }
         }
     }
 
@@ -5567,6 +5618,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // Scrolling up by hand means "stop following the bottom", the
                 // same as a wheel scroll does; End means "follow again".
                 s_follow = jumpEnd;
+            }
+        }
+
+        // Previous Day and Next Day, for the focused pane alone. The anchor
+        // is the first message of the neighbouring local day that has one.
+        if (app.requestDayStep != 0 && pane_index(app, pane) == app.focusedPane && n > 0) {
+            const int delta = app.requestDayStep;
+            app.requestDayStep = 0;
+            std::vector<std::int64_t> stamps;
+            stamps.reserve(msgs.size());
+            for (const auto& m : msgs) stamps.push_back(m.created_at);
+            const auto here = led.anchor_at(curOffset - ledgerOriginY, id_of);
+            const auto target = hanabi::day_jump::target(
+                stamps, static_cast<int>(here.row), delta, [](std::int64_t at) {
+                    const std::time_t t = static_cast<std::time_t>(at);
+                    std::tm local{};
+                    localtime_r(&t, &local);
+                    return static_cast<std::int64_t>(local.tm_year) * 372 +
+                           local.tm_mon * 31 + local.tm_mday;
+                });
+            if (target) {
+                anchor.id = id_of(static_cast<std::size_t>(*target));
+                anchor.row = static_cast<std::size_t>(*target);
+                anchor.offset = 0.0f;
+                anchor.bottom = false;
+                s_scrollOverride = true;
+                s_follow = false;
             }
         }
 

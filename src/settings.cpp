@@ -1980,6 +1980,14 @@ hanabi::globals::Requests Settings::get_global_requests() const {
     return out;
 }
 
+void Settings::clear_shortcut(hanabi::shortcuts::Command command) {
+    const std::size_t at = hanabi::shortcuts::index(command);
+    if (!custom_shortcuts_[at].has_value()) return;
+    custom_shortcuts_[at].reset();
+    ++shortcut_revision_;
+    if (auto_save_enabled) write_save_file();
+}
+
 void Settings::reset_shortcuts() {
     bool changed = false;
     for (auto& shortcut : custom_shortcuts_) {

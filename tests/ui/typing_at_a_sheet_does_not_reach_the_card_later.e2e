@@ -9,7 +9,7 @@
 
 require_thread t2
 expect_text "The agent is asking"
-expect_text "Keyboard shortcuts"
+expect_text "Keyboard Shortcuts"
 
 focus_ui ask_other_q1
 type "leaked"
@@ -18,7 +18,7 @@ expect_input_text ask_other_q1 ""
 
 click_ui tab_close
 wait_frames 20
-expect_no_text "Keyboard shortcuts"
+expect_no_text "Keyboard Shortcuts"
 
 focus_ui ask_other_q1
 wait_frames 8

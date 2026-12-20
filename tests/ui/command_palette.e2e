@@ -14,7 +14,7 @@
 
 wait_frames 10
 expect_text "New conversation"
-expect_text "Toggle Sidebar"
+expect_text "About Hanabi"
 expect_text "term:  chat:  file:  site:"
 assert_ui palette_row_8 hidden=false
 

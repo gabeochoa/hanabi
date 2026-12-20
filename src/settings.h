@@ -705,6 +705,7 @@ struct Settings {
         hanabi::shortcuts::Command command,
         hanabi::shortcuts::Shortcut shortcut);
     void reset_shortcuts();
+    void clear_shortcut(hanabi::shortcuts::Command command);
     bool get_shortcut_enabled(hanabi::shortcuts::Command command) const;
     void set_shortcut_enabled(hanabi::shortcuts::Command command, bool on);
     bool shortcuts_are_default() const;

@@ -31,6 +31,7 @@
 #include "edit_verbs.h"
 #include "quit_confirmation.h"
 #include "shortcuts.h"
+#include "menu_catalog.h"
 
 // ---- action flags: set on the main thread by menu items, drained by C++ ----
 static std::atomic<bool> g_want_show{false};
@@ -264,120 +265,54 @@ static void install_main_menu() {
     NSString* appName =
         [NSString stringWithUTF8String:product_branding::kAppName];
     g_main_menu = [[NSMenu alloc] initWithTitle:@""];
-
-    NSMenuItem* appRoot = item(appName, nil, @"", nil);
-    NSMenu* appMenu = [[[NSMenu alloc] initWithTitle:appName] autorelease];
-    [appMenu addItem:item([NSString stringWithFormat:@"About %@", appName],
-                          @selector(orderFrontStandardAboutPanel:), @"", nil)];
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItem:command_item(hanabi::shortcuts::Command::OpenSettings)];
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem* servicesRoot = item(@"Services", nil, @"", nil);
-    NSMenu* servicesMenu = [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];
-    servicesRoot.submenu = servicesMenu;
-    [appMenu addItem:servicesRoot];
-    [NSApp setServicesMenu:servicesMenu];
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItem:item([NSString stringWithFormat:@"Hide %@", appName],
-                          @selector(hide:), @"h", nil)];
-    NSMenuItem* hideOthers = item(@"Hide Others", @selector(hideOtherApplications:),
-                                  @"h", nil);
-    hideOthers.keyEquivalentModifierMask =
-        NSEventModifierFlagCommand | NSEventModifierFlagOption;
-    [appMenu addItem:hideOthers];
-    [appMenu addItem:item(@"Show All", @selector(unhideAllApplications:), @"", nil)];
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItem:item([NSString stringWithFormat:@"Quit %@", appName],
-                          @selector(onQuit:), @"q", g_target)];
-    appRoot.submenu = appMenu;
-    [g_main_menu addItem:appRoot];
-
-    NSMenuItem* fileRoot = item(@"File", nil, @"", nil);
-    NSMenu* fileMenu = [[[NSMenu alloc] initWithTitle:@"File"] autorelease];
-    [fileMenu addItem:command_item(hanabi::shortcuts::Command::NewTask)];
-    [fileMenu addItem:command_item(hanabi::shortcuts::Command::NewTab)];
-    [fileMenu addItem:command_item(hanabi::shortcuts::Command::ReopenClosedTab)];
-    [fileMenu addItem:command_item(hanabi::shortcuts::Command::CloseTab)];
-    [fileMenu addItem:command_item(hanabi::shortcuts::Command::CloseKeptTab)];
-    [fileMenu addItem:[NSMenuItem separatorItem]];
-    [fileMenu addItem:command_item(
-                          hanabi::shortcuts::Command::ArchiveCurrentConversation)];
-    fileRoot.submenu = fileMenu;
-    [g_main_menu addItem:fileRoot];
-
-    NSMenuItem* editRoot = item(@"Edit", nil, @"", nil);
-    NSMenu* editMenu = [[[NSMenu alloc] initWithTitle:@"Edit"] autorelease];
-    [editMenu addItem:item(@"Undo", @selector(undo:), @"z", nil)];
-    NSMenuItem* redo = item(@"Redo", @selector(redo:), @"Z", nil);
-    redo.keyEquivalentModifierMask =
-        NSEventModifierFlagCommand | NSEventModifierFlagShift;
-    [editMenu addItem:redo];
-    [editMenu addItem:[NSMenuItem separatorItem]];
-    [editMenu addItem:item(@"Cut", @selector(cut:), @"x", nil)];
-    [editMenu addItem:item(@"Copy", @selector(copy:), @"c", nil)];
-    [editMenu addItem:item(@"Paste", @selector(paste:), @"v", nil)];
-    [editMenu addItem:item(@"Select All", @selector(selectAll:), @"a", nil)];
-    editRoot.submenu = editMenu;
-    [g_main_menu addItem:editRoot];
-
-    NSMenuItem* viewRoot = item(@"View", nil, @"", nil);
-    NSMenu* viewMenu = [[[NSMenu alloc] initWithTitle:@"View"] autorelease];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::FindInThread)];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::FindNext)];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::FindPrevious)];
-    [viewMenu addItem:[NSMenuItem separatorItem]];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::SearchSessions)];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::SearchThreads)];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::OpenPalette)];
-    [viewMenu addItem:[NSMenuItem separatorItem]];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::ToggleSidebar)];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::ToggleSplit)];
-    [viewMenu addItem:[NSMenuItem separatorItem]];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::ZoomIn)];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::ZoomOut)];
-    [viewMenu addItem:command_item(hanabi::shortcuts::Command::ZoomActual)];
-    viewRoot.submenu = viewMenu;
-    [g_main_menu addItem:viewRoot];
-
-    NSMenuItem* windowRoot = item(@"Window", nil, @"", nil);
-    NSMenu* windowMenu = [[[NSMenu alloc] initWithTitle:@"Window"] autorelease];
-    [windowMenu addItem:item(@"Minimize", @selector(performMiniaturize:), @"m", nil)];
-    [windowMenu addItem:item(@"Zoom", @selector(performZoom:), @"", nil)];
-    [windowMenu addItem:[NSMenuItem separatorItem]];
-    for (int slot = 1; slot <= hanabi::shortcuts::kTabSlots; ++slot)
-        [windowMenu addItem:command_item(
-                                hanabi::shortcuts::command_for_tab_slot(slot))];
-    [windowMenu addItem:[NSMenuItem separatorItem]];
-    // The reference's six rows, in its order: step (stops at the ends), then
-    // the two wrapping cycles.
-    for (const auto command : {hanabi::shortcuts::Command::ShowPreviousTab,
-                               hanabi::shortcuts::Command::ShowNextTab,
-                               hanabi::shortcuts::Command::CycleTabsBackward,
-                               hanabi::shortcuts::Command::CycleTabsForward,
-                               hanabi::shortcuts::Command::PreviousTab,
-                               hanabi::shortcuts::Command::NextTab})
-        [windowMenu addItem:command_item(command)];
-    [windowMenu addItem:[NSMenuItem separatorItem]];
-    for (const auto command : {hanabi::shortcuts::Command::FocusPreviousPane,
-                               hanabi::shortcuts::Command::FocusNextPane,
-                               hanabi::shortcuts::Command::SplitRight,
-                               hanabi::shortcuts::Command::SplitDown,
-                               hanabi::shortcuts::Command::MovePaneLeft,
-                               hanabi::shortcuts::Command::MovePaneRight})
-        [windowMenu addItem:command_item(command)];
-    [windowMenu addItem:[NSMenuItem separatorItem]];
-    [windowMenu addItem:item(@"Bring All to Front", @selector(arrangeInFront:), @"", nil)];
-    windowRoot.submenu = windowMenu;
-    [g_main_menu addItem:windowRoot];
-    [NSApp setWindowsMenu:windowMenu];
-
-    NSMenuItem* helpRoot = item(@"Help", nil, @"", nil);
-    NSMenu* helpMenu = [[[NSMenu alloc] initWithTitle:@"Help"] autorelease];
-    [helpMenu addItem:command_item(hanabi::shortcuts::Command::OpenShortcuts)];
-    [helpMenu addItem:command_item(hanabi::shortcuts::Command::ReportBug)];
-    helpRoot.submenu = helpMenu;
-    [g_main_menu addItem:helpRoot];
-    [NSApp setHelpMenu:helpMenu];
+    // The menu is built from menu_catalog.h, the same table the palette, the
+    // shortcuts pane and the cheat sheet walk. Before this the native menu
+    // was hand-built here and every other reader kept its own list, which is
+    // how nine workspace commands ended up in no menu at all -- and the menu
+    // is the only thing that answers a Cmd key equivalent.
+    for (const auto& menu : hanabi::menu_catalog::menus()) {
+        const std::string title =
+            hanabi::menu_catalog::named(menu.title, product_branding::kAppName);
+        NSString* name = [NSString stringWithUTF8String:title.c_str()];
+        NSMenuItem* root = item(name, nil, @"", nil);
+        NSMenu* ns = [[[NSMenu alloc] initWithTitle:name] autorelease];
+        for (const auto& entry : menu.items) {
+            using Kind = hanabi::menu_catalog::Item::Kind;
+            if (entry.kind == Kind::Separator) {
+                [ns addItem:[NSMenuItem separatorItem]];
+            } else if (entry.kind == Kind::Services) {
+                NSMenuItem* servicesRoot = item(@"Services", nil, @"", nil);
+                NSMenu* servicesMenu =
+                    [[[NSMenu alloc] initWithTitle:@"Services"] autorelease];
+                servicesRoot.submenu = servicesMenu;
+                [ns addItem:servicesRoot];
+                [NSApp setServicesMenu:servicesMenu];
+            } else if (entry.kind == Kind::Command) {
+                [ns addItem:command_item(entry.command)];
+            } else {
+                // About is a command now: it opens the About pane, not the
+                // standard panel, which knows nothing about this build.
+                const std::string words = hanabi::menu_catalog::title_of(
+                    entry, product_branding::kAppName);
+                const std::string equivalent =
+                    hanabi::shortcuts::native_key_equivalent(entry.chord);
+                SEL action = NSSelectorFromString(
+                    [NSString stringWithUTF8String:std::string(entry.selector).c_str()]);
+                NSMenuItem* row = item([NSString stringWithUTF8String:words.c_str()],
+                                       action,
+                                       [NSString stringWithUTF8String:equivalent.c_str()],
+                                       entry.selector == "onQuit:" ? g_target : nil);
+                if (!entry.chord.empty())
+                    row.keyEquivalentModifierMask = native_modifiers(entry.chord.modifiers);
+                [ns addItem:row];
+            }
+        }
+        root.submenu = ns;
+        [g_main_menu addItem:root];
+        if (menu.title == "Window") [NSApp setWindowsMenu:ns];
+        if (menu.title == "Help") [NSApp setHelpMenu:ns];
+    }
+    (void)appName;
 
     [NSApp setMainMenu:g_main_menu];
     g_standard_bindings.clear();

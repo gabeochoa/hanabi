@@ -39,7 +39,7 @@ static void test_command_enabled_table() {
     CHECK(hanabi_native_tab_host_is_key() == 1);
     const auto& kept = hanabi::shortcuts::definition(hanabi::shortcuts::Command::CloseKeptTab);
     const auto& open = hanabi::shortcuts::definition(hanabi::shortcuts::Command::OpenShortcuts);
-    CHECK(kept.in_palette && open.in_palette);
+    CHECK(hanabi::menu_catalog::in_menu(kept.command) && hanabi::menu_catalog::in_menu(open.command));
     menubar_set_command_enabled(keptTab, false);
     CHECK(!hanabi::palette_rows::lists(kept) && hanabi::palette_rows::lists(open));
     menubar_set_command_enabled(keptTab, true);

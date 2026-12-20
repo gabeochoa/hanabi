@@ -484,19 +484,6 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         return cache_;
     }
 
-    static std::string command_title(const hanabi::shortcuts::Definition& item) {
-        using hanabi::shortcuts::Command;
-        switch (item.command) {
-            case Command::NewTask: return "New Conversation";
-            case Command::NewTab: return "New Tab";
-            case Command::ToggleSidebar: return "Toggle Sidebar";
-            case Command::OpenPalette: return "Command Palette\xe2\x80\xa6";
-            case Command::OpenShortcuts: return "Keyboard Shortcuts";
-            case Command::FindInThread: return "Find in This Conversation";
-            case Command::OpenSettings: return "Settings\xe2\x80\xa6";
-            default: return std::string(item.title);
-        }
-    }
     static std::string status_detail(const api::SessionSummary& s) {
         if (model::is_archived(s)) return "archived";
         if (model::in_blocked_view(s)) return "blocked";
@@ -513,19 +500,24 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         int source = 0;
         const bool typed =
             app.paletteQuery.find_first_not_of(" \t") != std::string::npos;
-        // Commands from the live menu's own table, enabled ones only: a
-        // command with no current target is absent rather than greyed.
-        for (const auto& item : hanabi::shortcuts::kDefinitions) {
-            if (!menubar_command_enabled(static_cast<int>(item.command))) continue;
-            if (!typed && item.command == hanabi::shortcuts::Command::NewTask) continue;
+        // Commands read off the menu itself (menu_catalog.h, the table the
+        // native menu is built from), enabled ones only. A command with no
+        // current target is absent rather than greyed, the detail says
+        // which menu it lives in, and the chord is the reader's own.
+        for (const auto command : hanabi::menu_catalog::palette_commands([](auto c) {
+                 return menubar_command_enabled(static_cast<int>(c));
+             })) {
+            if (!typed && command == hanabi::shortcuts::Command::NewTask) continue;
+            const auto& item = hanabi::shortcuts::definition(command);
             Row r;
             r.kind = Kind::Command;
-            r.id = "cmd:" + std::to_string(static_cast<int>(item.command));
-            r.title = command_title(item);
-            r.detail = std::string(item.section);
+            r.id = "cmd:" + std::to_string(static_cast<int>(command));
+            r.title = std::string(item.title);
+            r.detail = hanabi::menu_catalog::path_of(command);
             r.keywords = std::string(item.title) + " " + std::string(item.key);
-            const auto bound = Settings::get().get_shortcut(item.command);
-            if (!bound.empty()) r.chord = hanabi::shortcuts::display(bound);
+            const auto bound = Settings::get().get_shortcut(command);
+            if (!bound.empty() && Settings::get().get_shortcut_enabled(command))
+                r.chord = hanabi::shortcuts::display(bound);
             r.source = source++;
             rows.push_back(std::move(r));
         }
@@ -677,24 +669,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
             app.requestOpenTabKeep = true;
         } else if (const auto v = after("view:"); !v.empty()) {
-            const auto* view = Settings::get().saved_views().find(v);
-            if (view != nullptr && view->builtIn) {
-                if (v == "settings") {
-                    app.requestOpenTab =
-                        model::surface_tab_id(model::Surface::Settings);
-                    app.requestOpenTabKeep = true;
-                } else {
-                    app.sidebarPanel = v;
-                    Settings::get().set_sidebar_panel(v);
-                    app.savedViewId.clear();
-                    Settings::get().set_selected_view("");
-                }
-            } else if (view != nullptr) {
-                app.savedViewId = v;
-                Settings::get().set_selected_view(v);
-                app.searchQuery.clear();
-            }
-            if (layout != nullptr) layout->sidebarCollapsed = false;
+            ecs::commands::select_view(app, layout, v);
         } else if (const auto v = after("space:"); !v.empty()) {
             // A saved view scoped to exactly this Space wins; otherwise
             // Home grouped by Space, only that section unfolded.

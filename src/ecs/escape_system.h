@@ -58,7 +58,8 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseRename;
         else if (app->spaceSettings.open && app->spaceSettings.busy.empty())
             app->escape = EscapeIntent::CloseSpaceSettings;
-        else if (app->shortcutRecording >= 0)
+        else if (app->shortcutRecording >= 0 || app->triageRecording >= 0 ||
+                 app->globalRecording >= 0)
             app->escape = EscapeIntent::CancelShortcutRecording;
         else if (app->showShortcuts)
             app->escape = EscapeIntent::CloseShortcuts;

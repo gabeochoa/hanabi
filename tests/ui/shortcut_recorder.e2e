@@ -1,39 +1,23 @@
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_TEST_OVERLAY=shortcuts
-
-expect_text "Keyboard shortcuts"
-expect_text "Choose a command, then press a new shortcut"
-assert_ui shortcut_keys_open_palette_cap0 text="⌘"
-assert_ui shortcut_keys_open_palette_cap1 text="K"
-expect_no_text "Cmd K"
-
-click_ui shortcut_record_open_palette
+# A Settings recorder actually listens. It didn't before: the capture lived
+# only in the cheat sheet, so every recorder on this pane armed itself and
+# heard nobody.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"keyboard"}
+# env: HANABI_TEST_OVERLAY=settings
+wait_frames 12
+expect_text "Inbox triage keys"
+# The command rows sit under the globals; scroll them into reach.
+mouse_move 700 400
+scroll_wheel 0 -20
+wait_frames 12
+click_ui settings_chord_record_open_palette
 wait_frames 4
-expect_text "Press a shortcut with Command. Escape cancels."
+expect_text "Press shortcut..."
 key CMD+N
 wait_frames 5
-expect_text "Already used by New task."
-
+expect_text "Already used by New Conversation."
 key ESCAPE
 wait_frames 5
-expect_text "Recording cancelled."
-expect_text "Keyboard shortcuts"
-
-click_ui shortcut_record_open_palette
-wait_frames 3
-key CMD+SHIFT+P
-wait_frames 8
-expect_text "Saved Command palette as Shift Cmd P."
-assert_ui shortcut_keys_open_palette_cap0 text="⇧"
-assert_ui shortcut_keys_open_palette_cap1 text="⌘"
-assert_ui shortcut_keys_open_palette_cap2 text="P"
-
-click_ui shortcuts_restore_defaults
-wait_frames 6
-expect_text "Default shortcuts restored."
-assert_ui shortcut_keys_open_palette_cap0 text="⌘"
-assert_ui shortcut_keys_open_palette_cap1 text="K"
-
-key ESCAPE
+expect_no_text "Press shortcut..."
+click_ui settings_chord_switch_open_palette
 wait_frames 5
-expect_no_text "Keyboard shortcuts"
+expect_text "Reset Command Palette"

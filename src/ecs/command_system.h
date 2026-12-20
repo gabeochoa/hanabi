@@ -13,6 +13,14 @@
 #include "surface_tabs.h"
 #include "thread_model.h"
 #include "ui_imports.h"
+#include "../native_extras.h"
+#include "../test_hooks.h"
+#include "../ui/transcript_copy.h"
+#include "../util/clipboard.h"
+#include "companion_open.h"
+#include "sidebar_buckets.h"
+#include <algorithm>
+#include <fstream>
 
 namespace ecs::commands {
 
@@ -28,6 +36,114 @@ inline std::string archivable_on_screen(const AppComponent& app) {
     const api::SessionSummary* sum = app.find_summary(id);
     if (model::is_archived(sum != nullptr ? *sum : session->summary)) return {};
     return id;
+}
+
+
+inline std::string conversation_on_screen(const AppComponent& app) {
+    if (app.view != SmartView::Chat || !app.pane().openSession) return {};
+    const std::string& id = app.pane().openSession->summary.id;
+    return model::surface_of(id) ? std::string() : id;
+}
+
+inline void open_settings_pane(AppComponent& app, const char* slug) {
+    app.settingsPane = slug;
+    Settings::get().set_settings_pane(slug);
+    app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
+    app.requestOpenTabKeep = true;
+}
+
+// One shelf, selected the way the sidebar and the palette select it.
+inline void select_view(AppComponent& app, LayoutComponent* layout,
+                        const std::string& id) {
+    const auto* view = Settings::get().saved_views().find(id);
+    if (view == nullptr) return;
+    if (view->builtIn) {
+        if (id == "settings") {
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
+            app.requestOpenTabKeep = true;
+        } else {
+            app.sidebarPanel = id;
+            Settings::get().set_sidebar_panel(id);
+            app.savedViewId.clear();
+            Settings::get().set_selected_view("");
+        }
+    } else {
+        app.savedViewId = id;
+        Settings::get().set_selected_view(id);
+        app.searchQuery.clear();
+    }
+    if (layout != nullptr && layout->sidebarCollapsed) {
+        layout->sidebarCollapsed = false;
+        Settings::get().set_sidebar_collapsed(false);
+    }
+}
+
+inline std::string current_view_id(const AppComponent& app) {
+    return app.savedViewId.empty() ? app.sidebarPanel : app.savedViewId;
+}
+
+// Conversation stepping walks the visible roots in the list's own order and
+// stops at the ends; the unread pair skips to the next thread with something
+// the reader hasn't seen, which is what makes it worth a chord of its own.
+inline void step_conversation(AppComponent& app, int delta, bool unread_only) {
+    model::VisibilityRules rules;
+    rules.showHidden = Settings::get().get_show_hidden_sessions();
+    rules.hidePattern = Settings::get().get_hide_sessions_matching();
+    rules.showAutomation = app.showAutomation;
+    std::vector<const api::SessionSummary*> rows;
+    for (const auto& s : app.sessions)
+        if (s.parent_id.empty() && model::sidebar_visible(s, rules) &&
+            !model::is_archived(s))
+            rows.push_back(&s);
+    std::sort(rows.begin(), rows.end(), model::sidebar_before);
+    if (rows.empty()) return;
+    const std::string here = app.pane().selectedId;
+    int at = -1;
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+        if (rows[static_cast<std::size_t>(i)]->id == here) at = i;
+    const auto unread = [](const api::SessionSummary& s) {
+        return s.updated_at > Settings::get().get_last_read(s.id);
+    };
+    for (int i = at + delta; i >= 0 && i < static_cast<int>(rows.size()); i += delta) {
+        if (unread_only && !unread(*rows[static_cast<std::size_t>(i)])) continue;
+        app.requestOpenTab = rows[static_cast<std::size_t>(i)]->id;
+        return;
+    }
+    if (at < 0 && !unread_only)
+        app.requestOpenTab = rows[delta > 0 ? 0 : rows.size() - 1]->id;
+}
+
+// The journey each pane has taken, capped at fifty. Tracking it here rather
+// than at every open door means a tab opened by a banner, a link or a click
+// all count, because the pane's own selection is what changed.
+inline void note_journey(AppComponent& app) {
+    for (std::size_t i = 0; i < app.active_pane_count(); ++i) {
+        const std::string& id = app.panes[i].selectedId;
+        if (id.empty()) continue;
+        const int pane = static_cast<int>(i);
+        auto& journey = app.paneJourney[pane];
+        int& at = app.paneJourneyAt[pane];
+        if (at >= 0 && at < static_cast<int>(journey.size()) &&
+            journey[static_cast<std::size_t>(at)] == id)
+            continue;
+        if (at + 1 < static_cast<int>(journey.size()))
+            journey.erase(journey.begin() + at + 1, journey.end());
+        journey.push_back(id);
+        if (journey.size() > 50) journey.erase(journey.begin());
+        at = static_cast<int>(journey.size()) - 1;
+    }
+}
+
+inline void walk_journey(AppComponent& app, int delta) {
+    const int pane = app.clamp_pane(app.focusedPane);
+    auto& journey = app.paneJourney[pane];
+    int& at = app.paneJourneyAt[pane];
+    const int next = at + delta;
+    if (next < 0 || next >= static_cast<int>(journey.size())) return;
+    at = next;
+    app.requestOpenTab = journey[static_cast<std::size_t>(at)];
+    app.requestOpenTabPane = pane;
+    app.requestOpenTabKeep = true;
 }
 
 inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
@@ -212,8 +328,139 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
         case Command::ReportBug:
             open_bug_report(app, "menu");
             break;
+        case Command::About:
+            open_settings_pane(app, "about");
+            break;
+        case Command::ExportAsMarkdown:
+        case Command::CopyConversation: {
+            const std::string id = conversation_on_screen(app);
+            const api::SessionSummary* sum = app.find_summary(id);
+            const auto payload = hanabi::transcript_copy::export_clipboard_payload(
+                app.session_with_messages(id), sum ? sum->title : std::string_view{}, id);
+            if (!payload) break;
+            if (command == Command::CopyConversation) {
+                hanabi::clipboard::set_text(*payload);
+                hanabi::test_hooks::record_clipboard_text(*payload);
+                app.raise_toast("Conversation copied", "", AppComponent::ToastUndo::None);
+                break;
+            }
+            std::string dest;
+            if (const char* test = std::getenv("HANABI_SAVE_FILE_TEST"); test && *test) {
+                dest = test;
+            } else if (!hanabi::links::headless()) {
+                const std::string name =
+                    hanabi::transcript_copy::export_title(
+                        sum ? sum->title : std::string_view{}, "", id) + ".md";
+                char chosen[4096] = {};
+                if (!native_save_file(name.c_str(), chosen, sizeof chosen)) break;
+                dest = chosen;
+            }
+            if (dest.empty()) break;
+            std::ofstream out(dest, std::ios::trunc);
+            if (out.good()) {
+                out << *payload;
+                app.raise_toast("Exported as Markdown", "", AppComponent::ToastUndo::None);
+            } else {
+                app.raise_toast("That conversation couldn't be written there", "",
+                                AppComponent::ToastUndo::None);
+            }
+            break;
+        }
+        case Command::ChooseModel:
+            if (app.view == SmartView::Chat) app.modelPopoverOpen = !app.modelPopoverOpen;
+            break;
+        case Command::PreviousDay:
+            app.requestDayStep = -1;
+            break;
+        case Command::NextDay:
+            app.requestDayStep = 1;
+            break;
+        case Command::PreviousConversation: step_conversation(app, -1, false); break;
+        case Command::NextConversation: step_conversation(app, 1, false); break;
+        case Command::PreviousUnread: step_conversation(app, -1, true); break;
+        case Command::NextUnread: step_conversation(app, 1, true); break;
+        case Command::ToggleCompanion:
+            if (!conversation_on_screen(app).empty())
+                app.companionRosterOpen = !app.companionRosterOpen;
+            break;
+        case Command::DockCompanion: {
+            const std::string id = conversation_on_screen(app);
+            if (auto* record = id.empty() ? nullptr : companion_open::record(app, id);
+                record != nullptr && record->open) {
+                using companion_container::Posture;
+                record->posture = record->posture == Posture::Overlay ? Posture::Split
+                                                                       : Posture::Overlay;
+                companion_open::persist(app);
+            }
+            break;
+        }
+        case Command::NextView:
+        case Command::PreviousView: {
+            const auto shelves = Settings::get().saved_views().shelves();
+            if (shelves.empty()) break;
+            const std::string here = current_view_id(app);
+            int at = -1;
+            for (int i = 0; i < static_cast<int>(shelves.size()); ++i)
+                if (shelves[static_cast<std::size_t>(i)].id == here) at = i;
+            const int delta = command == Command::NextView ? 1 : -1;
+            // Forward from a view no longer listed lands first, back lands
+            // last; otherwise the shelves wrap.
+            const int next = at < 0
+                                 ? (delta > 0 ? 0 : static_cast<int>(shelves.size()) - 1)
+                                 : (at + delta + static_cast<int>(shelves.size())) %
+                                       static_cast<int>(shelves.size());
+            select_view(app, layout, shelves[static_cast<std::size_t>(next)].id);
+            break;
+        }
+        case Command::Back: walk_journey(app, -1); break;
+        case Command::Forward: walk_journey(app, 1); break;
+        case Command::CycleToNextPane:
+        case Command::CycleToPreviousPane: {
+            const int count = static_cast<int>(app.active_pane_count());
+            if (count <= 1) break;
+            const int delta = command == Command::CycleToNextPane ? 1 : -1;
+            app.focusedPane = (app.clamp_pane(app.focusedPane) + delta + count) % count;
+            app.paneFocusPending = app.focusedPane;
+            break;
+        }
+        case Command::SelectPreviousWorkspace:
+            if (app.workspaces.valid(app.workspaces.previousIndex))
+                app.requestSelectWorkspaceSlot = app.workspaces.previousIndex + 1;
+            break;
+        case Command::CaptureToKnots:
+            // Cmd+Shift+F captures here now, the way the reference has it.
+            // Search kept Cmd+Y and its panel kept a menu row; what it lost
+            // was a chord two apps disagreed about.
+            open_bug_report(app, "capture");
+            break;
         case Command::Count:
             break;
+        default: {
+            if (const int slot = hanabi::shortcuts::view_slot_for(command); slot > 0) {
+                const auto shelves = Settings::get().saved_views().shelves();
+                if (slot <= static_cast<int>(shelves.size()))
+                    select_view(app, layout, shelves[static_cast<std::size_t>(slot - 1)].id);
+                break;
+            }
+            // The eight divider nudges. The shell frame owns the dividers, so
+            // the chord leaves a request and the renderer moves the one
+            // enclosing the focused pane.
+            const bool fine = command >= Command::ResizePaneLeftFine &&
+                              command <= Command::ResizePaneDownFine;
+            const float points = fine ? 6.0f : 24.0f;
+            const Command base = fine ? static_cast<Command>(
+                                            static_cast<int>(command) - 4)
+                                      : command;
+            if (base == Command::ResizePaneLeft)
+                app.requestPaneNudge = AppComponent::PaneNudge{true, -points};
+            else if (base == Command::ResizePaneRight)
+                app.requestPaneNudge = AppComponent::PaneNudge{true, points};
+            else if (base == Command::ResizePaneUp)
+                app.requestPaneNudge = AppComponent::PaneNudge{false, -points};
+            else if (base == Command::ResizePaneDown)
+                app.requestPaneNudge = AppComponent::PaneNudge{false, points};
+            break;
+        }
     }
 }
 
@@ -248,6 +495,44 @@ struct System : afterhours::System<> {
                                     app->groupCount > 1 && app->focusedPane + 1 < app->groupCount);
         menubar_set_command_enabled(static_cast<int>(hanabi::shortcuts::Command::FocusNextPane),
                                     app->splitOpen && app->focusedPane + 1 < static_cast<int>(app->active_pane_count()));
+
+        note_journey(*app);
+        {
+            const bool conversation = !conversation_on_screen(*app).empty();
+            const auto enable = [](hanabi::shortcuts::Command c, bool on) {
+                menubar_set_command_enabled(static_cast<int>(c), on);
+            };
+            using C = hanabi::shortcuts::Command;
+            enable(C::ExportAsMarkdown, conversation);
+            enable(C::CopyConversation, conversation);
+            enable(C::ChooseModel, app->view == SmartView::Chat);
+            enable(C::PreviousDay, conversation);
+            enable(C::NextDay, conversation);
+            enable(C::ToggleCompanion, conversation);
+            const std::string id = conversation_on_screen(*app);
+            const auto* record = id.empty() ? nullptr : companion_open::record(*app, id);
+            enable(C::DockCompanion, record != nullptr && record->open);
+            const int pane = app->clamp_pane(app->focusedPane);
+            const int at = app->paneJourneyAt[pane];
+            enable(C::Back, at > 0);
+            enable(C::Forward,
+                   at + 1 < static_cast<int>(app->paneJourney[pane].size()));
+            const bool panes = app->active_pane_count() > 1;
+            enable(C::CycleToNextPane, panes);
+            enable(C::CycleToPreviousPane, panes);
+            for (const C c : {C::ResizePaneLeft, C::ResizePaneRight, C::ResizePaneUp,
+                              C::ResizePaneDown, C::ResizePaneLeftFine,
+                              C::ResizePaneRightFine, C::ResizePaneUpFine,
+                              C::ResizePaneDownFine})
+                enable(c, panes);
+            enable(C::SelectPreviousWorkspace,
+                   app->workspaces.valid(app->workspaces.previousIndex) &&
+                       app->workspaces.previousIndex != app->workspaces.activeIndex);
+            const auto shelves = Settings::get().saved_views().shelves();
+            for (int slot = 1; slot <= 9; ++slot)
+                enable(hanabi::shortcuts::command_for_view_slot(slot),
+                       slot <= static_cast<int>(shelves.size()));
+        }
 
         int nativeCommand = -1;
         if (menubar_take_command(&nativeCommand) && nativeCommand >= 0 &&

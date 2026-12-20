@@ -1,0 +1,14 @@
+# Commands come from the menu table, carry their menu as detail, and a
+# command with no current target is absent.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_OVERLAY=palette
+wait_frames 10
+click_ui palette_input
+type "toggle sidebar"
+wait_frames 10
+expect_text "Toggle Sidebar"
+expect_text "View"
+key CMD+A
+type "export as markdown"
+wait_frames 10
+expect_no_text "Export as Markdown"

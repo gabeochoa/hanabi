@@ -1,7 +1,10 @@
 #include <cstdio>
 #include <string>
 
+#include "../../src/menu_catalog.h"
 #include "../../src/shortcuts.h"
+#include "../../src/util/day_jump.h"
+#include <set>
 
 static int failures = 0;
 #define CHECK(value)                                             \
@@ -48,7 +51,7 @@ static void test_conflicts_name_the_owner() {
         Command::OpenSettings,
         bindings[hanabi::shortcuts::index(Command::NewTask)], bindings);
     CHECK(!result.ok);
-    CHECK(result.explanation.find("New task") != std::string::npos);
+    CHECK(result.explanation.find("New Conversation") != std::string::npos);
 }
 
 static void test_reserved_chords_explain_why() {
@@ -220,11 +223,12 @@ static void test_control_tab_is_the_only_commandless_chord() {
         validate(Command::OpenPalette, Shortcut{TAB, ControlModifier}, bindings);
     CHECK(!taken.ok);
     CHECK(taken.explanation.find("Next Tab") != std::string::npos);
-    // Nothing else drops Command: not Ctrl on a letter, not Opt on Tab.
+    // The other Command-less families are the reference's: Option Tab and
+    // arrows, Control M, function keys. A plain modified letter still isn't.
     CHECK(!validate(Command::OpenPalette, Shortcut{A, ControlModifier}, bindings).ok);
-    CHECK(!validate(Command::NextTab,
-                    Shortcut{TAB, static_cast<std::uint8_t>(ControlModifier | OptionModifier)},
-                    bindings).ok);
+    CHECK(validate(Command::CycleToNextPane, Shortcut{TAB, OptionModifier}, bindings).ok);
+    CHECK(validate(Command::ChooseModel, Shortcut{M, ControlModifier}, bindings).ok);
+    CHECK(validate(Command::OpenPalette, Shortcut{F5, 0}, bindings).ok);
     CHECK(!validate(Command::NextTab, Shortcut{TAB, 0}, bindings).ok);
     // Cmd Tab stays the system's.
     CHECK(!validate(Command::NextTab, Shortcut{TAB, CommandModifier}, bindings).ok);
@@ -246,12 +250,13 @@ static void test_archive_current_conversation_ships_without_a_key() {
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{E, 0}, bindings).ok);
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{W, CommandModifier},
                     bindings).ok);
-    // Exactly two commands ship unassigned: Archive Current Conversation and
-    // Report a Bug, both as the reference ships them.
+    // Archive and Report a Bug ship unassigned as the reference has them;
+    // About and the Companion pair have no chord to copy, and the search
+    // panel gave Cmd+Shift+F to Capture.
     int unassigned = 0;
     for (const auto& item : kDefinitions)
         if (unassigned_by_default(item.command)) ++unassigned;
-    CHECK(unassigned == 2);
+    CHECK(unassigned == 6);
     CHECK(unassigned_by_default(Command::ReportBug));
 }
 
@@ -273,6 +278,60 @@ static void test_workspace_slots_name_their_position() {
     }
 }
 
+static void test_the_menu_is_the_one_list() {
+    using namespace hanabi::menu_catalog;
+    using namespace hanabi::shortcuts;
+    // Every command is in exactly one menu, so the palette, the pane and the
+    // sheet can't drift from the native menu or from each other.
+    std::set<Command> seen;
+    int commands = 0;
+    for (const auto& m : menus())
+        for (const auto& i : m.items) {
+            if (i.kind != Item::Kind::Command) continue;
+            ++commands;
+            CHECK(seen.insert(i.command).second);
+            CHECK(path_of(i.command) == named(m.title, "Hanabi"));
+        }
+    CHECK(commands == static_cast<int>(kDefinitions.size()));
+    CHECK(menus().size() == 6);
+    CHECK(path_of(Command::FindInThread) == "Edit");
+    CHECK(path_of(Command::CaptureToKnots) == "Help");
+    // System conventions hide by selector, and the palette drops what can't act.
+    CHECK(system_convention("undo:") && !system_convention("onCommand:"));
+    const auto all = palette_commands([](Command) { return true; });
+    const auto some = palette_commands([](Command c) { return c != Command::CloseTab; });
+    CHECK(some.size() + 1 == all.size());
+    int filed = 0;
+    for (const auto purpose : kPurposes) filed += static_cast<int>(commands_for(purpose).size());
+    CHECK(filed == commands);
+    CHECK(filter_matches("Go to Pane Tab 3 Window", "pane tab"));
+    CHECK(!filter_matches("Go to Pane Tab 3", "pane view"));
+    CHECK(filter_matches("anything", "  "));
+    // Cmd+Shift+= is Cmd++, so it collides with Zoom In.
+    auto bindings = defaults();
+    CHECK(!validate(Command::OpenPalette,
+                    Shortcut{afterhours::keys::EQUAL,
+                             static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},
+                    bindings).ok);
+    // Function and navigation keys bind themselves, never a letter.
+    CHECK(native_key_equivalent(Shortcut{afterhours::keys::F5, 0}) == "\xef\x9c\x88");
+    CHECK(key_name(afterhours::keys::PAGE_DOWN) == "Page Down");
+    CHECK(parse("cmd+page-down").has_value());
+    CHECK(parse("cmd+home")->key == afterhours::keys::HOME);
+}
+
+static void test_day_jumps_stop_at_the_ends() {
+    const std::vector<std::int64_t> stamps{100, 200, 0, 90000, 91000, 300000};
+    const auto day = [](std::int64_t at) { return at / 86400; };
+    CHECK(hanabi::day_jump::target(stamps, 0, 1, day) == 3);
+    CHECK(hanabi::day_jump::target(stamps, 3, 1, day) == 5);
+    CHECK(!hanabi::day_jump::target(stamps, 5, 1, day));
+    CHECK(hanabi::day_jump::target(stamps, 5, -1, day) == 3);
+    CHECK(hanabi::day_jump::target(stamps, 3, -1, day) == 0);
+    CHECK(!hanabi::day_jump::target(stamps, 0, -1, day));
+}
+
+
 int main() {
     test_defaults_are_unique_and_valid();
     test_serialization_round_trips();
@@ -287,6 +346,8 @@ int main() {
     test_relative_tab_moves_follow_the_reference();
     test_control_tab_is_the_only_commandless_chord();
     test_archive_current_conversation_ships_without_a_key();
+    test_the_menu_is_the_one_list();
+    test_day_jumps_stop_at_the_ends();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

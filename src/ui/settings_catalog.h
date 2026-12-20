@@ -571,7 +571,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 28> kGaps{{
+inline constexpr std::array<Gap, 27> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log",
      "There is no Smart log surface to enable yet.", "smart log nodes", Badge::NotBuilt},
     {"gap_login", Pane::General, "Open Hanabi at login",
@@ -638,9 +638,6 @@ inline constexpr std::array<Gap, 28> kGaps{{
     {"gap_skills", Pane::Commands, "Skills",
      "Skills cannot be browsed or installed from Settings yet.",
      "skills personal space install catalog create", Badge::NeedsApi},
-    {"gap_triage_per_command", Pane::Shortcuts, "Triage keys one at a time",
-     "Triage has one master switch. Each command cannot be switched or rebound alone yet.",
-     "triage per command j k e s x snooze select rebind", Badge::NotBuilt},
     {"gap_global_chords", Pane::Shortcuts, "Quick launcher and answer the waiting agent",
      "The desktop chords here are the ones this build registers.",
      "quick launcher push to talk answer waiting agent global hotkey popover",

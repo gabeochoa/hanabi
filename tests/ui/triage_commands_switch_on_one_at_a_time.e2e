@@ -1,0 +1,16 @@
+# Twelve triage commands, no master: switching one on leaves the rest off,
+# and a legacy install keeps only the nine its master covered.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"keyboard"}
+# env: HANABI_TEST_OVERLAY=settings
+wait_frames 12
+expect_text "Inbox triage keys"
+expect_triage select off
+expect_triage snooze off
+mouse_move 700 400
+scroll_wheel 0 -160
+wait_frames 12
+expect_text "Inbox triage"
+click_ui settings_triage_switch_select
+wait_frames 6
+expect_triage select on x
+expect_triage next off

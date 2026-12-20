@@ -24,4 +24,6 @@ key J
 wait_frames 6
 key E
 wait_frames 12
-expect_overlay_write archive r1 true
+# g i cleared the cursor, because it named a row on the pinned list, so
+# j starts again at the first inbox row.
+expect_overlay_write archive t1 true

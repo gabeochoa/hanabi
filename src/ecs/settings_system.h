@@ -71,6 +71,7 @@
 #include "../ui/icons.h"
 #include "keycap_row.h"
 #include "../ui/inbox_triage.h"
+#include "../menu_catalog.h"
 #include "../ui/secondary_surface.h"
 #include "../ui/background.h"
 #include "../ui/settings_catalog.h"
@@ -123,7 +124,9 @@ void render_settings_pane_list(UIContext<InputAction>& ctx, Entity& parent,
                                float height = 0.0f);
 
 struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
-    void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
+    float dt_ = 0.016f;
+    void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override {
+        dt_ = dt;
         hanabi::prof::Scope _sys("system.settings");
         auto* app = find_singleton<AppComponent>();
         if (!app) return;
@@ -1878,10 +1881,56 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             "Another app already owns that chord, so it stays as it was.";
     }
 
+    // The recorder, shared by the pane and nothing else. It lived only in
+    // the cheat sheet before, which meant every recorder on this pane armed
+    // itself and then listened to nobody.
+    void capture_shortcut_recording(AppComponent& app) {
+        if (app.escape == EscapeIntent::CancelShortcutRecording) {
+            app.shortcutRecording = -1;
+            app.triageRecording = -1;
+            app.triageRecordingFirst.clear();
+            app.globalRecording = -1;
+            menubar_set_shortcut_recording(-1);
+            return;
+        }
+        if (app.shortcutRecording < 0) return;
+        std::optional<hanabi::shortcuts::Shortcut> candidate;
+        int key = 0;
+        unsigned char modifiers = 0;
+        if (menubar_take_recorded_shortcut(&key, &modifiers))
+            candidate = hanabi::shortcuts::Shortcut{key, modifiers};
+        else
+            candidate = hanabi::keys::capture_shortcut();
+        if (!candidate) return;
+        const auto command =
+            static_cast<hanabi::shortcuts::Command>(app.shortcutRecording);
+        const auto result = Settings::get().set_shortcut(command, *candidate);
+        if (!result.ok) {
+            app.shortcutMessage = result.explanation;
+            return;
+        }
+        app.shortcutMessage.clear();
+        app.shortcutRecording = -1;
+        menubar_set_shortcut_recording(-1);
+    }
+
     void render_shortcut_rows(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app) {
-        int id = 900;
-        for (const auto& item : hanabi::shortcuts::kDefinitions) {
+        capture_shortcut_recording(app);
+        help_line(ctx, parent, 19999,
+                  "Each switch turns one command's chord off without touching "
+                  "the command, and each recorder takes a new chord when you "
+                  "press it. Recording the keys a command ships with resets it.",
+                  "settings_shortcuts_explanation");
+        int id = 20000;
+        // Read off the menu and filed by purpose, so a new menu item lands
+        // here, in the palette and in the cheat sheet in the same edit.
+        // System conventions hide by selector; their chords stay reserved.
+        for (const auto purpose : hanabi::menu_catalog::kPurposes) {
+        group_label(ctx, parent, id++, std::string(purpose),
+                    "settings_shortcut_group_" + slug(std::string(purpose)));
+        for (const auto command : hanabi::menu_catalog::commands_for(purpose)) {
+            const auto& item = hanabi::shortcuts::definition(command);
             auto row = div(ctx, mk(parent, id++),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(content_w()), pixels(30)})
@@ -1945,6 +1994,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                    true);
             if (recorder && on) {
                 app.shortcutRecording = static_cast<int>(item.command);
+                app.triageRecording = -1;
+                app.globalRecording = -1;
                 app.shortcutMessage.clear();
                 ctx.set_focus(recorder.ent().id);
             }
@@ -1991,22 +2042,190 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_debug_name(
                             std::string("settings_chord_refusal_") +
                             std::string(item.key)));
-            } else if (Settings::get().get_shortcut(item.command) !=
-                       item.shortcut) {
-                div(ctx, mk(parent, id++),
+            } else if (Settings::get().get_shortcut(item.command) != item.shortcut || !on) {
+                auto reset = button(ctx, mk(parent, id++),
                     ComponentConfig{}
-                        .with_label("was " +
+                        .with_label("Reset " + std::string(item.title) + " to " +
                                     hanabi::shortcuts::display(item.shortcut))
-                        .with_size(ComponentSize{pixels(content_w()),
-                                                 pixels(14)})
+                        .with_size(ComponentSize{pixels(content_w()), pixels(20)})
                         .with_transparent_bg()
+                        .with_custom_hover_bg(theme::hover_bg())
                         .with_custom_text_color(theme::text_faint())
                         .with_font_size(theme::type::SM)
                         .with_alignment(TextAlignment::Left)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
                         .with_roundness(0.0f)
-                        .with_debug_name(std::string("settings_chord_was_") +
+                        .with_debug_name(std::string("settings_chord_reset_") +
                                          std::string(item.key)));
+                if (reset) {
+                    Settings::get().set_shortcut_enabled(item.command, true);
+                    if (!item.shortcut.empty())
+                        (void)Settings::get().set_shortcut(item.command, item.shortcut);
+                    else
+                        Settings::get().clear_shortcut(item.command);
+                }
             }
+        }
+        }
+    }
+
+    // Triage, per command. A recorder takes one key, then waits a second
+    // for a second one: two keys make a sequence, one key and a pause make a
+    // plain binding, and Escape cancels either way.
+    void capture_triage_recording(AppComponent& app, float dt) {
+        if (app.triageRecording < 0) return;
+        const auto commit = [&](const hanabi::triage::Binding& candidate) {
+            const auto command = static_cast<hanabi::triage::Command>(app.triageRecording);
+            std::vector<hanabi::triage::Held> held;
+            for (const auto& menu : hanabi::menu_catalog::menus())
+                for (const auto& entry : menu.items) {
+                    if (entry.kind == hanabi::menu_catalog::Item::Kind::Command) {
+                        const auto bound = Settings::get().get_shortcut(entry.command);
+                        if (!bound.empty() && Settings::get().get_shortcut_enabled(entry.command))
+                            held.push_back({hanabi::shortcuts::serialize(bound),
+                                            std::string(hanabi::shortcuts::definition(entry.command).title)});
+                    } else if (entry.kind == hanabi::menu_catalog::Item::Kind::System &&
+                               !entry.chord.empty()) {
+                        held.push_back({hanabi::shortcuts::serialize(entry.chord),
+                                        hanabi::menu_catalog::title_of(entry)});
+                    }
+                }
+            for (const auto& g : hanabi::globals::kDefinitions)
+                if (Settings::get().get_global_enabled(g.slot))
+                    held.push_back({hanabi::shortcuts::serialize(
+                                        Settings::get().get_global_shortcut(g.slot)),
+                                    std::string(g.title)});
+            const auto check = hanabi::triage::validate(
+                command, candidate,
+                [](hanabi::triage::Command c) {
+                    return hanabi::triage::parse_binding(Settings::get().get_triage_binding(
+                        std::string(hanabi::triage::definition(c).key)));
+                },
+                held);
+            app.triageRecordingFirst.clear();
+            if (!check.ok) {
+                app.triageMessage = check.explanation;
+                return;
+            }
+            Settings::get().set_triage_binding(
+                std::string(hanabi::triage::definition(command).key),
+                hanabi::triage::serialize_binding(candidate));
+            app.triageMessage.clear();
+            app.triageRecording = -1;
+        };
+        const std::string key = hanabi::keys::triage_token_pressed();
+        if (key.empty()) {
+            if (!app.triageRecordingFirst.empty()) {
+                app.triageRecordingWait += dt;
+                if (app.triageRecordingWait > 1.0f)
+                    commit(hanabi::triage::Binding{app.triageRecordingFirst, ""});
+            }
+            return;
+        }
+        if (app.triageRecordingFirst.empty()) {
+            app.triageRecordingFirst = key;
+            app.triageRecordingWait = 0.0f;
+            app.triageMessage.clear();
+        } else {
+            commit(hanabi::triage::Binding{app.triageRecordingFirst, key});
+        }
+    }
+
+    void render_triage_rows(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app, float dt) {
+        capture_triage_recording(app, dt);
+        int id = 30000;
+        group_label(ctx, parent, id++, "Inbox triage", "settings_triage_group");
+        help_line(ctx, parent, id++,
+                  "Plain letters over the thread list. Every command ships off "
+                  "by itself; switch on the ones you want, and record one key "
+                  "or two for a sequence.",
+                  "settings_triage_explanation");
+        for (const auto& item : hanabi::triage::kDefinitions) {
+            const bool on = Settings::get().get_triage_enabled(std::string(item.key));
+            const bool armed = app.triageRecording == static_cast<int>(item.command);
+            auto row = div(ctx, mk(parent, id++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name(std::string("settings_triage_row_") + std::string(item.key)));
+            div(ctx, mk(row.ent(), 1),
+                ComponentConfig{}
+                    .with_label(std::string(item.label))
+                    .with_size(ComponentSize{pixels(content_w() - 220.0f), pixels(22)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(on ? theme::text_primary() : theme::text_faint())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name(std::string("settings_triage_label_") + std::string(item.key)));
+            const std::string binding = hanabi::triage::display(hanabi::triage::parse_binding(
+                Settings::get().get_triage_binding(std::string(item.key))));
+            auto recorder = button(ctx, mk(row.ent(), 2),
+                ComponentConfig{}
+                    .with_label(armed ? (app.triageRecordingFirst.empty()
+                                             ? std::string("Press a key...")
+                                             : hanabi::triage::display_token(app.triageRecordingFirst) + " then...")
+                                      : on ? binding : "Off")
+                    .with_size(ComponentSize{pixels(140), pixels(26)})
+                    .with_margin(Margin{.right = pixels(8)})
+                    .with_custom_background(armed ? theme::selected_bg() : theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_border(armed ? theme::accent() : theme::border(), pixels(1.0f))
+                    .with_custom_text_color(on ? theme::text_secondary() : theme::text_faint())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Center)
+                    .with_corner_radius(hanabi::surface::kControlCorner)
+                    .with_debug_name(std::string("settings_triage_record_") + std::string(item.key)));
+            if (recorder && on) {
+                app.triageRecording = static_cast<int>(item.command);
+                app.triageRecordingFirst.clear();
+                app.shortcutRecording = -1;
+                app.globalRecording = -1;
+                app.triageMessage.clear();
+                ctx.set_focus(recorder.ent().id);
+            }
+            auto toggle = button(ctx, mk(row.ent(), 3),
+                ComponentConfig{}
+                    .with_label(on ? "On" : "Off")
+                    .with_size(ComponentSize{pixels(58), pixels(26)})
+                    .with_custom_background(on ? theme::button_primary() : theme::button_secondary())
+                    .with_custom_hover_bg(on ? theme::button_primary()
+                                             : theme::button_hover_on(theme::panel_bg_2()))
+                    .with_custom_text_color(on ? theme::on_accent() : theme::text_primary())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Center)
+                    .with_justify_content(JustifyContent::Center)
+                    .with_align_items(AlignItems::Center)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(hanabi::surface::kControlCorner)
+                    .with_debug_name(std::string("settings_triage_switch_") + std::string(item.key)));
+            hanabi::a11y::set_name(toggle.ent(),
+                                   std::string(item.label) + " triage " + (on ? "on" : "off"));
+            if (toggle) {
+                Settings::get().set_triage_enabled(std::string(item.key), !on);
+                if (armed) app.triageRecording = -1;
+            }
+            if (armed && !app.triageMessage.empty())
+                div(ctx, mk(parent, id++),
+                    ComponentConfig{}
+                        .with_label(app.triageMessage)
+                        .with_size(ComponentSize{pixels(content_w()), pixels(16)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::tag_blocked_fg())
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Left)
+                        .with_text_overflow(TextOverflow::Ellipsis)
+                        .with_roundness(0.0f)
+                        .with_debug_name(std::string("settings_triage_refusal_") +
+                                         std::string(item.key)));
         }
     }
 
@@ -2102,6 +2321,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         if (pane == cat::Pane::Shortcuts) {
             render_global_rows(ctx, parent, app);
             render_shortcut_rows(ctx, parent, app);
+            render_triage_rows(ctx, parent, app, dt_);
             render_shortcut_reset(ctx, parent, app);
             render_shortcut_editor_row(ctx, parent, app);
             div(ctx, mk(parent, 940),
@@ -4636,18 +4856,18 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_inbox_triage_row(UIContext<InputAction>& ctx, Entity& parent,
                                  AppComponent& app) {
         (void)app;
-        const bool on = Settings::get().get_inbox_triage();
-        std::string keys;
-        for (const auto& d : hanabi::triage::kDefinitions) {
-            if (!keys.empty()) keys += "  \xc2\xb7  ";
-            keys += hanabi::triage::display(hanabi::triage::parse_binding(
-                Settings::get().get_triage_binding(std::string(d.key))));
-        }
+        int on = 0;
+        for (const auto& d : hanabi::triage::kDefinitions)
+            if (Settings::get().get_triage_enabled(std::string(d.key))) ++on;
         row_name_with(ctx, parent, 776, "Inbox triage keys",
-                      on ? "   \xc2\xb7   " + keys : std::string(),
+                      on ? "   \xc2\xb7   " + std::to_string(on) + " of 12 on"
+                         : std::string("   \xc2\xb7   all off"),
                       "settings_inbox_triage_label");
-        real_switch(ctx, parent, 777, on, "settings_inbox_triage",
-                    [](bool v) { Settings::get().set_inbox_triage(v); });
+        help_line(ctx, parent, 777,
+                  "Each command has its own switch and recorder below. There "
+                  "is no master switch, because a plain letter doing something "
+                  "nobody asked for is why they ship off one at a time.",
+                  "settings_inbox_triage_help");
     }
 
     void render_native_diffs_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
