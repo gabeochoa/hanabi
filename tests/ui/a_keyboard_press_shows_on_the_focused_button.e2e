@@ -4,9 +4,9 @@
 require_thread t2
 wait_frames 12
 
-focus_ui sb_new
+focus_ui sb_new_chat
 wait_frames 8
-watch_ink press_keyboard press sb_new
+watch_ink press_keyboard press sb_new_chat
 key ENTER
 wait_frames 12
 expect_latency press_keyboard 8

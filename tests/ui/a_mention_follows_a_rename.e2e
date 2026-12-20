@@ -17,6 +17,11 @@ key ENTER
 wait_frames 30
 expect_text "see @SKU backfill — my name for it"
 
+# The carved list (Needs you, then Personal) puts this row below the fold
+# at 760pt, so scroll the list the way a reader does before reaching it.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
 right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 click_ui row_menu_rename

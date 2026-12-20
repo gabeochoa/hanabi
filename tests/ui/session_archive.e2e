@@ -1,10 +1,10 @@
 # Archive a thread from its row menu: it leaves the sidebar and Home, it can be
 # found again in the Archived view, and the same menu there brings it back.
 #
-# The thread must be GONE from the ordinary list afterwards, not merely joined
-# by a copy under Archived — the sidebar's Recent list and Home's recent cards
-# both render the title, and asserting only that it appeared in Archived would
-# pass with either of those still showing it.
+# The thread must leave Personal afterwards, not merely gain a copy under
+# Archived. Home carries an Archived section at its foot now, so the title
+# itself stays in the list by design; Personal's count is what says the row
+# moved rather than duplicated.
 #
 # Rows and cards NAME their target: upstream ca1736f added right_click_text
 # so the secondary click no longer pins a pixel that
@@ -18,13 +18,18 @@
 
 expect_text "SKU backfill — my name for it"
 
+# The carved list (Needs you, then Personal) puts this row below the fold
+# at 760pt, so scroll the list the way a reader does before reaching it.
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
 right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 
 click_ui row_menu_archive
 wait_frames 8
 
-expect_no_text SKU
+expect_text "PERSONAL (10)"
 expect_text "Session archived"
 
 # Undo returns it to the list it left.
@@ -40,14 +45,14 @@ right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 click_ui row_menu_archive
 wait_frames 8
-expect_no_text SKU
+expect_text "PERSONAL (10)"
 
 click_text Archived
 wait_frames 8
 expect_text "SKU backfill — my name for it"
 
-# An archived thread has no sidebar row left to right-click, so its card in
-# this view carries the same menu — and that menu offers the way back.
+# The Archived panel carves the list to archived rows, and that row
+# carries the same menu — which offers the way back.
 right_click_text "SKU backfill" under=sidebar
 wait_frames 6
 expect_text "Unarchive"

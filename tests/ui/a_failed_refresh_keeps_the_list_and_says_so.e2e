@@ -18,7 +18,13 @@ expect_toast "Signed out of Agentcloud on this Mac"
 expect_no_text "(401)"
 # The list is still the list.
 expect_text "profiling the disk"
-expect_text "20 sessions"
+# The footer lost its session count in December (version, then About /
+# Memory / Bug report / Settings), so the list's own headings are the
+# count now, and the catalog failure card stands over the kept list.
+expect_text "NEEDS YOU (9)"
+expect_text "PERSONAL (11)"
+expect_text "Couldn't load your conversations"
+assert_ui sb_catalog_retry hidden=false
 
 # Once per failure streak: a second failed refresh raises nothing new.
 click_ui toast_close

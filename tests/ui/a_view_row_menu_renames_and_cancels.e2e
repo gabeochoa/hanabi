@@ -1,89 +1,83 @@
-# Right-click on a saved view opens ITS menu (Rename / Delete / Save Current
-# Filter As / Restore Default Views -- the reference's shelf row menu). Rename
-# goes through the same prompt a conversation's rename uses, writes the store
-# on confirm, keeps the prompt up on a name the store refuses, and Cancel
-# changes nothing. The menu acts on the row it was opened on, not the lit one.
+# Renaming a saved view, through the door December left for it.
+#
+# Custom views don't draw as panel rows any more, so there's no shelf row
+# to right-click. The Saved views dropdown selects the view, and the same
+# dropdown's Edit saved view opens the editor on it. Cancel changes
+# nothing, a real name is trimmed and stored, and a locked panel still
+# offers no Rename at all.
 #
 # A conversation is open so every title assertion is about the SIDEBAR LIST.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark","saved_views":[{"id":"home","name":"Home","built_in":true},{"id":"settings","name":"Settings","built_in":true},{"id":"blocked","name":"Blocked","built_in":true},{"id":"review","name":"Review","built_in":true},{"id":"pinned","name":"Pinned","built_in":true},{"id":"archived","name":"Archived","built_in":true},{"id":"v-1","name":"Backfills","glyph":"sliders","scope":"catalog","attention":"any","query":"backfill","built_in":false}]}
 require_thread t6
 wait_frames 16
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+
+# Home is lit, and the view lives in the dropdown rather than the column.
+expect_no_text "Backfills"
+click_ui sb_saved_views
+wait_frames 8
 expect_text "Backfills"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills" -
+click_ui saved_menu_v-1
+wait_frames 12
+expect_text "Backfills"
+expect_no_text "needs a decision before it can go on"
 
-# Home is lit; the menu is opened on Backfills anyway.
-right_click_ui sb_view_v-1
-wait_frames 4
-expect_text "Rename"
-expect_text "Delete"
-expect_text "Save Current Filter As"
-# Every built-in is present, so there is nothing to restore.
-expect_no_ui view_menu_restore_defaults
-
-# Escape closes the menu and touches nothing.
-key ESCAPE
-wait_frames 4
-expect_no_ui view_menu_rename
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills" -
-
-# Rename: the prompt opens on the view's current name.
-right_click_ui sb_view_v-1
-wait_frames 4
-click_ui view_menu_rename
-wait_frames 6
-expect_text "Rename this view"
-expect_input_text rename_input "Backfills"
+# Edit: the editor opens on the view's current name.
+click_ui sb_saved_views
+wait_frames 8
+click_ui saved_menu_edit
+wait_frames 12
+expect_text "Edit view"
+expect_input_text view_editor_name "Backfills"
 
 # Cancel: no mutation.
-click_ui rename_cancel
-wait_frames 6
-expect_no_text "Rename this view"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills" -
+click_ui view_editor_cancel
+wait_frames 8
+expect_no_text "Edit view"
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
 
-# An empty name is refused and the prompt stays up with a reason.
-right_click_ui sb_view_v-1
-wait_frames 4
-click_ui view_menu_rename
-wait_frames 6
-select_all
-key BACKSPACE
-wait_frames 2
-click_ui rename_confirm
-wait_frames 6
-expect_text "That name cannot be used."
-expect_text "Rename this view"
-
-# A SECOND refusal (the unchanged name) hands the caret back again -- every
-# correction lands in the field, not the first only.
-select_all
-type "Backfills"
-wait_frames 2
-click_ui rename_confirm
-wait_frames 6
-expect_text "That name cannot be used."
-expect_input_text rename_input "Backfills"
-
-# A real name is stored, trimmed, and the row reads it.
-select_all
-type "  SKU work  "
-wait_frames 2
-click_ui rename_confirm
+# A real name is stored, trimmed, and the dropdown reads it.
+click_ui sb_saved_views
+wait_frames 8
+click_ui saved_menu_edit
 wait_frames 12
-expect_no_text "Rename this view"
+click_ui view_editor_name
+key CMD+A
+type "  SKU work  "
+wait_frames 4
+click_ui view_editor_save
+wait_frames 12
+expect_no_text "Edit view"
 expect_text "SKU work"
-expect_no_text "Backfills"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
 
 # It is on disk: read the settings back the way a restart does.
 reload_settings
 wait_frames 12
 expect_text "SKU work"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
 
-# A built-in offers no Rename.
-right_click_text "Blocked"
-wait_frames 4
-expect_text "Delete"
+# A locked panel offers Hide and moves, never Rename.
+right_click_text "Blocked" under=sidebar
+wait_frames 6
+expect_text "Hide"
 expect_no_ui view_menu_rename
 key ESCAPE
+wait_frames 6
+
+# An empty name is refused and the editor stays up with a reason. This is
+# last because a build that stores the empty name closes the editor over
+# everything after it.
+click_ui sb_saved_views
+wait_frames 8
+click_ui saved_menu_edit
+wait_frames 12
+click_ui view_editor_name
+key CMD+A
+key BACKSPACE
 wait_frames 4
+click_ui view_editor_save
+wait_frames 8
+expect_text "That name cannot be used."
+expect_text "Edit view"
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,spaces=Spaces" -

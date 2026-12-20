@@ -1,4 +1,4 @@
-# Undo is offered for mute and star, not only for archive — and it undoes the
+# Undo is offered for mute and pin, not only for archive — and it undoes the
 # thing that was actually done.
 #
 # The bar already existed and archive already raised it, so what is under test
@@ -9,29 +9,25 @@
 # thread is still in the ordinary list afterwards, which an archive would have
 # emptied.
 #
-# Rows are addressed by coordinate because the harness has no
-# `right_click_ui <name>` (a coordinate, not a name); menu ITEMS and the toast's
-# own buttons are addressed by name, which is safe once they are on screen.
-#
-# The thread under test is t2, "needs a decision before it can go on": the
-# ninth row of the activity list, whose band is y=556..588 at this window size,
-# so 567 lands on it.
+# The thread under test is t2 in Needs you, addressed by its row id: the
+# column truncates its title, and a coordinate would name its neighbour
+# the moment the carved list moves.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 
 expect_text "needs a decision before it can go on"
 
 # ---- Mute raises a toast -------------------------------------------------
-mouse_move 120 567
-wait_frames 3
-right_click 120 567
+right_click_ui chat_row_id_t2
 wait_frames 4
 click_ui row_menu_notifications
 wait_frames 6
 click_ui row_menu_mute
 wait_frames 6
 expect_text "Session muted"
-assert_ui toast y=600 h=50
+# 12 above the dock: 760 less the 8 card inset, the dock's resting 98,
+# 12 of air and the bar's own 50 is 592.
+assert_ui toast y=592 h=50
 
 # The mark is on the row at rest, so the mute really landed and the toast is
 # not just wording.
@@ -48,20 +44,18 @@ expect_text "needs a decision before it can go on"
 
 # The menu offers Mute again, which it only does for an unmuted thread — so
 # the durable flag went back too, not just the toast's wording.
-mouse_move 120 567
-wait_frames 3
-right_click 120 567
+right_click_ui chat_row_id_t2
 wait_frames 4
 expect_no_text Unmute
 click_ui row_menu_eater
 wait_frames 6
 
-# ---- The star (the thread's pin) raises one too ---------------------------
-# The star only appears on the row under the pointer, so hovering the row is
-# what puts it on screen to be clicked.
-mouse_move 120 567
-wait_frames 6
-click_ui row_star
+# ---- Pinning raises one too ----------------------------------------------
+# Ordinary rows draw no star in December (02-sidebar 2.3), so the row
+# menu is where a pin comes from.
+right_click_ui chat_row_id_t2
+wait_frames 8
+click_ui row_menu_pin
 wait_frames 8
 expect_text "Thread pinned"
 

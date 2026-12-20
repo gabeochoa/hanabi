@@ -1,13 +1,28 @@
+# A press shows on a control that skips the hover override.
+#
+# The muted bell is the row's surviving bypassed control: ordinary rows
+# draw no star in December (02-sidebar 2.3), and the bell sets
+# skip_hover_override so the row's wash doesn't fight its mark. That skip
+# must not take the press ink with it.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_OPEN=t2
 
 require_thread t2
 wait_frames 12
 
+# Mute t2, because the bell only stands on a muted row.
+right_click_ui chat_row_id_t2
+wait_frames 8
+click_ui row_menu_notifications
+wait_frames 6
+click_ui row_menu_mute
+wait_frames 8
+assert_ui row_muted hidden=false
+
 hover_top_ui chat_row
 wait_frames 8
-watch_ink press_skip_hover press row_star
-mouse_down_top_ui row_star
+watch_ink press_skip_hover press row_muted
+mouse_down_top_ui row_muted
 wait_frames 10
 expect_latency press_skip_hover 4
 mouse_up 5 5

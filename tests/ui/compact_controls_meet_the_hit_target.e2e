@@ -4,5 +4,14 @@
 require_thread t2
 wait_frames 20
 
-expect_hit_targets
-assert_ui composer_attach w=28 h=28
+# Two measured exceptions, named per control rather than by lowering the
+# floor. The resize handle takes 5pt of hit width inside the card's
+# trailing edge (02-sidebar 2.1, and split gutters are the same kind of
+# seam), and the four footer buttons are 20x24 so their hover insets land
+# inside the 28pt bar (2.4) -- they're packed on a 20pt pitch, so a 24pt
+# hit box would overlap its neighbour. Everything else owes the 24pt
+# floor, Manage included: its line is 26 tall and nothing measures the
+# button at 22.
+expect_hit_targets sb_resize sb_about sb_memory sb_bug_report sb_settings
+# Dock actions are 24 square, the floor itself.
+assert_ui composer_attach w=24 h=24

@@ -6,7 +6,10 @@ expect_text "needs a decision before it can go on ×1"
 expect_text "needs a decision before it can go on ×2"
 mouse_move 120 300
 wait_frames 4
-click_text "needs a decision before it can go on ×2"
+# The sidebar row and Home's card carry the same title, and the row
+# title box grew enough in the geometry fix to stop truncating this one.
+# The row id says which thread without depending on that.
+click_ui chat_row_id_t2x2
 wait_frames 30
 expect_open t2x2
 expect_text "needs a decision before it can go on ×2"

@@ -1,8 +1,16 @@
+# Unread comes from the read cursor, and the row says it with a trailing
+# dot rather than words. The reference's row has no "N new" (02-sidebar
+# 2.3: bold title, trailing stripe dot, muted rows don't count), so the
+# magnitude lives in read_cursor's unit coverage and this script pins what
+# a reader can see: a cursor two messages behind draws the dot, and
+# reaching the end clears it. No other fixture row has a stored cursor,
+# so the dot on screen can only be this row's.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","read_seq":{"rseq":4}}
 # env: HANABI_READ_SEQ_DEMO=1
 wait_frames 20
 expect_text "the read cursor"
-assert_ui row_unread_count text="2 new"
+assert_ui row_unread_dot hidden=false
+expect_no_text "2 new"
 mouse_move 120 300
 wait_frames 4
 click_ui chat_row_id_rseq
@@ -11,4 +19,4 @@ expect_open rseq
 expect_text "third answer"
 key END
 wait_frames 20
-expect_no_ui row_unread_count
+expect_no_ui row_unread_dot

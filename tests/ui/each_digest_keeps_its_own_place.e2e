@@ -1,12 +1,34 @@
-# Blocked is a panel that carves the list now, not a digest screen.
-# The list stays whole and the frame builds one window.
+# Each panel keeps its own place in the carved list.
+#
+# Blocked and Home aren't digest screens any more -- they're panels over one
+# sidebar list (9b1f3f10, 5cedf86b), and that list is one shared scroll
+# entity. The old digest screens learned this lesson in ui/scroll_memory.h:
+# a shared entity carries one list's offset into the next, so the memory
+# keys the offset by which list is showing and hands each list its own back.
+# The panels need the same keying.
+#
+# f50ed8e1 pointed this fixture at the carved list but left it unable to
+# fail: it scrolled down, scrolled back, and asserted only that "Blocked"
+# was on screen. It also carried two '# env:' lines, so the runner refused
+# it outright. Both env sets are merged below and the original claim is
+# back in panel terms.
+#
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_STRESS_SESSIONS=300 HANABI_VIEW=blocked
-# env: HANABI_ROW_AUDIT=1 HANABI_VIEW=blocked
+# env: HANABI_STRESS_SESSIONS=300 HANABI_ROW_AUDIT=1 HANABI_VIEW=blocked
+
 wait_frames 30
 expect_text "Blocked"
 mouse_move 140 600
-scroll_wheel 0 -2000
-wait_frames 15
-scroll_wheel 0 2000
-wait_frames 15
+scroll_wheel 0 -20
+wait_frames 30
+expect_scroll_y sidebar_scroll 400
+
+# Home was never scrolled, so it opens at its top -- not 400pt into itself.
+click_text "Home" under=sidebar
+wait_frames 30
+expect_scroll_y sidebar_scroll 0
+
+# And Blocked comes back where the reader left it.
+click_text "Blocked" under=sidebar
+wait_frames 30
+expect_scroll_y sidebar_scroll 400

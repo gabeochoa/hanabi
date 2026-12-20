@@ -6,7 +6,9 @@
 # search field back.
 clear_mock_journal
 wait_frames 20
-expect_text "2 new"
+# The unread row wears the trailing dot, not "2 new": the reference's
+# row dropped the words (02-sidebar 2.3).
+assert_ui row_unread_dot hidden=false
 click_ui sb_search_filter
 wait_frames 6
 expect_text "Select threads…"
@@ -30,7 +32,7 @@ wait_frames 4
 click_ui bulk_read
 wait_frames 30
 expect_text "0 selected"
-expect_no_text "2 new"
+expect_no_ui row_unread_dot
 expect_mock_journal "\"session_id\":\"rseq\""
 click_ui bulk_cancel
 wait_frames 6

@@ -6,6 +6,11 @@
 # env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360 HANABI_MOCK_SPACE_DENY=1
 
 wait_frames 30
+# Spaces carves the same list Home does, so SUBS still sits under Needs
+# you and Personal. Scrolling the list is the route a reader takes.
+mouse_move 140 600
+scroll_wheel 0 -30
+wait_frames 12
 right_click_text "SUBS"
 wait_frames 6
 click_ui space_menu_settings
