@@ -676,15 +676,16 @@ struct AppComponent : public afterhours::BaseComponent {
     // five built-in views map onto SmartView; a user-saved view is only
     // reachable through this.
     std::string savedViewId;
+    // The built-in panel carving the list, by registry id. A saved view
+    // stands on the panel it was saved from, so this stays set under one.
+    std::string sidebarPanel = "home";
     // The workspace folder a saved view is made against ("" = any). hanabi
     // has no workspace picker yet, so this is empty until one exists; kept
     // as the seam the saved-view model expects.
     std::string currentWorkspace;
-    // One-time guard: folders start COLLAPSED by default (Gabe — subthreads
-    // hidden until you expand a folder). The first render that sees folders
-    // seeds every folder key into collapsedFolders, then sets this so the
-    // user's subsequent expand/collapse choices are respected for the session.
-    bool foldersDefaultCollapsedSeeded = false;
+    // Section folds come from Settings and go straight back there; nothing
+    // starts collapsed just for being new.
+    bool foldersDefaultCollapsedSeeded = true;
     // The list options menu's Automations switch (the reference's
     // showAutomation): whether threads an automation started are listed.
     // Off by default and never persisted.

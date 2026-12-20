@@ -14,14 +14,25 @@ namespace ecs {
 // drives the sidebar collapse animation (width tweened with a smoothstep ease,
 // mirroring floatinghotel's approach — a CSS-transition feel in app code).
 struct LayoutSystem : afterhours::System<LayoutComponent> {
-    static constexpr float kMinimumExpandedSidebarWidth = 220.0f;
-    static constexpr float kExpandedSidebarFraction = 0.28f;
+    // The reference's width: 280 standard, 200 minimum, 560 maximum, then
+    // clamped again so each pane group keeps a 480 floor plus dividers and
+    // the card inset. It's the reader's width within those bounds, not a
+    // fraction of the window.
+    static constexpr float kMinimumExpandedSidebarWidth = 200.0f;
+    static constexpr float kMaximumExpandedSidebarWidth = 560.0f;
+    static constexpr float kStandardSidebarWidth = 280.0f;
 
     static float expanded_sidebar_width(float windowWidth,
-                                        float preferredWidth) {
-        return std::min(preferredWidth,
-                        std::max(kMinimumExpandedSidebarWidth,
-                                 windowWidth * kExpandedSidebarFraction));
+                                        float preferredWidth,
+                                        int paneGroups = 1) {
+        const float wanted = std::clamp(preferredWidth,
+                                        kMinimumExpandedSidebarWidth,
+                                        kMaximumExpandedSidebarWidth);
+        const float groups = static_cast<float>(std::max(1, paneGroups));
+        const float room = windowWidth - groups * 480.0f -
+                           (groups - 1.0f) * 8.0f - 24.0f;
+        return std::clamp(std::min(wanted, room),
+                          kMinimumExpandedSidebarWidth, wanted);
     }
 
     // smoothstep(0..1): ease-in-out, matches the mock's `.18s ease` feel.
@@ -35,9 +46,12 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
         float h = hanabi::viewport::height();
 
         // --- Sidebar width animation ---
+        const AppComponent* appForWidth = find_singleton<AppComponent>();
         float target = layout.sidebarCollapsed
             ? layout.sidebarRailWidth
-            : expanded_sidebar_width(w, layout.sidebarWidth);
+            : expanded_sidebar_width(
+                  w, layout.sidebarWidth,
+                  appForWidth != nullptr ? appForWidth->groupCount : 1);
         if (std::abs(target - layout.sidebarAnimTarget) > 0.5f) {
             // A new toggle target: start a fresh tween from the current width.
             layout.sidebarAnimFrom = layout.sidebarAnimWidth;
@@ -57,7 +71,6 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
         }
 
         float sidebarW = layout.sidebarAnimWidth;
-        if (sidebarW > w * 0.5f) sidebarW = w * 0.5f;
 
         // The document can say this window has no sidebar at all. Then the
         // first strip pays the traffic lights' leading room itself.

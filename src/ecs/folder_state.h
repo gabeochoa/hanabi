@@ -33,7 +33,7 @@ inline CatalogRead catalog_read(bool liveListSeen,
 // a folder never claims a different number of waiting threads than the views
 // that hold them.
 inline bool wants_reader(const api::SessionSummary& s) {
-    return in_blocked_view(s) || s.state == api::ThreadState::Ready;
+    return needs_you(s);
 }
 
 struct FolderState {
@@ -65,11 +65,6 @@ inline std::string folder_count_label(const FolderState& f) {
         case CatalogRead::Loading: return "loading\xe2\x80\xa6";
         case CatalogRead::Fresh: break;
     }
-    if (f.total == 0)
-        return f.hidden > 0 ? std::to_string(f.hidden) + " hidden" : "empty";
-    if (f.attention > 0)
-        return std::to_string(f.attention) + " need you \xc2\xb7 " +
-               std::to_string(f.total);
     return std::to_string(f.total);
 }
 

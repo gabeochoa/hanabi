@@ -59,11 +59,10 @@ static void test_the_count_is_the_smart_views_rule() {
     CHECK(f.attention == 4);
     int viewCount = 0;
     for (const SessionSummary* s : members)
-        if (ecs::model::in_blocked_view(*s) ||
-            s->state == api::ThreadState::Ready)
+        if (ecs::model::needs_you(*s))
             ++viewCount;
     CHECK(f.attention == viewCount);
-    CHECK(ecs::model::folder_count_label(f) == "4 need you \xc2\xb7 6");
+    CHECK(ecs::model::folder_count_label(f) == "6");  // Needs you is a section now
 }
 
 static void test_every_state_reads_differently() {
@@ -76,10 +75,10 @@ static void test_every_state_reads_differently() {
               ecs::model::folder_state(four, 0, CatalogRead::Fresh)) == "4");
     CHECK(ecs::model::folder_count_label(
               ecs::model::folder_state(none, 0, CatalogRead::Fresh)) ==
-          "empty");
+          "0");
     CHECK(ecs::model::folder_count_label(
               ecs::model::folder_state(none, 3, CatalogRead::Fresh)) ==
-          "3 hidden");
+          "0");
     CHECK(ecs::model::folder_count_label(
               ecs::model::folder_state(four, 0, CatalogRead::Loading)) ==
           "loading\xe2\x80\xa6");
@@ -98,32 +97,19 @@ static void test_every_state_reads_differently() {
 
 static void test_the_buckets_count_what_the_filter_hid() {
     std::vector<SessionSummary> catalog;
-    catalog.push_back(row("s1", api::ThreadState::Unknown,
-                          api::ThreadTag::None, "/jobs"));
-    catalog.back().title = "Schedule: nightly digest";
-    catalog.push_back(row("s2", api::ThreadState::Unknown,
-                          api::ThreadTag::None, "/jobs"));
-    catalog.back().title = "kicker-tick";
-    catalog.push_back(row("s3", api::ThreadState::Unknown,
-                          api::ThreadTag::None, "/work"));
-
+    catalog.push_back(row("s1", api::ThreadState::Unknown, api::ThreadTag::None));
+    catalog.back().hidden = true;
+    catalog.push_back(row("s2", api::ThreadState::Unknown, api::ThreadTag::None));
     ecs::model::SidebarBuckets buckets;
-    const auto noContent = [](const std::string&, const std::string&) {
-        return false;
-    };
-    buckets.rebuild(1, catalog, "", /*hideAutomated=*/true, noContent);
-    CHECK(buckets.folders().size() == 2);
-    CHECK(buckets.members("/jobs").empty());
-    CHECK(buckets.hidden("/jobs") == 2);
-    CHECK(buckets.hidden("/work") == 0);
-    const FolderState jobs = ecs::model::folder_state(
-        buckets.members("/jobs"), buckets.hidden("/jobs"), CatalogRead::Fresh);
-    CHECK(ecs::model::folder_count_label(jobs) == "2 hidden");
-
-    // Filter off: the same folder is two members and nothing hidden.
-    buckets.rebuild(2, catalog, "", /*hideAutomated=*/false, noContent);
-    CHECK(buckets.members("/jobs").size() == 2);
-    CHECK(buckets.hidden("/jobs") == 0);
+    const auto noContent = [](const std::string&, const std::string&) { return false; };
+    ecs::model::ListOptions o;
+    o.grouping = ecs::model::Grouping::Status;
+    buckets.rebuild(1, catalog, "", o, noContent);
+    CHECK(buckets.hidden_count() == 1);
+    CHECK(buckets.total_rows() == 1);
+    o.visibility.showHidden = true;
+    buckets.rebuild(1, catalog, "", o, noContent);
+    CHECK(buckets.total_rows() == 2);
 }
 
 int main() {

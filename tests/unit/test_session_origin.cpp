@@ -89,6 +89,18 @@ static bool has(const std::vector<const SessionSummary*>& v, const std::string& 
         if (s->id == id) return true;
     return false;
 }
+static std::vector<const SessionSummary*> members(const ecs::model::SidebarBuckets& b,
+                                                   const std::string& key) {
+    for (const auto& s : b.sections())
+        if (s.key == key) return s.members;
+    return {};
+}
+static std::vector<const SessionSummary*> all_rows(const ecs::model::SidebarBuckets& b) {
+    std::vector<const SessionSummary*> out;
+    for (const auto& s : b.sections())
+        out.insert(out.end(), s.members.begin(), s.members.end());
+    return out;
+}
 
 static void test_the_sidebar_keeps_automations_off_unless_pinned_or_shown() {
     std::printf("test_the_sidebar_keeps_automations_off_unless_pinned_or_shown\n");
@@ -102,22 +114,20 @@ static void test_the_sidebar_keeps_automations_off_unless_pinned_or_shown() {
     cat.push_back(row("filed", "Automation TaskAttempt 9"));
     cat.back().folder = "ops";
     ecs::model::SidebarBuckets b;
-    b.rebuild(1, cat, "", false, none);
-    const auto& recent = b.recent();
-    CHECK(has(recent, "mine") && has(recent, "spacechat") && has(recent, "pinned"));
-    CHECK(!has(recent, "cron") && !has(recent, "medi"));
-    // Counted for the switch: unpinned automation-born rows, filed ones too.
+    ecs::model::ListOptions o;
+    o.grouping = ecs::model::Grouping::Status;
+    b.rebuild(1, cat, "", o, none);
+    CHECK(has(all_rows(b), "mine") && has(all_rows(b), "spacechat") && has(all_rows(b), "pinned"));
+    CHECK(!has(all_rows(b), "cron") && !has(all_rows(b), "medi"));
     CHECK(b.automation_count() == 3);
-    // A folder whose only member is hidden still lists, and says it is hidden.
-    CHECK(b.hidden("ops") == 1 && b.members("ops").empty());
-    // A search does not reach them either.
-    b.rebuild(1, cat, "digest", false, none);
-    CHECK(!has(b.recent(), "cron"));
-    // The switch brings them back without a catalog change.
-    b.set_show_automation(true);
-    b.rebuild(1, cat, "", false, none);
-    CHECK(has(b.recent(), "cron") && has(b.recent(), "medi"));
-    CHECK(has(b.members("ops"), "filed") && b.hidden("ops") == 0);
+    b.rebuild(1, cat, "digest", o, none);
+    CHECK(!has(all_rows(b), "cron"));
+    // Asking for the machinery by name lifts the layer.
+    b.rebuild(1, cat, "medi_mission_", o, none);
+    CHECK(has(all_rows(b), "medi"));
+    o.visibility.showAutomation = true;
+    b.rebuild(1, cat, "", o, none);
+    CHECK(has(all_rows(b), "cron") && has(all_rows(b), "medi"));
     CHECK(b.automation_count() == 3);
 }
 
@@ -130,35 +140,29 @@ static void test_group_by_origin_sections_every_thread() {
         row("u", "New surface", "brand_new_surface"),
         row("m", "Space chat", "metamate", true),
     };
-    cat[0].folder = "ops";  // a folder does not section under Origin
+    cat[0].folder = "ops";
     ecs::model::SidebarBuckets b;
-    b.set_grouping(ecs::model::Grouping::Origin, true);  // only-ungrouped is meaningless here
-    b.rebuild(1, cat, "", false, none);
-    CHECK(b.recent().empty());
-    CHECK(has(b.members("origin:web"), "w"));
-    CHECK(has(b.members("origin:chat"), "c"));
-    CHECK(has(b.members("origin:cli"), "l"));
-    CHECK(has(b.members("origin:brand_new_surface"), "u"));
-    CHECK(has(b.members("origin:metamate"), "m"));
-    CHECK(b.members("ops").empty());
+    ecs::model::ListOptions o;
+    o.grouping = ecs::model::Grouping::Origin;
+    b.rebuild(1, cat, "", o, none);
+    CHECK(has(members(b, "origin:web"), "w"));
+    CHECK(has(members(b, "origin:chat"), "c"));
+    CHECK(has(members(b, "origin:cli"), "l"));
+    CHECK(has(members(b, "origin:brand_new_surface"), "u"));
+    CHECK(has(members(b, "origin:metamate"), "m"));
     CHECK(ecs::model::grouping_from("origin") == ecs::model::Grouping::Origin);
-    CHECK(std::string(ecs::model::grouping_name(ecs::model::Grouping::Origin)) == "origin");
     CHECK(!ecs::model::grouping_has_ungrouped(ecs::model::Grouping::Origin));
 
-    std::printf("test_group_by_node_sections_by_first_attached_node\n");
+    std::printf("test_group_by_node_is_total_over_attachments\n");
     cat[0].attached_nodes = {"devvm-a"};
     cat[1].attached_nodes = {"devvm-a", "mac-b"};
     cat[2].attached_nodes = {"mac-b"};
-    ecs::model::SidebarBuckets n;
-    n.set_grouping(ecs::model::Grouping::Node, true);
-    n.rebuild(1, cat, "", false, none);
-    CHECK(n.recent().empty());
-    CHECK(has(n.members("node:devvm-a"), "w") && has(n.members("node:devvm-a"), "c"));
-    CHECK(has(n.members("node:mac-b"), "l"));
-    CHECK(has(n.members("node:"), "u") && has(n.members("node:"), "m"));
-    CHECK(ecs::model::grouping_from("node") == ecs::model::Grouping::Node);
-    CHECK(std::string(ecs::model::grouping_name(ecs::model::Grouping::Node)) == "node");
-    CHECK(!ecs::model::grouping_has_ungrouped(ecs::model::Grouping::Node));
+    o.grouping = ecs::model::Grouping::Node;
+    b.rebuild(1, cat, "", o, none);
+    CHECK(has(members(b, "node:devvm-a"), "w") && has(members(b, "node:devvm-a"), "c"));
+    CHECK(has(members(b, "node:mac-b"), "l") && has(members(b, "node:mac-b"), "c"));
+    CHECK(has(members(b, "node:"), "u") && has(members(b, "node:"), "m"));
+    CHECK(ecs::model::grouping_has_ungrouped(ecs::model::Grouping::Node));
     CHECK(ecs::model::is_node_section("node:devvm-a") && !ecs::model::is_node_section("origin:web"));
 }
 

@@ -162,7 +162,7 @@ static void test_gaps_admit_what_is_missing() {
     CHECK(!speech.empty());
     CHECK(speech[0].gap != nullptr);
     const auto hidden = cat::search("hidden sessions");
-    CHECK(!hidden.empty() && hidden[0].gap != nullptr);
+    CHECK(!hidden.empty() && hidden[0].row != nullptr);  // built now
     // "server" is the question the origin marks exist for.
     bool sawAccount = false;
     for (const auto& h : cat::search("server"))
