@@ -140,6 +140,11 @@ void TokenCache::seed(Token token) {
     token_ = std::move(token);
 }
 
+Token TokenCache::cached() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return token_;
+}
+
 void TokenCache::invalidate() {
     std::lock_guard<std::mutex> lk(mu_);
     token_ = Token{};

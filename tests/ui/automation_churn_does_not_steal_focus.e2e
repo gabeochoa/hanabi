@@ -1,0 +1,135 @@
+# Fifty live updates elsewhere don't move the reader.
+#
+# The measured account has dozens of automation runs churning through the
+# day while one thread is being read. This keeps that 500-row catalog, parks
+# the reader inside a long transcript with a draft and a caret, then fires
+# 50 manual events at a hidden subscribed thread. The hidden thread should
+# only become stale: no fetch, and no change to scroll, focus, or selection.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rbig","t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_STRESS_SESSIONS=480 HANABI_MOCK_LIVE=manual
+
+wait_frames 40
+click_ui tab_rbig
+wait_frames 40
+require_thread rbig
+mouse_move 650 400
+scroll_wheel 0 12
+wait_frames 15
+expect_scroll_y transcript_scroll 12579
+click_ui composer_reply_input
+wait_frames 4
+type "do not move this reader"
+wait_frames 4
+key HOME
+wait_frames 4
+expect_focused composer_reply_input
+expect_input_selection composer_reply_input 0 0
+mock_live_counts_reset
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+mock_live_event t2
+wait_frames 2
+wait_frames 30
+expect_mock_live_fetches t2 0 0
+expect_open rbig
+expect_scroll_y transcript_scroll 12579
+expect_focused composer_reply_input
+expect_input_selection composer_reply_input 0 0
+expect_draft_contains do not move this reader

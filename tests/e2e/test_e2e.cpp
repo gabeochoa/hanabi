@@ -1863,7 +1863,7 @@ static void test_child_session_enters_bounded_hot_set_and_stays_muted() {
 
 static void test_session_overlays_reach_both_panes() {
     std::printf("test_session_overlays_reach_both_panes\n");
-    CHECK(ecs::AppComponent::kMaxSubagentSessions == 2000);
+    CHECK(ecs::AppComponent::kMaxSubagentSessions == 20000);
     auto& app = setup_app_with_sessions();
     api::Session left;
     left.summary.id = "t2";

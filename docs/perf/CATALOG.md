@@ -1,0 +1,137 @@
+# Catalog scale and liveness
+
+Hanabi holds one decoded catalog, roots and children together. A bounded
+paged walk fills it, a live feed moves rows between polls, and speculative
+transcript reads use the route that doesn't activate a session. This is the
+reference's shape, including the limits that keep it polite.
+
+## The measured shape
+
+The primary account had 499 sessions active in 24 hours, about 2,900 archived
+sessions, about 1,100 pin-overlay entries, and one parent with more than 2,000
+children. Pin entries aren't catalog rows, so the wire bench doesn't invent
+them as sessions. It serves 5,407 rows — 499 active roots, 2,900 archived
+roots, and 2,008 children of one parent — in 500-row pages through the real
+client and a local socket.
+
+`zig build bench-catalog -j4`, five runs on Aspen after the build warmed:
+
+| read | time | pages | wire rows | decoded | held |
+|---|---:|---:|---:|---:|---:|
+| cold whole walk | 57.2–58.5 ms | 11 | 5,407 | 5,407 | 5,407 |
+| children from same walk | 0.3 ms | 0 | 0 | 0 | 2,008 children |
+| unchanged head | 8.0–8.6 ms | 1 | 500 | 0 | 5,407 |
+| one changed row | 10.5–11.6 ms | 2 | 1,000 | 1 | 5,407 |
+
+The bench process started at 5 MiB resident and peaked at 38–40 MiB. Most of
+that delta isn't the retained summaries: `SessionSummary` is 520 bytes, so all
+5,407 inline summaries are about 2.8 MB before strings and maps, while JSON
+pages and allocator retention dominate the process reading. The app also holds
+root and child vectors copied from the client, so I wouldn't call 2.8 MB the
+whole catalog cost. It's still the right scale for the cold-record call.
+
+**Cold archived records stay unbuilt for now.** The audit deliberately put
+them after this measurement. At 2,900 archived roots they'd save a few
+megabytes of summary storage, not the tens of megabytes the parser touches,
+and they'd add a second representation every search, open, overlay, and delta
+path has to understand. Revisit them when archived roots reach roughly 20,000,
+when retained catalog memory becomes visible in the app's own RSS, or when a
+real whole walk shows summary retention rather than parsing as the cost.
+
+The old child cap didn't survive the measurement. The app held at most 2,000
+children in total, which one measured parent already exceeds. It now holds
+20,000, requested in catalog recency order, so a still larger account loses
+old children before live ones. That's a bound, not completeness.
+
+Three headless UI tests carry the same shapes:
+
+- `five_hundred_recent_sessions_open_and_scroll` builds 27 sidebar rows of
+  500 at index 473, then opens the last row in five frames.
+- `automation_churn_does_not_steal_focus` fires 50 hidden live events beside
+  a 500-row catalog; scroll offset, focus, caret, and draft don't move, and
+  the hidden thread isn't fetched.
+- `a_parent_with_two_thousand_children` expands 2,000 finished and eight
+  running children. The rollup appeared in three frames, sidebar expansion
+  in five, and the sidebar built 27 rows at both index 0 and index 2,001.
+
+## What a walk may ask
+
+The client asks for 5,000 rows a page, but accepts whatever smaller page the
+server caps it to. A walk stops at 200,000 rows or 1,000 trips, an empty page
+with a cursor, a caught-up head, or the server closing the cursor. Each page
+gets 90 seconds. Two fleet asks with no reply trip a ten-minute breaker; the
+paged `list` fallback runs on a fresh socket, then one fleet probe is allowed
+again. A partial read merges into what the client holds. Only a whole walk or
+an explicit snapshot may prove that an omitted row left.
+
+A whole walk vouches for head walks for ten minutes of reader presence, or
+while the feed delivers, with an hour of wall clock as the outside limit.
+Fingerprints decide what decodes on every walk. Under a live feed, or while
+the reader is away, a row's recency clock may prove the head caught up because
+volatile leaves move too often to be useful there. Pushes that land during a
+walk win over stale pages, removals included.
+
+## Sockets, and where the line sits
+
+There are three lifetimes:
+
+1. A catalog poll dials, walks, and hangs up.
+2. One control socket stays open while the app is active. Its 200-row opening
+   window doesn't stream a backfill behind it, deltas coalesce for one second,
+   and eight failures give up until the next activation. The poll remains the
+   floor: 60 seconds without a delivering feed, 600 seconds with one.
+3. Admitted open sessions each hold one socket. Admission is the existing
+   five-thread transcript hot set, visible panes first, so 11 restored tabs
+   don't become 11 sockets. Shown threads catch up with a one-second debounce;
+   hidden ones only become stale, catch up every 15 seconds, and fetch at once
+   when shown.
+
+A held session socket doesn't carry commands or transcript catch-up yet.
+Durable frames signal the loader, which uses the existing incremental
+attach-and-page path on a short-lived socket; verbs do the same. Matching the
+reference's liveness doesn't require pretending that correlation rewrite is
+done. The cost is an extra dial when a durable frame causes a catch-up, bounded
+by the hot set and the debounce. The benefit is that a thread somebody else is
+driving moves without polling every open transcript.
+
+Reconnects use the reference's settled budget. Eight attempts is the ladder,
+but a rolling 120-second window also permits only 12 charged redials, with two
+free and a growing floor capped at 30 seconds. Eight planned moves in that
+window aren't charged, so a redeploy redials immediately. A process-wide pacer
+spaces zero-delay starts, terminal access and retired-journal refusals stop at
+once, and a closed tab is checked again after every wait. Nothing here redials
+a session the reader closed.
+
+## Warming and search don't attach
+
+Speculative reads use `GET /sessions/{id}/events` with `cursor`, a limit
+clamped to 1–500, `next_cursor`, and `has_more`. They never attach, so they
+don't claim residency or rebind a harness.
+
+The warmer reads at most three alerted threads, plus the 20 most recent at
+idle, 200 history rows each, through one pump with a 250 ms pause. It lays a
+fresh slice over a longer cached transcript and checks openness again before
+saving. Three consecutive failures pause it with bounded backoff.
+
+The search sweep covers 28 days with two workers, at most 4,000 events a
+session in a round. A capped harvest records only the cursor it reached.
+Ten consecutive route failures abandon the round, one credential re-mint is
+allowed, and a 404 or coded refusal doesn't count as evidence about the route.
+Digests live under the transcript cache's storage-admission rules; learning
+that a session is sensitive erases its words with its transcript.
+
+The digest follows the reference's searchable fields, including tool words.
+That means cross-session search can find a tool term that find-in-conversation
+can't paint yet. I left that boundary visible for the search lane rather than
+quietly narrowing the corpus here.
+
+## What wasn't verified live
+
+This clone had no `.env` and no `HANABI_AC_*` configuration, and the test app
+ID isn't allowlisted. I didn't borrow an identity or fetch the real catalog.
+The local harness verifies paged fleet walks, head catch-up, feed deltas,
+planned-move reconnect, and paginated non-activating reads, but it can't verify
+production page caps, proxy behavior, real delta cadence, credential expiry,
+or whether the events route's production limits match the reference client.
+Those need an allowlisted identity and the smallest probe on the reader's own
+sessions.

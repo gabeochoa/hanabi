@@ -29,6 +29,8 @@
 #include "../../src/api/disk_cache.h"
 #include "../../src/api/wire_envelope.h"
 #include "../../src/api/wire_vocabulary.h"
+#include "../../src/api/live_socket_policy.h"
+#include "../../src/api/transcript_warm.h"
 #include "../../src/version.h"
 #include "../../src/ui/harness_names.h"
 #include "../../src/ui/transcript_copy.h"
@@ -3268,6 +3270,292 @@ static void test_capabilities_name_the_whole_vocabulary_and_gate_the_verbs() {
     CHECK(!plain.contains("idempotency_key") && plain.value("text", "") == "hi");
 }
 
+// --- Catalog scale and liveness --------------------------------------------
+
+static api::fleet::Page fleet_page(std::vector<nlohmann::json> rows,
+                                   bool more = false) {
+    api::fleet::Page p;
+    p.sessions = std::move(rows);
+    p.total = 99;
+    if (more) p.cursor = nlohmann::json{{"after", 1}};
+    return p;
+}
+static nlohmann::json fleet_row(const char* id, long long ms = 1000,
+                                const char* title = "t") {
+    return nlohmann::json{{"session_id", id},
+                          {"title", title},
+                          {"last_seq", 3},
+                          {"last_event_unix_ms", ms}};
+}
+
+static void test_the_catalog_ask_pages_and_passes_the_cursor_back() {
+    const auto first = api::fleet::page_ask(5000, std::nullopt, true);
+    CHECK(first == nlohmann::json({{"limit", 5000}, {"window", 5000}}));
+    const nlohmann::json cursor{{"after", "opaque"}, {"n", 7}};
+    const auto next = api::fleet::page_ask(5000, cursor, true);
+    CHECK(next["cursor"] == cursor);  // verbatim; its shape is the server's
+    CHECK(!next.contains("window"));
+    CHECK(!api::fleet::page_ask(5000, std::nullopt, false).contains("window"));
+    const auto whole = api::fleet::page_from_reply(
+        nlohmann::json{{"type", "fleet"}, {"sessions", nlohmann::json::array()}});
+    CHECK(whole && whole->whole_snapshot());
+    const auto paged = api::fleet::page_from_reply(nlohmann::json{
+        {"sessions", nlohmann::json::array()}, {"total", 4}});
+    CHECK(paged && !paged->whole_snapshot());
+}
+
+static void test_a_walk_stops_at_every_bound_it_states() {
+    // The server closed the cursor: whole, and only then.
+    int calls = 0;
+    auto whole = api::fleet::walk_pages([&](const std::optional<nlohmann::json>&) {
+        ++calls;
+        return api::Result<api::fleet::Page>::success(
+            calls == 1 ? fleet_page({fleet_row("a")}, true)
+                       : fleet_page({fleet_row("b")}));
+    });
+    CHECK(whole.ok && whole.value.coverage() == api::fleet::Coverage::Whole);
+    CHECK(whole.value.received == 2);
+    // A cursor that never ends, at the row bound and at the trip bound.
+    auto rows = api::fleet::walk_pages(
+        [&](const std::optional<nlohmann::json>&) {
+            return api::Result<api::fleet::Page>::success(
+                fleet_page({fleet_row("a"), fleet_row("b")}, true));
+        },
+        nullptr, false, 5, 1000);
+    CHECK(rows.ok && rows.value.stopped_early == api::fleet::WalkStop::RowBound);
+    CHECK(rows.value.coverage() == api::fleet::Coverage::Partial);
+    auto trips = api::fleet::walk_pages(
+        [&](const std::optional<nlohmann::json>&) {
+            return api::Result<api::fleet::Page>::success(
+                fleet_page({fleet_row("a")}, true));
+        },
+        nullptr, false, 200000, 3);
+    CHECK(trips.ok && trips.value.stopped_early == api::fleet::WalkStop::TripBound);
+    CHECK(trips.value.pages.size() == 3);
+    // An empty page with a cursor would ask the same question forever.
+    auto empty = api::fleet::walk_pages([&](const std::optional<nlohmann::json>&) {
+        return api::Result<api::fleet::Page>::success(fleet_page({}, true));
+    });
+    CHECK(empty.ok && empty.value.stopped_early == api::fleet::WalkStop::EmptyPage);
+    // A failure is the fetch's, passed through rather than half-installed.
+    auto failed = api::fleet::walk_pages([&](const std::optional<nlohmann::json>&) {
+        return api::Result<api::fleet::Page>::failure("timed out after 90s");
+    });
+    CHECK(!failed.ok && api::fleet::no_reply(failed.error));
+    CHECK(!api::fleet::no_reply("server error: nope"));
+}
+
+static void test_a_head_walk_catches_up_and_a_duplicate_keeps_its_first_copy() {
+    std::unordered_map<std::string, api::fleet::HeldMark> held;
+    held["b"] = {api::fleet::row_digest(fleet_row("b")), 1000};
+    int calls = 0;
+    auto head = api::fleet::walk_pages(
+        [&](const std::optional<nlohmann::json>&) {
+            ++calls;
+            return api::Result<api::fleet::Page>::success(
+                calls == 1 ? fleet_page({fleet_row("a")}, true)
+                           : fleet_page({fleet_row("b")}, true));
+        },
+        &held, false);
+    CHECK(head.ok && head.value.coverage() == api::fleet::Coverage::Head);
+    CHECK(calls == 2);
+    // Under a live feed the clock answers, since rows differ in some
+    // per-minute leaf every poll; without one the fingerprint must match.
+    CHECK(api::fleet::holds_unchanged({fleet_row("b", 1000, "renamed")}, held, true));
+    CHECK(!api::fleet::holds_unchanged({fleet_row("b", 1000, "renamed")}, held, false));
+    CHECK(!api::fleet::holds_unchanged({fleet_row("b", 2000)}, held, true));
+    auto folded = api::fleet::fold_pages(
+        {{fleet_row("a", 3000, "new")}, {fleet_row("a", 1000, "old"), fleet_row("b")}});
+    CHECK(folded.rows.size() == 2 && folded.duplicates == 1);
+    CHECK(folded.rows[0]["title"] == "new");
+    // Key order cannot change a fingerprint.
+    CHECK(api::fleet::row_digest(nlohmann::json::parse(R"({"a":1,"b":[2,"x"]})")) ==
+          api::fleet::row_digest(nlohmann::json::parse(R"({"b":[2,"x"],"a":1})")));
+}
+
+static void test_the_breaker_and_the_whole_walk_clock() {
+    api::fleet::AskBreaker breaker;
+    CHECK(breaker.asks(0));
+    breaker.note_no_reply(0);
+    CHECK(breaker.asks(0));
+    breaker.note_no_reply(10);
+    CHECK(!breaker.asks(100));
+    CHECK(breaker.asks(611));  // one probe after the hold
+    breaker.note_answered();
+    CHECK(breaker.asks(612) && breaker.consecutive_no_reply == 0);
+    CHECK(api::fleet::whole_walk_vouches(100, 100, false));
+    CHECK(!api::fleet::whole_walk_vouches(700, 700, false));
+    CHECK(api::fleet::whole_walk_vouches(700, 700, true));   // the feed carries it
+    CHECK(!api::fleet::whole_walk_vouches(3601, 0, true));  // wall floor either way
+    api::fleet::Presence presence;
+    presence.note(true, 0);
+    presence.note(false, 100);
+    presence.note(true, 500);
+    CHECK(presence.seconds(550) == 150);
+}
+
+static void test_pushes_coalesce_into_one_batch() {
+    api::fleet::DeltaCoalescer pending;
+    pending.add({nlohmann::json{{"session_id", "a"},
+                                {"tree", {{"root", "a"}}},
+                                {"title", "one"}},
+                 fleet_row("b")},
+                {});
+    pending.add({nlohmann::json{{"session_id", "a"}, {"title", "two"}}}, {"b", "c"});
+    pending.add({fleet_row("c")}, {});  // removed, then upserted again
+    const auto batch = pending.take();
+    CHECK(batch.upserts.size() == 2);
+    CHECK(batch.upserts[0]["title"] == "two");
+    CHECK(batch.upserts[0].contains("tree"));  // omitted, so the held copy stands
+    CHECK(batch.removed == std::vector<std::string>{"b"});
+    CHECK(pending.empty());
+    CHECK(api::fleet::feed_backoff_base(1) == 1);
+    CHECK(api::fleet::feed_backoff_base(20) == 60);
+}
+
+static void test_a_fleet_row_carries_its_clock_and_its_tree() {
+    const auto s = api::agentcloud::summary_from_wire_row(nlohmann::json{
+        {"session_id", "a"},
+        {"last_seq", 9},
+        {"last_activity_unix_ms", 1700000000000LL},
+        {"tree",
+         {{"root", "a"},
+          {"working_descendants", 3},
+          {"tree_working", 4},
+          {"descendants", {{"parked", 2}}},
+          {"parked_wait", "a gate"},
+          {"parked_since_unix_ms", 1700000001000LL}}}});
+    CHECK(s.updated_at == 1700000000);
+    CHECK(s.working_descendants == 3 && s.parked_descendants == 2);
+    CHECK(s.parked_wait == "a gate" && s.parked_since_unix_ms == 1700000001000LL);
+    // An inconsistent set is unknown rather than half-believed.
+    const auto bad = api::agentcloud::summary_from_wire_row(nlohmann::json{
+        {"session_id", "a"},
+        {"tree", {{"root", "a"}, {"working_descendants", 5}, {"tree_working", 4}}}});
+    CHECK(!bad.working_descendants);
+}
+
+static void test_the_reconnect_budget_survives_a_success() {
+    using api::live::ReconnectGovernor;
+    ReconnectGovernor g;
+    // The first redials are free: one migration is ordinary.
+    CHECK(g.admit(ReconnectGovernor::Cause::Fault, true, 1, 0).wait_secs == 0);
+    CHECK(g.admit(ReconnectGovernor::Cause::Fault, true, 1, 1).wait_secs == 0);
+    // Then the floor grows even while the attempt count keeps resetting,
+    // which is the storm a consecutive-failure ladder cannot see.
+    CHECK(g.admit(ReconnectGovernor::Cause::Fault, true, 1, 2).wait_secs == 2);
+    CHECK(g.admit(ReconnectGovernor::Cause::Fault, true, 1, 3).wait_secs == 4);
+    for (int i = 0; i < 8; ++i) g.admit(ReconnectGovernor::Cause::Fault, true, 1, 4 + i);
+    const auto refused = g.admit(ReconnectGovernor::Cause::Fault, true, 1, 20);
+    CHECK(refused.give_up && !refused.reason.empty());
+    CHECK(!g.admit(ReconnectGovernor::Cause::Fault, true, 1, 200).give_up);
+    // A redeploy redials at once and is not charged, inside its allowance.
+    ReconnectGovernor moves;
+    for (int i = 0; i < 8; ++i) {
+        const auto v = moves.admit(ReconnectGovernor::Cause::PlannedMove, true, 1, i);
+        CHECK(v.wait_secs == 0 && !v.charged);
+    }
+    CHECK(moves.admit(ReconnectGovernor::Cause::PlannedMove, true, 1, 9).charged);
+    CHECK(api::live::planned_move_code("host_draining"));
+    CHECK(api::live::planned_move_code("session_moved"));
+    CHECK(api::live::terminal_refusal("access_revoked", ""));
+    CHECK(api::live::terminal_refusal(
+        "", "journal is missing its session-creation row; retire the journal"));
+    CHECK(!api::live::terminal_refusal("", "connection closed"));
+}
+
+static void test_a_herd_of_redials_starts_spaced_and_bounded() {
+    api::live::RedialPacer pacer;
+    double worst = 0;
+    int free_dials = 0;
+    for (int i = 0; i < 500; ++i) {
+        const double wait = pacer.slot(1000, 0.5);
+        if (wait == 0) ++free_dials;
+        worst = std::max(worst, wait);
+    }
+    CHECK(free_dials > 0 && free_dials < 20);
+    CHECK(worst <= 3.0);  // bounded, not queueing for minutes
+    CHECK(pacer.slot(2000, 0) == 0);  // a quiet period owes nothing
+}
+
+static void test_the_events_route_shapes_are_the_routes_own() {
+    CHECK(api::agentcloud::events_path("a/b", 7, 900) ==
+          "/sessions/a%2Fb/events?cursor=7&limit=500");
+    const auto page = api::agentcloud::events_page_from_reply(
+        nlohmann::json{{"events", nlohmann::json::array()},
+                       {"next_cursor", 42},
+                       {"has_more", true}},
+        7, 500);
+    CHECK(page.next_cursor == 42 && page.has_more);  // empty is not done
+    const auto lines = api::agentcloud::searchable_lines(
+        {nlohmann::json{{"seq", 1},
+                        {"event", {{"type", "block"},
+                                   {"block", {{"kind", "text"}, {"text", "hello"}}}}}},
+         nlohmann::json{{"seq", 2}, {"text", "on the row, not the event"}}});
+    CHECK(lines.size() == 1 && lines[0] == "hello");
+}
+
+static void test_what_gets_warmed_and_what_gets_swept() {
+    std::vector<api::SessionSummary> rows;
+    for (int i = 0; i < 30; ++i) {
+        api::SessionSummary s;
+        s.id = "s" + std::to_string(i);
+        s.last_seq = i;
+        s.last_event_unix_ms = 100000 - i * 1000;
+        rows.push_back(s);
+    }
+    const auto newest = api::warm::newest_rows(
+        rows, 20, [](const api::SessionSummary& s) { return s.id == "s0"; });
+    CHECK(newest.size() == 20 && newest.front().id == "s1");
+    std::unordered_map<std::string, api::warm::WarmRecord> warm;
+    warm["s1"] = {99, 0};  // warmed through this head already
+    const auto queue = api::warm::warm_queue(
+        newest, {"s2"}, warm, {}, {{"s3", 0}}, 100, 20);
+    CHECK(std::none_of(queue.begin(), queue.end(), [](const auto& s) {
+        return s.id == "s1" || s.id == "s2" || s.id == "s3";
+    }));
+    // An alert retries a failed thread at once.
+    CHECK(!api::warm::warm_queue(newest, {}, {}, {}, {}, 100, 3).empty());
+
+    std::vector<api::SessionSummary> children = rows;
+    for (auto& c : children) { c.id += "c"; c.parent_id = "s1"; }
+    const auto candidates = api::warm::backfill_candidates(
+        rows, children, false, 90000, {{"s4", 99}}, {"s5"},
+        [](const std::string& id, std::int64_t) { return id == "s6"; });
+    CHECK(std::none_of(candidates.begin(), candidates.end(), [](const auto& s) {
+        return !s.parent_id.empty() || s.id == "s4" || s.id == "s5" || s.id == "s6" ||
+               s.last_event_unix_ms.value_or(0) < 90000;
+    }));
+    CHECK(api::warm::backfill_candidates(rows, children, true, 0, {}, {},
+                                         [](const std::string&, std::int64_t) {
+                                             return false;
+                                         })
+              .size() == 60);
+    CHECK(api::warm::backfill_step(true, 1, false) ==
+          api::warm::BackfillStep::RemintAndRetry);
+    CHECK(api::warm::backfill_step(true, 10, true) ==
+          api::warm::BackfillStep::AbandonRound);
+    CHECK(api::warm::round_backoff(1) == 30 && api::warm::round_backoff(9) == 300);
+    CHECK(api::warm::warm_backoff(0, 1) == 30 && api::warm::warm_backoff(9, 1.2) == 300);
+}
+
+static void test_search_says_when_it_did_not_look() {
+    api::warm::CoverageState s;
+    CHECK(api::warm::coverage_line(s, 0).empty());
+    s.running = true; s.done = 3; s.total = 9;
+    CHECK(api::warm::coverage_line(s, 0).find("3 of 9") != std::string::npos);
+    s.running = false; s.next_attempt = 600; s.last_failure = "the route refused it.";
+    const std::string paused = api::warm::coverage_line(s, 0);
+    CHECK(paused.find("indexing paused") != std::string::npos);
+    CHECK(paused.find("Retrying in 10m") != std::string::npos);
+    s.next_attempt.reset(); s.read_nothing = 12;
+    CHECK(api::warm::coverage_line(s, 0).find("bug in Hanabi") != std::string::npos);
+    s.read_nothing = 0; s.indexed = 4; s.catalog = 707;
+    CHECK(api::warm::coverage_line(s, 0).find("4 of 707") != std::string::npos);
+    s.indexed = 700;
+    CHECK(api::warm::coverage_line(s, 0).empty());
+}
+
 int main() {
     test_the_account_compaction_boundary_is_read_from_synced();
     test_a_table_element_row_shows_its_cells();
@@ -3378,6 +3666,17 @@ int main() {
     test_a_malformed_element_frame_is_the_degraded_row_at_its_seq();
     test_the_attach_seed_folds_into_the_page_and_moves_a_windowed_anchor();
     test_the_elements_capability_is_recorded_and_changes_nothing();
+    test_the_catalog_ask_pages_and_passes_the_cursor_back();
+    test_a_walk_stops_at_every_bound_it_states();
+    test_a_head_walk_catches_up_and_a_duplicate_keeps_its_first_copy();
+    test_the_breaker_and_the_whole_walk_clock();
+    test_pushes_coalesce_into_one_batch();
+    test_a_fleet_row_carries_its_clock_and_its_tree();
+    test_the_reconnect_budget_survives_a_success();
+    test_a_herd_of_redials_starts_spaced_and_bounded();
+    test_the_events_route_shapes_are_the_routes_own();
+    test_what_gets_warmed_and_what_gets_swept();
+    test_search_says_when_it_did_not_look();
     if (g_failures == 0) std::printf("OK\n");
     else std::printf("%d FAILURES\n", g_failures);
     return g_failures == 0 ? 0 : 1;

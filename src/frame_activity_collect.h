@@ -140,6 +140,7 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
     // A live thread wakes a frame when its refetch is DUE (ecs LiveSub), not
     // for as long as it is dirty: a dirty flag waiting out a debounce used to
     // be an immediate wake on every display callback.
+    s.sse_event = s.sse_event || app.catalogFeed->has_pending.load();
     if (!app.liveSubs.empty()) {
         const auto now = std::chrono::steady_clock::now();
         for (auto& [id, live] : app.liveSubs) {

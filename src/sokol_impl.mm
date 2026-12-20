@@ -321,6 +321,30 @@ extern "C" bool macos_app_active(void) {
     return [NSApp isActive];
 }
 
+// Whether the reader has touched anything lately, by the HID clock. Every
+// input a reader can be doing counts: a pointer dragged with a button held
+// posts drag events and no move events, and a click that never moves the
+// pointer posts neither, so key + move + scroll alone would read somebody
+// selecting text as idle and start speculative reads under their hands.
+extern "C" bool macos_reader_idle(double seconds) {
+    static const CGEventType types[] = {
+        kCGEventKeyDown, kCGEventMouseMoved, kCGEventScrollWheel,
+        kCGEventLeftMouseDown, kCGEventRightMouseDown, kCGEventOtherMouseDown,
+        kCGEventLeftMouseDragged, kCGEventRightMouseDragged,
+        kCGEventOtherMouseDragged};
+    for (CGEventType type : types)
+        if (CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState,
+                                                   type) < seconds)
+            return false;
+    return true;
+}
+
+extern "C" bool macos_low_power(void) {
+    @autoreleasepool {
+        return [NSProcessInfo processInfo].isLowPowerModeEnabled;
+    }
+}
+
 extern "C" bool macos_window_visible(void) {
     if (NSApp == nil) return true;
     if (CGDisplayIsAsleep(CGMainDisplayID())) return false;

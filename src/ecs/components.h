@@ -50,6 +50,7 @@
 #include "inbox_sync_driver.h"
 #include "../ui/snooze_custom_flow.h"
 #include "transcript_cache.h"
+#include "warm_state.h"
 #include "transcript_ledger.h"
 
 #include "surface_tabs.h"
@@ -535,6 +536,10 @@ struct AppComponent : public afterhours::BaseComponent {
         // Read by the event worker: only a shown thread's events wake a frame.
         std::shared_ptr<std::atomic<bool>> shownFlag =
             std::make_shared<std::atomic<bool>>(false);
+        // The socket gave up inside its budget, or the server refused the
+        // session for good. The live dot must not keep claiming it.
+        std::shared_ptr<std::atomic<bool>> dead =
+            std::make_shared<std::atomic<bool>>(false);
         std::chrono::steady_clock::time_point lastRefetch{};
         std::chrono::steady_clock::time_point subscribedAt{};
         bool pending = false;  // a background refetch for this id is in flight
@@ -558,6 +563,21 @@ struct AppComponent : public afterhours::BaseComponent {
     // Whether the OPEN thread currently has a live subscription (drives the
     // "live" status indicator's connected state). Recomputed each frame.
     bool openThreadLive = false;
+
+    // The catalog's own liveness (ecs/warm_state.h): one feed while the app
+    // is active, a poll that becomes a reconcile while it delivers, and
+    // the speculative readers a landed catalog sets going.
+    std::shared_ptr<model::CatalogFeedState> catalogFeed =
+        std::make_shared<model::CatalogFeedState>();
+    std::unique_ptr<api::EventSubscription> catalogFeedSub;
+    const api::Client* catalogFeedClient = nullptr;
+    std::shared_ptr<model::WarmState> warmState = std::make_shared<model::WarmState>();
+    bool appWasActive = false;
+    bool appActiveKnown = false;
+    double lastCatalogReadBegan = 0;  // steady seconds, 0 = none yet
+    double lastEventRefresh = 0;
+    // What search says about its own coverage, written by the loader.
+    std::string searchIndexingLine;
 
     // Phase X: LRU transcript cache (last 20 msgs x last 5 threads). On a
     // cache HIT the loader sets openSession synchronously (no fetch, no Loading
@@ -596,7 +616,11 @@ struct AppComponent : public afterhours::BaseComponent {
     std::uint64_t subagentCatalogRevision = 1;
     std::future<api::Result<std::vector<api::SessionSummary>>>
         subagentListFuture;
-    static constexpr std::size_t kMaxSubagentSessions = 2000;
+    // The measured account has one parent with more than 2,000 children,
+    // before every other parent is counted. Twenty thousand summaries is
+    // still a hard resident bound, and the client asks in recency order so
+    // a larger account loses its oldest children rather than its live ones.
+    static constexpr std::size_t kMaxSubagentSessions = 20000;
 
     void replace_subagent_sessions(
         std::vector<api::SessionSummary> replacement) {

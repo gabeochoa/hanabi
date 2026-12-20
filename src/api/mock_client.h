@@ -612,7 +612,7 @@ class MockClient : public Client {
                 return Result<Session>::success(std::move(copy));
             }
         }
-        const auto children = list_subagents(2000);
+        const auto children = list_subagents(20000);
         if (children.ok) {
             for (const auto& child : children.value) {
                 if (child.id != id) continue;
@@ -3025,7 +3025,7 @@ class MockClient : public Client {
     // rebuilding a 2000-row catalog on every get_session().
     static constexpr const char* kFixtureEnv[] = {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
-        "HANABI_STRESS_SESSIONS", "HANABI_MD_DEMO",   "HANABI_THINKING_DEMO",
+        "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO",   "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
         "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_DATES_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
@@ -5553,6 +5553,37 @@ class MockClient : public Client {
             }
         }
         mock_scale::apply(v, mock_scale::from_env(), mock_now());
+        // HANABI_MOCK_CHILDREN=<parent>:<finished>:<running> replaces one
+        // parent's children exactly. Scaling every tenth synthetic row could
+        // make 2,000 children in total, but not the measured shape that is
+        // likely to hang: one long-lived parent, 2,000 finished children,
+        // and only a handful still running.
+        if (const char* spec = std::getenv("HANABI_MOCK_CHILDREN");
+            spec != nullptr && *spec != '\0') {
+            const std::string text = spec;
+            const std::size_t first = text.find(':');
+            const std::size_t second = text.find(':', first + 1);
+            if (first != std::string::npos && second != std::string::npos) {
+                const std::string parent = text.substr(0, first);
+                const int finished = std::max(0, std::atoi(text.c_str() + first + 1));
+                const int running = std::max(0, std::atoi(text.c_str() + second + 1));
+                for (Session& s : v) {
+                    if (s.summary.id != parent) continue;
+                    s.sub_agents.clear();
+                    s.sub_agents.reserve(finished + running);
+                    for (int i = 0; i < running; ++i)
+                        s.sub_agents.push_back(
+                            {parent + "c" + std::to_string(i),
+                             "running child " + std::to_string(i),
+                             SubAgentState::Running, "still working"});
+                    for (int i = 0; i < finished; ++i)
+                        s.sub_agents.push_back(
+                            {parent + "d" + std::to_string(i),
+                             "finished child " + std::to_string(i),
+                             SubAgentState::Done, "reported back"});
+                }
+            }
+        }
         return v;
     }
 };

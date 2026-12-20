@@ -84,6 +84,8 @@ int main(int argc, char** argv) {
 
     // What an older build wrote, before anything here knew better.
     dc::save_transcript(session("secret", "the sensitive sentence"));
+    CHECK(dc::record_search_digest(row("secret", "the sensitive title"),
+                                   "swept sensitive words", 9, 9));
     dc::save_sessions({row("open", "ordinary title"), row("secret", "the sensitive title")});
     CHECK(dc::content_matches("secret", "sensitive sentence"));  // now it is memoized, too
     CHECK(any_file_holds(dir, "the sensitive sentence"));
@@ -102,6 +104,8 @@ int main(int argc, char** argv) {
     CHECK(!dc::content_matches("secret", "sensitive sentence"));
     CHECK(!any_file_holds(dir, "the sensitive sentence"));
     CHECK(!any_file_holds(dir, "the sensitive title"));
+    CHECK(!dc::load_search_digest("secret"));
+    CHECK(!any_file_holds(dir, "swept sensitive words"));
 
     // A later write with no set at all is still refused: absence is not
     // Standard, and the latch is what remembers.

@@ -1,0 +1,32 @@
+# Five hundred recent sessions still draw one sidebar window, and the last
+# row is a real row the reader can open.
+#
+# The measured account had 499 sessions active in a day. The hand-written
+# twenty plus 480 synthetic rows makes that 500 exactly, rather than using
+# a round stress number that no account actually had.
+#
+# settings: {"window_width":1180,"window_height":949,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_WIN_W=1180 HANABI_WIN_H=949 HANABI_STRESS_SESSIONS=480 HANABI_ROW_AUDIT=1
+
+wait_frames 40
+expect_text "sidebar rows 27 of 500 @ 0"
+expect_text "500 sessions"
+
+mouse_move 140 600
+scroll_wheel 0 -30
+wait_frames 6
+scroll_wheel 0 -30
+wait_frames 10
+click_ui sb_show_more
+wait_frames 10
+scroll_wheel 0 -3000
+wait_frames 12
+
+# The frame builds 27 rows at the far end, not all 500. The index matters:
+# a window that stopped following the scroll would still build 27.
+expect_text "sidebar rows 27 of 500 @ 473"
+watch_ink last_catalog_row ui tab_active
+click_ui chat_row_id_s479
+wait_frames 20
+expect_latency last_catalog_row 8
+expect_open s479

@@ -583,6 +583,54 @@ class EventSubscription {
     virtual void stop() = 0;
 };
 
+// --- The catalog's live feed ----------------------------------------------
+//
+// One coalesced batch of catalog pushes, already decoded: the roots that
+// changed (with their child counts recomputed by whoever holds the whole
+// catalog), the children that changed, and the ids that left. A snapshot
+// is the one case where absence means anything -- a server too old to page
+// answered the feed's opening ask with the whole catalog -- and it says so,
+// because folding a snapshot as a delta would keep every row it dropped.
+struct CatalogUpdate {
+    bool snapshot = false;
+    std::vector<SessionSummary> roots;
+    std::vector<SessionSummary> children;
+    std::vector<std::string> removed;
+};
+
+struct CatalogSink {
+    // Worker thread. The loader queues the batch and folds it on its own.
+    std::function<void(CatalogUpdate)> on_update;
+    // Whether the feed is delivering, which is what turns the catalog poll
+    // into a reconcile. A snapshot alone is not live.
+    std::function<void(bool)> on_live;
+};
+
+// --- Non-activating transcript reads ---------------------------------------
+//
+// Speculative reads -- warming a thread nobody opened, sweeping words for
+// search -- must never attach, because attaching activates a session:
+// residency, a lease, a harness rebind, hundreds of times over. A backend
+// with a read route that does none of that offers these; the rest say no
+// rather than letting a caller reach for get_session().
+struct TranscriptTail {
+    Session session;
+    bool complete = false;  // the tail is the whole conversation
+    int http_status = 0;
+    bool auth_failure = false;
+    bool barren = false;  // the route's own answer that there is nothing
+};
+
+struct SearchHarvest {
+    std::string text;
+    std::uint64_t cursor = 0;
+    bool answered = false;  // rows or a moved cursor, not a failure
+    bool complete = false;  // the route said nothing follows the cursor
+    int http_status = 0;
+    bool auth_failure = false;
+    bool barren = false;
+};
+
 // Abstract data source.
 class Client {
   public:
@@ -1109,6 +1157,49 @@ class Client {
         };
         return std::make_unique<NoopSub>();
     }
+
+    // The catalog's live feed, when the backend pushes one. The handle's
+    // lifetime is the subscription's; the loader starts it while the app is
+    // active and stops it on resign, because a hidden hour of deltas for
+    // every running conversation is more traffic than the poll it sits in
+    // front of. Default: no feed, and the poll is the whole story.
+    virtual bool supports_catalog_feed() const { return false; }
+    virtual std::unique_ptr<EventSubscription> subscribe_catalog(CatalogSink sink) {
+        (void)sink;
+        struct NoopSub : EventSubscription {
+            void stop() override {}
+        };
+        return std::make_unique<NoopSub>();
+    }
+
+    // How often the catalog is re-read with no feed delivering, and with
+    // one. Zero means this backend wants no periodic poll at all (the mock
+    // is static; a timer against it would only move fixtures).
+    virtual double catalog_poll_seconds() const { return 0; }
+    virtual double catalog_reconcile_seconds() const { return catalog_poll_seconds(); }
+
+    // Whether the reader has the app in front. Whole catalog walks are
+    // timed by presence, not by the wall clock alone.
+    virtual void note_app_active(bool active) { (void)active; }
+
+    // Non-activating reads (see TranscriptTail). `read_transcript_tail`
+    // keeps the newest `limit` durable events; `read_search_text` pages
+    // forward from `after`, at most `max_events`, keeping only words.
+    virtual bool supports_transcript_reads() const { return false; }
+    virtual Result<TranscriptTail> read_transcript_tail(const std::string& id,
+                                                        int limit) {
+        (void)id; (void)limit;
+        return Result<TranscriptTail>::failure("no non-activating read route");
+    }
+    virtual Result<SearchHarvest> read_search_text(const std::string& id,
+                                                   std::uint64_t after,
+                                                   int max_events) {
+        (void)id; (void)after; (void)max_events;
+        return Result<SearchHarvest>::failure("no non-activating read route");
+    }
+    // Drop the cached credential so the next read mints a fresh one. One
+    // re-mint a backfill round, never one a session.
+    virtual void refresh_credential() {}
 
     // Continue an OPEN session, delivering the assistant reply INCREMENTALLY
     // through `sink`. Mirrors send_message but reports chunks as they arrive

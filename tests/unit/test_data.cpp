@@ -427,6 +427,58 @@ static void test_content_search_matches_values_not_the_document() {
     unsetenv("HANABI_CACHE_DIR");
 }
 
+// Swept words are searchable without a transcript, and their marks keep a
+// later launch from asking for the same journal again.
+static void test_search_digests() {
+    std::printf("test_search_digests\n");
+    const std::string dir = "/tmp/hanabi_test_digest_" + std::to_string(::getpid());
+    const std::string other = dir + "_other";
+    setenv("HANABI_CACHE_DIR", dir.c_str(), 1);
+    api::disk_cache::set_namespace("");
+    api::disk_cache::wipe_all();
+    api::SessionSummary row;
+    row.id = "never-opened";
+    row.control_modes = std::vector<std::string>{};
+    CHECK(api::disk_cache::record_search_digest(row, "The Quota Shard moved", 40, 40));
+    CHECK(api::disk_cache::content_matches(row.id, "quota shard"));
+    CHECK(!api::disk_cache::has_transcript(row.id));
+    CHECK(api::disk_cache::search_digest_cursor(row.id) == 40);
+    CHECK(api::disk_cache::search_digest_current(row.id, 40));
+    CHECK(!api::disk_cache::search_digest_current(row.id, 41));
+    // A harvest of pure tool noise still advances the head.
+    CHECK(api::disk_cache::record_search_digest(row, "", 55, 55));
+    CHECK(api::disk_cache::search_digest_cursor(row.id) == 55);
+    CHECK(api::disk_cache::record_search_digest(row, "then the ledger closed", 60, 60));
+
+    // A held tail doesn't hide older swept words.
+    api::Session tail;
+    tail.summary = row;
+    tail.messages.push_back(api::Message{"60", api::Role::Assistant, "newest row"});
+    api::disk_cache::save_transcript(tail);
+    CHECK(api::disk_cache::content_matches(row.id, "quota shard"));
+    CHECK(api::disk_cache::total_bytes() > 0);
+
+    // Force a manifest read rather than trusting this process's memory.
+    setenv("HANABI_CACHE_DIR", other.c_str(), 1);
+    CHECK(api::disk_cache::search_digest_marks().empty());
+    setenv("HANABI_CACHE_DIR", dir.c_str(), 1);
+    CHECK(api::disk_cache::search_digest_cursor(row.id) == 60);
+    CHECK(api::disk_cache::load_search_digest(row.id)->find("ledger closed") !=
+          std::string::npos);
+
+    api::disk_cache::erase_cached_transcript(row.id);
+    CHECK(!api::disk_cache::load_search_digest(row.id));
+    CHECK(api::disk_cache::search_digest_marks().empty());
+    CHECK(!api::disk_cache::content_matches(row.id, "quota shard"));
+    CHECK(api::disk_cache::record_search_digest(row, "words before a wipe", 70, 70));
+    api::disk_cache::wipe_all();
+    CHECK(api::disk_cache::search_digest_marks().empty());
+    CHECK(!api::disk_cache::load_search_digest(row.id));
+    std::filesystem::remove_all(dir);
+    std::filesystem::remove_all(other);
+    unsetenv("HANABI_CACHE_DIR");
+}
+
 static void test_cache_wipe_keeps_visible_panes_and_rejects_old_reads() {
     std::printf("test_cache_wipe_keeps_visible_panes_and_rejects_old_reads\n");
     ecs::AppComponent app;
@@ -2476,6 +2528,7 @@ int main() {
     test_newest_n_window();
     test_content_search_memo_is_not_stale();
     test_content_search_matches_values_not_the_document();
+    test_search_digests();
     test_settings_read_mock();
     test_settings_config_gate();
     test_compact_count();
