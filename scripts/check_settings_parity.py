@@ -155,6 +155,7 @@ CLASS = {
     "account_autocompact": ("account", "server prefs + /autocompact"),
     # --- internal: bookkeeping, not a user preference ---
     "pins_migrated_to_web": ("internal", "one-time migration marker"),
+    "visual_migration": ("internal", "one-time migration marker"),
 }
 
 

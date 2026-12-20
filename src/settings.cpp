@@ -385,6 +385,21 @@ bool Settings::load_save_file() {
                 if (e.is_string())
                     collapsed_shelves_.push_back(e.get<std::string>());
         }
+        // The current look, once. December made the smoke the default and
+        // an earlier change made semibold the emphasis, but both changed
+        // only the in-code default -- and every save writes every key, so
+        // an existing install carried "off" and "regular" explicitly and
+        // never saw either. A stored old default can't tell a choice from
+        // never choosing, which is the transcript-width rule above; the
+        // marker is what makes this once, so choosing Off or Regular in
+        // Settings afterwards sticks. Grouping isn't here: status versus
+        // Space changes what the list means, not just how it looks.
+        visual_migration_ = j.value("visual_migration", 0);
+        if (visual_migration_ < 1) {
+            if (background_ == "off") background_ = "smoke";
+            if (font_weight_ == "regular") font_weight_ = "semibold";
+            visual_migration_ = 1;
+        }
         row_order_.clear();
         if (j.contains("row_order") && j["row_order"].is_object()) {
             for (const auto& [k, v] : j["row_order"].items()) {
@@ -423,6 +438,7 @@ void Settings::write_save_file() {
     j["font_weight"] = font_weight_;
     j["theme_accent"] = accent_choice_;
     j["background"] = background_;
+    j["visual_migration"] = visual_migration_;
     j["background_dim"] = background_dim_;
     j["background_color"] = background_color_;
     j["background_photo"] = background_photo_;
