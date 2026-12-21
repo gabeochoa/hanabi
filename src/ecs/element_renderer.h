@@ -356,6 +356,13 @@ class Renderer {
         return {theme::type::BODY, dimmed(theme::text_primary(), ground, dim),
                 Weight::Regular, line_h_for(theme::type::BODY)};
     }
+    // Chrome body, for the text an element falls back to: a projection
+    // isn't a message, and at message size it read like one.
+    TextStyle chrome(Color ground, float dim = 0.0f) const {
+        return {theme::type::CHROME_BODY,
+                dimmed(theme::text_primary(), ground, dim), Weight::Regular,
+                line_h_for(theme::type::CHROME_BODY)};
+    }
     TextStyle supporting(Color ground, float dim = 0.0f) const {
         return {theme::type::SM, dimmed(theme::text_secondary(), ground, dim),
                 Weight::Regular, line_h_for(theme::type::SM)};
@@ -581,7 +588,7 @@ inline float Renderer::badge(const std::string& label, const std::string& tone,
     const float text_w = std::ceil(theme::text_px(text, px, Weight::SemiBold));
     const float w = 7.0f + 10.0f + 4.0f + text_w + 7.0f;
     if (width_out) *width_out = w;
-    const float h = 18.0f;
+    const float h = 17.0f;  // a 13pt caption line, 2 either side
     if (!drawing() || at.parent == nullptr) return h;
     const Color c = tone_color(tone);
     const Color fill = tint(c, 0.18f, ground);
@@ -924,13 +931,16 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
         };
         // Head and children are two boxes so the gap between them is exact.
         const float head_h = content(nullptr);
-        const float kids_h = column(p, inner, nullptr, fill, 8.0f, dim);
+        // Six between the pieces, whatever the token sheet's 8 says about
+        // the reference's own cards: the film's card spends 6, and at 8
+        // every piece after the badges sat a little lower than the last.
+        const float kids_h = column(p, inner, nullptr, fill, 6.0f, dim);
         const float note_h = not_live_root_ && p.path.empty()
                                  ? line_h_for(theme::type::CAPTION)
                                  : 0.0f;
         const float inner_h = head_h +
-                              (head_h > 0 && kids_h > 0 ? 8.0f : 0.0f) +
-                              kids_h + (note_h ? 6.0f + note_h : 0.0f);
+                              (head_h > 0 && kids_h > 0 ? 6.0f : 0.0f) +
+                              kids_h + (note_h ? 4.0f + note_h : 0.0f);
         const float h = inner_h + 2 * pad;
         if (!drawing() || at.parent == nullptr) return h;
         const std::string border_style = el::prop_string(p.node, "borderStyle");
@@ -997,15 +1007,15 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
         }
         if (kids_h > 0) {
             Entity* kids =
-                box({inside, head_h > 0 ? 8.0f : 0.0f, 0}, inner, kids_h,
+                box({inside, head_h > 0 ? 6.0f : 0.0f, 0}, inner, kids_h,
                     FlexDirection::Column, "element_card_children");
-            column(p, inner, kids, fill, 8.0f, dim);
+            column(p, inner, kids, fill, 6.0f, dim);
         }
         if (note_h)
             text_block("Not live in this session.", inner,
                        {theme::type::CAPTION, theme::text_secondary(),
                         Weight::Regular, note_h},
-                       {inside, 6, 0}, "element_not_live");
+                       {inside, 4, 0}, "element_not_live");
         if (clickable && root) {
             // Buttons inside keep their own presses because they draw after
             // this listener's box; the card acts on what is left.
@@ -1485,7 +1495,7 @@ inline float Renderer::text_kind(const el::Planned& p, float w, Place at,
         const std::string info = detail_ui::info_text(p.node);
         if (!drawing() || at.parent == nullptr) return 18.0f;
         Entity* row = box(at, std::min(w, bw + (info.empty() ? 0.0f : 20.0f)),
-                          18.0f, FlexDirection::Row, "element_badge_row");
+                          17.0f, FlexDirection::Row, "element_badge_row");
         badge(el::text_children(p.node), el::prop_string(p.node, "tone"),
               {row, 0, 0}, ground);
         if (!info.empty())
@@ -2076,8 +2086,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                         afterhours::vec2{on ? r.x + r.width - 13 : r.x + 13,
                                          r.y + 13},
                         11,
-                        on ? Color{255, 255, 255, 255}
-                           : theme::switch_off_knob());
+                        Color{255, 255, 255, 255});
                 });
         if (button(*ctx_, mk(*row, next_id_++), cfg) && !dis) {
             st_.toggled[key] = !on;  // optimistic; poll failure noted below,
@@ -2103,22 +2112,28 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
         std::string label = el::prop_string(p.node, "label");
         if (label.empty()) label = "Progress";
         float bar_w = w;
-        float h = line_h_for(theme::type::BODY) + 5 + 6;
+        float h = line_h_for(theme::type::CHROME_BODY) + 4 + 6;
         if (!drawing() || !at.parent) return h;
         Entity* root = box(at, w, h, FlexDirection::Column, "element_progress");
-        Entity* row = box({root, 0, 0}, bar_w, line_h_for(theme::type::BODY),
+        Entity* row = box({root, 0, 0}, bar_w,
+                          line_h_for(theme::type::CHROME_BODY),
                           FlexDirection::Row, "element_progress_head");
-        text_block(label, bar_w - 56, body(ground, dim), {row, 0, 0},
-                   "element_progress_label");
+        // A card label is chrome, not message prose: 12, with the bar 4
+        // under its line.
+        text_block(label, bar_w - 56,
+                   {theme::type::CHROME_BODY,
+                    dimmed(theme::text_primary(), ground, dim),
+                    Weight::Regular, line_h_for(theme::type::CHROME_BODY)},
+                   {row, 0, 0}, "element_progress_label");
         TextStyle s{theme::type::CAPTION, theme::text_secondary(),
-                    Weight::Medium, line_h_for(theme::type::BODY)};
+                    Weight::Medium, line_h_for(theme::type::CHROME_BODY)};
         s.align = TextAlignment::Right;
         text_block(std::to_string((long long) std::llround(v)) + "%", 56, s,
                    {row, 0, 0}, "element_progress_percent");
         Color c = tone_color(el::prop_string(p.node, "tone").empty()
                                  ? "info"
                                  : el::prop_string(p.node, "tone"));
-        box({root, 5, 0}, bar_w, 6, FlexDirection::Column,
+        box({root, 4, 0}, bar_w, 6, FlexDirection::Column,
             "element_progress_track", tint(theme::text_primary(), .12f, ground),
             3, std::nullopt, 1, [c, v](RectangleType r) {
                 if (v > 0)
@@ -3567,13 +3582,14 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
             if (parent) {
                 Entity* row = box({parent, 0, 0}, w, 24, FlexDirection::Row,
                                   "element_table_wrap_row");
-                text_block("Wrap", std::max(40.0f, w - 46), body(ground, dim),
-                           {row, 3, 0}, "element_table_wrap_label");
+                // Indented with the table's own cells, not flush with the
+                // card: the label belongs to the table under it.
+                text_block("Wrap", std::max(40.0f, w - 58), body(ground, dim),
+                           {row, 3, 8}, "element_table_wrap_label");
                 auto cfg =
                     ComponentConfig{}
-                        .with_size(ComponentSize{pixels(38.0f), pixels(22.0f)})
-                        .with_margin(Margin{.left = pixels(8.0f),
-                                            .top = pixels(1.0f)})
+                        .with_size(ComponentSize{pixels(38.0f), pixels(24.0f)})
+                        .with_margin(Margin{.left = pixels(8.0f)})
                         .with_transparent_bg()
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_debug_name("element_table_wrap")
@@ -3584,18 +3600,24 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                                         : theme::switch_off_track());
                             afterhours::draw_circle_v(
                                 afterhours::vec2{
-                                    wrap_on ? r.x + r.width - 11 : r.x + 11,
-                                    r.y + 11},
-                                9,
-                                wrap_on ? Color{255, 255, 255, 255}
-                                        : theme::switch_off_knob());
+                                    wrap_on ? r.x + r.width - 12 : r.x + 12,
+                                    r.y + 12},
+                                10,
+                                // White either way. The filed switch-off
+                                // knob is black at night, but this is the
+                                // element switch the film shows, and its
+                                // knob is white on the same stamp track.
+                                Color{255, 255, 255, 255});
                         });
                 if (button(*ctx_, mk(*row, next_id_++), cfg)) {
                     st_.toggled[key + "|wrap"] = !wrap_on;
                     changed();
                 }
             }
-            y += 30;
+            // The row itself, no more. Counting 30 for a 24pt box left
+            // 6pt of blank under every table, because flex lays out the
+            // boxes and the ledger believes this number.
+            y += 24;
         }
         if (!groups.empty()) {
             if (parent) {
@@ -4922,12 +4944,12 @@ inline float Renderer::piece(const el::Planned& p, float w, Place at,
         auto draw = [&](Entity* parent) {
             float y = 0;
             if (!own.empty())
-                y += text_block(own, w, body(ground, dim), {parent, 0, 0},
+                y += text_block(own, w, chrome(ground, dim), {parent, 0, 0},
                                 "element_own_text");
             return y;
         };
         float own_h =
-            own.empty() ? 0 : text_block(own, w, body(ground, dim), {}, "x");
+            own.empty() ? 0 : text_block(own, w, chrome(ground, dim), {}, "x");
         float kids_h = column(p, w, nullptr, ground, 8, dim);
         float h = own_h + (own_h && kids_h ? 8 : 0) + kids_h;
         if (!drawing() || !at.parent || h == 0) return h;
@@ -5007,25 +5029,27 @@ inline float Renderer::card(const el::CardPlan& plan, float w, Place at,
                                          h_.session_page, facts_.artifact_url)
                           : "";
     if (plan.door && !url.empty()) door_h = 20;
-    float h = cap_h + 4 + body_h + (note_h ? 6 + note_h : 0) +
-              (door_h ? 6 + door_h : 0);
+    // The caption's line is the gap: another 4 under it and 6 over the
+    // door spread a three-line fallback into three separate messages.
+    float h = cap_h + body_h + (note_h ? 4 + note_h : 0) +
+              (door_h ? 2 + door_h : 0);
     if (!drawing() || !at.parent) return h;
     Entity* root = box(at, w, h, FlexDirection::Column, "element_card_root");
     TextStyle cs{theme::type::CHROME_BODY, theme::text_primary(),
                  Weight::Regular, cap_h};
     text_block(caption, w, cs, {root, 0, 0}, "element_caption");
-    piece(plan.root, w, {root, 4, 0}, ground);
+    piece(plan.root, w, {root, 0, 0}, ground);
     if (note_h)
         text_block("Not live in this session.", w,
                    {theme::type::CAPTION, theme::text_secondary(),
                     Weight::Regular, note_h},
-                   {root, 6, 0}, "element_not_live");
+                   {root, 4, 0}, "element_not_live");
     if (door_h) {
         Entity* row =
-            box({root, 6, 0}, w, 20, FlexDirection::Row, "element_door_row");
+            box({root, 2, 0}, w, 20, FlexDirection::Row, "element_door_row");
         std::string label =
             std::string(el::door_label(plan.door_answers)) + " \xe2\x86\x97";
-        float bw = std::ceil(theme::text_px(label, theme::type::CHROME_BODY, Weight::Regular)) + 4;
+        float bw = std::ceil(theme::text_px(label, theme::type::CAPTION, Weight::Regular)) + 4;
         auto cfg = ComponentConfig{}
                        .with_label(label)
                        .with_size(ComponentSize{pixels(bw), pixels(20.0f)})
@@ -5034,7 +5058,7 @@ inline float Renderer::card(const el::CardPlan& plan, float w, Place at,
                        .with_custom_hover_bg(theme::hover_over(ground))
                        .with_corner_radius(6)
                        .with_custom_text_color(ink_on(theme::accent(), ground))
-                       .with_font_size(theme::type::CHROME_BODY)
+                       .with_font_size(theme::type::CAPTION)
                        .with_alignment(TextAlignment::Left)
                        .with_cursor(afterhours::ui::CursorType::Pointer)
                        .with_debug_name("element_door");
