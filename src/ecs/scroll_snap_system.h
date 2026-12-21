@@ -11,7 +11,8 @@
 // three frames later.
 //
 // This runs after the library's scroll input and before render. When
-// the delta was precise, the rendered offset takes the target whole,
+// the delta was precise, each rendered view under the pointer takes
+// its target whole,
 // so the tick is on screen in the frame that received it. The
 // transcript builds half a viewport of overscan each side, which is
 // what makes that safe for any tick a hand produces. A notched wheel
@@ -31,9 +32,25 @@ struct ScrollSnapSystem : afterhours::System<> {
             return;
         const auto wheel = afterhours::input::get_mouse_wheel_move_v();
         if (wheel.x == 0.0f && wheel.y == 0.0f) return;
+        const auto* ctx =
+            afterhours::EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
+        if (ctx == nullptr || ctx->pointer_is_owned_externally()) return;
         for (const auto& e :
              afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
-            if (!e || !e->has<afterhours::ui::HasScrollView>()) continue;
+            if (!e || !e->has<afterhours::ui::HasScrollView>() ||
+                !e->has<afterhours::ui::UIComponent>())
+                continue;
+            const auto& cmp = e->get<afterhours::ui::UIComponent>();
+            const auto rect = cmp.rect();
+            const auto pos = ctx->mouse.pos;
+            // The tick only settles the views it could have moved. A
+            // precise delta over the transcript must not cancel a glide
+            // still finishing in the sidebar.
+            if (!cmp.was_rendered_to_screen || cmp.should_hide ||
+                !ctx->is_input_allowed(e->id) || pos.x < rect.x ||
+                pos.y < rect.y || pos.x >= rect.x + rect.width ||
+                pos.y >= rect.y + rect.height)
+                continue;
             auto& sv = e->get<afterhours::ui::HasScrollView>();
             sv.scroll_offset = sv.scroll_target;
             sv.last_eased_offset = sv.scroll_offset;

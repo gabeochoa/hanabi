@@ -1816,9 +1816,7 @@ void enqueue_draft_write(std::string coalesce, std::function<void()> run) {
     w.work.notify_one();
 }
 
-json load_drafts_doc() {
-    // A read never sees a file older than a write already asked for.
-    if (!in_draft_writer) flush_draft_writes();
+json load_drafts_doc_unflushed() {
     const std::string path = drafts_file();
     if (path.empty()) return json::object();
     std::ifstream in(path);
@@ -1835,6 +1833,11 @@ json load_drafts_doc() {
     }
     return json::object();
 }
+json load_drafts_doc() {
+    // A read never sees a file older than a write already asked for.
+    if (!in_draft_writer) flush_draft_writes();
+    return load_drafts_doc_unflushed();
+}
 
 // Read-modify-write the per-key entry, then rewrite drafts.json atomically.
 // mutate() receives the key's entry object (created if absent) to edit; after
@@ -1845,7 +1848,9 @@ void update_draft_entry(const std::string& key, Fn&& mutate) {
     if (!in_draft_writer) flush_draft_writes();
     std::lock_guard<std::mutex> file_lock(drafts_file_mu());
     if (!ensure_dir(cache_dir())) return;
-    json doc = load_drafts_doc();
+    // Not load_drafts_doc(): flushing while holding the file lock would
+    // wait on a writer job that's waiting for that same lock.
+    json doc = load_drafts_doc_unflushed();
     if (!doc.contains("drafts") || !doc["drafts"].is_object())
         doc["drafts"] = json::object();
     json& entry = doc["drafts"][key];

@@ -144,6 +144,7 @@
 #include "../util/send_diag.h"
 #include "../util/clipboard.h"
 #include "pointer_state_system.h"
+#include "activate_system.h"
 
 #include <afterhours/src/plugins/clipboard.h>
 
@@ -721,7 +722,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (!hanabi::enter_sends(Settings::get().get_send_key(),
                                  hanabi::keys::cmd_down()))
             return;
-        if (!caret_in_composer(focusId)) return;
+        if (!model::composer_holds_keyboard(app.keyboardClaim) ||
+            !caret_in_composer(focusId))
+            return;
+        // A menu, picker, sheet or ask can own Return while the caret
+        // is still sitting in the composer behind it. Only the ordinary
+        // list-cursor state leaves Return to the field.
+        const auto* strip = find_singleton<TabStripComponent>();
+        if (hanabi::activate::resolve(activate_surfaces(
+                app, strip != nullptr && strip->menuOpen)) !=
+            hanabi::activate::Intent::ListCursor)
+            return;
         for (int key = 32; key < 340; ++key) {
             if (key == hanabi::keys::kEnter) continue;
             if (hanabi::keys::pressed(key)) return;

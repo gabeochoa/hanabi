@@ -114,6 +114,9 @@ struct FieldEntry {
     bool gpu_live = false;
     std::optional<hanabi::background::FieldJob> gpu_job;
     bool gpu_dirty = false;
+    // This identity's lamp wouldn't fit or build on the GPU. The CPU
+    // field owns it until the identity moves.
+    bool gpu_refused = false;
     FieldIdentity identity;
     std::uint64_t identity_seq = 0;
     double requested_time = -1.0;
@@ -320,6 +323,7 @@ inline FieldEntry* field_entry(float winW, float winH,
     if (identity_changed) {
         entry->identity = identity;
         entry->identity_seq = ++cache.next_seq;
+        entry->gpu_refused = false;
     }
 
     const double time = reduced ? 0.0 : now;
@@ -380,7 +384,7 @@ inline FieldEntry* field_entry(float winW, float winH,
         background_pane::state().lastPrimitives =
             hanabi::background::primitive_count(job.scene);
     }
-    if (chosen == hanabi::background::Preset::Lava &&
+    if (chosen == hanabi::background::Preset::Lava && !entry->gpu_refused &&
         hanabi::lava_gpu::enabled()) {
         // The pass that makes this runs before the next frame opens,
         // so this frame draws the lamp it already has. A palette that
@@ -453,9 +457,20 @@ inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
         entry.gpu_dirty = true;
     }
     if (!entry.gpu_dirty) return;
+    const auto refuse = [&] {
+        entry.gpu_job.reset();
+        entry.gpu_dirty = false;
+        entry.gpu_refused = true;
+        entry.requested_time = -1.0;
+        if (entry.gpu_live && entry.gpu.image == 0) {
+            entry.gpu_live = false;
+            entry.tex = TextureType{};
+            entry.w = entry.h = 0;
+        }
+    };
     hanabi::lava_gpu::Params params;
     if (!lava_params(*entry.gpu_job, params)) {
-        entry.gpu_job.reset();
+        refuse();
         return;
     }
     // Backing pixels, not points: the display's own scale, times a
@@ -471,7 +486,7 @@ inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
     const hanabi::AutoreleaseFrame pool;
     hanabi::prof::Scope _p("backdrop.gpu_pass");
     if (!hanabi::lava_gpu::render(entry.gpu, w, h, params)) {
-        entry.gpu_job.reset();
+        refuse();
         return;
     }
     if (!entry.gpu_live && entry.tex.img_id != 0) {
@@ -490,10 +505,9 @@ inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
 }
 
 // The lamp, before the frame. Entries drawn last frame are the ones
-// worth a pass, plus the chrome palette on the first frame of all, so
-// launch opens on the shader rather than on a CPU field it replaces a
-// frame later. A live resize keeps stretching the target it has, for
-// the reason field_entry gives: the size settles, then one pass makes
+// worth a pass; a palette with no entry yet gets the CPU field in
+// field_entry and joins the shader a frame later. A live resize
+// keeps stretching the target it has, for the reason field_entry gives: the size settles, then one pass makes
 // the new one.
 inline void render_gpu_fields() {
 #if defined(AFTER_HOURS_USE_METAL)

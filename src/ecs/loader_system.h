@@ -1317,6 +1317,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             id.c_str());
                 app.steerFuture =
                     std::async(std::launch::async, [c, id, message] {
+                        api::disk_cache::flush_draft_writes();
                         return c->steer(id, message);
                     });
             }
@@ -1367,6 +1368,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             std::shared_ptr<api::Client> c = app.client;
             app.kickoffFuture = std::async(
                 std::launch::async, [c, message, transfer] {
+                    api::disk_cache::flush_draft_writes();
                     api::StreamSink sink;
                     sink.on_upload = [transfer](const api::UploadProgress& p) {
                         transfer->phase.store(static_cast<int>(p.phase));
