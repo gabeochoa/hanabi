@@ -9,6 +9,7 @@
 #include "disk_cache.h"
 #include "inbox_state_wire.h"
 #include "attachments.h"
+#include "upload_post.h"
 #include "element_events.h"
 #include "element_rows.h"
 #include "tool_kinds.h"
@@ -1227,7 +1228,7 @@ SendFailure message_http_failure(int status, const std::string& body) {
     if (detail.empty()) detail = "HTTP " + std::to_string(status);
     SendFailureKind kind = SendFailureKind::Unknown;
     if (status == 400 || status == 401 || status == 403 || status == 404 ||
-        status == 409 || status == 413 || status == 415 || status == 422 ||
+        status == 409 || status == 410 || status == 413 || status == 415 || status == 422 ||
         status == 431)
         kind = SendFailureKind::Rejected;
     return SendFailure{kind, detail};
@@ -4357,15 +4358,11 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
             out.failure = {SendFailureKind::Retryable, auth_error};
             return out;
         }
-        httplib::Client client(("http://" + cfg.host).c_str());
-        hanabi::net::no_sigpipe(client);
-        if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
-            client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
-        client.set_connection_timeout(5, 0);
-        client.set_read_timeout(120, 0);
-        client.set_write_timeout(120, 0);
-        httplib::Headers headers{{"crypto_auth_tokens", token.value}};
-        add_app_id_header(headers, cfg);
+        std::vector<std::pair<std::string, std::string>> headers{
+            {"crypto_auth_tokens", token.value},
+            {"User-Agent", agentcloud::user_agent()}};
+        if (agentcloud::is_app_id(cfg.app_id))
+            headers.emplace_back(agentcloud::kAppIdHeader, cfg.app_id);
         const std::string path = "/sessions/" + agentcloud::percent_encode(session_id) +
                                  "/messages";
         std::size_t uploadedBytes = 0;
@@ -4385,29 +4382,43 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
             sink.emit_upload(update);
             return !sink.cancelled();
         };
-        auto response = client.Post(path, headers, request.value,
-                                    "application/json", progress);
-        if (!response) {
-            const bool safelyCancelled =
-                sink.cancelled() && uploadedBytes < uploadBytes;
-            out.failure = safelyCancelled
-                              ? SendFailure{SendFailureKind::Cancelled,
-                                            "Upload cancelled."}
-                              : SendFailure{
-                                    SendFailureKind::Unknown,
-                                    "The upload connection ended before the server confirmed delivery. Check the transcript before retrying."};
+        // Not the library: the route can refuse this request before it
+        // reads the body, and upload_post.h says what the library does
+        // with a refusal that arrives while a body is still leaving.
+        const auto response = upload_post::post_json(
+            upload_post::Target{cfg.host, cfg.proxy_host, cfg.proxy_port},
+            path, headers, request.value, progress);
+        if (response.status == 0) {
+            if (response.cancelled ||
+                (sink.cancelled() && uploadedBytes < uploadBytes)) {
+                out.failure = {SendFailureKind::Cancelled, "Upload cancelled."};
+            } else if (!response.body_complete) {
+                // A body that never finished leaving cannot have been
+                // parsed, so this is a refusal-shaped fact rather than
+                // an unknown outcome: nothing was delivered, and the
+                // Rejected path hands the draft and the files back.
+                out.failure = {
+                    SendFailureKind::Rejected,
+                    "The upload didn't go through: the connection closed "
+                    "before the files finished sending, so nothing was "
+                    "delivered. Your draft and files are still here."};
+            } else {
+                out.failure = {
+                    SendFailureKind::Unknown,
+                    "The upload connection ended before the server confirmed delivery. Check the transcript before retrying."};
+            }
             return out;
         }
-        if (response->status == 401 && attempt == 0) {
+        if (response.status == 401 && attempt == 0) {
             auth_.invalidate();
             continue;
         }
-        if (response->status != 202) {
+        if (response.status != 202) {
             out.failure =
-                agentcloud::message_http_failure(response->status, response->body);
+                agentcloud::message_http_failure(response.status, response.body);
             return out;
         }
-        auto accepted = agentcloud::parse_message_response(response->body);
+        auto accepted = agentcloud::parse_message_response(response.body);
         if (!accepted.ok) {
             out.failure = {SendFailureKind::Unknown, accepted.error};
             return out;

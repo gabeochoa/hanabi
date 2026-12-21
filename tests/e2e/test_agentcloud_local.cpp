@@ -408,6 +408,81 @@ int main() {
                      redirected_reply.c_str());
         return 1;
     }
+    // A file large enough to meet the real shapes: Expect on the wire,
+    // a body that takes many writes, and a peer that can answer or leave
+    // before those writes finish. Reaching the checks below at all is
+    // the first assertion -- this is the send that used to end the
+    // process on SIGPIPE, and a signal leaves no failure to inspect.
+    {
+        std::ofstream big(fixture_dir / "big.md", std::ios::binary);
+        const std::string block(1000, 'x');
+        for (int i = 0; i < 3000; ++i) big << block;
+    }
+    auto big = api::attachments::stage((fixture_dir / "big.md").string());
+    if (!big.ok) {
+        std::fprintf(stderr, "large fixture did not stage\n");
+        return 1;
+    }
+    const auto send_big = [&](const char* session, api::SendFailure* failure,
+                              std::uint64_t* accepted, std::string* reply) {
+        api::StreamSink sink;
+        sink.on_failure = [failure](const api::SendFailure& f) { *failure = f; };
+        sink.on_accepted = [accepted](std::uint64_t input) { *accepted = input; };
+        sink.on_delta = [reply](const std::string& d) { *reply += d; };
+        client.send_message_streaming(
+            session, api::attachments::outgoing("a large file", {big.value}),
+            sink);
+    };
+    {
+        // Refused before the body was read, and slowly: the sentence the
+        // server sent is the one the person gets, as a Rejected failure,
+        // which is the kind the loader restores the draft and files from.
+        api::SendFailure failure;
+        std::uint64_t accepted = 0;
+        std::string reply;
+        send_big("early-reject-local", &failure, &accepted, &reply);
+        if (failure.kind != api::SendFailureKind::Rejected ||
+            failure.message != "the credential was refused" || accepted != 0 ||
+            !reply.empty()) {
+            std::fprintf(stderr,
+                         "early refusal was not read back: kind=%d message=%s\n",
+                         static_cast<int>(failure.kind), failure.message.c_str());
+            return 1;
+        }
+    }
+    {
+        // Gone mid-body, with no response at all. The body never finished
+        // leaving, so nothing was delivered and the failure says so
+        // plainly instead of asking the person to check the transcript.
+        api::SendFailure failure;
+        std::uint64_t accepted = 0;
+        std::string reply;
+        send_big("close-local", &failure, &accepted, &reply);
+        if (failure.kind != api::SendFailureKind::Rejected ||
+            failure.message.find("nothing was delivered") ==
+                std::string::npos ||
+            accepted != 0 || !reply.empty()) {
+            std::fprintf(stderr,
+                         "mid-upload close was not a clean failure: kind=%d message=%s\n",
+                         static_cast<int>(failure.kind), failure.message.c_str());
+            return 1;
+        }
+    }
+    {
+        // And the same file, accepted whole through 100-continue, with a
+        // chunked answer. A transport that only fails politely is no use.
+        api::SendFailure failure;
+        std::uint64_t accepted = 0;
+        std::string reply;
+        send_big("big-local", &failure, &accepted, &reply);
+        if (accepted != 93 || reply != "The large file arrived.") {
+            std::fprintf(stderr,
+                         "large upload did not land: input=%llu reply=%s failure=%s\n",
+                         static_cast<unsigned long long>(accepted), reply.c_str(),
+                         failure.message.c_str());
+            return 1;
+        }
+    }
     std::filesystem::remove_all(fixture_dir);
 
     const auto fork = client.fork_with_prompt("source-local", "why local?",
