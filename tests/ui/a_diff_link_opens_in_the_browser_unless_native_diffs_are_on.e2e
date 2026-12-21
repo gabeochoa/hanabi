@@ -1,4 +1,4 @@
-# A stored "Open diffs in Hanabi" off still wins, because somebody chose it.
+# A stored "Diffs in Hanabi" off still wins, because somebody chose it.
 # A reader who never chose gets the split pane instead -- gating diffs sent
 # every default reader's diff to the web, which is why the reference later
 # exempted them, and a_diff_opens_beside_its_conversation.e2e is that arm.
@@ -17,8 +17,9 @@ expect_no_ui companion_panel
 # (tracker_links.e2e runs with it on).
 click_ui sb_settings
 wait_frames 10
-click_ui sb_settings_nav_companion
+click_ui settings_nav_companion
 wait_frames 10
 assert_ui settings_native_diffs hidden=false
-expect_text "Open diffs in Hanabi"
-expect_text "Open items in"
+expect_text "Diffs in Hanabi"
+expect_text "Open items"
+expect_text "Diffs in Hanabi, off"

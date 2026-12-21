@@ -1,0 +1,12 @@
+# A 0.9 reading scale shrinks the transcript, never the chrome. The
+# reference clamps chrome to 100-150% before it picks a step, so
+# Settings keeps its full size here.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","text_scale":0.9,"settings_pane":"appearance"}
+# env: HANABI_TEST_OVERLAY=settings
+
+wait_frames 8
+assert_ui settings_nav w=210
+assert_ui settings_font_row h=44
+assert_ui settings_font_default h=24
+expect_text "Transcript width"
+assert_within_parents

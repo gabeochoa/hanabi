@@ -167,7 +167,11 @@ using Records = std::map<std::string, Record>;
 // Settings gets, diffs included -- gating those sent every default
 // reader's diff to the web, which is why the reference exempted them. A
 // stored "Open diffs in Hanabi" off still wins, because somebody chose it,
-// and Cmd+click always means the browser.
+// tasks carry the same exception, and Cmd+click always means the browser.
+//
+// Neither exception overrules "open items in: browser". On says a kind may
+// open here, not that it must, and a destination that only some kinds obey
+// isn't the destination the reader picked.
 enum class Destination { Split, Overlay, Browser };
 
 inline Destination destination_of(const std::string& setting) {
@@ -177,11 +181,13 @@ inline Destination destination_of(const std::string& setting) {
 }
 
 inline Destination route(char kind, const std::string& setting,
-                         std::optional<bool> native_diffs, bool modified) {
+                         std::optional<bool> native_diffs,
+                         bool tasks_in_companion, bool modified) {
     if (modified) return Destination::Browser;
     const Destination wanted = destination_of(setting);
     if (wanted == Destination::Browser) return Destination::Browser;
     if (kind == 'D' && native_diffs.has_value() && !*native_diffs) return Destination::Browser;
+    if (kind == 'T' && !tasks_in_companion) return Destination::Browser;
     return wanted;
 }
 

@@ -1,0 +1,18 @@
+# nodePickerKinds is live now, with the on default it was registered with.
+# Off, a row is just the node; picking still works exactly as it did.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","experiments":{"nodePickerKinds":false}}
+# env: HANABI_TEST_OVERLAY=composer
+expect_text "What can I help with?"
+click_ui composer_nodes
+wait_frames 12
+assert_ui node_row_0 hidden=false
+expect_text "boulder.local"
+expect_text "od-7f3a"
+expect_no_text "macos"
+expect_no_text "managed_laptop"
+expect_no_text "linux"
+expect_no_text "faas"
+click_ui node_row_0
+wait_frames 8
+expect_text "1 node"

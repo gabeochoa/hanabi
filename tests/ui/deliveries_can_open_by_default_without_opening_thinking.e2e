@@ -1,0 +1,19 @@
+# The other half of the pair: deliveries open, thinking stays folded, and
+# touching a row still wins over its default.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","thinking_open_by_default":false,"deliveries_open_by_default":true}
+# env: HANABI_THINKING_DEMO=1 HANABI_OPEN=rthink
+require_thread rthink
+wait_frames 12
+expect_no_text "The backoff doubles from 200ms"
+click_ui thinking_head
+wait_frames 8
+expect_text "The backoff doubles from 200ms"
+
+open_thread r8
+wait_frames 24
+expect_open r8
+expect_text "No divergences"
+click_ui delivery_head
+wait_frames 8
+expect_no_text "No divergences"

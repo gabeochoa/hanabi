@@ -1,9 +1,9 @@
 # The two editable colour tokens change, and the sheet says which swatch is
 # live.
 #
-# A colour is invisible to the text registry, so each row name carries its own
-# chosen swatch ("Accent · Violet") and that is what this asserts — the same
-# reason the theme row cannot be asserted by its fill. The colours themselves
+# A colour is invisible to the text registry, so the chosen name beside
+# the discs is what this asserts — read off that widget itself, since
+# both rows offer a Default and a Green. The colours themselves
 # are checked by eye in both palettes (docs: a light-theme regression shipped
 # once already).
 #
@@ -16,11 +16,11 @@ resize 1100 1000
 wait_frames 8
 click_ui sb_settings
 wait_frames 8
-click_ui sb_settings_nav_appearance
+click_ui settings_nav_appearance
 wait_frames 8
 # The pane has no subtitle now (the reference's pane opens with its content); its
 # first section title says which pane is up.
-expect_text "Reading width"
+expect_text "Transcript width"
 # Under the reference face the Theme rows sit below the pane's fold at 760
 # tall (the Accent row's centre is outside the scroll viewport, so a click on
 # it lands on nothing); a person scrolls first, so does the script.
@@ -30,14 +30,14 @@ type "accent"
 wait_frames 8
 click_ui settings_result_0
 wait_frames 6
-expect_text "Accent   ·   Default"
+assert_ui settings_accent_chosen text="Default"
 click_ui settings_accent_violet
 wait_frames 8
-expect_text "Accent   ·   Violet"
+assert_ui settings_accent_chosen text="Violet"
 
 click_ui settings_highlight_green
 wait_frames 8
-expect_text "Find highlight   ·   Green"
+assert_ui settings_highlight_chosen text="Green"
 
 # The choice belongs to the token, not to the palette: switching to light must
 # not quietly drop it back to Default.
@@ -61,10 +61,10 @@ type "accent"
 wait_frames 8
 click_ui settings_result_0
 wait_frames 6
-expect_text "Accent   ·   Violet"
-expect_text "Find highlight   ·   Green"
+assert_ui settings_accent_chosen text="Violet"
+assert_ui settings_highlight_chosen text="Green"
 
 click_ui settings_accent_default
 wait_frames 8
-expect_text "Accent   ·   Default"
-expect_text "Find highlight   ·   Green"
+assert_ui settings_accent_chosen text="Default"
+assert_ui settings_highlight_chosen text="Green"

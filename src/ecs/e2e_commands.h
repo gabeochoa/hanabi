@@ -6118,16 +6118,28 @@ struct HandleExpectCachedCommand
                        float) override {
         if (cmd.is_consumed() || !cmd.is("expect_cached")) return;
         if (!cmd.has_args(1)) {
-            within::fail_terminal(cmd, "expect_cached requires <session id> [min=N] [within=F]");
+            within::fail_terminal(
+                cmd, "expect_cached requires <session id> [min=N|messages=N|absent] [within=F]");
             return;
         }
         int wantMessages = 1;
-        for (std::size_t i = 1; i < cmd.args.size(); ++i)
-            if (cmd.arg(i).rfind("min=", 0) == 0) wantMessages = std::atoi(cmd.arg(i).c_str() + 4);
+        int exactMessages = -1;
+        bool absent = false;
+        for (std::size_t i = 1; i < cmd.args.size(); ++i) {
+            if (cmd.arg(i).rfind("min=", 0) == 0)
+                wantMessages = std::atoi(cmd.arg(i).c_str() + 4);
+            else if (cmd.arg(i).rfind("messages=", 0) == 0)
+                exactMessages = std::atoi(cmd.arg(i).c_str() + 9);
+            else if (cmd.arg(i) == "absent")
+                absent = true;
+        }
         const ecs::AppComponent* app = app_component();
         const api::Session* held = app != nullptr ? app->transcriptCache.peek(cmd.arg(0)) : nullptr;
         const int have = held != nullptr ? static_cast<int>(held->messages.size()) : -1;
-        if (have >= wantMessages) {
+        const bool ok = absent ? have < 0
+                               : exactMessages >= 0 ? have == exactMessages
+                                                    : have >= wantMessages;
+        if (ok) {
             cmd.consume();
             return;
         }
@@ -6136,8 +6148,13 @@ struct HandleExpectCachedCommand
             return;
         }
         within::fail_terminal(
-            cmd, std::format("expect_cached: '{}' cached with {} message(s), expected >= {}", cmd.arg(0),
-                             have, wantMessages));
+            cmd,
+            std::format("expect_cached: '{}' cached with {} message(s), expected {}", cmd.arg(0),
+                        have,
+                        absent ? std::string("absent")
+                               : exactMessages >= 0
+                                     ? "exactly " + std::to_string(exactMessages)
+                                     : ">= " + std::to_string(wantMessages)));
     }
 };
 

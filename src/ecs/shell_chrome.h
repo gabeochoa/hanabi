@@ -410,12 +410,19 @@ inline void draw_grab(RectangleType gutter, bool row, bool dragging) {
 // radius. Drawn as four edges and four arcs' worth of short strokes,
 // because a rounded-lines primitive takes a roundness fraction this
 // renderer quantises badly at 13 on a tall card.
-inline void draw_focus_ring(RectangleType r, float radius) {
-    const float width = theme::stroke::pane_focus_width();
+//
+// Strength is the caller's to pass, and only the pane ring passes the
+// reader's. A tab drop preview and a file-drag highlight borrow this
+// painter to say where something would land, so they keep the token's
+// strength whatever the focus ring is set to.
+inline void draw_focus_ring(
+    RectangleType r, float radius,
+    double strength = theme::stroke::kPaneFocusStrengthDefault) {
+    const float width = theme::stroke::pane_focus_width(strength);
     // The pane stripe, not the authored accent slot.
     theme::Color ink = theme::color::to_color(theme::roles().stripe);
     ink.a = static_cast<unsigned char>(
-        std::lround(theme::stroke::pane_focus_opacity() * 255.0));
+        std::lround(theme::stroke::pane_focus_opacity(strength) * 255.0));
     const float inset = width * 0.5f;
     const RectangleType q{r.x + inset, r.y + inset, r.width - width,
                           r.height - width};

@@ -9,9 +9,11 @@ wait_frames 40
 expect_no_text "profiling the disk"
 click_ui sb_settings
 wait_frames 12
-expect_text "Backend"
+expect_text "Connection"
 expect_text "must be a bare host"
 expect_text "Mock"
+click_ui settings_endpoint_picker
+wait_frames 6
 click_ui settings_endpoint_0
 wait_frames 60
 click_ui tab_close

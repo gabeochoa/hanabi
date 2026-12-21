@@ -43,6 +43,7 @@
 #include "../native_menu.h"
 #include "../ui/bulk_select.h"
 #include "../ui/composer_queue.h"
+#include "../ui/fold_menu.h"
 #include "../ui/send_chords.h"
 #include "../ui/menu_keys.h"
 #include "ask_card.h"
@@ -188,7 +189,7 @@ inline const std::string& more_key(std::string_view key, std::string& scratch) {
 //   * The session LIST, the tab strip, the sidebar, the overlays. One of each
 //     exists, and the tab strip is deliberately global -- one strip, and it
 //     opens into the focused pane.
-//   * Fold state (`expandedPiles`, `expandedMsgs`, `expandedThinking`). Keyed
+//   * Fold state (`expandedPiles`, `expandedMsgs`, `thinkingRows`). Keyed
 //     by MESSAGE id, not by pane: "I opened this tool call" is a fact about
 //     the message, and two panes showing one thread agreeing about it is the
 //     behaviour you want rather than a bug.
@@ -619,13 +620,23 @@ struct AppComponent : public afterhours::BaseComponent {
     // What search says about its own coverage, written by the loader.
     std::string searchIndexingLine;
 
-    // Phase X: LRU transcript cache (last 20 msgs x last 5 threads). On a
-    // cache HIT the loader sets openSession synchronously (no fetch, no Loading
+    // Phase X: the LRU transcript cache, sized by the reader. On a cache
+    // HIT the loader sets openSession synchronously (no fetch, no Loading
     // flash); on a MISS it takes the async get_session path and inserts the
-    // result. Bounds RAM: the 20x5 cap is the only growth point.
+    // result. The two counts are the only growth point.
     model::TranscriptCache transcriptCache;
     bool cacheWipeReported = false;
     std::uint64_t cacheWipeReclaimedBytes = 0;
+
+    // The one road from the stored counts to the cache that holds the
+    // transcripts. Setup calls it before the warm open, and the loader
+    // calls it each frame, so a change in Settings shrinks the cache the
+    // reader already has instead of waiting for the next launch.
+    void sync_transcript_cache_limits() {
+        transcriptCache.set_limits(
+            Settings::get().get_transcript_cache_threads(),
+            Settings::get().get_transcript_cache_messages());
+    }
 
     void clear_transcript_cache() {
         transcriptCache.clear();
@@ -857,10 +868,12 @@ struct AppComponent : public afterhours::BaseComponent {
     std::set<std::string> expandedMsgs;
     std::uint64_t findFoldVersion = 1;
 
-    // Transcript: which THINKING blocks the reader has opened. Reasoning is
-    // real content but it is not the answer, so it arrives folded and is
-    // keyed by message id (index as a fallback for an id-less message).
-    std::set<std::string> expandedThinking;
+    // Transcript: the reader's own answers for thinking and delivery rows,
+    // over each kind's standing default. They used to share an expanded-only
+    // set, which couldn't say "closed" once a default opened a kind, and
+    // let a delivery key collide with a thinking message id.
+    hanabi::fold::RowOverrides thinkingRows;
+    hanabi::fold::RowOverrides deliveryRows;
     // Messages showing their markdown source instead of the drawn reply,
     // keyed by session and message. A reading choice for this showing,
     // never a setting.

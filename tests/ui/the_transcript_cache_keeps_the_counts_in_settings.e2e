@@ -1,0 +1,17 @@
+# The stored counts reach the loader's real cache, not just the cache class:
+# two conversations, two messages each. Opening a third evicts the first,
+# and the one still held kept only its newest pair.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","transcript_cache_threads":2,"transcript_cache_messages":2}
+# env: HANABI_OPEN=t2
+require_thread t2
+expect_cached t2 messages=2 within=60
+open_thread r8
+wait_frames 24
+expect_open r8
+expect_cached r8 messages=2 within=60
+open_thread t1
+wait_frames 24
+expect_open t1
+expect_cached t1 messages=2 within=60
+expect_cached t2 absent within=60

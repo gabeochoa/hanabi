@@ -51,7 +51,7 @@ click_ui sb_saved_views
 wait_frames 8
 click_ui saved_menu_manage
 wait_frames 20
-expect_text "Your views"
+expect_text "Saved views"
 click_ui settings_view_delete_v-1
 wait_frames 12
 expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" -

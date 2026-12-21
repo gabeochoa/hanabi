@@ -13,7 +13,7 @@ expect_font_face medium regular fallback default
 expect_font_face bold regular fallback default
 click_ui sb_settings
 wait_frames 8
-click_ui sb_settings_nav_appearance
+click_ui settings_nav_appearance
 wait_frames 8
 expect_no_ui settings_font_weight_row
 expect_no_ui settings_font_weight_semibold

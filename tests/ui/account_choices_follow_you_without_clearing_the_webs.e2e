@@ -9,7 +9,7 @@
 wait_frames 30
 # Adopted from the account, whatever this Mac had stored.
 expect_notify_kind finished on
-expect_text "On your MM3 account"
+expect_text "On your account"
 
 # Moving the chime here writes it back with everything else intact. The
 # level stays "open" rather than flattening to a default.
@@ -32,5 +32,4 @@ key ENTER
 wait_frames 12
 expect_text "Send chords"
 expect_text "Show QR code"
-expect_text "On for your account in agentcloud"
-expect_text "not in Hanabi yet"
+expect_text "Show QR code · On · Not in Hanabi yet"

@@ -6,13 +6,17 @@
 wait_frames 30
 click_ui sb_settings
 wait_frames 16
-expect_text "Backend"
+expect_text "Connection"
 
 perf_begin backend_to_dummy
+click_ui settings_endpoint_picker
+wait_frames 6
 click_ui settings_endpoint_1
 wait_frames 90
 perf_end
 perf_begin backend_to_mock
+click_ui settings_endpoint_picker
+wait_frames 6
 click_ui settings_endpoint_0
 wait_frames 120
 perf_end

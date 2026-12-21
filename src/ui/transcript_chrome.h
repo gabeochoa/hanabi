@@ -66,11 +66,19 @@ inline float earlier_h(Earlier state) {
 // viewports of the top unconditionally also caught every short thread,
 // which fetched its whole history on open and left the resting row
 // nothing to be seen on.
+//
+// `automatically` is the reader's choice, and it gates only this. The
+// resting row above doesn't read it, so somebody who'd rather not fetch a
+// whole history they may never scroll to still loads it in one press.
+// The cost is the one the open arm exists to avoid: Home lands on the
+// start of what's loaded, not the start of the thread.
 inline bool should_prefetch(bool has_more, bool loading, bool requested,
-                            bool blocked, bool pinned_to_bottom,
-                            float scroll_y, float view_h, float content_h,
+                            bool blocked, bool automatically,
+                            bool pinned_to_bottom, float scroll_y,
+                            float view_h, float content_h,
                             bool opening = false) {
-    if (!has_more || loading || requested || blocked || content_h <= view_h)
+    if (!automatically || !has_more || loading || requested || blocked ||
+        content_h <= view_h)
         return false;
     if (opening) return true;
     return !pinned_to_bottom && scroll_y <= view_h * 2.0f;

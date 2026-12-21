@@ -3590,7 +3590,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("mini_corners_" + std::to_string(st.pane)));
         }
         if (const model::ShellLeaf* leaf = shellFrame_.leaf_for_pane(app.focusedPane);
-            leaf != nullptr && !leaf->group_selected && (shellFrame_.leaves.size() > 1 || leaf->mini)) {
+            leaf != nullptr && !leaf->group_selected && Settings::get().get_pane_focus_ring() &&
+            (shellFrame_.leaves.size() > 1 || leaf->mini)) {
             const RectangleType card{static_cast<float>(leaf->rect.x), static_cast<float>(leaf->rect.y),
                                      static_cast<float>(leaf->rect.width), static_cast<float>(leaf->rect.height)};
             const float radius = leaf->mini ? theme::radius::kTile : theme::radius::kWindowFrame;
@@ -3602,8 +3603,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(8)
-                    .with_on_draw_fg([card, radius](RectangleType) {
-                        shell::draw_focus_ring(card, radius);
+                    .with_on_draw_fg([card, radius,
+                                      strength = hanabi::pane_ring_strength_ratio(
+                                          Settings::get().get_pane_ring_strength())](
+                                         RectangleType) {
+                        shell::draw_focus_ring(card, radius, strength);
                     })
                     .with_debug_name("pane_focus_ring"));
         }
@@ -4489,16 +4493,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (app == nullptr) return;
         const std::string_view tp = hanabi::links::kThreadPrefix;
         // An item opens beside its conversation, in a tab of that
-        // conversation's Companion. "Open items in" governs the destination
-        // and a stored "Open diffs in Hanabi" off still wins; Cmd-click
-        // (Ctrl in scripts) always means the browser.
+        // conversation's Companion. "Open items in" governs the destination,
+        // a stored "Open diffs in Hanabi" off and tasks-out-of-the-Companion
+        // still win for their own kind, and Cmd-click (Ctrl in scripts) always
+        // means the browser. A browser answer falls through to the tracker
+        // url below, which is the fallback a diff has always taken.
         const char entityKind =
             id.rfind(hanabi::links::kProjectPrefix, 0) == 0 ? 'P' : id[0];
         if ((entityKind == 'T' || entityKind == 'D' || entityKind == 'P') && app->client &&
             app->client->supports_graphql()) {
             const auto where = companion_container::route(
                 entityKind, Settings::get().get_open_items_in(),
-                Settings::get().get_native_diffs_choice(), hanabi::keys::cmd_or_ctrl_down());
+                Settings::get().get_native_diffs_choice(),
+                Settings::get().get_tasks_in_companion(), hanabi::keys::cmd_or_ctrl_down());
             Pane* owner = painting_pane();
             if (where != companion_container::Destination::Browser && owner != nullptr &&
                 owner->openSession) {
@@ -5551,6 +5558,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         lf.fold_long_messages = fold_long_messages();
         lf.tool_fold_mode = hanabi::fold::to_int(fold_mode());
         lf.compress_runs = Settings::get().get_compress_runs();
+        lf.thinking_open_by_default =
+            Settings::get().get_thinking_open_by_default();
+        lf.deliveries_open_by_default =
+            Settings::get().get_deliveries_open_by_default();
+        lf.element_table_tools = Settings::get().get_element_table_tools();
         lf.stretch_epoch = app.stretchEpoch;
         lf.unread_first = firstUnread;
         lf.find_open = pane.findOpen;
@@ -6029,7 +6041,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder,
                 hanabi::test_hooks::no_older_prefetch() ||
                     !pane.anchorPending.empty(),
-                pinBottom, scrollY, viewH,
+                Settings::get().get_load_earlier_automatically(), pinBottom,
+                scrollY, viewH,
                 ledgerOriginY + led.total() + led.slack_below(),
                 wantOpenBottom))
             pane.requestLoadOlder = true;
@@ -9990,11 +10003,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 selected = n.id == app.pendingNodeId;
             }
             std::string label = n.id;
-            std::string facts;
-            if (!n.os.empty()) facts = n.os;
-            if (!n.host_class.empty())
-                facts += (facts.empty() ? "" : " ") + n.host_class;
-            if (!facts.empty()) label += "   \xc2\xb7   " + facts;
+            if (Settings::get().get_node_picker_kinds()) {
+                std::string facts;
+                if (!n.os.empty()) facts = n.os;
+                if (!n.host_class.empty())
+                    facts += (facts.empty() ? "" : " ") + n.host_class;
+                if (!facts.empty()) label += "   \xc2\xb7   " + facts;
+            }
             auto row = button(ctx, mk(pop.ent(), slot++),
                 ComponentConfig{}
                     .with_label(fmtutil::ellipsize(label, 48))
@@ -10858,11 +10873,36 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             tbModelName.substr(0, tbModelName.find(' '));
         const std::string tbFoldText =
             "Tools: " + hanabi::fold::chip_label(fold_mode());
+        // One predicate per chip, decided before pricing and read again by
+        // drawing below. A chip the reader hid is in neither pass, so the
+        // strip can't keep room for it or stack around a ghost; a chip with
+        // nothing to say in this conversation was already in neither pass.
+        // Nothing here clears the state behind a hidden chip, so the model,
+        // the picked node and the rest come back as the reader left them.
+        const Settings& tbSettings = Settings::get();
+        const bool tbShowSubagents =
+            tbSettings.get_chip_subagents() && tbSession &&
+            tbSession->summary.sub_agent_count > 0;
+        const bool tbShowNodes = tbSettings.get_chip_nodes();
+        const bool tbShowModel = tbSettings.get_chip_model();
+        const std::size_t tbSkills =
+            tbSettings.get_chip_skills() && tbSession
+                ? strip_facts(*tbSession, ownPane.transcriptMutation.revision).skills
+                : 0;
+        const bool tbShowSkills = tbSkills > 0;
+        const bool tbShowChanges = tbSettings.get_chip_changes() && tbSession &&
+                                   !changes_for(*tbSession).empty();
+        const bool tbHasPlan = tbSession && tbSession->plan &&
+                               !tbSession->plan->steps.empty();
+        const bool tbHasGoal = tbSession && tbSession->goal &&
+                               tbSession->goal->phase != api::GoalPhase::Cleared;
+        const bool tbShowPlan =
+            tbSettings.get_chip_plan() && (tbHasPlan || tbHasGoal);
         int64_t tbContextTok = 0;
         int64_t tbContextBudget = 0;
         bool tbContextCounted = false;
         std::string tbContextLabel;
-        if (canSend && tbSession) {
+        if (tbSettings.get_chip_context() && canSend && tbSession) {
             const api::ContextUsage& usage = tbSession->context;
             tbContextCounted = usage.counted();
             tbContextTok = tbContextCounted ? usage.used_tokens
@@ -10879,6 +10919,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 tbContextLabel += " tokens";
                 if (usage.stale) tbContextLabel += " \xc2\xb7 stale";
             }
+        }
+        const bool tbShowContext = tbContextTok > 0;
+        // A popover needs its chip as an anchor. Hiding the chip, or moving
+        // to a conversation that has no such chip, closes a panel a command
+        // may have opened rather than leaving a flag for Escape to eat.
+        if (ownsPopovers) {
+            if (!tbShowNodes) app.nodePopoverOpen = false;
+            if (!tbShowModel) app.modelPopoverOpen = false;
+            if (!tbShowContext) app.contextPopoverOpen = false;
+            if (!tbShowChanges) app.changesPopoverOpen = false;
+            if (!tbShowPlan) app.planPopoverOpen = false;
         }
         const bool tbRestore = app.composerRestore.live() &&
                                app.composerRestore.target == composerTarget;
@@ -10958,39 +11009,40 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto tbChip = [&](auto labelAt) {
             tbItem([&](int rung) { return strip_chip_w(labelAt(rung)) + 10.0f; });
         };
-        if (tbSession && tbSession->summary.sub_agent_count > 0)
+        if (tbShowSubagents)
             tbChip([&](int rung) {
                 return sub_agents_chip_label(
                     tbSession->summary.sub_agent_count,
                     tbSession->summary.sub_agent_running_count,
                     model::strip_fit_for_rung(rung));
             });
-        {
+        if (tbShowNodes) {
             const std::size_t n = tbSession ? tbSession->attached_nodes.size()
                                             : (app.pendingNodeId.empty() ? 0 : 1);
             tbChip([&](int rung) {
                 return nodes_chip_label(n, model::strip_fit_for_rung(rung));
             });
         }
-        tbItem([&](int rung) {
-            if (rung == static_cast<int>(model::StripRung::Squeezed))
-                return 24.0f;
-            const std::string& text =
-                rung < static_cast<int>(model::StripRung::PlainModel)
-                    ? tbModelFull
-                    : rung == static_cast<int>(model::StripRung::ShortModel)
-                          ? tbModelShort
-                          : tbModelName;
-            return theme::text_px(text, theme::type::STRIP_LABEL) +
-                   afterhours::ui::kTextInset;
-        });
+        if (tbShowModel)
+            tbItem([&](int rung) {
+                if (rung == static_cast<int>(model::StripRung::Squeezed))
+                    return 24.0f;
+                const std::string& text =
+                    rung < static_cast<int>(model::StripRung::PlainModel)
+                        ? tbModelFull
+                        : rung == static_cast<int>(model::StripRung::ShortModel)
+                              ? tbModelShort
+                              : tbModelName;
+                return theme::text_px(text, theme::type::STRIP_LABEL) +
+                       afterhours::ui::kTextInset;
+            });
         if (tbSession)
             tbItem([&](int rung) {
                 return 4.0f + strip_chip_w(rung == 0 ? tbFoldText : std::string());
             });
-        if (tbContextTok > 0 && tbContextBudget > 0)
+        if (tbShowContext && tbContextBudget > 0)
             tbItem([](int) { return 53.0f; });  // 5 gap + the 48 track
-        if (tbContextTok > 0)
+        if (tbShowContext)
             tbItem([&](int rung) {
                 // The figure leaves at bare counts when the meter itself
                 // still says it; with no meter, the figure is the reading.
@@ -11013,9 +11065,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                       theme::type::STRIP_LABEL) +
                        15.0f;
             });
-        const std::size_t tbSkills =
-            tbSession ? strip_facts(*tbSession, ownPane.transcriptMutation.revision).skills : 0;
-        if (tbSession && tbSkills > 0) {
+        if (tbShowSkills) {
             const std::size_t skills = tbSkills;
             tbChip([&](int rung) {
                 return skills_chip_label(skills, model::strip_fit_for_rung(rung));
@@ -11031,21 +11081,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                              ? "Sensitive: may ask"
                                              : "Sensitive: off");
             });
-        if (tbSession && !changes_for(*tbSession).empty()) {
+        if (tbShowChanges) {
             const auto sum = api::changes::summary(changes_for(*tbSession));
             tbChip([&](int rung) {
                 return api::changes::chip_label(
                     sum, rung <= static_cast<int>(model::StripRung::ChipGlyphs));
             });
         }
-        if (tbSession &&
-            ((tbSession->plan && !tbSession->plan->steps.empty()) ||
-             (tbSession->goal &&
-              tbSession->goal->phase != api::GoalPhase::Cleared))) {
+        if (tbShowPlan) {
             const std::string planText =
-                tbSession->plan && !tbSession->plan->steps.empty()
-                    ? tbSession->plan->chip_label()
-                    : std::string("Goal");
+                tbHasPlan ? tbSession->plan->chip_label() : std::string("Goal");
             tbChip([&](int rung) {
                 // "2 of 5" is already bare; a finished plan's outcome
                 // word is what the squeezed rung sheds.
@@ -11222,7 +11267,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const api::Session* stripSession =
             ownPane.openSession ? &*ownPane.openSession : nullptr;
 
-        if (stripSession && stripSession->summary.sub_agent_count > 0) {
+        if (tbShowSubagents) {
             const int total = stripSession->summary.sub_agent_count;
             const int running = stripSession->summary.sub_agent_running_count;
             const std::string label = sub_agents_chip_label(total, running, fit);
@@ -11244,7 +11289,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.view = SmartView::Chat;
             }
         }
-        {
+        if (tbShowNodes) {
             std::size_t n = 0;
             if (stripSession) n = stripSession->attached_nodes.size();
             else if (!app.pendingNodeId.empty()) n = 1;
@@ -11270,7 +11315,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (ownsPopovers)
                 render_node_popover(ctx, parent, app, nodeChip.ent(), stripSession);
         }
-        {
+        if (tbShowModel) {
             // ONE chip, the reference's: the session's model, with its effort
             // pin in parentheses when it has one (ChipSegments: name + effort).
             // No session yet (kickoff): the Settings default for new tasks is
@@ -11498,7 +11543,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The denominator is the session's compaction budget, or the declared
         // one for a backend that reports none; with neither, the bar is absent
         // rather than filled to something invented.
-        if (canSend && ownPane.openSession) {
+        if (tbShowContext) {
             const api::ContextUsage& usage = ownPane.openSession->context;
             const bool counted = tbContextCounted;
             const int64_t tok = tbContextTok;
@@ -11751,9 +11796,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The strip's tail, after the context reading: skills loaded, then the
         // plan -- the reference's order. Created here, after the caption, so they
         // follow it in the row.
-        if (stripSession) {
+        if (tbShowSkills) {
             const std::size_t skills = tbSkills;
-            if (skills > 0) {
+            {
                 const std::string label = skills_chip_label(skills, fit);
                 auto skillChip = button(ctx, mk(leftMeta.ent(), 23),
                     strip_chip_cfg(label, "skills", theme::text_secondary(),
@@ -11801,9 +11846,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         // The files this conversation changed: a chip beside the skills, and
         // the panel it opens (the reference's 0.8.9).
-        if (stripSession) {
+        if (tbShowChanges) {
             const auto& changed = changes_for(*stripSession);
-            if (!changed.empty()) {
+            {
                 const auto sum = api::changes::summary(changed);
                 const std::string label = api::changes::chip_label(
                     sum, stripPlan.rung <=
@@ -11822,17 +11867,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     app.changesPopoverOpen = false;
                 if (ownsPopovers)
                     render_changes_popover(ctx, parent, app, filesChip.ent(), changed);
-            } else if (ownsPopovers) {
-                app.changesPopoverOpen = false;
             }
         }
-        const bool hasPlan = stripSession && stripSession->plan &&
-                             !stripSession->plan->steps.empty();
-        const bool hasGoal = stripSession && stripSession->goal &&
-                             stripSession->goal->phase != api::GoalPhase::Cleared;
-        if (hasPlan || hasGoal) {
+        if (tbShowPlan) {
             const std::string planText =
-                hasPlan ? stripSession->plan->chip_label() : std::string("Goal");
+                tbHasPlan ? stripSession->plan->chip_label() : std::string("Goal");
             auto planChip = button(ctx, mk(leftMeta.ent(), 24),
                 strip_chip_cfg(tbSqueezed &&
                                        planText.find(" of ") == std::string::npos
@@ -11852,8 +11891,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.planPopoverOpen = false;
             if (ownsPopovers)
                 render_plan_popover(ctx, parent, app, planChip.ent(), *stripSession);
-        } else if (ownsPopovers) {
-            app.planPopoverOpen = false;
         }
         auto row = div(ctx, mk(fieldBand.ent(), 2),
             ComponentConfig{}
@@ -20627,9 +20664,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static std::string delivery_key(const api::Message& m, int index) {
         return m.id.empty() ? ("deliv" + std::to_string(index)) : ("d" + m.id);
     }
+    // Measure and draw ask this one function, as they do for thinking.
+    static bool delivery_is_open(AppComponent& app, const std::string& key) {
+        return app.deliveryRows.is_open(
+            key, Settings::get().get_deliveries_open_by_default());
+    }
     static float delivery_height(AppComponent& app, const api::Message& m,
                                  int index, float colW) {
-        if (app.expandedThinking.count(delivery_key(m, index)) == 0)
+        if (!delivery_is_open(app, delivery_key(m, index)))
             return event_row_height();
         return event_row_height() +
                rich_body_h(strip_inline_md(m.text),
@@ -20641,7 +20683,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                              int index, const api::Message& m,
                              AppComponent& app, float colW) {
         const std::string key = delivery_key(m, index);
-        const bool open = app.expandedThinking.count(key) != 0;
+        const bool open = delivery_is_open(app, key);
         const EventStyle st = event_style(m);
 
         auto wrap = div(ctx, mk(parent, 3700 + index * 10),
@@ -20669,8 +20711,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         head.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
         if (head.ent().get<afterhours::ui::HasClickListener>().down) {
-            if (open) app.expandedThinking.erase(key);
-            else app.expandedThinking.insert(key);
+            app.deliveryRows.record(key, !open);
             invalidate_item_geometry(index);
         }
 
@@ -20762,6 +20803,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         h.dirty = [index] { invalidate_item_geometry(index); };
         h.open_url = [](const std::string& url) { hanabi::links::open(url); };
         h.frame = pointer_state().frame;
+        h.table_tools = Settings::get().get_element_table_tools();
         return h;
     }
     std::shared_ptr<const api::elements::CardPlan> element_plan(
@@ -21471,6 +21513,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static std::string thinking_key(const api::Message& m, int index) {
         return m.id.empty() ? ("think" + std::to_string(index)) : m.id;
     }
+    static bool thinking_is_open(AppComponent& app, const std::string& key) {
+        return app.thinkingRows.is_open(
+            key, Settings::get().get_thinking_open_by_default());
+    }
 
     // Measure and draw read this one function, so a fold cannot desync the
     // virtualization spacers from what is painted.
@@ -21478,7 +21524,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                  int index, float colW) {
         const bool inRun = renderMessages_ && in_open_run(app, *renderMessages_, index);
         const float pad = inRun ? 2.0f : kThinkingPadBot;
-        if (app.expandedThinking.count(thinking_key(m, index)) == 0)
+        if (!thinking_is_open(app, thinking_key(m, index)))
             return kThinkingRowH + pad;
         // The draw indents an open run's rows 20 and pads them 2. Measuring
         // the expanded body at the unindented width with the other pad put
@@ -21509,7 +21555,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const float indent = inRun ? 20.0f : 0.0f;
         const float colW = work_lane(columnW) - indent;
         const std::string key = thinking_key(m, index);
-        const bool open = app.expandedThinking.count(key) != 0;
+        const bool open = thinking_is_open(app, key);
         const bool live = thinking_live(index);
 
         auto wrap = div(ctx, mk(parent, 3400 + index * 10),
@@ -21541,8 +21587,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         head.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
         if (head.ent().get<afterhours::ui::HasClickListener>().down) {
-            if (open) app.expandedThinking.erase(key);
-            else app.expandedThinking.insert(key);
+            app.thinkingRows.record(key, !open);
             invalidate_item_geometry(index);
         }
 

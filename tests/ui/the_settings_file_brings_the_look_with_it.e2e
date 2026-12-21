@@ -39,14 +39,22 @@ type "background"
 wait_frames 8
 click_ui settings_result_0
 wait_frames 8
-expect_text "Background   ·   Lava Lamp"
+assert_ui settings_background_lava text="Lava Lamp" hidden=false
+expect_background lava balanced
 expect_text "Icon set"
 expect_text "Window transparency"
 # The sheet can move what the file set, starting from the file's value.
 click_ui settings_background_aurora
 wait_frames 8
-expect_text "Background   ·   Aurora Veil"
 expect_background aurora balanced
+# Icons open the pane, the background closes it: search back up there.
+click_ui settings_search
+wait_frames 4
+type "icon set"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 8
+expect_icon_set mm3
 click_ui settings_icon_set_0
 wait_frames 8
 expect_icon_set normal

@@ -1,48 +1,47 @@
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"composer"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"shortcuts"}
 
 click_ui sb_settings
 wait_frames 10
 expect_focused settings_search
 
-# Backwards through Composer: the disclosure chips, then New line.
-shift_tab
-wait_frames 6
+# Backwards through Keyboard. The chord lists aren't focus stops, so its
+# catalog rows are the send key and the new line it leaves -- New line
+# first, going backwards. Its readout is what says which key sends: the
+# segmented control itself carries no selected state a test can read.
 shift_tab
 wait_frames 6
 expect_focused settings_new_line_value
 shift_tab
 wait_frames 6
 expect_focused settings_send_key_row
-expect_text "Shift+Return  ·  Cmd+Return also sends"
+assert_ui settings_new_line_value text="Shift+Return"
 
 key ENTER
 wait_frames 10
-expect_text "Return  ·  Cmd+Return sends"
+# Cmd+Return sends now, so a bare Return is the new line.
+assert_ui settings_new_line_value text="Return"
 
 key SPACE
 wait_frames 10
-expect_text "Shift+Return  ·  Cmd+Return also sends"
+assert_ui settings_new_line_value text="Shift+Return"
 
 key TAB
 wait_frames 6
 expect_focused settings_new_line_value
+# A readout activates nothing.
 key ENTER
 wait_frames 10
 key SPACE
 wait_frames 10
-expect_text "Shift+Return  ·  Cmd+Return also sends"
+assert_ui settings_new_line_value text="Shift+Return"
 expect_focused settings_new_line_value
 
-click_ui sb_settings_nav_appearance
+click_ui settings_nav_appearance
 wait_frames 8
 click_ui settings_search
 wait_frames 8
-shift_tab
-wait_frames 8
-expect_focused settings_station_layout_row
-shift_tab
-wait_frames 8
-expect_focused settings_icon_set_row
+# Backwards from the foot of Appearance: the background rows, then the
+# focus ring and its strength, then the highlight discs.
 shift_tab
 wait_frames 8
 expect_focused settings_background_dim_row
@@ -53,11 +52,17 @@ wait_frames 8
 expect_focused settings_background_row_4
 shift_tab
 wait_frames 8
+expect_focused settings_pane_ring_strength_row
+shift_tab
+wait_frames 8
+expect_focused settings_pane_focus_ring_track
+shift_tab
+wait_frames 8
 expect_focused settings_highlight_row
-expect_text "Find highlight   ·   Default"
+assert_ui settings_highlight_chosen text="Default"
 key ENTER
 wait_frames 10
-expect_text "Find highlight   ·   Green"
+assert_ui settings_highlight_chosen text="Green"
 key SPACE
 wait_frames 10
-expect_text "Find highlight   ·   Pink"
+assert_ui settings_highlight_chosen text="Pink"

@@ -17,40 +17,63 @@ wait_frames 10
 
 hover_ui settings_pane_scroll
 wait_frames 2
-scroll_wheel 0 -6
+scroll_wheel 0 -30
 wait_frames 8
-expect_text "Theme   ·   Night"
+# The grid rings the live preset rather than naming it in the row, so the
+# store is what says which one is up.
+expect_text "Theme"
+expect_theme dark
 
 click_ui settings_palette_light
 wait_frames 10
-expect_text "Theme   ·   Day"
+expect_theme light
 
 click_ui settings_palette_dark
 wait_frames 10
-expect_text "Theme   ·   Night"
+expect_theme dark
 
-click_ui sb_settings_nav_chat
+# The minimap lives in Chat now, near its foot. Each mark chip says its own
+# state, which is what replaced the row's count.
+click_ui settings_nav_chat
 wait_frames 10
-expect_text "Marks on the minimap   ·   6 of 6"
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -40
+wait_frames 8
+expect_text "Marks on the minimap"
+expect_text "Starred marks shown"
+expect_text "Tools marks shown"
+expect_text "Replies marks shown"
+expect_text "Asks marks shown"
+expect_text "Events marks shown"
+expect_text "Quiet marks shown"
 click_ui settings_mark_machinery
 wait_frames 10
-expect_text "Marks on the minimap   ·   5 of 6"
+expect_text "Tools marks hidden"
 click_ui settings_mark_reply
 wait_frames 10
-expect_text "Marks on the minimap   ·   4 of 6"
+expect_text "Tools marks hidden"
+expect_text "Replies marks hidden"
 click_ui settings_mark_machinery
 wait_frames 10
-expect_text "Marks on the minimap   ·   5 of 6"
+expect_text "Tools marks shown"
+expect_text "Replies marks hidden"
 
-click_ui settings_minimap_0
+# With the rail off the chips are inert: a click on Asks changes nothing,
+# and turning the rail back on finds exactly the set from before.
+click_ui settings_minimap
 wait_frames 10
-expect_text "Marks on the minimap   ·   the minimap is off"
+expect_text "Chat minimap, off"
 click_ui settings_mark_ask
 wait_frames 10
-expect_text "Marks on the minimap   ·   the minimap is off"
-click_ui settings_minimap_1
+expect_text "Chat minimap, off"
+expect_text "Asks marks shown"
+click_ui settings_minimap
 wait_frames 10
-expect_text "Marks on the minimap   ·   5 of 6"
+expect_text "Chat minimap, on"
+expect_text "Tools marks shown"
+expect_text "Replies marks hidden"
+expect_text "Asks marks shown"
 
 click_ui settings_search
 wait_frames 6

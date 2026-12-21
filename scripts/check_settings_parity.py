@@ -16,7 +16,9 @@ appear in CLASS below, with one of:
   settings   -- a real preference: CONTROL names the catalog row id in
                 src/ui/settings_catalog.h that owns it, and the row must
                 be dispatched in src/ecs/settings_system.h (a catalog row
-                that exists but never renders is not a control).
+                that exists but never renders is not a control). A key
+                that holds several choices, like the experiments map,
+                names every row in a tuple instead.
   ui_state   -- remembered UI state (window size, split layout, last view):
                 toggled from the chrome itself, not a hidden preference.
   per_thread -- per-thread / per-turn state (stars, mutes, per-thread theme):
@@ -60,12 +62,31 @@ CLASS = {
     "user_text_scale": ("settings", "user_text_size"),
     "assistant_text_scale": ("settings", "assistant_text_size"),
     "line_spacing": ("settings", "line_spacing"),
+    "pane_focus_ring": ("settings", "pane_focus_ring"),
+    "pane_ring_strength": ("settings", "pane_ring_strength"),
     "text_scale": ("settings", "text_size"),
     "transcript_width_choice": ("settings", "transcript_width"),
     "context_detail": ("settings", "context_detail"),
     "disclosure_chips_open": ("settings", "disclosure_chips"),
+    "chip_subagents": ("settings", "chip_subagents"),
+    "chip_nodes": ("settings", "chip_nodes"),
+    "chip_model": ("settings", "chip_model"),
+    "chip_context": ("settings", "chip_context"),
+    "chip_skills": ("settings", "chip_skills"),
+    "chip_changes": ("settings", "chip_changes"),
+    "chip_plan": ("settings", "chip_plan"),
+    "chip_subagents": ("settings", "chip_subagents"),
+    "chip_nodes": ("settings", "chip_nodes"),
+    "chip_model": ("settings", "chip_model"),
+    "chip_context": ("settings", "chip_context"),
+    "chip_skills": ("settings", "chip_skills"),
+    "chip_changes": ("settings", "chip_changes"),
+    "chip_plan": ("settings", "chip_plan"),
+    "thinking_open_by_default": ("settings", "thinking_open_by_default"),
+    "deliveries_open_by_default": ("settings", "deliveries_open_by_default"),
     "theme_rotate_secs": ("settings", "theme_rotate"),
     "restore_tabs": ("settings", "restore_tabs"),
+    "preview_tabs": ("settings", "preview_tabs"),
     "confirm_quit": ("settings", "confirm_quit"),
     "escape_stops": ("settings", "escape_stops"),
     "inbox_triage": ("settings", "inbox_triage"),
@@ -73,7 +94,8 @@ CLASS = {
     # (no caller), so there is nothing a reader set that they cannot undo.
     "triage_bindings": ("settings", "inbox_triage"),
     "send_chords": ("settings", "send_chords"),
-    "experiments": ("settings", "send_chords"),
+    "experiments": ("settings", ("send_chords", "node_picker_kinds",
+                                   "element_table_tools")),
     "changed_file_rows": ("settings", "changed_file_rows"),
     "diff_cards": ("settings", "diff_cards"),
     "send_key": ("settings", "send_key"),
@@ -82,6 +104,7 @@ CLASS = {
     "only_ungrouped": ("settings", "only_ungrouped"),
     "compress_runs": ("settings", "compress_runs"),
     "jump_to_latest": ("settings", "jump_latest"),
+    "load_earlier_automatically": ("settings", "load_earlier_automatically"),
     "show_minimap": ("settings", "minimap"),
     "minimap_hidden_marks": ("settings", "minimap_marks"),
     "show_reasoning": ("settings", "reasoning"),
@@ -102,14 +125,18 @@ CLASS = {
     "quiet_start_minutes": ("settings", "quiet_hours"),
     "quiet_end_minutes": ("settings", "quiet_hours"),
     "send_usage_data": ("settings", "usage_data"),
+    "spotlight_indexing": ("settings", "spotlight_indexing"),
     "export_dir": ("settings", "export"),
     "cache_cap_bytes": ("settings", "disk_cap"),
+    "transcript_cache_threads": ("settings", "transcript_cache_threads"),
+    "transcript_cache_messages": ("settings", "transcript_cache_messages"),
     "auto_archive_days": ("settings", "auto_archive"),
     "memory_backend": ("settings", "memory_backend"),
     "default_model": ("settings", "default_model"),
     "default_effort": ("settings", "default_effort"),
     "native_diff_companion": ("settings", "native_diffs"),
     "open_items_in": ("settings", "open_items_in"),
+    "tasks_in_companion": ("settings", "tasks_in_companion"),
     "companions_json": ("ui_state", "one Companion per conversation: its tabs and posture"),
     "composer_templates": ("settings", "templates"),
     "shortcuts": ("settings", "command_chords"),
@@ -118,9 +145,39 @@ CLASS = {
     "global_shortcuts_off": ("settings", "global_chords"),
     "capture_hotkey": ("settings", "global_chords"),
     "show_timestamps": ("settings", "timestamps"),
+    "mark_status": ("settings", "mark_status"),
+    "mark_pin": ("settings", "mark_pin"),
+    "mark_muted_bell": ("settings", "mark_muted_bell"),
+    "mark_archive": ("settings", "mark_archive"),
+    "mark_last_updated": ("settings", "mark_last_updated"),
+    "mark_subagent_total": ("settings", "mark_subagent_total"),
+    "mark_working_subagents": ("settings", "mark_working_subagents"),
     "thread_colours": ("settings", "thread_colours"),
     "station_layout": ("settings", "station_layout"),
     "backend_endpoint": ("settings", "endpoint"),
+    "apply_mode": ("settings", "apply_mode"),
+    "bare_replies": ("settings", "bare_replies"),
+    "dock_badge": ("settings", "dock_badge"),
+    "hide_sessions_matching": ("settings", "hide_matching"),
+    "menu_bar_counts": ("settings", "menu_bar_counts"),
+    "needs_you_first": ("settings", "needs_you_first"),
+    "run_music": ("settings", "run_music"),
+    "search_content": ("settings", "search_content"),
+    "search_include_archived": ("settings", "search_archived"),
+    "search_include_settings": ("settings", "search_settings"),
+    "search_include_subagents": ("settings", "search_subagents"),
+    "search_panel_live": ("settings", "search_live"),
+    "show_hidden_sessions": ("settings", "show_hidden"),
+    "spoken_alerts": ("settings", "spoken_alerts"),
+    "spoken_blocked": ("settings", "spoken_blocked"),
+    "spoken_finished": ("settings", "spoken_finished"),
+    "spoken_waiting": ("settings", "spoken_waiting"),
+    "triage_enabled": ("settings", "inbox_triage"),
+    "collapsed_sections": ("ui_state", "sidebar section folds"),
+    "sidebar_panel": ("ui_state", "lit sidebar panel"),
+    "finish_watches": ("per_thread", "one-shot finish watches"),
+    "notifications_before_quiet": ("internal", "Quiet undo snapshot"),
+    "slash_usage": ("internal", "slash menu ranking"),
     "workspaces_json": ("ui_state", "workspace bar chips"),
     # --- ui_state: remembered UI state, toggled from the chrome itself ---
     "window_width": ("ui_state", "window frame"),
@@ -178,7 +235,7 @@ def catalog_rows():
 
 # Rows a pane draws as a block rather than through render_row. Named here
 # rather than inferred, so adding one is a claim somebody makes on purpose.
-EXTRAS = {"global_chords", "command_chords"}
+EXTRAS = {"global_chords", "command_chords", "inbox_triage"}
 
 
 def dispatched_rows():
@@ -218,12 +275,13 @@ def check(persisted=None, rows=None, dispatched=None):
     for key, (cls, control) in sorted(CLASS.items()):
         if cls != "settings":
             continue
-        if control not in rows:
-            errors.append(f"{key}: control row '{control}' not in "
-                          f"settings_catalog.h kRows")
-        elif control not in dispatched:
-            errors.append(f"{key}: control row '{control}' in the catalog "
-                          f"but never dispatched in settings_system.h")
+        for row in (control,) if isinstance(control, str) else control:
+            if row not in rows:
+                errors.append(f"{key}: control row '{row}' not in "
+                              f"settings_catalog.h kRows")
+            elif row not in dispatched:
+                errors.append(f"{key}: control row '{row}' in the catalog "
+                              f"but never dispatched in settings_system.h")
     return errors
 
 
@@ -240,6 +298,13 @@ def main():
                      dispatched=set())
         if not any("never dispatched" in e for e in errs):
             print("selftest FAIL: undispatched row passed", file=sys.stderr)
+            return 1
+        errs = check(persisted=["experiments"], rows={"send_chords"},
+                     dispatched={"send_chords"})
+        if not any("node_picker_kinds" in e for e in errs) or \
+                not any("element_table_tools" in e for e in errs):
+            print("selftest FAIL: a missing experiments row passed",
+                  file=sys.stderr)
             return 1
         errs = check()
         if errs:

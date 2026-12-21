@@ -17,7 +17,7 @@ type "saved templates"
 wait_frames 8
 click_ui settings_result_0
 wait_frames 10
-expect_text "Saved templates"
+expect_text "Templates"
 
 click_ui settings_template_name
 wait_frames 6

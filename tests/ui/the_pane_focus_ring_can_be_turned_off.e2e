@@ -1,0 +1,24 @@
+# The split tab_restore_focuses_active_pane.e2e restores, with the ring off
+# in the settings file. That script asserts the ring at x=658 on this exact
+# layout, so its absence here is the setting rather than a split that never
+# formed -- and the divider and both threads say the split is still there.
+#
+# Strength isn't asserted here. The widget is the focused card at every
+# strength and only the ink inside it moves, so test_focus_ring holds the
+# number against the token that prices it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t9"],"active_tab":"t9","pinned_tabs":["t9"],"split_open":true,"split_ratio":0.5,"split_panes":["t2","t9"],"split_focused_pane":1,"theme":"dark","pane_focus_ring":false,"pane_ring_strength":150}
+
+require_thread t2
+require_thread t9
+
+assert_ui split_divider hidden=false
+expect_no_ui pane_focus_ring
+expect_text "Reconcile this cycle's Stars payouts against the ledger"
+expect_text "Recurring: kick the pending queue every ten minutes."
+
+# Clicking the other pane doesn't bring it back either. The choice gates
+# the draw itself, not the restore that happened to run first.
+click 400 700
+wait_frames 10
+expect_no_ui pane_focus_ring

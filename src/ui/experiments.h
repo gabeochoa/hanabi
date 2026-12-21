@@ -5,9 +5,9 @@
 // The reference has 85 switches and most of them gate element-card looks
 // Hanabi does not draw. Copying the list would ship a Labs pane full of
 // switches that move nothing, so this registry starts with what is true:
-// the one experiment Hanabi actually has, the reference's four defaults-on
-// cases registered as not built, and the two switches the web owns. A lane
-// that lands something risky adds its case here in the same commit as the
+// the experiments Hanabi actually has, the rest of the reference's
+// defaults-on cases registered as not built, and the two switches the web
+// owns. A lane that lands something risky adds its case here in the same commit as the
 // call site, and scripts/check_experiments.py refuses a live case whose
 // call site it cannot find -- which is worth more than any single switch.
 //
@@ -46,18 +46,22 @@ struct Case {
     const char* callSite = "";
 };
 
-inline constexpr std::array<Case, 8> kCases{{
+inline constexpr std::array<Case, 9> kCases{{
     {"sendChords", "Send chords",
      "Modifier chords that queue or send a message now while a turn runs.",
      false, Availability::Live, Place::Labs, "", "get_send_chords()"},
-    // The reference's defaults-on four. None of the features exists here,
-    // so none of them draws a switch; the cases are registered so the lane
-    // that builds one inherits its key and its default instead of inventing
-    // both. Restart to Update belongs to a distribution Hanabi does not
-    // have, and a local terminal is a decision before it is a switch.
-    {"threadShaders", "Thread shaders", "A shader behind each thread.",
-     true, Availability::NotBuilt, Place::Labs},
     {"nodePickerKinds", "Node picker kinds", "Kinds in the node picker.",
+     true, Availability::Live, Place::Labs, "", "get_node_picker_kinds()"},
+    {"elementTableTools", "Element table tools",
+     "Sort, filter and copy on every element table, whatever the card asked for.",
+     false, Availability::Live, Place::Labs, "", "get_element_table_tools()"},
+    // The rest of the reference's defaults-on four. None of these features
+    // exists here, so none of them draws a switch; the cases are registered
+    // so the lane that builds one inherits its key and its default instead
+    // of inventing both. Restart to Update belongs to a distribution Hanabi
+    // does not have, and a local terminal is a decision before it is a
+    // switch.
+    {"threadShaders", "Thread shaders", "A shader behind each thread.",
      true, Availability::NotBuilt, Place::Labs},
     {"managedUpdateRestart", "Restart to Update",
      "Managed updates, which are not how Hanabi ships.",

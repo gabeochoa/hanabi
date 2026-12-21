@@ -3373,8 +3373,18 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
             aligns[i] = fmt::is_figure(formats[i]) ? "right" : "left";
     }
     std::string key = slot(p);
-    // filter
-    std::string query = detail_ui::lower(st_.text[key + "|filter"]);
+    // The card's own props, or the reader's standing ask for tools on every
+    // table. One answer per tool, decided here because measure and draw are
+    // this same pass. A filter or sort the reader set while the setting was
+    // on stops applying when it goes off, rather than narrowing a table
+    // that no longer shows the control that could undo it; the state itself
+    // stays, so turning the setting back on finds it.
+    const bool filter_on = h_.table_tools || el::prop_bool(p.node, "filter");
+    const bool copy_on = h_.table_tools || el::prop_bool(p.node, "copy");
+    const bool sortable_on =
+        h_.table_tools || el::prop_bool(p.node, "sortable");
+    std::string query =
+        filter_on ? detail_ui::lower(st_.text[key + "|filter"]) : std::string();
     std::vector<size_t> order;
     for (size_t i = 0; i < rows.size(); i++) {
         if (!query.empty()) {
@@ -3388,7 +3398,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
         }
         order.push_back(i);
     }
-    if (st_.sort.count(key)) {
+    if (sortable_on && st_.sort.count(key)) {
         auto [col, asc] = st_.sort[key];
         std::vector<el::Json> subset;
         for (auto i : order) subset.push_back(rows[i]);
@@ -3483,8 +3493,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
         if (v.is_object() && v.contains("badge")) h = std::max(h, 18.0f);
         return h;
     };
-    bool tools =
-        el::prop_bool(p.node, "filter") || el::prop_bool(p.node, "copy");
+    const bool tools = filter_on || copy_on;
     auto groups = detail_ui::objects(el::prop(p.node, "groups"), 20);
     auto draw = [&](Entity* parent) {
         float y = 0;
@@ -3497,7 +3506,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
             if (parent) {
                 Entity* row = box({parent, y ? 0.0f : 0, 0}, w, 28,
                                   FlexDirection::Row, "element_table_tools");
-                if (el::prop_bool(p.node, "filter")) {
+                if (filter_on) {
                     std::string before = st_.text[key + "|filter"];
                     hanabi::ui::edged_text_input(
                         *ctx_, mk(*row, next_id_++), st_.text[key + "|filter"],
@@ -3513,7 +3522,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                         changed();
                     }
                 }
-                if (el::prop_bool(p.node, "copy")) {
+                if (copy_on) {
                     auto copybtn = [&](const char* label, std::string data,
                                        std::string note, const char* name) {
                         auto cfg =
@@ -3637,12 +3646,12 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                                "element_table_head");
             for (size_t c = 0; c < ncols; c++) {
                 std::string label = cols[c];
-                if (st_.sort.count(key) && st_.sort[key].first == (int) c)
+                if (sortable_on && st_.sort.count(key) && st_.sort[key].first == (int) c)
                     label += st_.sort[key].second ? " \xe2\x86\x91"
                                                   : " \xe2\x86\x93";
                 TextStyle s = cell_style(c, true);
                 if (!wrap_on) s.max_lines = 1;
-                if (el::prop_bool(p.node, "sortable")) {
+                if (sortable_on) {
                     auto cfg =
                         ComponentConfig{}
                             .with_size(

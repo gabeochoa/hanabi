@@ -7,39 +7,39 @@ expect_text "Search from anywhere"
 assert_ui settings_global_keys_global_new_task_cap0 text="⇧"
 assert_ui settings_global_keys_global_new_task_cap1 text="⌘"
 assert_ui settings_global_keys_global_new_task_cap2 text="N"
-expect_text "Brings the app forward and opens a new task, whatever you were in."
+expect_text "Start a task from anywhere, on"
 
 click_ui settings_global_switch_global_new_task
 wait_frames 10
-expect_text "Off — these keys go back to every other app."
+expect_text "Start a task from anywhere, off"
 
 click_ui settings_global_switch_global_new_task
 wait_frames 10
-expect_text "Brings the app forward and opens a new task, whatever you were in."
+expect_text "Start a task from anywhere, on"
 
 mouse_move 700 400
-scroll_wheel 0 -20
+scroll_wheel 0 -55
 wait_frames 12
 click_ui settings_chord_switch_open_palette
 wait_frames 10
 
 mouse_move 700 500
-scroll_wheel 0 -180
+scroll_wheel 0 -600
 wait_frames 12
-expect_text "Reset all to defaults"
+expect_text "Reset all shortcuts"
 
 click_ui settings_chord_reset
 wait_frames 8
-expect_text "There is no undo."
+expect_text "No undo."
 expect_text "Reset shortcuts"
 expect_text "Cancel"
 
 click_ui settings_chord_reset_cancel
 wait_frames 8
-expect_no_text "There is no undo."
+expect_no_text "No undo."
 
 click_ui settings_chord_reset
 wait_frames 8
 click_ui settings_chord_reset_go
 wait_frames 10
-expect_no_text "There is no undo."
+expect_no_text "No undo."

@@ -1,0 +1,26 @@
+# Tasks out of the Companion, in the settings file. A task link takes the
+# fallback a diff has always taken -- the configured tracker's own page, with
+# the transcript saying what it did -- while the diff in the same sentence
+# still opens beside the conversation. The exception is the task's own, not
+# a second name for "open items in: browser".
+#
+# The link-preview demo adds the reply naming both. click_link presses the
+# rect the renderer derived, so nothing here pins a pixel, and the browser
+# itself is never launched in a headless render.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","tasks_in_companion":false}
+# env: HANABI_LINK_PREVIEW_DEMO=two HANABI_OPEN=t1 HANABI_TRACKER_BASE_URL=https://tracker.example.com HANABI_LINK_AUDIT=1
+
+require_thread t1
+wait_frames 12
+expect_text "the follow-up is T275363905"
+
+click_link T275363905
+wait_frames 12
+expect_link_opened https://tracker.example.com/T275363905
+expect_text "Opened T275363905"
+expect_no_ui companion_panel
+
+click_link D117423523
+wait_frames 20
+assert_ui companion_panel hidden=false

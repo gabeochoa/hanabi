@@ -4,7 +4,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"notifications","run_chime":true}
 # env: HANABI_TEST_OVERLAY=settings
 wait_frames 10
-expect_text "can't hold a notification grant"
+expect_text "This build can't receive notifications. The chime still works."
 expect_notify_kind blocked on
 expect_notify_kind chime on
 click_ui settings_quiet_apply

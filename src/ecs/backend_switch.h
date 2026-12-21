@@ -137,7 +137,8 @@ inline void clear_backend_state(AppComponent& app) {
     app.expandedStretches.clear();
     app.collapsedPiles.clear();
     app.expandedMsgs.clear();
-    app.expandedThinking.clear();
+    app.thinkingRows.clear();
+    app.deliveryRows.clear();
     app.rawMsgs.clear();
     app.expandedNotices.clear();
     app.expandedCompaction.clear();

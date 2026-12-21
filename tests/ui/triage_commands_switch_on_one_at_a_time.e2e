@@ -3,11 +3,10 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"keyboard"}
 # env: HANABI_TEST_OVERLAY=settings
 wait_frames 12
-expect_text "Inbox triage keys"
 expect_triage select off
 expect_triage snooze off
 mouse_move 700 400
-scroll_wheel 0 -160
+scroll_wheel 0 -600
 wait_frames 12
 expect_text "Inbox triage"
 click_ui settings_triage_switch_select

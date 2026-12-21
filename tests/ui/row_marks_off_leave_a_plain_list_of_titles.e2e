@@ -1,0 +1,28 @@
+# Every row-mark choice off in the settings file, over the fixture that
+# row_marks_draw_where_the_row_earns_them.e2e proves draws each one. The
+# rows themselves stay: titles start where they always did, because the
+# leading slot is also a parent's fold chevron and a bulk radio, and it
+# stands empty here rather than moving its neighbours' titles.
+#
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark","muted":["t6"],"starred":["t1"],"archived":{"r4":true},"mark_status":false,"mark_pin":false,"mark_muted_bell":false,"mark_archive":false,"mark_last_updated":false,"mark_subagent_total":false,"mark_working_subagents":false}
+
+mouse_move 650 400
+wait_frames 12
+assert_any_ui row_title hidden=false
+assert_any_ui row_glyph_slot hidden=false
+expect_no_ui row_glyph
+expect_no_ui row_age
+expect_no_ui row_subagent_count
+expect_no_ui row_muted
+
+click_text "Blocked" under=sidebar
+wait_frames 10
+expect_text "stickers broke"
+expect_no_ui row_pin
+expect_no_ui row_age
+expect_no_ui row_subagent_count
+
+click_text Archived
+wait_frames 10
+expect_text "oncall sweep finished"
+expect_no_ui row_archived_mark

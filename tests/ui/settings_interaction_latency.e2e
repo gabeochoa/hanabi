@@ -8,22 +8,22 @@ wait_frames 12
 expect_latency settings_open 4
 
 watch_ink settings_pane_switch ui settings_palette_row
-click_ui sb_settings_nav_appearance
+click_ui settings_nav_appearance
 wait_frames 12
 expect_latency settings_pane_switch 4
 
-click_ui sb_settings_nav_storage
+click_ui settings_nav_storage
 wait_frames 8
 watch_ink settings_activate text "reclaimed"
 click_ui settings_cache_clear
 wait_frames 12
 expect_latency settings_activate 4
 
-click_ui sb_settings_nav_general
+click_ui settings_nav_general
 wait_frames 8
 click_ui settings_search
 wait_frames 8
-watch_ink settings_focus_move focus sb_settings_nav_general
+watch_ink settings_focus_move focus settings_nav_general
 key TAB
 wait_frames 12
 expect_latency settings_focus_move 4
@@ -48,11 +48,11 @@ expect_latency settings_zero_state 4
 key ESCAPE
 wait_frames 10
 
-hover_ui sb_settings_nav
+hover_ui settings_nav
 wait_frames 2
 scroll_wheel 0 -600
 wait_frames 8
-click_ui sb_settings_nav_shortcuts
+click_ui settings_nav_shortcuts
 wait_frames 8
 mouse_move 700 500
 scroll_wheel 0 -2400

@@ -67,7 +67,7 @@ static void test_pane_slugs_are_unique_and_resolvable() {
     CHECK(cat::pane_from_slug("experiments") == Pane::Labs);
     CHECK(cat::pane_from_slug("backend") == Pane::Connection);
     CHECK(cat::pane_from_slug("connection") == Pane::Connection);
-    CHECK(std::string_view(cat::pane_info(Pane::Connection).label) == "Backend");
+    CHECK(std::string_view(cat::pane_info(Pane::Connection).label) == "Connection");
     CHECK(cat::find_row("endpoint") != nullptr &&
           !cat::find_row("endpoint")->readout);
     CHECK(cat::pane_from_slug("") == Pane::General);
@@ -128,12 +128,13 @@ static void test_rows_in_returns_catalogue_order() {
     // General is the app itself now. The eleven rows that used to sit here
     // are filed where a reader would look for them.
     const auto general = cat::rows_in(Pane::General);
-    CHECK(general.size() == 3);
+    CHECK(general.size() == 4);
     CHECK(std::string_view(general[0]->id) == "compress_runs");
     CHECK(std::string_view(general[1]->id) == "restore_tabs");
     CHECK(std::string_view(general[2]->id) == "confirm_quit");
+    CHECK(std::string_view(general[3]->id) == "preview_tabs");
     const auto filed = [](const char* id) { return cat::find_row(id)->pane; };
-    CHECK(filed("send_key") == Pane::Composer);
+    CHECK(filed("send_key") == Pane::Shortcuts);
     CHECK(filed("disclosure_chips") == Pane::Composer);
     CHECK(filed("timestamps") == Pane::Chat);
     CHECK(filed("escape_stops") == Pane::Chat);
@@ -156,7 +157,13 @@ static void test_gaps_admit_what_is_missing() {
     for (const cat::Gap& g : cat::kGaps) {
         CHECK(seen.insert(g.id).second);
         CHECK(cat::pane_info(g.pane).listed);
-        CHECK(std::string_view(g.detail).size() > 20);
+        // The title and badge carry the admission; a detail appears only
+        // where it tells the reader something they can do instead, and
+        // then it's a sentence rather than a fragment.
+        CHECK(std::string_view(g.title).size() > 0);
+        CHECK(std::string_view(g.keywords).size() > 0);
+        CHECK(std::string_view(g.detail).empty() ||
+              std::string_view(g.detail).back() == '.');
         CHECK(std::string_view(cat::badge_label(g.badge)).size() > 0);
         // A gap is never also a row.
         CHECK(cat::find_row(g.id) == nullptr);
@@ -184,7 +191,7 @@ static void test_every_origin_says_something() {
     CHECK(std::string_view(cat::origin_mark(cat::Origin::Device)) ==
           "On this Mac");
     CHECK(std::string_view(cat::origin_mark(cat::Origin::Account)) ==
-          "On your MM3 account");
+          "On your account");
     CHECK(std::string_view(cat::origin_mark(cat::Origin::Sent)) ==
           "Sent to the server");
     CHECK(std::string_view(cat::origin_mark(cat::Origin::FromServer)) ==
@@ -409,15 +416,23 @@ static void test_reveal_centres_a_row_and_clamps_at_the_top() {
 
 static void test_labs_hides_what_does_not_exist() {
     namespace ex = hanabi::experiments;
-    // One live switch, and it is the experiment Hanabi actually has.
+    // Three live switches, each with a feature that obeys it.
     const auto switches = ex::switches_in(ex::Place::Labs);
-    CHECK(switches.size() == 1);
+    CHECK(switches.size() == 3);
     CHECK(std::string_view(switches[0]->key) == "sendChords");
+    CHECK(std::string_view(switches[1]->key) == "nodePickerKinds");
+    CHECK(std::string_view(switches[2]->key) == "elementTableTools");
     CHECK(ex::switches_in(ex::Place::Debug).empty());
-    // The defaults-on four are registered with their keys and defaults, and
-    // none of them can turn a missing surface on.
-    for (const char* key : {"threadShaders", "nodePickerKinds",
-                            "managedUpdateRestart", "localTerminal"}) {
+    // Node kinds kept the key and the on default they were registered with,
+    // because the picker was already showing them. Table tools start off.
+    CHECK(ex::effective(*ex::find("nodePickerKinds"), std::nullopt));
+    CHECK(!ex::effective(*ex::find("nodePickerKinds"), false));
+    CHECK(!ex::effective(*ex::find("elementTableTools"), std::nullopt));
+    CHECK(ex::effective(*ex::find("elementTableTools"), true));
+    // The rest of the defaults-on four are registered with their keys and
+    // defaults, and none of them can turn a missing surface on.
+    for (const char* key : {"threadShaders", "managedUpdateRestart",
+                            "localTerminal"}) {
         const ex::Case* c = ex::find(key);
         CHECK(c != nullptr && c->defaultOn);
         CHECK(!ex::effective(*c, true));

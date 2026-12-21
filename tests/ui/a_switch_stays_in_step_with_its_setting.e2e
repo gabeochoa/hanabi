@@ -17,7 +17,7 @@ wait_frames 10
 expect_text "proration.   ·   4h"
 click_ui sb_settings
 wait_frames 16
-click_ui sb_settings_nav_chat
+click_ui settings_nav_chat
 wait_frames 10
 expect_text "Show timestamps"
 

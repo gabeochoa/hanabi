@@ -21,6 +21,7 @@
 // ---------------------------------------------------------------------------
 
 #include <cstddef>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +68,31 @@ inline Mode from_int(int v) {
     }
 }
 inline int to_int(Mode m) { return static_cast<int>(m); }
+
+// A standing default with the reader's own answers on top of it. Seeding
+// an "expanded" set when a default turns on can't express the other answer:
+// closing one row would just remove it, and the default would open it again
+// on the next frame. Keeping both answers also means a default that changes
+// later moves only the rows nobody touched.
+struct RowOverrides {
+    std::set<std::string> expanded;
+    std::set<std::string> collapsed;
+
+    bool is_open(const std::string& key, bool open_by_default) const {
+        if (collapsed.count(key) != 0) return false;
+        if (expanded.count(key) != 0) return true;
+        return open_by_default;
+    }
+    void record(const std::string& key, bool open) {
+        expanded.erase(key);
+        collapsed.erase(key);
+        (open ? expanded : collapsed).insert(key);
+    }
+    void clear() {
+        expanded.clear();
+        collapsed.clear();
+    }
+};
 
 inline std::string chip_label(Mode m) {
     for (const Choice& c : all())

@@ -28,7 +28,7 @@ assert_ui stretch_tks-w1 hidden=false
 expect_no_ui delivery_head
 click_ui sb_settings
 wait_frames 16
-click_ui sb_settings_nav_general
+click_ui settings_nav_general
 wait_frames 10
 hover_ui settings_pane_scroll
 wait_frames 2

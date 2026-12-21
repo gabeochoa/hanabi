@@ -287,6 +287,9 @@ SET_LABS_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_t
 SET_DEBUG_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"debug"}'
 SET_SYNC_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"sync"}'
 SET_COMPANION_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"companion"}'
+SET_SEARCH_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"search","hide_sessions_matching":"kicker"}'
+SET_VIEWS_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"custom-views"}'
+SET_09_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"appearance","text_scale":0.9}'
 SET_MIDWIDTH_CHAT='{"window_width":760,"window_height":620,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"chat"}'
 SET_NARROW_STORAGE='{"window_width":600,"window_height":500,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"storage"}'
 SET_SPLIT_DARK='{"window_width":600,"window_height":500,"open_tabs":["t2","t6"],"active_tab":"t2","split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0,"theme":"dark","settings_pane":"chat","show_timestamps":false,"show_reasoning":false}'
@@ -384,6 +387,9 @@ capture 15s_settings_labs_dark        "$SET_LABS_DARK"        HANABI_TEST_OVERLA
 capture 15t_settings_debug_dark       "$SET_DEBUG_DARK"       HANABI_TEST_OVERLAY=settings
 capture 15u_settings_sync_dark        "$SET_SYNC_DARK"        HANABI_TEST_OVERLAY=settings
 capture 15v_settings_companion_dark   "$SET_COMPANION_DARK"   HANABI_TEST_OVERLAY=settings
+capture 15w_settings_search_dark      "$SET_SEARCH_DARK"      HANABI_TEST_OVERLAY=settings
+capture 15x_settings_views_dark       "$SET_VIEWS_DARK"       HANABI_TEST_OVERLAY=settings
+capture 15y_settings_appearance_09    "$SET_09_DARK"          HANABI_TEST_OVERLAY=settings
 capture_sized 15k_settings_split_dark "600 x 500" "$SET_SPLIT_DARK" HANABI_WIN_W=600 HANABI_WIN_H=500 HANABI_TEST_OVERLAY=settings HANABI_OPEN=t2 HANABI_SPLIT=t6
 capture_sized 15l_settings_split_applied_dark "760 x 620" "$SET_SPLIT_AFTER_DARK" HANABI_WIN_W=760 HANABI_WIN_H=620 HANABI_OPEN=t2 HANABI_SPLIT=t6
 capture 17_newtask_dark    "$NOTABS_DARK"  HANABI_TEST_OVERLAY=composer

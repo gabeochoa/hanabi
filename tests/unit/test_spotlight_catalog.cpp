@@ -123,12 +123,72 @@ static void test_a_refused_sync_stays_owed() {
           sp::retry_delay(9) == sp::kRetryCapSeconds);
 }
 
+static void test_the_switch_clears_and_then_resumes() {
+    using sp::SyncOutcome;
+    using Action = sp::Indexing::Action;
+
+    // The ordinary life of the switch. On syncs once and then has nothing to
+    // say; off clears once; on again sends the SAME catalog, because the
+    // clear emptied an index the gate still believed was current. That last
+    // step is the whole reason the gate resets.
+    sp::Indexing ix;
+    CHECK(ix.step(true, 7, 100, SyncOutcome::Idle) == Action::Sync);
+    CHECK(ix.step(true, 7, 100, SyncOutcome::Indexing) == Action::None);
+    CHECK(ix.step(true, 7, 101, SyncOutcome::Ready) == Action::None);
+    CHECK(ix.step(true, 7, 9999, SyncOutcome::Ready) == Action::None);
+    CHECK(ix.step(false, std::nullopt, 10000, SyncOutcome::Ready) == Action::Clear);
+    CHECK(ix.step(false, std::nullopt, 10000, SyncOutcome::Indexing) == Action::None);
+    CHECK(ix.step(false, std::nullopt, 10001, SyncOutcome::Ready) == Action::None);
+    CHECK(ix.step(false, 7, 20000, SyncOutcome::Ready) == Action::None);  // no sync while off
+    CHECK(ix.step(true, 7, 20001, SyncOutcome::Ready) == Action::Sync);
+    CHECK(ix.step(true, 7, 20002, SyncOutcome::Ready) == Action::None);
+
+    // A launch whose file already says off clears before any catalog loads,
+    // and a catalog that hasn't loaded is never a reason to sync.
+    sp::Indexing cold;
+    CHECK(cold.step(false, std::nullopt, 0, SyncOutcome::Idle) == Action::Clear);
+    CHECK(cold.step(false, std::nullopt, 1, SyncOutcome::Ready) == Action::None);
+    sp::Indexing loading;
+    CHECK(loading.step(true, std::nullopt, 0, SyncOutcome::Idle) == Action::None);
+    CHECK(loading.step(true, 3, 1, SyncOutcome::Idle) == Action::Sync);
+
+    // A refused clear stays owed on the sync's backoff, and Spotlight's own
+    // "never" ends it.
+    sp::Indexing refused;
+    CHECK(refused.step(false, std::nullopt, 100, SyncOutcome::Ready) == Action::Clear);
+    CHECK(refused.step(false, std::nullopt, 100, SyncOutcome::Error) == Action::None);
+    CHECK(refused.step(false, std::nullopt, 119, SyncOutcome::Error) == Action::None);
+    CHECK(refused.step(false, std::nullopt, 120, SyncOutcome::Error) == Action::Clear);
+    CHECK(refused.step(false, std::nullopt, 120, SyncOutcome::PersistentError) == Action::None);
+    CHECK(refused.step(false, std::nullopt, 100000, SyncOutcome::PersistentError) == Action::None);
+    // Flipping it back on is a new question, whatever the clear ran into.
+    CHECK(refused.step(true, 5, 100001, SyncOutcome::PersistentError) == Action::Sync);
+
+    // An unbundled clear answers nothing, so it waits rather than re-issuing
+    // the same no-op every frame.
+    sp::Indexing bare;
+    CHECK(bare.step(false, std::nullopt, 0, SyncOutcome::Idle) == Action::Clear);
+    CHECK(bare.step(false, std::nullopt, 100000, SyncOutcome::Idle) == Action::None);
+
+    // A flip lets the operation in flight finish. A delete beside a live sync
+    // can land before the batch it meant to retract, and a sync beside a live
+    // clear can be wiped by it.
+    sp::Indexing racing;
+    CHECK(racing.step(true, 7, 0, SyncOutcome::Idle) == Action::Sync);
+    CHECK(racing.step(false, std::nullopt, 1, SyncOutcome::Indexing) == Action::None);
+    CHECK(racing.step(false, std::nullopt, 2, SyncOutcome::Indexing) == Action::None);
+    CHECK(racing.step(false, std::nullopt, 3, SyncOutcome::Ready) == Action::Clear);
+    CHECK(racing.step(true, 7, 4, SyncOutcome::Indexing) == Action::None);
+    CHECK(racing.step(true, 7, 5, SyncOutcome::Ready) == Action::Sync);
+}
+
 int main() {
     test_recent_first_and_bounded();
     test_titles_and_dates_only();
     test_children_hidden_and_sensitive_sessions_are_out();
     test_empty_and_duplicate_ids_are_removed();
     test_a_refused_sync_stays_owed();
+    test_the_switch_clears_and_then_resumes();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;
