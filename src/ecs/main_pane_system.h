@@ -119,6 +119,7 @@
 #include "../ui/measure_probe.h"
 #include "../ui/secondary_surface.h"
 #include "../keys.h"
+#include "../return_keys.h"
 #include "../settings.h"
 #include "line_draw_state.h"
 #include "../line_spacing.h"
@@ -636,7 +637,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         } else if (!submittedBrake.refuses_input &&
             (submitted.chord != AppComponent::SendChord::None ||
              hanabi::enter_sends(Settings::get().get_send_key(),
-                                 submitted.withCmd))) {
+                                 submitted.withCmd, submitted.withShift,
+                                 submitted.withOption))) {
             submitted.message.apply = hanabi::send_chords::boundary(
                 hanabi::send_chords::mode_from_key(Settings::get().get_apply_mode()),
                 submitted.chord, !target.session_id.empty() && running_for(app, target),
@@ -645,15 +647,28 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (submitted.message.text.empty() && submitted.message.attachments.empty()) {
                 // Return on an empty box delivers the queue. A row the
                 // server just confirmed counts before the pane's older
-                // snapshot catches up; one still travelling doesn't,
-                // because interrupting ahead of its send would deliver
-                // a queue it hasn't joined yet.
+                // snapshot catches up. One still travelling can't be
+                // delivered yet, because interrupting ahead of its
+                // send would deliver a queue it hasn't joined -- so
+                // the press is remembered and the loader delivers
+                // once the sends settle, instead of the press
+                // vanishing while the row sat there on screen.
                 bool confirmedWaiting = false;
-                for (const auto& q : app.pendingSendQueue)
-                    confirmedWaiting = confirmedWaiting ||
-                                       (q.sessionId == target.session_id && q.confirmed);
-                if (!target.session_id.empty() && owner.openSession &&
-                    (!owner.openSession->queue.empty() || confirmedWaiting)) {
+                bool travelling = false;
+                for (const auto& q : app.pendingSendQueue) {
+                    if (q.sessionId != target.session_id) continue;
+                    confirmedWaiting = confirmedWaiting || q.confirmed;
+                    travelling = travelling || (q.outgoing && !q.confirmed);
+                }
+                const bool serverQueue =
+                    owner.openSession && !owner.openSession->queue.empty();
+                if (!target.session_id.empty() && owner.openSession && travelling) {
+                    auto& deferred = app.deliverWhenQueued[target.session_id];
+                    deferred.pane = paneIndex;
+                    deferred.hadQueue =
+                        deferred.hadQueue || serverQueue || confirmedWaiting;
+                } else if (!target.session_id.empty() && owner.openSession &&
+                           (serverQueue || confirmedWaiting)) {
                     app.requestInterruptId = target.session_id;
                     app.requestInterruptPane = paneIndex;
                 }
@@ -730,6 +745,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // and loses nothing. Menus keep Return too: a slash or mention
     // popover is choosing, not sending.
     static void route_early_send(AppComponent& app, afterhours::EntityID focusId) {
+        // The modifiers Return arrived with (return_keys.h), read
+        // every frame: this read is what drops a latch whose press a
+        // menu ate, and polling the keys here instead is how a
+        // Shift+Return whose Shift rode only on the event got sent.
+        const hanabi::return_keys::Modifiers mods =
+            hanabi::return_keys::current();
         app.enterConsumedBySend = false;
         if (app.composerSubmit) {
             auto routed = route_submission(
@@ -747,10 +768,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // Option-Return breaks the line, so taking it here would send a
         // draft somebody was still writing; Command-Option remains a
         // send chord because enter_sends says so in one place.
-        if (!hanabi::enter_sends(Settings::get().get_send_key(),
-                                 hanabi::keys::cmd_down(),
-                                 hanabi::keys::shift_down(),
-                                 hanabi::keys::option_down()))
+        if (!hanabi::enter_sends(Settings::get().get_send_key(), mods.cmd,
+                                 mods.shift, mods.option))
             return;
         if (!model::composer_holds_keyboard(app.keyboardClaim) ||
             !caret_in_composer(focusId))
@@ -810,12 +829,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         AppComponent::ComposerSubmission submitted;
         submitted.message =
             snapshot_composer_message(app, std::move(text), target);
-        submitted.withCmd = hanabi::keys::cmd_down();
+        submitted.withCmd = mods.cmd;
+        submitted.withShift = mods.shift;
+        submitted.withOption = mods.option;
         if (Settings::get().get_send_chords())
             submitted.chord = hanabi::send_chords::classify(
-                hanabi::keys::cmd_or_ctrl_down(),
-                hanabi::keys::shift_down(),
-                hanabi::keys::option_down());
+                mods.cmd_or_ctrl(), mods.shift, mods.option);
         auto routed = route_submission(app, std::move(submitted));
         if (routed.slash) {
             app.composerSubmit = std::move(routed.slash);
@@ -13352,6 +13371,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                         replyDraft, edit_actions::app_clipboard());
             if (st.text() != replyDraft) st.cursor_position = replyDraft.size();
         }
+        const hanabi::return_keys::Modifiers returnMods =
+            hanabi::return_keys::current();
         // Command-Shift-Return, read before the widget sees it: the text
         // area turns every Shift+Return into a newline and never calls the
         // submit listener, so this chord has nowhere else to live. The
@@ -13359,13 +13380,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (Settings::get().get_send_chords() &&
             composerFocusedLast_[static_cast<std::size_t>(paneIndex)] &&
             hanabi::keys::pressed(hanabi::keys::kEnter) &&
-            hanabi::send_chords::classify(hanabi::keys::cmd_or_ctrl_down(),
-                                          hanabi::keys::shift_down(),
-                                          hanabi::keys::option_down()) ==
+            hanabi::send_chords::classify(returnMods.cmd_or_ctrl(),
+                                          returnMods.shift,
+                                          returnMods.option) ==
                 hanabi::send_chords::Chord::OtherWay) {
             AppComponent::ComposerSubmission submitted;
             submitted.message = snapshot_composer_message(app, replyDraft, composerTarget);
             submitted.withCmd = true;
+            submitted.withShift = returnMods.shift;
+            submitted.withOption = returnMods.option;
             submitted.chord = hanabi::send_chords::Chord::OtherWay;
             app.composerSubmit = std::move(submitted);
         }
@@ -13379,13 +13402,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // for this state), which is better than a key that silently does
                 // nothing -- and it keeps the refusal to one mechanism that a
                 // script can actually reach and assert.
-                // Read on the frame Return lands, modifiers and all. The
-                // widget already breaks the line for Shift; Option has to
-                // come from here, because the widget knows nothing about it
-                // and an Option-Return used to submit.
+                // Read on the frame Return lands, modifiers and all --
+                // from the event, not a poll (return_keys.h). The widget
+                // breaks the line whenever this is false, which is what
+                // Shift and Option both need: it can only poll Shift
+                // itself, and it knows nothing about Option.
                 .with_submit_on_enter(hanabi::enter_sends(
-                    Settings::get().get_send_key(), hanabi::keys::cmd_down(),
-                    hanabi::keys::shift_down(), hanabi::keys::option_down()))
+                    Settings::get().get_send_key(), returnMods.cmd,
+                    returnMods.shift, returnMods.option))
                 .with_size(ComponentSize{percent(1.0f), pixels(kFieldH)})
                 .with_margin(Margin{})
                 .with_transparent_bg()
@@ -14672,18 +14696,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     submitted.message = snapshot_composer_message(
                         *appPtr, std::move(text),
                         appPtr->composer_target_for(paneIndex));
-                    submitted.withCmd = hanabi::keys::cmd_down();
+                    const hanabi::return_keys::Modifiers mods =
+                        hanabi::return_keys::current();
+                    submitted.withCmd = mods.cmd;
+                    submitted.withShift = mods.shift;
+                    submitted.withOption = mods.option;
                     if (Settings::get().get_send_chords())
                         submitted.chord = hanabi::send_chords::classify(
-                            hanabi::keys::cmd_or_ctrl_down(),
-                            hanabi::keys::shift_down(),
-                            hanabi::keys::option_down());
+                            mods.cmd_or_ctrl(), mods.shift, mods.option);
                     if (std::getenv("HANABI_DUMP"))
                         std::fprintf(stderr,
                                 "composer submit: chords=%d cmd=%d ctrl=%d opt=%d shift=%d chord=%d\n",
                                 Settings::get().get_send_chords() ? 1 : 0,
-                                hanabi::keys::cmd_down() ? 1 : 0, hanabi::keys::ctrl_down() ? 1 : 0,
-                                hanabi::keys::option_down() ? 1 : 0, hanabi::keys::shift_down() ? 1 : 0,
+                                mods.cmd ? 1 : 0, mods.ctrl ? 1 : 0,
+                                mods.option ? 1 : 0, mods.shift ? 1 : 0,
                                 static_cast<int>(submitted.chord));
                     appPtr->composerSubmit = std::move(submitted);
                 });

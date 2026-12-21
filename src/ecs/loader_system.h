@@ -1580,6 +1580,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             const std::string id = app.requestInterruptId;
             app.requestInterruptId.clear();
             app.interruptPending = true;
+            app.interruptInFlightId = id;
             app.interruptSettlingId = id;
             app.interruptPane = app.requestInterruptPane;
             std::shared_ptr<api::Client> c = app.client;
@@ -1591,6 +1592,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             app.interruptFuture.wait_for(std::chrono::seconds(0)) ==
                 std::future_status::ready) {
             auto r = app.interruptFuture.get();
+            const std::string id = app.interruptInFlightId;
+            app.interruptInFlightId.clear();
             app.interruptPending = false;
             // The notice row's `command` slot: an answer to something the
             // reader just did at the composer, dismissible (composer_notice.h).
@@ -1599,7 +1602,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 app.slashNoticePane = app.interruptPane;
             } else {
                 app.requestListRefresh = true;
-                app.queueRefreshOwed.insert(app.interruptSettlingId);
+                if (!id.empty()) app.queueRefreshOwed.insert(id);
             }
         }
 
@@ -2588,6 +2591,9 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     q.confirmedInput =
                         static_cast<std::uint64_t>(std::strtoull(r.value.c_str(), nullptr, 10));
                 }
+                if (auto it = app.deliverWhenQueued.find(job.sessionId);
+                    it != app.deliverWhenQueued.end())
+                    it->second.hadQueue = true;
                 api::disk_cache::outbox_remove_message_async(job.sessionId,
                                                        job.message.local_id);
                 app.outboxRetry.confirmed(job.sessionId, job.message);
@@ -2639,6 +2645,35 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 app.slashNoticePane = job.pane;
             }
             app.queueRefreshOwed.insert(job.sessionId);
+        }
+
+        // Empty Return pressed over a travelling send. Once nothing
+        // for that thread is still travelling, the press gets what it
+        // asked for -- unless its whole queue failed to land, in
+        // which case there is nothing to deliver and it mustn't
+        // become a Stop. One delivery a pass, because the interrupt
+        // slot is single; the rest stay owed.
+        for (auto it = app.deliverWhenQueued.begin();
+             it != app.deliverWhenQueued.end();) {
+            const std::string id = it->first;
+            bool travelling = false;
+            for (const auto& q : app.pendingSendQueue)
+                travelling = travelling ||
+                             (q.sessionId == id && q.outgoing && !q.confirmed);
+            if (travelling) {
+                ++it;
+                continue;
+            }
+            if (!it->second.hadQueue) {
+                it = app.deliverWhenQueued.erase(it);
+                continue;
+            }
+            if (!app.requestInterruptId.empty() || app.interruptFuture.valid())
+                break;
+            app.requestInterruptId = id;
+            app.requestInterruptPane = it->second.pane;
+            app.deliverWhenQueued.erase(it);
+            break;
         }
 
         // Skill catalogs a composer asked for.

@@ -17,7 +17,10 @@ type "second, queued"
 key ENTER
 wait_frames 6
 expect_text "1 queued"
-expect_queued t1 second, queued
+wait_until_wall 10 expect_queued t1 second, queued
+# Up only lands on the queue once the server snapshot replaced the
+# outgoing row, which settles on workers: wait by wall clock.
+wait_until_wall 10 assert_ui queued_edit_0 hidden=false
 type "my draft"
 key UP
 wait_frames 4
@@ -26,7 +29,7 @@ expect_reply_draft t1 0 second, queued
 # The turn finishes while the edit is open: the queue holds.
 mock_release_stream
 wait_frames 40
-expect_queued t1 second, queued
+wait_until_wall 10 expect_queued t1 second, queued
 key CMD+A
 type "second, rewritten"
 key ENTER
@@ -35,5 +38,5 @@ expect_text "Queued message updated"
 expect_reply_draft t1 0 my draft
 # Released, the rewritten text is what goes.
 wait_frames 40
-expect_queued t1 none
+wait_until_wall 10 expect_queued t1 none
 expect_text "second, rewritten"

@@ -491,7 +491,7 @@ const app_sources = [_][]const u8{
 // Compiled on its own with the commit hash as a define; see build_stamp.h.
 const app_stamp_source = [_][]const u8{"src/build_stamp.cpp"};
 const app_objc_sources = [_][]const u8{
-    "src/native_snooze_prompt.mm", "src/a11y_bridge.mm", "src/gpu_mem.mm", "src/menubar.mm", "src/native_capture_probe.mm", "src/native_extras.mm", "src/pointer_probe.mm", "src/resize_drive.mm", "src/pinch_bridge.mm", "src/sokol_impl.mm",
+    "src/native_snooze_prompt.mm", "src/a11y_bridge.mm", "src/gpu_mem.mm", "src/menubar.mm", "src/native_capture_probe.mm", "src/native_extras.mm", "src/pointer_probe.mm", "src/resize_drive.mm", "src/pinch_bridge.mm", "src/return_keys.mm", "src/sokol_impl.mm",
 };
 // The ObjC++ files compiled under ARC (native_menu.mm needs __weak).
 const app_arc_sources = [_][]const u8{ "src/native_menu.mm", "src/ws_socket.mm" };
@@ -534,7 +534,7 @@ const test_warnings = [_][]const u8{
 const e2e_sources = [_][]const u8{
     "src/api/agentcloud_client.cpp", "src/main.cpp",           "src/preload.cpp",
     "src/ui/font_system.cpp",        "src/native_extras.mm",   "src/pointer_probe.mm",
-    "src/pinch_bridge.mm",
+    "src/pinch_bridge.mm", "src/return_keys.mm",
     "src/ui_context.cpp",            "src/ecs/main_pane_unit.cpp", "src/ecs/sidebar_unit.cpp",
     "src/ecs/settings_unit.cpp",     "src/ecs/loader_unit.cpp",    "src/ecs/tab_bar_unit.cpp",
     "src/ecs/command_unit.cpp",      "src/ecs/companion_unit.cpp", "src/ecs/overlay_unit.cpp",

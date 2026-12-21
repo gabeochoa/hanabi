@@ -279,6 +279,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.renameOpen = false;
     app.renameSessionId.clear();
     app.requestInterruptId.clear();
+    app.interruptInFlightId.clear();
     reset(app.interruptFuture);
     app.interruptPending = false;
     app.haltSerializers.clear();
@@ -289,6 +290,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.haltMarkUnconfirmed.clear();
     app.haltRetryable.clear();
     app.interruptSettlingId.clear();
+    app.deliverWhenQueued.clear();
     app.requestRenameId.clear();
     app.renamePending = false;
     app.renameInFlightId.clear();

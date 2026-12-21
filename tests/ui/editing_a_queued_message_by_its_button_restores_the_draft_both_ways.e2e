@@ -21,6 +21,11 @@ expect_queued t1 second, queued
 type "my stashed draft"
 wait_frames 6
 
+# Edit appears only once the server snapshot replaces the outgoing
+# row, which settles on workers -- wait on wall clock, not frames,
+# because a loaded suite runs the frames out first. The queue text
+# above can't stand in for this: the outgoing row already carries it.
+wait_until_wall 10 assert_ui queued_edit_0 hidden=false
 click_ui queued_edit_0
 wait_frames 10
 expect_text "Editing this message"
@@ -41,10 +46,11 @@ wait_frames 4
 
 key ENTER
 wait_frames 20
-expect_queued t1 second, queued, edited
+wait_until_wall 10 expect_queued t1 second, queued, edited
 expect_input_text composer_reply_input "my stashed draft"
 
 # Escape puts the original back exactly as it came off the queue.
+wait_until_wall 10 assert_ui queued_edit_0 hidden=false
 click_ui queued_edit_0
 wait_frames 10
 expect_input_text composer_reply_input "second, queued, edited"
@@ -52,6 +58,6 @@ type " but abandon this"
 wait_frames 6
 key ESCAPE
 wait_frames 20
-expect_queued t1 second, queued, edited
+wait_until_wall 10 expect_queued t1 second, queued, edited
 expect_input_text composer_reply_input "my stashed draft"
 expect_no_text "Editing this message"
