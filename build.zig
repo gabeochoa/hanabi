@@ -487,6 +487,8 @@ const app_sources = [_][]const u8{
     "src/ecs/artifact_unit.cpp",    "src/ecs/memory_unit.cpp",
     "src/ecs/main_pane_popover_unit.cpp", "src/ecs/main_pane_composer_unit.cpp",
     "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
+    "src/ecs/settings_rows_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
+    "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp",
     "src/ecs/element_unit.cpp",
     // The scripted commands. Empty without the e2e define, so a shipping
     // binary carries no test vocabulary (ecs/e2e_unit.h).
@@ -546,6 +548,8 @@ const e2e_sources = [_][]const u8{
     "src/ecs/artifact_unit.cpp",     "src/ecs/memory_unit.cpp",
     "src/ecs/main_pane_popover_unit.cpp", "src/ecs/main_pane_composer_unit.cpp",
     "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
+    "src/ecs/settings_rows_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
+    "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp",
 };
 
 pub fn build(b: *std.Build) void {
