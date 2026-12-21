@@ -3590,7 +3590,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("mini_corners_" + std::to_string(st.pane)));
         }
         if (const model::ShellLeaf* leaf = shellFrame_.leaf_for_pane(app.focusedPane);
-            leaf != nullptr && !leaf->group_selected && (shellFrame_.leaves.size() > 1 || leaf->mini)) {
+            leaf != nullptr && !leaf->group_selected && Settings::get().get_pane_focus_ring() &&
+            (shellFrame_.leaves.size() > 1 || leaf->mini)) {
             const RectangleType card{static_cast<float>(leaf->rect.x), static_cast<float>(leaf->rect.y),
                                      static_cast<float>(leaf->rect.width), static_cast<float>(leaf->rect.height)};
             const float radius = leaf->mini ? theme::radius::kTile : theme::radius::kWindowFrame;
@@ -3602,8 +3603,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(8)
-                    .with_on_draw_fg([card, radius](RectangleType) {
-                        shell::draw_focus_ring(card, radius);
+                    .with_on_draw_fg([card, radius,
+                                      strength = hanabi::pane_ring_strength_ratio(
+                                          Settings::get().get_pane_ring_strength())](
+                                         RectangleType) {
+                        shell::draw_focus_ring(card, radius, strength);
                     })
                     .with_debug_name("pane_focus_ring"));
         }
@@ -4489,16 +4493,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (app == nullptr) return;
         const std::string_view tp = hanabi::links::kThreadPrefix;
         // An item opens beside its conversation, in a tab of that
-        // conversation's Companion. "Open items in" governs the destination
-        // and a stored "Open diffs in Hanabi" off still wins; Cmd-click
-        // (Ctrl in scripts) always means the browser.
+        // conversation's Companion. "Open items in" governs the destination,
+        // a stored "Open diffs in Hanabi" off and tasks-out-of-the-Companion
+        // still win for their own kind, and Cmd-click (Ctrl in scripts) always
+        // means the browser. A browser answer falls through to the tracker
+        // url below, which is the fallback a diff has always taken.
         const char entityKind =
             id.rfind(hanabi::links::kProjectPrefix, 0) == 0 ? 'P' : id[0];
         if ((entityKind == 'T' || entityKind == 'D' || entityKind == 'P') && app->client &&
             app->client->supports_graphql()) {
             const auto where = companion_container::route(
                 entityKind, Settings::get().get_open_items_in(),
-                Settings::get().get_native_diffs_choice(), hanabi::keys::cmd_or_ctrl_down());
+                Settings::get().get_native_diffs_choice(),
+                Settings::get().get_tasks_in_companion(), hanabi::keys::cmd_or_ctrl_down());
             Pane* owner = painting_pane();
             if (where != companion_container::Destination::Browser && owner != nullptr &&
                 owner->openSession) {
@@ -6029,7 +6036,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder,
                 hanabi::test_hooks::no_older_prefetch() ||
                     !pane.anchorPending.empty(),
-                pinBottom, scrollY, viewH,
+                Settings::get().get_load_earlier_automatically(), pinBottom,
+                scrollY, viewH,
                 ledgerOriginY + led.total() + led.slack_below(),
                 wantOpenBottom))
             pane.requestLoadOlder = true;

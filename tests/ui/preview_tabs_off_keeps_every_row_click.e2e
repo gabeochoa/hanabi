@@ -1,0 +1,26 @@
+# With preview tabs off in the settings file, a row click keeps its tab and
+# the next row gets a tab of its own beside it. tab_preview.e2e is the same
+# clicks with the setting at its default, where the second click reuses the
+# first tab and t1 is absent -- so this script fails if the open decision
+# stops reading the setting.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","preview_tabs":false}
+
+mouse_move 650 400
+wait_frames 10
+
+click_ui chat_row_id_t1
+wait_frames 8
+expect_tab t1 kept
+
+click_ui chat_row_id_r7
+wait_frames 8
+expect_tab t1 kept
+expect_tab r7 kept
+
+# A third click still replaces nothing.
+click_ui chat_row_id_t2
+wait_frames 8
+expect_tab t1 kept
+expect_tab r7 kept
+expect_tab t2 kept

@@ -128,13 +128,19 @@ int main(){
  CHECK(ch::earlier_state(false,false,false)==ch::Earlier::None);
  CHECK(ch::earlier_h(ch::Earlier::Load)==ch::earlier_h(ch::Earlier::Paging));
  CHECK(ch::earlier_h(ch::Earlier::None)==0);
- CHECK(!ch::should_prefetch(true,false,false,false,true,0,600,2000));
- CHECK(!ch::should_prefetch(true,false,false,false,false,0,600,500));
- CHECK(ch::should_prefetch(true,false,false,false,false,0,600,2000));
- CHECK(!ch::should_prefetch(true,false,false,false,false,1300,600,3000));
- CHECK(!ch::should_prefetch(true,true,false,false,false,0,600,2000));
- CHECK(ch::should_prefetch(true,false,false,false,true,1400,600,2000,true));
- CHECK(!ch::should_prefetch(true,false,false,false,true,0,600,500,true));
+ CHECK(!ch::should_prefetch(true,false,false,false,true,true,0,600,2000));
+ CHECK(!ch::should_prefetch(true,false,false,false,true,false,0,600,500));
+ CHECK(ch::should_prefetch(true,false,false,false,true,false,0,600,2000));
+ CHECK(!ch::should_prefetch(true,false,false,false,true,false,1300,600,3000));
+ CHECK(!ch::should_prefetch(true,true,false,false,true,false,0,600,2000));
+ CHECK(ch::should_prefetch(true,false,false,false,true,true,1400,600,2000,true));
+ CHECK(!ch::should_prefetch(true,false,false,false,true,true,0,600,500,true));
+ // Off refuses both arms -- the open and the approach to the top -- and the
+ // row the reader presses doesn't ask this function at all, so earlier_state
+ // still offers the load on exactly the thread the prefetch just declined.
+ CHECK(!ch::should_prefetch(true,false,false,false,false,false,0,600,2000));
+ CHECK(!ch::should_prefetch(true,false,false,false,false,true,1400,600,2000,true));
+ CHECK(ch::earlier_state(true,false,false)==ch::Earlier::Load);
  // The header mark: idle nothing, working the dot, the rest shared.
  using G=ecs::model::StatusGlyph;
  CHECK(ch::header_mark(G::Idle)==ch::HeaderMark::None);

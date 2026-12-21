@@ -143,11 +143,54 @@ inline Brake brake_for(const std::string& id, const api::SessionSummary* sum,
     return {};
 }
 
+// ---- The marks on a thread row --------------------------------------------
+//
+// One decision for the whole row, because drawing and the width budget have
+// to agree: a hidden pin that still reserves its 20 points truncates the
+// title for a mark nobody can see, and a drawn mark the budget didn't pay
+// for pushes the age off the card. The renderer measures with this struct
+// and then draws with the same one, so the two can't drift apart.
+//
+// The leading slot isn't in the trailing width and doesn't shrink when the
+// status mark is off. That slot is also the fold chevron on a parent and the
+// radio in a bulk selection, and the section headings align to it, so
+// removing it row by row would leave titles starting in two places.
+
+struct RowMarkChoices {
+    bool status = true;
+    bool pin = true;
+    bool muted_bell = true;
+    bool archive = true;
+    bool last_updated = true;
+    bool subagent_total = true;
+    bool working_subagents = true;
+};
+
+struct RowMarks {
+    bool status = false;
+    bool pin = false;
+    bool muted_bell = false;
+    bool archive = false;
+    bool last_updated = false;
+    // Empty when the count column shouldn't draw at all.
+    std::string subagent_label;
+    // Whether the label takes the live colour. False whenever the working
+    // half is hidden, since colour would give back what the digits withheld.
+    bool subagent_live = false;
+};
+
+inline constexpr float kRowTrailingMarkW = 20.0f;
+inline constexpr float kRowUnreadDotW = 22.0f;
+// The count column is fixed while it draws, so ages line up down the list
+// instead of chasing each row's digits.
+inline constexpr float kRowSubagentCountW = 52.0f;
+
 // ---- Sub-agent count, as the row draws it ---------------------------------
 //
-// Semantics are Puffin's (`ChildActivity.label`), deliberately, because the
-// two clients are read side by side and a row that means a different thing in
-// each is worse than a row that shows nothing:
+// Semantics are the reference's (`ChildActivity.label`), deliberately,
+// because the two clients are read side by side and a row that means a
+// different thing in each is worse than a row that shows nothing. With both
+// halves shown, which is the default:
 //
 //   no children            -> "" (the column is not drawn at all)
 //   all children live      -> "3"    in the live colour
@@ -159,10 +202,20 @@ inline Brake brake_for(const std::string& id, const api::SessionSummary* sum,
 // ambiguous between "all live" and "none live" BY DESIGN — the colour, not
 // the digits, carries that, which is what keeps the column narrow enough to
 // sit on a crowded row.
-inline std::string sub_agent_label(const api::SessionSummary& s) {
-    if (s.sub_agent_count <= 0) return "";
+//
+// One half alone has to stay honest about which half it is. The total alone
+// is always the total, in the settled colour, because a mixed row reading
+// "1" would be a count of nothing the column claims. The working count alone
+// shows only while something works: a column of zeroes says less than an
+// absent column, and it would keep the width the reader just gave back.
+inline std::string sub_agent_label(const api::SessionSummary& s,
+                                   bool show_total = true,
+                                   bool show_working = true) {
+    if (s.sub_agent_count <= 0 || (!show_total && !show_working)) return "";
     const int total = s.sub_agent_count;
-    const int live = s.sub_agent_running_count;
+    const int live = std::clamp(s.sub_agent_running_count, 0, total);
+    if (!show_total) return live > 0 ? std::to_string(live) : "";
+    if (!show_working) return std::to_string(total);
     if (live > 0 && live < total)
         return std::to_string(live) + "/" + std::to_string(total);
     return std::to_string(total);
@@ -191,6 +244,48 @@ inline std::string sub_agent_label(const api::SessionSummary& s) {
 
 inline bool sub_agents_live(const api::SessionSummary& s) {
     return s.sub_agent_count > 0 && s.sub_agent_running_count > 0;
+}
+
+// Which marks this row draws. The facts the row itself knows come in beside
+// the thread: a pin is redundant inside the pinned section, and an archived
+// parent keeps its fold rather than gaining an archive mark, which is what
+// both did before they were choices.
+[[nodiscard]] inline RowMarks row_marks(const api::SessionSummary& s,
+                                        const RowMarkChoices& choices,
+                                        bool archived, bool in_pinned_section,
+                                        bool has_children) {
+    RowMarks marks;
+    marks.status = choices.status;
+    marks.pin = choices.pin && s.starred && !in_pinned_section;
+    marks.muted_bell = choices.muted_bell && s.muted;
+    marks.archive = choices.archive && archived && !has_children;
+    marks.last_updated = choices.last_updated;
+    marks.subagent_label =
+        sub_agent_label(s, choices.subagent_total, choices.working_subagents);
+    marks.subagent_live = choices.working_subagents && sub_agents_live(s) &&
+                          !marks.subagent_label.empty();
+    return marks;
+}
+
+[[nodiscard]] inline float row_marks_count_width(const RowMarks& marks) {
+    return marks.subagent_label.empty() ? 0.0f : kRowSubagentCountW;
+}
+
+// Everything after the title, priced from the same marks the row draws. The
+// age's measured width and the two marks that aren't choices -- the thread's
+// own colour and the unread dot -- come in as facts.
+[[nodiscard]] inline float row_marks_trailing_width(const RowMarks& marks,
+                                                    float age_w,
+                                                    bool thread_colour,
+                                                    bool unread) {
+    float width = (marks.last_updated ? age_w : 0.0f) +
+                  row_marks_count_width(marks);
+    if (thread_colour) width += kRowTrailingMarkW;
+    if (unread) width += kRowUnreadDotW;
+    if (marks.pin) width += kRowTrailingMarkW;
+    if (marks.muted_bell) width += kRowTrailingMarkW;
+    if (marks.archive) width += kRowTrailingMarkW;
+    return width;
 }
 
 // ---- Smart-view membership predicates ----

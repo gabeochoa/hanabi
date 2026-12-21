@@ -885,6 +885,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                    .with_click_activation(ClickActivationMode::Press)
                    .with_roundness(0.0f)
                    .with_debug_name("subagent_row_" + child.id));
+           // The slot stays when status marks are off, as it does on a
+           // thread row: the titles in this list line up on it.
            div(ctx, mk(row.ent(), 1),
                ComponentConfig{}
                    .with_label(" ")
@@ -892,10 +894,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                    .with_transparent_bg()
                    .with_on_draw_fg(
                        [glyph = sidebar_glyph(child),
+                        show = row_mark_choices().status,
                         failed = child.tag == api::ThreadTag::Failed,
                         moment = row_moment(child, sidebar_glyph(child),
                                             child.tag == api::ThreadTag::Failed)](RectangleType rect) {
-                           draw_mark(rect, glyph, theme::chrome::sidebar(), failed, moment);
+                           if (show)
+                               draw_mark(rect, glyph, theme::chrome::sidebar(), failed, moment);
                        }));
            auto text =
                div(ctx, mk(row.ent(), 2),
@@ -2927,6 +2931,16 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
     static SidebarGlyph sidebar_glyph(const api::SessionSummary& s) {
         return ecs::model::status_glyph(s);
+    }
+
+    // The reader's row-mark choices, gathered once per row so the draw and
+    // the width budget below can't read different answers.
+    static model::RowMarkChoices row_mark_choices() {
+        const Settings& s = Settings::get();
+        return {s.get_mark_status(),          s.get_mark_pin(),
+                s.get_mark_muted_bell(),      s.get_mark_archive(),
+                s.get_mark_last_updated(),    s.get_mark_subagent_total(),
+                s.get_mark_working_subagents()};
     }
 
     static theme::Color mark_color(SidebarGlyph glyph) {
@@ -6254,8 +6268,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // click on the slot folds; a click anywhere else on the row opens
         // the thread, as ever -- the two are different targets.
         const bool hasChildren = childIndex_.count_for(s.id) > 0;
+        // One decision for the row (thread_model.h): everything below draws
+        // from `marks` and the title's width is priced from it as well.
+        const model::RowMarks marks = model::row_marks(
+            s, row_mark_choices(), archived, sectionKey == "pinned", hasChildren);
+        // A parent whose status mark is off folds with a plain chevron. The
+        // marked fold carries the mark's colour, so keeping it would give
+        // back in ink what the switch took away in shape.
         const bool wantsAttention =
-            mark != SidebarGlyph::Idle && mark != SidebarGlyph::Done;
+            marks.status && mark != SidebarGlyph::Idle && mark != SidebarGlyph::Done;
         const model::RowGlyphRole glyphRole =
             model::row_glyph_role(hasChildren, wantsAttention);
         const bool childrenOpen =
@@ -6280,6 +6301,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name((picked ? "row_selected_" : "row_select_") + s.id));
             if (troubled) hanabi::a11y::set_name(box.ent(), hanabi::bulk::row_note(outcome));
         } else if (glyphRole == model::RowGlyphRole::Status) {
+            // Off, the slot stands empty rather than going away. A parent's
+            // chevron and a bulk radio live in the same slot and the headings
+            // align to it, so a row that dropped it would start its title
+            // somewhere its neighbours don't.
             div(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
                     .with_label(" ")
@@ -6287,12 +6312,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_font_size(FontSize::Small)
                     .with_roundness(0.0f)
-                    .with_on_draw_fg([mark,
+                    .with_on_draw_fg([mark, show = marks.status,
                                       failed = s.tag == api::ThreadTag::Failed,
                                       moment = row_moment(s, mark, s.tag == api::ThreadTag::Failed)](RectangleType rect) {
-                        draw_mark(rect, mark, theme::chrome::sidebar(), failed, moment);
+                        if (show)
+                            draw_mark(rect, mark, theme::chrome::sidebar(), failed, moment);
                     })
-                    .with_debug_name("row_glyph"));
+                    .with_debug_name(marks.status ? "row_glyph" : "row_glyph_slot"));
         } else {
             const bool marked = glyphRole == model::RowGlyphRole::MarkedFold;
             const theme::Color ink = marked ? mark_color(mark)
@@ -6340,8 +6366,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (app.rowDrag.live && app.rowDrag.sessionId == s.id)
             titleColor = theme::text_secondary();
 
+        // The age has its own choice now. It rode the transcript's
+        // timestamps, which meant the only way to quieten this list was to
+        // lose the times in the conversation as well.
         const std::string age =
-            Settings::get().get_show_timestamps()
+            marks.last_updated
                 ? (s.updated_at > 0
                        ? ecs::model::sidebar_age(s.updated_at, capture_clock::inbox_now())
                        : std::string("\xe2\x80\x93"))
@@ -6349,24 +6378,16 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const float ageW = age.empty() ? 0.0f
                                        : std::ceil(theme::text_px(age.c_str(), count_font_px())) +
                                              kAhTextInset;
-        const std::string countLabel = ecs::model::sub_agent_label(s);
-        // The count column is fixed while it draws, so ages line up down
-        // the list instead of chasing each row's digits.
-        const float countW = countLabel.empty() ? 0.0f : 52.0f;
-        const bool showPin = s.starred && sectionKey != "pinned";
-        const bool showArchive = archived && childIndex_.count_for(s.id) == 0;
+        const std::string& countLabel = marks.subagent_label;
+        const float countW = model::row_marks_count_width(marks);
         // The thread's own theme mark, when the reader keeps thread
         // colours on and this thread carries an accent.
         const hanabi::session_theme::Choice threadTheme =
             Settings::get().get_thread_colours()
                 ? hanabi::session_theme::parse(Settings::get().get_session_theme(s.id))
                 : hanabi::session_theme::Choice{};
-        float trailing = ageW + countW;
-        if (!threadTheme.accent.empty()) trailing += 20.0f;
-        if (unread > 0) trailing += 22.0f;
-        if (showPin) trailing += 20.0f;
-        if (s.muted) trailing += 20.0f;
-        if (showArchive) trailing += 20.0f;
+        float trailing = model::row_marks_trailing_width(
+            marks, ageW, !threadTheme.accent.empty(), unread > 0);
         // Title wins at narrow widths: trailing marks drop before the
         // title falls under a readable floor.
         const float contentW = panelW - 8.0f - 4.0f - 8.0f;
@@ -6433,7 +6454,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(row.ent(), 98),
                 ComponentConfig{}
                     .with_label(" ")
-                    .with_size(ComponentSize{pixels(20), pixels(18)})
+                    .with_size(ComponentSize{pixels(model::kRowTrailingMarkW), pixels(18)})
                     .with_transparent_bg()
                     .with_on_draw_fg([mark](RectangleType rc) {
                         afterhours::draw_ring_segment(
@@ -6446,7 +6467,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(row.ent(), 4),
                 ComponentConfig{}
                     .with_label(" ")
-                    .with_size(ComponentSize{pixels(22), pixels(18)})
+                    .with_size(ComponentSize{pixels(model::kRowUnreadDotW), pixels(18)})
                     .with_transparent_bg()
                     .with_on_draw_fg([](RectangleType rc) {
                         afterhours::draw_ring_segment(
@@ -6458,7 +6479,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(row.ent(), mid),
                 ComponentConfig{}
                     .with_label(" ")
-                    .with_size(ComponentSize{pixels(20), pixels(18)})
+                    .with_size(ComponentSize{pixels(model::kRowTrailingMarkW), pixels(18)})
                     .with_transparent_bg()
                     .with_on_draw_fg([icon](RectangleType rc) {
                         hanabi::icons::draw_at(icon, rc.x + rc.width * 0.5f,
@@ -6467,13 +6488,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     })
                     .with_debug_name(dbg));
         };
-        if (marksFit && showPin) trailing_mark(3, "pin", "row_pin");
-        if (marksFit && s.muted) {
+        if (marksFit && marks.pin) trailing_mark(3, "pin", "row_pin");
+        if (marksFit && marks.muted_bell) {
             const std::string mid = s.id;
             auto bell = button(ctx, mk(row.ent(), 5),
                 ComponentConfig{}
                     .with_label(" ")
-                    .with_size(ComponentSize{pixels(20), pixels(18)})
+                    .with_size(ComponentSize{pixels(model::kRowTrailingMarkW), pixels(18)})
                     .with_transparent_bg()
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
@@ -6491,9 +6512,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 bellClicked = true;
             }
         }
-        if (marksFit && showArchive) trailing_mark(6, "archive", "row_archived_mark");
+        if (marksFit && marks.archive) trailing_mark(6, "archive", "row_archived_mark");
         if (marksFit && !countLabel.empty()) {
-            const bool live = ecs::model::sub_agents_live(s);
+            const bool live = marks.subagent_live;
             const float textW =
                 std::ceil(theme::text_px(countLabel.c_str(), count_font_px())) + kAhTextInset;
             spacer_x(ctx, row.ent(), 7, std::max(0.0f, countW - textW - 10.0f));

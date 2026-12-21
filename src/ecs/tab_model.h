@@ -208,6 +208,23 @@ inline void set_tab_pinned(Tab& tab, bool pinned) {
     if (pinned) tab.keptOpen = true;
 }
 
+// Commit to every tab there is, previews included. The document sweep
+// reaches a preview in a mini cell or another window, which has no tab
+// entity here; the entity sweep covers the drawn ones, and a caller opening
+// a tab next runs this first so that open's sync writes kept rather than
+// restoring the mark it found.
+inline void keep_every_tab(TabStripComponent& strip, AppComponent& app) {
+    for (auto tabId : strip.tabOrder) {
+        auto opt = afterhours::EntityHelper::getEntityForID(tabId);
+        if (opt.valid() && opt->has<Tab>()) keep_tab(opt.asE());
+    }
+    std::vector<std::string> previews;
+    for (const auto& [itemId, item] : app.layoutDocument.items)
+        if (item.preview) previews.push_back(itemId);
+    for (const std::string& itemId : previews)
+        layout_keep(app.layoutDocument, itemId);
+}
+
 // Open `id` in a tab: focus if already open, else create a new tab.
 // `keep` false means this is a PREVIEW — a sidebar row clicked once. A preview
 // REUSES the existing preview tab rather than opening another, so browsing a

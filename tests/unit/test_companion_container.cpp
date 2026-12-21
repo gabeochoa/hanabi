@@ -40,12 +40,21 @@ int main() {
 
     // Routing: the default reader gets the split pane for a diff, a stored
     // off still wins, and Cmd always means the browser.
-    CHECK(c::route('D', "split", std::nullopt, false) == c::Destination::Split);
-    CHECK(c::route('D', "split", false, false) == c::Destination::Browser);
-    CHECK(c::route('T', "split", false, false) == c::Destination::Split);
-    CHECK(c::route('D', "browser", true, false) == c::Destination::Browser);
-    CHECK(c::route('T', "overlay", std::nullopt, true) == c::Destination::Browser);
-    CHECK(c::route('T', "overlay", std::nullopt, false) == c::Destination::Overlay);
+    CHECK(c::route('D', "split", std::nullopt, true, false) == c::Destination::Split);
+    CHECK(c::route('D', "split", false, true, false) == c::Destination::Browser);
+    CHECK(c::route('T', "split", false, true, false) == c::Destination::Split);
+    CHECK(c::route('D', "browser", true, true, false) == c::Destination::Browser);
+    CHECK(c::route('T', "overlay", std::nullopt, true, true) == c::Destination::Browser);
+    CHECK(c::route('T', "overlay", std::nullopt, true, false) == c::Destination::Overlay);
+    // Tasks carry the diffs' exception and only their own: off sends a task
+    // to the browser whatever the posture, leaves diffs and projects where
+    // they were, and on doesn't overrule a browser destination.
+    CHECK(c::route('T', "split", std::nullopt, false, false) == c::Destination::Browser);
+    CHECK(c::route('T', "overlay", std::nullopt, false, false) == c::Destination::Browser);
+    CHECK(c::route('D', "split", std::nullopt, false, false) == c::Destination::Split);
+    CHECK(c::route('P', "split", std::nullopt, false, false) == c::Destination::Split);
+    CHECK(c::route('T', "browser", std::nullopt, true, false) == c::Destination::Browser);
+    CHECK(c::route('T', "split", std::nullopt, false, true) == c::Destination::Browser);
 
     CHECK(c::stage_height(0, 700, 56) == c::kStageRail + 56);
     CHECK(c::stage_height(1, 700, 56) == 350);

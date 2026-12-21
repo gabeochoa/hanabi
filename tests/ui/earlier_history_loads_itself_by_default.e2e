@@ -1,0 +1,14 @@
+# The control arm for earlier_history_waits_to_be_asked_for.e2e: the same
+# long fixture with the choice left alone. The open prefetches the whole
+# history, so by the time the reader reaches the top there is no resting row
+# left to press.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig
+
+require_thread rbig
+wait_frames 25
+key HOME
+wait_frames 25
+expect_no_ui earlier_history_load
+expect_no_text "Load earlier messages"

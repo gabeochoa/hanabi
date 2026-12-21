@@ -92,6 +92,7 @@ bool Settings::load_save_file() {
         settings_pane_ = j.value("settings_pane", settings_pane_);
         backend_endpoint_ = j.value("backend_endpoint", backend_endpoint_);
         restore_tabs_ = j.value("restore_tabs", restore_tabs_);
+        preview_tabs_ = j.value("preview_tabs", preview_tabs_);
         confirm_quit_ = j.value("confirm_quit", confirm_quit_);
         escape_stops_ = j.value("escape_stops", escape_stops_);
         inbox_triage_ = j.value("inbox_triage", inbox_triage_);
@@ -124,6 +125,10 @@ bool Settings::load_save_file() {
         assistant_text_scale_ =
             hanabi::text_zoom::sanitize(j.value("assistant_text_scale", assistant_text_scale_));
         line_spacing_ = hanabi::line_spacing::clamp(j.value("line_spacing", line_spacing_));
+        pane_focus_ring_ = j.value("pane_focus_ring", pane_focus_ring_);
+        pane_ring_strength_ = hanabi::clamp_pane_ring_strength_percent(
+            j.value("pane_ring_strength", pane_ring_strength_));
+        load_earlier_automatically_ = j.value("load_earlier_automatically", load_earlier_automatically_);
         jump_to_latest_ = j.value("jump_to_latest", jump_to_latest_);
         show_minimap_ = j.value("show_minimap", show_minimap_);
         minimap_hidden_marks_ =
@@ -165,6 +170,7 @@ bool Settings::load_save_file() {
             for (const auto& v : j["finish_watches"])
                 if (v.is_string() && !v.get<std::string>().empty())
                     finish_watches_.insert(v.get<std::string>());
+        spotlight_indexing_ = j.value("spotlight_indexing", spotlight_indexing_);
         send_usage_data_ = j.value("send_usage_data", send_usage_data_);
         export_dir_ = j.value("export_dir", export_dir_);
         sidebar_collapsed_ = j.value("sidebar_collapsed", sidebar_collapsed_);
@@ -174,6 +180,14 @@ bool Settings::load_save_file() {
         notification_sound_ =
             j.value("notification_sound", notification_sound_);
         show_timestamps_ = j.value("show_timestamps", show_timestamps_);
+        mark_status_ = j.value("mark_status", mark_status_);
+        mark_pin_ = j.value("mark_pin", mark_pin_);
+        mark_muted_bell_ = j.value("mark_muted_bell", mark_muted_bell_);
+        mark_archive_ = j.value("mark_archive", mark_archive_);
+        // Before the split the age rode show_timestamps; inherit it once.
+        mark_last_updated_ = j.value("mark_last_updated", show_timestamps_);
+        mark_subagent_total_ = j.value("mark_subagent_total", mark_subagent_total_);
+        mark_working_subagents_ = j.value("mark_working_subagents", mark_working_subagents_);
         bare_replies_ = j.value("bare_replies", bare_replies_);
         find_newest_first_ = j.value("find_newest_first", find_newest_first_);
         auto_name_threads_ = j.value("auto_name_threads", auto_name_threads_);
@@ -188,6 +202,7 @@ bool Settings::load_save_file() {
         native_diffs_chosen_ =
             j.contains("native_diff_companion") && j["native_diff_companion"].is_boolean();
         native_diffs_ = native_diffs_chosen_ && j["native_diff_companion"].get<bool>();
+        tasks_in_companion_ = j.value("tasks_in_companion", tasks_in_companion_);
         open_items_in_ = j.value("open_items_in", open_items_in_);
         if (open_items_in_ != "overlay" && open_items_in_ != "browser") open_items_in_ = "split";
         companions_json_ = j.value("companions_json", companions_json_);
@@ -493,6 +508,7 @@ void Settings::write_save_file() {
     j["settings_pane"] = settings_pane_;
     if (!backend_endpoint_.empty()) j["backend_endpoint"] = backend_endpoint_;
     j["restore_tabs"] = restore_tabs_;
+    j["preview_tabs"] = preview_tabs_;
     j["confirm_quit"] = confirm_quit_;
     j["escape_stops"] = escape_stops_;
     j["inbox_triage"] = inbox_triage_;
@@ -507,6 +523,9 @@ void Settings::write_save_file() {
     j["user_text_scale"] = user_text_scale_;
     j["assistant_text_scale"] = assistant_text_scale_;
     j["line_spacing"] = line_spacing_;
+    j["pane_focus_ring"] = pane_focus_ring_;
+    j["pane_ring_strength"] = pane_ring_strength_;
+    j["load_earlier_automatically"] = load_earlier_automatically_;
     j["jump_to_latest"] = jump_to_latest_;
     j["show_minimap"] = show_minimap_;
     j["minimap_hidden_marks"] = minimap_hidden_marks_;
@@ -534,6 +553,7 @@ void Settings::write_save_file() {
             {"updates", before_quiet_->updates}, {"chime", before_quiet_->chime},
             {"spoken", before_quiet_->spoken}};
     j["finish_watches"] = finish_watches_;
+    j["spotlight_indexing"] = spotlight_indexing_;
     j["send_usage_data"] = send_usage_data_;
     j["export_dir"] = export_dir_;
     j["sidebar_collapsed"] = sidebar_collapsed_;
@@ -542,6 +562,13 @@ void Settings::write_save_file() {
     j["auto_archive_days"] = auto_archive_days_;
     j["notification_sound"] = notification_sound_;
     j["show_timestamps"] = show_timestamps_;
+    j["mark_status"] = mark_status_;
+    j["mark_pin"] = mark_pin_;
+    j["mark_muted_bell"] = mark_muted_bell_;
+    j["mark_archive"] = mark_archive_;
+    j["mark_last_updated"] = mark_last_updated_;
+    j["mark_subagent_total"] = mark_subagent_total_;
+    j["mark_working_subagents"] = mark_working_subagents_;
     j["bare_replies"] = bare_replies_;
     j["find_newest_first"] = find_newest_first_;
     j["auto_name_threads"] = auto_name_threads_;
@@ -550,6 +577,7 @@ void Settings::write_save_file() {
     if (account_autocompact_ != 0) j["account_autocompact"] = account_autocompact_;
     j["capture_hotkey"] = capture_hotkey_enabled_;
     if (native_diffs_chosen_) j["native_diff_companion"] = native_diffs_;
+    j["tasks_in_companion"] = tasks_in_companion_;
     j["open_items_in"] = open_items_in_;
     if (!companions_json_.empty()) j["companions_json"] = companions_json_;
     j["session_grouping"] = session_grouping_;
@@ -906,6 +934,13 @@ void Settings::set_restore_tabs(bool on) {
     if (auto_save_enabled) write_save_file();
 }
 
+bool Settings::get_preview_tabs() const { return preview_tabs_; }
+void Settings::set_preview_tabs(bool on) {
+    if (on == preview_tabs_) return;
+    preview_tabs_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
 bool Settings::get_confirm_quit() const { return confirm_quit_; }
 void Settings::set_confirm_quit(bool on) {
     if (on == confirm_quit_) return;
@@ -1033,6 +1068,30 @@ void Settings::set_line_spacing(int percent) {
     const int next = hanabi::line_spacing::clamp(percent);
     if (next == line_spacing_) return;
     line_spacing_ = next;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_pane_focus_ring() const { return pane_focus_ring_; }
+void Settings::set_pane_focus_ring(bool on) {
+    if (on == pane_focus_ring_) return;
+    pane_focus_ring_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+int Settings::get_pane_ring_strength() const { return pane_ring_strength_; }
+void Settings::set_pane_ring_strength(int percent) {
+    const int next = hanabi::clamp_pane_ring_strength_percent(percent);
+    if (next == pane_ring_strength_) return;
+    pane_ring_strength_ = next;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_load_earlier_automatically() const {
+    return load_earlier_automatically_;
+}
+void Settings::set_load_earlier_automatically(bool on) {
+    if (on == load_earlier_automatically_) return;
+    load_earlier_automatically_ = on;
     if (auto_save_enabled) write_save_file();
 }
 
@@ -1190,6 +1249,13 @@ void Settings::set_finish_watch(const std::string& id, bool on) {
     if (auto_save_enabled) write_save_file();
 }
 std::set<std::string> Settings::finish_watches() const { return finish_watches_; }
+
+bool Settings::get_spotlight_indexing() const { return spotlight_indexing_; }
+void Settings::set_spotlight_indexing(bool on) {
+    if (on == spotlight_indexing_) return;
+    spotlight_indexing_ = on;
+    if (auto_save_enabled) write_save_file();
+}
 
 bool Settings::get_send_usage_data() const { return send_usage_data_; }
 void Settings::set_send_usage_data(bool on) {
@@ -1651,6 +1717,49 @@ void Settings::set_show_timestamps(bool on) {
     if (auto_save_enabled) write_save_file();
 }
 
+bool Settings::get_mark_status() const { return mark_status_; }
+void Settings::set_mark_status(bool on) {
+    if (on == mark_status_) return;
+    mark_status_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_pin() const { return mark_pin_; }
+void Settings::set_mark_pin(bool on) {
+    if (on == mark_pin_) return;
+    mark_pin_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_muted_bell() const { return mark_muted_bell_; }
+void Settings::set_mark_muted_bell(bool on) {
+    if (on == mark_muted_bell_) return;
+    mark_muted_bell_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_archive() const { return mark_archive_; }
+void Settings::set_mark_archive(bool on) {
+    if (on == mark_archive_) return;
+    mark_archive_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_last_updated() const { return mark_last_updated_; }
+void Settings::set_mark_last_updated(bool on) {
+    if (on == mark_last_updated_) return;
+    mark_last_updated_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_subagent_total() const { return mark_subagent_total_; }
+void Settings::set_mark_subagent_total(bool on) {
+    if (on == mark_subagent_total_) return;
+    mark_subagent_total_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_working_subagents() const { return mark_working_subagents_; }
+void Settings::set_mark_working_subagents(bool on) {
+    if (on == mark_working_subagents_) return;
+    mark_working_subagents_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
 bool Settings::get_bare_replies() const { return bare_replies_; }
 void Settings::set_bare_replies(bool on) {
     if (on == bare_replies_) return;
@@ -1710,6 +1819,12 @@ void Settings::set_native_diffs(bool on) {
     if (native_diffs_chosen_ && on == native_diffs_) return;
     native_diffs_ = on;
     native_diffs_chosen_ = true;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_tasks_in_companion() const { return tasks_in_companion_; }
+void Settings::set_tasks_in_companion(bool on) {
+    if (on == tasks_in_companion_) return;
+    tasks_in_companion_ = on;
     if (auto_save_enabled) write_save_file();
 }
 const std::string& Settings::get_open_items_in() const { return open_items_in_; }

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../../src/ecs/child_rows.h"
+#include "../../src/ecs/thread_model.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                          \
@@ -90,6 +91,89 @@ int main() {
     // A limit shorter than the members cuts parents AND their children.
     M::flatten_visible(members, 1, index, open, vis);
     CHECK(vis.size() == 3);  // p1, c1 (not a member within the limit), c2
+
+    // The row marks: one decision prices the title and draws the marks, so
+    // hiding one has to give its width back. The thread under test earns
+    // every mark at once -- starred outside the pinned section, muted,
+    // archived without children, and three children with one working.
+    {
+        api::SessionSummary s;
+        s.id = "marked";
+        s.starred = true;
+        s.muted = true;
+        s.sub_agent_count = 3;
+        s.sub_agent_running_count = 1;
+        const M::RowMarkChoices all;
+        const M::RowMarks on = M::row_marks(s, all, true, false, false);
+        CHECK(on.status && on.pin && on.muted_bell && on.archive && on.last_updated);
+        CHECK(on.subagent_label == "1/3" && on.subagent_live);
+        // Age 30 + count 52 + colour 20 + unread 22 + pin/bell/archive 60.
+        CHECK(M::row_marks_trailing_width(on, 30.0f, true, true) == 184.0f);
+
+        // The facts still rule where they always did: no pin inside the
+        // pinned section, and an archived parent folds instead of gaining
+        // an archive mark.
+        CHECK(!M::row_marks(s, all, true, true, false).pin);
+        CHECK(!M::row_marks(s, all, true, false, true).archive);
+        CHECK(!M::row_marks(s, all, false, false, false).archive);
+
+        // Each choice hides only its own mark, and the width follows.
+        M::RowMarkChoices c = all;
+        c.status = false;
+        CHECK(!M::row_marks(s, c, true, false, false).status);
+        c = all; c.pin = false;
+        M::RowMarks m = M::row_marks(s, c, true, false, false);
+        CHECK(!m.pin && m.muted_bell && m.archive);
+        CHECK(M::row_marks_trailing_width(m, 30.0f, true, true) == 164.0f);
+        c = all; c.muted_bell = false;
+        m = M::row_marks(s, c, true, false, false);
+        CHECK(!m.muted_bell && M::row_marks_trailing_width(m, 30.0f, true, true) == 164.0f);
+        c = all; c.archive = false;
+        m = M::row_marks(s, c, true, false, false);
+        CHECK(!m.archive && M::row_marks_trailing_width(m, 30.0f, true, true) == 164.0f);
+        c = all; c.last_updated = false;
+        m = M::row_marks(s, c, true, false, false);
+        // The measured age is passed in anyway; hiding it still frees it.
+        CHECK(!m.last_updated && M::row_marks_trailing_width(m, 30.0f, true, true) == 154.0f);
+
+        // The count's two halves. Both on is the label the row always drew;
+        // the total alone never borrows the working number or its colour,
+        // and the working count alone leaves no column of zeroes behind.
+        CHECK(M::sub_agent_label(s) == "1/3");
+        c = all; c.working_subagents = false;
+        m = M::row_marks(s, c, true, false, false);
+        CHECK(m.subagent_label == "3" && !m.subagent_live);
+        CHECK(M::row_marks_count_width(m) == M::kRowSubagentCountW);
+        c = all; c.subagent_total = false;
+        m = M::row_marks(s, c, true, false, false);
+        CHECK(m.subagent_label == "1" && m.subagent_live);
+        c.subagent_total = false; c.working_subagents = false;
+        m = M::row_marks(s, c, true, false, false);
+        CHECK(m.subagent_label.empty() && !m.subagent_live);
+        CHECK(M::row_marks_count_width(m) == 0.0f);
+        CHECK(M::row_marks_trailing_width(m, 30.0f, true, true) == 132.0f);
+
+        api::SessionSummary settled = s;
+        settled.sub_agent_running_count = 0;
+        CHECK(M::sub_agent_label(settled, true, true) == "3");
+        CHECK(!M::row_marks(settled, all, true, false, false).subagent_live);
+        CHECK(M::sub_agent_label(settled, true, false) == "3");
+        CHECK(M::sub_agent_label(settled, false, true).empty());
+        api::SessionSummary busy = s;
+        busy.sub_agent_running_count = 3;
+        CHECK(M::sub_agent_label(busy, true, true) == "3");  // never "3/3"
+        CHECK(M::row_marks(busy, all, true, false, false).subagent_live);
+        CHECK(M::sub_agent_label(busy, false, true) == "3");
+        api::SessionSummary none = s;
+        none.sub_agent_count = 0;
+        none.sub_agent_running_count = 0;
+        CHECK(M::sub_agent_label(none, true, true).empty());
+        // A wire count that disagrees with itself can't print a fraction
+        // larger than its total.
+        busy.sub_agent_running_count = 9;
+        CHECK(M::sub_agent_label(busy, true, true) == "3");
+        CHECK(M::sub_agent_label(busy, false, true) == "3");
+    }
 
     if (failures == 0) std::printf("OK\n");
     return failures == 0 ? 0 : 1;

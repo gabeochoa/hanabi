@@ -1148,6 +1148,145 @@ static void test_an_unchanged_settings_file_cannot_undo_the_app() {
     CHECK(s.get_session_theme("t-layout").empty());
 }
 
+static void test_preview_tabs_round_trips() {
+    std::printf("test_preview_tabs_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_preview_tabs());  // the long-standing behaviour
+    s.set_preview_tabs(false);
+    s.load_save_file();
+    CHECK(!s.get_preview_tabs());
+    s.set_preview_tabs(true);
+    s.load_save_file();
+    CHECK(s.get_preview_tabs());
+}
+
+static void test_row_marks_round_trip_and_the_age_inherits_timestamps() {
+    std::printf("test_row_marks_round_trip_and_the_age_inherits_timestamps\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_mark_status() && s.get_mark_pin() && s.get_mark_muted_bell() &&
+          s.get_mark_archive() && s.get_mark_last_updated() &&
+          s.get_mark_subagent_total() && s.get_mark_working_subagents());
+    s.set_mark_status(false);
+    s.set_mark_pin(false);
+    s.set_mark_muted_bell(false);
+    s.set_mark_archive(false);
+    s.set_mark_last_updated(false);
+    s.set_mark_subagent_total(false);
+    s.set_mark_working_subagents(false);
+    s.load_save_file();
+    CHECK(!s.get_mark_status() && !s.get_mark_pin() && !s.get_mark_muted_bell() &&
+          !s.get_mark_archive() && !s.get_mark_last_updated() &&
+          !s.get_mark_subagent_total() && !s.get_mark_working_subagents());
+    // One at a time back on, so a shared slot behind two getters would show.
+    s.set_mark_pin(true);
+    s.load_save_file();
+    CHECK(s.get_mark_pin() && !s.get_mark_status() && !s.get_mark_muted_bell());
+    s.set_mark_status(true);
+    s.set_mark_muted_bell(true);
+    s.set_mark_archive(true);
+    s.set_mark_last_updated(true);
+    s.set_mark_subagent_total(true);
+    s.set_mark_working_subagents(true);
+
+    // A file from before the split: times off, and no mark_last_updated key
+    // at all. The age has to stay off, or the split puts back exactly what
+    // that reader turned off.
+    s.set_show_timestamps(false);
+    {
+        std::ifstream in(s.get_settings_path());
+        std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+        const std::size_t at = text.find("\"mark_last_updated\"");
+        CHECK(at != std::string::npos);
+        const std::size_t line = text.rfind('\n', at) + 1;
+        const std::size_t end = text.find('\n', at) + 1;
+        text.erase(line, end - line);
+        std::ofstream out(s.get_settings_path(), std::ios::trunc);
+        out << text;
+    }
+    s.load_save_file();
+    CHECK(!s.get_show_timestamps());
+    CHECK(!s.get_mark_last_updated());
+    // And the split is real from here: ages on, transcript times still off.
+    s.set_mark_last_updated(true);
+    s.load_save_file();
+    CHECK(s.get_mark_last_updated() && !s.get_show_timestamps());
+    s.set_show_timestamps(true);
+}
+
+static void test_spotlight_indexing_round_trips() {
+    std::printf("test_spotlight_indexing_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_spotlight_indexing());
+    s.set_spotlight_indexing(false);
+    s.load_save_file();
+    CHECK(!s.get_spotlight_indexing());
+    s.set_spotlight_indexing(true);
+    s.load_save_file();
+    CHECK(s.get_spotlight_indexing());
+}
+
+static void test_the_pane_focus_ring_round_trips_and_clamps() {
+    std::printf("test_the_pane_focus_ring_round_trips_and_clamps\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_pane_focus_ring());
+    CHECK(s.get_pane_ring_strength() == 100);
+    s.set_pane_focus_ring(false);
+    s.set_pane_ring_strength(125);
+    s.load_save_file();
+    CHECK(!s.get_pane_focus_ring());
+    CHECK(s.get_pane_ring_strength() == 125);
+    // The setter clamps, and so does the loader: a hand-edited file can't
+    // draw a ring the token never offered.
+    s.set_pane_ring_strength(10000);
+    CHECK(s.get_pane_ring_strength() == 150);
+    {
+        std::ifstream in(s.get_settings_path());
+        std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+        const std::string from = "\"pane_ring_strength\": 150";
+        const std::size_t at = text.find(from);
+        CHECK(at != std::string::npos);
+        text.replace(at, from.size(), "\"pane_ring_strength\": 3");
+        std::ofstream out(s.get_settings_path(), std::ios::trunc);
+        out << text;
+    }
+    s.load_save_file();
+    CHECK(s.get_pane_ring_strength() == 50);
+    s.set_pane_focus_ring(true);
+    s.set_pane_ring_strength(100);
+}
+
+static void test_tasks_in_companion_round_trips() {
+    std::printf("test_tasks_in_companion_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_tasks_in_companion());
+    s.set_tasks_in_companion(false);
+    s.load_save_file();
+    CHECK(!s.get_tasks_in_companion());
+    s.set_tasks_in_companion(true);
+    s.load_save_file();
+    CHECK(s.get_tasks_in_companion());
+}
+
+static void test_load_earlier_automatically_round_trips() {
+    std::printf("test_load_earlier_automatically_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_load_earlier_automatically());
+    s.set_load_earlier_automatically(false);
+    s.load_save_file();
+    CHECK(!s.get_load_earlier_automatically());
+    s.set_load_earlier_automatically(true);
+    s.load_save_file();
+    CHECK(s.get_load_earlier_automatically());
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1158,6 +1297,12 @@ int main() {
     test_transcript_width_default_and_choice();
     test_visual_migration_moves_old_defaults_once();
     test_confirm_quit_round_trips();
+    test_preview_tabs_round_trips();
+    test_row_marks_round_trip_and_the_age_inherits_timestamps();
+    test_spotlight_indexing_round_trips();
+    test_the_pane_focus_ring_round_trips_and_clamps();
+    test_tasks_in_companion_round_trips();
+    test_load_earlier_automatically_round_trips();
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();

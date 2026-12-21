@@ -21,6 +21,7 @@
 #include <branding.h>
 #include <cctype>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -194,6 +195,11 @@ struct SyncGate {
         return true;
     }
 
+    // Forget what was synced. Turning indexing back on has to send the
+    // catalog again even when nothing in it moved, because the clear took
+    // it out of an index this gate still believes is current.
+    void reset() { *this = SyncGate{}; }
+
    private:
     std::size_t wanted_ = 0;
     std::size_t sent_ = 0;
@@ -201,6 +207,87 @@ struct SyncGate {
     bool have_wanted_ = false;
     bool have_synced_ = false;
     bool awaiting_ = false;
+    bool stopped_ = false;
+    int failures_ = 0;
+    int64_t not_before_ = 0;
+};
+
+// The switch around the gate.
+//
+// Off is a retraction rather than a pause. Stopping the sync alone would
+// leave every title already indexed readable from anywhere on the account,
+// which is the opposite of what somebody turning this off asked for, so the
+// first frame that sees it off -- including the first frame of a launch
+// whose file says off -- owes a clear, and a refused clear stays owed on the
+// same backoff a refused sync uses.
+//
+// A flip waits for whatever is in flight. The native side hands batches to
+// the index and reports later, so a delete issued beside a live sync can
+// land before the batch it was meant to retract, and a sync issued beside a
+// live clear can be wiped by it. Neither completion says which operation it
+// belonged to, so the honest order is to let the one in flight finish first.
+struct Indexing {
+    enum class Action { None, Clear, Sync };
+
+    // `wanted` is the catalog's signature, or nothing when there isn't a
+    // catalog to offer yet. Clearing doesn't need one.
+    Action step(bool enabled, std::optional<std::size_t> wanted, int64_t now,
+                SyncOutcome outcome) {
+        if (!enabled_.has_value() || *enabled_ != enabled) {
+            enabled_ = enabled;
+            gate_.reset();
+            awaiting_clear_ = false;
+            cleared_ = false;
+            stopped_ = false;
+            failures_ = 0;
+            not_before_ = 0;
+            settling_ = outcome == SyncOutcome::Indexing;
+        }
+        if (settling_) {
+            if (outcome == SyncOutcome::Indexing) return Action::None;
+            settling_ = false;
+        }
+        if (enabled) {
+            if (!wanted.has_value()) return Action::None;
+            return gate_.should_sync(*wanted, now, outcome) ? Action::Sync
+                                                            : Action::None;
+        }
+        if (awaiting_clear_) {
+            switch (outcome) {
+                case SyncOutcome::Indexing:
+                case SyncOutcome::Idle:
+                    // Idle is also what a bare developer executable reports,
+                    // where the clear was a no-op and nothing will answer.
+                    // Waiting is right either way, and it never re-issues.
+                    return Action::None;
+                case SyncOutcome::Ready:
+                case SyncOutcome::NonBundled:
+                    awaiting_clear_ = false;
+                    cleared_ = true;
+                    break;
+                case SyncOutcome::Error:
+                case SyncOutcome::PersistentError:
+                    awaiting_clear_ = false;
+                    ++failures_;
+                    if (outcome == SyncOutcome::PersistentError ||
+                        failures_ >= kRetryMaxAttempts)
+                        stopped_ = true;
+                    else
+                        not_before_ = now + retry_delay(failures_);
+                    break;
+            }
+        }
+        if (cleared_ || stopped_ || now < not_before_) return Action::None;
+        awaiting_clear_ = true;
+        return Action::Clear;
+    }
+
+   private:
+    SyncGate gate_;
+    std::optional<bool> enabled_;
+    bool settling_ = false;
+    bool awaiting_clear_ = false;
+    bool cleared_ = false;
     bool stopped_ = false;
     int failures_ = 0;
     int64_t not_before_ = 0;

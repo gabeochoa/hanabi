@@ -78,6 +78,24 @@ inline float clamp_split_ratio(float r) {
     return r;
 }
 
+// The pane focus ring's strength, as a percent. The token prices the ring
+// from 0.5 to 1.5 and defaults to 1.0 (ui/design_tokens.h
+// stroke::pane_focus_width), so the stored percent is that range with the
+// point taken out: 50 to 150, 100 by default. Both the setter and the loader
+// clamp, because a hand-edited file shouldn't be able to draw a ring the
+// token never offered.
+inline constexpr int kPaneRingStrengthMinPercent = 50;
+inline constexpr int kPaneRingStrengthMaxPercent = 150;
+inline constexpr int kPaneRingStrengthDefaultPercent = 100;
+inline int clamp_pane_ring_strength_percent(int percent) {
+    if (percent < kPaneRingStrengthMinPercent) return kPaneRingStrengthMinPercent;
+    if (percent > kPaneRingStrengthMaxPercent) return kPaneRingStrengthMaxPercent;
+    return percent;
+}
+inline double pane_ring_strength_ratio(int percent) {
+    return static_cast<double>(clamp_pane_ring_strength_percent(percent)) / 100.0;
+}
+
 }  // namespace hanabi
 
 SINGLETON_FWD(Settings)
@@ -224,6 +242,10 @@ struct Settings {
     const std::string& get_backend_endpoint() const;
     void set_backend_endpoint(const std::string& id);  // auto-persists
     bool get_restore_tabs() const;
+    // One click on a row opens a preview tab the next click can reuse.
+    // Off, every open is a kept tab. Default on.
+    bool get_preview_tabs() const;
+    void set_preview_tabs(bool on);  // auto-persists
     bool get_confirm_quit() const;
     void set_confirm_quit(bool on);
     bool get_escape_stops() const;
@@ -264,7 +286,21 @@ struct Settings {
     void set_side_text_scale(bool user, double scale);
     int get_line_spacing() const;
     void set_line_spacing(int percent);
+    // The outline on the pane that has the keyboard, and how strongly it
+    // draws (50-150 percent, 100 by default, which is the token's own
+    // strength). Drag and file-drop previews borrow the painter but not
+    // this choice: they say where something would land, not where the
+    // keyboard is, and turning the ring off shouldn't take that sign away.
+    bool get_pane_focus_ring() const;
+    void set_pane_focus_ring(bool on);  // auto-persists
+    int get_pane_ring_strength() const;
+    void set_pane_ring_strength(int percent);  // clamped; auto-persists
     void set_restore_tabs(bool on);  // auto-persists
+    // Whether earlier history loads itself, on open and again near the
+    // top. Off leaves the resting "Load earlier messages" row to do it
+    // when the reader asks. Default on.
+    bool get_load_earlier_automatically() const;
+    void set_load_earlier_automatically(bool on);  // auto-persists
     bool get_jump_to_latest() const;
     void set_jump_to_latest(bool on);  // auto-persists
     bool get_show_minimap() const;
@@ -314,6 +350,11 @@ struct Settings {
     bool finish_watch(const std::string& id) const;
     void set_finish_watch(const std::string& id, bool on);
     std::set<std::string> finish_watches() const;
+    // Whether thread titles go into the system-wide Spotlight index.
+    // Off stops the sync and clears what this app already put there, the
+    // standing new-conversation result included. Default on.
+    bool get_spotlight_indexing() const;
+    void set_spotlight_indexing(bool on);  // auto-persists
     bool get_send_usage_data() const;
     void set_send_usage_data(bool on);  // auto-persists
     // ── Export destination (Settings -> Data -> Export) ─────────────────
@@ -560,6 +601,26 @@ struct Settings {
     bool get_show_timestamps() const;
     void set_show_timestamps(bool on);  // auto-persists
 
+    // The marks a sidebar thread row may draw, one choice each. All on by
+    // default, which is the row as it has always read. Last updated used to
+    // ride show_timestamps, so a file written before the split gives the new
+    // key that key's answer rather than putting ages back on a list whose
+    // reader had turned times off. This Mac only; auto-persist.
+    bool get_mark_status() const;
+    void set_mark_status(bool on);
+    bool get_mark_pin() const;
+    void set_mark_pin(bool on);
+    bool get_mark_muted_bell() const;
+    void set_mark_muted_bell(bool on);
+    bool get_mark_archive() const;
+    void set_mark_archive(bool on);
+    bool get_mark_last_updated() const;
+    void set_mark_last_updated(bool on);
+    bool get_mark_subagent_total() const;
+    void set_mark_subagent_total(bool on);
+    bool get_mark_working_subagents() const;
+    void set_mark_working_subagents(bool on);
+
     // Agent replies without bubbles. Off fresh, the way the reference has
     // it; on, a reply takes the whole column as bare text.
     bool get_bare_replies() const;
@@ -613,6 +674,12 @@ struct Settings {
     // "Open items in": "split" (default), "overlay" or "browser". And the
     // Companions themselves, one record per conversation, as the JSON
     // ecs/companion_container.h writes -- Settings owns only the bytes.
+    // Whether a task may open in the Companion at all, the same exception
+    // a stored diffs-off already is. Off sends tasks to the browser; on
+    // doesn't overrule "open items in: browser", which stays a real
+    // destination for everything. Default on.
+    bool get_tasks_in_companion() const;
+    void set_tasks_in_companion(bool on);  // auto-persists
     const std::string& get_open_items_in() const;
     void set_open_items_in(std::string where);
     const std::string& get_companions_json() const;
@@ -787,6 +854,7 @@ struct Settings {
     std::string settings_pane_ = "general";
     std::string backend_endpoint_;
     bool restore_tabs_ = true;
+    bool preview_tabs_ = true;
     bool confirm_quit_ = true;
     bool escape_stops_ = false;
     bool inbox_triage_ = false;
@@ -799,6 +867,9 @@ struct Settings {
     std::map<std::string, bool> triage_enabled_;
     double text_scale_ = 1.0;
     int line_spacing_ = 100;
+    bool pane_focus_ring_ = true;
+    int pane_ring_strength_ = hanabi::kPaneRingStrengthDefaultPercent;
+    bool load_earlier_automatically_ = true;
     bool jump_to_latest_ = true;
     bool show_minimap_ = true;
     std::string minimap_hidden_marks_;
@@ -827,6 +898,7 @@ struct Settings {
     hanabi::notification_prefs::Prefs notification_prefs() const;
     void store_notification_prefs(const hanabi::notification_prefs::Prefs& p);
     void forget_quiet_snapshot() { before_quiet_.reset(); }
+    bool spotlight_indexing_ = true;
     bool send_usage_data_ = true;
     std::string export_dir_;  // empty = the built-in default
     bool sidebar_collapsed_ = false;
@@ -879,6 +951,13 @@ struct Settings {
     int auto_archive_days_ = 5;
     bool notification_sound_ = true;
     bool show_timestamps_ = true;
+    bool mark_status_ = true;
+    bool mark_pin_ = true;
+    bool mark_muted_bell_ = true;
+    bool mark_archive_ = true;
+    bool mark_last_updated_ = true;
+    bool mark_subagent_total_ = true;
+    bool mark_working_subagents_ = true;
     bool bare_replies_ = false;
     bool find_newest_first_ = false;
     bool auto_name_threads_ = true;
@@ -891,6 +970,7 @@ struct Settings {
     bool capture_hotkey_enabled_ = false;
     bool native_diffs_ = false;
     bool native_diffs_chosen_ = false;
+    bool tasks_in_companion_ = true;
     std::string open_items_in_ = "split";
     std::string companions_json_;
     std::string session_grouping_ = "status";  // fresh; an existing file without the key reads "space"
