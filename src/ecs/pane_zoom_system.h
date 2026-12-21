@@ -245,11 +245,17 @@ struct PaneZoomSystem : afterhours::System<AppComponent> {
             return;
         }
 
-        // Trim first, every frame. Closing the zoomed pane, deleting its
-        // Multiplex or importing another layout all land here, and the
-        // reader ends up on the nearest level that still exists.
+        // Trim first, every frame a zoom stands. Closing the zoomed pane,
+        // deleting its Multiplex or importing another layout all land here,
+        // and the reader ends up on the nearest level that still exists. An
+        // unzoomed window isn't this system's to touch, though trimming an
+        // empty path still names the live window in it: that bookkeeping
+        // ran the focus repair below, which moved the keyboard off the
+        // strip an imported layout had focused and into a Multiplex cell.
+        // Nobody noticed while the pinch shipped off.
         if (const M::PaneZoomPath trimmed =
                 M::pane_zoom_trim(app.paneZoom.path, app.layoutDocument);
+            !app.paneZoom.path.nodes.empty() &&
             !(trimmed == app.paneZoom.path)) {
             app.paneZoom.path = trimmed;
             Settings::get().set_pane_zoom_path(M::pane_zoom_encode(trimmed));
