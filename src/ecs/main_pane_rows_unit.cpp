@@ -2787,6 +2787,10 @@ void MainPaneSystem::render_element_row(UIContext<InputAction>& ctx, Entity& par
                 .with_debug_name("element_statusdot_label"));
         return;
     }
+    if (const std::string table = element_table_markdown(m); !table.empty()) {
+        render_rich_body(ctx, body.ent(), table, textW);
+        return;
+    }
     render_ask_wrapped(ctx, body.ent(), 1, body_text,
                        ask_wrap_lines(body_text, textW), textW, line_pitch(),
                        theme::text_primary(), "element_line",

@@ -42,7 +42,7 @@ int main() {
     // Nodes and skills shed their unit at the same rung.
     CHECK(S::nodes_chip_label(2, full) == "2 nodes");
     CHECK(S::nodes_chip_label(1, full) == "1 node");
-    CHECK(S::nodes_chip_label(0, full) == "0 nodes");
+    CHECK(S::nodes_chip_label(0, full) == "Nodes\xe2\x80\xa6");
     CHECK(S::nodes_chip_label(2, counts) == "2");
     CHECK(S::skills_chip_label(8, full) == "8 skills");
     CHECK(S::skills_chip_label(1, full) == "1 skill");

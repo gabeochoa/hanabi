@@ -14,7 +14,7 @@
 # env: HANABI_ELEMENTS_DEMO=1 HANABI_OPEN=relements
 
 require_thread relements
-expect_text_drawn "| C | ok | 0s |" within=60
+expect_text_drawn "Shard health" within=60
 
 # Export to Clipboard from the thread's row: the whole conversation as
 # loaded, every row through body_of, no trailing trim -- exact bytes.
@@ -45,7 +45,7 @@ expect_clipboard_escaped "# shard health table\n\n### **You**\n\nshow me the sha
 # same bytes per row, trimmed of the trailing blank line as every Copy Turn
 # is.
 reset_clipboard_probe
-right_click_text "| C | ok | 0s |"
+right_click_text "Shard health"
 wait_frames 6
 expect_text "Copy Turn"
 click_text "Copy Turn"
@@ -65,7 +65,7 @@ expect_clipboard "Quote the query as ```sql ... ``` in the doc; **these ticks an
 # Copy Message from a body line of the table copies the whole rev-2
 # projection, not rev 1 and not the one line.
 reset_clipboard_probe
-right_click_text "| A | ok | 0s |"
+right_click_text "Shard health"
 wait_frames 6
 click_text "Copy Message"
 wait_frames 6

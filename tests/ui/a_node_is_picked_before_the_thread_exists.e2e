@@ -50,7 +50,7 @@ expect_no_text "Only you"
 # The new thread was born with the node, and its chip counts it; the picker
 # names it.
 expect_text "1 node"
-expect_no_text "0 nodes"
+expect_no_text "Nodes…"
 click_ui composer_nodes
 wait_frames 12
 expect_text "boulder.local"
@@ -61,10 +61,10 @@ wait_frames 6
 # The row, by its session -- the title is drawn ellipsised at this width.
 click_ui chat_row_id_t2
 wait_frames 12
-expect_text "0 nodes"
+expect_text "Nodes…"
 click_ui composer_nodes
 wait_frames 12
 click_ui node_row_1
 wait_frames 30
 expect_text "1 node"
-expect_no_text "0 nodes"
+expect_no_text "Nodes…"

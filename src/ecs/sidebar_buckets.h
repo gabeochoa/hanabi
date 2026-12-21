@@ -730,6 +730,7 @@ class SidebarBuckets {
                                  : shelf == "pinned"    ? "Pinned"
                                                         : "Automations");
             s.members = rows;
+            s.headerless = shelf == "archived" && rows.empty();
             s.archived = shelf == "archived";
             if (shelf == "archived") {
                 s.page = kArchivedPage;

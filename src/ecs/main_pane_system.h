@@ -7091,6 +7091,41 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                    ? std::string()
                    : m.text;
     }
+    // A projection-only std/Table is still a table. The server's text
+    // projection omits markdown's separator row, so add that one row and
+    // let the transcript table renderer do the rest. Notes and other
+    // projections stay literal; export still reads the original bytes.
+    static std::string element_table_markdown(const api::Message& m) {
+        if (m.element().element != "std/Table") return {};
+        std::vector<std::string> lines;
+        std::size_t at = 0;
+        const std::string body = element_body(m);
+        while (at <= body.size()) {
+            const std::size_t end = body.find('\n', at);
+            std::string line = body.substr(at, end == std::string::npos ? std::string::npos : end - at);
+            while (!line.empty() && (line.back() == ' ' || line.back() == '\r')) line.pop_back();
+            const std::size_t first = line.find_first_not_of(' ');
+            if (first != std::string::npos) lines.push_back(line.substr(first));
+            if (end == std::string::npos) break;
+            at = end + 1;
+        }
+        if (lines.size() < 2) return {};
+        std::size_t cells = 0;
+        for (const std::string& line : lines) {
+            if (line.front() != '|' || line.back() != '|') return {};
+            const std::size_t n = static_cast<std::size_t>(std::count(line.begin(), line.end(), '|')) - 1;
+            if (n == 0 || (cells != 0 && n != cells)) return {};
+            cells = n;
+        }
+        if (!is_table_separator(lines[1])) {
+            std::string sep = "|";
+            for (std::size_t i = 0; i < cells; ++i) sep += " --- |";
+            lines.insert(lines.begin() + 1, sep);
+        }
+        std::string out;
+        for (const std::string& line : lines) { if (!out.empty()) out += '\n'; out += line; }
+        return out;
+    }
     // The fence chart entry for an element Chart's plot, when its data
     // parsed (api/element_chart.h carried it as fence JSON).
     static std::shared_ptr<const ChartEntry> element_chart_entry(const api::Message& m) {
@@ -7153,6 +7188,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         float h = event_row_height() + kElementBodyGap + kThinkingPadBot;
         if (const auto ce = element_chart_entry(m)) return h + chart_block_h(*ce->parse.spec);
+        if (const std::string table = element_table_markdown(m); !table.empty())
+            return h + rich_body_h(table, element_text_w(colW));
         const int lines = ask_wrap_lines(element_body(m), element_text_w(colW));
         return h + (lines > 0 ? prose_h(lines) : 0.0f);
     }

@@ -1,5 +1,5 @@
-# A model-emitted element is a row that says what it is and shows its text
-# projection, literally.
+# A model-emitted element says what it is. Tables draw as tables;
+# other projections stay literal.
 #
 # `element_emitted` was in neither the silent list nor the rendered arms, so
 # every element a session emitted drew as an "unknown event" row naming the
@@ -26,12 +26,12 @@ require_thread relements
 # rev-1 body is nowhere (one row, not two).
 expect_text "Shard health"
 expect_no_text "pinned · std/Table · rev 2"
-expect_text_drawn "| C | ok | 0s |" within=60
-expect_text "| A | ok | 0s |"
-expect_text "| B | ok | 1s |"
-expect_no_text "| B | ok | 3s |"
-# The pipes are drawn as pipes: no markdown table pass runs over an element.
-expect_text "| shard | status | lag |"
+expect_text "shard"
+expect_text "status"
+expect_text "lag"
+expect_text "C"
+expect_no_text "| C | ok | 0s |"
+expect_no_text "| shard | status | lag |"
 
 # E8: no title -> the registry key is the heading; inline at rev 1 -> no
 # provenance line at all for this row.

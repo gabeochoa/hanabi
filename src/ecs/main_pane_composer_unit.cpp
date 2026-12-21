@@ -553,6 +553,17 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                        : (tbServing && !tbServing->requested.empty()
                               ? tbServing->requested
                               : Settings::get().get_default_model()));
+    if (targetKickoff && app.modelMenu.request_if_stale(
+                             app.client, std::chrono::steady_clock::now())) {
+        std::shared_ptr<api::Client> c = app.client;
+        app.modelMenu.launched(c, std::async(std::launch::async,
+                                             [c] { return c->model_menu(); }));
+    }
+    if (targetKickoff && Settings::get().get_default_model() == "default") {
+        const std::string harness = app.newThreadHarness.empty() ? "native" : app.newThreadHarness;
+        const std::string resolved = app.modelMenu.resolved_model(harness, "");
+        if (!resolved.empty()) tbModelName = hanabi::models::display_name(resolved);
+    }
     std::string tbModelFull = tbModelName;
     // The effort somebody chose, and nothing when nobody did. An existing
     // thread with no pin used to borrow the server's default here, so the
@@ -601,12 +612,6 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                            tbSession->goal->phase != api::GoalPhase::Cleared;
     const bool tbShowPlan =
         tbSettings.get_chip_plan() && (tbHasPlan || tbHasGoal);
-    if (capsule && app.modelMenu.request_if_stale(
-                       app.client, std::chrono::steady_clock::now())) {
-        std::shared_ptr<api::Client> c = app.client;
-        app.modelMenu.launched(c, std::async(std::launch::async,
-                                             [c] { return c->model_menu(); }));
-    }
     const std::string launchFolderLabel = [&] {
         for (const auto& f : app.webFolders.folders)
             if (f.id == app.newThreadFolderId) return f.name;
@@ -620,12 +625,6 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         : app.newThreadSensitiveAsk ? "Ask to switch" : "Standard";
     const bool tbShowFolder = capsule && !app.webFolders.folders.empty();
     const bool tbShowMode = capsule && app.sensitiveGate == AppComponent::Gate::Admitted;
-    if (capsule && Settings::get().get_default_model() == "default") {
-        std::string harness = app.newThreadHarness;
-        if (harness.empty()) harness = "native";
-        const std::string resolved = app.modelMenu.resolved_model(harness, "");
-        if (!resolved.empty()) tbModelName = hanabi::models::display_name(resolved);
-    }
     const std::string launchModelLabel = tbModelName;
     int launchEffortFilled = 0;
     int launchEffortTotal = 0;
@@ -656,8 +655,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     if (tbSettings.get_chip_context() && canSend && tbSession) {
         const api::ContextUsage& usage = tbSession->context;
         tbContextCounted = usage.counted();
-        tbContextTok = tbContextCounted ? usage.used_tokens
-                                        : strip_facts(*tbSession, ownPane.transcriptMutation.revision).tokens;
+        // No server reading, no context chip. A chars/4 estimate made
+        // every mock and old thread claim "~80 tokens" beside the model,
+        // which isn't a context reading at all.
+        tbContextTok = tbContextCounted ? usage.used_tokens : 0;
         tbContextBudget = usage.has_denominator()
                               ? usage.budget_tokens
                               : app.configuredContextBudget;
@@ -670,9 +671,12 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             tbContextLabel += " tokens";
             tbContextPlain = tbContextLabel;
             if (usage.stale) tbContextLabel += " \xc2\xb7 stale";
+        } else if (tbContextBudget > 0) {
+            tbContextLabel = "0 / " + fmtutil::compact_count(tbContextBudget) + " tokens";
+            tbContextPlain = tbContextLabel;
         }
     }
-    const bool tbShowContext = tbContextTok > 0;
+    const bool tbShowContext = tbContextTok > 0 || tbContextBudget > 0;
     // A popover needs its chip as an anchor. Hiding the chip, or moving
     // to a conversation that has no such chip, closes a panel a command
     // may have opened rather than leaving a flag for Escape to eat.
@@ -1252,7 +1256,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         const bool counted = tbContextCounted;
         const int64_t tok = tbContextTok;
         const int64_t budget = tbContextBudget;
-        if (tok > 0) {
+        if (tok > 0 || budget > 0) {
             const std::string& label =
                 stripPlan.rung == 0 ? tbContextLabel : tbContextPlain;
             // Puffin's order, left to right: the track first, then the

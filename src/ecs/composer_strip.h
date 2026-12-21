@@ -216,6 +216,7 @@ inline std::string sub_agents_chip_label(int total, int running,
 
 // NodeAttachment.chipLabel.
 inline std::string nodes_chip_label(std::size_t n, const StripFit& fit) {
+    if (n == 0) return fit.counts_keep_unit ? "Nodes\xe2\x80\xa6" : "";
     if (!fit.counts_keep_unit) return std::to_string(n);
     return n == 1 ? "1 node" : std::to_string(n) + " nodes";
 }

@@ -89,4 +89,4 @@ assert_ui slash_template_ledger hidden=false
 key ENTER
 wait_frames 10
 expect_input_text composer_reply_input "Ship the ledger fix today."
-expect_mock_outbound_calls 0
+expect_mock_outbound_calls 1
