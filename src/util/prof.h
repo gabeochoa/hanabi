@@ -28,6 +28,7 @@
 // ---------------------------------------------------------------------------
 
 #include <mach-o/dyld.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -70,6 +71,21 @@ inline unsigned long long cpu_nanos() {
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
     return static_cast<unsigned long long>(ts.tv_sec) * 1000000000ULL +
            static_cast<unsigned long long>(ts.tv_nsec);
+}
+
+// Every thread's CPU, for the one question the thread clock can't
+// answer: what the process costs while it sits there. The smoke's
+// workers held an idle window at most of a core while the frame
+// thread read a few percent, and a diagnostic with only the thread
+// clock called that fast.
+inline unsigned long long process_cpu_nanos() {
+    struct rusage r {};
+    getrusage(RUSAGE_SELF, &r);
+    const auto ns = [](const struct timeval& t) {
+        return static_cast<unsigned long long>(t.tv_sec) * 1000000000ULL +
+               static_cast<unsigned long long>(t.tv_usec) * 1000ULL;
+    };
+    return ns(r.ru_utime) + ns(r.ru_stime);
 }
 
 struct Entry {

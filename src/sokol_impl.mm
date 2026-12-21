@@ -674,11 +674,7 @@ Pipeline& pipeline() {
     return p;
 }
 
-bool build_pipeline() {
-    Pipeline& p = pipeline();
-    if (p.ready) return true;
-    if (p.failed || !sg_isvalid()) return false;
-    static constexpr const char* kVertex = R"MSL(
+constexpr const char* kVertex = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct VsOut { float4 pos [[position]]; float2 uv; };
@@ -690,6 +686,47 @@ vertex VsOut _main(uint vid [[vertex_id]]) {
   return o;
 }
 )MSL";
+bool build_pipeline_for(Pipeline& p, const char* fragment,
+                        std::size_t uniform_size, const char* shader_label,
+                        const char* pipeline_label, const char* tag,
+                        const char* what) {
+    sg_shader_desc sd{};
+    sd.vertex_func.source = kVertex;
+    sd.fragment_func.source = fragment;
+    sd.uniform_blocks[0].stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.uniform_blocks[0].size = uniform_size;
+    sd.uniform_blocks[0].msl_buffer_n = 0;
+    sd.label = shader_label;
+    p.shader = sg_make_shader(&sd);
+    if (sg_query_shader_state(p.shader) != SG_RESOURCESTATE_VALID) {
+        p.failed = true;
+        std::fprintf(stderr, "[%s] %s shader wouldn't compile; "
+                             "the CPU field keeps the backdrop\n", tag, what);
+        return false;
+    }
+    sg_pipeline_desc pd{};
+    pd.shader = p.shader;
+    pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+    pd.colors[0].pixel_format = SG_PIXELFORMAT_RGBA8;
+    pd.depth.pixel_format = SG_PIXELFORMAT_NONE;
+    pd.sample_count = 1;
+    pd.label = pipeline_label;
+    p.pip = sg_make_pipeline(&pd);
+    if (sg_query_pipeline_state(p.pip) != SG_RESOURCESTATE_VALID) {
+        p.failed = true;
+        std::fprintf(stderr, "[%s] %s pipeline wouldn't build; "
+                             "the CPU field keeps the backdrop\n", tag, what);
+        return false;
+    }
+    p.ready = true;
+    p.stats.compiled = true;
+    return true;
+}
+
+bool build_pipeline() {
+    Pipeline& p = pipeline();
+    if (p.ready) return true;
+    if (p.failed || !sg_isvalid()) return false;
     // One backing pixel of the lamp. The constants are the reference's
     // own, by way of fields::lava: 420x640 cells, the 0.40 everyday
     // ceiling on the lit colour, and the composited pixel capped so
@@ -792,37 +829,172 @@ fragment float4 _main(FsIn in [[stage_in]], constant Params &p [[buffer(0)]]) {
   return float4(clamp(effective, 0.0f, 1.0f), 1.0f);
 }
 )MSL";
-    sg_shader_desc sd{};
-    sd.vertex_func.source = kVertex;
-    sd.fragment_func.source = kFragment;
-    sd.uniform_blocks[0].stage = SG_SHADERSTAGE_FRAGMENT;
-    sd.uniform_blocks[0].size = sizeof(Params);
-    sd.uniform_blocks[0].msl_buffer_n = 0;
-    sd.label = "hanabi-lava-shader";
-    p.shader = sg_make_shader(&sd);
-    if (sg_query_shader_state(p.shader) != SG_RESOURCESTATE_VALID) {
-        p.failed = true;
-        std::fprintf(stderr, "[lava-gpu] the lamp's shader wouldn't compile; "
-                             "the CPU field keeps the backdrop\n");
-        return false;
+    return build_pipeline_for(p, kFragment, sizeof(Params),
+                              "hanabi-lava-shader", "hanabi-lava-pipeline",
+                              "lava-gpu", "the lamp's");
+}
+
+// The smoke's pipeline, beside the lamp's. The fragment body is
+// smoke::field (src/ui/smoke.h) term for term in floats, where the CPU
+// evaluator uses doubles; the lights, cells and bounds are the same
+// constants, and the turn arrives in the uniform block because that's
+// the one term a float clock would have ruined.
+Pipeline& smoke_pipeline() {
+    static Pipeline p;
+    return p;
+}
+
+bool build_smoke_pipeline() {
+    Pipeline& p = smoke_pipeline();
+    if (p.ready) return true;
+    if (p.failed || !sg_isvalid()) return false;
+    static constexpr const char* kFragment = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct FsIn { float4 pos [[position]]; float2 uv; };
+struct Params {
+  float4 window;
+  float4 canvas;
+  float4 accent;
+  float4 foreground;
+  float4 muted;
+};
+static float smooth01(float a, float b, float v) {
+  float t = clamp((v - a) / (b - a), 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+static float hash2(float2 p) {
+  float qx = fract(p.x * 0.1031f), qy = fract(p.y * 0.1030f);
+  float qz = fract(p.x * 0.0973f);
+  float d = qx * (qy + 33.33f) + qy * (qz + 33.33f) + qz * (qx + 33.33f);
+  qx += d; qy += d; qz += d;
+  return fract((qx + qy) * qz);
+}
+static float noise2(float2 p) {
+  float2 i = floor(p);
+  float2 f = fract(p);
+  float2 w = f * f * (3.0f - 2.0f * f);
+  float a = hash2(i), b = hash2(i + float2(1.0f, 0.0f));
+  float c = hash2(i + float2(0.0f, 1.0f)), d = hash2(i + float2(1.0f, 1.0f));
+  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+}
+static float fbm(float2 p, int octaves) {
+  float sum = 0.0f, amplitude = 0.5f;
+  for (int o = 0; o < octaves; ++o) {
+    sum += amplitude * noise2(p);
+    p = float2(p.x * 2.07f + 13.0f, p.y * 2.07f + 7.0f);
+    amplitude *= 0.5f;
+  }
+  return sum;
+}
+static float2 warp2(float2 p) {
+  return float2(fbm(p, 4) - 0.5f, fbm(p + float2(5.2f, 1.3f), 4) - 0.5f);
+}
+static float density(float2 g, float turn) {
+  float2 drift = float2(1700.0f * sin(turn), -660.0f * cos(turn));
+  float2 moved = g + drift;
+  float2 p = float2(moved.x / 340.0f / 1.4f, moved.y / 340.0f);
+  float2 breath = float2(sin(turn * 2.0f + 1.0f), cos(turn * 2.0f));
+  float2 q = warp2(p + breath * 0.7f);
+  float2 r = warp2(p + q * 2.4f + float2(1.7f, 9.2f) +
+                   float2(breath.y, breath.x) * 0.4f);
+  return smooth01(0.30f, 0.80f, fbm(p + r * 2.4f, 5));
+}
+constant float2 kCell[3] = {float2(760.0f, 520.0f), float2(640.0f, 700.0f),
+                            float2(900.0f, 600.0f)};
+constant float2 kRoam[3] = {float2(220.0f, 140.0f), float2(180.0f, 220.0f),
+                            float2(260.0f, 160.0f)};
+constant float2 kCycles[3] = {float2(25.0f, 19.0f), float2(20.0f, 29.0f),
+                              float2(16.0f, 23.0f)};
+struct Light { float2 wander; float2 velocity; };
+static Light lightAt(int l, float turn) {
+  float seed = float(l) * 2.1f;
+  float2 cycles = kCycles[l];
+  float2 phase = float2(turn * cycles.x + seed, turn * cycles.y + seed * 1.7f);
+  float2 roam = kRoam[l];
+  float kTurnPerS = 2.0f * 6.2832f / 1200.0f;
+  Light out;
+  out.wander = float2(roam.x * sin(phase.x), roam.y * cos(phase.y));
+  out.velocity = float2(roam.x * cycles.x * cos(phase.x) * kTurnPerS,
+                        roam.y * cycles.y * -sin(phase.y) * kTurnPerS);
+  return out;
+}
+static float2 nearestCell(float2 g, int l, Light s) {
+  float2 cell = kCell[l];
+  return float2(floor((g.x - s.wander.x) / cell.x - 0.5f) + 0.5f,
+                floor((g.y - s.wander.y) / cell.y - 0.5f) + 0.5f);
+}
+static float glow(float2 g, int l, Light s) {
+  float2 cell = kCell[l];
+  float2 near = nearestCell(g, l, s);
+  float out = 0.0f;
+  for (int j = 0; j < 2; ++j)
+    for (int i = 0; i < 2; ++i) {
+      float2 local = g - (float2(near.x + float(i), near.y + float(j)) * cell +
+                          s.wander);
+      out += exp(-(local.x * local.x + local.y * local.y) /
+                 (360.0f * 360.0f) * 1.65f);
     }
-    sg_pipeline_desc pd{};
-    pd.shader = p.shader;
-    pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
-    pd.colors[0].pixel_format = SG_PIXELFORMAT_RGBA8;
-    pd.depth.pixel_format = SG_PIXELFORMAT_NONE;
-    pd.sample_count = 1;
-    pd.label = "hanabi-lava-pipeline";
-    p.pip = sg_make_pipeline(&pd);
-    if (sg_query_pipeline_state(p.pip) != SG_RESOURCESTATE_VALID) {
-        p.failed = true;
-        std::fprintf(stderr, "[lava-gpu] the lamp's pipeline wouldn't build; "
-                             "the CPU field keeps the backdrop\n");
-        return false;
+  return out;
+}
+static float2 flow(float2 g, int l, float turn) {
+  Light s = lightAt(l, turn);
+  float2 cell = kCell[l];
+  float2 near = nearestCell(g, l, s);
+  float2 out = float2(0.0f);
+  float speed = length(s.velocity);
+  for (int j = 0; j < 2; ++j)
+    for (int i = 0; i < 2; ++i) {
+      float2 r = g - (float2(near.x + float(i), near.y + float(j)) * cell +
+                      s.wander);
+      float w = exp(-(r.x * r.x + r.y * r.y) / (240.0f * 240.0f));
+      float2 spin = float2(-r.y / 240.0f * speed * 1.4f,
+                           r.x / 240.0f * speed * 1.4f);
+      out += (s.velocity * 2.0f + spin) * w;
     }
-    p.ready = true;
-    p.stats.compiled = true;
-    return true;
+  return out;
+}
+static float3 bounded(float3 ground, float3 inkIn) {
+  float kCeiling = 0.40f, kTint = 0.75f;
+  float3 g = clamp(ground, 0.0f, 1.0f);
+  float3 i = max(inkIn, float3(0.0f));
+  float peak = max(i.r, max(i.g, i.b));
+  if (peak > kCeiling) { i *= kCeiling / peak; peak = kCeiling; }
+  float3 hue = peak > 1e-5f ? i / peak : g;
+  float luma = 0.2126f * g.r + 0.7152f * g.g + 0.0722f * g.b;
+  float light = smooth01(0.35f, 0.65f, luma);
+  float k = peak * (1.0f + (kTint - 1.0f) * light);
+  float3 away = (hue - g) * k;
+  float top = max(g.r, max(g.g, g.b));
+  float cap = max(kCeiling, top * (1.0f + kCeiling));
+  float fit = min(1.0f, min((cap - g.r) / max(away.r, 1e-5f),
+                        min((cap - g.g) / max(away.g, 1e-5f),
+                            (cap - g.b) / max(away.b, 1e-5f))));
+  return g + away * fit;
+}
+fragment float4 _main(FsIn in [[stage_in]], constant Params &p [[buffer(0)]]) {
+  // The target is the CPU field's own grid, so a texel centre here is
+  // the point the worker evaluated: uv * window, then backing pixels.
+  float2 g = float2(in.uv.x * p.window.x, in.uv.y * p.window.y) * p.window.z;
+  float turn = p.window.w;
+  float2 carried = float2(0.0f);
+  for (int l = 0; l < 3; ++l) carried += flow(g, l, turn * 2.0f);
+  float2 boundedFlow = carried / (1.0f + length(carried) / 140.0f);
+  float smoke = density(g - boundedFlow, turn);
+  float3 inks[3] = {p.accent.xyz, mix(p.accent.xyz, p.foreground.xyz, 0.35f),
+                    mix(p.accent.xyz, p.muted.xyz, 0.5f)};
+  float3 ink = mix(p.foreground.xyz, p.accent.xyz, 0.4f) * (smoke * 0.12f);
+  for (int l = 0; l < 3; ++l) {
+    float k = glow(g, l, lightAt(l, turn * 2.0f)) * 0.85f *
+              (0.22f + 0.78f * smoke);
+    ink += inks[l] * k;
+  }
+  return float4(clamp(bounded(p.canvas.xyz, ink), 0.0f, 1.0f), 1.0f);
+}
+)MSL";
+    return build_pipeline_for(p, kFragment, sizeof(SmokeParams),
+                              "hanabi-smoke-shader", "hanabi-smoke-pipeline",
+                              "smoke-gpu", "the smoke's");
 }
 
 }  // namespace
@@ -847,9 +1019,10 @@ void destroy(Target& t) {
     t = {};
 }
 
-bool render(Target& t, int width, int height, const Params& params) {
-    Pipeline& p = pipeline();
-    if (width <= 0 || height <= 0 || !build_pipeline()) {
+namespace {
+bool render_with(Pipeline& p, bool built, Target& t, int width, int height,
+                 const void* uniforms, std::size_t uniform_size) {
+    if (width <= 0 || height <= 0 || !built) {
         ++p.stats.failures;
         return false;
     }
@@ -862,25 +1035,26 @@ bool render(Target& t, int width, int height, const Params& params) {
         id.height = height;
         id.pixel_format = SG_PIXELFORMAT_RGBA8;
         id.sample_count = 1;
-        id.label = "hanabi-lava-field";
+        id.label = "hanabi-backdrop-field";
         const sg_image image = sg_make_image(&id);
         sg_view_desc cvd{};
         cvd.color_attachment.image = image;
-        cvd.label = "hanabi-lava-color";
+        cvd.label = "hanabi-backdrop-color";
         const sg_view color = sg_make_view(&cvd);
         sg_view_desc tvd{};
         tvd.texture.image = image;
-        tvd.label = "hanabi-lava-texture";
+        tvd.label = "hanabi-backdrop-texture";
         const sg_view texture = sg_make_view(&tvd);
-        // Linear, and it matters less than it used to: the texture is
-        // the window's own backing size, so the UI samples it 1:1 and
-        // the filter only speaks during a live resize's stretch.
+        // Linear: the lamp's texture is the window's own backing size,
+        // so the UI samples it 1:1, while the smoke keeps the CPU
+        // field's texel grid and the filter is what upscales it, the
+        // same way it always did.
         sg_sampler_desc sd{};
         sd.min_filter = SG_FILTER_LINEAR;
         sd.mag_filter = SG_FILTER_LINEAR;
         sd.wrap_u = SG_WRAP_CLAMP_TO_EDGE;
         sd.wrap_v = SG_WRAP_CLAMP_TO_EDGE;
-        sd.label = "hanabi-lava-sampler";
+        sd.label = "hanabi-backdrop-sampler";
         const sg_sampler sampler = sg_make_sampler(&sd);
         if (sg_query_image_state(image) != SG_RESOURCESTATE_VALID ||
             sg_query_view_state(color) != SG_RESOURCESTATE_VALID ||
@@ -899,7 +1073,7 @@ bool render(Target& t, int width, int height, const Params& params) {
     pass.attachments.colors[0] = {t.color_view};
     sg_begin_pass(&pass);
     sg_apply_pipeline(p.pip);
-    sg_apply_uniforms(0, SG_RANGE(params));
+    sg_apply_uniforms(0, {uniforms, uniform_size});
     sg_draw(0, 4, 1);
     sg_end_pass();
     ++p.stats.renders;
@@ -907,6 +1081,29 @@ bool render(Target& t, int width, int height, const Params& params) {
     p.stats.last_height = height;
     return true;
 }
+
+}  // namespace
+
+bool render(Target& t, int width, int height, const Params& params) {
+    return render_with(pipeline(), build_pipeline(), t, width, height,
+                       &params, sizeof(params));
+}
+
+bool smoke_enabled() {
+    static const bool on = [] {
+        const char* v = std::getenv("HANABI_SMOKE_GPU");
+        return v == nullptr || *v == '\0' || std::strcmp(v, "0") != 0;
+    }();
+    return on && !smoke_pipeline().failed;
+}
+
+bool render_smoke(Target& t, int width, int height,
+                  const SmokeParams& params) {
+    return render_with(smoke_pipeline(), build_smoke_pipeline(), t, width,
+                       height, &params, sizeof(params));
+}
+
+Stats smoke_stats() { return smoke_pipeline().stats; }
 
 Stats stats() { return pipeline().stats; }
 

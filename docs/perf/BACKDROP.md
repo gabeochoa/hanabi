@@ -307,3 +307,48 @@ clears `down` on every entity it visits, so it buys exactly the one frame that
 consumes it. A drag listener is the same shape with different semantics, a
 level for as long as the button is held, so it goes in `dragging` and gets
 Active rather than a frame on every callback for a hand that's holding still.
+
+## The smoke moved to the GPU, 2026-12-21
+
+Fifteen fields a second was the right cadence and the wrong processor.
+QA measured a frontmost idle window still burning about 60% of a core,
+and a real window on Aspen agreed: the default smoke at 1400x900, mock
+catalog, twelve measured seconds after warmup, read about 57% in `ps`
+while `HANABI_IDLE_DIAG_SECS` reported the main thread at a few percent.
+The diagnostic couldn't see the problem it was asked about, because
+`cpu_nanos()` is `CLOCK_THREAD_CPUTIME_ID` and the smoke was made by
+four workers. It reports `process_cpu_ms_per_sec` now, beside the
+thread number rather than instead of it.
+
+The smoke is a fragment shader in the lamp's pass. The body is
+`smoke::field` term for term in floats, the turn arrives in the uniform
+block in doubles' precision, and the target keeps the CPU field's own
+texel grid instead of the backing size. That last choice is deliberate:
+the lamp moved because its picture was too coarse, and this one moved
+because of the core, so changing the resolution would have been a
+second change nobody asked for. A headless capture against
+`HANABI_SMOKE_GPU=0` differs by at most five least-significant bits in
+any channel, with a mean absolute difference of 0.006 -- floats where
+the CPU had doubles, and nothing a person can see. The smoke also keeps
+its field rate while a scroll holds Active, because sixty passes a
+second for a quarter of a texel isn't worth buying on any processor.
+
+Same window, same binary, the control being `HANABI_SMOKE_GPU=0`, with
+other lanes building on the box throughout (which is why the main
+thread reads high in both arms):
+
+| | CPU workers | GPU pass |
+|---|---:|---:|
+| process CPU | 512 ms/s | 64 ms/s |
+| main thread | 48 ms/s | 47 ms/s |
+| presented | 15.00 fps | 14.92 fps |
+| async fields in 12 s | 179 | 0 |
+
+The other CPU scenes haven't moved. The flock is now the dearest field
+the pool makes, at about 10 ms a field on this box, so a flock window
+at rest still costs real worker CPU; it isn't the default, and it
+should get the same treatment when somebody measures it the way QA
+measured this one. `the_smoke_is_a_fragment_shader.e2e` gates the pass
+-- it fails under `HANABI_SMOKE_GPU=0`, since no smoke pass ever runs --
+and the budget test still holds the CPU evaluator, which stays as the
+fallback and the arithmetic the shader is held to.

@@ -4302,16 +4302,27 @@ struct HandleExpectBackgroundCommand
                 return;
             }
         }
-        if (cmd.has_args(4) && cmd.arg(3) == "gpu") {
-            const auto st = hanabi::lava_gpu::stats();
-            const int wantW = static_cast<int>(std::lround(
-                hanabi::viewport::width() *
-                afterhours::graphics::metal_detail::dpi_scale() *
-                hanabi::viewport::scale()));
-            const int wantH = static_cast<int>(std::lround(
-                hanabi::viewport::height() *
-                afterhours::graphics::metal_detail::dpi_scale() *
-                hanabi::viewport::scale()));
+        if ((cmd.has_args(4) && cmd.arg(3) == "gpu") ||
+            (cmd.has_args(3) && cmd.arg(2) == "gpu")) {
+            // The lamp's target is the backing size; the smoke keeps
+            // the CPU field's grid (lava_gpu.h says why each is right).
+            const bool smoke =
+                bg::preset_from_key(have) == bg::Preset::Smoke;
+            const auto st = smoke ? hanabi::lava_gpu::smoke_stats()
+                                  : hanabi::lava_gpu::stats();
+            const auto grid = bg::field_size(bg::preset_from_key(have),
+                                             hanabi::viewport::width(),
+                                             hanabi::viewport::height());
+            const int wantW = smoke ? grid.w
+                                    : static_cast<int>(std::lround(
+                                          hanabi::viewport::width() *
+                                          afterhours::graphics::metal_detail::dpi_scale() *
+                                          hanabi::viewport::scale()));
+            const int wantH = smoke ? grid.h
+                                    : static_cast<int>(std::lround(
+                                          hanabi::viewport::height() *
+                                          afterhours::graphics::metal_detail::dpi_scale() *
+                                          hanabi::viewport::scale()));
             if (!st.compiled || st.renders == 0 || st.failures != 0 ||
                 st.last_width != wantW || st.last_height != wantH) {
                 if (cmd.frames_alive < kGiveUpFrame) {
@@ -4320,7 +4331,7 @@ struct HandleExpectBackgroundCommand
                 }
                 cmd.fail(std::format(
                     "expect_background gpu: compiled={} renders={} failures={} "
-                    "target={}x{}, wanted the window's backing size {}x{}",
+                    "target={}x{}, wanted {}x{}",
                     st.compiled, st.renders, st.failures, st.last_width,
                     st.last_height, wantW, wantH));
                 return;

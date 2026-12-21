@@ -942,7 +942,7 @@ struct IdleDiagnostic {
     bool armed = false;
     bool measuring = false;
     std::uint64_t firstUs = 0, startUs = 0;
-    unsigned long long startCpu = 0, startAllocs = 0;
+    unsigned long long startCpu = 0, startAllocs = 0, startProcessCpu = 0;
     unsigned long long callbacks = 0, frames = 0;
     std::size_t presentedAtStart = 0;
     hanabi::prof::Snapshot countersAtStart;
@@ -991,6 +991,7 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
         d.measuring = true;
         d.startUs = nowUs;
         d.startCpu = hanabi::prof::cpu_nanos();
+        d.startProcessCpu = hanabi::prof::process_cpu_nanos();
         d.startAllocs = hanabi::prof::alloc_count();
         d.presentedAtStart = hanabi::resize_drive::presented_ms().size();
         d.countersAtStart = hanabi::prof::snapshot();
@@ -1029,10 +1030,15 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
         return (now == hanabi::prof::table().end() ? 0ULL : now->second.calls) -
                (then == d.countersAtStart.end() ? 0ULL : then->second.calls);
     };
+    const double processCpuMs =
+        static_cast<double>(hanabi::prof::process_cpu_nanos() -
+                            d.startProcessCpu) / 1000000.0;
     std::printf("IdleActivity: wall=%.3fs callbacks=%llu frames=%llu "
-                "cpu_ms_per_sec=%.3f allocs_per_sec=%.1f "
+                "cpu_ms_per_sec=%.3f process_cpu_ms_per_sec=%.3f "
+                "allocs_per_sec=%.1f "
                 "cpu_ms_per_frame=%.4f allocs_per_frame=%.1f\n",
                 elapsed, d.callbacks, d.frames, cpuMs / elapsed,
+                processCpuMs / elapsed,
                 static_cast<double>(allocations) / elapsed,
                 d.frames == 0 ? 0.0 : cpuMs / static_cast<double>(d.frames),
                 d.frames == 0 ? 0.0

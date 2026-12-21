@@ -23,6 +23,16 @@
 // The CPU evaluator stays. It's the fallback when the shader won't
 // compile or a palette first appears mid-frame, it's what the budget
 // test measures, and the shader's arithmetic is held to it.
+//
+// The smoke rides the same pass now, for the opposite reason. The lamp
+// moved because its picture was too coarse; the smoke is the default
+// backdrop and its field is the dearest one on the CPU, so a frontmost
+// window nobody was touching still spent most of a core on worker
+// threads at fifteen fields a second -- invisible to the idle
+// diagnostic, which only counted the main thread. The smoke's target
+// keeps the CPU field's own texel grid rather than the backing size:
+// this move is about who evaluates the field, not about changing the
+// picture, and the same grid bilinear-upscaled is the same smoke.
 
 #include <cstdint>
 
@@ -72,6 +82,24 @@ bool enabled();
 // False means the shader or the target wouldn't build, and the shell
 // keeps whatever field it already had.
 bool render(Target& target, int width, int height, const Params& params);
+
+// One smoke field's uniform block. The clock arrives as the turn the
+// CPU evaluator derives from it (smoke.h), because a float holding
+// seconds since whenever would lose the precision the lights move on.
+struct SmokeParams {
+    float window[4] = {};      // points w, h, backing scale, turn
+    float canvas[4] = {};
+    float accent[4] = {};
+    float foreground[4] = {};
+    float muted[4] = {};
+};
+
+// HANABI_SMOKE_GPU=0 keeps the worker-pool field, which is how the two
+// get measured against each other.
+bool smoke_enabled();
+bool render_smoke(Target& target, int width, int height,
+                  const SmokeParams& params);
+Stats smoke_stats();
 
 void destroy(Target& target);
 Stats stats();

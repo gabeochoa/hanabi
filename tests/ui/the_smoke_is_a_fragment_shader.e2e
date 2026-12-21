@@ -1,0 +1,14 @@
+# The default backdrop runs on the GPU, so an idle window isn't a core.
+#
+# Fifteen fields a second was the right cadence and the wrong processor:
+# the smoke is the dearest CPU field, and the worker pool making it held
+# a frontmost, untouched window at most of a core while the idle
+# diagnostic reported only the main thread's few percent. The pass in
+# src/sokol_impl.mm evaluates smoke::field term for term on the CPU
+# field's own texel grid, so the picture doesn't move; HANABI_SMOKE_GPU=0
+# brings the workers back, and this script fails under it because no
+# smoke pass ever runs.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","background":"smoke","visual_migration":1}
+wait_frames 30
+expect_background smoke balanced gpu
