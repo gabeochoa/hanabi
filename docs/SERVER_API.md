@@ -534,7 +534,10 @@ which of the file and a later in-app change wins.
 | `auth_cookie`, `csrf_header` | no | Companion cookie and cross-site-request header; defaults `hanabi_credential` and `x-hanabi-csrf` |
 | `app_id_header`, `app_id_state_header`, `error_code_header` | no | App identity and refusal headers; defaults `x-hanabi-app-id`, `x-hanabi-app-id-state`, and `x-hanabi-error-code` |
 | `mint_path` | no | Credential provider path carrying `{verifier}` and `{validity}`; default `/create?verifiers={verifier}&validity_period={validity}` |
-| `wire_names` | no | Object mapping Hanabi's GraphQL and journal names to your server's spellings: fields, input keys, enums, error codes, origins, and element types. Applied to documents, variables, and root fields on the way out, and reversed on answers and journal frames |
+| `wire_names` | no | Object mapping Hanabi's GraphQL and journal names to your server's spellings: fields, input keys, enums, error codes, origins, harnesses, models, and element types. Applied at every transport — socket commands and frames, the events route, GraphQL documents, variables and answers, web companion calls, and refusal-code headers — and reversed on the way in |
+| `wire_aliases` | no | Object mapping an extra server spelling back to Hanabi's name, for the way in only. A server can carry two words for one state where this contract has one, and `wire_names` can only round-trip one of them |
+| `wire_tokens` | no | Object mapping a Hanabi value to your server's, never applied to a field name. Use it where one word is both, like a node class that shares its name with a container field |
+| `wire_prefixes` | no | Object mapping a Hanabi prefix to your server's, for tokens and titles whose tail is data, like a machine-run name. An exact `wire_names` token wins over a prefix |
 | `wire_queries` | no | Object mapping a GraphQL operation name to a whole replacement document, for a server whose shape differs rather than only its names. Use aliases where a field needs Hanabi's name back |
 | `link_preview_urls` | no | Object mapping `diff` or `task` to an address template with `{id}` or `{number}`, for a preview service that asks for an address instead of a kind and id |
 | `file_image_path` | no | Tracker picture route on the companion; default `/api/tracker-file-image` |
@@ -1468,10 +1471,10 @@ than a queue of competing commands.
 → {"sub":1,"payload":{"cmd":"set_archived","archived":true}}
 ← {"sub":1,"msg":{"type":"archive_result","archived_at_unix_ms":1797730300000}}
 
-→ {"sub":1,"payload":{"cmd":"refile","container":{"namespace":"<group-namespace>","id":"12345"}}}
+→ {"sub":1,"payload":{"cmd":"refile","container":{"namespace":"group_space","id":"12345"}}}
 → {"sub":1,"payload":{"cmd":"refile"}}
 ← {"sub":1,"msg":{"type":"frame","frame":"durable","seq":860,
-     "event":{"type":"container_changed","container":{"namespace":"<group-namespace>","id":"12345"}}}}
+     "event":{"type":"container_changed","container":{"namespace":"group_space","id":"12345"}}}}
 ```
 
 Archive is the one verb with a correlated reply rather than a journal echo:
@@ -1481,8 +1484,9 @@ own archive state, the same stamp the catalog row carries, and it's separate
 from the per-viewer inbox archive in section 12.5.
 
 Moving a thread leaves `container` out entirely to mean "out of every group".
-The container namespace string belongs to the deployment, so it's a
-placeholder here. The client waits for a durable `container_changed` past the
+The container namespace is `group_space` in this contract; a deployment
+that spells it differently names its own in `wire_names`, and the client
+translates the command on the way out and the echo on the way in. The client waits for a durable `container_changed` past the
 boundary whose container matches the whole reference, because a concurrent
 move from the web journals a different filing on the same subscription and
 mustn't settle this one. Owner only, enforced server-side; `refile_v1` is

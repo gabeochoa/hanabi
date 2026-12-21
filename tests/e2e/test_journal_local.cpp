@@ -284,7 +284,21 @@ int main() {
                "\"verifier\":\"service:example.prod\","
                "\"app_id\":\"424242\",\"proxy_host\":\"127.0.0.1\","
                "\"proxy_port\":" << port << ","
-               "\"web_origin\":\"web.example\",\"web_verifier\":\"service:example.web\"}]}";
+               "\"web_origin\":\"web.example\",\"web_verifier\":\"service:example.web\","
+               // A deployment's own spellings, invented here: the harness
+               // speaks them for one conversation and for the refusal
+               // headers, so a translator that only covers the socket --
+               // or only the way in -- fails below rather than in a pane.
+               "\"wire_names\":{\"PERSON_ID\":\"UID\",\"person_id\":\"uid\","
+               "\"author_person_id\":\"author_uid\",\"group_space\":\"acme_space\","
+               "\"New session\":\"acme session\",\"app/Diff\":\"acme/Diff\","
+               "\"app.diff\":\"acme.diff\",\"handle\":\"login\","
+               "\"aurora_code\":\"acme_code\",\"aurora-spark-1.2\":\"acme-spark-1.2\","
+               "\"automation\":\"acme_automation\","
+               "\"app_id_not_allowed\":\"app_id_not_listed\"},"
+               "\"wire_tokens\":{\"container\":\"box\"},"
+               "\"wire_aliases\":{\"acme\":\"automation\"},"
+               "\"wire_prefixes\":{\"machine_run_\":\"acme_run_\"}}]}";
     }
     const api::BackendSettings settings = api::load_backend_settings(
         settings_dir, {}, (settings_dir / ".settings.json").string());
@@ -1173,6 +1187,85 @@ int main() {
         if (probe_count(host, "quiet-local") != before) {
             std::fprintf(stderr, "a speculative read attached and activated "
                                  "the session\n");
+            return 1;
+        }
+    }
+
+    // --- A deployment's spellings, through every door --------------------
+    // The socket page, the events route, the broker, the model and node
+    // menus, a move whose command leaves in the deployment's namespace,
+    // and a catalog row whose origin is the alias the names can't
+    // round-trip. The refusal arms above already read the deployment's
+    // code out of an HTTP header.
+    {
+        const auto wired = client.get_session("wired-local", 40);
+        const auto& s = wired.value;
+        const bool card = s.messages.size() == 3 &&
+                          s.messages[2].element().element == "app/Diff" &&
+                          s.messages[2].element().tree_json.find("app/Diff") !=
+                              std::string::npos &&
+                          s.messages[2].element().tree_json.find("handle") !=
+                              std::string::npos;
+        if (!wired.ok || s.messages.size() != 3 ||
+            s.messages[0].author_id != "1001" || !card ||
+            s.model.harness != "aurora_code" ||
+            s.model.requested != "aurora-spark-1.2" ||
+            s.summary.title.rfind("machine_run_", 0) != 0 ||
+            s.queue.size() != 1 || s.queue[0].author_id != "1001" ||
+            s.queue[0].principal != "PERSON_ID:1001") {
+            std::fprintf(stderr,
+                         "the wired conversation did not translate: ok=%d n=%zu "
+                         "author=%s card=%d harness=%s model=%s title=%s "
+                         "queue=%zu %s\n",
+                         wired.ok ? 1 : 0, s.messages.size(),
+                         s.messages.empty() ? "" : s.messages[0].author_id.c_str(),
+                         card ? 1 : 0, s.model.harness.c_str(),
+                         s.model.requested.c_str(), s.summary.title.c_str(),
+                         s.queue.size(), wired.error.c_str());
+            return 1;
+        }
+        const auto tail = client.read_transcript_tail("wired-local", 10);
+        if (!tail.ok || tail.value.session.messages.size() != 4 ||
+            tail.value.session.messages[0].author_id != "1001" ||
+            tail.value.session.messages[2].element().element != "app/Diff") {
+            std::fprintf(stderr, "the events route kept the old spellings: %s\n",
+                         tail.error.c_str());
+            return 1;
+        }
+        const auto broker = client.web_call(
+            "POST", "/api/elements/query",
+            R"({"queryId":"app.diff","args":{"id":"D101","handle":"ana"}})");
+        if (!broker.ok ||
+            broker.value.body.find("\"handle\":\"ana\"") == std::string::npos) {
+            std::fprintf(stderr, "the broker did not translate: %s %s\n",
+                         broker.error.c_str(), broker.value.body.c_str());
+            return 1;
+        }
+        const auto menu = client.model_menu();
+        const auto nodes = client.list_nodes();
+        if (!menu.ok || menu.value.harnesses.size() != 1 ||
+            menu.value.harnesses[0].harness != "aurora_code" ||
+            menu.value.harnesses[0].models[0].key != "aurora-spark-1.2" ||
+            !nodes.ok || nodes.value.size() != 1 ||
+            nodes.value[0].host_class != "container") {
+            std::fprintf(stderr, "the menus kept the old spellings\n");
+            return 1;
+        }
+        const auto moved = client.refile_session("wired-local", "12345");
+        if (!moved.ok || !moved.value) {
+            std::fprintf(stderr, "the move did not settle: %s\n",
+                         moved.error.c_str());
+            return 1;
+        }
+        const auto roots = client.list_sessions();
+        bool quiet = false;
+        if (roots.ok)
+            for (const auto& r : roots.value)
+                if (r.id == "quiet-local")
+                    quiet = r.title == "quiet" &&
+                            r.origin_application == "automation";
+        if (!quiet) {
+            std::fprintf(stderr, "the catalog alias or placeholder was lost\n");
             return 1;
         }
     }

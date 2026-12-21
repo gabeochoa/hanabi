@@ -50,6 +50,9 @@ struct BackendEndpoint {
     std::string error_code_header;
     std::string mint_path;
     std::map<std::string, std::string> wire_names;
+    std::map<std::string, std::string> wire_aliases;
+    std::map<std::string, std::string> wire_prefixes;
+    std::map<std::string, std::string> wire_tokens;
     std::map<std::string, std::string> wire_queries;
     std::map<std::string, std::string> link_preview_urls;
     std::string file_image_path;
@@ -57,6 +60,13 @@ struct BackendEndpoint {
     // HTTP fields, in Config's own vocabulary.
     std::string base_url;
     std::string token;
+
+    // The type exactly as the file spelled it, when that spelling isn't
+    // one this build uses. Only the cache key reads it: the fields settle
+    // the transport, but a cache written under the older spelling is
+    // still this endpoint's catalog and transcripts, and renaming the
+    // transport shouldn't leave a refused pane with no saved copy.
+    std::string stored_type;
 
     // Where links to this backend's web app go. Empty means links stay off
     // for this endpoint; another endpoint's base is never borrowed.

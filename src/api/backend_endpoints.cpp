@@ -127,6 +127,9 @@ journal::AuthConfig BackendEndpoint::auth_config() const {
           std::pair{&mint_path, &cfg.mint_path}})
         if (!value->empty()) *field = *value;
     cfg.wire_names = wire_names;
+    cfg.wire_aliases = wire_aliases;
+    cfg.wire_prefixes = wire_prefixes;
+    cfg.wire_tokens = wire_tokens;
     cfg.wire_queries = wire_queries;
     cfg.link_preview_urls = link_preview_urls;
     if (!file_image_path.empty()) cfg.file_image_path = file_image_path;
@@ -135,7 +138,8 @@ journal::AuthConfig BackendEndpoint::auth_config() const {
 }
 
 std::string BackendEndpoint::cache_key() const {
-    return "endpoint:" + id + ":" + type + ":" +
+    return "endpoint:" + id + ":" +
+           (stored_type.empty() ? type : stored_type) + ":" +
            (type == "http" ? base_url : host);
 }
 
@@ -287,7 +291,8 @@ BackendSettings parse_backend_settings(const std::string& text,
         "proxy_port", "validity_secs", "web_origin", "web_verifier",
         "credential_kind", "credential_header", "auth_cookie",
         "csrf_header", "app_id_header", "app_id_state_header",
-        "error_code_header", "mint_path", "wire_names", "wire_queries",
+        "error_code_header", "mint_path", "wire_names", "wire_aliases",
+        "wire_prefixes", "wire_tokens", "wire_queries",
         "link_preview_urls", "file_image_path"};
     static const std::set<std::string> kHttp = {"base_url", "token"};
 
@@ -348,6 +353,7 @@ BackendSettings parse_backend_settings(const std::string& text,
         // and a base URL is HTTP. A recognized type still wins, so a
         // genuinely mixed row gets the wrong-type key refusal below.
         if (e.type != "journal" && e.type != "http") {
+            e.stored_type = e.type;
             const bool journal_shape = row.contains("host") &&
                                        row.contains("mint_host") &&
                                        row.contains("verifier");
@@ -459,6 +465,9 @@ BackendSettings parse_backend_settings(const std::string& text,
                                  "for the default");
             for (const auto& [key, dst] :
                  {std::pair{"wire_names", &e.wire_names},
+                  std::pair{"wire_aliases", &e.wire_aliases},
+                  std::pair{"wire_prefixes", &e.wire_prefixes},
+                  std::pair{"wire_tokens", &e.wire_tokens},
                   std::pair{"wire_queries", &e.wire_queries},
                   std::pair{"link_preview_urls", &e.link_preview_urls}}) {
                 if (!row.contains(key)) continue;
@@ -574,7 +583,8 @@ std::optional<BackendEndpoint> environment_endpoint(const Config& cfg) {
         e.app_id_state_header = auth.app_id_state_header;
         e.error_code_header = auth.error_code_header;
         e.mint_path = auth.mint_path;
-        e.wire_names = auth.wire_names; e.wire_queries = auth.wire_queries;
+        e.wire_names = auth.wire_names; e.wire_aliases = auth.wire_aliases;
+        e.wire_prefixes = auth.wire_prefixes; e.wire_tokens = auth.wire_tokens; e.wire_queries = auth.wire_queries;
         e.link_preview_urls = auth.link_preview_urls; e.file_image_path = auth.file_image_path;
         e.web_base_url = cfg.web_base_url;
         return e;

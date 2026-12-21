@@ -76,8 +76,7 @@ inline json detached_coded_error(const std::string& reason) {
     return json();
 }
 
-inline Envelope read(const std::string& text) {
-    const json root = json::parse(text, nullptr, false);
+inline Envelope read_root(const json& root) {
     if (root.is_discarded() || !root.is_object() || !root.contains("msg") ||
         !root.at("msg").is_object())
         return {};
@@ -116,6 +115,10 @@ inline Envelope read(const std::string& text) {
     }
     out.kind = Kind::Message;
     return out;
+}
+
+inline Envelope read(const std::string& text) {
+    return read_root(json::parse(text, nullptr, false));
 }
 
 // The server uses one refusal for an absent, unregistered and
