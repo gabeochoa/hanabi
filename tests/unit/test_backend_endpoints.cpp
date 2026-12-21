@@ -249,6 +249,16 @@ int main() {
     unsetenv("HANABI_AC_HOST");
     unsetenv("HANABI_AC_MINT_HOST");
     unsetenv("HANABI_AC_VERIFIER");
+    // A settings endpoint that omits the id inherits the environment's;
+    // one that names its own keeps it, whatever the environment says.
+    {
+        const BackendEndpoint* staging = good.find("staging");
+        CHECK(staging != nullptr && staging->app_id.empty());
+        CHECK(staging != nullptr &&
+              staging->auth_config().app_id == "424242");
+        CHECK(live != nullptr &&
+              live->auth_config().app_id == "1234567890123456");
+    }
     unsetenv("HANABI_AC_APP_ID");
     Config http;
     http.backend = "http";
