@@ -66,6 +66,7 @@ CLASS = {
     "disclosure_chips_open": ("settings", "disclosure_chips"),
     "theme_rotate_secs": ("settings", "theme_rotate"),
     "restore_tabs": ("settings", "restore_tabs"),
+    "preview_tabs": ("settings", "preview_tabs"),
     "confirm_quit": ("settings", "confirm_quit"),
     "escape_stops": ("settings", "escape_stops"),
     "inbox_triage": ("settings", "inbox_triage"),

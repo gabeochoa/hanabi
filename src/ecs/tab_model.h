@@ -221,6 +221,25 @@ inline void set_tab_pinned(Tab& tab, bool pinned) {
 inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
                                 const std::string& id, bool keep = true,
                                 bool pinned = false, int group = -1) {
+    // Preview tabs off means this open is kept, and so is a preview that
+    // was already open. Keeping the old one now matters: leaving it marked
+    // would let the first glance after the switch goes back on steal a slot
+    // the reader has been using as an ordinary tab. The document sweep
+    // reaches a preview in a mini cell or another window, which has no tab
+    // entity here; the entity sweep runs before the sync, so the sync writes
+    // kept rather than restoring the mark it found.
+    if (!Settings::get().get_preview_tabs()) {
+        keep = true;
+        for (auto tabId : strip.tabOrder) {
+            auto opt = afterhours::EntityHelper::getEntityForID(tabId);
+            if (opt.valid() && opt->has<Tab>()) keep_tab(opt.asE());
+        }
+        std::vector<std::string> previews;
+        for (const auto& [itemId, item] : app.layoutDocument.items)
+            if (item.preview) previews.push_back(itemId);
+        for (const std::string& itemId : previews)
+            layout_keep(app.layoutDocument, itemId);
+    }
     sync_layout_from_ui(strip, app);
     for (auto tabId : strip.tabOrder) {
         auto opt = afterhours::EntityHelper::getEntityForID(tabId);
