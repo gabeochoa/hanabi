@@ -158,8 +158,9 @@ inline bool structure_only(std::string_view line) {
 
 // The words of one block line, with its marker gone. Quotes nest, a
 // heading may close with hashes, a task carries its box, and a table
-// row's pipes become spaces. `#42` isn't a heading and `2026.` isn't a
-// list, so both need the shape markdown actually asks for.
+// row's pipes become spaces. A ticket number after a hash isn't a
+// heading and `2026.` isn't a list, so both need the shape markdown
+// actually asks for.
 inline std::string block_plain(std::string_view line) {
     std::string_view t = trimmed(line);
     while (t.starts_with(">")) t = trimmed(t.substr(1));

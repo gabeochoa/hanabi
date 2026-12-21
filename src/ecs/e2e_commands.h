@@ -1946,6 +1946,74 @@ struct HandleDoubleClickWordCommand
     }
 };
 
+// expect_text_left_of "<a>" "<b>": two painted labels on one line, in
+// that visual order. expect_ui_rel addresses widgets by debug name, and
+// a name here is a kind rather than an identity, so it can't say which
+// of a card's text runs came first -- the whole question where a line's
+// order is the feature. Each substring has to name exactly one label
+// the most recent build produced, and the two have to be different
+// labels: one label holding both words is what the old renderer did,
+// and it shouldn't be able to pass an ordering test by containing them.
+struct HandleExpectTextLeftOfCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_text_left_of")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_text_left_of requires \"<a>\" \"<b>\"");
+            return;
+        }
+        if (afterhours::testing::render_checkpoint_pending(cmd)) return;
+        const auto find = [](const std::string& needle) {
+            std::vector<std::pair<afterhours::EntityID, RectangleType>> hits;
+            for (const auto& e :
+                 afterhours::ui::UICollectionHolder::get()
+                     .collection.get_entities()) {
+                if (!e || !e->has<afterhours::ui::UIComponent>() ||
+                    !e->has<afterhours::ui::HasLabel>())
+                    continue;
+                if (!built_last_frame(e->id)) continue;
+                if (e->get<afterhours::ui::HasLabel>().label.find(needle) ==
+                    std::string::npos)
+                    continue;
+                hits.push_back(
+                    {e->id, afterhours::testing::ui_commands::get_screen_rect(*e)});
+            }
+            return hits;
+        };
+        const auto a = find(cmd.arg(0));
+        const auto b = find(cmd.arg(1));
+        if (a.size() != 1 || b.size() != 1) {
+            if (cmd.frames_alive < kGiveUpFrame) {
+                cmd.retry();
+                return;
+            }
+            cmd.fail(std::format(
+                "expect_text_left_of: '{}' named {} labels and '{}' named {}, wanted one each",
+                cmd.arg(0), a.size(), cmd.arg(1), b.size()));
+            return;
+        }
+        const RectangleType left = a[0].second;
+        const RectangleType right = b[0].second;
+        if (a[0].first != b[0].first &&
+            std::fabs(left.y - right.y) <= 2.0f &&
+            left.x + left.width <= right.x + 1.0f) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format(
+            "expect_text_left_of: '{}' [{:.0f},{:.0f} {:.0f}x{:.0f}] is not left of '{}' [{:.0f},{:.0f} {:.0f}x{:.0f}]{}",
+            cmd.arg(0), left.x, left.y, left.width, left.height, cmd.arg(1),
+            right.x, right.y, right.width, right.height,
+            a[0].first == b[0].first ? " (one label holds both)" : ""));
+    }
+};
+
 // expect_ui_rel <a> <relation> <b> [tolerance=1]: a GEOMETRIC RELATION between
 // two named widgets, so a script states the invariant it means ("the bubble
 // hugs the pane's right edge", "the last row is below the viewport", "after
@@ -7080,6 +7148,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleSnoozeStoreExpectCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUiRowsJoinCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUiRelCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectTextLeftOfCommand>());
     sm.register_update_system(std::make_unique<HandleUiMarkCommands>());
     sm.register_update_system(std::make_unique<HandleDoubleClickWordCommand>());
     sm.register_update_system(std::make_unique<HandleHoverUICommand>());

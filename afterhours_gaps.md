@@ -15659,3 +15659,21 @@ CLASS: TESTING / MISSING
 **Cost of the workaround.** The reference's soft halo is gone. The ink still reads, because Hanabi already moved it until it cleared a contrast bar over the backdrop's extremes, but a consumer whose design actually needs blurred or outlined type has no version of this workaround -- they'd be rationing decoration by pane count and hoping the retired list stays small.
 
 CLASS: GRAPHICS / WRONG
+
+<a id="gap-673"></a>
+
+### #673 — mixed-direction text isn't ordered: Arabic shaping reverses every word in the label, and Hebrew gets nothing
+
+**Class:** TEXT / WRONG (cc889090. `plugins/ui/arabic_shaping.h:180` `shape_arabic` splits a label on spaces, shapes the words holding Arabic, then walks every word in reverse, English and numbers included. `contains_arabic` at :172 is the only gate, and `component_init.h:383` and :388 apply it to plain and styled labels alike. Nothing in the library knows a paragraph direction, an embedding level, a weak or neutral class, or a Hebrew codepoint. The header says this plainly — "It isn't the Unicode bidi algorithm" — and for game copy that's a fair trade. For a chat client it isn't, because the text is whatever somebody wrote.)
+
+**What happens.** One Arabic word turns a whole label around. "Deploy مرحبا بالعالم tonight" draws with "tonight" at the left and "Deploy" at the right, so the sentence a person has to read isn't the sentence the agent wrote, and a number, a path or a parenthetical inside it lands wherever word reversal puts it. Hebrew fails more quietly: no Arabic codepoint means no reordering, so its letters draw in logical order and the word reads backwards. Arabic-Indic digits are a third shape of the same thing, since `is_arabic` at :59 covers the whole block and a label holding `١٢٣` by itself reverses it. Shaping itself is good — presentation forms, lam-alef, marks riding on their letter — which is exactly why the ordering is worth fixing beside it rather than replacing.
+
+Hanabi now orders a card's preview sub-line in the app, and that's where the workaround stops. A preview is one line of plain text that clips, so runs of labels can carry it. The transcript can't take that route: its text wraps, wraps again on a resize, carries styled runs and inline objects, and a reader selects it, searches it and puts a caret in a reply to it. Order has to be decided per laid-out line and the layout has to keep the mapping back to logical offsets, or selection and caret maths describe a different string from the one on screen. That's the library's own knowledge, and an app re-deriving it from labels it built would be guessing.
+
+**What was wanted.** UAX #9 in the text stack, where wrapping already lives. Concretely: bidi classes for the scripts the library ships shaping for plus Hebrew, first-strong paragraph direction with a caller override, the weak and neutral rules, implicit levels, and L2 reordering applied to each line the wrapper produces rather than to the paragraph. A laid-out line should carry its runs in visual order alongside the logical offset each run came from, so measurement, drawing, hit testing, selection and the caret all read one answer. Bracket mirroring belongs in the same pass; bracket-pair resolution, isolates and explicit controls can follow, since chat text needs the implicit algorithm far more often than it needs those. Keeping `shape_arabic` as the shaper underneath is fine, provided it stops deciding order — an app that hands it a pure Arabic run gets the right glyphs today, and that's what Hanabi's preview depends on.
+
+**Hanabi reference.** `src/ecs/bidi_preview.h` implements the implicit algorithm for one plain line and states its border, `src/ecs/main_pane_unit.cpp` (`dc_sub_run`) draws the runs, and `tests/unit/test_bidi_preview.cpp` pins the order. Nothing else in the app reorders: the transcript, the sidebar, tab titles and the boards all take the library's answer.
+
+**Cost of the workaround.** The most-read surface is the wrong one. A card preview now reads correctly while the conversation it opens doesn't, so the app contradicts itself, and every other consumer with user text in it has to discover the same border before finding out that labels can't carry them past it.
+
+CLASS: TEXT / WRONG

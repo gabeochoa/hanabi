@@ -4949,6 +4949,28 @@ class MockClient : public Client {
                  mins_ago(5), ""},
             };
             v.push_back(std::move(block));
+            // Right-to-left previews in both paragraph directions, plus
+            // Hebrew, which the library doesn't order at all. The Latin
+            // words are the markers a script can aim at: where they land
+            // is the whole question.
+            const auto rtl = [&v](const char* id, const char* title,
+                                  double minutes, const char* preview) {
+                Session s;
+                s.summary = pf(id, title, minutes, "active",
+                               ThreadState::Attention, ThreadTag::Waiting,
+                               preview);
+                s.messages = {
+                    {"pv7", Role::User, "check the preview", mins_ago(30), ""},
+                    {"pv8", Role::Assistant, preview, mins_ago(minutes), ""},
+                };
+                v.push_back(std::move(s));
+            };
+            rtl("rprevar", "the greeting reaches everyone", 1,
+                "Deploy مرحبا بالعالم tonight");
+            rtl("rprevarrtl", "the same greeting, their way round", 2,
+                "مرحبا بالعالم 42 ملفاً");
+            rtl("rprevhe", "a greeting in Hebrew too", 3,
+                "Say שלום עולם aloud");
         }
 
         // THINKING FIXTURE: a reply whose reasoning arrives as its own block,

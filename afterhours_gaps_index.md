@@ -218,7 +218,7 @@ that do not exist, and `make source-checks` runs it.
 | Numbered headings parsed by the reference checker | **345** (288 through #615, then #616–#672; the number 604 is unused) |
 | Distinct numeric gap numbers | **340** (283 through #615, then #616–#672; several numbers are used twice, #31 three times - §5) |
 | Plus the `AN-8`…`AN-12` animation sub-series | **5** |
-| **Rows in the triage table (§6)** | **343** rows, **343** unique identifiers - includes index-only ids with no detailed entry |
+| **Rows in the triage table (§6)** | **344** rows, **344** unique identifiers - includes index-only ids with no detailed entry |
 | Standalone live asks | not recounted; see §6 verdicts |
 | **Live with NO app-side workaround** (status pass 2026-10-02) | **6** — #36 #54 #92 #155 #212 #336, each judged not app-fixable (migration risk / library seam / vendor renderer / library-level); every other live row's status now names what Hanabi does instead (app workaround, proof patch, negative result, or perf finding) |
 | Live but subsumed into a family canonical | **56** (§3) |
@@ -1151,6 +1151,7 @@ correction narrows them rather than closing them.
 | 670 | The canvas doesn't take the first press, so returning from another app spends a click on activation | PLATFORM / FOOTGUN | MED | XS | live - one method in a category on sokol's view |
 | 671 | A script can't name the caret, the end of a selection it's on, or a byte to click in a field | TESTING / MISSING | MED | S | live - app caret probe reading draw calls |
 | 672 | A blurred label is two GPU images and neither text cache bounds one frame: retired effect handles wait for the next pass, stroke handles wait forever | GRAPHICS / WRONG | CRIT | S | live - P0; app halo is a hard canvas copy and a checker bans rasterised text |
+| 673 | Mixed-direction text isn't ordered: Arabic shaping reverses every word in the label, Hebrew gets nothing | TEXT / WRONG | HIGH | M | live - app orders preview sub-lines only; the transcript still takes the library's answer |
 | 550–559 | Session-lifecycle audit: no new framework gaps; existing #112/#458 and #326/#420 apply | NOT A GAP | — | — | unassigned |
 ---
 

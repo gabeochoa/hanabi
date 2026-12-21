@@ -1,0 +1,24 @@
+# The library reverses every word in a label holding any Arabic, so the
+# first card below came back with its English swapped end for end, and
+# Hebrew got no ordering at all. A preview sub-line is a row of bidi runs
+# now (ecs/bidi_preview.h); the transcript and every other label still
+# take the library's answer, which gap #673 asks upstream to fix.
+#
+# The Hebrew strings here are the visual ones, so they read backwards in
+# an editor. That's the assertion: עולם sits left of שלום in an English
+# sentence, and each word's letters have turned around with it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_PREVIEW_DEMO=1 HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+
+wait_frames 20
+
+# English around an Arabic phrase keeps its ends where they were.
+expect_text_left_of "Deploy" "tonight"
+# Hebrew reverses inside the sentence, and the English doesn't move.
+expect_text_left_of "Say" "םלוע"
+expect_text_left_of "םלוע" "םולש"
+expect_text_left_of "םולש" "aloud"
+# A right-to-left paragraph puts its number between the Arabic words,
+# reading forwards.
+expect_text "42"
