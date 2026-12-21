@@ -28,9 +28,11 @@
 // Pure part first, so a unit test can drive the routing with no window.
 // ---------------------------------------------------------------------------
 
+#include <chrono>
 #include <string>
 
 #include "components.h"
+#include "pane_state.h"
 #include "tab_model.h"
 #include "ui_imports.h"
 
@@ -42,7 +44,8 @@ namespace model {
 [[nodiscard]] inline bool showing_new_thread(SmartView view,
                                              const std::string& selectedId,
                                              bool hasOpenSession) {
-    return view == SmartView::Chat && selectedId.empty() && !hasOpenSession;
+    return view == SmartView::Chat &&
+           (selectedId.empty() || is_new_panel(selectedId)) && !hasOpenSession;
 }
 
 [[nodiscard]] inline bool showing_new_thread(const AppComponent& app) {
@@ -80,7 +83,36 @@ struct NewThreadSystem : afterhours::System<UIContext<InputAction>> {
         if (app->requestNewThread) {
             app->requestNewThread = false;
             Pane& pane = app->pane();
-            model::open_new_thread(pane, pane.selectedId);
+            // A real tab, like the reference's and like an imported new
+            // panel: deselecting the pane meant a split or a tab switch
+            // threw the draft and its files away, because nothing in the
+            // layout knew the surface existed.
+            static std::uint64_t minted = 0;
+            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+            if (!pane.selectedId.empty() && !model::is_new_panel(pane.selectedId))
+                pane.newThreadReturnId = pane.selectedId;
+            app->requestOpenTab = std::string(model::kNewPanelPrefix) +
+                                  std::to_string(now) + "-" +
+                                  std::to_string(++minted);
+            app->requestOpenTabPane = app->focusedPane;
+            app->requestOpenTabKeep = true;
+            // The landing composer's draft and files belong to the tab
+            // that replaces it, not to a kickoff slot nobody can see.
+            {
+                auto& from = model::pane_states().touch(
+                    model::pane_key(app->focusedPane, "__kickoff__"));
+                auto& to = model::pane_states().touch(
+                    model::pane_key(app->focusedPane, app->requestOpenTab));
+                to.replyDraft = std::move(from.replyDraft);
+                to.attachments = std::move(from.attachments);
+                to.attachmentNotice = std::move(from.attachmentNotice);
+                to.replyDraftLoaded = true;
+                from.replyDraft.clear();
+                from.attachments.clear();
+                from.attachmentNotice.clear();
+            }
             app->view = SmartView::Chat;
             app->listCursorId.clear();
             // Asking again re-focuses: the counter is why a second Cmd+N puts
@@ -95,8 +127,9 @@ struct NewThreadSystem : afterhours::System<UIContext<InputAction>> {
             const std::string back = model::new_thread_return_target(pane);
             pane.newThreadReturnId.clear();
             if (!back.empty()) {
-                model::reset_pane_to(pane, back);
-                pane.scrollBottomPending.clear();
+                app->requestOpenTab = back;
+                app->requestOpenTabPane = app->focusedPane;
+                app->requestOpenTabKeep = true;
             }
             app->composerEscape.disarm();
         }
@@ -111,7 +144,13 @@ struct NewThreadSystem : afterhours::System<UIContext<InputAction>> {
             app->focusedPane = paneIndex;
             if (target.session_id.empty()) {
                 Pane& pane = app->panes[static_cast<std::size_t>(paneIndex)];
-                model::open_new_thread(pane, pane.selectedId);
+                if (model::is_new_panel(target.draft_key)) {
+                    app->requestOpenTab = target.draft_key;
+                    app->requestOpenTabPane = paneIndex;
+                    app->requestOpenTabKeep = true;
+                } else {
+                    model::open_new_thread(pane, pane.selectedId);
+                }
                 app->view = SmartView::Chat;
             }
             app->request_composer_focus();

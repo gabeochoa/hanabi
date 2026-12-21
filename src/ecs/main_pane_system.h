@@ -327,7 +327,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }();
         const bool settingsTab = settingsPane >= 0 && app->groupCount <= 1;
         const bool reservedTab = app->groupCount <= 1 && app->view == SmartView::Chat &&
-                                 model::is_reserved_tab(app->pane().selectedId);
+                                 model::is_reserved_tab(app->pane().selectedId) &&
+                                 !model::is_new_panel(app->pane().selectedId);
         app->showSettings = settingsPane >= 0;
         if (settingsPane < 0) app->settingsHostW = 0.0f;
         // One dock height per pane. Panes in a column don't share a floor,
@@ -335,7 +336,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         composerHeights_.assign(static_cast<std::size_t>(std::max(paneCount, 1)), 0.0f);
         for (int i = 0; i < paneCount; ++i) {
             const std::string& id = app->panes[static_cast<std::size_t>(app->clamp_pane(i))].selectedId;
-            if (chat && (model::is_reserved_tab(id) || model::is_empty_cell(id))) continue;
+            if (chat && ((model::is_reserved_tab(id) && !model::is_new_panel(id)) || model::is_empty_cell(id))) continue;
             float leafW = layout->composer.width;
             float leafContentH = app->lastPaneContentH;
             for (const model::ShellLeaf& leaf : shellFrame_.leaves)
@@ -5233,7 +5234,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // title here and draw it over a muted age; both are gone for visual
         // parity (the commit message says what that costs a reader).
 
-        if (model::is_reserved_tab(pane.selectedId) && !model::is_settings_tab(pane.selectedId)) {
+        if (model::is_reserved_tab(pane.selectedId) && !model::is_new_panel(pane.selectedId) && !model::is_settings_tab(pane.selectedId)) {
             const auto surface = model::surface_of(pane.selectedId);
             // A board whose catalog hasn't landed says so rather than
             // drawing an empty board that looks like an answer.
@@ -5267,7 +5268,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // Still fetching: the welcome hero here reads as "nothing here"
             // rather than "not yet". selectedId covers the frames before the
             // loader flips transcriptState; Error already returned above.
-            const bool opening = !pane.selectedId.empty() ||
+            const bool opening = (!pane.selectedId.empty() && !model::is_new_panel(pane.selectedId)) ||
                                  pane.transcriptState == LoadState::Loading ||
                                  !pane.transcriptLoadingId.empty();
             if (opening) {
@@ -10402,7 +10403,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // "_other".
         const int focused = app.clamp_pane(app.focusedPane);
         const bool focusedIsSurface =
-            model::is_surface_tab(app.panes[static_cast<std::size_t>(focused)].selectedId);
+            model::is_surface_tab(app.panes[static_cast<std::size_t>(focused)].selectedId) &&
+            !model::is_new_panel(app.panes[static_cast<std::size_t>(focused)].selectedId);
         const bool activeComposer =
             focusedIsSurface ? paneIndex != focused : paneIndex == focused;
         const auto cname = [activeComposer](const char* base) {

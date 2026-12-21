@@ -49,7 +49,7 @@ struct FocusRoutingSystem : afterhours::System<UIContext<InputAction>> {
         // A pane showing a SURFACE has no composer to seed: a keystroke
         // here would be stashed for the new-thread composer and appear in a
         // box the reader is not looking at, the next time they open one.
-        if (model::is_surface_tab(app->pane().selectedId)) return;
+        if (model::is_surface_tab(app->pane().selectedId) && !model::is_new_panel(app->pane().selectedId)) return;
 
         // A row click has asked for another thread and the tab system has
         // not consumed it yet: characters typed in that gap belong to the

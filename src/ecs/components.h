@@ -1531,7 +1531,12 @@ struct AppComponent : public afterhours::BaseComponent {
                            !owner.selectedId.empty() &&
                            !model::is_surface_tab(owner.selectedId);
         target.session_id = reply ? owner.selectedId : std::string();
-        target.draft_key = reply ? target.session_id : std::string("__kickoff__");
+        target.draft_key = reply ? target.session_id
+                                 : model::is_new_panel(owner.selectedId)
+                                       ? owner.selectedId
+                                 : model::is_new_panel(requestOpenTab)
+                                       ? requestOpenTab
+                                       : std::string("__kickoff__");
         return target;
     }
     [[nodiscard]] api::OutgoingTarget current_composer_target() const {

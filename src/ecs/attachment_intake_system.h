@@ -136,8 +136,8 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         // then any pane that has one, over filing the drop where no chip can
         // ever be seen.
         const auto is_surface = [&app](int i) {
-            return model::is_surface_tab(
-                app.panes[static_cast<std::size_t>(i)].selectedId);
+            const std::string& id = app.panes[static_cast<std::size_t>(i)].selectedId;
+            return model::is_surface_tab(id) && !model::is_new_panel(id);
         };
         if (!is_surface(pane)) return pane;
         if (!is_surface(focused)) return focused;
