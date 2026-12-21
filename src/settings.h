@@ -318,9 +318,12 @@ struct Settings {
     void set_element_table_tools(bool on);  // auto-persists
     // Pinch to zoom into panes. Two switches arm one piece of machinery,
     // the way the reference files them: the Labs row, and "Double-click
-    // tab handle to zoom" in General > Tabs, both off on a fresh install.
-    // Either one turns the zoom on, so the double-click works without the
-    // Labs row; the double-click itself still answers only to its own.
+    // tab handle to zoom" in General > Tabs. The reference ships both off
+    // because its gate also changes how small panes draw; here the pinch
+    // starts on (ui/experiments.h says why) and the double-click stays
+    // off, since a press a reader already uses for something else is
+    // theirs to reassign. Either switch turns the zoom on, and the
+    // double-click itself still answers only to its own.
     bool get_pinch_pane_zoom() const;
     void set_pinch_pane_zoom(bool on);  // auto-persists
     bool get_double_click_tab_handle_zoom() const;

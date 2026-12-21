@@ -424,7 +424,10 @@ static void test_labs_hides_what_does_not_exist() {
     CHECK(std::string_view(switches[1]->key) == "nodePickerKinds");
     CHECK(std::string_view(switches[2]->key) == "elementTableTools");
     CHECK(std::string_view(switches[3]->key) == "pinchPaneZoom");
-    CHECK(!ex::effective(*ex::find("pinchPaneZoom"), std::nullopt));
+    // A pinch nobody has configured still zooms; the row is there to turn
+    // it off, and a stored off does.
+    CHECK(ex::effective(*ex::find("pinchPaneZoom"), std::nullopt));
+    CHECK(!ex::effective(*ex::find("pinchPaneZoom"), false));
     CHECK(ex::switches_in(ex::Place::Debug).empty());
     // Node kinds kept the key and the on default they were registered with,
     // because the picker was already showing them. Table tools start off.

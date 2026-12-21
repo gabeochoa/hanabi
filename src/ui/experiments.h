@@ -55,9 +55,15 @@ inline constexpr std::array<Case, 10> kCases{{
     {"elementTableTools", "Element table tools",
      "Sort, filter and copy on every element table, whatever the card asked for.",
      false, Availability::Live, Place::Labs, "", "get_element_table_tools()"},
+    // On until a reader says otherwise, which is a deliberate step away
+    // from the reference: its gate also switches small panes to cards, so
+    // a fresh install there has something to opt into, while here the gate
+    // only arms a gesture and draws nothing until that gesture zooms. A
+    // pinch somebody just makes has to work without a trip to Labs first.
+    // Only an absent choice moves, so a stored off still wins.
     {"pinchPaneZoom", "Pinch to zoom into panes",
      "Pinch out on a pane to zoom one level down the layout, pinch in to step out, Escape to step out too.",
-     false, Availability::Live, Place::Labs, "", "pane_zoom_enabled()"},
+     true, Availability::Live, Place::Labs, "", "pane_zoom_enabled()"},
     // The rest of the reference's defaults-on four. None of these features
     // exists here, so none of them draws a switch; the cases are registered
     // so the lane that builds one inherits its key and its default instead

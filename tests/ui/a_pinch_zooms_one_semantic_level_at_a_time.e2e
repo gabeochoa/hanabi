@@ -1,4 +1,4 @@
-# Pinch to zoom into panes, opt-in: splits and strips aren't stops.
+# Pinch to zoom into panes: splits and strips aren't stops.
 #
 # A pinch over a Multiplex cell takes the Multiplex first, because that's
 # the window the reader was pointing into; the next one takes the cell, and

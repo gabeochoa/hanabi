@@ -1423,8 +1423,10 @@ static void test_labs_choices_live_in_the_experiments_map() {
     load(R"({})");
 }
 
-// Pane zoom is off on a fresh install, either switch arms it, and where the
-// reader was standing comes back with the window.
+// A pinch works on a fresh install and on one that predates the switches,
+// because neither has a choice stored. A stored off still wins, either
+// switch arms the machinery, and where the reader was standing comes back
+// with the window.
 static void test_pane_zoom_switches_and_path_round_trip() {
     std::printf("test_pane_zoom_switches_and_path_round_trip\n");
     isolate_settings();
@@ -1436,8 +1438,18 @@ static void test_pane_zoom_switches_and_path_round_trip() {
         CHECK(s.load_save_file());
     };
     load(R"({})");
-    CHECK(!s.get_pinch_pane_zoom() && !s.get_double_click_tab_handle_zoom());
+    // No choice stored is exactly what a fresh install and an install from
+    // before the feature both look like, and the pinch answers in both.
+    // The double-click keeps its own off default.
+    CHECK(s.get_pinch_pane_zoom() && !s.get_double_click_tab_handle_zoom());
+    CHECK(s.pane_zoom_enabled());
+    CHECK(!s.experiment_choice("pinchPaneZoom").has_value());
+    // Turning it off is a choice the default must not talk over, including
+    // on the next launch.
+    s.set_pinch_pane_zoom(false);
     CHECK(!s.pane_zoom_enabled());
+    CHECK(s.load_save_file());
+    CHECK(!s.get_pinch_pane_zoom() && !s.pane_zoom_enabled());
     s.set_double_click_tab_handle_zoom(true);
     CHECK(s.pane_zoom_enabled() && !s.get_pinch_pane_zoom());
     s.set_pane_zoom_path("w1\x1fg1\x1fp4");

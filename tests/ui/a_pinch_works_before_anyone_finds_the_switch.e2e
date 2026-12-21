@@ -1,0 +1,34 @@
+# Nobody has touched either switch, which is a fresh install and also an
+# install from before pane zoom existed: both have no choice stored. A
+# pinch has to zoom anyway, because hunting through Labs is not part of
+# the gesture. Until it does, the window carries none of the zoom's
+# chrome, and a double-clicked tab handle keeps doing what it always did
+# rather than quietly taking on a second job.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
+wait_frames 60
+expect_pane_zoom -
+expect_no_ui pane_zoom_preview
+expect_no_ui pane_zoom_minimap
+expect_no_ui pane_zoom_unzoom
+double_click_ui tab_hanabi:group/g1
+wait_frames 10
+expect_pane_zoom -
+assert_ui tab_t1 hidden=false
+
+pane_pinch 700 300 0.3 began
+pane_pinch 700 300 0 ended
+wait_frames 5
+expect_pane_zoom g1
+assert_ui mini_tab_t4 hidden=false
+assert_ui pane_zoom_minimap hidden=false
+expect_no_ui tab_t1
+
+# And the way back needs no switch either.
+zoom_clock_advance 1
+pane_pinch 450 300 -0.3 began
+pane_pinch 450 300 0 ended
+wait_frames 5
+expect_pane_zoom -
+assert_ui tab_t1 hidden=false

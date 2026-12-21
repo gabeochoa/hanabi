@@ -1,0 +1,20 @@
+# A reader who turned the pinch off gets an ordinary window back. The
+# stored off has to beat the on default, and neither a pinch nor a
+# double-clicked handle may leave the zoom's chrome -- the highlight, the
+# minimap, the portal -- in a window that isn't zoomed.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1,"experiments":{"pinchPaneZoom":false}}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
+wait_frames 60
+pane_pinch 700 300 0.5 began
+pane_pinch 700 300 0 ended
+wait_frames 5
+expect_pane_zoom -
+expect_no_ui pane_zoom_preview
+expect_no_ui pane_zoom_minimap
+expect_no_ui pane_zoom_unzoom
+double_click_ui tab_hanabi:group/g1
+wait_frames 10
+expect_pane_zoom -
+assert_ui tab_t1 hidden=false
+assert_ui mini_tab_t4 hidden=false
