@@ -170,6 +170,21 @@ attachment_received = threading.Event()
 big_received = threading.Event()
 attachment_payload = None
 posted_targets = set()
+# The app id each transport presented, by route family. The dial carries it
+# in its query and HTTP in a header; _report requires one identical value
+# across every family, because the allowlist is per operation and a value
+# that drifted between transports is exactly a route that works beside a
+# route that refuses.
+_app_id_lock = threading.Lock()
+app_ids_seen = {}
+
+
+def note_app_id(family, value, count=1):
+    require(value, f"{family} presented no app id")
+    require(count == 1, f"{family} presented the app id {count} times")
+    with _app_id_lock:
+        app_ids_seen.setdefault(family, set()).add(value)
+
 redirect_target_port = None
 redirect_target_requests = []
 redirect_source_posts = []
@@ -294,13 +309,20 @@ def _serve(conn):
         lines = head.decode().split("\r\n")
         method, target, _ = lines[0].split(" ", 2)
         headers = {}
+        header_counts = {}
         for line in lines[1:]:
             if ":" in line:
                 key, value = line.split(":", 1)
                 headers[key.lower()] = value.strip()
+                header_counts[key.lower()] = header_counts.get(key.lower(), 0) + 1
+
+        def presented(family):
+            note_app_id(family, headers.get("x-agentcloud-app-id"),
+                        header_counts.get("x-agentcloud-app-id", 0))
+
         if method == "GET" and target.startswith("/sessions/"):
             require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
-            require(headers.get("x-agentcloud-app-id") == "424242", headers)
+            presented("events")
             from urllib.parse import urlparse, parse_qs
             parsed = urlparse(target)
             require(parsed.path == "/sessions/quiet-local/events", target)
@@ -332,8 +354,46 @@ def _serve(conn):
                          + f"Content-Length: {len(body)}\r\n".encode()
                          + b"Connection: close\r\n\r\n" + body)
             return
+        if target.startswith("/artifacts/") or target.startswith("/api/"):
+            # Every other HTTP call site: the artifact read on the socket
+            # host, and the web companion's inbox, GraphQL, generic, image
+            # and pin routes. Each answers the smallest shape its caller
+            # accepts; what this checks is the identity on the way in.
+            length = int(headers.get("content-length", "0"))
+            while len(body) < length:
+                body += conn.recv(length - len(body))
+            family = {
+                "/api/inbox/state": "inbox-" + method.lower(),
+                "/api/graphql": "graphql",
+                "/api/session-overlay": "pin",
+            }.get(target)
+            if family is None:
+                family = ("artifacts" if target.startswith("/artifacts/")
+                          else "web-image" if target.startswith("/api/attachments/")
+                          else "web-call")
+            presented(family)
+            if family == "artifacts":
+                require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+                payload, kind = b"artifact-bytes", "text/plain"
+            elif family == "web-image":
+                payload, kind = b"png-bytes", "image/png"
+            elif family == "graphql":
+                payload = b'{"success":true,"result":{"data":{}}}'
+                kind = "application/json"
+            elif family.startswith("inbox"):
+                payload, kind = b'{"read":[]}', "application/json"
+            else:
+                payload, kind = b"{}", "application/json"
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: " + kind.encode()
+                         + b"\r\nContent-Length: "
+                         + f"{len(payload)}\r\n".encode()
+                         + b"Connection: close\r\n\r\n" + payload)
+            return
         if method == "POST":
             global attachment_payload
+            # Before the shapes split, so the large early-refusal, reset
+            # and accepted uploads are checked exactly as the small ones are.
+            presented("messages")
             length = int(headers.get("content-length", "0"))
             # The three shapes a large body actually meets. The real route
             # judges the request before it reads one, so a refusal can be
@@ -383,7 +443,6 @@ def _serve(conn):
             while len(body) < length:
                 body += conn.recv(length - len(body))
             require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
-            require(headers.get("x-agentcloud-app-id") == "424242", headers)
             attachment_payload = json.loads(body[:length].decode())
             messages = attachment_payload.get("messages", [])
             require(len(messages) == 1, attachment_payload)
@@ -392,6 +451,24 @@ def _serve(conn):
             require(message.get("apply") == "after_tool_round", message)
             require("idempotency_key" not in message, message)
             files = message.get("attachments", [])
+            if target in ("/sessions/allowlist-local/messages",
+                          "/sessions/no-id-local/messages"):
+                # The real refusal's shape: one body sentence for every
+                # cause, with the code and the echoed state in headers. A
+                # registered id means this route lacks its own allowlist
+                # entry; absent means no id arrived.
+                state = "registered" if "allowlist" in target else "absent"
+                response = (b'{"message":"Direct calls to the internal form '
+                            b'of this operation are accepted only with an '
+                            b'app id on its allowlist, and this call has none."}')
+                conn.sendall(
+                    b"HTTP/1.1 403 Forbidden\r\n"
+                    b"Content-Type: application/json\r\n"
+                    b"x-agentcloud-error-code: app_id_not_grandfathered\r\n"
+                    b"x-agentcloud-app-id-state: " + state.encode() + b"\r\n"
+                    + f"Content-Length: {len(response)}\r\n".encode()
+                    + b"Connection: close\r\n\r\n" + response)
+                return
             if target == "/sessions/redirect-local/messages":
                 require(message.get("text") == "follow this somewhere else", message)
                 require([f.get("name") for f in files] == ["tiny.png"], files)
@@ -445,7 +522,10 @@ def _serve(conn):
                 attachment_received.set()
             return
         if "mux=1" in target:
-            require("app_id=424242" in target, target)
+            from urllib.parse import urlparse, parse_qs
+            dial_ids = parse_qs(urlparse(target).query).get("app_id", [])
+            note_app_id("dial", dial_ids[0] if dial_ids else None,
+                        len(dial_ids))
             require(headers.get("user-agent", "").startswith("Hanabi/"), headers)
         accept = base64.b64encode(
             hashlib.sha1((headers["sec-websocket-key"] +
@@ -789,6 +869,17 @@ def _report(served):
         raise SystemExit("no client ever connected")
     if "/sessions/attachment-local/messages" not in posted_targets:
         _thread_errors.append("attachment HTTP route was never called")
+    with _app_id_lock:
+        seen = {family: set(values) for family, values in app_ids_seen.items()}
+    want_families = {"dial", "messages", "events", "artifacts", "inbox-get",
+                     "inbox-post", "graphql", "web-call", "web-image", "pin"}
+    if set(seen) != want_families:
+        _thread_errors.append(
+            f"app id families seen {sorted(seen)}, want {sorted(want_families)}")
+    values = set().union(*seen.values()) if seen else set()
+    if values != {"424242"}:
+        _thread_errors.append(
+            f"the dial and HTTP routes presented {seen}, not one identical id")
     with _redirect_lock:
         source_posts = list(redirect_source_posts)
         target_requests = list(redirect_target_requests)

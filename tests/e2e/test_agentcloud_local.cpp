@@ -270,11 +270,16 @@ int main() {
     cfg.verifier = "local";
     cfg.host = std::string("127.0.0.1:") + port;
     cfg.app_id = "424242";
+    // The web companion is the same local server, so its routes are held
+    // to the same identity as the socket host's.
+    cfg.web_origin = cfg.host;
+    cfg.web_verifier = "local";
     api::agentcloud::Token token;
     token.value = "local-test-token";
     token.expires_at = static_cast<int64_t>(std::time(nullptr)) + 3600;
     const std::string host = cfg.host;
-    api::AgentcloudClient client(std::move(cfg), std::move(token));
+    api::AgentcloudClient client(std::move(cfg), token);
+    client.seed_web_token(token);
 
     const auto fixture_dir =
         std::filesystem::temp_directory_path() / "hanabi-agentcloud-attachment";
@@ -378,6 +383,65 @@ int main() {
         rejected_failure.message != "attachment storage unavailable") {
         std::fprintf(stderr, "503 upload failure was not preserved\n");
         return 1;
+    }
+
+    {
+        // The allowlist refusal, in the real shape. The body says the call
+        // "has none" in both cases; the headers say whether the server saw
+        // a registered id this route doesn't allow, or no id at all. Both
+        // stay Rejected, so the draft and files come back either way.
+        const auto refused_send = [&](const char* session) {
+            api::SendFailure failure;
+            api::StreamSink sink;
+            sink.on_failure = [&failure](const api::SendFailure& f) {
+                failure = f;
+            };
+            client.send_message_streaming(
+                session,
+                api::attachments::outgoing("with a file", {image.value}),
+                sink);
+            return failure;
+        };
+        const auto unallowlisted = refused_send("allowlist-local");
+        if (unallowlisted.kind != api::SendFailureKind::Rejected ||
+            unallowlisted.message.find("registered app id") ==
+                std::string::npos ||
+            unallowlisted.message.find("has none") != std::string::npos) {
+            std::fprintf(stderr, "registered allowlist refusal read as: %s\n",
+                         unallowlisted.message.c_str());
+            return 1;
+        }
+        const auto missing = refused_send("no-id-local");
+        if (missing.kind != api::SendFailureKind::Rejected ||
+            missing.message.find("No well-formed app id reached") ==
+                std::string::npos) {
+            std::fprintf(stderr, "absent app id refusal read as: %s\n",
+                         missing.message.c_str());
+            return 1;
+        }
+        // Every remaining HTTP call site, once. The server records the
+        // identity each presented and requires one identical value across
+        // all of them and the dial when it reports.
+        api::ArtifactRef artifact;
+        artifact.id = "artifact-local";
+        const auto fetched = client.fetch_artifact("attachment-local", artifact);
+        const auto inbox = client.read_inbox_state();
+        const auto read = client.write_read("attachment-local");
+        const auto graph = client.graphql("{}");
+        const auto web = client.web_call("GET", "/api/session-folders", "");
+        const auto picture =
+            client.fetch_web_image("/api/attachments/view?file_id=1");
+        const auto pinned = client.set_pinned("attachment-local", true);
+        if (!fetched.ok || fetched.value.bytes != "artifact-bytes" ||
+            !inbox.ok || !read.ok || !graph.ok || !web.ok || !picture.ok ||
+            !pinned.ok) {
+            std::fprintf(stderr,
+                         "an HTTP route beside the upload failed: artifact=%d "
+                         "inbox=%d read=%d graphql=%d web=%d image=%d pin=%d\n",
+                         fetched.ok, inbox.ok, read.ok, graph.ok, web.ok,
+                         picture.ok, pinned.ok);
+            return 1;
+        }
     }
 
     api::SendFailure redirected_failure;
