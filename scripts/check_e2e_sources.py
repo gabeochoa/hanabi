@@ -53,6 +53,8 @@ def source_list(text: str, name: str) -> list[str]:
 def prelude_for(text: str, src: str) -> str | None:
     if src == "src/main.cpp":
         return "src/ecs/system_prelude.h"
+    if src.startswith("src/ecs/main_pane_") and src.endswith("_unit.cpp"):
+        return "src/ecs/main_pane_prelude.h"
     if src.startswith("src/ecs/") and src.endswith("_unit.cpp"):
         return "src/ecs/system_prelude.h"
     for name, header in (("library_prelude_sources", "src/library_prelude.h"),

@@ -485,6 +485,8 @@ const app_sources = [_][]const u8{
     "src/ecs/loader_unit.cpp",      "src/ecs/tab_bar_unit.cpp",      "src/ecs/command_unit.cpp",
     "src/ecs/companion_unit.cpp",   "src/ecs/overlay_unit.cpp",      "src/ecs/input_unit.cpp",
     "src/ecs/artifact_unit.cpp",    "src/ecs/memory_unit.cpp",
+    "src/ecs/main_pane_popover_unit.cpp", "src/ecs/main_pane_composer_unit.cpp",
+    "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
     "src/ecs/element_unit.cpp",
     // The scripted commands. Empty without the e2e define, so a shipping
     // binary carries no test vocabulary (ecs/e2e_unit.h).
@@ -542,6 +544,8 @@ const e2e_sources = [_][]const u8{
     "src/ecs/command_unit.cpp",      "src/ecs/companion_unit.cpp", "src/ecs/overlay_unit.cpp",
     "src/ecs/input_unit.cpp",        "src/ecs/e2e_unit.cpp",        "src/ecs/element_unit.cpp",
     "src/ecs/artifact_unit.cpp",     "src/ecs/memory_unit.cpp",
+    "src/ecs/main_pane_popover_unit.cpp", "src/ecs/main_pane_composer_unit.cpp",
+    "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
 };
 
 pub fn build(b: *std.Build) void {
@@ -1203,6 +1207,9 @@ fn preludeFor(src: []const u8, e2e: bool) ?[]const u8 {
     if (std.mem.eql(u8, src, "src/main.cpp")) return "src/ecs/system_prelude.h";
     if (std.mem.eql(u8, src, "src/ecs/e2e_unit.cpp"))
         return if (e2e) "src/ecs/system_prelude.h" else null;
+    // The main pane's units share a header big enough to be their floor.
+    if (std.mem.startsWith(u8, src, "src/ecs/main_pane_") and std.mem.endsWith(u8, src, "_unit.cpp"))
+        return "src/ecs/main_pane_prelude.h";
     if (std.mem.startsWith(u8, src, "src/ecs/") and std.mem.endsWith(u8, src, "_unit.cpp"))
         return "src/ecs/system_prelude.h";
     for (library_prelude_sources) |s| if (std.mem.eql(u8, s, src)) return "src/library_prelude.h";

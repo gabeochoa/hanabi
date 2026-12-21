@@ -49,7 +49,9 @@ VARIANTS = {
         "src/api/knots_runner.h",
         # A live backend switch must not replace the harness's fake filer.
         "src/ecs/backend_switch.h", "src/ecs/bug_report_open.h", "src/ecs/capture_marker_system.h",
-        "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h", "src/keys.h", "src/main.cpp",
+        "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h",
+        # MainPaneSystem's frame moved out of its header; the branches came with it.
+        "src/ecs/main_pane_unit.cpp", "src/keys.h", "src/main.cpp",
         # The scripted commands in their own unit; empty without the define.
         "src/ecs/e2e_unit.cpp",
         # Only a script may post a synthetic magnification into the app.
