@@ -4123,11 +4123,24 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         } else if (restoreDraft) {
             api::disk_cache::outbox_remove_message(id, message.local_id);
             app.outboxRetry.confirmed(id, message);
-            restore_to_composer(
-                ownerIndex, id, message,
+            const std::string notice =
                 got.failureKind == api::SendFailureKind::Cancelled
                     ? "Upload cancelled. Your draft is unchanged."
-                    : got.error);
+                    : got.error;
+            restore_to_composer(ownerIndex, id, message, notice);
+            // The reason has to be drawn somewhere. It used to go only
+            // to transcriptError, which the pane reads when the whole
+            // transcript failed to load, so a refused upload restored
+            // the draft in silence and looked like a send that had
+            // simply not happened. The composer's notice channel is
+            // where a refused create already says its piece.
+            app.composerRestore.target =
+                api::OutgoingTarget{ownerIndex, id, id};
+            app.composerRestore.notice = notice;
+            app.composerRestore.offerRetry =
+                got.failureKind == api::SendFailureKind::Rejected;
+            app.composerRestore.pending = false;
+            app.composerRestore.adopted = false;
         } else {
             note_outbox_failure(app, id, message, got.failureKind);
         }

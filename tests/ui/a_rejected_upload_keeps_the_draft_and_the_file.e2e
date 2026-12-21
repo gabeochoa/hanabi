@@ -1,0 +1,29 @@
+# A reply whose upload the server refused -- or that never finished
+# leaving -- says so plainly and keeps everything the person staged.
+#
+# The loader only restores a draft for a Rejected or Cancelled failure,
+# which is why the transport's classification matters as much as its
+# socket handling: a connection that closes mid-body used to read as an
+# unknown outcome, so the words went to the outbox and the composer came
+# back empty. HANABI_MOCK_SEND_FAIL=rejected injects exactly that
+# failure, once, with the sentence the real transport sends.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_MOCK_SEND_FAIL=rejected HANABI_PICK_FILE_TEST='tests/fixtures/attachments/sample.md'
+
+require_thread t2
+wait_frames 12
+focus_ui composer_attach
+enter
+wait_frames 12
+expect_text "sample.md"
+
+click_ui composer_reply_input
+type "the draft that must survive a refused upload"
+wait_frames 10
+click_ui composer_send
+wait_frames 90
+
+expect_text "nothing was delivered"
+expect_input_text composer_reply_input "the draft that must survive a refused upload"
+expect_text "sample.md"
+assert_ui attach_chip_0 hidden=false

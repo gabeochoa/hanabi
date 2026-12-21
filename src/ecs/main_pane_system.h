@@ -8662,7 +8662,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                                 static_cast<float>(rows))})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::Wrap)
-                .with_align_items(AlignItems::Center)
+                // Never Center in a wrapping row: the library centres a
+                // child against the WHOLE container and then adds its row
+                // offset, so every row past the first stands half the
+                // slack too low and the last one hangs out of the strip.
+                // The chips carry their own 4pt above and below instead,
+                // which is the same 38pt row, priced the same way.
+                .with_align_items(AlignItems::FlexStart)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("composer_attach_chips"));
@@ -8675,7 +8681,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             auto chip = div(ctx, mk(chips.ent(), static_cast<int>(i) + 1),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(chipW), pixels(30)})
-                    .with_margin(Margin{.right = pixels(8)})
+                    .with_margin(Margin{.top = pixels(4),
+                                        .right = pixels(8),
+                                        .bottom = pixels(4)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -10730,6 +10738,22 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             paneIndex == focused);
         const float askH = ask_card_h(app);
         const float fieldH = 3.0f + composer_box_h(composerRows_[static_cast<std::size_t>(paneIndex)]);
+        // The bands this frame will actually draw, over the height the
+        // caller priced. Those disagree for exactly one frame whenever
+        // a chip is staged outside the chat path -- the layout rect still
+        // holds last frame's dock -- and the bar kept the old height
+        // while its children took the new one, so the field, the hairline
+        // and the toolbar all stood below the pane. Growing the bar
+        // upward keeps its bottom where the pane's bottom is.
+        {
+            const float bandsH = queueH + askH + attachH + fieldH + 1.0f +
+                                 38.0f +
+                                 toolbarExtra_[static_cast<std::size_t>(paneIndex)];
+            if (bandsH > composerH) {
+                if (absY >= 0.0f) absY -= bandsH - composerH;
+                composerH = bandsH;
+            }
+        }
 
         auto barCfg = ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(composerH)})
@@ -11187,7 +11211,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(stripPlan.stacked ? FlexWrap::Wrap
                                                   : FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
+                // Stacked, this wraps, and a wrapping row must not
+                // centre: the library centres against the whole
+                // container before adding the row offset, so the token
+                // figure hung 14pt below the toolbar it belongs to.
+                .with_align_items(stripPlan.stacked ? AlignItems::FlexStart
+                                                    : AlignItems::Center)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name(cname("composer_leftmeta")));
@@ -11222,7 +11251,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(stripPlan.stacked ? FlexWrap::Wrap
                                                   : FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
+                .with_align_items(stripPlan.stacked ? AlignItems::FlexStart
+                                                    : AlignItems::Center)
                 .with_justify_content(stripPlan.stacked
                                           ? JustifyContent::FlexEnd
                                           : JustifyContent::FlexStart)

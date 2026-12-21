@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import threading
+import time
 import traceback
 
 _served_lock = threading.Lock()
@@ -166,6 +167,7 @@ def resume_page(command):
               for n in range(lo, hi + 1)] if hi >= 1 else []
     return {"type": "page", "frames": frames, "done": lo <= 1}
 attachment_received = threading.Event()
+big_received = threading.Event()
 attachment_payload = None
 posted_targets = set()
 redirect_target_port = None
@@ -333,6 +335,51 @@ def _serve(conn):
         if method == "POST":
             global attachment_payload
             length = int(headers.get("content-length", "0"))
+            # The three shapes a large body actually meets. The real route
+            # judges the request before it reads one, so a refusal can be
+            # a complete response sent while the body is still the
+            # client's problem -- and authentication is network work, so
+            # it can arrive well after a one-second Expect wait gives up.
+            # A reset mid-body is the other half: no response at all, and
+            # a write that must come back as an error rather than a signal.
+            if target in ("/sessions/early-reject-local/messages",
+                          "/sessions/close-local/messages",
+                          "/sessions/big-local/messages"):
+                require(headers.get("expect") == "100-continue", headers)
+                require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+                require(length > 1000000, length)
+                if target == "/sessions/early-reject-local/messages":
+                    time.sleep(1.6)
+                    response = b'{"error":"the credential was refused"}'
+                    conn.sendall(
+                        b"HTTP/1.1 403 Forbidden\r\n"
+                        + b"Content-Type: application/json\r\n"
+                        + f"Content-Length: {len(response)}\r\n".encode()
+                        + b"Connection: close\r\n\r\n" + response)
+                    return
+                conn.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
+                if target == "/sessions/close-local/messages":
+                    conn.recv(32768)
+                    time.sleep(0.3)
+                    conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                                    struct.pack("ii", 1, 0))
+                    return
+                while len(body) < length:
+                    body += conn.recv(min(262144, length - len(body)))
+                payload = json.loads(body[:length].decode())
+                files = payload["messages"][0]["attachments"]
+                require([f["name"] for f in files] == ["big.md"], files)
+                require(len(base64.b64decode(files[0]["data"])) == 3000000,
+                        len(files[0]["data"]))
+                # Chunked, because a proxy may hand the answer back that way.
+                conn.sendall(
+                    b"HTTP/1.1 202 Accepted\r\n"
+                    b"Content-Type: application/json\r\n"
+                    b"Transfer-Encoding: chunked\r\n"
+                    b"Connection: close\r\n\r\n"
+                    b"5\r\n{\"inp\r\nd\r\nut_ids\":[93]}\r\n0\r\n\r\n")
+                big_received.set()
+                return
             while len(body) < length:
                 body += conn.recv(length - len(body))
             require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
@@ -700,6 +747,24 @@ def _serve(conn):
                                         "text": "Both attachments arrived."}}}})
                 send_frame(conn, {"sub": sub, "msg": {
                     "type": "frame", "frame": "durable", "seq": 83,
+                    "event": {"type": "run_finished"}}})
+            if kind == "attach" and command.get("session_id") == "big-local":
+                require(big_received.wait(timeout=15),
+                        "large upload never arrived whole")
+                send_frame(conn, {"sub": sub, "msg": {
+                    "type": "frame", "frame": "durable", "seq": 93,
+                    "event": {"type": "user_input", "text": "a large file",
+                              "files": [{"media_type": "text/markdown",
+                                         "file_id": "9003",
+                                         "name": "big.md"}]}}})
+                send_frame(conn, {"sub": sub, "msg": {
+                    "type": "frame", "frame": "durable", "seq": 94,
+                    "event": {"type": "block", "run": 9, "call": 130,
+                              "index": 0,
+                              "block": {"kind": "text",
+                                        "text": "The large file arrived."}}}})
+                send_frame(conn, {"sub": sub, "msg": {
+                    "type": "frame", "frame": "durable", "seq": 95,
                     "event": {"type": "run_finished"}}})
     return True
 

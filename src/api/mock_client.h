@@ -1309,12 +1309,25 @@ class MockClient : public Client {
     static std::string injected_send_failure() {
         static const int budget = [] {
             const char* v = std::getenv("HANABI_MOCK_SEND_FAIL");
+            if (v && std::string_view(v) == "rejected") return 1;
             return (v && *v) ? std::atoi(v) : 0;
         }();
         static int used = 0;
         if (used >= budget) return "";
         ++used;
-        return "mock: injected send failure (HANABI_MOCK_SEND_FAIL)";
+        return injected_send_rejected()
+                   ? "The upload didn't go through: the connection closed "
+                     "before the files finished sending, so nothing was "
+                     "delivered. Your draft and files are still here."
+                   : "mock: injected send failure (HANABI_MOCK_SEND_FAIL)";
+    }
+    // `=rejected` is the other failure a real upload has: the server
+    // answered, or the body never finished leaving, so the loader knows
+    // nothing was delivered and hands the draft and files back instead
+    // of holding them in the outbox.
+    static bool injected_send_rejected() {
+        const char* v = std::getenv("HANABI_MOCK_SEND_FAIL");
+        return v && std::string_view(v) == "rejected";
     }
 
     // A streamed reply, split into deterministic word/token chunks so the UI
@@ -1420,7 +1433,10 @@ class MockClient : public Client {
                                 const std::string& prompt,
                                 const StreamSink& sink) override {
         if (const std::string why = injected_send_failure(); !why.empty()) {
-            sink.emit_error(why);
+            if (injected_send_rejected())
+                sink.emit_failure(SendFailureKind::Rejected, why);
+            else
+                sink.emit_error(why);
             return;
         }
         StreamPlan plan = prepare_stream(session_id, prompt);

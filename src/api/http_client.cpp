@@ -17,6 +17,7 @@
 #ifdef HANABI_ENABLE_TLS
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 #endif
+#include "../util/no_sigpipe.h"
 #include <httplib.h>
 
 #ifdef HANABI_ENABLE_TLS
@@ -731,6 +732,7 @@ Result<std::string> HttpClient::get(const std::string& path) {
         std::lock_guard<std::mutex> _tls_lock(http_request_mutex());
 #endif
         httplib::Client cli(s.origin.c_str());
+        hanabi::net::no_sigpipe(cli);
         cli.set_connection_timeout(5, 0);
         cli.set_read_timeout(10, 0);
         cli.set_follow_location(true);
@@ -780,6 +782,7 @@ Result<std::string> HttpClient::post_json(const std::string& path,
         std::lock_guard<std::mutex> _tls_lock(http_request_mutex());
 #endif
         httplib::Client cli(s.origin.c_str());
+        hanabi::net::no_sigpipe(cli);
         cli.set_connection_timeout(5, 0);
         cli.set_read_timeout(30, 0);  // a reply may take longer than a GET
         cli.set_follow_location(true);
@@ -1259,6 +1262,7 @@ void HttpClient::send_message_streaming(const std::string& session_id,
     try {
         ensure_openssl_init();  // thread-safe one-time OpenSSL init (see above)
         httplib::Client cli(s.origin.c_str());
+        hanabi::net::no_sigpipe(cli);
         cli.set_connection_timeout(5, 0);
         cli.set_read_timeout(60, 0);  // a streamed reply can run a while.
         cli.set_follow_location(true);
@@ -1389,6 +1393,7 @@ AuthTransport make_http_auth_transport(const Config& cfg) {
         try {
             ensure_openssl_init();  // thread-safe one-time OpenSSL init (see above)
             httplib::Client cli(s.origin.c_str());
+            hanabi::net::no_sigpipe(cli);
             cli.set_connection_timeout(5, 0);
             cli.set_read_timeout(15, 0);
             cli.set_follow_location(true);
@@ -1530,6 +1535,7 @@ class HttpEventSubscription : public EventSubscription {
             try {
                 ensure_openssl_init();  // thread-safe one-time OpenSSL init (see above)
                 httplib::Client cli(s.origin.c_str());
+                hanabi::net::no_sigpipe(cli);
                 cli.set_connection_timeout(5, 0);
                 cli.set_read_timeout(120, 0);  // long-lived stream.
                 cli.set_follow_location(true);

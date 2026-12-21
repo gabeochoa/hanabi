@@ -12,6 +12,7 @@
 #ifdef HANABI_ENABLE_TLS
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 #endif
+#include "../util/no_sigpipe.h"
 #include <httplib.h>
 
 namespace api::agentcloud {
@@ -98,6 +99,7 @@ Token mint_token(const AuthConfig& cfg, std::string* error) {
     // https: a CONNECT tunnel would hide the request from the proxy, and the
     // proxy injecting device identity is the entire authentication.
     httplib::Client cli(("http://" + cfg.mint_host).c_str());
+    hanabi::net::no_sigpipe(cli);
     cli.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     cli.set_connection_timeout(5, 0);
     cli.set_read_timeout(15, 0);
