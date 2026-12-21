@@ -16,15 +16,18 @@ const app_objc_sources = [_][]const u8{};
 const app_arc_sources = [_][]const u8{};
 const app_stamp_source = [_][]const u8{};
 const e2e_sources = [_][]const u8{ E2E };
+const library_prelude_sources = [_][]const u8{};
+const http_prelude_sources = [_][]const u8{};
+const api_prelude_sources = [_][]const u8{ API_PRELUDE };
 '''
 
 
 class E2eSourcesTest(unittest.TestCase):
-    def tree(self, directory, e2e='"src/a.cpp"'):
+    def tree(self, directory, e2e='"src/a.cpp"', api_prelude=''):
         root = Path(directory)
         (root / "src").mkdir()
         (root / "vendor/afterhours/src").mkdir(parents=True)
-        (root / "build.zig").write_text(BUILD.replace("E2E", e2e))
+        (root / "build.zig").write_text(BUILD.replace("E2E", e2e).replace("API_PRELUDE", api_prelude))
         (root / "src/build_config.h").write_text("#pragma once\n")
         # a reaches the macro two headers down; b never does
         (root / "src/a.cpp").write_text('#include "mid.h"\n')
@@ -58,6 +61,18 @@ class E2eSourcesTest(unittest.TestCase):
                 self.tree(d, e2e='"src/a.cpp", "src/b.cpp"'))
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("any more", problems[0])
+
+    def test_a_prelude_can_move_a_source_onto_the_list(self):
+        # b.cpp spells no include that reaches the macro. Its prelude does,
+        # and clang gets that as -include-pch, so the source's own closure
+        # looks innocent while its translation isn't.
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d, api_prelude='"src/b.cpp"')
+            (root / "src/api").mkdir()
+            (root / "src/api/api_prelude.h").write_text('#include "../mid.h"\n')
+            problems = checker.check(root)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("src/b.cpp", problems[0])
 
     def test_an_unreadable_include_fails_rather_than_shrugging(self):
         with tempfile.TemporaryDirectory() as d:

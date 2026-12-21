@@ -40,7 +40,11 @@ VARIANTS = {
                               "tests/vendor_probes/sokol_backend_smoke.mm"},
     "HANABI_GPU_ACCOUNTING": {"src/build_config.h", "src/util/gpu_mem.h", "src/util/soak.h"},
     "HANABI_ENABLE_TLS": {"src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp",
-                          "src/api/http_client.cpp", "tests/e2e/test_real.cpp"},
+                          "src/api/http_client.cpp", "tests/e2e/test_real.cpp",
+                          # The prelude precompiles httplib for those three,
+                          # and httplib's types change shape with the define,
+                          # so the precompiled copy has to state it too.
+                          "src/api/http_prelude.h"},
     "AFTER_HOURS_ENABLE_E2E_TESTING": {
         "src/api/knots_runner.h",
         # A live backend switch must not replace the harness's fake filer.

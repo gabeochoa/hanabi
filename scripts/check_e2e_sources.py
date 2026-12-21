@@ -12,13 +12,21 @@ rather than as anything pointing here.
 So this recomputes the set the cheap way and compares. A source reaches the
 define when its include closure -- quoted includes from the including file,
 angle includes from vendor/, vendor/afterhours/vendor and the repo root, plus
-the force-included build_config.h -- contains a file that branches on the
+the force-included build_config.h and the prelude build.zig precompiles for
+it -- contains a file that branches on the
 macro. Conditional includes count whether or not the condition holds, which
 can only put a source on the list unnecessarily; that is the safe direction,
 and it is what preprocessing all 25 sources both ways agreed with when the
 list was made. An include this parser cannot read at all (a macro include, an
 include_next) is a failure rather than a shrug, because it means the closure
 stopped describing the compiler's.
+
+The prelude needs naming here because it's the one input no source spells:
+clang gets it as -include-pch, so a prelude that grew a header branching on
+the macro would change what its users translate to while their own include
+closures still looked innocent. prelude_for below mirrors build.zig's
+preludeFor, and reads its three lists out of build.zig rather than copying
+them, so only the system-unit rule is stated twice.
 """
 from __future__ import annotations
 
@@ -42,11 +50,26 @@ def source_list(text: str, name: str) -> list[str]:
     return re.findall(r'"([^"]+)"', m.group(1))
 
 
-def reaches(root: pathlib.Path, src: str) -> tuple[bool, list[str]]:
+def prelude_for(text: str, src: str) -> str | None:
+    if src == "src/main.cpp":
+        return "src/ecs/system_prelude.h"
+    if src.startswith("src/ecs/") and src.endswith("_unit.cpp"):
+        return "src/ecs/system_prelude.h"
+    for name, header in (("library_prelude_sources", "src/library_prelude.h"),
+                         ("http_prelude_sources", "src/api/http_prelude.h"),
+                         ("api_prelude_sources", "src/api/api_prelude.h")):
+        if src in source_list(text, name):
+            return header
+    return None
+
+
+def reaches(root: pathlib.Path, src: str, prelude: str | None = None) -> tuple[bool, list[str]]:
     root = root.resolve()
     search = [root / "vendor", root / "vendor/afterhours/vendor", root]
     seen: set[pathlib.Path] = set()
     stack = [(root / src).resolve(), (root / "src/build_config.h").resolve()]
+    if prelude:
+        stack.append((root / prelude).resolve())
     opaque: list[str] = []
     found = False
     while stack:
@@ -92,7 +115,7 @@ def check(root: pathlib.Path) -> list[str]:
     listed = set(source_list(text, "e2e_sources"))
     problems = []
     for src in sources:
-        found, opaque = reaches(root, src)
+        found, opaque = reaches(root, src, prelude_for(text, src))
         for path in opaque:
             problems.append(
                 f"{path}: an include this closure cannot read, so it no "

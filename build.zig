@@ -1125,7 +1125,7 @@ fn commandKey(b: *std.Build, parts: []const []const u8, flags: []const []const u
     return key.items;
 }
 
-// src/ecs/system_prelude.h, precompiled once for a flag set.
+// A prelude header, precompiled once for a flag set.
 //
 // Splitting the systems up would otherwise have bought parallelism by paying
 // the shared floor ten times: the prelude alone is about seven seconds of
@@ -1171,15 +1171,40 @@ fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const 
     return pch;
 }
 
-// Whether a source starts from the system prelude: the units named for it,
-// plus main.cpp, which reads the same components and theme. The scripted
-// commands only count in the build that has them -- the shipping unit is
-// empty, and precompiling a UI layer into an empty file would be the joke
-// this whole change is trying not to tell.
-fn startsFromPrelude(src: []const u8, e2e: bool) bool {
-    if (std.mem.eql(u8, src, "src/main.cpp")) return true;
-    if (std.mem.eql(u8, src, "src/ecs/e2e_unit.cpp")) return e2e;
-    return std.mem.startsWith(u8, src, "src/ecs/") and std.mem.endsWith(u8, src, "_unit.cpp");
+// Which prelude a source starts from, if any.
+//
+// The systems and main.cpp take the system prelude. The scripted commands
+// only count in the build that has them -- the shipping unit is empty, and
+// precompiling a UI layer into an empty file would be the joke this whole
+// change is trying not to tell.
+//
+// The other three lists are the units that had no prelude at all and were
+// paying for vendored headers one at a time: preload, the UI registration
+// and the font system parsed Sokol and the UI layer each, and nine units
+// parsed nlohmann/json, three of them cpp-httplib and OpenSSL behind it as
+// well. They're separate preludes rather than one bigger one because the
+// coupling is the cost -- each header says what its users already hold in
+// common, and nothing of hanabi's that moves weekly is in any of them.
+// The Objective-C++ files get none of this: clang won't take a C++
+// precompiled header into an Objective-C++ translation, and the one that
+// would benefit (pointer_probe.mm) isn't worth a second dialect's prelude.
+const library_prelude_sources = [_][]const u8{ "src/preload.cpp", "src/ui_context.cpp", "src/ui/font_system.cpp" };
+const api_prelude_sources = [_][]const u8{
+    "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp",
+    "src/api/disk_cache.cpp", "src/api/token_store.cpp", "src/settings.cpp",
+};
+const http_prelude_sources = [_][]const u8{ "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/api/http_client.cpp" };
+
+fn preludeFor(src: []const u8, e2e: bool) ?[]const u8 {
+    if (std.mem.eql(u8, src, "src/main.cpp")) return "src/ecs/system_prelude.h";
+    if (std.mem.eql(u8, src, "src/ecs/e2e_unit.cpp"))
+        return if (e2e) "src/ecs/system_prelude.h" else null;
+    if (std.mem.startsWith(u8, src, "src/ecs/") and std.mem.endsWith(u8, src, "_unit.cpp"))
+        return "src/ecs/system_prelude.h";
+    for (library_prelude_sources) |s| if (std.mem.eql(u8, s, src)) return "src/library_prelude.h";
+    for (http_prelude_sources) |s| if (std.mem.eql(u8, s, src)) return "src/api/http_prelude.h";
+    for (api_prelude_sources) |s| if (std.mem.eql(u8, s, src)) return "src/api/api_prelude.h";
+    return null;
 }
 
 // One object: `clang++ <flags> <includes> -I<branding> -c <src> -o <obj> -MD
@@ -1254,7 +1279,7 @@ fn compileAppObject(b: *std.Build, src: []const u8, flags: []const []const u8, i
             }
         }
     }
-    const prelude = if (startsFromPrelude(src, e2e)) precompiledPrelude(b, "src/ecs/system_prelude.h", own, includes, opts.branding_dir) else null;
+    const prelude = if (preludeFor(src, e2e)) |header| precompiledPrelude(b, header, own, includes, opts.branding_dir) else null;
     return compileObject(b, src, own, includes, opts.branding_dir, lang, prelude);
 }
 
