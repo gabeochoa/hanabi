@@ -2236,6 +2236,19 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
     static void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
                                     const std::string& id, bool keep = true,
                                     bool pinned = false, int group = -1) {
+        // The one reader-facing door a preview comes through, so it's where
+        // the choice belongs. The model below stays free of Settings, which
+        // is what lets the headless tab tests link it without the store.
+        // Every other caller opens kept already: a restore, a split, the
+        // memory ladder.
+        //
+        // Off keeps a preview that was already open as well. Leaving it
+        // marked would let the first glance after the switch goes back on
+        // steal a slot the reader has been using as an ordinary tab.
+        if (!Settings::get().get_preview_tabs()) {
+            keep = true;
+            model::keep_every_tab(strip, app);
+        }
         model::open_session_in_tab(strip, app, id, keep, pinned, group);
     }
 
