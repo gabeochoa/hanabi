@@ -316,12 +316,72 @@ static void test_named_palettes() {
     }
 }
 
+// The layers over a backdrop keep their alpha. Pre-compositing any of
+// these over the flat canvas punches a rectangle into the field, and the
+// numbers are the reference's: row card 0.60, thinking 0.50, a queued
+// bubble 0.30, selection 0.25, hover 0.09. The sidebar and Settings
+// grounds price both bubbles hypothetically rather than assuming 0.60.
+static void test_layers_over_a_backdrop_keep_their_alpha() {
+    std::printf("test_layers_over_a_backdrop_keep_their_alpha\n");
+    const auto alpha = [](const char* name, theme::Color c, double want) {
+        if (std::abs(c.a / 255.0 - want) > 0.003) {
+            std::printf("FAIL %s alpha %u want %.2f\n", name, c.a, want);
+            ++failures;
+        }
+    };
+    for (const auto& p : hanabi::theme_presets::kPresets) {
+        theme::set_look(p.key);
+        alpha("row card", theme::row_card_fill(), 0.60);
+        alpha("thinking", theme::thinking_fill(), 0.50);
+        alpha("queued bubble", theme::queued_bubble_fill(), 0.30);
+        alpha("selection", theme::selected_wash(), 0.25);
+        alpha("hover", theme::row_hover_wash(), 0.09);
+        const double code = theme::tool_code_share();
+        if (code < 0.89 || code > 1.0) {
+            std::printf("FAIL %s tool code share %.3f\n", p.key, code);
+            ++failures;
+        }
+        if (theme::grounds().sidebar < 0.88 || theme::grounds().settings < 0.88) {
+            std::printf("FAIL %s grounds %.3f %.3f\n", p.key,
+                        theme::grounds().sidebar, theme::grounds().settings);
+            ++failures;
+        }
+        if (theme::grounds().user_bubble != 1.0 ||
+            theme::grounds().agent_bubble != 1.0 ||
+            theme::grounds().composer_dock != 1.0)
+            ++failures;
+    }
+    theme::set_look("dark");
+    if (std::abs(theme::grounds().sidebar - 0.88) > 0.001 ||
+        std::abs(theme::grounds().settings - 0.88) > 0.001)
+        ++failures;
+    theme::set_look("light");
+    if (std::abs(theme::grounds().sidebar - 0.88) > 0.001 ||
+        std::abs(theme::grounds().settings - 0.88) > 0.001)
+        ++failures;
+    // A draw palette restores the pane after its scope is gone, which is
+    // when the render pass actually runs the closure.
+    theme::set_look("dark");
+    theme::DrawPalette captured = [] {
+        theme::PaneScope scope(theme::Mode::Light, theme::kDefaultChoice, "win95");
+        return theme::capture_draw_palette();
+    }();
+    expect_rgb("chrome after the scope", theme::window_bg(), 0x11, 0x19, 0x23);
+    {
+        theme::DrawScope scope(captured);
+        expect_rgb("pane inside its draw", theme::window_bg(), 0xF7, 0xF7, 0xF3);
+        expect_rgb("pane header inside its draw", theme::header(), 0x26, 0x3F, 0x75);
+    }
+    expect_rgb("chrome again after the draw", theme::window_bg(), 0x11, 0x19, 0x23);
+}
+
 int main() {
     test_dark_is_the_reference_dark_default();
     test_light_is_the_reference_light_default();
     test_custom_accent_survives_a_mode_switch_and_resolves_the_palette();
     test_toggle_round_trips();
     test_named_palettes();
+    test_layers_over_a_backdrop_keep_their_alpha();
     theme::set_mode(theme::Mode::Dark);
     if (failures == 0) {
         std::puts("theme tokens: PASS");

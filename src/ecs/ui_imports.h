@@ -19,7 +19,6 @@ using afterhours::EntityHelper;
 using afterhours::EntityQuery;
 using afterhours::ui::UIContext;
 using afterhours::ui::imm::ComponentConfig;
-using afterhours::ui::imm::button;
 using afterhours::ui::imm::divider;
 using afterhours::ui::imm::mk;
 using afterhours::ui::pixels;
@@ -44,6 +43,7 @@ using afterhours::ui::resolve_to_pixels;
 
 namespace ecs {
 
+using hanabi::ui::button;
 using hanabi::ui::div;
 
 // Find the first singleton component of type T (optionally requiring more).

@@ -112,13 +112,17 @@ inline bg::Uniforms uniforms(const LayoutComponent::Rect& r, float mouseX, float
     return u;
 }
 
+// `clip` narrows what lands without moving the picture: a pane repaints
+// its own slice of the window's photo, so the picture stays fitted to
+// the window and only the visible part is drawn.
 inline void draw(const RectangleType& rect, const bg::Scene& scene, theme::Color base,
-                 float scrimAlpha) {
+                 float scrimAlpha, const RectangleType* clip = nullptr) {
     ++state().paints;
     state().lastPrimitives = bg::primitive_count(scene);
-    afterhours::draw_rectangle(rect, base);
-    afterhours::begin_scissor_mode(static_cast<int>(rect.x), static_cast<int>(rect.y),
-                                   static_cast<int>(rect.width), static_cast<int>(rect.height));
+    const RectangleType visible = clip != nullptr ? *clip : rect;
+    afterhours::draw_rectangle(visible, base);
+    afterhours::begin_scissor_mode(static_cast<int>(visible.x), static_cast<int>(visible.y),
+                                   static_cast<int>(std::ceil(visible.width)), static_cast<int>(std::ceil(visible.height)));
     {
         // The photo store's picture, fitted inside the pane and centred (never
         // upscaled past its own size: inline_image::draw's rule), under
@@ -153,7 +157,7 @@ inline void draw(const RectangleType& rect, const bg::Scene& scene, theme::Color
     afterhours::end_scissor_mode();
     theme::Color scrim = base;
     scrim.a = static_cast<unsigned char>(std::lround(std::clamp(scrimAlpha, 0.0f, 1.0f) * 255.0f));
-    afterhours::draw_rectangle(rect, scrim);
+    afterhours::draw_rectangle(visible, scrim);
 }
 
 }  // namespace ecs::background_pane

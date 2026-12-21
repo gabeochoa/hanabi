@@ -1,13 +1,21 @@
-# What a pane click COSTS the caret, measured event-to-first-ink.
+# What a pane click COSTS, measured event-to-first-ink, and where the
+# caret ends up.
 #
-# The ring lands the frame AFTER the click, deliberately: the offer of the
-# caret waits a frame so a click that landed in a FIELD inside that pane keeps
-# it (ecs/focus_routing.h). Measured at two frames event-to-first-ink -- the
-# click's own frame and the frame the ring lands on -- budgeted at six, so the
-# arm fails on a seam that regressed into a wait rather than on jitter.
+# A pane click paints twice, and only the first paint is ink this
+# instrument can see. The ring and the dock's focus wash land on the
+# click's own frame; the caret follows a frame later, deliberately,
+# because the offer waits so a click that landed in a FIELD inside that
+# pane keeps it (ecs/focus_routing.h). That second frame changes 34
+# pixels by more than the probe's tolerance -- a caret -- against an ink
+# floor of 40, and the field keeps its hairline on focus by design.
 #
-# Its own script because the arm needs an unfocused field to watch focus be
-# gained, and that is only true before anything else in a session has typed.
+# This arm used to name the caret and pass anyway, on 11,761 pixels that
+# had nothing to do with it: the backdrop reseeded itself from whichever
+# thread had just taken focus, so clicking a pane repainted the whole
+# window's field and the reading described that. One shared field
+# doesn't move for a pane click, which is the correct picture. So the
+# arm names the paint a reader sees, and the caret is asserted outright
+# below rather than inferred from somebody else's pixels.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t9"],"active_tab":"t2","tab_layout":{"groups":[{"tabs":["t2"],"kept":[],"selected":"t2"},{"tabs":["t9"],"kept":[],"selected":"t9"}],"active":"t2","axis":"horizontal"},"theme":"dark"}
 
@@ -19,9 +27,11 @@ assert_ui split_right hidden=false
 # is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
 # y=20, and the focused one wears the full pane ring, not a hairline edge.
 assert_ui pane_focus_ring x=216 y=20 w=434 h=732
+expect_not_focused composer_reply_input
 
-watch_ink pane_click_focus focus composer_reply_input
+watch_ink pane_click_ring ui pane_focused_1
 click 900 400
 wait_frames 16
-expect_latency pane_click_focus 6
+expect_latency pane_click_ring 6
 assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+expect_focused composer_reply_input

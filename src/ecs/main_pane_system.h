@@ -831,9 +831,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(d), pixels(d)})
                 .with_absolute_position()
                 .with_translate(bx, by)
-                .with_custom_background(theme::over(theme::panel_bg_2(),
-                                                    theme::panel_bg()))
-                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                .with_custom_background(theme::surface())
+                .with_custom_hover_bg(theme::hover_over(theme::surface()))
                 .with_border(theme::border(), pixels(1.0f))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
@@ -3382,19 +3381,24 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void shell_card(UIContext<InputAction>& ctx, Entity& uiRoot, int id,
                     RectangleType card, float stripH, bool mini,
                     bool settings, const std::string& selected = "") {
-        // A pane with its own theme stands on its own ground. The field
-        // texture is the window's, so a light conversation in a dark
-        // window used to keep a dark body under its light header and
-        // dock; its canvas at 0.88 over the field is the sidebar's rule,
-        // and a full per-pane field texture is what's left.
-        theme::Color ownGround{0, 0, 0, 0};
-        if (!selected.empty()) {
+        // A pane draws the field in its own palette. The geometry and
+        // the clock stay the window's, so a light conversation in a dark
+        // window shows the same lamp in light colours rather than the
+        // dark lamp under an 88% canvas wash -- that wash was the grey,
+        // nearly flat body Gabe was looking at. Settings is chrome
+        // furniture and takes the chrome palette, whatever thread its
+        // pane came from. An empty mini cell draws no field at all: the
+        // stage stands behind its card.
+        shell::FieldPalette palette = shell::chrome_palette();
+        if (!settings && !selected.empty()) {
             const theme::PaneScope scope = pane_theme_scope(selected);
-            if (scope.active()) {
-                ownGround = theme::canvas();
-                ownGround.a = 224;
-            }
+            palette = shell::active_palette();
         }
+        theme::Color settingsGround = theme::color::to_color(
+            theme::chrome_tokens().resolved.roles.canvas);
+        settingsGround.a = static_cast<unsigned char>(std::lround(
+            theme::chrome_tokens().resolved.grounds.settings * 255.0));
+        const bool field = !(mini && model::is_empty_cell(selected));
         div(ctx, mk(uiRoot, id),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(card.width), pixels(card.height)})
@@ -3403,22 +3407,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_render_layer(0)
-                .with_on_draw_bg([card, stripH, mini, settings, ownGround](RectangleType) {
+                .with_on_draw_bg([card, stripH, mini, settings, palette,
+                                  settingsGround, field](RectangleType) {
                     if (!mini)
                         shell::draw_shadow(card, theme::radius::kWindowFrame,
                                            theme::shadow::kWindowCard);
                     const RectangleType body{card.x, card.y + stripH, card.width,
                                              std::max(0.0f, card.height - stripH)};
-                    shell::draw_field(body);
-                    if (ownGround.a != 0) afterhours::draw_rectangle(body, ownGround);
-                    if (settings && shell::backdrop_on()) {
-                        // Settings sits over the smoke at its derived ground,
-                        // the way the sidebar does.
-                        theme::Color ground = theme::canvas();
-                        ground.a = static_cast<unsigned char>(
-                            std::lround(theme::grounds().settings * 255.0));
-                        afterhours::draw_rectangle(body, ground);
-                    }
+                    if (field) shell::draw_field(body, palette);
+                    if (settings && shell::backdrop_on())
+                        afterhours::draw_rectangle(body, settingsGround);
                 })
                 .with_debug_name("shell_card_" + std::to_string(id)));
     }
@@ -3453,9 +3451,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         afterhours::draw_rectangle(stage, theme::chrome::stage());
                         shell::draw_shadow(mini, theme::radius::kMini,
                                            theme::shadow::kMiniWindow);
-                        // The mini window's own bed: its gutters show the
-                        // smoke under the same veil the window's do.
-                        shell::draw_bed(mini);
+                        // No bed inside the mini window. Its cells draw
+                        // their own fields and everything between them --
+                        // gutters, seams, the frame -- is the solid stage.
+                        afterhours::draw_rectangle(mini, theme::chrome::stage());
                     })
                     .with_debug_name("multiplex_stage_" + std::to_string(st.pane)));
         }
@@ -3463,9 +3462,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const RectangleType card{static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),
                                      static_cast<float>(leaf.rect.width), static_cast<float>(leaf.rect.height)};
             const float stripH = leaf.mini ? miniStrip : outerStrip;
+            // The pane's own selection, which is what its transcript and
+            // composer resolve from. The leaf's copy should agree, and a
+            // card that disagrees paints one thread's field under
+            // another thread's words.
+            const std::string& shown =
+                leaf.pane >= 0 && leaf.pane < static_cast<int>(app.panes.size())
+                    ? app.panes[static_cast<std::size_t>(leaf.pane)].selectedId
+                    : leaf.selected;
             if (!leaf.group_selected)
                 shell_card(ctx, uiRoot, 2100 + leaf.pane, card, stripH, leaf.mini,
-                           leaf.pane == settingsPane, leaf.selected);
+                           leaf.pane == settingsPane, shown);
         }
         for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
             if (leaf.group_selected) continue;
@@ -3617,6 +3624,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             radius, strength);
                     })
                     .with_debug_name("pane_focus_ring"));
+            // Which pane the ring is on, as a name a script can wait for.
+            // The ring itself keeps one name wherever it stands, so a
+            // latency arm couldn't tell a pane click's paint from the
+            // frame before it and named the caret instead.
+            div(ctx, mk(uiRoot, 2791),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(2), pixels(2)})
+                    .with_absolute_position()
+                    .with_translate(card.x, card.y)
+                    .with_ignore_pointer_events()
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name("pane_focused_" +
+                                     std::to_string(leaf->pane)));
         }
     }
 
@@ -12164,6 +12185,28 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool gainedFocus =
             composerFocused && !composerFocusedLast_[static_cast<size_t>(paneIndex)];
         composerFocusedLast_[static_cast<size_t>(paneIndex)] = composerFocused;
+        // The dock's focus wash, on the frame focus actually changed.
+        // The bands are built before the field exists, so they can only
+        // read last frame's flag, and a programmatic focus below won't be
+        // reported by the widget until next frame either. That lag was
+        // invisible while a pane click also reseeded the backdrop and
+        // repainted the window; one shared field doesn't move for a
+        // click, so the lag became the whole picture.
+        const auto paint_focus_wash = [&](bool focused) {
+            composerFocusedLast_[static_cast<size_t>(paneIndex)] = focused;
+            const theme::Color dock = focused
+                ? theme::over_opacity(theme::roles().stripe, theme::roles().dock, 0.02)
+                : theme::color::to_color(theme::roles().dock);
+            const theme::Color field = focused
+                ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
+                : theme::color::to_color(theme::roles().field);
+            for (auto [entity, colour] : {std::pair{&shelfBand.ent(), dock},
+                                          {&toolbarBand.ent(), dock},
+                                          {&fieldBand.ent(), field}})
+                if (entity->has<afterhours::HasColor>())
+                    entity->get<afterhours::HasColor>().set(colour);
+        };
+        if (composerFocused != wasFocused) paint_focus_wash(composerFocused);
         // The caret decides which pane is focused -- normally only when
         // this is NOT already the active composer, since the active one is
         // in the focused pane by definition. The exception is a surface:
@@ -12294,6 +12337,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 inputRes.ent()
                     .get<afterhours::text_input::HasTextAreaState>()
                     .was_focused = true;
+            paint_focus_wash(true);
         }
 
         // Opt-in field diagnostics: dump the live text_input state so we can
@@ -12364,6 +12408,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 inputRes.ent()
                     .get<afterhours::text_input::HasTextAreaState>()
                     .was_focused = true;
+            paint_focus_wash(true);
         };
 
         // The find bar just closed and took the caret with it (it owns a field
@@ -12389,6 +12434,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 inputRes.ent()
                     .get<afterhours::text_input::HasTextAreaState>()
                     .was_focused = true;
+            paint_focus_wash(true);
         }
 
         const auto slash_context = [&](const api::OutgoingTarget& target) {
@@ -18665,7 +18711,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(bubbleW), children()})
                     .with_flex_direction(FlexDirection::Column)
                     .with_flex_wrap(FlexWrap::NoWrap)
-                    .with_custom_background(queued ? theme::queued_bubble_on(theme::canvas())
+                    .with_custom_background(queued ? theme::queued_bubble_fill()
                                                    : theme::bubble_user_bg())
                     .with_padding(Padding{.top = pixels(kBubblePadTop - kBodyPad),
                                           .right = pixels(kBubbleCfgPadX),
@@ -19828,7 +19874,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.top = pixels(4), .right = pixels(6),
                                       .bottom = pixels(4), .left = pixels(6)})
-                .with_custom_background(theme::transcript_row_card_on(theme::canvas()))
+                .with_custom_background(theme::row_card_fill())
                 .with_custom_hover_bg(theme::hover_over(theme::transcript_row_card_on(theme::canvas())))
                 .with_cursor(expandable ? afterhours::ui::CursorType::Pointer
                                         : afterhours::ui::CursorType::Default)
@@ -20235,7 +20281,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg().with_roundness(0.0f)
                     .with_on_draw_bg([](RectangleType r){
                         afterhours::draw_rectangle({r.x-10.0f,r.y,2.0f,r.height+2.0f},
-                            theme::over_opacity(theme::roles().stamp, theme::canvas(), hanabi::transcript::kFoldRailOpacity));
+                            theme::wash(theme::roles().stamp, hanabi::transcript::kFoldRailOpacity));
                     }).with_debug_name("tool_card"));
                 Entity& rhead = tool_row(ctx, card.ent(), 1, cardW, tool_block_expandable(msgs[k]), rowOpen,
                          tool_label(msgs[k]), 1, tool_caption(msgs[k]),
@@ -20405,7 +20451,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                          pixels(sub_out_box_h(m))})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_custom_background(theme::code_bg())
+                .with_custom_background(backdrop_drawing()
+                                            ? theme::wash(theme::code_bg(), theme::tool_code_share())
+                                            : theme::code_bg())
                 .with_border(theme::border_soft(), pixels(1.0f))
                 .with_padding(Padding{.top = pixels(4), .right = pixels(8),
                                       .bottom = pixels(4), .left = pixels(10)})
@@ -20576,9 +20624,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static std::vector<afterhours::ui::TextSpan> event_spans(
         const api::Message& m) {
         const EventStyle st = event_style(m);
-        return {{std::string(st.word) + "   ", st.tint},
+        // Bare words on the field, so both runs take the held ink the
+        // timestamps take. They didn't: a status row kept its filed
+        // secondary and its status tint, and the canvas halo under ink
+        // that quiet is most of what read as a smear.
+        return {{std::string(st.word) + "   ",
+                 metadata_ink(theme::color::from_color(st.tint))},
                 {fmtutil::ellipsize(event_line(m), 110),
-                 theme::text_secondary()}};
+                 metadata_ink(theme::resolved().text_secondary)}};
     }
 
     static std::string notice_key(const api::Message& m,int i){return m.id.empty()?"n"+std::to_string(i):"n"+m.id;}
@@ -20671,7 +20724,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_debug_name("notice_body"));
         render_rich_body(ctx,body.ent(),strip_inline_md(notice_full(m)),colW-22.0f);
         if(button(ctx,mk(body.ent(),9),ComponentConfig{}.with_label("Copy")
-            .with_size(ComponentSize{pixels(52),pixels(22)}).with_custom_background(theme::transcript_row_card_on(theme::canvas()))
+            .with_size(ComponentSize{pixels(52),pixels(22)}).with_custom_background(theme::row_card_fill())
             .with_corner_radius(6.0f).with_font_size(caption_px()).with_cursor(afterhours::ui::CursorType::Pointer)
             .with_debug_name("notice_copy"))){
             hanabi::clipboard::set_text(notice_full(m));
@@ -20687,7 +20740,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_margin(Margin{.bottom=pixels(6)})
             .with_padding(pending?Padding{.top=pixels(8),.right=pixels(12),.bottom=pixels(8),.left=pixels(12)}
                                  :Padding{.top=pixels(12),.right=pixels(12),.bottom=pixels(12),.left=pixels(12)})
-            .with_custom_background(theme::transcript_row_card_on(theme::canvas()))
+            .with_custom_background(theme::row_card_fill())
             .with_corner_radius(12.0f).with_debug_name("ask_history"));
         std::string head=api::ask_history::head(m.ask());
         if(!m.ask().tool.empty()) head+=" \xc2\xb7 "+m.ask().tool;
@@ -21663,7 +21716,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_on_draw_bg([inRun](RectangleType r){
                     if (inRun) afterhours::draw_rectangle({r.x-10.0f,r.y,2.0f,r.height+2.0f},
-                        theme::over_opacity(theme::roles().stamp, theme::canvas(), hanabi::transcript::kFoldRailOpacity));
+                        theme::wash(theme::roles().stamp, hanabi::transcript::kFoldRailOpacity));
                 })
                 .with_debug_name("thinking_block"));
 
@@ -21674,7 +21727,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.top=pixels(4),.right=pixels(6),.bottom=pixels(4),.left=pixels(6)})
-                .with_custom_background(theme::over_opacity(theme::roles().tab, theme::canvas(), 0.50))
+                .with_custom_background(theme::thinking_fill())
                 .with_custom_hover_bg(theme::hover_over(theme::over_opacity(theme::roles().tab, theme::canvas(), 0.50)))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_corner_radius(6.0f)
