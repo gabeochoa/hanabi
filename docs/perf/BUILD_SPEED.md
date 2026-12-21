@@ -168,3 +168,127 @@ numbers as afterhours_gaps.md #651, next to #648, which asked for a compiled
 core in the first place. This work is the workaround that entry said might
 not be an obvious win. It was, but only with the prelude precompiled; without
 that, the units would mostly have been a way to pay the same floor ten times.
+
+## The interactive build, December 2026
+
+The section above left `-O2` as the default on purpose, and that was the
+right call for `zig build` and the wrong one for `make agc`. Launching the
+app against the live backend to look at an edit depended on the install
+step, so it paid the optimizer for a binary nobody was measuring, every
+time. The dev steps existed; they just weren't what anyone's fingers typed.
+
+`run`, `run-mock` and `agc` build the `-O0` app now, and it lands in
+`output/dev/` rather than sharing `output/hanabi.exe`. That separation is
+what makes the change safe, and it's worth saying which accidents it closes.
+A gate reached through zig was already honest — zig notices the installed
+file changed under it and reinstalls the optimised binary from cache, which
+I checked by copying the dev binary over the optimised path and watching a
+gate restore it. A gate script run by hand had no such luck, and the docs
+spell several of them that way. Now it finds the `-O2` binary or refuses
+because there isn't one yet. An explicit `-Dopt=0` still puts an
+unoptimised app at the optimised path, since somebody asked for a debugger
+build, so gates also read the mode stamped into the binary and refuse
+anything that isn't `-O2`, or sanitized when the whole build is. The
+latency gate turned out not to depend on the harness it measures at all; it
+does now.
+
+### What it costs now
+
+Aspen again, and the machine wasn't quiet for any of this either — other
+lanes were compiling and rendering throughout, with load averages between
+11 and 47 depending on the run. The table gives the load at the start of
+each build rather than pretending these are laboratory numbers, and it
+gives compiler CPU beside wall clock because CPU is the steadier of the two
+when neighbours are involved. The baseline is `9be96642` in its own clone. Its clean `make agc` number is
+the clean `zig build` it depended on, since the old script would have
+launched the real window; the newer one is a literal clean `make agc` with
+the launch stubbed through `HANABI_EXE`.
+
+| Build | Before | After |
+|---|---:|---:|
+| One padding line in the composer, the `make agc` path | 88.4 s wall, 67 CPU-s (load 23) | 5.9 s, 6.5 CPU-s (load 12) |
+| The same edit, dev build both times | 11.3 s, 11.5 CPU-s (load 24) | 5.9 s, 6.5 CPU-s (load 12) |
+| One line in a sidebar row, dev | — | 11.4 s, 10.8 CPU-s (load 33) |
+| Clean `make agc`, no cache and no `output/` | 119.3 s, 594 CPU-s (load 18) | 44.5 s, 334 CPU-s (load 11) |
+| Clean dev build alone | 50.1 s, 272 CPU-s (load 21) | 44.5 s, 334 CPU-s (load 11) |
+| Clean `zig build` at `-O2` | 119.3 s, 594 CPU-s (load 18) | 110.0 s, 778 CPU-s (load 11) |
+| No-op dev build | — | 5.2 s (load 27) |
+
+The honest reading is that the interactive path got dramatically faster and
+a clean build didn't, much. Clean wall clock improved a little while clean
+compiler CPU went up by roughly a quarter, because more units and more
+preludes mean the same headers get read more times in total, just by more
+cores at once. The loads also favour the newer numbers, so I wouldn't
+defend the clean wall-clock difference as more than "not worse, and the
+critical path is much flatter." What changed for real is that no single
+unit dominates any more, and an edit rebuilds the thing you edited.
+
+The five slowest translation units at `-O2`, measured by recompiling each
+command from the build with four jobs running, are
+`main_pane_rows_unit.cpp` at 22.5 CPU-seconds, `sidebar_unit.cpp` at 18.2,
+`agentcloud_client.cpp` at 15.8, and then the two big preludes at 15.7 and
+15.2. The main pane used to be roughly twice the next unit; now the whole
+top of the list sits within about 50% of each other. The socket client is
+the one heavy unit left intact, because its anonymous-namespace helpers are
+shared across the file and splitting it properly means designing an
+internal header, not moving methods.
+
+### Where the units came from
+
+The main pane's large render methods live in five units grouped by what
+they draw, with the composer alone because it's 3,600 lines of one
+function. The sidebar, settings, loader and tab bar got the same treatment,
+the artifact viewer and memory page stopped riding along with the companion
+pane, and the mock fixture stopped being compiled by `config.cpp`. Helpers
+under about forty lines stayed in their headers throughout. There's no LTO
+here, so moving a helper that's called per line would trade inlining in the
+shipped binary for a build saving nobody could feel.
+
+Splitting alone would have been a trade rather than a saving, for the reason
+the first half of this file gives: every new unit parses the floor again.
+The depfiles showed ten of eleven system units parsing afterhours'
+text-input plugin on top of their prelude, so that's in the system prelude
+now, along with the icons, clipboard and UI clock. Preload, the UI
+registration and the font system had no prelude at all and each parsed Sokol
+from scratch; nine units parsed nlohmann/json separately and three of them
+cpp-httplib with OpenSSL behind it. Each group has its own prelude rather
+than one bigger one, and `tab_model.h` stays out of all of them despite
+reaching nine units, because hanabi edits it constantly and a header in a
+prelude rebuilds the prelude before its users instead of letting them
+rebuild side by side. The main pane's own header is precompiled for its five
+units, which took the composer from 13.8 to 7.8 CPU-seconds; editing that
+header does rebuild the prelude first, so the file says so where someone
+would look.
+
+### Does the cache hit across pulls
+
+Yes, in the same clone, and I checked the shapes that matter rather than
+assuming. Touching files without changing them hits everything, because zig
+hashes contents. A commit that only moves HEAD recompiles the three-line
+build stamp and relinks. A simulated pull changing one leaf unit compiled
+two things — that unit and the stamp — with 54 clang steps cached. A comment
+in `components.h` rebuilt 25 and cached 31, which is the honest price of a
+header half the app includes; the API, native and library units didn't move.
+
+Two limits are worth knowing. Switching branches back and forth recompiles
+the changed files every time, because zig keeps one manifest per step and
+the returning contents aren't remembered. And a shared cache directory
+doesn't help a second clone, since the compile commands carry absolute
+paths for the checkout, its vendor tree and the force-included config, so
+the preludes recompile immediately. Fixing that means relative paths
+throughout the graph plus a shared cache the lanes agree on, which is a
+bigger change than this one and shouldn't be smuggled into it.
+
+One cost isn't the compiler's. The dev app starts slower than the optimised
+one — a headless mock capture took 2.2 s against 0.45 s, with
+byte-identical pixels — so `make agc OPT=2` is there for when speed itself
+is the thing being looked at.
+
+On the finished tree the unit tests pass 210/210, the scripted-UI suite
+passes 792 of its 835 scripts with the 43 windowed ones skipped under the
+headless policy, and the tab fuzz is 60/60 clean over 1,680 moves. All three
+ran against binaries the mode checker confirmed were `-O2`. Source checks
+still fail on debt that predates this work — stale gap citations, an
+unclassified settings key, the palette's create path, missing Pillow — and
+the checkers the move itself affected were taught to read the units rather
+than left reading headers that no longer hold the code.
