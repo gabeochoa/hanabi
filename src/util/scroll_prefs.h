@@ -125,28 +125,21 @@ inline void apply_scroll_prefs(afterhours::Entity& e) {
         }();
         set_scroll_smoothing(sv, smooth);  // no-op vs pinned afterhours
 
-        // Pixels per unit of wheel delta. afterhours' default is 20 and that
-        // is what ships; this is a knob rather than a new default because the
-        // right number depends on hardware the harness cannot see, and one
-        // number cannot be right for both kinds of scrolling this app
-        // receives (afterhours_gaps.md #405):
+        // The reference is a native scroll view, so a trackpad tracks
+        // the finger 1:1. AppKit sends precise deltas in points and
+        // sokol divides them by ten, which makes ten pixels a unit
+        // the reference's distance exactly. The library's default of
+        // twenty ran at twice the finger, and its easing then hid the
+        // first frame of every tick -- fast on paper, laggy in the
+        // hand, which is what Gabe reported. #405's flag landed
+        // upstream a while ago; nothing here had used it.
         //
-        //   * A trackpad or a Magic Mouse sends PRECISE deltas, which sokol
-        //     scales by 0.1 before we see them (vendor/sokol/sokol_app.h,
-        //     scrollWheel:). At 20 the content moves TWICE as far as the
-        //     finger; 10 would track it exactly.
-        //   * A third-party wheel sends LINE deltas. AppKit documents those
-        //     as a line count and it is usually 1 a detent, though that half
-        //     is UNVERIFIED here -- no wheel mouse on this machine, and the
-        //     e2e injector writes the post-sokol float directly so it cannot
-        //     stand in for one (#172). If it is 1, a detent moves one line of
-        //     text where the macOS convention is three, and about 57 would
-        //     match the platform.
-        //
-        // Both arrive as one float through one multiplier, so the two wants
-        // are irreconcilable here and the gap names the upstream fix. Until
-        // then this is a one-line change on the reader's own machine rather
-        // than a rebuild.
+        // A notched wheel keeps the library's twenty. Whether a
+        // detent delivers one line or three is still unverified on
+        // this hardware (#405 says so separately), and guessing would
+        // move every scripted wheel position in the suite.
+        // HANABI_SCROLL_SPEED still overrides the notched number.
+        sv.scroll_speed_precise = 10.0f;
         static const float speed = [] {
             float v = 0.0f;  // 0 = leave afterhours' own default alone
             if (const char* env = std::getenv("HANABI_SCROLL_SPEED")) {

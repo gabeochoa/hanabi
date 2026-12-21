@@ -797,6 +797,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     // for the scripts' `dump_last_press`.
     sm.register_update_system(hanabi::e2e_unit::make_click_observer_system());
 #endif
+    sm.register_update_system(ecs::make_scroll_snap_system());
     sm.register_update_system(ecs::make_pointer_state_system());
     sm.register_update_system(
         ecs::make_scrollbar_occlusion_system());

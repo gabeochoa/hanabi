@@ -3426,6 +3426,7 @@ inline bool latency_input_command(std::string_view name) {
         "right_click_ui", "right_click_text",
         "middle_click",   "key",
         "type",           "scroll_wheel",
+        "scroll_trackpad",
         "focus_ui",       "toggle_checkbox",
         "drag",           "drag_to",
         "mouse_down",     "mouse_up",
@@ -4379,6 +4380,27 @@ struct HandleExpectMockJournalCommand
     }
 };
 
+// scroll_trackpad <dx points> <dy points>: a precise delta, spelled the
+// way a finger produces it. Sokol divides AppKit's points by ten before
+// the app sees them, so this does too -- a script that says 60 means
+// sixty points of finger and can assert sixty points of travel.
+struct HandleScrollTrackpadCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("scroll_trackpad")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("scroll_trackpad requires dx dy in finger points");
+            return;
+        }
+        afterhours::testing::input_injector::set_mouse_wheel(
+            cmd.arg_as<float>(0) * 0.1f, cmd.arg_as<float>(1) * 0.1f,
+            afterhours::WheelDeltaKind::Precise);
+        cmd.consume();
+    }
+};
+
 struct HandleReleaseStreamDemoCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -4398,7 +4420,7 @@ struct HandleInjectedInputWhileNativeCommand
             "triple_click", "right_click", "right_click_ui", "right_click_text",
             "double_click_word", "middle_click", "middle_down", "middle_up", "mouse_move",
             "mouse_down", "mouse_up", "drag", "drag_to", "pinch", "pane_pinch",
-            "scroll_wheel", "type", "key", "hold", "release", "arrow", "enter",
+            "scroll_wheel", "scroll_trackpad", "type", "key", "hold", "release", "arrow", "enter",
             "escape", "tab", "shift_tab", "action", "select_all",
             "toggle_checkbox", "set_slider", "select_dropdown", "focus_ui"};
         for (const char* n : kNames)
@@ -6916,6 +6938,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectHaltCommand>());
     sm.register_update_system(std::make_unique<HandleExpectAccessCommand>());
     sm.register_update_system(std::make_unique<HandleReleaseHaltObserveCommand>());
+    sm.register_update_system(std::make_unique<HandleScrollTrackpadCommand>());
     sm.register_update_system(std::make_unique<HandleReleaseStreamDemoCommand>());
     sm.register_update_system(std::make_unique<HandleClearMockJournalCommand>());
     sm.register_update_system(std::make_unique<HandleDropMemoryCacheCommand>());

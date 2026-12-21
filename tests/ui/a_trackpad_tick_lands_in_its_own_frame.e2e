@@ -1,0 +1,27 @@
+# A trackpad tick is on screen in the frame that received it, and it
+# travels as far as the finger did.
+#
+# The library eases toward the target and only then adds the wheel
+# delta, so a precise tick painted nothing on its own frame and 28% of
+# itself on the next; its default speed also ran at twice the finger.
+# Gabe called scrolling slower, and the trace agreed with him about
+# the part a hand feels. Precise deltas now take the reference's 1:1
+# distance and skip the easing macOS already did, while a notched
+# wheel keeps its glide.
+#
+# Sixty points of finger from the pinned bottom puts the pad sixty
+# points lower -- the same arithmetic wheel_scrolls_the_transcript
+# pins for notches, in the units this command spells.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig
+
+require_thread rbig
+mouse_move 650 400
+wait_frames 10
+assert_ui transcript_bottom_pad y=614
+watch_ink trackpad_tick ui jump_to_bottom
+scroll_trackpad 0 60
+wait_frames 10
+expect_latency trackpad_tick 2
+assert_ui transcript_bottom_pad y=674

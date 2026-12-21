@@ -89,6 +89,7 @@ std::unique_ptr<afterhours::SystemBase> make_text_edit_chords_system();
 std::unique_ptr<afterhours::SystemBase> make_attachment_intake_system();
 std::unique_ptr<afterhours::SystemBase> make_scrollbar_occlusion_reset_system();
 std::unique_ptr<afterhours::SystemBase> make_scrollbar_occlusion_system();
+std::unique_ptr<afterhours::SystemBase> make_scroll_snap_system();
 std::unique_ptr<afterhours::SystemBase> make_pointer_state_system();
 std::unique_ptr<afterhours::SystemBase> make_tooltip_system();
 std::unique_ptr<afterhours::SystemBase> make_widget_retire_system();
