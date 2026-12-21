@@ -16,12 +16,11 @@ require_thread t2
 require_thread t6
 wait_frames 20
 assert_ui sidebar x=8 w=200
-# Bodies aren't equal anymore, because docks price their own chips.
-# The resting body would be 457; t2 wraps two chip rows over its actions
-# (a 98 toolbar, +60, so 397), while t6 stacks one chip row (+30, so 427).
-assert_any_ui main_content x=216 y=57 w=234 h=397
+# Both bodies keep the resting 457: the bottom row doesn't wrap at 234,
+# it sheds chips, so neither dock can shorten its transcript.
+assert_any_ui main_content x=216 y=57 w=234 h=457
 assert_ui split_divider x=450 y=20 w=8 h=592
-assert_ui split_right x=458 y=57 w=234 h=427
+assert_ui split_right x=458 y=57 w=234 h=457
 expect_ui_rel composer_toolbar inside composer_bar
 expect_ui_rel composer_toolbar_other inside composer_bar_other
 assert_ui pane_focus_ring x=458 y=20 w=234 h=592

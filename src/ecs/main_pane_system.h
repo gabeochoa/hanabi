@@ -5034,7 +5034,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         ctx.theme.secondary = theme::over(theme::panel_bg_2(),
                                           theme::panel_bg());
         ctx.theme.surface = ctx.theme.secondary;
-        ctx.theme.font = theme::color::to_color(theme::roles().input);
+        ctx.theme.font = theme::text_primary();
         // Re-asserted, not inherited: ctx.theme is one global struct read at
         // render time, so whatever the sidebar left in font_muted is what this
         // pane's muted text gets (gap #90).
@@ -11301,9 +11301,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ? tbServing->requested_effort
                 : targetKickoff ? Settings::get().get_default_effort()
                                 : std::string(hanabi::effort::default_id());
-        if (!tbEffort.empty()) tbModelFull += " (" + tbEffort + ")";
         const bool tbFellBack = tbServingKnown && tbServing->fallback;
-        if (tbFellBack) tbModelFull += " (fell back)";
+        if (!tbEffort.empty() || tbFellBack)
+            tbModelFull += " (" + tbEffort +
+                           (tbFellBack ? (tbEffort.empty() ? "fell back" : ", fell back") : "") + ")";
         const std::string tbModelShort = model::short_model_name(tbModelName);
         // The pane's own toolbar ink, held to its dock. Secondary text is
         // held to the canvas and tab instead, which is how a light thread
@@ -12252,7 +12253,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // asked for this. As lines arrive the field grows and the
                 // padding stays symmetric until the box is measuring the
                 // draft itself, at six above and six below.
-                .with_justify_content(JustifyContent::Center)
+                .with_justify_content(JustifyContent::FlexStart)
                 // An OUTLINE on the strip colour, not a filled pill: Puffin's
                 // input interior is the window colour and only the 1px border
                 // says where the field is.
@@ -12265,6 +12266,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // first and is 17 levels too bright for the second, which put
                 // ~710px of wrong-coloured edge on four rows — the largest
                 // single term left in this strip once the geometry lined up.
+                .with_padding(Padding{.top = pixels(0), .right = pixels(0), .bottom = pixels(0), .left = pixels(0)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name(cname("composer_input_wrap")));
@@ -12276,7 +12278,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // painting a filled panel inside it.
         ctx.theme.secondary = theme::color::to_color(theme::roles().field);
         ctx.theme.surface = theme::color::to_color(theme::roles().field);
-        ctx.theme.font = theme::text_primary();
+        ctx.theme.font = theme::color::to_color(theme::roles().input);
         // Re-asserted, not inherited: ctx.theme is one global struct read at
         // render time, so whatever the sidebar left in font_muted is what this
         // pane's muted text gets (gap #90).
@@ -12322,8 +12324,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // Past one row it is the field's grown height, the same number
         // with_auto_grow computes from the same cache.
         const float kFieldH = composer_field_h(composerRows_[paneIndex]);
+        // Rounded, because layout rounds the field anyway and the caret
+        // probe then reads the fraction as a misalignment.
         const float composerFieldTop =
-            std::max(0.0f, (kInputH - kFieldH) * 0.5f);
+            std::round(std::max(0.0f, (kInputH - kFieldH) * 0.5f));
         // The PLACEHOLDER's ink, scoped by save/restore. text_input hardcodes
         // `field_label.explicit_text_color = ctx.theme.font_muted` (vendor
         // text_input/component.h:194) and offers no with_placeholder_color, so
@@ -12391,6 +12395,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             }
         composerHeldKeyboard_ = composerOwnsInput;
         if (restoreComposerCaret) composerYield_.settled();
+        // A spacer, not a margin: the widget inherits its config into
+        // the field inside it, so a top margin lands twice.
+        div(ctx, mk(inputWrap.ent(), 0),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), pixels(composerFieldTop)})
+                .with_margin(Margin{}).with_padding(Padding{})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name(cname("composer_field_spacer")));
         auto composerEp = mk(inputWrap.ent(), 1);
         if (composerEp.first.get().has<afterhours::text_input::HasTextAreaState>()) {
             auto& st = composerEp.first.get().get<afterhours::text_input::HasTextAreaState>();
@@ -12433,6 +12445,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     Settings::get().get_send_key(), hanabi::keys::cmd_down(),
                     hanabi::keys::shift_down(), hanabi::keys::option_down()))
                 .with_size(ComponentSize{percent(1.0f), pixels(kFieldH)})
+                .with_margin(Margin{})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::color::to_color(theme::roles().input))
                 .with_font_size(composer_font_px())

@@ -17,11 +17,10 @@ wait_frames 30
 split_tab t3 right
 wait_frames 60
 expect_groups "t1,t4|t3|t2" 1 "t1,t3,t2"
-# Widths are the tree's; heights now follow each dock. A resting body is
-# 597, and t2's 430 pane keeps it. The 215 panes stack one chip row over
-# their actions (68 toolbar instead of 38), so each body gives up 30.
-assert_any_ui main_content x=216 y=57 w=215 h=567
-assert_ui split_right x=439 y=57 w=215 h=567
+# Widths are the tree's, and every body keeps the resting 597. The 215
+# panes shed chips rather than stacking a second toolbar row.
+assert_any_ui main_content x=216 y=57 w=215 h=597
+assert_ui split_right x=439 y=57 w=215 h=597
 assert_ui split_pane_2 x=662 y=57 w=430 h=597
 expect_ui_rel composer_toolbar inside composer_bar
 assert_ui sidebar w=200
