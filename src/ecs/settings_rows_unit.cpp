@@ -1089,7 +1089,20 @@ void SettingsSystem::render_restore_views_row(UIContext<InputAction>& ctx, Entit
         if (small(e.hidden ? "Show" : "Hide",
                   std::string(e.hidden ? "settings_view_show_" : "settings_view_hide_") + e.id)) {
             auto& mut = Settings::get().saved_views_mut();
-            if (e.builtIn) { if (e.hidden) mut.show_panel(e.id); else mut.hide_panel(e.id); }
+            if (e.builtIn) {
+                if (e.hidden) mut.show_panel(e.id);
+                else if (mut.hide_panel(e.id) && app.sidebarPanel == e.id) {
+                    // Hiding the panel that's carving the list has to move
+                    // the list, the way the panel's own menu always did.
+                    // Straight to Home rather than through select_panel:
+                    // the reader is in Settings, and that call would take
+                    // the pane back to a conversation as a side effect. A
+                    // saved view lit over the panel stays lit -- it's the
+                    // ground under it that changed.
+                    app.sidebarPanel = "home";
+                    Settings::get().set_sidebar_panel("home");
+                }
+            }
             else mut.set_hidden(e.id, !e.hidden);
             Settings::get().save_views(); return;
         }

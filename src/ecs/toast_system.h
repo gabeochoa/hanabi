@@ -11,6 +11,7 @@
 // and disappears; Undo re-runs the toggle named by the toast's undo kind, which
 // is why undoing an undo is simply doing the thing again.
 
+#include <cmath>
 #include <string>
 
 #include "../util/clipboard.h"
@@ -45,17 +46,37 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
         const bool undoable = !app->toastUndoSessionId.empty();
         const float barW = hanabi::surface::toast_width(
             sw, app->toastMessage.size(), undoable || copyable);
-        const float barH = 50.0f;
+        // Copy is an action like Undo is, and the bar has to price it. It
+        // didn't, so the message took Copy's room as well as its own and
+        // both buttons painted past the bar's edge.
+        const float actionW = undoable || copyable ? 76.0f : 0.0f;
+        const float closeW = 28.0f;
+        const float messageW =
+            std::max(72.0f, barW - actionW - closeW - 28.0f);
+        // A held notice wraps, and the bar grows to the lines it needs. The
+        // blocked-unsent sentence is 103 characters explaining that a
+        // message was never sent and is kept -- the one toast that exists to
+        // explain something -- and a capped width with a one-line height
+        // clipped it to whatever fit. A toast that fits on one line keeps
+        // the 50 it always had, held or not.
+        float messageH = 28.0f;
+        float barH = 50.0f;
+        if (app->toastHolds) {
+            const auto wrapped = afterhours::ui::measure_text_wrapped(
+                app->toastMessage,
+                std::max(24.0f, messageW - 2.0f * afterhours::ui::kTextInset),
+                afterhours::ui::UIComponent::DEFAULT_FONT, theme::type::ROW);
+            if (wrapped.line_count > 1) {
+                messageH = std::ceil(wrapped.height);
+                barH = std::max(50.0f, messageH + 16.0f);
+            }
+        }
         const auto* layout = find_singleton<LayoutComponent>();
         const float desiredY = layout == nullptr
             ? sh - barH - 44.0f
             : layout->composer.y - barH - 12.0f;
         const float y =
             std::clamp(desiredY, 12.0f, std::max(12.0f, sh - barH - 12.0f));
-        const float actionW = undoable ? 76.0f : 0.0f;
-        const float closeW = 28.0f;
-        const float messageW =
-            std::max(72.0f, barW - actionW - closeW - 28.0f);
 
         auto barConfig = hanabi::surface::menu(barW, barH, 20);
         barConfig.with_absolute_position()
@@ -70,11 +91,13 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
         div(ctx, mk(bar.ent(), 1),
             ComponentConfig{}
                 .with_label(app->toastMessage)
-                .with_size(ComponentSize{pixels(messageW), pixels(28)})
+                .with_size(ComponentSize{pixels(messageW), pixels(messageH)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::ROW)
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(app->toastHolds ? TextOverflow::Wrap
+                                                    : TextOverflow::Clip)
                 .with_roundness(0.0f)
                 .with_debug_name("toast_message"));
 

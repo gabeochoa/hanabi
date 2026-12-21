@@ -188,6 +188,21 @@ static void test_delete_restore() {
     CHECK(empty.shelves().empty());
     CHECK(empty.resolve(std::nullopt).id == "home");  // the definition, so the UI has a shelf
 
+    // A stored panel name comes back only while the store offers it as a
+    // panel. Hiding the lit panel is the case that matters: its record is
+    // gone, so the name can't carve a list no row explains.
+    Store panel;
+    CHECK(panel.add(user_view("v1", "Mine")));
+    CHECK(panel.restored_panel("blocked") == "blocked");
+    CHECK(panel.hide_panel("blocked"));
+    CHECK(panel.restored_panel("blocked") == "home");
+    CHECK(panel.restored_panel("v1") == "home");       // a view, not a panel
+    CHECK(panel.restored_panel("spaces") == "home");   // a board
+    CHECK(panel.show_panel("settings"));
+    CHECK(panel.restored_panel("settings") == "home"); // a pane
+    CHECK(panel.restored_panel("nope") == "home");
+    CHECK(panel.restored_panel("") == "home");
+
     // Rename: user views only, trimmed, a no-op says false.
     Store r;
     CHECK(r.add(user_view("v1", "Mine")));

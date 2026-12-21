@@ -1,0 +1,38 @@
+# Hiding the lit panel in Settings > Custom Views moves the list off it.
+#
+# The panel's own menu already did this; the Settings row only changed the
+# store. So a reader standing in Blocked who hid Blocked there kept the
+# blocked-only list under no lit row -- and `sidebar_panel` kept the stale
+# name for the next launch too. This walks the real route: Blocked lit,
+# Manage views into Custom Views, Hide on Blocked's row, then back to the
+# conversation by its tab, which selects no panel on the way.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark","sidebar_panel":"blocked"}
+require_thread t6
+wait_frames 16
+assert_ui sb_panel_selected_blocked hidden=false
+expect_text "PERSONAL (6)"
+expect_no_text "two workers still out"
+
+# Manage views opens Settings > Custom Views, where every panel carries
+# its own Hide -- the lit one included.
+click_ui sb_saved_views
+wait_frames 8
+click_ui saved_menu_manage
+wait_frames 20
+expect_text "Saved views"
+click_ui settings_view_hide_blocked
+wait_frames 12
+expect_text "Blocked  ·  hidden"
+
+# Back by the tab, so nothing here can be hiding behind a panel click.
+click_ui tab_t6
+wait_frames 20
+expect_text "4 hidden"
+assert_ui sb_panel_selected_home hidden=false
+expect_text "Home (9), selected"
+expect_text "NEEDS YOU (9)"
+expect_text "needs a decision before it can go on"
+expect_text "finished, and wants you to read it"
+expect_text "PERSONAL (11)"
+expect_text "two workers still out"

@@ -650,10 +650,15 @@ static void setup_app_state() {
     if (const std::string& sv = Settings::get().get_selected_view();
         !sv.empty() && Settings::get().saved_views().find(sv) != nullptr)
         app.savedViewId = sv;
-    app.sidebarPanel = Settings::get().get_sidebar_panel();
-    // Spaces is a pane now rather than a carve, so a stored Spaces panel
-    // from an older build lands on Home instead of lighting nothing.
-    if (app.sidebarPanel == "spaces") app.sidebarPanel = "home";
+    // The panel gets the same question now: a panel hidden while it was
+    // lit isn't in the store, and
+    // taking its name on trust opened the app on that panel's carve with no
+    // row lit anywhere. The store answers, so Spaces (a board now) and
+    // Settings land on Home by the same rule, and Settings takes the
+    // correction too rather than keeping the stale name to save later.
+    app.sidebarPanel = Settings::get().saved_views().restored_panel(
+        Settings::get().get_sidebar_panel());
+    Settings::get().set_sidebar_panel(app.sidebarPanel);
     for (const auto& key : Settings::get().get_collapsed_sections())
         app.collapsedFolders.insert(key);
     // WARM-OPEN the restored active thread from the disk cache RIGHT NOW,

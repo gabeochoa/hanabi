@@ -551,14 +551,18 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                               ? tbServing->requested
                               : Settings::get().get_default_model()));
     std::string tbModelFull = tbModelName;
-    // The effort that runs, not only a pin. An unpinned thread still
-    // runs at a level, and the reference names it beside the model;
-    // a kickoff names the launch default it is about to use.
+    // The effort somebody chose, and nothing when nobody did. An existing
+    // thread with no pin used to borrow the server's default here, so the
+    // chip said "(high)" before a choice and went on saying it after the
+    // pin was cleared -- the wire and the backend were clean, and the one
+    // surface the reader checks wasn't. A kickoff keeps the stored launch
+    // default, because that's what it's about to use; the panel is where
+    // "Default (high)" names what an unpinned thread resolves to.
     const std::string tbEffort =
         tbServing && !tbServing->requested_effort.empty()
             ? tbServing->requested_effort
             : targetKickoff ? Settings::get().get_default_effort()
-                            : std::string(hanabi::effort::default_id());
+                            : std::string();
     const bool tbFellBack = tbServingKnown && tbServing->fallback;
     if (!tbEffort.empty() || tbFellBack)
         tbModelFull += " (" + tbEffort +

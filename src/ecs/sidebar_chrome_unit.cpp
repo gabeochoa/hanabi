@@ -1182,7 +1182,14 @@ void SidebarSystem::render_hidden_line(UIContext<InputAction>& ctx, Entity& pare
             .with_debug_name("sb_hidden_icon"));
     spacer_x(ctx, row.ent(), 7, 10.0f);
     const std::string manage = "Manage\xe2\x80\xa6";
-    const float manageW = 58.0f;
+    // Measured in the face it draws in, the way a settings row prices its
+    // name, plus the renderer's own inset on both sides. The fixed 58 this
+    // replaced was a guess at the word, and it clipped the tail off the one
+    // control that brings a hidden panel back.
+    const float manageW =
+        std::ceil(theme::text_px(manage, theme::type::CHROME_BODY,
+                                 theme::type::EMPHASIS)) +
+        2.0f * kAhTextInset;
     {
         const std::string count = std::to_string(hidden.size());
         auto hiddenCount = div(ctx, mk(row.ent(), 2),

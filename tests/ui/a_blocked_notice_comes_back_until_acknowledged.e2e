@@ -36,6 +36,11 @@ outbox_restore_again
 wait_frames 8
 expect_toast_holds "never sent"
 expect_toast_holds "first kept message"
+# The explanation is on screen whole, not just in the toast's state. The bar
+# capped its width, never priced the Copy button, and kept a one-line height,
+# so the sentence clipped and the actions ran past the edge.
+expect_label_fits toast_message
+expect_children_inside toast
 expect_mock_outbound_calls 0
 expect_outbox_retry_count hanabi:surface/settings 0
 expect_backend_no_message t2 first kept message
