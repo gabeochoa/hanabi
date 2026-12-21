@@ -197,3 +197,113 @@ What this buys beyond the picture is the workers: a lava window no
 longer evaluates a field on four threads and rebuilds a mip chain on
 the frame thread sixty times a second. The other scenes still do, and
 #616's measured core is still theirs.
+
+## The backdrop stops costing a core, 2026-12-21
+
+The honest cost above turned out to be the whole story for an idle window.
+Measured frontmost and untouched, default smoke, a 24-session HTTP catalog:
+32 seconds of CPU in 35 seconds, about 910 ms a second, against roughly 1%
+inactive. The doc's own numbers account for it without a new suspect. A smoke
+field is about 10.4 ms of worker CPU at 1709x1050 and the shell asked for one
+on every frame the clock had moved, so the workers alone were about 620 ms a
+second; the full immediate-mode rebuild that a moving field forces was
+140-190 ms a second of main thread at a much larger catalog, and the texture
+upload, AppKit and the 120 Hz callbacks make up most of the rest. I didn't
+re-run `HANABI_IDLE_DIAG_SECS` in a real window for this -- Aspen was at a load
+average over 30 with other lanes building, and a window would have measured
+the box and stolen somebody's focus -- but the budget test's field readings
+on that loaded box came back dearer than the table above, not cheaper, so
+620 isn't an overestimate of the workers' share. The idle gates couldn't see
+any of it and still can't: a headless run's clock is pinned, so
+`backdrop_moving()` is false there by design and the gates measure a window
+whose backdrop never moves.
+
+### Fifteen fields a second, from the scenes' own arithmetic
+
+Gabe's complaint was a 0.5 fps slideshow, and fixing it didn't require 60.
+Nothing in any scene moves fast, because they're wallpapers:
+
+| fastest thing in the scene | points/s | texel | step at 15/s |
+|---|---:|---:|---:|
+| flock birds, crossing (wing tips peak higher) | 42 | 3pt | 2.8pt |
+| smoke glow centres, 180pt of falloff around them | 33 | 6pt | 2.2pt |
+| orbit satellites | 33 | 3pt | 2.2pt |
+| embers rising | 25 | 3pt | 1.7pt |
+| lava blobs (on the GPU) | 23 | backing px | 1.5pt |
+| aurora drift, test card | 17, 16 | 12pt, 3pt | 1.1pt |
+| beach walkers, deep-current dots | 13, 9 | 3pt | 0.9pt |
+| tidal crests, silk, northlight, fogline | 8 down to 3 | 6-8pt | 0.5pt |
+
+At fifteen fields a second no body moves more than one of its own texels a
+field, and bilinear filtering has already blurred anything smaller than a
+texel, so 60 was buying steps of a quarter of a texel that the texture
+can't show. The one periodic motion, a bird's 1.1 Hz wing flap, gets thirteen
+samples a period; its wing tip is the only thing that peaks a little over a
+texel a field. Fifteen also divides both displays -- eight 120 Hz callbacks,
+four at 60 Hz -- and `kBackdropIntervalUs` keeps the same headroom under that
+as Active does, because an interval of exactly eight callbacks would
+alternate 67 and 75 ms, which is the judder a slow cadence can least afford.
+
+Three pieces, because the cadence alone only bounds the frames the backdrop
+asks for itself:
+
+- **`FrameCadence::Backdrop`.** A backdrop on its own gets 15 fps, above
+  Periodic so a caret beside it isn't later than on a still window, and below
+  everything real. Scrolling, streaming, folds and drags still get Active.
+- **The field keeps its own rate in the shell** (`backdrop_field_due`, 60 ms).
+  Without this a scroll or a streaming turn would hand the workers their sixty
+  CPU fields a second back for exactly as long as the reader is doing
+  something. A first texture, an identity change and a headless run bypass it,
+  since those are a picture that's wrong rather than late. The lamp's GPU pass
+  isn't capped at all: it still advances on every frame the window draws,
+  because a fragment shader isn't the core this was burning.
+- **Ninety seconds without input anywhere stops it.** `backdrop_moving()` now
+  reads the HID clock through `os_reader_idle`, cached with the AppKit answers
+  it already had, so the policy and the shell can't disagree about the pause
+  either. The transcript warmer's 30 seconds is a pause in typing; ninety
+  without a key, a scroll or a pointer move in any app is reading something
+  long or being away from the desk. The field freezes where it stands, the
+  window falls back to the 2 fps pulse, and the next input resumes it -- to
+  the shared wall clock, so the scene does jump to where the clock got to,
+  the way waking a display into an animated wallpaper looks. The process gets
+  the threshold before the HID clock counts, or a diagnostic launched from a
+  script on a machine nobody has sat at would measure a still backdrop and
+  call it fast.
+
+A themed window still pays a field per palette in use, so the worker numbers
+below are per palette. That multiplier didn't change; what it multiplies did.
+
+### What to expect
+
+From the table above rather than from a window, for the reasons given:
+
+| | before | now |
+|---|---:|---:|
+| smoke, frontmost idle, recently touched | about 910 ms/s measured | about 230 ms/s -- 156 workers, the rest main thread and callbacks |
+| smoke, untouched for 90 s | about 910 ms/s | the 2 fps pulse, roughly 1-2% |
+| flock, recently touched | well over a core | about 390 ms/s |
+| scrolling or streaming, any scene | 60 frames, 60 fields | 60 frames, 15 fields |
+| Off, reduced motion, hidden, inactive | 2 fps | 2 fps, unchanged |
+
+The gates now multiply the two factors that used to be checked separately.
+`test_background_budget` runs ten seconds of 120 Hz callbacks through the real
+policy and asks the shell's field rate on every admitted frame -- 151 frames
+and 151 fields moving, 601 and 151 while scrolling, 20 still -- then holds the
+dearest scene under half a core of worker CPU per palette at that measured
+rate. The shipped cadence reads about 600 fields there and fails by a lot.
+`test_frame_activity` pins the pacing on both displays and under jitter, the
+field count under Active and under input on every callback, and the two
+shipped defects as controls beside them. `check_frame_signal_merge.py` covers
+the producers the unit tests can't link, including the shell actually asking
+`backdrop_field_due`.
+
+One neighbouring hole closed with it, because a still backdrop is now a state
+a frontmost window reaches on its own. A pending click wasn't a frame signal:
+`HandleClicks` runs after layout and sets `HasClickListener.down`, the
+UI-building systems read it on the next rendered frame, and with the backdrop
+off, occluded or reduced that frame could wait out the 500 ms idle pulse.
+`pending_click` is an immediate wake now -- it's an edge, since `HandleClicks`
+clears `down` on every entity it visits, so it buys exactly the one frame that
+consumes it. A drag listener is the same shape with different semantics, a
+level for as long as the button is held, so it goes in `dragging` and gets
+Active rather than a frame on every callback for a hand that's holding still.

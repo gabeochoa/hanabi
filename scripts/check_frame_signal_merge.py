@@ -16,6 +16,15 @@ So the copy is gone: FrameSignals::merge_from() ORs every field and carries a
 static_assert on sizeof so a new field breaks the build until it is merged.
 This check keeps the loop on that path -- a hand-rolled field-by-field copy in
 main.cpp would compile and would silently re-open the same hole.
+
+The other half of the same hole is a signal the policy knows about and
+nobody produces. pending_click is the case in point: HandleClicks runs
+after layout and sets HasClickListener.down, the UI-building systems
+read it on the next rendered frame, and test_frame_activity can only
+prove the policy wakes for the flag -- it can't link the collector, so
+a collector that stopped reading down would leave every tap waiting
+out the idle pulse with the unit test still green. Same for the
+backdrop's field rate, which lives in the shell rather than the policy.
 """
 
 from __future__ import annotations
@@ -27,11 +36,49 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LOOP = ROOT / "src" / "main.cpp"
 STRUCT = ROOT / "src" / "frame_activity.h"
+COLLECT = ROOT / "src" / "frame_activity_collect.h"
+SHELL = ROOT / "src" / "ecs" / "shell_chrome.h"
 
 FIELD_COPY = re.compile(
     r"^\s*frameSignals\.(\w+)\s*=\s*(?:frameSignals\.\1\s*\|\|\s*)?appSignals\.",
     re.M,
 )
+
+
+# A listener's down reaching a named signal, within one assignment. The
+# signal matters as much as the read: a click's down is an edge and
+# belongs in the immediate pending_click, while a drag's is a level for
+# as long as the button is held and belongs in dragging, because an
+# immediate wake there redraws on every display callback.
+PRODUCERS = (
+    ("pending_click", "HasClickListener",
+     "a tap nobody has read yet doesn't wake the loop, so it waits out "
+     "the idle pulse whenever the backdrop is still"),
+    ("dragging", "HasDragListener",
+     "a held drag doesn't ask for the Active cadence"),
+)
+
+
+def producer_problems(collect: str, shell: str) -> list[str]:
+    problems = []
+    # Comments explain these at length, so only code counts.
+    code = "\n".join(line for line in collect.splitlines()
+                      if not line.lstrip().startswith("//"))
+    for signal, component, why in PRODUCERS:
+        pattern = re.compile(
+            rf"s\.{signal}\s*=[^;]*{component}>\(\)\.down", re.S)
+        if not pattern.search(code):
+            problems.append(
+                f"src/frame_activity_collect.h: {component}.down doesn't "
+                f"reach s.{signal} -- {why}")
+    shell_code = "\n".join(line for line in shell.splitlines()
+                            if not line.lstrip().startswith("//"))
+    if "backdrop_field_due(" not in shell_code:
+        problems.append(
+            "src/ecs/shell_chrome.h: the field request doesn't ask "
+            "backdrop_field_due, so a busy UI hands the workers a CPU "
+            "field a frame again")
+    return problems
 
 
 def check() -> list[str]:
@@ -66,6 +113,7 @@ def check() -> list[str]:
         problems.append(
             f"src/frame_activity.h: {declared} signal fields declared but "
             f"{merged} merged in merge_from")
+    problems += producer_problems(COLLECT.read_text(), SHELL.read_text())
     return problems
 
 
@@ -86,10 +134,25 @@ def main() -> int:
                     hit = True
             if (not hit) != should_pass:
                 failed.append(name)
+        good = ("s.pending_click = s.pending_click ||\n"
+                "    (e->has<HasClickListener>() && e->get<HasClickListener>().down);\n"
+                "s.dragging = s.dragging || e->get<HasDragListener>().down;\n")
+        shell = "due = hanabi::backdrop_field_due(time, entry->requested_time);"
+        producer_cases = [
+            ("producers", good, shell, 0),
+            ("click dropped", good.replace("pending_click", "timer"), shell, 1),
+            ("click in a comment",
+             "// s.pending_click = e->get<HasClickListener>().down;\n"
+             "s.dragging = e->get<HasDragListener>().down;", shell, 1),
+            ("field rate dropped", good, "due = time != entry->requested_time;", 1),
+        ]
+        for name, collect, shell_body, want in producer_cases:
+            if len(producer_problems(collect, shell_body)) != want:
+                failed.append(name)
         if failed:
             print("check_frame_signal_merge selftest: FAIL: " + ", ".join(failed))
             return 1
-        print(f"check_frame_signal_merge selftest: {len(cases)} cases passed")
+        print(f"check_frame_signal_merge selftest: {len(cases) + len(producer_cases)} cases passed")
         return 0
 
     problems = check()

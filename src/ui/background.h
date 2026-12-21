@@ -141,10 +141,15 @@ inline FieldSize field_size(Preset p, float winW, float winH) {
 // frame policy and the shell can't disagree about it. A headless run's
 // clock is pinned, so nothing is due there however animated the scene is;
 // reduced motion, a hidden window and an inactive app all hold the field
-// still, which is what the uniform block's focus clock always meant.
+// still, which is what the uniform block's focus clock always meant. A
+// reader who hasn't touched anything in a while holds it still too
+// (backdrop_activity.h picks the threshold): the field freezes where it
+// stands, the window falls back to the idle pulse, and the next input
+// anywhere starts it again.
 inline bool backdrop_animating(Preset p, bool reduced_motion, bool visible,
-                               bool active, bool headless) {
-    return animated(p) && !reduced_motion && visible && active && !headless;
+                               bool active, bool headless, bool reader_idle) {
+    return animated(p) && !reduced_motion && visible && active && !headless &&
+           !reader_idle;
 }
 
 // The solid-colour store (kt-nede, the reference's b405506ecc9d: a background

@@ -27,6 +27,7 @@
 #include "../lava_gpu.h"
 #include "../settings.h"
 #include "../backdrop_activity.h"
+#include "../frame_activity.h"
 #include "../ui/background_render.h"
 #include "../ui/decode_to_fit.h"
 #include "../util/gpu_mem.h"
@@ -225,7 +226,7 @@ inline void prepare_frame(FieldCache& cache, std::uint32_t frame,
     }
 }
 
-// One palette's backdrop field, moving at the display's cadence. The
+// One palette's backdrop field, moving at its own cadence. The
 // lava lamp is a fragment shader in a pass of Hanabi's own
 // (src/lava_gpu.h), evaluated at the window's backing size before the
 // frame opens. Every other scene keeps the honest version #616 and
@@ -244,7 +245,7 @@ inline void prepare_frame(FieldCache& cache, std::uint32_t frame,
 // up moves every lamp a little late rather than starving the last pane,
 // and the UI's own frame never waits for any of them.
 //
-// Three rules keep it from eating frames, or the process:
+// Four rules keep it from eating frames, or the process:
 //
 //   One texture per palette per frame. The decision happens on the
 //   frame's first draw of that palette and every later draw reuses it.
@@ -270,6 +271,19 @@ inline void prepare_frame(FieldCache& cache, std::uint32_t frame,
 //   sweep is the one headless run that takes the windowed path: it has
 //   later frames, and charging a tab switch for a synchronous field the
 //   real app cooks off-thread would measure the harness, not the click.
+//
+//   The field has its own rate, whatever the frames are doing
+//   (hanabi::backdrop_field_due). The frame policy alone can't hold
+//   this, because a scroll or a streaming turn earns Active for its own
+//   reasons and this used to request a field on every one of those
+//   frames -- ten milliseconds of smoke on the workers, sixty times a
+//   second, for steps of a quarter of a texel. A first texture and an
+//   identity change bypass the rate, since both are a picture that's
+//   wrong rather than late, and so does a headless run, whose clock is
+//   pinned or stepped by a script that means it. The lamp's GPU pass
+//   isn't capped here at all: render_gpu_entry advances its clock on
+//   every frame the window draws anyway, because a fragment shader
+//   isn't the core this was burning.
 inline FieldEntry* field_entry(float winW, float winH,
                                const FieldPalette& palette) {
 #if defined(AFTER_HOURS_USE_METAL)
@@ -338,9 +352,11 @@ inline FieldEntry* field_entry(float winW, float winH,
     }
 
     const double time = reduced ? 0.0 : now;
-    const bool due = entry->tex.img_id == 0 || identity_changed ||
-                     (time != entry->requested_time &&
-                      (hanabi::backdrop_moving() || headless));
+    const bool due =
+        entry->tex.img_id == 0 || identity_changed ||
+        (time != entry->requested_time &&
+         (headless || (hanabi::backdrop_moving() &&
+                       hanabi::backdrop_field_due(time, entry->requested_time))));
     if (!due) return entry->tex.img_id != 0 ? entry : nullptr;
     entry->requested_time = time;
 

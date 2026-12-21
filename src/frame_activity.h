@@ -26,6 +26,7 @@ enum class FrameActivity : std::uint32_t {
     PendingFuture = 1u << 17,
     IdlePulse = 1u << 18,
     Backdrop = 1u << 19,
+    PendingClick = 1u << 20,
 };
 
 constexpr FrameActivity operator|(FrameActivity a, FrameActivity b) {
@@ -47,7 +48,7 @@ constexpr bool contains(FrameActivity activity, FrameActivity flag) {
             static_cast<std::uint32_t>(flag)) != 0;
 }
 
-enum class FrameCadence { Idle, Periodic, Pulse, Active };
+enum class FrameCadence { Idle, Periodic, Backdrop, Pulse, Active };
 
 // Whether a sidebar fold wants frames. A fold that hasn't started counts
 // too: the toggle flips the state inside the sidebar's own system, which
@@ -83,9 +84,10 @@ struct FrameSignals {
     bool pending_future = false;
     bool tooltip_dwell = false;
     bool backdrop = false;
+    bool pending_click = false;
 
     void merge_from(const FrameSignals& o) {
-        static_assert(sizeof(FrameSignals) == 19,
+        static_assert(sizeof(FrameSignals) == 20,
                       "a new FrameSignals field must be merged here too");
         pointer_input = pointer_input || o.pointer_input;
         key_input = key_input || o.key_input;
@@ -106,6 +108,7 @@ struct FrameSignals {
         pending_future = pending_future || o.pending_future;
         tooltip_dwell = tooltip_dwell || o.tooltip_dwell;
         backdrop = backdrop || o.backdrop;
+        pending_click = pending_click || o.pending_click;
     }
 };
 
@@ -179,6 +182,27 @@ class FrameActivityPolicy {
     // this way, at 33 ms rather than 33.3.
     static constexpr std::uint64_t kActiveIntervalUs = 14500;
     static constexpr std::uint64_t kPulseIntervalUs = 33000;  // four 120 Hz callbacks, two 60 Hz ones
+    // 15 fps for a backdrop on its own, with the same headroom trick as
+    // Active: not 66666, because that's exactly eight 120 Hz callbacks
+    // (four at 60 Hz) and jitter would push half the frames one callback
+    // later, and an uneven 67/75 ms alternation is exactly the judder
+    // a slow cadence can't afford. 63.5 ms can't admit the seventh
+    // callback (58.3 ms) and reliably admits the eighth, so the pacing
+    // is even on both displays.
+    //
+    // 15 is the scenes' own arithmetic, not a taste. Nothing in any
+    // scene moves fast: the flock's birds are the fastest sharp thing
+    // at 24-42 points a second on a 3-point texel, orbit's satellites
+    // do about 32, embers 25, and the smoke's glow centres peak at
+    // about 33 on a 6-point texel with 180 points of falloff around
+    // them; everything else is under 17, most of it under 10
+    // (docs/perf/BACKDROP.md has the table). At 15 fields a second no
+    // body moves more than one of its own texels a field -- bilinear
+    // filtering has already blurred anything smaller -- and the one
+    // periodic motion, a bird's 1.1 Hz wing flap, gets thirteen
+    // samples a period. 60 bought four times the CPU for steps of a
+    // quarter of a texel, which the texture can't show.
+    static constexpr std::uint64_t kBackdropIntervalUs = 63500;
     static constexpr std::uint64_t kPeriodicIntervalUs = 100000;
     static constexpr std::uint64_t kIdleIntervalUs = 500000;
 
@@ -220,19 +244,34 @@ class FrameActivityPolicy {
 
   private:
     static bool has_immediate_wake(const FrameSignals& s) {
+        // A pending click is input that already arrived: HandleClicks
+        // runs after layout and sets HasClickListener.down, which the
+        // systems that build the UI only read on the next rendered
+        // frame (frame_activity_collect.h). Making it wait for a
+        // cadence is making the reader's own tap wait, which is the
+        // one thing immediate wakes exist to prevent.
         return s.pointer_input || s.key_input || s.window_resize ||
                s.window_exposure || s.native_notification || s.async_ready ||
-               s.sse_event || s.state_request || s.split_change;
+               s.sse_event || s.state_request || s.split_change ||
+               s.pending_click;
     }
 
     static FrameCadence cadence_for(const FrameSignals& s) {
-        // An animated backdrop is an animation. It had no signal at
-        // all, so it rode the 2 fps idle pulse and a half-second texture
-        // step, and the frames it did get were fast ones showing a field
-        // that hadn't moved.
-        if (s.animation || s.streaming || s.scrolling || s.dragging || s.backdrop)
+        if (s.animation || s.streaming || s.scrolling || s.dragging)
             return FrameCadence::Active;
         if (s.tooltip_dwell) return FrameCadence::Active;
+        // An animated backdrop gets a cadence of its own, between the
+        // two it used to get. With no signal it rode the 2 fps idle
+        // pulse and a half-second texture step -- Gabe's 0.5 fps
+        // slideshow. At Active it kept the whole immediate-mode UI
+        // rebuilding sixty times a second plus a fresh CPU field a
+        // frame, which measured about a full core for a frontmost
+        // window nobody was touching. A frame faster than the field
+        // can change is a rebuild of the same picture, so the backdrop
+        // alone asks for kBackdropIntervalUs; anything real on screen
+        // still gets Active above it, and a caret or timer beside it
+        // gets this rather than the slower Periodic.
+        if (s.backdrop) return FrameCadence::Backdrop;
         // THINKING sets no cadence (kt-s4vb): the indicator is wall-clock
         // and renders on frames drawn for another reason. Text arriving is
         // `streaming`, and stays at the display rate.
@@ -244,6 +283,7 @@ class FrameActivityPolicy {
     static std::uint64_t interval_for(FrameCadence cadence) {
         if (cadence == FrameCadence::Active) return kActiveIntervalUs;
         if (cadence == FrameCadence::Pulse) return kPulseIntervalUs;
+        if (cadence == FrameCadence::Backdrop) return kBackdropIntervalUs;
         if (cadence == FrameCadence::Periodic) return kPeriodicIntervalUs;
         return kIdleIntervalUs;
     }
@@ -268,11 +308,34 @@ class FrameActivityPolicy {
         if (s.timer) out.activity |= FrameActivity::Timer;
         if (s.pending_future) out.activity |= FrameActivity::PendingFuture;
         if (s.backdrop) out.activity |= FrameActivity::Backdrop;
+        if (s.pending_click) out.activity |= FrameActivity::PendingClick;
     }
 
     bool enabled_ = true;
     bool started_ = false;
     std::uint64_t last_frame_us_ = 0;
 };
+
+// Whether a backdrop field is worth evaluating again yet, asked by the
+// shell on every frame it happens to draw. The cadence above only bounds
+// frames the backdrop asks for itself: scrolling, streaming or a fold
+// hold Active for their own reasons, and a shell that requests a field
+// whenever the clock moved would hand the worker pool its sixty fields
+// a second back for exactly as long as the reader is doing something.
+// The UI stays at the display's rate and the field stays at its own.
+//
+// 60 ms rather than the policy's 63.5, because the shell reads the clock
+// inside the frame rather than at the callback: at a steady 15 fps the
+// gap between draws is 66.7 ms plus wherever in the frame the backdrop
+// fell, and a threshold too close to it would skip a field now and then
+// and show the same picture twice. It's still far enough above 50 ms
+// that an Active loop lands a field every fourth frame and never every
+// third, and sporadic immediate wakes can't ask for more than about
+// sixteen fields a second per palette however they arrive.
+inline constexpr double kBackdropFieldIntervalSeconds = 0.060;
+constexpr bool backdrop_field_due(double now_seconds,
+                                  double requested_seconds) {
+    return now_seconds - requested_seconds >= kBackdropFieldIntervalSeconds;
+}
 
 }

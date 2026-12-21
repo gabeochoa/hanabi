@@ -3066,7 +3066,7 @@ static void run_idle_timing(afterhours::SystemManager& sm) {
     const unsigned long long cpuStart = hanabi::prof::cpu_nanos();
     const unsigned long long allocStart = hanabi::prof::alloc_count();
     int rendered = 0;
-    int why[20] = {};
+    int why[21] = {};
     constexpr std::uint64_t kCallbackUs = 8333;
 
     // HANABI_IDLE_REALTIME=1: each callback waits for its wall-clock slot, so
@@ -3160,7 +3160,7 @@ static void run_idle_timing(afterhours::SystemManager& sm) {
         if (!decision.render) continue;
         // Why this frame drew (HANABI_IDLE_WHY prints the tally): the bit
         // that kept the loop awake, per rendered frame.
-        for (int b = 0; b < 20; ++b)
+        for (int b = 0; b < 21; ++b)
             if (static_cast<std::uint32_t>(decision.activity) & (1u << b)) ++why[b];
         float dt = 1.0f / 120.0f;
         if (policy.started()) {
@@ -3212,12 +3212,12 @@ static void run_idle_timing(afterhours::SystemManager& sm) {
                     static_cast<unsigned long long>(ws.coalesced), ws.workerMs, ws.maxWriteMs);
     }
     if (std::getenv("HANABI_IDLE_WHY") != nullptr) {
-        static const char* kNames[20] = {"startup", "pointer", "key", "resize", "exposure", "native",
+        static const char* kNames[21] = {"startup", "pointer", "key", "resize", "exposure", "native",
                                          "async_ready", "sse", "state_request", "split", "animation",
                                          "streaming", "thinking", "scrolling", "dragging", "caret",
-                                         "timer", "pending_future", "idle_pulse", "backdrop"};
+                                         "timer", "pending_future", "idle_pulse", "backdrop", "pending_click"};
         std::printf("IdleWhy:");
-        for (int b = 0; b < 20; ++b)
+        for (int b = 0; b < 21; ++b)
             if (why[b] > 0) std::printf(" %s=%d", kNames[b], why[b]);
         std::printf("\n");
     }
