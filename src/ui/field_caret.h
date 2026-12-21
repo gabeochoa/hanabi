@@ -169,17 +169,26 @@ inline void fix_clicks(Entity& field, float inset, bool area) {
 }
 
 // Where a multiline field's byte 0 glyph starts, measured from the
-// field's own rect: its left padding plus the renderer's text inset.
-// The padding is a share of the window width, so anything painted over
-// an empty field -- the composer's hint -- has to ask for this number
-// rather than state a constant that only agrees at one window size.
-// Reads last frame's computed padding, the same lag every other number
-// in this widget carries on a resize. Zero when the field isn't built.
-inline float area_glyph_origin_x(Entity& root,
-                                 const afterhours::ui::Theme& theme) {
+// field's own rect: its left padding plus the renderer's text inset
+// across, and its top padding plus the room the face's line leaves in
+// the line div down. The padding is a share of the window, so anything
+// painted over an empty field -- the composer's hint, its slash ghost
+// -- has to ask for these numbers rather than state constants that
+// only agree at one window size. The hint used to ask across and
+// centre itself by hand down, which put it about eight pixels above
+// the line and made a caret exactly on its glyphs look low. Reads
+// last frame's computed padding, the same lag every other number in
+// this widget carries on a resize. Zero when the field isn't built.
+struct GlyphOrigin {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+inline GlyphOrigin area_glyph_origin(Entity& root,
+                                     const afterhours::ui::Theme& theme) {
     Entity* field = child_named(root, "text_area_field");
     if (field == nullptr || !field->has<afterhours::ui::UIComponent>())
-        return 0.0f;
+        return {};
     Entity* line = nullptr;
     for (auto* child : children_of(*field)) {
         const std::string n = name_of(*child);
@@ -188,8 +197,25 @@ inline float area_glyph_origin_x(Entity& root,
             break;
         }
     }
-    return field->get<afterhours::ui::UIComponent>().computed_padd[Axis::left] +
-           inset_of(line == nullptr ? field : line, theme);
+    const auto& cmp = field->get<afterhours::ui::UIComponent>();
+    GlyphOrigin out;
+    out.x = cmp.computed_padd[Axis::left] +
+            inset_of(line == nullptr ? field : line, theme);
+    if (root.has<afterhours::text_input::HasTextAreaState>()) {
+        const auto& state =
+            root.get<afterhours::text_input::HasTextAreaState>();
+        const float glyphLineH =
+            state.render_font_name.empty()
+                ? state.area_config.line_height
+                : afterhours::ui::measure_text_line(
+                      "Ag", state.render_font_name,
+                      state.render_font_size, 1.0f)
+                      .y;
+        out.y = geometry::area_glyphs_y(
+            cmp.computed_padd[Axis::top], state.area_config.line_height,
+            glyphLineH);
+    }
+    return out;
 }
 
 // A multiline field the widget has just built: the composer, the bug

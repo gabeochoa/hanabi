@@ -13397,12 +13397,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // padding counted twice (afterhours_gaps.md #644).
         hanabi::ui::field_caret::align_text_area(inputRes.ent(), ctx.theme);
         // Where byte 0 will draw, for the hint overlay below. It used to
-        // state 12px, which agreed with the field's window-share padding
-        // only at the scripted suite's width and put the caret inside the
-        // hint's first letter on a wide window.
-        const float composerGlyphX =
-            hanabi::ui::field_caret::area_glyph_origin_x(inputRes.ent(),
-                                                         ctx.theme);
+        // state 12px across, which agreed with the field's window-share
+        // padding only at the scripted suite's width and put the caret
+        // inside the hint's first letter on a wide window, and it centred
+        // itself by hand down, which left it a line above the caret.
+        const auto composerGlyph =
+            hanabi::ui::field_caret::area_glyph_origin(inputRes.ent(),
+                                                       ctx.theme);
         ctx.theme.font_muted = savedMuted;
         // The two things text_area does to this field that text_input did
         // not, undone: it paints an opaque Theme::Usage::Secondary fill over
@@ -13506,17 +13507,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // uses, and the one this composer used before the widget grew a
         // placeholder of its own. Replaced by real glyphs the moment you type.
         //
-        // kComposerHintH, not kFieldH, and the difference is 495 pixels of the
-        // parity frame. The hint is centred in this box, so the box's height
-        // is where its baseline comes from -- and kFieldH now carries the
-        // widget's h720(4) padding, which resolves to 5.27 at the parity
-        // window's 949 and 4.22 at the scripted suite's 760. Following it
-        // would move the hint 1.3px down at one window size and not at
-        // another, against a reference measured at neither. 29 is the one-row
-        // field height in 720p reference units, which is the number this hint
-        // has always been centred in and the only one that does not depend on
-        // how tall the window is. The hint is only ever drawn on an EMPTY
-        // draft, so one row is the only case.
+        // The box only carries the paint. Where the words go is the
+        // field's own glyph origin, in both axes, because centring them
+        // in a box of some other height is what moved the baseline with
+        // the window and then left it above the caret at every size. The
+        // hint is only ever drawn on an EMPTY draft, so one row is the
+        // only case.
         const float kComposerHintH = composer_line_h() + 8.0f;
         if (replyDraft.empty()) {
             div(ctx, mk(inputWrap.ent(), 2),
@@ -13529,16 +13525,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(3)
-                    .with_on_draw_fg([placeholder, composerGlyphX,
+                    .with_on_draw_fg([placeholder, composerGlyph,
                                       px = composer_font_px()](
                                          RectangleType rect) {
                         // The field's size, zoom included, and its glyph
                         // origin: the hint stands in for the text, so the
                         // first keystroke shouldn't move or resize it.
-                        const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
                         afterhours::draw_text(placeholder,
-                                              rect.x + composerGlyphX,
-                                              ty - 6.0f, px,
+                                              rect.x + composerGlyph.x,
+                                              rect.y + composerGlyph.y, px,
                                               theme::color::to_color(theme::roles().placeholder));
                     })
                     .with_debug_name(cname("composer_placeholder")));
@@ -13946,17 +13941,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_transparent_bg()
                         .with_roundness(0.0f)
                         .with_render_layer(3)
-                        .with_on_draw_fg([shown, draftAt, composerGlyphX,
+                        .with_on_draw_fg([shown, draftAt, composerGlyph,
                                           px = composer_font_px()](
                                              RectangleType rect) {
                             // The field's origin and size, like the hint:
-                            // the ghost continues the draft's own glyphs.
-                            const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
+                            // the ghost continues the draft's own glyphs,
+                            // so it stands on their line rather than above it.
                             afterhours::draw_text(
                                 shown.c_str(),
-                                rect.x + composerGlyphX +
+                                rect.x + composerGlyph.x +
                                     theme::text_px(draftAt, px),
-                                ty - 6.0f, px, theme::text_faint());
+                                rect.y + composerGlyph.y, px,
+                                theme::text_faint());
                         })
                         .with_debug_name(cname("composer_slash_ghost")));
             }
