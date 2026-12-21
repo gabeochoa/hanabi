@@ -9,7 +9,7 @@ require_thread t2
 wait_frames 16
 expect_no_ui rail_arrow_up
 assert_ui rail_arrow_down h=10
-assert_ui rail_dot_0 y=312
+assert_ui rail_dot_0 y=343
 # t2 is the ninth thread: the ninth dot before the page, the fifth after it
 # (the page is 25 rows, held to the 4 left below).
 hover_ui rail_dot_8
@@ -19,7 +19,7 @@ click_ui rail_arrow_down
 wait_frames 6
 assert_ui rail_arrow_up h=10
 expect_no_ui rail_arrow_down
-assert_ui rail_dot_0 y=312
+assert_ui rail_dot_0 y=343
 expect_no_ui rail_card
 hover_ui rail_dot_4
 wait_frames 16

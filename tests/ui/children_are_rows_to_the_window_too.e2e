@@ -9,7 +9,8 @@
 # past an open parent skipped or repeated rows, and a drop between a parent
 # and its first child reordered the folder by the CHILD's id.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# settings: {"window_width":1100,"window_height":840,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=840
 wait_frames 30
 expect_text "coordinating 3 shard workers"
 

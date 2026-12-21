@@ -5,12 +5,12 @@
 # Flat grouping, the same setup sidebar_row_drag uses, because the carved
 # list puts this group below the fold and a scroll animation is one more
 # moving part under a coordinate drag. The arithmetic: the list starts at
-# y=343 (the 8 card inset, brand 32, search 37, 8, six panels at 31, the
+# y=374 (the 8 card inset, brand 32, search 37, 8, seven panels at 31, the
 # 26 hidden line, Saved views 38 and an 8 gap), rows pitch at 25 -- a
 # 15pt title line plus 5 and 5, measured on the preview crop rather than
 # the reference's 34 placeholder -- and a label sits 4 into its row. t7
 # ("coordinating 3 shard workers") is the fourth row, so its label reads
-# 422, its children 447/472/497, then triaging at 522 and SKU at 547. A
+# 453, its children 478/503/528, then triaging at 553 and SKU at 578. A
 # drop means "at the row under the pointer", so the pointer over t7's
 # FIRST CHILD is the gap right after t7, and that gap is a place between
 # PARENTS, not among the children.
@@ -19,36 +19,36 @@
 wait_frames 30
 click_ui row_fold_t7
 wait_frames 12
-assert_ui_text "coordinating 3 shard workers" y=422 under=sidebar
-assert_ui_text "shard 1/3 — legacy tenants" y=447 under=sidebar
-assert_ui_text "SKU backfill — my name for it" y=547 under=sidebar
+assert_ui_text "coordinating 3 shard workers" y=453 under=sidebar
+assert_ui_text "shard 1/3 — legacy tenants" y=478 under=sidebar
+assert_ui_text "SKU backfill — my name for it" y=578 under=sidebar
 
-# Pick up SKU (its row runs 543..568) and drop it over t7's first child.
+# Pick up SKU (its row runs 574..599) and drop it over t7's first child.
 click 650 300
 wait_frames 4
-mouse_down 140 555
+mouse_down 140 586
 wait_frames 2
-mouse_move 140 515
+mouse_move 140 546
 wait_frames 2
-mouse_move 140 475
+mouse_move 140 506
 wait_frames 2
-mouse_move 140 452
+mouse_move 140 483
 wait_frames 3
-mouse_up 140 452
+mouse_up 140 483
 wait_frames 12
 mouse_move 650 400
 wait_frames 8
 
 # SKU is the parent right after t7 -- BELOW t7's children, which did not
 # move -- and t7 is where it was.
-assert_ui_text "coordinating 3 shard workers" y=422 under=sidebar
-assert_ui_text "shard 1/3 — legacy tenants" y=447 under=sidebar
-assert_ui_text "shard 3/3 — canary cohort" y=497 under=sidebar
-assert_ui_text "SKU backfill — my name for it" y=522 under=sidebar
+assert_ui_text "coordinating 3 shard workers" y=453 under=sidebar
+assert_ui_text "shard 1/3 — legacy tenants" y=478 under=sidebar
+assert_ui_text "shard 3/3 — canary cohort" y=528 under=sidebar
+assert_ui_text "SKU backfill — my name for it" y=553 under=sidebar
 expect_no_text "Backfill in progress"
 
 # Folding t7 shows the order the list actually holds: t7, then SKU.
 click_ui row_fold_open_t7
 wait_frames 10
-assert_ui_text "coordinating 3 shard workers" y=422 under=sidebar
-assert_ui_text "SKU backfill — my name for it" y=447 under=sidebar
+assert_ui_text "coordinating 3 shard workers" y=453 under=sidebar
+assert_ui_text "SKU backfill — my name for it" y=478 under=sidebar

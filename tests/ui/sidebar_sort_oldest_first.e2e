@@ -8,8 +8,8 @@
 # roughly activity order, so the two sorts are told apart by t7/t6: t7 is
 # busier, t6 is older. t8 is a session the "server" has no creation time for.
 #
-# env: HANABI_MOCK_CREATED_AT_UNKNOWN=t8
-# settings: {"window_width":1100,"window_height":1500,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_CREATED_AT_UNKNOWN=t8 HANABI_WIN_W=1100 HANABI_WIN_H=1640
+# settings: {"window_width":1100,"window_height":1640,"open_tabs":[],"active_tab":"","theme":"dark"}
 
 wait_frames 20
 # Default: recent activity, and no creation time asked for.

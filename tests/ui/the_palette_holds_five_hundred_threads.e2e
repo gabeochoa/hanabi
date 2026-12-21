@@ -8,7 +8,7 @@ wait_frames 30
 # Settings row straight from that catalog, so a new row joins here in
 # the same edit that adds it to its pane. Commands likewise come from
 # the menu itself. Nine visible is sheet 06's cap.
-expect_text "9 of 740"
+expect_text "9 of 742"
 expect_text "New conversation"
 assert_ui palette_row_8 hidden=false
 expect_no_ui palette_row_9

@@ -29,8 +29,8 @@
 # to move sitting six rows down.
 mouse_move 650 400
 wait_frames 10
-assert_ui_text "profiling the disk" y=347 under=sidebar
-assert_ui_text "SKU backfill — my name for it" y=472 under=sidebar
+assert_ui_text "profiling the disk" y=378 under=sidebar
+assert_ui_text "SKU backfill — my name for it" y=503 under=sidebar
 
 # Nothing has been arranged yet, so there is no order to reset.
 right_click_text "profiling the disk" under=sidebar
@@ -43,15 +43,14 @@ wait_frames 4
 # Press the sixth row and carry it to the top. The drop line is what says the
 # app has understood this as a drag rather than a click.
 # Row centres at the reference's 34 pitch under a drawn section header:
-# row 0 text sits at y=347, so row 5's centre is ~523 and the drop above
-# row 0 is ~339.
-mouse_down 140 480
+# row 0 text sits at y=378, and the drag below carries row 5 over it.
+mouse_down 140 511
 wait_frames 2
-mouse_move 140 440
+mouse_move 140 471
 wait_frames 2
-mouse_move 140 390
+mouse_move 140 421
 wait_frames 2
-mouse_move 140 345
+mouse_move 140 376
 wait_frames 3
 assert_ui row_drop_line hidden=false
 mouse_up
@@ -63,8 +62,8 @@ wait_frames 8
 # first line of the dragged thread's transcript and of no other.
 mouse_move 650 400
 wait_frames 8
-assert_ui_text "SKU backfill — my name for it" y=347 under=sidebar
-assert_ui_text "profiling the disk" y=372 under=sidebar
+assert_ui_text "SKU backfill — my name for it" y=378 under=sidebar
+assert_ui_text "profiling the disk" y=403 under=sidebar
 expect_no_text "Backfill in progress"
 
 # The list now reads as hand-arranged, and saying so undoes it.
@@ -75,5 +74,5 @@ click_ui row_menu_reset_order
 wait_frames 8
 mouse_move 650 400
 wait_frames 6
-assert_ui_text "profiling the disk" y=347 under=sidebar
-assert_ui_text "SKU backfill — my name for it" y=472 under=sidebar
+assert_ui_text "profiling the disk" y=378 under=sidebar
+assert_ui_text "SKU backfill — my name for it" y=503 under=sidebar

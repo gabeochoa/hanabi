@@ -1,7 +1,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 
 expect_text "stickers broke — concluded, D113637134 on you"
-assert_ui_text "profiling the disk" y=626 under=sidebar
+assert_ui_text "profiling the disk" y=657 under=sidebar
 mouse_move 140 600
 scroll_wheel 0 -2000
 wait_frames 20

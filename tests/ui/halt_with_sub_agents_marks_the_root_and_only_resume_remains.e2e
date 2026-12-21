@@ -3,8 +3,8 @@
 # refetch the app then asks for is what shows the mark (halted_by naming
 # this very thread) and clears them. With the own
 # mark observed the menu offers Resume only. Resume clears flag and mark.
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t7"],"active_tab":"t7","theme":"dark"}
-# env: HANABI_MOCK_HALT_OBSERVE_LATCH=1 HANABI_HALT_LOG=1
+# settings: {"window_width":1100,"window_height":840,"open_tabs":["t7"],"active_tab":"t7","theme":"dark"}
+# env: HANABI_MOCK_HALT_OBSERVE_LATCH=1 HANABI_HALT_LOG=1 HANABI_WIN_W=1100 HANABI_WIN_H=840
 require_thread t7
 wait_frames 12
 expect_halt t7 clear attempts=0

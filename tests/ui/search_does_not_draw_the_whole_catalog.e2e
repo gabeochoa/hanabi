@@ -31,7 +31,7 @@
 
 # The control: with no query the flat list is already capped, and 320 rows
 # come down to a viewport's worth.
-expect_text "sidebar rows 27 of 320 @ 0"
+expect_text "sidebar rows 26 of 320 @ 0"
 
 # The widest query there is. A one-character query prefix-matches words
 # now rather than matching inside them, so is:session is the shape that

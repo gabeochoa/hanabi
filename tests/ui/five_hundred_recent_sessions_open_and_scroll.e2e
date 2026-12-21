@@ -9,7 +9,7 @@
 # env: HANABI_WIN_W=1180 HANABI_WIN_H=949 HANABI_STRESS_SESSIONS=480 HANABI_ROW_AUDIT=1
 
 wait_frames 40
-expect_text "sidebar rows 27 of 500 @ 0"
+expect_text "sidebar rows 26 of 500 @ 0"
 
 mouse_move 140 600
 scroll_wheel 0 -30
