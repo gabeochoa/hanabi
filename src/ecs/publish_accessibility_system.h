@@ -54,10 +54,15 @@ struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
                 (fp.enabled ? 1 : 0) | (fp.selected ? 2 : 0) |
                 (fp.has_submenu ? 4 : 0) | (fp.expanded ? 8 : 0) |
                 (ctx.focus_id == e->id ? 16 : 0)));
-            mix(static_cast<std::size_t>(r.x) * 8191u +
-                static_cast<std::size_t>(r.y) * 131u +
-                static_cast<std::size_t>(r.width) * 7u +
-                static_cast<std::size_t>(r.height));
+            // Through a signed type first: a widget can sit off the left
+            // or top edge while the window is being dragged narrower, and
+            // converting that negative coordinate straight to size_t is
+            // undefined behaviour rather than a large hash.
+            const auto whole = [](float v) {
+                return static_cast<std::size_t>(static_cast<long long>(v));
+            };
+            mix(whole(r.x) * 8191u + whole(r.y) * 131u +
+                whole(r.width) * 7u + whole(r.height));
         }
 
         if (signature == published_ && seen == publishedCount_) return;

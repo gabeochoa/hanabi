@@ -73,12 +73,14 @@ inline void materialize_layout(TabStripComponent& strip, AppComponent& app,
                                bool refresh = false, bool showChat = true);
 
 inline void switch_to_tab(AppComponent& app, afterhours::Entity& newTab) {
-    if (app.groupCount > 1) {
-        const int group = newTab.get<Tab>().group;
-        if (group >= 0 && group < app.groupCount && group != app.focusedPane) {
-            app.focusedPane = group;
-            app.paneFocusPending = group;
-        }
+    // Even with one top-level pane: the keyboard may be in a Multiplex
+    // cell past it, and writing this tab into that cell let the next
+    // materialisation put the cell's own thread back, so the open the
+    // reader asked for quietly never happened.
+    const int group = newTab.get<Tab>().group;
+    if (group >= 0 && group < app.groupCount && group != app.focusedPane) {
+        app.focusedPane = group;
+        app.paneFocusPending = group;
     }
     auto& pane = app.pane();
     pane.supersede_transcript_loads();
@@ -311,7 +313,7 @@ inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
     tab.pinned = pinned;
     e->addComponentIfMissing<ActiveTab>();
 
-    if (app.groupCount > 1 && tab.group >= 0 && tab.group < app.groupCount &&
+    if (tab.group >= 0 && tab.group < app.groupCount &&
         tab.group != app.focusedPane) {
         app.focusedPane = tab.group;
         app.paneFocusPending = tab.group;

@@ -229,12 +229,15 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // Hosted in a tab there is no title block and no search row in the
         // pane (the sidebar owns the search), so the body gets that height.
         // Decided by the SAME predicate the sidebar uses to host the pane
-        // list (the column beside it fits a sheet), not by whether the
-        // sidebar has published a field id yet: on the first frame the
-        // order of systems left that id unset, the sheet drew its own row,
-        // and a stale twin named "settings_search" lived on in the
-        // collection to be found first by every script asking for it.
-        const bool sidebarOwnsSearch = hostedInTab && besideFits;
+        // list (a sidebar column stands there and the space beside it fits
+        // a sheet), not by whether the sidebar has published a field id yet:
+        // on the first frame the order of systems left that id unset, the
+        // sheet drew its own row, and a stale twin named "settings_search"
+        // lived on in the collection to be found first by every script
+        // asking for it. A collapsed sidebar reports no width, and beside
+        // nothing always fits; without the width check the sheet left its
+        // search to a rail that never drew it.
+        const bool sidebarOwnsSearch = hostedInTab && hostW > 0.0f;
         const float bodyViewH = std::max(
             40.0f, ph - kPadV * 2.0f - (hostedInTab ? 0.0f : kHeaderH) -
                        (sidebarOwnsSearch ? 0.0f : kSearchRowH));
