@@ -1060,8 +1060,12 @@ inline Color ask_action_disabled_fill() {
     return t.disabled_bg;
 }
 
+// Disabled still has to be read: the reader needs to know which answer the
+// backend won't take. The general disabled token measured 3.5:1 on this
+// card, while secondary text stays above 4.5:1 and well below the enabled
+// label beside it.
 inline Color ask_action_disabled_ink() {
-    return t.disabled_text;
+    return t.text_secondary;
 }
 
 // An enabled unfilled ask action (Decline, Deny, Next) reads as text on the
