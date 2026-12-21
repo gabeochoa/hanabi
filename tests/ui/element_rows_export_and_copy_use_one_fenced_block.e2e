@@ -39,12 +39,13 @@ click_ui row_menu_export_clipboard
 wait_frames 8
 expect_clipboard_escaped "# shard health table\n\n### **You**\n\nshow me the shard health table\n\n### **Agentcloud**\n\nHere is the current shard health.\n\n### **Element: Shard health** (pinned · std/Table · rev 2)\n\n```text\n| shard | status | lag |\n| A | ok | 0s |\n| B | ok | 1s |\n| C | ok | 0s |\n```\n\n### **Agentcloud**\n\nShard C recovered; the table above is updated in place.\n\n### **Element: std/Note**\n\n````text\nQuote the query as ```sql ... ``` in the doc; **these ticks and stars are literal** and <b>so is this</b>.\n````\n\n### **Agentcloud**\n\nNothing else needs you.\n\n### **Element: Run summary** (artifact art_9 · std/Card)\n\n```text\nRun summary\n```\n\n"
 
-# Copy Turn from the table's provenance line -- the menu is offered on the
-# whole element block, head, provenance and body alike: the same rows, the
+# Copy Turn from a body line of the table -- the transcript no longer
+# prints the provenance, but the clipboard below still carries it whole:
+# the same rows, the
 # same bytes per row, trimmed of the trailing blank line as every Copy Turn
 # is.
 reset_clipboard_probe
-right_click_text "rev 2"
+right_click_text "| C | ok | 0s |"
 wait_frames 6
 expect_text "Copy Turn"
 click_text "Copy Turn"
@@ -54,7 +55,7 @@ expect_clipboard_escaped "### **You**\n\nshow me the shard health table\n\n### *
 # Copy Message on the note copies its projection alone: the ticks, the
 # stars and the tag are bytes, not formatting, and nothing is added.
 reset_clipboard_probe
-right_click_text "std/Note"
+right_click_text "Note"
 wait_frames 6
 expect_text "Copy Message"
 click_text "Copy Message"
