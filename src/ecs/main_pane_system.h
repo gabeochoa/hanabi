@@ -5034,7 +5034,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         ctx.theme.secondary = theme::over(theme::panel_bg_2(),
                                           theme::panel_bg());
         ctx.theme.surface = ctx.theme.secondary;
-        ctx.theme.font = theme::text_primary();
+        ctx.theme.font = theme::color::to_color(theme::roles().input);
         // Re-asserted, not inherited: ctx.theme is one global struct read at
         // render time, so whatever the sidebar left in font_muted is what this
         // pane's muted text gets (gap #90).
@@ -7311,7 +7311,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     static constexpr float kAttachChipH = 38.0f;
     static constexpr float kAttachNoteH = 16.0f;
-    static constexpr float kAttachMinSlotW = 140.0f;
     static float attachment_content_w(const AppComponent& app,
                                       float paneW = 0.0f) {
         // Staged files stand on the dock shelf at 14/14, like the ask card.
@@ -7322,14 +7321,32 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const float width = paneW > 0.0f ? paneW : app.lastComposerPaneW;
         return std::max(0.0f, width - kDockShelfInset * 2.0f);
     }
-    static std::size_t attachment_columns(const AppComponent& app,
-                                          std::size_t count,
-                                          float paneW = 0.0f) {
-        if (count == 0) return 1;
-        const auto fit = static_cast<std::size_t>(
-            std::max(1.0f, std::floor(attachment_content_w(app, paneW) /
-                                      kAttachMinSlotW)));
-        return std::min(count, fit);
+    // A staged chip is as wide as its name needs, to a cap, and never
+    // wider than the shelf. Chips used to divide the whole shelf between
+    // them, so one short filename stretched across a wide pane and four
+    // long ones got a slot each whether they needed it or not.
+    static float attachment_chip_w(const api::Attachment& att, float contentW) {
+        const float name = std::min(
+            180.0f, std::ceil(theme::text_px(att.name, theme::type::SM)) +
+                        afterhours::ui::kTextInset);
+        return std::clamp(64.0f + name, 0.0f,
+                          std::max(0.0f, contentW - 8.0f));
+    }
+    static std::size_t attachment_rows(
+        const std::vector<api::Attachment>& attachments, float contentW) {
+        if (attachments.empty()) return 0;
+        std::size_t rows = 1;
+        float used = 0.0f;
+        for (const auto& att : attachments) {
+            const float slot = attachment_chip_w(att, contentW) + 8.0f;
+            if (used > 0.0f && used + slot > contentW) {
+                ++rows;
+                used = slot;
+            } else {
+                used += slot;
+            }
+        }
+        return rows;
     }
     // The strip's height for the FOCUSED pane's composer; the two-target form
     // below is what a split's shared row uses (the taller of the two).
@@ -7348,8 +7365,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             state.attachmentLayoutHeight = 0.0f;
             return 0.0f;
         }
-        const std::size_t columns = attachment_columns(app, count, paneW);
-        const std::size_t rows = (count + columns - 1) / columns;
+        const std::size_t rows = attachment_rows(
+            state.attachments, attachment_content_w(app, paneW));
         state.attachmentLayoutHeight =
             kAttachChipH * static_cast<float>(rows) + kAttachNoteH + 6.0f +
             (rows > 1 ? 8.0f : 0.0f);
@@ -8866,7 +8883,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void render_attachments(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, float gutter,
                             const api::OutgoingTarget& target,
-                            const std::string& debugName) {
+                            const std::string& debugName, float paneW) {
         auto& state = staged_state(target);
         auto& attachments = state.attachments;
         if (attachments.empty()) return;
@@ -8874,7 +8891,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto strip = div(ctx, mk(parent, 4),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f),
-                                         pixels(attachments_h(app, target))})
+                                         pixels(attachments_h(app, target, paneW))})
                 // The gutter is carried per-row now that the composer bar has
                 // none of its own (it gave it up so the hairline could span
                 // the pane), so this block asks for the same inset the meter
@@ -8887,10 +8904,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name(debugName));
 
-        const float contentW = attachment_content_w(app);
-        const std::size_t columns = attachment_columns(app, attachments.size());
-        const std::size_t rows = (attachments.size() + columns - 1) / columns;
-        const float chipW = contentW / static_cast<float>(columns) - 8.0f;
+        // This pane's width, not whichever pane rendered last. In a split
+        // the shared number sized a narrow pane's chips for its neighbour.
+        const float contentW = attachment_content_w(app, paneW);
+        const std::size_t rows = attachment_rows(attachments, contentW);
+        const theme::Color chipInk =
+            theme::color::to_color(theme::roles().toolbar);
+        const theme::Color chipGround =
+            theme::color::to_color(theme::roles().field);
         auto chips = div(ctx, mk(strip.ent(), 1),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f),
@@ -8913,6 +8934,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         for (size_t i = 0; i < attachments.size(); ++i) {
             const auto& att = attachments[i];
             const std::string idx = std::to_string(i);
+            const float chipW = attachment_chip_w(att, contentW);
 
             auto chip = div(ctx, mk(chips.ent(), static_cast<int>(i) + 1),
                 ComponentConfig{}
@@ -8924,8 +8946,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
                     .with_padding(Padding{.right = pixels(4), .left = pixels(4)})
-                    .with_custom_background(theme::panel_bg_2())
-                    .with_border(theme::border(), pixels(1.0f))
+                    .with_custom_background(chipGround)
+                    .with_border(theme::hairline_on(chipGround), pixels(1.0f))
                     .with_roundness(0.3f)
                     .with_debug_name("attach_chip_" + idx));
 
@@ -8943,13 +8965,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_margin(Margin{.right = pixels(6)})
                     .with_transparent_bg()
                     .with_roundness(0.0f)
-                    .with_on_draw_bg([path, image](RectangleType r) {
+                    .with_on_draw_bg([path, image, chipInk](RectangleType r) {
                         if (image) {
                             hanabi::inline_image::draw(path, r.x, r.y, r.width,
                                                        r.height);
                             return;
                         }
-                        const theme::Color ink = theme::text_secondary();
+                        const theme::Color ink = chipInk;
                         afterhours::draw_line_ex(
                             {r.x + 4.0f, r.y + 2.0f},
                             {r.x + 18.0f, r.y + 2.0f}, 1.0f, ink);
@@ -8983,7 +9005,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(std::max(0.0f, chipW - 64.0f)),
                                              pixels(20)})
                     .with_transparent_bg()
-                    .with_custom_text_color(theme::text_secondary())
+                    .with_custom_text_color(chipInk)
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
@@ -8996,9 +9018,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{
                         pixels(hanabi::control::kComfortableHitTarget),
                         pixels(hanabi::control::kComfortableHitTarget)})
-                    .with_custom_background(theme::panel_bg_2())
-                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
-                    .with_custom_text_color(theme::text_secondary())
+                    .with_custom_background(chipGround)
+                    .with_custom_hover_bg(theme::hover_over(chipGround))
+                    .with_custom_text_color(chipInk)
                     .with_alignment(TextAlignment::Center)
                     .with_justify_content(JustifyContent::Center)
                     .with_align_items(AlignItems::Center)
@@ -9006,15 +9028,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_click_activation(ClickActivationMode::Press)
                     .with_roundness(0.3f)
                     .with_on_draw_fg(hanabi::icons::draw_fg(
-                        "close", "\xc3\x97", theme::text_secondary(), 12.0f))
+                        "close", "\xc3\x97", chipInk, 12.0f))
                     .with_debug_name("attach_remove_" + idx));
             if (x) removeAt = static_cast<int>(i);
         }
 
         const bool canAttach = app.client && app.client->supports_attachments();
-        const std::string note = !state.attachmentNotice.empty()
-                                     ? state.attachmentNotice
-                                     : (canAttach
+        // A refusal is the shelf sentence above; saying it again under
+        // the chips was two notices for one file.
+        const std::string note = (canAttach
                                             ? "Ready to send · 5 files max"
                                             : "Text will send; files stay in the composer on this backend");
         div(ctx, mk(strip.ent(), 2),
@@ -9023,7 +9045,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{percent(1.0f), pixels(kAttachNoteH)})
                 .with_margin(Margin{.top = pixels(rows > 1 ? 8.0f : 0.0f)})
                 .with_transparent_bg()
-                .with_custom_text_color(theme::ask_caveat_ink())
+                .with_custom_text_color(chipInk)
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
@@ -12067,7 +12089,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             composerH + 0.5f >=
                 kComposerBaseH + attachmentState.attachmentLayoutHeight)
             render_attachments(ctx, attachBand.ent(), app, composerGutter,
-                               composerTarget, cname("composer_attachments"));
+                               composerTarget, cname("composer_attachments"),
+                               paneW);
 
         // Puffin's input is an OUTLINED box on the window colour, with a 19px
         // circular send button 9px to its right. Measured on the reference: the
@@ -12222,7 +12245,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(inputW), pixels(kInputH)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_justify_content(JustifyContent::FlexStart)
+                // Centred, so the box's spare height splits evenly above
+                // and below the words. The 56 floor holds two lines, and
+                // a one-line draft used to hug the top of it with thirty
+                // points of dead space underneath -- the screenshot that
+                // asked for this. As lines arrive the field grows and the
+                // padding stays symmetric until the box is measuring the
+                // draft itself, at six above and six below.
+                .with_justify_content(JustifyContent::Center)
                 // An OUTLINE on the strip colour, not a filled pill: Puffin's
                 // input interior is the window colour and only the 1px border
                 // says where the field is.
@@ -12292,6 +12322,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // Past one row it is the field's grown height, the same number
         // with_auto_grow computes from the same cache.
         const float kFieldH = composer_field_h(composerRows_[paneIndex]);
+        const float composerFieldTop =
+            std::max(0.0f, (kInputH - kFieldH) * 0.5f);
         // The PLACEHOLDER's ink, scoped by save/restore. text_input hardcodes
         // `field_label.explicit_text_color = ctx.theme.font_muted` (vendor
         // text_input/component.h:194) and offers no with_placeholder_color, so
@@ -12324,7 +12356,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // against a (140,140,166) token -- so matching the token is right. The
         // rule is not "never match Puffin's token"; it is "measure what lands".
         const auto savedMuted = ctx.theme.font_muted;
-        ctx.theme.font_muted = theme::text_secondary();
+        ctx.theme.font_muted = theme::color::to_color(theme::roles().placeholder);
         const bool caretInComposer = ecs::caret_in_composer(ctx.focus_id);
         const bool composerOwnsInput =
             model::composer_holds_keyboard(app.keyboardClaim);
@@ -12402,7 +12434,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     hanabi::keys::shift_down(), hanabi::keys::option_down()))
                 .with_size(ComponentSize{percent(1.0f), pixels(kFieldH)})
                 .with_transparent_bg()
-                .with_custom_text_color(theme::text_primary())
+                .with_custom_text_color(theme::color::to_color(theme::roles().input))
                 .with_font_size(composer_font_px())
                 .with_alignment(TextAlignment::Left)
                 .with_corner_radius(7.0f)
@@ -12534,6 +12566,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(
                         ComponentSize{percent(1.0f), pixels(kComposerHintH)})
                     .with_absolute_position()
+                    .with_translate(0.0f, composerFieldTop)
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(3)
@@ -12547,7 +12580,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         afterhours::draw_text(placeholder,
                                               rect.x + composerGlyphX,
                                               ty - 6.0f, px,
-                                              theme::text_secondary());
+                                              theme::color::to_color(theme::roles().placeholder));
                     })
                     .with_debug_name(cname("composer_placeholder")));
         }
@@ -12950,6 +12983,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_label(" ")
                         .with_size(ComponentSize{percent(1.0f), pixels(composer_line_h() + 8.0f)})
                         .with_absolute_position()
+                        .with_translate(0.0f, composerFieldTop)
                         .with_transparent_bg()
                         .with_roundness(0.0f)
                         .with_render_layer(3)

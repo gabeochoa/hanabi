@@ -1944,6 +1944,7 @@ struct HandleDoubleClickWordCommand
 //   left_edge     a.left  == b.left
 //   left_of_by:N  a.right + N == b.left  (a sits N px clear, left of b)
 //   same_y        a.y == b.y            same_h  a.h == b.h
+//   centered_y    a's vertical centre == b's, so the padding splits evenly
 // A missing widget retries until the give-up frame, then fails by name.
 struct HandleExpectUiRelCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
@@ -2006,6 +2007,8 @@ struct HandleExpectUiRelCommand
             ok = eq(a.y, b.y);
         else if (rel == "same_h")
             ok = eq(a.height, b.height);
+        else if (rel == "centered_y")
+            ok = eq(a.y + a.height * 0.5f, b.y + b.height * 0.5f);
         else if (rel.rfind("left_of_by:", 0) == 0)
             ok = eq(a.x + a.width + std::atof(rel.c_str() + 11), b.x);
         else {

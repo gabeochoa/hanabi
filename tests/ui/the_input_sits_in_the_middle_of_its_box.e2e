@@ -1,0 +1,38 @@
+# One line doesn't hug the top of a two-line box.
+#
+# The field floors at 56, and the draft used to stand at the top of it with
+# thirty points of dead space underneath. Centred, the spare height splits
+# evenly at one line and at two, and past the floor the box is measuring
+# the draft itself -- which is the same symmetry, arrived at from the other
+# side. Staged chips stand above all of it, sized to their names and inside
+# this pane rather than whichever pane rendered last.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_DROP_TEST='tests/fixtures/attachments/sample.png;tests/fixtures/attachments/sample.md'
+
+require_thread t2
+wait_frames 24
+expect_text "sample.png"
+expect_ui_rel attach_chip_0 inside composer_bar
+expect_ui_rel attach_chip_1 inside composer_bar
+expect_ui_rel composer_attachments above composer_field
+expect_ui_rel composer_reply_input centered_y composer_input_wrap 1
+click_ui composer_reply_input
+wait_frames 6
+expect_caret_aligned composer_reply_input with_placeholder composer_placeholder
+
+type "one"
+wait_frames 10
+expect_ui_rel composer_reply_input centered_y composer_input_wrap 1
+key SHIFT+ENTER
+type "two"
+wait_frames 16
+expect_ui_rel composer_reply_input centered_y composer_input_wrap 1
+key SHIFT+ENTER
+type "three"
+key SHIFT+ENTER
+type "four"
+wait_frames 20
+assert_ui composer_input_wrap h=72
+expect_ui_rel composer_reply_input centered_y composer_input_wrap 1
+expect_ui_rel composer_attachments above composer_field
+expect_ui_rel composer_toolbar inside composer_bar
