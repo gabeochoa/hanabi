@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# scripts/launch_big_catalog_gate.sh -- launch at the kt-fqew knot shape.
+# scripts/launch_big_catalog_gate.sh -- launch at the iss-fqew issue shape.
 #
-# kt-fqew is the Puffin launch knot (median 5,023 ms of n=90 real launches,
+# iss-fqew is the Puffin launch issue (median 5,023 ms of n=90 real launches,
 # 98% unexplained). Re-timed on Hanabi at the same shape -- a ~9,000-session
 # catalog with 9 restored conversations -- the headless FirstFrame is
 # 266-348 ms on a loaded shared box (Startup ~40 ms), ~15x under the
@@ -45,7 +45,7 @@ for _ in $(seq 1 "$ROUNDS"); do
     fi
 done
 
-printf '%s\n' '=== hanabi big-catalog launch gate (kt-fqew) ==='
+printf '%s\n' '=== hanabi big-catalog launch gate (iss-fqew) ==='
 printf '  shape:         9000-session catalog + 9 restored tabs (mock)\n'
 printf '  best FirstFrame: %s ms  ceiling %s ms\n' "${BEST:-?}" "$CEILING"
 if [ -z "$BEST" ] || [ "$BEST" -gt "$CEILING" ]; then

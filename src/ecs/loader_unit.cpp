@@ -674,7 +674,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 app.overlay_attach_brakes(r.value);
                 app.overlay_attach_refusals(r.value);
                 // An archived thread that started working again comes
-                // out of the archive (kt-vzgj): read against the rows
+                // out of the archive (iss-vzgj): read against the rows
                 // this client already had, before they are replaced.
                 std::vector<std::string> woken;
                 if (!app.sessions.empty()) {
@@ -766,7 +766,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 if (!app.sessions.empty() && !app.listFailureNoticed) {
                     app.listFailureNoticed = true;
                     // Signed out reads as signed out, never as a status
-                    // code (kt-qu8m); other failures keep their words.
+                    // code (iss-qu8m); other failures keep their words.
                     app.raise_toast(api::list_failure::stale_notice(r.error), "",
                                     AppComponent::ToastUndo::None);
                 }
@@ -996,7 +996,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 // An unnamed create under automatic naming sent no
                 // title, so the server may still be naming this thread:
                 // surfaces draw the pending label until a name lands
-                // or the budget runs out (kt-jko9).
+                // or the budget runs out (iss-jko9).
                 if (message.title.empty() && message.auto_name_threads)
                     app.generatedTitleWait.note(
                         verdict.session_id,

@@ -1,6 +1,6 @@
 #pragma once
 
-// Space settings (the reference's SpaceSettingsSheet, kt-h76c / kt-fvjo;
+// Space settings (the reference's SpaceSettingsSheet, iss-h76c / iss-fvjo;
 // puffin_gaps.md D10): a sheet over a dimmed backdrop for one Space -- its
 // name and icon (one Save each: two Metamate mutations, so a half-failure has
 // somewhere honest to be reported), who can see it, the member roster with
@@ -138,22 +138,22 @@ struct SpaceSettingsSheet {
             const sm::Member& m = S.roster.members[i];
             const bool isAdmin = sm::is_admin_role(m.role);
             auto r = row(ctx, list.ent(), 10 + static_cast<int>(i), innerW - 12, kRowH,
-                         "space_member_" + (m.fbid.empty() ? m.id : m.fbid));
-            const bool actionable = admin && !m.fbid.empty() && idle;
+                         "space_member_" + (m.person_id.empty() ? m.id : m.person_id));
+            const bool actionable = admin && !m.person_id.empty() && idle;
             // The action column is reserved on every row an admin sees, so the
             // role words line up whether or not a row can be acted on.
             const float actionsW = admin ? 180.0f : 0.0f;
-            face(ctx, r.ent(), 0, *app, m.fbid, m.name);
+            face(ctx, r.ent(), 0, *app, m.person_id, m.name);
             label(ctx, r.ent(), 1, m.name.empty() ? m.id : m.name, innerW - 12 - 64 - actionsW - kFace - 8, kRowH,
                   theme::text_primary(), theme::type::SM, "space_member_name");
             label(ctx, r.ent(), 2, isAdmin ? "Admin" : "Member", 64, kRowH, theme::text_faint(), theme::type::SM,
                   "space_member_role");
             if (actionable) {
                 if (small_button(ctx, r.ent(), 3, isAdmin ? "Make member" : "Make admin", 104, true,
-                                 "space_member_role_btn_" + m.fbid))
-                    start(*app, sm::Write::Role, sm::set_role(S.spaceId, m.fbid, !isAdmin), "role");
-                if (small_button(ctx, r.ent(), 4, "Remove", 70, true, "space_member_remove_" + m.fbid))
-                    start(*app, sm::Write::RemoveMember, sm::remove_member(S.spaceId, m.fbid), "remove");
+                                 "space_member_role_btn_" + m.person_id))
+                    start(*app, sm::Write::Role, sm::set_role(S.spaceId, m.person_id, !isAdmin), "role");
+                if (small_button(ctx, r.ent(), 4, "Remove", 70, true, "space_member_remove_" + m.person_id))
+                    start(*app, sm::Write::RemoveMember, sm::remove_member(S.spaceId, m.person_id), "remove");
             }
         }
         // Add someone by name: offered to an admin; a pick IS the write.
@@ -179,16 +179,16 @@ struct SpaceSettingsSheet {
                     hanabi::control::State st;
                     st.disabled = !idle;
                     auto prow = row(ctx, P, 40 + static_cast<int>(i), innerW, hanabi::surface::kButtonH + 2,
-                                    "space_person_row_" + p.fbid);
-                    face(ctx, prow.ent(), 0, *app, p.fbid, p.name);
+                                    "space_person_row_" + p.person_id);
+                    face(ctx, prow.ent(), 0, *app, p.person_id, p.name);
                     auto b = button(ctx, mk(prow.ent(), 1),
                                     hanabi::surface::action_button(innerW - kFace - 8, false, kLayer, st)
                                         .with_label(p.subtitle.empty() ? p.name : p.name + "  \xc2\xb7  " + p.subtitle)
                                         .with_alignment(TextAlignment::Left)
                                         .with_font_size(theme::type::SM)
                                         .with_margin(Margin{.top = pixels(2)})
-                                        .with_debug_name("space_person_" + p.fbid));
-                    if (b && idle) start(*app, sm::Write::AddMember, sm::add_member(S.spaceId, p.fbid), "add");
+                                        .with_debug_name("space_person_" + p.person_id));
+                    if (b && idle) start(*app, sm::Write::AddMember, sm::add_member(S.spaceId, p.person_id), "add");
                 }
             else if (sm::worth_searching(S.query) && S.searchedFor == S.query)
                 label(ctx, P, 32, "Nobody matched that name.", innerW, 18, theme::text_faint(), theme::type::SM,
@@ -205,7 +205,7 @@ struct SpaceSettingsSheet {
                   theme::type::SM, "space_settings_leave_q");
             if (small_button(ctx, danger.ent(), 2, "Leave", 70, idle, "space_settings_leave_yes")) {
                 S.confirmLeave = false;
-                start(*app, sm::Write::Leave, sm::remove_member(S.spaceId, S.viewerFbid), "leave");
+                start(*app, sm::Write::Leave, sm::remove_member(S.spaceId, S.viewerPersonId), "leave");
             }
             if (small_button(ctx, danger.ent(), 3, "Cancel", 70, true, "space_settings_leave_no"))
                 S.confirmLeave = false;
@@ -219,9 +219,9 @@ struct SpaceSettingsSheet {
             if (small_button(ctx, danger.ent(), 3, "Cancel", 70, true, "space_settings_archive_no"))
                 S.confirmArchive = false;
         } else {
-            // Leave names the viewer: with no fbid known it is off rather than
+            // Leave names the viewer: with no person_id known it is off rather than
             // sending a write that cannot say who is leaving.
-            if (small_button(ctx, danger.ent(), 1, "Leave Space", 100, idle && !S.viewerFbid.empty(),
+            if (small_button(ctx, danger.ent(), 1, "Leave Space", 100, idle && !S.viewerPersonId.empty(),
                              "space_settings_leave"))
                 S.confirmLeave = true;
             if (admin && small_button(ctx, danger.ent(), 2, "Archive Space", 112, idle, "space_settings_archive"))
@@ -246,9 +246,9 @@ struct SpaceSettingsSheet {
     // for the face: the row draws at once and the photo replaces the letter.
     static constexpr float kFace = 20.0f;
     static void face(UIContext<InputAction>& ctx, Entity& parent, int id, AppComponent& app,
-                     const std::string& fbid, const std::string& name) {
-        app.peoplePhotos.want(fbid);
-        const std::string* path = app.peoplePhotos.path_for(fbid);
+                     const std::string& person_id, const std::string& name) {
+        app.peoplePhotos.want(person_id);
+        const std::string* path = app.peoplePhotos.path_for(person_id);
         const std::string photo = path ? *path : std::string();
         const std::string letter = api::space_manage::initial_of(name);
         div(ctx, mk(parent, id),
@@ -274,7 +274,7 @@ struct SpaceSettingsSheet {
                     afterhours::draw_ring_segment(r.x + r.width * 0.5f, r.y + r.height * 0.5f, 0.0f, r.width * 0.5f,
                                                   0.0f, 360.0f, 32, theme::over(theme::text_faint(), theme::panel_bg()));
                 })
-                .with_debug_name(photo.empty() ? "person_monogram_" + fbid : "person_photo_" + fbid));
+                .with_debug_name(photo.empty() ? "person_monogram_" + person_id : "person_photo_" + person_id));
     }
 
     static hanabi::control::State disabled_if(bool d) {

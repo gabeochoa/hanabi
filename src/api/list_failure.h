@@ -1,6 +1,6 @@
 #pragma once
 
-// What the app says when the thread list cannot be read (Knots kt-qu8m, web
+// What the app says when the thread list cannot be read (Issues iss-qu8m, web
 // parity: "signed out, in words -- the Inbox says you are signed out and
 // offers Sign in, instead of printing 'CAT mint rejected: HTTP 401'"). Pure.
 //

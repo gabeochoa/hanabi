@@ -2,7 +2,7 @@
 # right-click a Space's header -> Space settings… The sheet shows the roster
 # (admins first, Metamate's count), and an admin can rename (the field then
 # shows what Metamate STORED -- trailing spaces trimmed), change a member's
-# role and remove one; a member with no Employee arm is listed but not
+# role and remove one; a member with no Person arm is listed but not
 # actionable. Every write reaches the mock's Metamate.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}

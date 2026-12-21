@@ -1,24 +1,24 @@
 #pragma once
 
-// Filing a Knots issue from inside the app (the reference's KnotsReporter:
-// `/knot` in the composer and the bug report), as the person at the keyboard.
+// Filing a Issues issue from inside the app (the reference's IssueReporter:
+// `/issue` in the composer and the bug report), as the person at the keyboard.
 //
-// WHY THE CLI. `meta knots.issue create` resolves the caller's identity
+// WHY THE CLI. `metan issue create` resolves the caller's identity
 // server-side, so the issue is created BY the reader -- no token to mint, no
 // service identity to borrow. The app's own journal credential is an
 // endpoint credential and cannot stand in for a person.
 //
-// THE SHAPE is the backend web capture's (`/api/knots/capture`): line 1 is
+// THE SHAPE is the backend web capture's (`/api/issues/capture`): line 1 is
 // the title (capped at 500, overflow carried into the body), lines 2+ the body
 // (capped at 10,000), type `task`, description in the order detail, context,
-// provenance; a thread-linked knot carries `sessionId` in its metadata and a
+// provenance; a thread-linked issue carries `sessionId` in its metadata and a
 // `Session: <id>` line in its description, the two spellings the session DAG
 // reads.
 //
 // SAFETY. A real `meta` run files a real issue under a real person's name. So
-// the process runner is a seam (`knots::runner()`): scripted UI, unit tests and
+// the process runner is a seam (`issues::runner()`): scripted UI, unit tests and
 // the mock backend install a fake, and the real runner refuses to spawn at all
-// in an E2E build (see knots_runner.h). Nothing here runs a process.
+// in an E2E build (see issue_runner.h). Nothing here runs a process.
 //
 // Pure: argv, text and JSON only.
 
@@ -28,21 +28,22 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdlib>
 
 #include "../../vendor/nlohmann/json.hpp"
 
-namespace api::knots {
+namespace api::issues {
 
 using json = nlohmann::json;
 
 // Which board a report lands on. The app's own board is the owner's
 // (Hanabi is his private client), labelled `hanabi`; the backend board is the
 // The journal backend team's, the one the web capture files to. Either can be replaced
-// with HANABI_KNOTS_NAMESPACE (app) / HANABI_KNOTS_BACKEND_NAMESPACE.
+// with HANABI_ISSUE_NAMESPACE (app) / HANABI_ISSUE_BACKEND_NAMESPACE.
 enum class Board { App, Backend };
 
-inline constexpr const char* kDefaultAppNamespace = "gabeochoa/manager";
-inline constexpr const char* kDefaultBackendNamespace = "example/client";
+inline constexpr const char* kDefaultAppNamespace = "hanabi/app";
+inline constexpr const char* kDefaultBackendNamespace = "hanabi/backend";
 inline constexpr std::size_t kMaxTitle = 500;
 inline constexpr std::size_t kMaxBody = 10000;
 inline constexpr const char* kSourceTag = "hanabi";
@@ -89,7 +90,7 @@ struct Context {
     std::string version;   // app version
     std::string os;        // "macOS 15.6"
     std::string surface;   // "composer", "menu", ...
-    std::string reporter;  // the unixname, as the app knows it ("" = unknown)
+    std::string reporter;  // the handle, as the app knows it ("" = unknown)
     std::string sessionId; // "" = not linked to a thread
 };
 
@@ -102,7 +103,7 @@ inline std::vector<std::string> context_lines(const Context& c) {
     return out;
 }
 
-// A window capture travels as a LINK: Knots renders no images in a
+// A window capture travels as a LINK: Issues renders no images in a
 // description (it strips the `!` off `![alt](url)` on purpose), and it does
 // turn a markdown link into a link. Or, when the upload failed, one line
 // saying so in the place the image would have been -- the report still files.
@@ -113,19 +114,18 @@ inline std::string attachment_line(const std::string& name, const std::string& u
 }
 
 inline std::vector<std::string> upload_args(const std::string& path, const std::string& name) {
-    return {"phabricator.file", "upload", "--path", "file://" + path, "--name", name,
+    return {"file", "upload", "--path", "file://" + path, "--name", name,
             "--output", "json"};
 }
 
-// {"f_handle":"F1994521010", ..., "url":"https://www.internalfb.com/F1994521010"}
+// {"file_id":"F1994521010", ..., "url":"https://web.example.test/F1994521010"}
 inline std::optional<std::string> parse_upload_url(const std::string& raw) {
     const json j = json::parse(raw, nullptr, false);
-    if (j.is_discarded() || !j.is_object() || !j.contains("f_handle") ||
-        !j["f_handle"].is_string() || j["f_handle"].get<std::string>().empty())
+    if (j.is_discarded() || !j.is_object() || !j.contains("file_id") ||
+        !j["file_id"].is_string() || j["file_id"].get<std::string>().empty())
         return std::nullopt;
-    if (j.contains("url") && j["url"].is_string() && !j["url"].get<std::string>().empty())
-        return j["url"].get<std::string>();
-    return "https://www.internalfb.com/" + j["f_handle"].get<std::string>();
+    if (!j.contains("url") || !j["url"].is_string() || j["url"].get<std::string>().empty()) return std::nullopt;
+    return j["url"].get<std::string>();
 }
 
 inline std::string description(const std::string& detail, const Context& c,
@@ -165,7 +165,7 @@ inline std::vector<std::string> labels(const Context& c) {
 inline std::vector<std::string> create_args(const std::string& ns, const std::string& title,
                                             const std::string& desc, const std::string& meta,
                                             const std::vector<std::string>& labs) {
-    std::vector<std::string> args{"knots.issue", "create", "--namespace", ns,  "--title", title,
+    std::vector<std::string> args{"issue", "create", "--namespace", ns,  "--title", title,
                                   "--description", desc, "--type", "task", "--metadata", meta,
                                   "--output", "json"};
     if (!labs.empty()) {
@@ -178,7 +178,7 @@ inline std::vector<std::string> create_args(const std::string& ns, const std::st
 }
 
 inline std::vector<std::string> join_args(const std::string& ns) {
-    return {"knots.namespace", "join", "--name=" + ns};
+    return {"board", "join", "--name=" + ns};
 }
 
 struct Filed {
@@ -187,8 +187,8 @@ struct Filed {
     std::string rejectedLabels;
 };
 
-// `meta knots.issue create --output json` answers with a FLAT object:
-// {"id":"kt-f541", ..., "labels_failed":"", "url":"https://knots..."}.
+// `metan issue create --output json` answers with a FLAT object:
+// {"id":"iss-f541", ..., "labels_failed":"", "url":"https://issues..."}.
 inline std::optional<Filed> parse_created(const std::string& raw, const std::string& ns) {
     const json j = json::parse(raw, nullptr, false);
     if (j.is_discarded() || !j.is_object() || !j.contains("id") || !j["id"].is_string())
@@ -197,13 +197,18 @@ inline std::optional<Filed> parse_created(const std::string& raw, const std::str
     f.id = j["id"].get<std::string>();
     if (f.id.empty()) return std::nullopt;
     if (j.contains("url") && j["url"].is_string()) f.url = j["url"].get<std::string>();
-    if (f.url.empty()) f.url = "https://knots.internalmeta.com/" + ns + "/issues/" + f.id;
+    if (f.url.empty())
+        if (const char* base = std::getenv("HANABI_ISSUE_BASE_URL"); base && *base) {
+            f.url = base;
+            if (f.url.back() != '/') f.url += '/';
+            f.url += ns + "/issues/" + f.id;
+        }
     if (j.contains("labels_failed") && j["labels_failed"].is_string())
         f.rejectedLabels = j["labels_failed"].get<std::string>();
     return f;
 }
 
-// Knots fails closed: "not a member" and "no such namespace" are one refusal.
+// Issues fails closed: "not a member" and "no such namespace" are one refusal.
 inline bool is_permission_refusal(std::string_view text) {
     std::string low(text);
     for (char& ch : low)
@@ -215,7 +220,7 @@ inline bool is_permission_refusal(std::string_view text) {
 }
 
 inline std::string not_a_member(const std::string& ns) {
-    return "Not a member of the " + ns + " Knots namespace";
+    return "Not a member of the " + ns + " issue board";
 }
 
-}  // namespace api::knots
+}  // namespace api::issues

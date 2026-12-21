@@ -1,8 +1,8 @@
 #pragma once
 
-// A session SHORTCODE (`ACS1042`), the alias a person shares for a thread, and
+// A session SHORTCODE (`HNB1042`), the alias a person shares for a thread, and
 // the read that turns one back into a session id (the reference's
-// SessionShortcode, kt-qvid / kt-8a2f). A link to `<web app>/ACS1042` used to
+// SessionShortcode, iss-qvid / iss-8a2f). A link to `<web app>/HNB1042` used to
 // open the browser even for a thread this Mac holds: the socket has no resolve
 // verb, but the web app resolves a code over the intern graph --
 // `session_from_reference` -- as the viewer, which is the
@@ -17,11 +17,11 @@
 
 namespace api::shortcode {
 
-inline constexpr std::string_view kPrefix = "ACS";
-inline constexpr std::size_t kMaxDigits = 19;  // a TAO-only code is its int64 fbid
+inline constexpr std::string_view kPrefix = "HNB";
+inline constexpr std::size_t kMaxDigits = 19;  // a code may carry a 64-bit id
 
 // The canonical spelling of a shortcode-shaped string, or nothing. Syntax only,
-// like the web's SHORTCODE_PATTERN `/^ACS\d{1,19}$/i`: the prefix in either
+// like the web's SHORTCODE_PATTERN `/^HNB\d{1,19}$/i`: the prefix in either
 // ASCII case, then one to nineteen ASCII digits. Whether it names a session is
 // the server's answer.
 inline std::optional<std::string> normalized(std::string_view t) {

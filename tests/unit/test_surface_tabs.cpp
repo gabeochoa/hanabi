@@ -46,7 +46,7 @@ int main() {
         CHECK(S::surface_of(S::surface_tab_id(def.surface)) == def.surface);
         CHECK(!S::surface_title(def.surface).empty());
     }
-    CHECK(S::surface_of("hanabi:surface/chiefofstaff") == S::Surface::ChiefOfStaff);
+    CHECK(S::surface_of("hanabi:surface/briefing") == S::Surface::Briefing);
     CHECK(S::surface_of("hanabi:surface/agenttree") == S::Surface::AgentTree);
 
     // A payload makes two Spaces two tabs, and it survives the characters
@@ -86,7 +86,7 @@ int main() {
     CHECK(S::can_tear_off(S::surface_tab_id(S::Surface::Calendar)));
     CHECK(S::can_tear_off("t2"));
     CHECK(!S::can_tear_off("hanabi:empty/cell-1"));
-    CHECK(S::shelf_activation("birdwatch") == S::ShelfActivation::OpenPane);
+    CHECK(S::shelf_activation("taskBoard") == S::ShelfActivation::OpenPane);
     CHECK(S::shelf_activation("spaces") == S::ShelfActivation::OpenPane);
     CHECK(S::shelf_activation("calendar") == S::ShelfActivation::SelectAndSwapList);
     CHECK(S::shelf_activation("home") == S::ShelfActivation::CarveList);

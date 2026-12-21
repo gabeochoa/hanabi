@@ -47,7 +47,7 @@ inline const std::vector<Command>& all() {
         {"btw", "<question>", "Ask in a durable fork; parent stays unchanged", false, "why does the retry cap at three?"},
         {"fork", "<optional first message>", "Fork from here and open it", false, "try the other approach"},
         {"draft", "", "Open the drafts saved to your account"},
-        {"knot", "<what needs doing>", "File a knot linked to this thread", false, "the queue card needs a face"},
+        {"issue", "<what needs doing>", "File an issue linked to this thread", false, "the queue card needs a face"},
         {"feedback", "<what happened>", "Report a bug or idea", false, "the composer ate my paste"},
         {"goal", "<objective or verb>",
          "Set the session's goal; bare /goal shows it (edit, pause, resume, done, clear)", true},
@@ -114,9 +114,9 @@ inline std::string refusal(std::string_view name, const Context& c) {
         if (!c.owner) return "Only this session's owner can switch it to sensitive mode.";
         return offered("control_mode_switch_v1");
     }
-    if (name == "knot" || name == "btw" || name == "fork") {
+    if (name == "issue" || name == "btw" || name == "fork") {
         if (!c.live) return "Open a session first.";
-        if (name == "knot") return "";
+        if (name == "issue") return "";
         if (name == "btw") return offered("fork_with_prompt_v1");
         return c.permits("fork_v2") || c.permits("fork_with_prompt_v1")
                    ? ""

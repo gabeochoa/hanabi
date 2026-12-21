@@ -2179,7 +2179,7 @@ Entity& MainPaneSystem::tool_row(UIContext<InputAction>& ctx, Entity& parent, in
     // A running call hasn't got one yet, so the dot grid stands
     // there and the chevron stays where it was: the row still opens,
     // and hiding the one affordance that says so was the old shape's
-    // real cost. Under MM3 only success changes, to the small smile.
+    // real cost. Under Faces only success changes, to the small smile.
     div(ctx, mk(head.ent(), 6),
         ComponentConfig{}
             .with_label(" ")
@@ -2194,12 +2194,12 @@ Entity& MainPaneSystem::tool_row(UIContext<InputAction>& ctx, Entity& parent, in
                     outcome == O::Failed ? theme::danger()
                     : outcome == O::Completed ? theme::status_review()
                                               : theme::text_faint();
-                if (hanabi::status_mark::mm3_on() &&
-                    hanabi::status_glyph::mm3_outcome(outcome)) {
+                if (hanabi::status_mark::faces_on() &&
+                    hanabi::status_glyph::faces_outcome(outcome)) {
                     hanabi::status_mark::draw_face(
-                        hanabi::mm3::Face::Smile,
+                        hanabi::faces::Face::Smile,
                         r.x + r.width * 0.5f, r.y + r.height * 0.5f,
-                        hanabi::status_mark::kMm3FaceH, ink);
+                        hanabi::status_mark::kFaceH, ink);
                     return;
                 }
                 hanabi::status_glyph::draw(
@@ -2914,7 +2914,7 @@ void MainPaneSystem::render_artifact_row(UIContext<InputAction>& ctx, Entity& pa
     }
 
     if (m.artifact().hidden) return;
-    // An audio clip plays from its row (kt-nmbp): Play / Pause, a bar
+    // An audio clip plays from its row (iss-nmbp): Play / Pause, a bar
     // that fills as it plays, and the time. One clip at a time.
     if (artifact_playable(m)) {
         const std::string clip = m.artifact().local_path;

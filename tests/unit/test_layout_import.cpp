@@ -212,8 +212,8 @@ static json vocabulary_document() {
     json items{
         {"s1", {{"kind", "session"}, {"session", "s1"}, {"pinned", true}}},
         {"other:settings", {{"kind", "settings"}, {"title", "Settings"}}},
-        {"other:metachat?q=room-1", {{"kind", "metachat"}, {"room", "room-1"}}},
-        {"other:metachatview?q=home", {{"kind", "metachatView"}, {"view", "home"}}},
+        {"other:chat?q=room-1", {{"kind", "chat"}, {"room", "room-1"}}},
+        {"other:chatview?q=home", {{"kind", "chatView"}, {"view", "home"}}},
         {"other:calendar", {{"kind", "calendar"}}},
         {"other:welcome", {{"kind", "welcome"}}},
         {"other:agenttree", {{"kind", "unknown"}, {"key", "other:agenttree"}}},

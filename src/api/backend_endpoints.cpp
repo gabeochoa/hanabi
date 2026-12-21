@@ -217,7 +217,7 @@ BackendSettings parse_backend_settings(const std::string& text,
         choice("shader_preset",
                "a scene such as smoke, lavaLamp, northlight, fogline, beach, orbit or off",
                look::shader_preset, out.appearance.shader_preset);
-        choice("icon_theme", "normal or mm3", look::icon_theme,
+        choice("icon_theme", "normal or faces", look::icon_theme,
                out.appearance.icon_theme);
         if (root.contains("text_scale")) {
             if (!root.at("text_scale").is_number())

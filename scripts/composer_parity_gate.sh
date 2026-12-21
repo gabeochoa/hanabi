@@ -38,7 +38,7 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # the person who added it.
 COMPOSER_FIELDS="src/ecs/main_pane_composer_unit.cpp|the one composer; every New Thread entry point reaches this field
 src/ecs/settings_rows_unit.cpp|Settings > Memory's file editor: edits a memory file, sends nothing, starts nothing
-src/ecs/bug_report_system.h|Help > Report a Bug's text: files a Knots issue, sends nothing to an agent"
+src/ecs/bug_report_system.h|Help > Report a Bug's text: files a Issues issue, sends nothing to an agent"
 
 STAGE_CALLERS="src/ecs/attachment_intake_system.h|the one intake: picker, paste and drop all drain here
 src/ecs/main_pane_composer_unit.cpp|HANABI_ATTACH_DEMO, a screenshot hook that stages a fixture and never runs unset

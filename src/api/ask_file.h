@@ -1,7 +1,7 @@
 #pragma once
 
 // A file question's answer, staged from a picked path (the reference's
-// ElicitationFileControl; Knots kt-zmwc). The bytes ride the resolve INLINE
+// ElicitationFileControl; Issues iss-zmwc). The bytes ride the resolve INLINE
 // under a client-minted id: the server stages an inline answer for the agent
 // exactly as it stages any other. That is the only way a file reaches the
 // agent from here -- the durable upload door (the web app's bulk-upload

@@ -142,13 +142,13 @@ inline SuggestionList suggestions(std::string_view query,
                       "this month", "last month", "this year", "last year"};
         }
     } else if (op == "within") values = {"3d", "7d", "30d"};
-    else if (op == "has") values = {"link", "diff", "knot", "code", "node", "children"};
+    else if (op == "has") values = {"link", "diff", "issue", "code", "node", "children"};
     else if (op == "is") values = {"unread", "pinned", "archived", "running"};
     else if (op == "state")
         values = {"working", "waiting", "blocked", "done", "failed"};
     else if (op == "attention") values = {"concerned", "review"};
     else if (op == "origin" || op == "source")
-        values = {"web", "cli", "metamate", "slack", "chat", "tasks"};
+        values = {"web", "cli", "automation", "slack", "chat", "tasks"};
     // space: deliberately has none.
 
     out.values = true;

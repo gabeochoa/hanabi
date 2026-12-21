@@ -11,11 +11,11 @@
 // automationOrigin.ts):
 //
 //   1. a reserved MACHINE-RUN NAME is automation-born whatever else says --
-//      MEDI's `medi_mission_<32 lowercase hex>`, MATI's
-//      `Automation TaskAttempt <n>`; anchored and exact, outer whitespace
+//      `machine_run_<32 lowercase hex>` or
+//      `Automation run <n>`; anchored and exact, outer whitespace
 //      ignored, never a prefix match;
 //   2. a HUMAN-SET TITLE (`title_is_human`) exempts the row;
-//   3. only then does the origin decide: the `metamate` term is the one
+//   3. only then does the origin decide: the `automation` term is the one
 //      automation origin.
 //
 // A pin outranks all of it; that check lives with the caller that knows what
@@ -45,22 +45,20 @@ inline const char* key_of(std::string_view wire) {
         const char* key;
     };
     static constexpr Pair kKeys[] = {
-        {"gchat", "chat"},
+        {"chat", "chat"},
         {"slack", "slack"},
-        {"workplace", "workplace"},
+        {"community", "community"},
         {"cli", "cli"},
-        {"metamate", "metamate"},
-        // The canonical automation origin shares legacy metamate's key.
-        {"metamate_automation", "metamate"},
+        {"automation", "automation"},
         {"vc", "vc"},
         // Retired spellings of vc, still on rows from older journals.
         {"zoom", "vc"},
         {"google_meet", "vc"},
-        {"glasses", "glasses"},
+        {"wearable", "wearable"},
         {"planner", "planner"},
-        {"phabricator", "phabricator"},
-        {"aai_ideation_network", "aai_ideation_network"},
-        {"meeting_intelligence", "meeting_intelligence"},
+        {"code_review", "code_review"},
+        {"ideation", "ideation"},
+        {"meeting_notes", "meeting_notes"},
         {"tasks", "tasks"},
     };
     for (const Pair& p : kKeys)
@@ -77,7 +75,7 @@ inline std::string term_of(std::string_view wire) {
 }
 
 inline bool is_automation_origin(std::string_view wire) {
-    return !wire.empty() && term_of(wire) == "metamate";
+    return !wire.empty() && term_of(wire) == "automation";
 }
 
 inline std::string_view trimmed(std::string_view s) {
@@ -93,8 +91,8 @@ inline std::string_view trimmed(std::string_view s) {
 // runs whose creator declared no origin, not evidence of who titled a row.
 inline bool is_machine_run_name(std::string_view title) {
     const std::string_view t = trimmed(title);
-    constexpr std::string_view kMission = "medi_mission_";
-    constexpr std::string_view kAttempt = "Automation TaskAttempt ";
+    constexpr std::string_view kMission = "machine_run_";
+    constexpr std::string_view kAttempt = "Automation run ";
     if (t.substr(0, kMission.size()) == kMission) {
         const std::string_view rest = t.substr(kMission.size());
         if (rest.size() != 32) return false;

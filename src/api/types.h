@@ -317,7 +317,7 @@ struct LaunchTuning {
     bool bornSensitive = false;
     // The compaction boundary to ask for (`options.llm.autocompact_pct`):
     // the one the person set on the web (synced `autocompactPct`), so a new
-    // thread compacts where theirs do on the web (the reference's kt-ltvd).
+    // thread compacts where theirs do on the web (the reference's iss-ltvd).
     // 0 = omitted: the harness's own rule applies.
     int autocompactPct = 0;
     // The harness a compose surface chose ("" = the server's default), and
@@ -362,7 +362,7 @@ struct OutgoingMessage {
     // create path; a reply to an existing thread ignores it.
     std::string node_id;
     // The name the person typed in the New Thread page's optional "Thread
-    // name" field (Knots kt-2guz; the reference's pendingThreadName). Empty
+    // name" field (Issues iss-2guz; the reference's pendingThreadName). Empty
     // keeps the old naming (the first line of the prompt). Read only by the
     // create path.
     std::string title;
@@ -374,8 +374,8 @@ struct OutgoingMessage {
     // Every node the compose surface staged. The create frame carries the
     // first; the loader attaches the rest to the returned session.
     std::vector<std::string> node_ids;
-    // Whether an unnamed create leaves the naming to the server (Knots
-    // kt-jko9; the reference's ThreadTitle.createTitle with automatic naming
+    // Whether an unnamed create leaves the naming to the server (Issues
+    // iss-jko9; the reference's ThreadTitle.createTitle with automatic naming
     // on). Stamped from Settings at the kickoff boundary
     // (AppComponent::request_kickoff), like the launch defaults; the create
     // path reads it and sends no title when it is set and no name was typed.
@@ -643,7 +643,7 @@ struct SessionSummary {
     std::string origin_application;
     std::vector<std::string> attached_nodes;
 
-    // "space:<fbid>" when the thread is filed in a Metamate Space this viewer
+    // "space:<person_id>" when the thread is filed in a Metamate Space this viewer
     // can see, from the session->Space index (spaces_wire.h); "" otherwise.
     // Set on the catalogue by AppComponent::replace_sessions, never by the
     // list row (the row does not carry it). The sidebar groups by it first.
@@ -1126,7 +1126,7 @@ struct QueuedInput {
     std::string text;              // full words when known, else the preview
     bool full_text = false;
     Apply apply = Apply::AfterToolRound;
-    std::string principal;         // FBID:<id> / USER:<name>, as served
+    std::string principal;         // person id:<id> / USER:<name>, as served
     std::string author_id;
     std::string author_name;
     bool machine_staged = false;
@@ -1235,7 +1235,7 @@ struct Session {
         // "default" row needs.
         bool model_pinned = false;
         // The driver stamped at create (hello.state.harness, a HarnessKind
-        // token: native / claude_code / codex / muse_code); "" when the
+        // token: native / claude_code / codex / aurora_code); "" when the
         // attach did not say. Read-only for the session's whole life.
         std::string harness;
         int autocompact_pct = 0;
@@ -1352,7 +1352,7 @@ struct Result {
 // Started by an automation rather than a person (the reference's
 // AutomationOrigin, a port of the web's automationOrigin.ts). A reserved
 // machine-run name decides first, then a human-set title exempts, then the
-// origin: `metamate` (and `metamate_automation`, its canonical spelling) is the
+// origin: `metamate` (and `automation`, its canonical spelling) is the
 // one automation origin -- MEDI and Butterfly fire unattended under it -- and
 // it is also what a person's own chat in a Metamate Space carries, which
 // `title_is_human` separates. A row with no recorded origin is never an

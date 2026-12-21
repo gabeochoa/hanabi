@@ -49,8 +49,8 @@ struct Capabilities {
 // honour would swallow a layout the server already filled.
 inline bool claims_native(std::string_view type) {
     static constexpr const char* kNative[] = {
-        "meta/Artifact", "meta/Diff",         "meta/Person",  "meta/Session",
-        "meta/Task",     "std/Actions",       "std/Ask",      "std/AvatarGroup",
+        "app/Artifact", "app/Diff",         "app/Person",  "app/Session",
+        "app/Task",     "std/Actions",       "std/Ask",      "std/AvatarGroup",
         "std/Badge",     "std/Breadcrumbs",   "std/Callout",  "std/Card",
         "std/Chart",     "std/ClickableCard", "std/Code",     "std/Collapsible",
         "std/Confirm",   "std/Diff",          "std/Divider",  "std/EmptyState",
@@ -65,7 +65,7 @@ inline bool claims_native(std::string_view type) {
         // Not claimed yet, so they take the server's layout honestly: Form and
         // the other editors, Menu/Switch/Pagination/Calendar/SelectableCards,
         // Carousel/ScrollArea/Dialog/Popover/TabbedPage/Tree, pictures and
-        // Delta, NestApp, Cosmos.
+        // Delta, EmbeddedApp, Canvas.
     };
     for (const char* known : kNative)
         if (type == known) return true;
@@ -75,11 +75,11 @@ inline bool claims_native(std::string_view type) {
 // A live part: a node whose data comes from a query run as the reader.
 inline bool is_live(const Node& n) {
     if (n.type == "std/Query" || n.type == "std/Delta") return true;
-    if (n.type == "meta/Diff" || n.type == "meta/Task" ||
-        n.type == "meta/Session" || n.type == "meta/Person" ||
-        n.type == "meta/Artifact" || n.type == "meta/Sev" ||
-        n.type == "meta/Oncall" || n.type == "meta/Approval" ||
-        n.type == "meta/Decision")
+    if (n.type == "app/Diff" || n.type == "app/Task" ||
+        n.type == "app/Session" || n.type == "app/Person" ||
+        n.type == "app/Artifact" || n.type == "app/Incident" ||
+        n.type == "app/Rotation" || n.type == "app/Approval" ||
+        n.type == "app/Decision")
         return prop_bool(n, "live", true);
     return false;
 }
@@ -137,7 +137,7 @@ inline const std::vector<Except>& excepts_for(std::string_view type) {
         // of the same rows is the honest stand-in.
         {"std/Chart", {{"spec", std::nullopt}}},
         // The decision card is its own surface, not an artifact row.
-        {"meta/Artifact", {{"decision", std::nullopt}}},
+        {"app/Artifact", {{"decision", std::nullopt}}},
     };
     static const std::vector<Except> kNone;
     const auto it = kExcepts.find(std::string(type));
@@ -435,7 +435,7 @@ inline std::string rung_log(const CardPlan& plan) {
 }
 
 // Where the door goes: a pinned card's own place, a saved artifact's viewer
-// when that address is https on an internal host, else the session.
+// when it's HTTPS on the session page's own origin, else the session.
 inline std::string door_url(std::string_view placement,
                             std::string_view instance,
                             std::string_view session_page,
@@ -443,17 +443,15 @@ inline std::string door_url(std::string_view placement,
     if (placement == "pinned" && !instance.empty() && !session_page.empty())
         return std::string(session_page) +
                "?dock=element:" + std::string(instance);
-    if (!artifact_url.empty() && artifact_url.rfind("https://", 0) == 0) {
-        const std::string_view rest = artifact_url.substr(8);
-        const std::string_view host = rest.substr(0, rest.find('/'));
-        const auto ends = [host](std::string_view suffix) {
-            return host.size() >= suffix.size() &&
-                   host.substr(host.size() - suffix.size()) == suffix;
-        };
-        if (ends("internalmeta.com") || ends("internalfb.com") ||
-            ends("meta.com"))
-            return std::string(artifact_url);
-    }
+    const auto origin = [](std::string_view u) {
+        const auto scheme = u.find("://");
+        if (scheme == std::string_view::npos) return std::string_view{};
+        const auto slash = u.find('/', scheme + 3);
+        return u.substr(0, slash == std::string_view::npos ? u.size() : slash);
+    };
+    if (!artifact_url.empty() && artifact_url.rfind("https://", 0) == 0 &&
+        !origin(session_page).empty() && origin(artifact_url) == origin(session_page))
+        return std::string(artifact_url);
     return std::string(session_page);
 }
 

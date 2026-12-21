@@ -13,7 +13,7 @@
 # complaint came from. The held stream means the network can't be what
 # makes this pass: the bubble owes the wire nothing.
 #
-# settings: {"window_width":1709,"window_height":1050,"open_tabs":["rbig"],"active_tab":"rbig","theme":"dark","background":"lava","visual_migration":1,"font":"optimistic"}
+# settings: {"window_width":1709,"window_height":1050,"open_tabs":["rbig"],"active_tab":"rbig","theme":"dark","background":"lava","visual_migration":1,"font":"system"}
 # env: HANABI_OPEN=rbig HANABI_BIG_TRANSCRIPT=1 HANABI_BIG_TURNS=150 HANABI_MOCK_STREAM_HOLD=1 HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
 require_thread rbig
 wait_frames 30

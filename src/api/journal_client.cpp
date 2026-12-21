@@ -1,4 +1,4 @@
-#include "knots_runner.h"
+#include "issue_runner.h"
 #include "create_title.h"
 #include "pins_wire.h"
 #include "element_table.h"
@@ -522,7 +522,7 @@ SessionSummary summary_from_row(const json& s) {
     if (sum.id.empty()) return sum;
     sum.title_is_human = s.contains("title_is_human") && s["title_is_human"].is_boolean() &&
                          s["title_is_human"].get<bool>();
-    // The reference's ThreadTitle.named ladder (kt-jko9): a human title,
+    // The reference's ThreadTitle.named ladder (iss-jko9): a human title,
     // then a stored title that is not the create-time placeholder, then
     // the agent's subject, then its headline. Before this the stored title
     // was taken as-is, so a row the web created untitled drew the literal
@@ -866,20 +866,20 @@ Result<nlohmann::json> JournalClient::graphql_field(const std::string& body, con
 // (used once), fetched without a credential from an https fbcdn host through
 // the same proxy, capped at 2 MB, written atomically. The decode is the
 // texture cache's, from the file.
-Result<std::string> JournalClient::fetch_person_photo(const std::string& fbid, const std::string& cacheDir) {
+Result<std::string> JournalClient::fetch_person_photo(const std::string& person_id, const std::string& cacheDir) {
     using R = Result<std::string>;
     namespace sm = space_manage;
-    if (!spaces::valid_id(fbid)) return R::failure("not an fbid");
+    if (!spaces::valid_id(person_id)) return R::failure("not an person_id");
     const std::string& dir = cacheDir;
     if (dir.empty()) return R::failure("no cache directory");
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(dir) / "people", ec);
-    const std::filesystem::path file = std::filesystem::path(dir) / "people" / (fbid + ".jpg");
+    const std::filesystem::path file = std::filesystem::path(dir) / "people" / (person_id + ".jpg");
     if (const auto t = std::filesystem::last_write_time(file, ec); !ec) {
         const auto age = std::filesystem::file_time_type::clock::now() - t;
         if (age >= std::chrono::seconds(0) && age < std::chrono::hours(24)) return R::success(file.string());
     }
-    auto person = graphql_field(sm::photo_body(fbid), "intern_user_for_fbid_or_unixname");
+    auto person = graphql_field(sm::photo_body(person_id), "user_for_id");
     if (!person.ok) return R::failure(person.error);
     const std::string uri = sm::parse_photo_uri(person.value);
     if (uri.empty()) return R::failure("no picture");
@@ -926,23 +926,23 @@ Result<std::optional<link_preview::Card>> JournalClient::fetch_link_preview(
     const link_preview::Ref& r, int* ttl) {
     using R = Result<std::optional<link_preview::Card>>;
     namespace lp = link_preview;
-    if (r.kind == lp::Kind::Knot) {
-        // The knots CLI, as the reader (knots_runner.h; an E2E build never
+    if (r.kind == lp::Kind::Issue) {
+        // The issues CLI, as the reader (issue_runner.h; an E2E build never
         // spawns it). Where the id lives, then what it says.
-        const auto place = knots::run(lp::knot_locate_args(r));
+        const auto place = issues::run(lp::issue_locate_args(r));
         if (!place.spawned) return R::failure(place.spawnError);
         if (place.exitCode != 0) return R::success(std::nullopt);
-        const std::string ns = lp::knot_namespace(place.out);
+        const std::string ns = lp::issue_namespace(place.out);
         if (ns.empty()) return R::success(std::nullopt);
-        const auto issue = knots::run(lp::knot_get_args(r, ns));
+        const auto issue = issues::run(lp::issue_get_args(r, ns));
         if (!issue.spawned) return R::failure(issue.spawnError);
         if (issue.exitCode != 0) return R::success(std::nullopt);
-        if (ttl) *ttl = lp::kKnotTtl;
-        return R::success(lp::decode_knot(place.out, issue.out, r));
+        if (ttl) *ttl = lp::kIssueTtl;
+        return R::success(lp::decode_issue(place.out, issue.out, r));
     }
     nlohmann::json v;
     std::string error;
-    if (!memory_post(lp::request_body(r), "xfb_gchat_powertools_json_config", &v, &error))
+    if (!memory_post(lp::request_body(r), "link_preview", &v, &error))
         return R::failure(error);
     if (ttl) *ttl = lp::ttl_seconds(v, lp::kFallbackTtl);
     return R::success(lp::decode(v, r));
@@ -951,9 +951,9 @@ Result<std::optional<link_preview::Card>> JournalClient::fetch_link_preview(
 Result<std::vector<spaces::Space>> JournalClient::list_spaces() {
     nlohmann::json v;
     std::string error;
-    if (!memory_post(spaces::body(), "viewer_intern_user", &v, &error))
+    if (!memory_post(spaces::body(), "viewer", &v, &error))
         return Result<std::vector<spaces::Space>>::failure(error);
-    auto list = spaces::parse(nlohmann::json{{"viewer_intern_user", v}});
+    auto list = spaces::parse(nlohmann::json{{"viewer", v}});
     if (!list) return Result<std::vector<spaces::Space>>::failure("the Spaces list was unreadable");
     return Result<std::vector<spaces::Space>>::success(std::move(*list));
 }
@@ -963,7 +963,7 @@ Result<memory::Listing> JournalClient::memory_list(const std::string& path) {
         return Result<memory::Listing>::failure("That folder name is not one memory accepts.");
     nlohmann::json v;
     std::string error;
-    if (!memory_post(memory::list_body(path), "memex_memory_namespace", &v, &error))
+    if (!memory_post(memory::list_body(path), "memory_namespace", &v, &error))
         return Result<memory::Listing>::failure(error);
     auto listing = memory::parse_listing(v, path);
     if (!listing) return Result<memory::Listing>::failure("the memory listing was unreadable");
@@ -976,7 +976,7 @@ Result<memory::Document> JournalClient::memory_read(const std::string& path,
         return Result<memory::Document>::failure("That file name is not one memory accepts.");
     nlohmann::json v;
     std::string error;
-    if (!memory_post(memory::read_body(path, key), "memex_memory", &v, &error))
+    if (!memory_post(memory::read_body(path, key), "memory", &v, &error))
         return Result<memory::Document>::failure(error);
     auto doc = memory::parse_document(v, path, key);
     if (!doc) return Result<memory::Document>::failure("the memory file was unreadable");
@@ -994,7 +994,7 @@ Result<memory::Document> JournalClient::memory_write(const std::string& path,
             "Memory files must be UTF-8 text no larger than 256 KiB.");
     nlohmann::json v;
     std::string error;
-    if (!memory_post(memory::write_body(path, key, content, version), "memex_memory_write", &v,
+    if (!memory_post(memory::write_body(path, key, content, version), "memory_write", &v,
                      &error))
         return Result<memory::Document>::failure(error);
     auto doc = memory::parse_document(v, path, key);
@@ -2292,7 +2292,7 @@ Result<CreateOutcome> JournalClient::create_with_message(
     const OutgoingMessage& message, const StreamSink& sink) {
     // The typed name when there is one; else, with automatic naming on, no
     // title at all -- an empty title is omitted by create_command_json, and
-    // that omission is what lets the server name the thread (kt-jko9; the
+    // that omission is what lets the server name the thread (iss-jko9; the
     // reference's ThreadTitle.createTitle). Off, the prompt's first line.
     const std::string title = api::create_title::for_create(
         message.title, message.text, message.auto_name_threads,
@@ -2607,7 +2607,7 @@ bool element_facts_from_value(const json& value, ElementFacts* out) {
     // The annotated tree, kept whole. Past the byte cap it stays off the row
     // and the projection draws, the way the reference bounds it.
     f.tree_json = elements::tree_bytes(obj_at(value, "tree"));
-    // A table's cells ride the tree's props (kt-nooi).
+    // A table's cells ride the tree's props (iss-nooi).
     f.table_text = elements::table_text_from_props(f.element, obj_at(obj_at(value, "tree"), "p"));
     // A table nested in a Card (or any container) draws its rows in place of
     // the summary line the projection gave it.
@@ -3070,9 +3070,9 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             // author is the reader, not a stranger with no name.
             {
                 const json& author = obj_at(e, "author");
-                user.author_id = str_or(author, "fbid", str_or(author, "id", str_or(e, "author_fbid", "")));
-                if (user.author_id.empty() && int_or(author, "fbid", 0) > 0)
-                    user.author_id = std::to_string(int_or(author, "fbid", 0));
+                user.author_id = str_or(author, "person_id", str_or(author, "id", str_or(e, "author_person_id", "")));
+                if (user.author_id.empty() && int_or(author, "person_id", 0) > 0)
+                    user.author_id = std::to_string(int_or(author, "person_id", 0));
                 user.author_name = str_or(author, "name", str_or(e, "author_name", ""));
             }
             for (const json& file : files) {
@@ -3490,7 +3490,7 @@ void parse_queue(const std::string& hello_json, Session& out) {
         const std::string data = str_or(who, "id_data", str_or(who, "unix", ""));
         if (!data.empty()) {
             row.principal = type.empty() ? data : type + ":" + data;
-            if (type == "FBID") row.author_id = data;
+            if (type == "person id") row.author_id = data;
             if (type == "USER") row.author_name = data;
         }
         if (q.contains("files") && q.at("files").is_array())
@@ -4242,7 +4242,7 @@ std::string JournalClient::attach_and_page(const std::string& id, int limit,
     const std::string title = str_or(state, "title", "");
     // Adopt the server's title unless it is the create-time placeholder a
     // human never typed: that placeholder would bury the subject the list
-    // row already resolved (kt-jko9; ThreadTitle.named's second rung).
+    // row already resolved (iss-jko9; ThreadTitle.named's second rung).
     if (!title.empty() &&
         (out->summary.title_is_human ||
          !api::create_title::is_placeholder(title)))
@@ -4810,7 +4810,7 @@ Result<Client::WebReply> JournalClient::web_call(const std::string& method,
 }
 
 Result<Client::WebReply> JournalClient::fetch_web_image(const std::string& path) {
-    if (path.rfind("/api/attachments/view",0)!=0 && path.rfind("/api/phabricator-file-image",0)!=0)
+    if (path.rfind("/api/attachments/view",0)!=0 && path.rfind("/api/tracker-file-image",0)!=0)
         return Result<WebReply>::failure("not a first-party picture route");
     if (!supports_inbox_state()) return Result<WebReply>::failure("the web app is not addressable");
     const auto& cfg = web_auth_.config();
@@ -4925,7 +4925,7 @@ Result<bool> JournalClient::set_archived(const std::string& session_id, bool arc
 Result<bool> JournalClient::refile_session(const std::string& session_id,
                                               const std::string& space_id) {
     const auto fail = [](const std::string& why) { return Result<bool>::failure(why); };
-    if (!space_id.empty() && !spaces::valid_id(space_id)) return fail("that Space id is not an fbid");
+    if (!space_id.empty() && !spaces::valid_id(space_id)) return fail("that Space id is not an person_id");
     const auto& cfg = auth_.config();
     std::string auth_err;
     const auto token = auth_.get(&auth_err);

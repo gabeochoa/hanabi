@@ -38,7 +38,7 @@ namespace hanabi::palette {
 
 enum class Kind {
     NewSession, Tab, Thread, Child, Command, Settings, View, Space,
-    Knot, Chat, Link, Terminal, File, PastChat, Site,
+    Issue, Chat, Link, Terminal, File, PastChat, Site,
 };
 
 inline std::string_view kind_caption(Kind k) {
@@ -51,7 +51,7 @@ inline std::string_view kind_caption(Kind k) {
         case Kind::Settings: return "Settings";
         case Kind::View: return "Smart view";
         case Kind::Space: return "Go to Space";
-        case Kind::Knot: return "Knot";
+        case Kind::Issue: return "Issue";
         case Kind::Chat: return "Chats";
         case Kind::Link: return "Open link";
         case Kind::Terminal: return "Terminal";

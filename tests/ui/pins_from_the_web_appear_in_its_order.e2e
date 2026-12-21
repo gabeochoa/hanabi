@@ -1,4 +1,4 @@
-# Pins read back from the web (Knots kt-if8e, the read-back half; the
+# Pins read back from the web (Issues iss-if8e, the read-back half; the
 # reference's SessionOverlayPins): a thread pinned in the web app shows as
 # pinned here, in the web's arranged order -- pins it never arranged FIRST,
 # then the arranged ones in list order (the web's own rule, so both clients

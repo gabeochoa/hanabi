@@ -56,7 +56,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     }
 
     drive_search_index(*app);
-    hanabi::status_mark::mm3_on() = Settings::get().get_icon_set() == "mm3";
+    hanabi::status_mark::faces_on() = Settings::get().get_icon_set() == "faces";
     const auto star_id = !app->requestToggleStar.empty() ? app->requestToggleStar
                                                          : app->requestSetStarId;
     if (!star_id.empty()) {
@@ -505,7 +505,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
                             theme::chrome::sidebar(),
                             capture_clock::anim_time(
                                 afterhours::graphics::get_time()),
-                            hanabi::status_mark::mm3_motion().reduceMotion);
+                            hanabi::status_mark::faces_motion().reduceMotion);
                     })
                     .with_debug_name("sb_loading"));
             hanabi::a11y::set_name(spin.ent(), "Loading conversations\xe2\x80\xa6");

@@ -1,4 +1,4 @@
-# Help > Report a Bug (the reference's 0.8.9): a sheet that files a Knots
+# Help > Report a Bug (the reference's 0.8.9): a sheet that files a Issues
 # issue as the person at the keyboard. It shows what will be sent -- the text,
 # which board, whether the window capture rides along, the context lines --
 # and the capture, uploaded first, travels as a link in the description. The
@@ -22,11 +22,11 @@ type "The sidebar flickers"
 wait_frames 6
 click_ui bug_report_board_backend
 wait_frames 6
-expect_text "Files to example/client."
+expect_text "Files to hanabi/backend."
 click_ui bug_report_send
 wait_frames 40
 expect_no_ui bug_report_panel
-expect_toast_holds "Filed kt-mock1"
-expect_mock_knot_arg Screenshot: [hanabi-window.png](https://www.internalfb.com/F1000001)
-expect_mock_knot_arg example/client
-expect_mock_knot_arg The sidebar flickers
+expect_toast_holds "Filed iss-mock1"
+expect_mock_issue_arg Screenshot: [hanabi-window.png](https://files.example.test/F1000001)
+expect_mock_issue_arg hanabi/backend
+expect_mock_issue_arg The sidebar flickers

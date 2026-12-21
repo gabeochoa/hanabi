@@ -82,7 +82,7 @@
 #include "../util/gpu_mem.h"
 #include <mach/mach.h>
 #include <malloc/malloc.h>
-#include "../api/knots_runner.h"
+#include "../api/issue_runner.h"
 #include "bug_report_open.h"
 #include "../build_stamp.h"
 #include "../native_capture_probe.h"
@@ -4800,7 +4800,7 @@ inline void register_hanabi_pre_handlers(afterhours::SystemManager& sm) {
 //                                             <n> creation times
 //   refresh_list                              ask for the catalogue again
 //   hold_modifier ctrl|shift|alt              keep a modifier down (no press)
-//   expect_mock_knot_arg <text...>            the last knot create carries it
+//   expect_mock_issue_arg <text...>            the last issue create carries it
 //   open_bug_report                           Help > Report a Bug
 //   expect_overlay_write pin|archive id t|f   a server-side pin/archive write
 //   expect_mock_create_sensitive yes|no       the last create's Sensitive reserve
@@ -5016,16 +5016,16 @@ struct HandleHoldModifierCommand
     }
 };
 
-// expect_mock_knot_arg <text...>: the last `meta knots.issue create` the fake
+// expect_mock_issue_arg <text...>: the last `metan issue create` the fake
 // runner was asked for carries an argument containing <text>.
-struct HandleExpectMockKnotArgCommand
+struct HandleExpectMockIssueArgCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
-        if (cmd.is_consumed() || !cmd.is("expect_mock_knot_arg")) return;
+        if (cmd.is_consumed() || !cmd.is("expect_mock_issue_arg")) return;
         const std::string want = joined_args(cmd, 0);
-        const auto& calls = api::knots::MockRunner::calls();
+        const auto& calls = api::issues::MockRunner::calls();
         for (auto it = calls.rbegin(); it != calls.rend(); ++it) {
             if (it->size() < 2 || (*it)[1] != "create") continue;
             for (const auto& a : *it)
@@ -5039,7 +5039,7 @@ struct HandleExpectMockKnotArgCommand
             cmd.retry();
             return;
         }
-        cmd.fail("expect_mock_knot_arg: the last create carries no argument containing '" + want +
+        cmd.fail("expect_mock_issue_arg: the last create carries no argument containing '" + want +
                  "' (" + std::to_string(calls.size()) + " call(s))");
     }
 };
@@ -5278,7 +5278,7 @@ struct HandlePressCaptureHotkeyCommand : afterhours::System<afterhours::testing:
 };
 
 // expect_draft_contains <words...>: the focused composer's draft contains the
-// text ("\n" in the words is a newline) (kt-tlnb).
+// text ("\n" in the words is a newline) (iss-tlnb).
 struct HandleExpectDraftContainsCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
         if (cmd.is_consumed() || !cmd.is("expect_draft_contains")) return;
@@ -5296,7 +5296,7 @@ struct HandleExpectDraftContainsCommand : afterhours::System<afterhours::testing
 };
 
 // expect_mock_create_title <words...> | -: the typed name the last create
-// carried ("-" = none) (Knots kt-2guz).
+// carried ("-" = none) (Issues iss-2guz).
 struct HandleExpectCreateTitleCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
         if (cmd.is_consumed() || !cmd.is("expect_mock_create_title")) return;
@@ -5328,7 +5328,7 @@ struct HandleExpectCreateAutocompactCommand : afterhours::System<afterhours::tes
 
 // expect_no_overlay_write <kind> <args...>: that write was NOT made (so far).
 // expect_pins_migrated <version>: the one-shot pin carry's completed version
-// in Settings (kt-if8e).
+// in Settings (iss-if8e).
 struct HandleOverlayNegativeCommands : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
         if (cmd.is_consumed()) return;
@@ -5468,7 +5468,7 @@ struct HandleMockWebArchiveCommand
                        float) override {
         if (cmd.is_consumed()) return;
         // mock_session_starts <id> | mock_session_rests <id>: the server next
-        // lists that thread working (someone pinged it) or parked (kt-vzgj).
+        // lists that thread working (someone pinged it) or parked (iss-vzgj).
         if (cmd.is("mock_session_starts") || cmd.is("mock_session_rests")) {
             if (!cmd.has_args(1)) return cmd.fail("mock_session_starts|rests <id>");
             api::MockClient::mock_server_state(cmd.arg(0), cmd.is("mock_session_starts")
@@ -5553,7 +5553,7 @@ struct HandleMockLiveCommands : afterhours::System<afterhours::testing::PendingE
 };
 
 // expect_mock_space_write <words...>: the mock's Metamate took this write
-// ("rename <id> <name>", "role <id> <fbid> <ROLE>", ...). Retries a while.
+// ("rename <id> <name>", "role <id> <person_id> <ROLE>", ...). Retries a while.
 struct HandleExpectMockSpaceWriteCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd,
@@ -5642,28 +5642,28 @@ struct HandleQueueCommands : afterhours::System<afterhours::testing::PendingE2EC
     }
 };
 
-// mm3_moving_reset / expect_mm3_moving <on|off>: whether any MM3 face played
+// faces_moving_reset / expect_faces_moving <on|off>: whether any Faces face played
 // a moving frame since the reset (ui/status_mark.h).
-struct HandleMm3MovingCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
+struct HandleFacesMovingCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
     unsigned long base = 0;
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
         if (cmd.is_consumed()) return;
-        const auto& mo = hanabi::status_mark::mm3_motion();
-        if (cmd.is("mm3_moving_reset")) {
+        const auto& mo = hanabi::status_mark::faces_motion();
+        if (cmd.is("faces_moving_reset")) {
             base = mo.movedDraws;
             cmd.consume();
             return;
         }
-        if (!cmd.is("expect_mm3_moving")) return;
+        if (!cmd.is("expect_faces_moving")) return;
         if (!cmd.has_args(1)) {
-            cmd.fail("expect_mm3_moving requires <on|off>");
+            cmd.fail("expect_faces_moving requires <on|off>");
             return;
         }
         const bool want = cmd.arg(0) == "on";
         const bool moved = mo.movedDraws > base;
         if (moved == want) cmd.consume();
-        else cmd.fail(std::format("expect_mm3_moving: faces {} since the reset, expected {}",
+        else cmd.fail(std::format("expect_faces_moving: faces {} since the reset, expected {}",
                                   moved ? "moved" : "did not move", want ? "on" : "off"));
     }
 };
@@ -5671,10 +5671,10 @@ struct HandleMm3MovingCommand : afterhours::System<afterhours::testing::PendingE
 // set_session_state <sid> <running|idle|review|asking|waiting|blocked|paused|frozen> [quiet_seconds]
 //   The catalog row says so now (and its last event was quiet_seconds ago,
 //   default 0) -- what the next list landing would bring.
-// expect_row_mm3 / expect_header_mm3 <sid> <animation|still> <face>
-//   The sidebar row's MM3 mark last frame: moving with that animation, or
-//   still on that face (ui/mm3_marks.h names). Retries a while.
-struct HandleRowMm3Commands : afterhours::System<afterhours::testing::PendingE2ECommand> {
+// expect_row_faces / expect_header_faces <sid> <animation|still> <face>
+//   The sidebar row's Faces mark last frame: moving with that animation, or
+//   still on that face (ui/face_marks.h names). Retries a while.
+struct HandleRowFacesCommands : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
         if (cmd.is_consumed()) return;
         if (cmd.is("set_session_state")) {
@@ -5709,18 +5709,18 @@ struct HandleRowMm3Commands : afterhours::System<afterhours::testing::PendingE2E
             cmd.consume();
             return;
         }
-        const bool header = cmd.is("expect_header_mm3");
-        if (!header && !cmd.is("expect_row_mm3")) return;
-        if (!cmd.has_args(3)) return cmd.fail("expect_row_mm3 <sid> <animation|still> <face>");
+        const bool header = cmd.is("expect_header_faces");
+        if (!header && !cmd.is("expect_row_faces")) return;
+        if (!cmd.has_args(3)) return cmd.fail("expect_row_faces <sid> <animation|still> <face>");
         const auto& seen = header ? hanabi::status_mark::header_marks_seen()
                                   : hanabi::status_mark::row_marks_seen();
         const auto it = seen.find(cmd.arg(0));
         std::string got = "nothing";
         if (it != seen.end()) {
             const auto& m = it->second.mark;
-            got = it->second.moving && m.moves ? std::string(hanabi::mm3::name_of(*m.moves)) + " " +
-                                                     hanabi::mm3::name_of(m.still)
-                                               : std::string("still ") + hanabi::mm3::name_of(m.still);
+            got = it->second.moving && m.moves ? std::string(hanabi::faces::name_of(*m.moves)) + " " +
+                                                     hanabi::faces::name_of(m.still)
+                                               : std::string("still ") + hanabi::faces::name_of(m.still);
         }
         if (got == cmd.arg(1) + " " + cmd.arg(2)) {
             cmd.consume();
@@ -5730,7 +5730,7 @@ struct HandleRowMm3Commands : afterhours::System<afterhours::testing::PendingE2E
             cmd.retry();
             return;
         }
-        cmd.fail(std::format("{} {}: drew '{}', wanted '{} {}'", header ? "expect_header_mm3" : "expect_row_mm3", cmd.arg(0), got, cmd.arg(1), cmd.arg(2)));
+        cmd.fail(std::format("{} {}: drew '{}', wanted '{} {}'", header ? "expect_header_faces" : "expect_row_faces", cmd.arg(0), got, cmd.arg(1), cmd.arg(2)));
     }
 };
 
@@ -7264,7 +7264,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectMockCreatedAtCallsCommand>());
     sm.register_update_system(std::make_unique<HandleRefreshListCommand>());
     sm.register_update_system(std::make_unique<HandleHoldModifierCommand>());
-    sm.register_update_system(std::make_unique<HandleExpectMockKnotArgCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectMockIssueArgCommand>());
     sm.register_update_system(std::make_unique<HandleOpenBugReportCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOverlayWriteCommand>());
     sm.register_update_system(std::make_unique<HandleOverlayNegativeCommands>());
@@ -7278,11 +7278,11 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleRefreshWebPinsCommand>());
     sm.register_update_system(std::make_unique<HandleMockWebArchiveCommand>());
     sm.register_update_system(std::make_unique<HandleMockReleaseArchiveCommand>());
-    sm.register_update_system(std::make_unique<HandleMm3MovingCommand>());
+    sm.register_update_system(std::make_unique<HandleFacesMovingCommand>());
     sm.register_update_system(std::make_unique<HandleQueueCommands>());
     sm.register_update_system(std::make_unique<HandleExpectMockSpaceWriteCommand>());
     sm.register_update_system(std::make_unique<HandleMockLiveCommands>());
-    sm.register_update_system(std::make_unique<HandleRowMm3Commands>());
+    sm.register_update_system(std::make_unique<HandleRowFacesCommands>());
     sm.register_update_system(std::make_unique<HandleExpectMockCreateSensitiveCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMockCreateBornSensitiveCommand>());
     sm.register_update_system(std::make_unique<HandleOpenCompanionCommand>());

@@ -106,7 +106,7 @@ inline constexpr std::string_view kArtifactsId = "artifacts";
 inline constexpr std::string_view kSpacesId = "spaces";
 
 // The panel registry, in the reference's declaration order, limited to the
-// surfaces this client actually has. Calendar, Birdwatch and chat aren't
+// surfaces this client actually has. Calendar, Task board and chat aren't
 // rows here: there's no pane behind them yet, and a row that opens a
 // placeholder lies about what the app can do. Artifacts opens its library
 // and Spaces its board, which draws only while the Spaces list holds one;

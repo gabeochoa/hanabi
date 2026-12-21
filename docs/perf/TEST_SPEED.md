@@ -204,7 +204,7 @@ measures 29.
 | latency-delay-sweep | 13.25 | [1] |
 | alloc-gate | 6.71 | [1] |
 | idle-gate | 0.35 | [1] |
-| mm3-idle-gate | 0.40 | [1] |
+| faces-idle-gate | 0.40 | [1] |
 | thinking-idle-gate | 0.49 | [0] |
 | scaling-gate | 1.17 | [0] |
 | memory-scaling-gate | 111.81 | [137] |

@@ -1456,7 +1456,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             afterhours::colors::FontWeight::Regular,
             std::max(0.0f, captionTextW - kLabelInset));
     }
-    // Add the selection to the chat (kt-tlnb): it goes into THIS
+    // Add the selection to the chat (iss-tlnb): it goes into THIS
     // composer's draft -- fenced when it is code, quoted when it is prose
     // -- after whatever was typed, and the selection is spent. The press
     // on the chip is itself a press outside the text, which drops the
@@ -2552,12 +2552,12 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 break;
         }
     }
-    // A refused /knot comes back to the composer it was typed in.
-    if (!app.knotRestoreSessionId.empty() && app.knotRestoreSessionId == openId) {
-        set_field(app.knotRestoreDraft);
-        app.knotRestoreDraft.clear();
-        app.knotRestoreSessionId.clear();
-        app.knotError.clear();
+    // A refused /issue comes back to the composer it was typed in.
+    if (!app.issueRestoreSessionId.empty() && app.issueRestoreSessionId == openId) {
+        set_field(app.issueRestoreDraft);
+        app.issueRestoreDraft.clear();
+        app.issueRestoreSessionId.clear();
+        app.issueError.clear();
     }
     if (app.forkRestoreSessionId == openId && !app.forkError.empty()) {
         set_field(app.forkRestoreDraft);
@@ -2795,16 +2795,16 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             set_target_field(target, "");
             return;
         }
-        if (name == "knot") {
-            if (p.args.empty()) { notice("Type what needs doing after /knot."); return; }
-            if (app.knotPending || !app.requestKnotText.empty()) {
-                notice("A knot is already being filed.");
+        if (name == "issue") {
+            if (p.args.empty()) { notice("Type what needs doing after /issue."); return; }
+            if (app.issuePending || !app.requestIssueText.empty()) {
+                notice("An issue is already being filed.");
                 return;
             }
-            app.requestKnotText = p.args;
-            app.requestKnotSession = target.session_id;
-            app.requestKnotPane = target.pane_index;
-            notice("Filing the knot\xe2\x80\xa6", false);
+            app.requestIssueText = p.args;
+            app.requestIssueSession = target.session_id;
+            app.requestIssuePane = target.pane_index;
+            notice("Filing the issue\xe2\x80\xa6", false);
             return;
         }
         if (name == "fork" || name == "btw") {

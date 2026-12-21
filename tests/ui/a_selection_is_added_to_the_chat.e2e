@@ -1,4 +1,4 @@
-# Select text in the transcript and add it to the chat (Knots kt-tlnb, web
+# Select text in the transcript and add it to the chat (Issues iss-tlnb, web
 # parity: "select code in a diff or code view and add it to chat"). With a
 # run selected, the composer strip offers Add to chat; pressing it puts the
 # selection into this thread's draft -- a quote for prose, a fenced block for

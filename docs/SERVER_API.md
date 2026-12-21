@@ -1654,7 +1654,8 @@ POST /api/elements/query
 Agent-written definitions arrive as the reserved query ids `std.data`, whose
 args are the data definition itself, and `std.graphql`, whose args are
 `{"document":"…","variables":{…}}`. A deployment's own live cards use their
-own declared ids and aren't enumerated here.
+built-in ids `app.diff`, `app.task`, `app.session`, `app.person`, and
+`app.artifact`, matching the `app/Diff`-style card types.
 
 Answers over 256 KiB are refused as too large for a card, and rows are capped
 at 200. A good answer holds for the query's declared ttl — 30 seconds by
@@ -1827,6 +1828,32 @@ What each surface needs, without the documents:
   monogram, not a fault.
 - **Sensitive gate.** Whether this viewer may be offered sensitive threads at
   all. The client asks once and doesn't offer the choice without a yes.
+
+The documents use plain names, and the headers in `src/api/` carry the exact
+selections: `viewer { spaces }` and `space_by_id` for groups,
+`session_list_for_viewer` for the index, `people_search` and `person` for
+people, `memory_namespace`, `memory`, and `memory_write` for memory,
+`link_preview` for cards, `diff_query`, `diff_version`, `task`, and `project`
+for companion panels, `session_from_reference` for shortcodes (`HNB` plus
+digits), and `viewer { sensitive_mode { allowed } }` for the gate. People
+carry a numeric `person_id` and a `handle`. A link-preview request sends only
+`{"kind":"diff","id":"D1234"}` in its params; the server returns the address
+to open, because the client doesn't know your tracker host. Photo answers
+must be HTTPS on a public-looking host — no localhost, IP literal, or bare
+name — or the client keeps the monogram.
+
+Tracker ids elsewhere follow the same rule. `tracker_base_url` gives diff and
+task ids somewhere to go, `code_base_url` does that for repository paths, and
+without either one the text stays plain rather than linking to a guess.
+
+Filing an issue is the one surface that isn't HTTP. Set `HANABI_ISSUE_CLI` to
+the absolute path of a command that accepts `issue create`, `issue locate`,
+`issue get`, `board join`, and `file upload`, each answering JSON on stdout
+with `--output json` where the client asks for it. Boards default to
+`hanabi/app` and `hanabi/backend`, replaced by `HANABI_ISSUE_NAMESPACE` and
+`HANABI_ISSUE_BACKEND_NAMESPACE`; `HANABI_ISSUE_BASE_URL` only fills in an
+address when `issue create` didn't return one. With no command configured,
+filing says so and nothing runs. Test builds never spawn it at all.
 
 A server without this route loses those surfaces and nothing else. Groups
 don't appear, memory says the backend has none, references stay plain links.

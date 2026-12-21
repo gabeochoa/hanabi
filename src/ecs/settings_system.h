@@ -697,7 +697,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_global_rows(UIContext<InputAction>& ctx, Entity& outer,
                             AppComponent& app);
 
-    // Screenshot to composer (Knots kt-8uce): the fixed chord and its switch.
+    // Screenshot to composer (Issues iss-8uce): the fixed chord and its switch.
     // Its own row rather than a third recorder: it is the one chord held while
     // the app is in the background, so it is off until asked for, and says so.
     void render_capture_hotkey_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app, int& id);
@@ -2018,13 +2018,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }};
 
     // The icon set the status marks are drawn in (the reference's Icons:
-    // Normal / MM3; puffin_gaps.md D51).
+    // Normal / Faces; puffin_gaps.md D51).
     void render_icon_set_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
         (void)app;
         row_name(ctx, parent, 740, "Icons", "settings_icon_set_label");
-        const bool mm3 = Settings::get().get_icon_set() == "mm3";
-        real_segmented(ctx, parent, 741, {"Normal", "Faces"}, mm3 ? 1 : 0, "settings_icon_set",
-                       [](int i) { Settings::get().set_icon_set(i == 1 ? "mm3" : "normal"); });
+        const bool faces = Settings::get().get_icon_set() == "faces";
+        real_segmented(ctx, parent, 741, {"Normal", "Faces"}, faces ? 1 : 0, "settings_icon_set",
+                       [](int i) { Settings::get().set_icon_set(i == 1 ? "faces" : "normal"); });
     }
 
     void render_line_spacing_row(UIContext<InputAction>& ctx, Entity& parent,

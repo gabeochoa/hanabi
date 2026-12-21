@@ -1,4 +1,4 @@
-# A file question can be answered (Knots kt-zmwc; the reference's
+# A file question can be answered (Issues iss-zmwc; the reference's
 # ElicitationFileControl): when the entry names its file bounds, the card
 # offers Choose File..., shows what was picked, and Submit sends the file in
 # the resolve's `files` (key -> handle) and `file_bytes` -- never in

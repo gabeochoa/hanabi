@@ -57,7 +57,7 @@ static void test_pane_slugs_are_unique_and_resolvable() {
     // somewhere true rather than on an empty page.
     CHECK(!cat::is_known_slug("speech"));
     CHECK(cat::pane_from_slug("speech") == Pane::General);
-    CHECK(!cat::is_known_slug("birdwatch"));
+    CHECK(!cat::is_known_slug("taskBoard"));
     // Labels moved, slugs did not, and the names a reader arrives with land.
     CHECK(cat::pane_from_slug("shortcuts") == Pane::Shortcuts);
     CHECK(cat::pane_from_slug("keyboard") == Pane::Shortcuts);
@@ -455,7 +455,7 @@ static void test_labs_hides_what_does_not_exist() {
     CHECK(catalog->cardPaths.count("x") == 0);  // another origin wearing a path
     CHECK(!api::web_experiments::parse_catalog("<html>").has_value());
     const auto stored = api::web_experiments::stored_switches(api::synced::json::parse(
-        R"({"gateOverrides":{"show-qr-code":true,"chief-of-staff":1,"other":"true"}})"));
+        R"({"gateOverrides":{"show-qr-code":true,"briefing":1,"other":"true"}})"));
     CHECK(stored.size() == 1 && stored.at("show-qr-code"));
     ex::WebState web;
     CHECK(!web.supported("show-qr-code").has_value());  // unread is unknown
@@ -463,7 +463,7 @@ static void test_labs_hides_what_does_not_exist() {
     web.offered = catalog->offered;
     web.stored = stored;
     CHECK(web.is_on("show-qr-code"));
-    CHECK(!web.is_on("chief-of-staff"));  // not offered, whatever was stored
+    CHECK(!web.is_on("briefing"));  // not offered, whatever was stored
 }
 
 int main() {

@@ -123,7 +123,7 @@ static void test_the_ladder_plans_piece_by_piece() {
     CHECK(nameless.door_answers);
     // A link-only row needs no instance.
     const auto links = el::plan_card(tree_of(R"({"t":"std/Card","o":"C","c":[
-      {"t":"std/Actions","o":"[Open]","p":{"buttons":[{"id":"o","label":"Open","href":"https://www.internalfb.com/"}]}}]})"),
+      {"t":"std/Actions","o":"[Open]","p":{"buttons":[{"id":"o","label":"Open","href":"https://web.example.test/"}]}}]})"),
                                      "x", {true, true});
     CHECK(links.root.children[0].rung == el::Rung::Native);
     // An excepted prop climbs; rows and encoding stay native.
@@ -165,11 +165,11 @@ static void test_except_paths_and_doors() {
     CHECK(!el::except_matches(p, {"series.axis", std::nullopt}));
     const std::string page = "https://web.example.test/abc";
     CHECK_EQ(el::door_url("pinned", "rollout", page,
-                          "https://artifacts.internalmeta.com/a/1"),
+                          "https://web.example.test/a/1"),
              page + "?dock=element:rollout");
     CHECK_EQ(el::door_url("artifact", "r", page,
-                          "https://artifacts.internalmeta.com/a/1"),
-             std::string("https://artifacts.internalmeta.com/a/1"));
+                          "https://web.example.test/a/1"),
+             std::string("https://web.example.test/a/1"));
     CHECK_EQ(el::door_url("artifact", "r", page, "https://example.com/a/1"),
              page);
     CHECK_EQ(el::door_url("inline", "r", page, ""), page);
@@ -192,7 +192,7 @@ static void test_clamping_and_links() {
     CHECK(el::clamp_int(json(nullptr), 1, 10, 5) == 5);
     CHECK(el::clamp_double(json(250), 0, 100, 0) == 100);
     CHECK(el::truncate_utf8("\xc3\xa9\xc3\xa9", 3) == "\xc3\xa9");
-    CHECK(el::href_ok("https://www.internalfb.com/x"));
+    CHECK(el::href_ok("https://web.example.test/x"));
     CHECK(el::href_ok("/api/thing"));
     CHECK(el::href_ok("?dock=artifact:art-1"));
     CHECK(!el::href_ok("javascript:alert(1)"));
@@ -200,9 +200,9 @@ static void test_clamping_and_links() {
     CHECK(!el::href_ok("//example.com/"));
     CHECK(!el::href_ok("/\\example.com"));
     CHECK(!el::href_ok("?dock=a&b=c"));
-    CHECK_EQ(el::resolve_href("/x", "https://a.internalmeta.com",
-                              "https://a.internalmeta.com/s"),
-             std::string("https://a.internalmeta.com/x"));
+    CHECK_EQ(el::resolve_href("/x", "https://web.example.test",
+                              "https://web.example.test/s"),
+             std::string("https://web.example.test/x"));
     CHECK_EQ(el::resolve_href("?dock=artifact:1", "https://a", "https://a/s"),
              std::string("https://a/s?dock=artifact:1"));
 }
@@ -397,7 +397,7 @@ static void test_live_rows_fill_their_template() {
     CHECK(!el::broker::retry_delay_ms(
         el::broker::parse_answer(400, R"({"error":"no"})"), 1));
     el::broker::Cache cache;
-    const el::broker::Request r{"meta.diff", json{{"id", "D1"}}, 30000, false};
+    const el::broker::Request r{"app.diff", json{{"id", "D1"}}, 30000, false};
     cache.hold(r, el::broker::parse_answer(200, R"({"result":{"title":"T"}})"),
                1000);
     CHECK(cache.held(r, 2000));
@@ -406,12 +406,12 @@ static void test_live_rows_fill_their_template() {
     cache.hold(r, el::broker::parse_answer(502, "{}"), 99000);
     CHECK(cache.last_good(r)->at("title") == "T");
     const auto meta = el::broker::meta_request(
-        tree_of(R"({"t":"meta/Person","p":{"unixname":"ada"}})"));
+        tree_of(R"({"t":"app/Person","p":{"handle":"ada"}})"));
     CHECK(meta && meta->ttl_ms == 300000);
     CHECK(!el::broker::meta_request(
-        tree_of(R"({"t":"meta/Diff","p":{"id":"D1","live":false}})")));
+        tree_of(R"({"t":"app/Diff","p":{"id":"D1","live":false}})")));
     CHECK(el::broker::artifact_id_of(
-              "https://artifacts.internalmeta.com/a/123?v=2") == "123");
+              "https://web.example.test/a/123?v=2") == "123");
 }
 
 int main() {

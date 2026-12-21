@@ -27,16 +27,16 @@ static void test_paths_and_keys() {
     CHECK(!mem::valid_path("a\\b"));
     CHECK(mem::valid_key("notes.md"));
     CHECK(!mem::valid_key("a/b.md"));
-    CHECK(!mem::valid_key(".memex_keep"));
+    CHECK(!mem::valid_key(".keep"));
     CHECK(!mem::valid_key(""));
 }
 
 static void test_bodies_carry_variables_as_a_string() {
     const json list = json::parse(mem::list_body("projects"));
-    CHECK(list["query_text"].get<std::string>().find("memex_memory_namespace") != std::string::npos);
+    CHECK(list["query_text"].get<std::string>().find("memory_namespace") != std::string::npos);
     CHECK(list["variables"].is_string());
     const json vars = json::parse(list["variables"].get<std::string>());
-    CHECK(vars["input"]["usecase"] == "metamate_personal");
+    CHECK(vars["input"]["usecase"] == "personal");
     CHECK(vars["input"]["sub_namespace"] == "projects");
     const json create = json::parse(json::parse(mem::write_body("", "n.md", "hi", ""))["variables"].get<std::string>());
     CHECK(create["input"]["mode"] == "CREATE_ONLY" && !create["input"].contains("expected_version"));
@@ -45,7 +45,7 @@ static void test_bodies_carry_variables_as_a_string() {
 }
 
 static void test_a_listing_is_believed_only_for_the_folder_asked() {
-    const json payload{{"usecase", "metamate_personal"},
+    const json payload{{"usecase", "personal"},
                        {"root_namespace", "u123"},
                        {"sub_namespace", "projects"},
                        {"memories", json::array({{{"key", "a.md"}, {"content_length", 12}},
@@ -55,7 +55,7 @@ static void test_a_listing_is_believed_only_for_the_folder_asked() {
                        {"next_cursor", ""}};
     json v;
     std::string why;
-    CHECK(mem::unwrap(envelope("memex_memory_namespace", payload), "memex_memory_namespace", &v, &why));
+    CHECK(mem::unwrap(envelope("memory_namespace", payload), "memory_namespace", &v, &why));
     const auto listing = mem::parse_listing(v, "projects");
     CHECK(listing.has_value());
     if (listing) {
@@ -67,12 +67,12 @@ static void test_a_listing_is_believed_only_for_the_folder_asked() {
     json bad = payload;
     bad["sub_namespaces"] = json::array({"elsewhere/x"});
     CHECK(!mem::parse_listing(bad, "projects").has_value());
-    CHECK(!mem::unwrap("{\"success\":false}", "memex_memory_namespace", &v, &why));
-    CHECK(!mem::unwrap("nope", "memex_memory_namespace", &v, &why));
+    CHECK(!mem::unwrap("{\"success\":false}", "memory_namespace", &v, &why));
+    CHECK(!mem::unwrap("nope", "memory_namespace", &v, &why));
 }
 
 static void test_a_document_must_be_the_key_asked() {
-    const json payload{{"usecase", "metamate_personal"}, {"root_namespace", "u1"},
+    const json payload{{"usecase", "personal"}, {"root_namespace", "u1"},
                        {"sub_namespace", ""}, {"key", "n.md"}, {"content", "hello"},
                        {"version", "v7"}};
     const auto d = mem::parse_document(payload, "", "n.md");

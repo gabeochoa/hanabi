@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kt-huok: every Hanabi setting must appear in the Settings page -- or be
+"""iss-huok: every Hanabi setting must appear in the Settings page -- or be
 classified, explicitly, as something else.
 
 The standing rule (Gabe, 2026-09-04): a preference the reader cannot see,

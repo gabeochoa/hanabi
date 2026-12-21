@@ -1,7 +1,7 @@
 #pragma once
 
-// A hotkey photographs the window in front into the composer (Knots kt-8uce;
-// the reference's ScreenCapture.swift, kt-qb2w). Pure: which window, whether a
+// A hotkey photographs the window in front into the composer (Issues iss-8uce;
+// the reference's ScreenCapture.swift, iss-qb2w). Pure: which window, whether a
 // frame is a picture of anything, what the file is called, where the shot
 // lands, and what a refusal says. The capture itself is native
 // (native_capture_window); this decides around it, so every rule is testable

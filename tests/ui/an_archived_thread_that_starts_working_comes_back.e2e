@@ -1,5 +1,5 @@
 # An archived thread that gets pinged and starts working unarchives itself
-# (Knots kt-vzgj, the owner's ask). The next list that shows it working takes
+# (Issues iss-vzgj, the owner's ask). The next list that shows it working takes
 # it out of the archive -- the overlay, Settings and the server's archive
 # state all agree (an unarchive write goes out) -- and no toast announces it.
 # While it rests it stays archived, however many lists arrive.

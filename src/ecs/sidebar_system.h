@@ -182,7 +182,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                ++completed;
        }
        }
-       // The sub-agent list holds still too (kt-mdk3, the web's 9/20 fix:
+       // The sub-agent list holds still too (iss-mdk3, the web's 9/20 fix:
        // "sidebar and sub-agent rows active within a minute keep their
        // places"). The catalog arrives newest-activity first, so with many
        // children working the rows fought for the top slot faster than one
@@ -374,7 +374,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // the backend actually has the verb; Archive and Mute are machine-local,
     // so they are
     // always there.
-    // ---- the folded rail below the shelf (kt-9vy8) -------------------------
+    // ---- the folded rail below the shelf (iss-9vy8) -------------------------
     // The reference's collapsed sidebar (D122996657..D122996666): under the
     // shelf icons, a search glyph styled as one more shelf row, a hairline,
     // and one dot per thread Home lists (sidebar_rail.h has the arithmetic).
@@ -1017,7 +1017,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // same picture from the same source rather than a second copy of it.
     static void draw_mark(RectangleType rect, SidebarGlyph glyph,
                           theme::Color bg, bool failed = false,
-                          const hanabi::mm3::Moment& moment = {}) {
+                          const hanabi::faces::Moment& moment = {}) {
         hanabi::status_mark::draw(rect, glyph, bg, failed, moment);
     }
 
@@ -1052,12 +1052,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         return rules;
     }
 
-    // ---- MM3 row moments (ui/mm3_marks.h; the reference's SessionRowView,
+    // ---- Faces row moments (ui/face_marks.h; the reference's SessionRowView,
     // D123167028 / D123182666): the finish wave, thinking, stale. Only a row
     // being drawn has a memory, as only a row on screen has a SwiftUI @State:
     // a row scrolled away and back starts fresh and never waves late.
     struct RowPhaseMemo {
-        hanabi::mm3::RunPhase phase;
+        hanabi::faces::RunPhase phase;
         double waveStart = -1.0;
         unsigned seen = 0;
     };
@@ -1065,7 +1065,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     unsigned rowPhaseFrame_ = 1;
 
     void sweep_row_phases() {
-        if (!hanabi::status_mark::mm3_on()) {
+        if (!hanabi::status_mark::faces_on()) {
             if (!rowPhases_.empty()) rowPhases_.clear();
             return;
         }
@@ -1081,13 +1081,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             }
     }
 
-    hanabi::mm3::Moment row_moment(const api::SessionSummary& s, SidebarGlyph glyph, bool failed) {
-        namespace m3 = hanabi::mm3;
-        if (!hanabi::status_mark::mm3_on()) return {};
+    hanabi::faces::Moment row_moment(const api::SessionSummary& s, SidebarGlyph glyph, bool failed) {
+        namespace m3 = hanabi::faces;
+        if (!hanabi::status_mark::faces_on()) return {};
         // The row's OWN run (never a child's: the last event is its own clock).
         const bool runOpen = s.state == api::ThreadState::Running || s.state == api::ThreadState::Working;
         const m3::RunPhase now{glyph, runOpen};
-        const double clock = hanabi::status_mark::mm3_motion().clock;
+        const double clock = hanabi::status_mark::faces_motion().clock;
         RowPhaseMemo& memo = rowPhases_[s.id];
         if (memo.seen != 0 && memo.phase != now)
             // Only a real finish waves; anything else clears a wave in progress.
@@ -1110,7 +1110,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         mo.stale = m3::stale_now(glyph, lastEventMs, nowMs);
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         if (const auto mk = m3::mark_for(glyph, failed, mo)) {
-            const auto& motion = hanabi::status_mark::mm3_motion();
+            const auto& motion = hanabi::status_mark::faces_motion();
             hanabi::status_mark::row_marks_seen()[s.id] = {
                 *mk, m3::plays(*mk, motion.reduceMotion, motion.appActive, motion.windowVisible)};
         }
@@ -1531,7 +1531,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         std::size_t h = std::hash<std::string>{}(key);
         return static_cast<int>(h & 0x3fffffffU);
     }
-    // The folded rail (kt-9vy8): its dots, scroll, hover card, and the
+    // The folded rail (iss-9vy8): its dots, scroll, hover card, and the
     // card's last-sent line.
     std::vector<std::string> railSessions_;
     std::uint64_t railRevision_ = 0;

@@ -301,7 +301,7 @@ static void test_the_menu_is_the_one_list() {
     CHECK(commands == static_cast<int>(kDefinitions.size()));
     CHECK(menus().size() == 6);
     CHECK(path_of(Command::FindInThread) == "Edit");
-    CHECK(path_of(Command::CaptureToKnots) == "Help");
+    CHECK(path_of(Command::CaptureIssue) == "Help");
     // System conventions hide by selector, and the palette drops what can't act.
     CHECK(system_convention("undo:") && !system_convention("onCommand:"));
     const auto all = palette_commands([](Command) { return true; });

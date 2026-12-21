@@ -1,15 +1,15 @@
 #pragma once
 
 // Space settings (the reference's SpaceSettingsSheet + SpaceMembers
-// + SpaceManage + PeopleSearch, kt-h76c / kt-fvjo;
-// puffin_gaps.md D10): one Space's roster, the viewer's own fbid, the people
+// + SpaceManage + PeopleSearch, iss-h76c / iss-fvjo;
+// puffin_gaps.md D10): one Space's roster, the viewer's own person_id, the people
 // search the member picker runs, and Metamate's seven Space writes -- rename,
 // icon, visibility, add member, remove member (and leave: the same mutation
 // naming yourself), change role, archive.
 //
 // METAMATE IS THE AUTHORIZATION. Every write is Metamate's own mutation,
 // admin-gated server-side, sent as the viewer over the web app's /api/graphql.
-// The catalog's `if_viewer_can_write_to_project_as_admin` decides which
+// The catalog's `if_viewer_can_administer` decides which
 // CONTROLS are offered, never what is allowed: a refusal is rendered in the
 // server's words. Nothing here decides who may do what.
 //
@@ -38,7 +38,7 @@ inline constexpr int kRosterPage = 100;
 
 struct Member {
     std::string id;    // the encoded graph node id: a row identity only
-    std::string fbid;  // the raw employee fbid ("" = no Employee arm: drawn, not actionable)
+    std::string person_id;  // the raw employee person_id ("" = no Person arm: drawn, not actionable)
     std::string name;
     std::string role;  // ADMIN / OWNER / MEMBER / SUBSCRIBER, untyped
     bool operator==(const Member&) const = default;
@@ -46,7 +46,7 @@ struct Member {
 
 // ADMIN and OWNER are the same authority spelled two ways (a Space
 // administered directly vs one backed by a team) -- one predicate, the web's
-// kt-si4s fix carried across.
+// iss-si4s fix carried across.
 inline bool is_admin_role(std::string_view role) { return role == "ADMIN" || role == "OWNER"; }
 
 // The Space-scoped root, aliased back to the old key so the parser below
@@ -54,10 +54,8 @@ inline bool is_admin_role(std::string_view role) { return role == "ADMIN" || rol
 // cache miss, which made Space settings dead on a cold read; the writes
 // never went through it and are unchanged.
 inline constexpr const char* kRosterDoc =
-    "query HanabiMetamateSpaceMembers($spaceId: ID!) { xfb_metamate_project: "
-    "xfb_metamate_space_by_id(input: { space_id: $spaceId }) { "
-    "team_members(first: 100) { count edges { role node { id name ... on Employee { fbid: "
-    "unencoded_id } } } } } }";
+    "query HanabiSpaceMembers($spaceId: ID!) { space_by_id(space_id: $spaceId) { "
+    "team_members(first: 100) { count edges { role node { id name ... on Person { person_id } } } } } }";
 
 inline std::string roster_body(const std::string& spaceId) {
     return json{{"query_text", kRosterDoc}, {"variables", json{{"spaceId", spaceId}}.dump()}}.dump();
@@ -86,10 +84,10 @@ inline void order(std::vector<Member>& m) {
 }
 
 inline std::optional<Roster> parse_roster(const json& data) {
-    if (!data.is_object() || !data.contains("xfb_metamate_project") ||
-        !data["xfb_metamate_project"].is_object())
+    if (!data.is_object() || !data.contains("space_by_id") ||
+        !data["space_by_id"].is_object())
         return std::nullopt;
-    const json& p = data["xfb_metamate_project"];
+    const json& p = data["space_by_id"];
     if (!p.contains("team_members") || !p["team_members"].is_object()) return std::nullopt;
     const json& team = p["team_members"];
     Roster r;
@@ -101,9 +99,9 @@ inline std::optional<Roster> parse_roster(const json& data) {
             if (id.empty()) continue;
             Member m;
             m.id = id;
-            const std::string fbid =
-                n.contains("fbid") && n["fbid"].is_string() ? n["fbid"].get<std::string>() : "";
-            m.fbid = spaces::valid_id(fbid) ? fbid : "";  // a malformed one cannot name a member
+            const std::string person_id =
+                n.contains("person_id") && n["person_id"].is_string() ? n["person_id"].get<std::string>() : "";
+            m.person_id = spaces::valid_id(person_id) ? person_id : "";  // a malformed one cannot name a member
             m.name = n.contains("name") && n["name"].is_string() ? n["name"].get<std::string>() : "";
             m.role = e.contains("role") && e["role"].is_string() ? e["role"].get<std::string>() : "";
             r.members.push_back(std::move(m));
@@ -118,22 +116,22 @@ inline std::optional<Roster> parse_roster(const json& data) {
 // ---- Who the viewer is (Leave names yourself) ------------------------------
 
 inline constexpr const char* kViewerDoc =
-    "query HanabiViewerFbid { viewer_intern_user { intern_user { unencoded_id } } }";
+    "query HanabiViewerPersonId { viewer { user { id } } }";
 inline std::string viewer_body() { return json{{"query_text", kViewerDoc}}.dump(); }
 inline std::string parse_viewer(const json& data) {
-    if (!data.is_object() || !data.contains("viewer_intern_user")) return {};
-    const json& v = data["viewer_intern_user"];
-    if (!v.is_object() || !v.contains("intern_user") || !v["intern_user"].is_object()) return {};
-    const json& u = v["intern_user"];
+    if (!data.is_object() || !data.contains("viewer")) return {};
+    const json& v = data["viewer"];
+    if (!v.is_object() || !v.contains("user") || !v["user"].is_object()) return {};
+    const json& u = v["user"];
     const std::string id =
-        u.contains("unencoded_id") && u["unencoded_id"].is_string() ? u["unencoded_id"].get<std::string>() : "";
+        u.contains("id") && u["id"].is_string() ? u["id"].get<std::string>() : "";
     return spaces::valid_id(id) ? id : std::string();
 }
 
 // ---- The people search (Add someone by name) -------------------------------
 
 struct Person {
-    std::string fbid;
+    std::string person_id;
     std::string name;
     std::string subtitle;
     bool operator==(const Person&) const = default;
@@ -161,33 +159,33 @@ inline std::string normalize_query(const std::string& raw) {
 }
 
 inline constexpr const char* kPeopleDoc =
-    "query HanabiInternPeopleTypeahead($query: String!, $types: [InternTypeaheadType], $filter: "
-    "String, $first: Int) { intern_typeahead_query(query: $query) { results(of_type: $types, "
-    "filter: $filter, first: $first) { nodes { fbid title subtitle } } } }";
+    "query HanabiPeopleSearch($query: String!, $types: [PeopleSearchType], $filter: "
+    "String, $first: Int) { people_search(query: $query) { results(of_type: $types, "
+    "filter: $filter, first: $first) { nodes { person_id title subtitle } } } }";
 
 inline std::string people_body(const std::string& raw) {
     const json vars{{"query", normalize_query(raw)},
-                    {"types", json::array({"INTERN_USER"})},
-                    {"filter", "EMPLOYEE_ONLY"},
+                    {"types", json::array({"PERSON"})},
+                    {"filter", "PEOPLE_ONLY"},
                     {"first", kMaxPeople}};
     return json{{"query_text", kPeopleDoc}, {"variables", vars.dump()}}.dump();
 }
 
-// A node with no usable fbid, or no name, is dropped: a search row exists to be
+// A node with no usable person_id, or no name, is dropped: a search row exists to be
 // picked.
 inline std::optional<std::vector<Person>> parse_people(const json& data) {
-    if (!data.is_object() || !data.contains("intern_typeahead_query")) return std::nullopt;
-    const json& q = data["intern_typeahead_query"];
+    if (!data.is_object() || !data.contains("people_search")) return std::nullopt;
+    const json& q = data["people_search"];
     if (!q.is_object() || !q.contains("results") || !q["results"].is_object()) return std::nullopt;
     std::vector<Person> out;
     const json& r = q["results"];
     if (r.contains("nodes") && r["nodes"].is_array())
         for (const json& n : r["nodes"]) {
             if (!n.is_object()) continue;
-            const std::string fbid = n.contains("fbid") && n["fbid"].is_string() ? n["fbid"].get<std::string>() : "";
+            const std::string person_id = n.contains("person_id") && n["person_id"].is_string() ? n["person_id"].get<std::string>() : "";
             const std::string name = n.contains("title") && n["title"].is_string() ? n["title"].get<std::string>() : "";
-            if (!spaces::valid_id(fbid) || name.empty()) continue;
-            out.push_back({fbid, name,
+            if (!spaces::valid_id(person_id) || name.empty()) continue;
+            out.push_back({person_id, name,
                            n.contains("subtitle") && n["subtitle"].is_string() ? n["subtitle"].get<std::string>() : ""});
         }
     return out;
@@ -195,18 +193,18 @@ inline std::optional<std::vector<Person>> parse_people(const json& data) {
 
 // ---- A person's photo ------------------------------------------------------
 // The web client's avatar: InternGraph's `profile_picture`, asked for at the
-// size it is drawn (the 20pt circle, doubled), by fbid. The answer is a
+// size it is drawn (the 20pt circle, doubled), by person_id. The answer is a
 // SIGNED scontent URL that expires in days, so the URL is used once and the
 // IMAGE is what is kept (on disk, a day). The image needs no credential -- the
 // signature is the authorization -- and only an https fbcdn host is fetched.
 
 inline constexpr int kPhotoPx = 40;
 inline constexpr const char* kPhotoDoc =
-    "query HanabiOtherPhoto($id: String!, $size: Int!) { intern_user_for_fbid_or_unixname("
-    "fbid_or_unixname: $id) { profile_picture(height: $size, width: $size) { uri } } }";
+    "query HanabiOtherPhoto($id: String!, $size: Int!) { person("
+    "id: $id) { profile_picture(height: $size, width: $size) { uri } } }";
 
-inline std::string photo_body(const std::string& fbid) {
-    return json{{"query_text", kPhotoDoc}, {"variables", json{{"id", fbid}, {"size", kPhotoPx}}.dump()}}.dump();
+inline std::string photo_body(const std::string& person_id) {
+    return json{{"query_text", kPhotoDoc}, {"variables", json{{"id", person_id}, {"size", kPhotoPx}}.dump()}}.dump();
 }
 // The field's object -> the uri ("" = this person has no picture).
 inline std::string parse_photo_uri(const json& person) {
@@ -215,16 +213,21 @@ inline std::string parse_photo_uri(const json& person) {
     const json& p = person["profile_picture"];
     return p.contains("uri") && p["uri"].is_string() ? p["uri"].get<std::string>() : std::string();
 }
-// https, and an fbcdn host (scontent-*.xx.fbcdn.net): anything else is not a
-// picture this client fetches. Splits it into host and path for the fetch.
+// HTTPS on a public-looking host only. The companion returns a signed URL,
+// but Hanabi still won't turn that answer into a request to localhost, an IP
+// literal, or a bare intranet-style name.
 inline bool photo_url_ok(const std::string& uri, std::string* host, std::string* path) {
     const std::string scheme = "https://";
     if (uri.rfind(scheme, 0) != 0) return false;
     const auto slash = uri.find('/', scheme.size());
     const std::string h = uri.substr(scheme.size(), slash == std::string::npos ? std::string::npos : slash - scheme.size());
-    if (h.empty() || h.find('@') != std::string::npos || h.find(':') != std::string::npos) return false;
-    const std::string suffix = ".fbcdn.net";
-    if (h.size() <= suffix.size() || h.compare(h.size() - suffix.size(), suffix.size(), suffix) != 0) return false;
+    if (h.empty() || h.find('@') != std::string::npos || h.find(':') != std::string::npos ||
+        h.find('.') == std::string::npos || h == "localhost" ||
+        (h.size() > 10 && h.compare(h.size() - 10, 10, ".localhost") == 0))
+        return false;
+    bool ip = true;
+    for (char c : h) ip = ip && ((c >= '0' && c <= '9') || c == '.');
+    if (ip) return false;
     if (host) *host = h;
     if (path) *path = slash == std::string::npos ? "/" : uri.substr(slash);
     return true;
@@ -247,26 +250,26 @@ struct Request {
 };
 
 inline constexpr const char* kRenameDoc =
-    "mutation HanabiRenameMetamateSpace($data: XFBUpdateMetamateProjectData!) { "
-    "xfb_update_metamate_project(data: $data) { metamate_project { id name } } }";
+    "mutation HanabiRenameSpace($data: UpdateSpaceData!) { "
+    "update_space(data: $data) { space { id name } } }";
 inline constexpr const char* kEmojiDoc =
-    "mutation HanabiSetMetamateSpaceEmoji($data: XFBSetEmojiMetamateProjectData!) { "
-    "xfb_set_emoji_metamate_project(data: $data) { metamate_project { id emoji } } }";
+    "mutation HanabiSetSpaceEmoji($data: SetSpaceEmojiData!) { "
+    "set_space_emoji(data: $data) { space { id emoji } } }";
 inline constexpr const char* kVisibilityDoc =
-    "mutation HanabiSetMetamateSpaceVisibility($data: XFBSetVisibilityMetamateProjectData!) { "
-    "xfb_set_visibility_metamate_project(data: $data) { metamate_project { id visibility } } }";
+    "mutation HanabiSetSpaceVisibility($data: SetSpaceVisibilityData!) { "
+    "set_space_visibility(data: $data) { space { id visibility } } }";
 inline constexpr const char* kAddMemberDoc =
-    "mutation HanabiAddMetamateSpaceMember($data: XFBAddMemberMetamateProjectData!) { "
-    "xfb_add_member_metamate_project(data: $data) { metamate_project { id } } }";
+    "mutation HanabiAddSpaceMember($data: AddSpaceMemberData!) { "
+    "add_space_member(data: $data) { space { id } } }";
 inline constexpr const char* kRemoveMemberDoc =
-    "mutation HanabiRemoveMetamateSpaceMember($data: XFBRemoveMemberMetamateProjectData!) { "
-    "xfb_remove_member_metamate_project(data: $data) { metamate_project { id } } }";
+    "mutation HanabiRemoveSpaceMember($data: RemoveSpaceMemberData!) { "
+    "remove_space_member(data: $data) { space { id } } }";
 inline constexpr const char* kRoleDoc =
-    "mutation HanabiSetMetamateSpaceMemberRole($data: XFBUpsertMetamateProjectMembershipData!) { "
-    "xfb_upsert_metamate_project_membership(data: $data) { metamate_project_membership { role } } }";
+    "mutation HanabiSetSpaceMemberRole($data: SetSpaceMembershipData!) { "
+    "set_space_membership(data: $data) { membership { role } } }";
 inline constexpr const char* kArchiveDoc =
-    "mutation HanabiArchiveMetamateSpace($data: XFBArchiveMetamateProjectData!) { "
-    "xfb_archive_metamate_project(data: $data) { metamate_project { id is_archived } } }";
+    "mutation HanabiArchiveSpace($data: ArchiveSpaceData!) { "
+    "archive_space(data: $data) { space { id is_archived } } }";
 
 namespace detail {
 inline std::string with(const char* doc, const json& data) {
@@ -275,38 +278,36 @@ inline std::string with(const char* doc, const json& data) {
 }  // namespace detail
 
 inline Request rename(const std::string& space, const std::string& name) {
-    return {detail::with(kRenameDoc, {{"metamate_project_id", space}, {"name", name}, {"surface", kSurface}}),
-            "xfb_update_metamate_project"};
+    return {detail::with(kRenameDoc, {{"space_id", space}, {"name", name}, {"surface", kSurface}}),
+            "update_space"};
 }
 // An empty icon CLEARS it and travels as null (the field is a nullable String).
 inline Request set_emoji(const std::string& space, const std::string& emoji) {
-    return {detail::with(kEmojiDoc, {{"metamate_project_id", space},
+    return {detail::with(kEmojiDoc, {{"space_id", space},
                                      {"surface", kSurface},
                                      {"emoji", emoji.empty() ? json() : json(emoji)}}),
-            "xfb_set_emoji_metamate_project"};
+            "set_space_emoji"};
 }
 inline Request set_visibility(const std::string& space, const std::string& visibility) {
-    return {detail::with(kVisibilityDoc, {{"metamate_project_id", space}, {"visibility", visibility}}),
-            "xfb_set_visibility_metamate_project"};
+    return {detail::with(kVisibilityDoc, {{"space_id", space}, {"visibility", visibility}}),
+            "set_space_visibility"};
 }
-inline Request add_member(const std::string& space, const std::string& fbid) {
-    return {detail::with(kAddMemberDoc, {{"metamate_project_id", space}, {"member", fbid}, {"role", "MEMBER"}}),
-            "xfb_add_member_metamate_project"};
+inline Request add_member(const std::string& space, const std::string& person_id) {
+    return {detail::with(kAddMemberDoc, {{"space_id", space}, {"member", person_id}, {"role", "MEMBER"}}),
+            "add_space_member"};
 }
-inline Request remove_member(const std::string& space, const std::string& fbid) {
-    return {detail::with(kRemoveMemberDoc, {{"metamate_project_id", space}, {"member", fbid}}),
-            "xfb_remove_member_metamate_project"};
+inline Request remove_member(const std::string& space, const std::string& person_id) {
+    return {detail::with(kRemoveMemberDoc, {{"space_id", space}, {"member", person_id}}),
+            "remove_space_member"};
 }
-// NOTE the argument names: this mutation spells them project_id / member_id,
-// where every other write here says metamate_project_id / member. Metamate's
-// schema, not a typo (the reference pins it in a test; so does this).
-inline Request set_role(const std::string& space, const std::string& fbid, bool admin) {
-    return {detail::with(kRoleDoc, {{"project_id", space}, {"member_id", fbid}, {"role", admin ? "ADMIN" : "MEMBER"}}),
-            "xfb_upsert_metamate_project_membership"};
+// Every membership write uses the same space_id / member spelling.
+inline Request set_role(const std::string& space, const std::string& person_id, bool admin) {
+    return {detail::with(kRoleDoc, {{"space_id", space}, {"member", person_id}, {"role", admin ? "ADMIN" : "MEMBER"}}),
+            "set_space_membership"};
 }
 inline Request archive(const std::string& space) {
-    return {detail::with(kArchiveDoc, {{"metamate_project_id", space}, {"surface", kSurface}}),
-            "xfb_archive_metamate_project"};
+    return {detail::with(kArchiveDoc, {{"space_id", space}, {"surface", kSurface}}),
+            "archive_space"};
 }
 
 // What a write's payload (the field's object) says Metamate stored, or nullopt
@@ -316,15 +317,15 @@ inline Request archive(const std::string& space) {
 inline std::optional<std::string> stored(Write w, const json& payload) {
     if (!payload.is_object()) return std::nullopt;
     if (w == Write::Role) {
-        if (!payload.contains("metamate_project_membership") || !payload["metamate_project_membership"].is_object())
+        if (!payload.contains("membership") || !payload["membership"].is_object())
             return std::nullopt;
-        const json& m = payload["metamate_project_membership"];
+        const json& m = payload["membership"];
         if (!m.contains("role") || !m["role"].is_string() || m["role"].get<std::string>().empty())
             return std::nullopt;
         return m["role"].get<std::string>();
     }
-    if (!payload.contains("metamate_project") || !payload["metamate_project"].is_object()) return std::nullopt;
-    const json& p = payload["metamate_project"];
+    if (!payload.contains("space") || !payload["space"].is_object()) return std::nullopt;
+    const json& p = payload["space"];
     const auto str = [&](const char* k) -> std::optional<std::string> {
         if (!p.contains(k) || !p[k].is_string() || p[k].get<std::string>().empty()) return std::nullopt;
         return p[k].get<std::string>();

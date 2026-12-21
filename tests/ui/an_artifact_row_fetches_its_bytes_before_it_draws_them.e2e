@@ -11,7 +11,7 @@ expect_text "price-tiers.png"
 expect_text "approval-note.wav"
 wait_frames 30
 assert_ui artifact_image hidden=false
-# The audio clip is fetched too and plays from its row (kt-nmbp).
+# The audio clip is fetched too and plays from its row (iss-nmbp).
 expect_text_drawn "0:00 / 0:02" within=60
 assert_ui artifact_audio_play hidden=false
 expect_no_ui artifact_clip

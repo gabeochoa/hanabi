@@ -44,7 +44,7 @@ enum class Pane {
     Connection,
     Model,  // Harness & Model
     Memory,  // Agent Memory
-    Birdwatch,
+    TaskBoard,
     Shortcuts,  // Keyboard
     Speech,
     Commands,  // Slash Commands
@@ -70,7 +70,7 @@ struct PaneInfo {
     // Whether the pane list offers it. A pane whose feature does not exist
     // is registered and unlisted rather than listed and empty: a row in the
     // list promises a page, and the gap entry on a listed pane is where a
-    // reader learns the thing is missing. Birdwatch follows the reference
+    // reader learns the thing is missing. Task board follows the reference
     // exactly -- it appears only while its Labs switch is on, and no switch
     // exists here because no feature does.
     bool listed = true;
@@ -109,8 +109,8 @@ inline constexpr std::array<PaneInfo, 28> kPanes{{
      "What a new conversation starts on", "cpu"},
     {Pane::Memory, Group::Backend, "Agent Memory", "memory",
      "What the agent remembers about you, as files you can read and edit", "layers"},
-    {Pane::Birdwatch, Group::Backend, "Task board", "birdwatch",
-     "Your Birdwatch namespace", "home", false},
+    {Pane::TaskBoard, Group::Backend, "Task board", "taskBoard",
+     "Your Task board namespace", "home", false},
     {Pane::Shortcuts, Group::Input, "Keyboard", "shortcuts",
      "Chords you can rebind, and the ones the system owns", "keyboard"},
     {Pane::Speech, Group::Input, "Speech", "speech",
@@ -291,7 +291,7 @@ inline constexpr std::array<Row, 133> kRows{{
     {"double_click_tab_handle_zoom", Pane::General, "Double-click tab handle to zoom",
      "double click tab handle zoom multiplex pane pinch", Origin::Device, "Tabs"},
     {"icon_set", Pane::Appearance, "Icon set",
-     "icons status marks faces mm3 character set normal glyphs",
+     "icons status marks faces faces character set normal glyphs",
      Origin::Device, "Icons"},
     {"transcript_width", Pane::Appearance, "Transcript width",
      "reading width column wide comfortable full narrow wrap line length",
@@ -532,7 +532,7 @@ inline constexpr std::array<Row, 133> kRows{{
      "screen recording screenshot capture permission allowed grant macos tcc",
      Origin::Device, "Permissions", true},
     {"report_bug", Pane::BugReporting, "Report a bug",
-     "bug report capture knots screenshot feedback shake",
+     "bug report capture issues screenshot feedback shake",
      Origin::Device, "Bug reporting"},
     {"native_diffs", Pane::Companion, "Diffs in Hanabi",
      "diff native browser web companion tabs", Origin::Device, "Opening"},
@@ -551,7 +551,7 @@ inline constexpr std::array<Row, 133> kRows{{
      "identity account user who login sign auth server", Origin::FromServer, "Server",
      true},
     {"default_model", Pane::Model, "Model",
-     "model default server opus fable sonnet gpt muse avocado pick new "
+     "model default server opus fable sonnet gpt aurora pick new "
      "conversation start automatic",
      Origin::Sent, "New conversations"},
     {"default_effort", Pane::Model, "Reasoning effort",
@@ -599,7 +599,7 @@ inline constexpr std::array<Row, 133> kRows{{
     {"element_table_tools", Pane::Labs, "Sort, filter, copy tables",
      "element table tools sort filter copy experiment", Origin::Device, "Element experiments"},
     {"labs_web", Pane::Labs, "Web experiments",
-     "experiments web account chief of staff qr code gate overrides opt in server",
+     "experiments web account briefing qr code gate overrides opt in server",
      Origin::FromServer, "Web experiments", true},
     {"debug_build", Pane::Debug, "This build",
      "debug build version fixtures mock profiling backend instruments",

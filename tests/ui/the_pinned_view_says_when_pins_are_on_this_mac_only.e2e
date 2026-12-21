@@ -1,4 +1,4 @@
-# Where the pins live, said in the Pinned view (kt-if8e; the reference's
+# Where the pins live, said in the Pinned view (iss-if8e; the reference's
 # pinSyncNote): when the web app's pin read does not answer, the pins shown
 # are this Mac's, and the view says so -- with the reason -- rather than
 # implying they travelled. Local pins are kept, never cleared by a failed read.

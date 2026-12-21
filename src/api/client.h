@@ -1014,7 +1014,7 @@ class Client {
     }
 
     // A pin and an archive that reach the SERVER (the reference's
-    // SessionOverlayPins and set_archived; Knots kt-if8e): a pin is the web
+    // SessionOverlayPins and set_archived; Issues iss-if8e): a pin is the web
     // sidebar's pin -- the session overlay row's isPinned, via the web app's
     // POST /api/session-overlay, never the Inbox star -- and an archive is
     // the session's own archive state, set over an attach with `set_archived`
@@ -1105,13 +1105,13 @@ class Client {
     // the path, or a failure -- "no picture" for a person who has none (a
     // monogram is the right drawing), anything else a fault to log.
     // `cacheDir` is where kept photos live (the caller's disk cache root).
-    virtual Result<std::string> fetch_person_photo(const std::string& fbid, const std::string& cacheDir) {
-        (void)fbid;
+    virtual Result<std::string> fetch_person_photo(const std::string& person_id, const std::string& cacheDir) {
+        (void)person_id;
         (void)cacheDir;
         return Result<std::string>::failure("This backend has no photos.");
     }
 
-    // A diff, task or knot named in a message, as a card (api/link_preview.h):
+    // A diff, task or issue named in a message, as a card (api/link_preview.h):
     // the card (nullopt = this viewer gets none -- a result, not an error)
     // and the server's freshness in *ttl. Failure = could not ask.
     virtual bool supports_link_previews() const { return false; }

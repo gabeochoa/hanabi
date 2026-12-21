@@ -1,19 +1,19 @@
 #pragma once
 
-// Which MM3 face a status wears, and whether it moves (the reference's
-// IconTable MM3 column as landed: D123023215, D123162830, D123167028,
+// Which Faces face a status wears, and whether it moves (the reference's
+// IconTable Faces column as landed: D123023215, D123162830, D123167028,
 // D123182666; puffin_gaps.md D51).
 //
 //   working          the library's blink, playing calmly (a play, then a rest);
 //                    a live run with no news for 3 minutes is THINKING instead
 //                    (eyes up, three dots appearing; a cycle, no rest)
 //   asking           the library's whole angry animation, looping end to end
-//                    (a row holding a question draws the eye; owner, kt-p22h);
+//                    (a row holding a question draws the eye; owner, iss-p22h);
 //                    still, it is the wave
 //   waiting          the neutral face, still: the run said it's waiting,
 //                    but no question is parked, so nothing here is urgent
 //   blocked          the angry loop too; still, it is tired
-//   failed           the angry face, still -- whole (kt-gsa2), so a run that
+//   failed           the angry face, still -- whole (iss-gsa2), so a run that
 //                    failed is told from one blocked on you by motion AND shape
 //   review (Done)    the library's wink, at the calm cadence: something is
 //                    ready for you
@@ -36,10 +36,10 @@
 #include <optional>
 
 #include "../ecs/thread_model.h"
-#include "mm3_anim.h"
-#include "mm3_faces.h"
+#include "face_anim.h"
+#include "faces.h"
 
-namespace hanabi::mm3 {
+namespace hanabi::faces {
 
 struct Mark {
     Face still = Face::Smile;
@@ -173,4 +173,4 @@ inline const char* name_of(Face f) {
     return "?";
 }
 
-}  // namespace hanabi::mm3
+}  // namespace hanabi::faces

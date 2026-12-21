@@ -1,13 +1,13 @@
 # An empty library is three different answers, and the pane gives the one it
 # actually has: nothing open, then nothing cached on this Mac once the reader
-# asks for that scope. Calendar and Birdwatch stay absent rather than
+# asks for that scope. Calendar and Task board stay absent rather than
 # opening placeholders this client can't back.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 wait_frames 30
 expect_text "Artifacts"
 expect_no_text "Calendar"
-expect_no_text "Birdwatch"
+expect_no_text "Task board"
 click_text "Artifacts" under=sidebar
 wait_frames 16
 assert_ui artifacts_pane hidden=false

@@ -23,7 +23,7 @@ wait_frames 8
 expect_focused settings_search
 # Find the Emphasis row by search instead of scrolling the Appearance
 # pane by a calibrated wheel amount: the pane gained a Station layout
-# row (kt-4m8b), which changed its total height and with it where a
+# row (iss-4m8b), which changed its total height and with it where a
 # fixed wheel scroll lands, so the old -300 click missed the segment.
 # Search reveal puts the row on screen wherever the pane's height puts
 # it; the product behaviour under test is unchanged.

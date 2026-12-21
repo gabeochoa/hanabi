@@ -612,7 +612,7 @@ struct Driver {
 
     // WHAT THIS RUN DID. Ported from Puffin's StressDriver.reportLines, whose
     // comment is the reason it exists: a stress run that measured nothing
-    // "produced them SILENTLY: the same defect as kt-4ond, where a probe with
+    // "produced them SILENTLY: the same defect as iss-4ond, where a probe with
     // no call site answered 'clean' to a question it had not measured. A run
     // that measured nothing has to say so louder than a run that measured
     // something."

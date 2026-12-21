@@ -541,7 +541,7 @@ void SidebarSystem::render_footer(UIContext<InputAction>& ctx, Entity& parent,
     // measured x = 210 / 234 / 258, in 22px boxes.
     //
     // The pitch is 24 and the checkout says 20: `FooterMetrics.buttonWidth`
-    // in ~/kt-ng2w-puffin is 20 (with a comment saying it "was 26"), while
+    // in ~/iss-ng2w-puffin is 20 (with a comment saying it "was 26"), while
     // the frozen frame's three glyphs sit on x205..215, x230..238 and
     // x253..263 -- centres 210/234/258, which only a 24px slot in a
     // 10px-padded 280px column produces. The checkout is v0.5.2 and the
@@ -1082,9 +1082,9 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
     // the panel rows were rebuilt, whatever the gaps file records.
     // Home and Pinned blink calmly; Archived and Settings keep their
     // marks, because no face says those.
-    hanabi::mm3::Face face{};
-    const bool wears_face = hanabi::status_mark::mm3_on() &&
-                            hanabi::mm3::shelf_face(glyph.c_str(), &face);
+    hanabi::faces::Face face{};
+    const bool wears_face = hanabi::status_mark::faces_on() &&
+                            hanabi::faces::shelf_face(glyph.c_str(), &face);
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
             .with_label(" ")
@@ -1100,7 +1100,7 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
                 else
                     draw_sidebar_glyph(glyph, rect, ink, ground, 15.0f);
             })
-            .with_debug_name(wears_face ? "sv_icon_mm3_" + v.id
+            .with_debug_name(wears_face ? "sv_icon_faces_" + v.id
                                         : std::string("sv_icon")));
     if (folded) {
         // The attention pill hangs at the row's top trailing corner,

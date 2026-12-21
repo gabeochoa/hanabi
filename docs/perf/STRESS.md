@@ -96,7 +96,7 @@ its name suggests.
 
 Ported from Puffin's `StressDriver.reportLines`, whose comment is the whole
 argument: a run that measured nothing *"produced them SILENTLY: the same
-defect as kt-4ond, where a probe with no call site answered 'clean' to a
+defect as iss-4ond, where a probe with no call site answered 'clean' to a
 question it had not measured. A run that measured nothing has to say so louder
 than a run that measured something."*
 

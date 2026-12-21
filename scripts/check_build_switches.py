@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """scripts/check_build_switches.py -- the build switches stay what they are.
 
-Knots kt-jcjp: Hanabi's compile-time defines were audited (2026-09-09) into
+Issues iss-jcjp: Hanabi's compile-time defines were audited (2026-09-09) into
 two kinds, and this keeps them that way.
 
   PRODUCT INVARIANTS (src/build_config.h, force-included into every app TU):
@@ -46,7 +46,7 @@ VARIANTS = {
                           # so the precompiled copy has to state it too.
                           "src/api/http_prelude.h"},
     "AFTER_HOURS_ENABLE_E2E_TESTING": {
-        "src/api/knots_runner.h",
+        "src/api/issue_runner.h",
         # A live backend switch must not replace the harness's fake filer.
         "src/ecs/backend_switch.h", "src/ecs/bug_report_open.h", "src/ecs/capture_marker_system.h",
         "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h",
@@ -62,7 +62,7 @@ VARIANTS = {
         "src/ui/link_detect.h", "src/util/clipboard.h", "src/util/stress.h",
         # Only the scripted build may plant the click gate's known-bad.
         "src/util/click_sweep.h",
-        "tests/unit/test_clipboard_isolation.cpp", "tests/unit/test_knots.cpp"},
+        "tests/unit/test_clipboard_isolation.cpp", "tests/unit/test_issues.cpp"},
 }
 EXTS = (".h", ".hpp", ".cpp", ".mm", ".m")
 BRANCH = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif)\b(.*)$")

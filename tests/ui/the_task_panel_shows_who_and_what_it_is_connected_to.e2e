@@ -1,5 +1,5 @@
-# The Companion's task panel shows who and what a task is connected to (Knots
-# kt-pv24, the web's 9/21 task panel): owner and creator as name and handle,
+# The Companion's task panel shows who and what a task is connected to (Issues
+# iss-pv24, the web's 9/21 task panel): owner and creator as name and handle,
 # tags, subscribers with the count (employees named, a group counted), and a
 # Related page -- linked diffs with their status, the tasks it depends on,
 # subtasks -- in its own read. A row opens that task right here.

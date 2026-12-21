@@ -1,4 +1,4 @@
-# An audio artifact plays from its row (Knots kt-nmbp, the audio half; the
+# An audio artifact plays from its row (Issues iss-nmbp, the audio half; the
 # reference's media artifact renderer): the clip is fetched like a picture,
 # the row shows Play, the length up front ("0:00 / 0:02" for the 1.5 s
 # fixture), and a bar; Play turns into Pause while it plays and the clock

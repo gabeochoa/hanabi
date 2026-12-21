@@ -13,7 +13,7 @@ expect_theme t2 light
 expect_theme t6 dracula+dark
 expect_background lava balanced painted
 expect_text_scale 0.9
-expect_icon_set mm3
+expect_icon_set faces
 
 click_ui sb_settings
 wait_frames 10
@@ -54,7 +54,7 @@ type "icon set"
 wait_frames 8
 click_ui settings_result_0
 wait_frames 8
-expect_icon_set mm3
+expect_icon_set faces
 click_ui settings_icon_set_0
 wait_frames 8
 expect_icon_set normal

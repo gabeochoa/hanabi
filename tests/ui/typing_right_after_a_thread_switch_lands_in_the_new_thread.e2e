@@ -1,5 +1,5 @@
 # Fast typing right after switching threads lands in the NEW thread's
-# composer, not the previous one's (Knots kt-zueu: the reference sent the
+# composer, not the previous one's (Issues iss-zueu: the reference sent the
 # first character to the old thread). Hanabi routes keystrokes typed before
 # the new composer holds the caret to the pane they were typed at
 # (ecs/focus_routing.h); this pins it: the whole word lands in the new

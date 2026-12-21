@@ -36,7 +36,7 @@
 #include "memory_page.h"
 #include "companion_container.h"
 #include "companion_state.h"
-#include "../api/knots_reporter.h"
+#include "../api/issue_reporter.h"
 #include "../api/outbox.h"
 #include "../api/wire_clock.h"
 #include "../settings.h"
@@ -961,7 +961,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // pendingSensitiveBirth): the first message runs under the policy.
     // Exclusive with the reserve above -- a born thread has nothing to add.
     bool newThreadBornSensitive = false;
-    // The New Thread page's optional "Thread name" (Knots kt-2guz). It rides
+    // The New Thread page's optional "Thread name" (Issues iss-2guz). It rides
     // the next create and is cleared only when that create made a thread, so
     // a refused create keeps what was typed for the retry.
     std::string newThreadName;
@@ -978,10 +978,10 @@ struct AppComponent : public afterhours::BaseComponent {
     bool folderPopoverOpen = false;
     bool optionsPopoverOpen = false;
     // The transcript selection the composer's "Add to chat" chip would add
-    // (kt-tlnb): a copy, because the press on the chip drops the selection.
+    // (iss-tlnb): a copy, because the press on the chip drops the selection.
     std::string chatSelection;
     int chatSelectionGrace = 0;
-    // Pins and archives on their way to the server (kt-if8e). The local
+    // Pins and archives on their way to the server (iss-if8e). The local
     // overlay has already moved; this only carries the act to the web app
     // and the session, off the frame. A refusal leaves the local mark and
     // says the server did not take it.
@@ -998,7 +998,7 @@ struct AppComponent : public afterhours::BaseComponent {
     std::map<std::string, std::pair<bool, std::optional<bool>>> archiveWaiting;
     std::vector<OverlayWrite> overlayWrites;
     std::vector<std::tuple<bool, std::string, bool>> overlayWriteQueue;
-    // Pins read back from the web (api/pins_wire.h; kt-if8e): polled every
+    // Pins read back from the web (api/pins_wire.h; iss-if8e): polled every
     // minute. `serverKnown` is what the server has demonstrably seen,
     // `unlanded` the pins this Mac asked for that have not landed (they
     // outrank an answer computed before the gesture, and are retried), and
@@ -1089,7 +1089,7 @@ struct AppComponent : public afterhours::BaseComponent {
         }
     }
     // Link-preview cards (api/link_preview.h; puffin_gaps.md D53): what each
-    // diff / task / knot reference resolved to, the fetches out, and which
+    // diff / task / issue reference resolved to, the fetches out, and which
     // message strips are showing every card. `revision` moves when a card
     // that is drawn changes, so the transcript re-measures.
     struct LinkPreviews {
@@ -1156,7 +1156,7 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string visibility;   // what the control shows
         api::space_manage::Roster roster;
         bool rosterLoaded = false, rosterFailed = false, rosterAsked = false;
-        std::string viewerFbid;
+        std::string viewerPersonId;
         bool viewerAsked = false;
         std::string query, searchedFor;
         std::vector<api::space_manage::Person> people;
@@ -1187,20 +1187,20 @@ struct AppComponent : public afterhours::BaseComponent {
     std::future<std::pair<int, std::string>> captureFuture;  // {code, path-or-detail}
     std::string capturePath, captureApp;
     bool captureRefusedOnce = false;
-    // People's photos (fbid -> a local file, or none), asked for by whoever
+    // People's photos (person_id -> a local file, or none), asked for by whoever
     // draws a person: at most four in flight, each asked once a launch.
     struct PeoplePhotos {
-        std::map<std::string, std::string> ready;  // fbid -> path
+        std::map<std::string, std::string> ready;  // person_id -> path
         std::set<std::string> none;                // asked; no picture (or it failed)
         std::map<std::string, std::future<api::Result<std::string>>> pending;
         std::vector<std::string> wanted;
-        [[nodiscard]] const std::string* path_for(const std::string& fbid) const {
-            const auto it = ready.find(fbid);
+        [[nodiscard]] const std::string* path_for(const std::string& person_id) const {
+            const auto it = ready.find(person_id);
             return it == ready.end() ? nullptr : &it->second;
         }
-        void want(const std::string& fbid) {
-            if (fbid.empty() || ready.count(fbid) || none.count(fbid) || pending.count(fbid)) return;
-            if (std::find(wanted.begin(), wanted.end(), fbid) == wanted.end()) wanted.push_back(fbid);
+        void want(const std::string& person_id) {
+            if (person_id.empty() || ready.count(person_id) || none.count(person_id) || pending.count(person_id)) return;
+            if (std::find(wanted.begin(), wanted.end(), person_id) == wanted.end()) wanted.push_back(person_id);
         }
     };
     PeoplePhotos peoplePhotos;
@@ -1508,7 +1508,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // the tab order.
     int requestSelectTabSlot = 0;
     int requestSelectWorkspaceSlot = 0;
-    // Named workspaces (kt-4m8b Station layout). Synced with the tab strip
+    // Named workspaces (iss-4m8b Station layout). Synced with the tab strip
     // by TabBarSystem; persisted as opaque JSON via Settings.
     model::WorkspaceSwitcher workspaces;
     bool workspacesSeeded = false;
@@ -1547,7 +1547,7 @@ struct AppComponent : public afterhours::BaseComponent {
         }
         if (message.launch.effort.empty()) message.launch.effort = s.get_default_effort();
         // The compaction boundary the person set on the web, so this thread
-        // compacts where theirs do on the web (the reference's kt-ltvd).
+        // compacts where theirs do on the web (the reference's iss-ltvd).
         if (message.launch.autocompactPct == 0) message.launch.autocompactPct = s.get_account_autocompact();
         // The New Thread's Sensitive choice rides this create only, and only
         // while the gate admits; the next New Thread starts Standard again.
@@ -1582,7 +1582,7 @@ struct AppComponent : public afterhours::BaseComponent {
         }
         // The automatic-naming choice, stamped here with the other launch
         // defaults so a change mid-flight cannot retune a create already
-        // asked for (kt-jko9).
+        // asked for (iss-jko9).
         message.auto_name_threads = s.get_auto_name_threads();
         requestKickoff = std::move(message);
     }
@@ -2762,20 +2762,20 @@ struct AppComponent : public afterhours::BaseComponent {
     std::string forkRestoreDraft;
     std::string forkRestoreSessionId;
     std::future<api::Result<api::CreateOutcome>> forkFuture;
-    // `/knot <what needs doing>` (knots_system.h): the request, the filing in
+    // `/issue <what needs doing>` (issue_system.h): the request, the filing in
     // flight, and -- on a refusal -- the command handed back to its composer.
-    std::string requestKnotText;
-    std::string requestKnotSession;
-    int requestKnotPane = 0;
-    bool knotPending = false;
-    std::string knotText;
-    std::string knotSession;
-    int knotPane = 0;
-    std::future<api::Result<api::knots::Filed>> knotFuture;
-    std::string knotRestoreDraft;
-    std::string knotRestoreSessionId;
-    std::string knotError;
-    std::string lastKnotUrl;  // the last knot filed, for scripted tests
+    std::string requestIssueText;
+    std::string requestIssueSession;
+    int requestIssuePane = 0;
+    bool issuePending = false;
+    std::string issueText;
+    std::string issueSession;
+    int issuePane = 0;
+    std::future<api::Result<api::issues::Filed>> issueFuture;
+    std::string issueRestoreDraft;
+    std::string issueRestoreSessionId;
+    std::string issueError;
+    std::string lastIssueUrl;  // the last issue filed, for scripted tests
     // Help > Report a Bug (bug_report_system.h): the sheet, its text, which
     // board, the window capture taken as it opened, and the filing.
     bool showBugReport = false;
@@ -2832,7 +2832,7 @@ struct AppComponent : public afterhours::BaseComponent {
     std::string bugReportError;
     bool bugReportPending = false;
     int bugReportFocusFrames = 0;
-    std::future<api::Result<api::knots::Filed>> bugReportFuture;
+    std::future<api::Result<api::issues::Filed>> bugReportFuture;
 
     std::uint64_t sessionCatalogRevision = 1;
 
@@ -3314,7 +3314,7 @@ struct LayoutComponent : public afterhours::BaseComponent {
     bool sidebarShown = true;
     Rect main;      // transcript / smart-view content (below the tab strip)
     Rect composer;  // chat input strip, pinned at the main pane's floor
-    Rect composerCapsule;  // kt-xuit: detached capsule inside `composer`
+    Rect composerCapsule;  // iss-xuit: detached capsule inside `composer`
 
     // Sidebar collapse model. `collapsed` picks the thin rail width; the
     // animated width is `sidebarAnimWidth`, tweened toward the target each
@@ -3334,7 +3334,7 @@ struct LayoutComponent : public afterhours::BaseComponent {
     // starts at 57; a painted strip keeps 41 and content starts at 61.
     float tabStripHeight = 37.0f;
     float tabStripTabHeight = 37.0f;  // the selected tab; the rest are 33
-    // Station layout (kt-4m8b): two extra rows above the tabs.
+    // Station layout (iss-4m8b): two extra rows above the tabs.
     static constexpr float kStationWorkspaceRowH = 26.0f;
     static constexpr float kStationChipRowH = 26.0f;
     static constexpr float kStationExtraH = kStationWorkspaceRowH + kStationChipRowH;

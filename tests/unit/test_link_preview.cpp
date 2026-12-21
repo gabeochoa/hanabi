@@ -24,19 +24,19 @@ static std::vector<std::string> ids(const std::string& text) {
 static void test_refs() {
     CHECK(ids("Landed D117423523; see T275363905 and D117423523 again.") ==
           (std::vector<std::string>{"D117423523", "T275363905"}));
-    CHECK(ids("Filed kt-lgsh in example/client; it supersedes kt-7kzn.") ==
-          (std::vector<std::string>{"kt-lgsh", "kt-7kzn"}));
+    CHECK(ids("Filed iss-lgsh in hanabi/backend; it supersedes iss-7kzn.") ==
+          (std::vector<std::string>{"iss-lgsh", "iss-7kzn"}));
     CHECK(ids("plain prose with a D and a T").empty());
     CHECK(ids("D123 is too short, T12 too").empty());
     CHECK(ids("D12345678901 is too long").empty());
     CHECK(ids("[D1234567](https://x) and /diff/D1234567").empty());
     CHECK(ids("AD1234567 or D1234567x").empty());
-    CHECK(ids("https://knots.internalmeta.com/example/client/issues/kt-lgsh").empty());
-    CHECK(ids("markt-abcd kt-abcde kt-ABCD kt-ab kt-ab-c").empty());
-    CHECK(ids("(kt-ab12).") == (std::vector<std::string>{"kt-ab12"}));
+    CHECK(ids("https://issues.example.test/hanabi/backend/issues/iss-lgsh").empty());
+    CHECK(ids("miss-abcd iss-abcde iss-ABCD iss-ab iss-ab-c").empty());
+    CHECK(ids("(iss-ab12).") == (std::vector<std::string>{"iss-ab12"}));
     CHECK(lp::refs_in("D1234567")[0].kind == lp::Kind::Diff);
     CHECK(lp::refs_in("T1234567")[0].kind == lp::Kind::Task);
-    CHECK(!lp::may_hold_reference("Nothing Doing Today") && lp::may_hold_reference("see kt-ab12"));
+    CHECK(!lp::may_hold_reference("Nothing Doing Today") && lp::may_hold_reference("see iss-ab12"));
 }
 
 static json field_for(const json& data) {
@@ -50,7 +50,7 @@ static void test_decode() {
                     {"ttl_seconds", 3600},
                     {"common_data",
                      {{"title", "[puffin] Cmd+click opens the web"},
-                      {"url", "https://www.internalfb.com/diff/D117423523"},
+                      {"url", "https://tracker.example.test/D117423523"},
                       {"authorName", "Gabe Ochoa"},
                       {"creationTime", 1790900000}}},
                     {"type_data", {{"status", "NEEDS_REVIEW"}}}};
@@ -67,51 +67,49 @@ static void test_decode() {
     untitled["common_data"]["title"] = "";
     CHECK(!lp::decode(field_for(untitled), d));
     CHECK(!lp::decode(json{{"success", true}, {"data", "not json"}}, d));
-    // The request: the URL is built here, the command is fixed.
+    // The request carries only the kind and id; no host is compiled in.
     const json req = json::parse(lp::request_body(d));
-    CHECK(req["query_text"].get<std::string>().find("getLinkPreview") != std::string::npos);
-    CHECK(json::parse(json::parse(req["variables"].get<std::string>())["params"].get<std::string>())["url"] ==
-          "https://www.internalfb.com/diff/D117423523");
-    CHECK((lp::Ref{lp::Kind::Task, "T275363905"}).url() ==
-          "https://www.internalfb.com/intern/tasks/?t=275363905");
+    CHECK(req["query_text"].get<std::string>().find("link_preview") != std::string::npos);
+    const json params = json::parse(json::parse(req["variables"].get<std::string>())["params"].get<std::string>());
+    CHECK(params["kind"] == "diff" && params["id"] == "D117423523" && !params.contains("url"));
 }
 
-static void test_knot() {
-    const lp::Ref k{lp::Kind::Knot, "kt-lgsh"};
+static void test_issue() {
+    const lp::Ref k{lp::Kind::Issue, "iss-lgsh"};
     const std::string locate =
-        R"({"id":"kt-lgsh","namespace":"example/client","url":"https://knots.internalmeta.com/example/client/issues/kt-lgsh"})";
+        R"({"id":"iss-lgsh","namespace":"hanabi/backend","url":"https://issues.example.test/hanabi/backend/issues/iss-lgsh"})";
     const std::string issue =
-        R"({"id":"kt-lgsh","title":"Render knots as cards in the transcript","status":"in_progress","priority":"1","type":"feature"})";
-    const auto c = lp::decode_knot(locate, issue, k);
-    CHECK(c && c->title == "Render knots as cards in the transcript");
-    CHECK(c && c->url == "https://knots.internalmeta.com/example/client/issues/kt-lgsh");
-    CHECK(c && c->ns == "example/client" && c->issue_type == "feature");
+        R"({"id":"iss-lgsh","title":"Render issues as cards in the transcript","status":"in_progress","priority":"1","type":"feature"})";
+    const auto c = lp::decode_issue(locate, issue, k);
+    CHECK(c && c->title == "Render issues as cards in the transcript");
+    CHECK(c && c->url == "https://issues.example.test/hanabi/backend/issues/iss-lgsh");
+    CHECK(c && c->ns == "hanabi/backend" && c->issue_type == "feature");
     CHECK(c && lp::status_label(*c) == "In Progress" && lp::status_tone(*c) == lp::Tone::Active);
     CHECK(c && lp::priority_label(*c) == "P1" && lp::priority_tone(*c) == lp::Tone::Wrong);
-    CHECK(lp::knot_namespace(locate) == "example/client");
-    CHECK(!lp::decode_knot(locate, R"({"id":"kt-zzzz","title":"x"})", k));
-    CHECK(!lp::decode_knot("{}", R"({"id":"kt-lgsh"})", k));
-    CHECK(lp::knot_get_args(k, "example/client")[2] == "--namespace=example/client");
+    CHECK(lp::issue_namespace(locate) == "hanabi/backend");
+    CHECK(!lp::decode_issue(locate, R"({"id":"iss-zzzz","title":"x"})", k));
+    CHECK(!lp::decode_issue("{}", R"({"id":"iss-lgsh"})", k));
+    CHECK(lp::issue_get_args(k, "hanabi/backend")[2] == "--namespace=hanabi/backend");
 }
 
 static void test_words() {
     CHECK(lp::diff_tone("LANDED") == lp::Tone::Settled && lp::diff_tone("NEEDS_REVISION") == lp::Tone::Wrong);
     CHECK(lp::task_status("no-progress") == "Open" && lp::task_priority("hi-pri") == "High");
-    CHECK(lp::task_priority("unbreak-now") == "UBN!" && lp::task_priority("none").empty());
-    CHECK(lp::knot_priority("7").empty() && lp::knot_priority("p0") == "P0");
+    CHECK(lp::task_priority("unbreak-now") == "Urgent" && lp::task_priority("none").empty());
+    CHECK(lp::issue_priority("7").empty() && lp::issue_priority("p0") == "P0");
     CHECK(lp::age(1000, 1000 + 3 * 86400 + 5) == "3d ago" && lp::age(0, 5).empty());
     lp::Card c;
-    c.kind = lp::Kind::Knot;
-    c.ns = "example/client";
+    c.kind = lp::Kind::Issue;
+    c.ns = "hanabi/backend";
     c.issue_type = "feature";
-    CHECK(lp::footer(c, 0) == "example/client \xc2\xb7 feature");
+    CHECK(lp::footer(c, 0) == "hanabi/backend \xc2\xb7 feature");
     lp::Card t = c;
     t.kind = lp::Kind::Task;
-    CHECK(lp::count_label({c, c}) == "2 knots" && lp::count_label({c, t}) == "2 references" &&
+    CHECK(lp::count_label({c, c}) == "2 issues" && lp::count_label({c, t}) == "2 references" &&
           lp::count_label({t}) == "1 task");
 }
 
-// kt-nede (the reference's b75af242561e): cards under session messages -- the
+// iss-nede (the reference's b75af242561e): cards under session messages -- the
 // reader's own messages as well as replies; tool/system rows never.
 static void test_shows_cards() {
     CHECK(lp::shows_cards(api::Role::User));
@@ -136,7 +134,7 @@ int main() {
     test_shows_cards();
     test_refs();
     test_decode();
-    test_knot();
+    test_issue();
     test_words();
     test_cache();
     if (failures == 0) {

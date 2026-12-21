@@ -331,7 +331,7 @@ say so and I will arrange it, awake and with permission.
 ## Read Puffin's source before you probe its pixels
 
 **Puffin's own Swift source is checked out on this machine:
-`~/kt-ng2w-puffin`** (`Sources/Views/`, `Sources/The journal backend/`). It is the
+`~/iss-ng2w-puffin`** (`Sources/Views/`, `Sources/The journal backend/`). It is the
 authority on every question a screenshot can only be argued about, and it
 answers in minutes:
 
@@ -348,7 +348,7 @@ Use it. The pixels say WHAT; the source says WHY, and only the second one tells
 you whether a difference is a bug in hanabi or a feature hanabi does not have.
 
 **With one rider: the checkout is not the build that shot the references.**
-`BubbleAvatar` in `~/kt-ng2w-puffin` draws `person.fill`; the frozen frames
+`BubbleAvatar` in `~/iss-ng2w-puffin` draws `person.fill`; the frozen frames
 unambiguously show a **G**. So the source is authoritative about *rules* — what
 a fill means, which count goes in a badge, what the real inset is — and NOT
 about what any particular pixel in `ref/` is. When the two disagree, the PNG is
@@ -372,7 +372,7 @@ says which authority is this build's. (feat/vis-pane, FRICTION_LOG
 
 ### ...but the checkout is v0.5.2 and the reference is v0.5.5
 
-`~/kt-ng2w-puffin/VERSION` says **0.5.2**. `ref/01_home.png`'s own footer says
+`~/iss-ng2w-puffin/VERSION` says **0.5.2**. `ref/01_home.png`'s own footer says
 **v0.5.5**, and no newer Puffin source exists on this machine (every `~/kt-*`
 and `~/w/puffin-*` tree with a `VERSION` reads 0.5.2 or older). Three versions
 is enough to move real things, and it has:
@@ -702,7 +702,7 @@ fixture, the same claim `feat/vis-tabs3` declined to make about the tab
 strip's `+`.
 
 **And the reference's button pitch is 24, where the checkout says 20.**
-`FooterMetrics.buttonWidth` in `~/kt-ng2w-puffin` is 20 with a comment saying
+`FooterMetrics.buttonWidth` in `~/iss-ng2w-puffin` is 20 with a comment saying
 it "was 26"; the frozen frame's three glyphs centre on **210 / 234 / 258**,
 which only a 24px slot in a 10px-padded 280px column produces. Another
 instance of the v0.5.2 rider: read the source for the rule, take the constant

@@ -29,7 +29,7 @@ static void test_the_at_must_open_a_word() {
     CHECK(mn::query("@") == std::string());
     CHECK(mn::query("see @todo") == std::string("todo"));
     CHECK(mn::query("see @todo pipeline") == std::string("todo pipeline"));
-    CHECK(!mn::query("gabe@meta.com"));
+    CHECK(!mn::query("person@example.test"));
     CHECK(!mn::query("pay me @ 5pm"));
     CHECK(!mn::query("no mention here"));
     CHECK(!mn::query("@" + std::string(65, 'x')));
@@ -119,9 +119,9 @@ static void test_spaces_follow_threads_and_write_space_ids() {
 
 static void test_automation_born_threads_are_not_offered() {
     auto a = thread("auto", "nightly sweep", 9);
-    a.origin_application = "metamate";
+    a.origin_application = "automation";
     auto mine = thread("mine", "nightly notes", 8);
-    mine.origin_application = "metamate";
+    mine.origin_application = "automation";
     mine.title_is_human = true;  // a person's own Metamate chat
     const std::vector<api::SessionSummary> cat{a, mine};
     const auto none = [](const api::SessionSummary&) { return false; };

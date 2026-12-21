@@ -352,7 +352,7 @@ inline bool in_archived_view(const api::SessionSummary& s) {
 }
 
 // Whether a list update shows an archived thread WAKING: it was not working
-// and now is -- someone pinged it and it started a run (Knots kt-vzgj, the
+// and now is -- someone pinged it and it started a run (Issues iss-vzgj, the
 // owner's ask: "when you ping an archived thread and it starts working, it
 // should unarchive the thread"). A thread archived WHILE it ran is not woken
 // by the same run carrying on: only the edge from not-working to working

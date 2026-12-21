@@ -470,7 +470,7 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             if (app.workspaces.valid(app.workspaces.previousIndex))
                 app.requestSelectWorkspaceSlot = app.workspaces.previousIndex + 1;
             break;
-        case Command::CaptureToKnots:
+        case Command::CaptureIssue:
             // Cmd+Shift+F captures here now, the way the reference has it.
             // Search kept Cmd+Y and its panel kept a menu row; what it lost
             // was a chord two apps disagreed about.

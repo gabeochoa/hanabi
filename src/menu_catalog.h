@@ -19,7 +19,7 @@
 //
 // What isn't here isn't an oversight. New Conversation in New Window, Move
 // Tab to New Window, Close Window, mini windows and terminals need windows
-// this client doesn't have; Chat List, Birdwatch, Chief of Staff and the
+// this client doesn't have; Chat List, Task board, Briefing and the
 // composer lock need their surfaces. A menu item over
 // nothing would be a promise the app can't keep, so those arrive with their
 // commands.
@@ -145,7 +145,7 @@ inline const std::vector<Menu>& menus() {
         out.push_back(std::move(window));
 
         out.push_back({"Help",
-                       {cmd(Command::OpenShortcuts), cmd(Command::CaptureToKnots),
+                       {cmd(Command::OpenShortcuts), cmd(Command::CaptureIssue),
                         cmd(Command::ReportBug)}});
         return out;
     }();
@@ -226,7 +226,7 @@ inline std::string_view purpose_of(Command c) {
         case C::OpenSettings:
         case C::OpenShortcuts:
         case C::ReportBug:
-        case C::CaptureToKnots:
+        case C::CaptureIssue:
             return "App & Help";
         default:
             return "Navigation & View";

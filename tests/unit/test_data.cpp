@@ -883,7 +883,7 @@ static void test_model_menu() {
 
     // Ids are the gateway's own spelling — the tidier "muse-spark-1.2" is a
     // 404, so the suffix has to survive.
-    CHECK(mm::index_of("muse-spark-1.2-internal") < mm::all().size());
+    CHECK(mm::index_of("aurora-spark-1.2") < mm::all().size());
     CHECK(mm::index_of("muse-spark-1.2") == mm::all().size());
 
     CHECK(mm::display_name("claude-sonnet-5") == "Sonnet 5");
@@ -2072,7 +2072,7 @@ static void test_export_transcript_is_the_title_then_every_row_untrimmed() {
     sk.subtitle = "meta-cli";
     ms.push_back(sk);
     api::Message d1 = tc_msg("d1", api::Role::Assistant, "shipped it", api::EventKind::Delivery);
-    d1.subtitle = "gchat";
+    d1.subtitle = "chat";
     ms.push_back(d1);
     ms.push_back(tc_msg("s1", api::Role::System, "Halted by the owner", api::EventKind::Status));
     api::Message un = tc_msg("x1", api::Role::Assistant, "payload", api::EventKind::Unsupported);
@@ -2091,7 +2091,7 @@ static void test_export_transcript_is_the_title_then_every_row_untrimmed() {
         "> **notice** \xe2\x80\x94 the node went away\n\n"
         "*(context compacted)*\n\n"
         "*(skill: meta-cli)*\n\n"
-        "### **Delivered** (gchat)\n\nshipped it\n\n"
+        "### **Delivered** (chat)\n\nshipped it\n\n"
         "*(halted by the owner)*\n\n"
         "> **mystery_event** \xe2\x80\x94 payload\n\n"
         "### **You**\n\nsecond question\n\n"

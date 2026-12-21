@@ -78,7 +78,7 @@ static void active_work_stays_at_sixty_frames_per_second() {
     }
 }
 
-// A thinking turn wakes NO frames of its own (kt-s4vb): the indicator is
+// A thinking turn wakes NO frames of its own (iss-s4vb): the indicator is
 // wall-clock and renders on frames drawn for another reason. Thinking WITH
 // text arriving is streaming, at the display rate.
 static void thinking_does_not_wake_frames() {

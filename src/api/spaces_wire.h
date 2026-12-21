@@ -25,9 +25,9 @@ namespace api::spaces {
 using json = nlohmann::json;
 
 inline constexpr const char* kDoc =
-    "query HanabiViewerMetamateSpaces { viewer_intern_user { metamate_projects(first: 100, "
-    "is_archived: false) { edges { node { id name emoji project_type if_viewer_has_pinned "
-    "viewer_rank visibility sensitivity_mode if_viewer_can_write_to_project_as_admin { id } my_role } } } } }";
+    "query HanabiViewerSpaces { viewer { spaces(first: 100, "
+    "is_archived: false) { edges { node { id name emoji space_type if_viewer_has_pinned "
+    "viewer_rank visibility sensitivity_mode if_viewer_can_administer { id } my_role } } } } }";
 inline constexpr const char* kNamedAgent = "NAMED_AGENT";
 
 struct Space {
@@ -40,11 +40,11 @@ struct Space {
     // never what is allowed; Metamate decides that on every write.
     std::string visibility;   // PUBLIC / PRIVATE, untyped
     std::string sensitivity;  // only "SENSITIVE" is acted on (locks visibility)
-    bool canAdmin = false;    // if_viewer_can_write_to_project_as_admin is non-null
+    bool canAdmin = false;    // if_viewer_can_administer is non-null
     std::string myRole;
 };
 
-// What a mention writes for a Space: `space:<id> ` -- an fbid of 1-64 ASCII
+// What a mention writes for a Space: `space:<id> ` -- an person_id of 1-64 ASCII
 // digits, checked before it is ever put on the wire.
 inline bool valid_id(std::string_view id) {
     if (id.empty() || id.size() > 64) return false;
@@ -102,10 +102,10 @@ inline IndexPage parse_index(const json& data) {
 
 // `data` (inside the route's two envelopes) -> the Spaces, ordered.
 inline std::optional<std::vector<Space>> parse(const json& data) {
-    if (!data.is_object() || !data.contains("viewer_intern_user")) return std::nullopt;
-    const json& viewer = data["viewer_intern_user"];
-    if (!viewer.is_object() || !viewer.contains("metamate_projects")) return std::nullopt;
-    const json& projects = viewer["metamate_projects"];
+    if (!data.is_object() || !data.contains("viewer")) return std::nullopt;
+    const json& viewer = data["viewer"];
+    if (!viewer.is_object() || !viewer.contains("spaces")) return std::nullopt;
+    const json& projects = viewer["spaces"];
     if (!projects.is_object() || !projects.contains("edges") || !projects["edges"].is_array())
         return std::nullopt;
     std::vector<Space> out;
@@ -116,7 +116,7 @@ inline std::optional<std::vector<Space>> parse(const json& data) {
         Space s;
         s.id = n["id"].get<std::string>();
         if (!valid_id(s.id)) continue;
-        if (n.value("project_type", std::string()) == kNamedAgent) continue;
+        if (n.value("space_type", std::string()) == kNamedAgent) continue;
         s.name = n.value("name", std::string());
         s.emoji = n.contains("emoji") && n["emoji"].is_string() ? n["emoji"].get<std::string>() : "";
         s.pinned = n.contains("if_viewer_has_pinned") && n["if_viewer_has_pinned"].is_boolean() &&
@@ -127,8 +127,8 @@ inline std::optional<std::vector<Space>> parse(const json& data) {
         s.sensitivity = n.contains("sensitivity_mode") && n["sensitivity_mode"].is_string()
                             ? n["sensitivity_mode"].get<std::string>()
                             : "";
-        s.canAdmin = n.contains("if_viewer_can_write_to_project_as_admin") &&
-                     n["if_viewer_can_write_to_project_as_admin"].is_object();
+        s.canAdmin = n.contains("if_viewer_can_administer") &&
+                     n["if_viewer_can_administer"].is_object();
         s.myRole = n.contains("my_role") && n["my_role"].is_string() ? n["my_role"].get<std::string>() : "";
         out.push_back(std::move(s));
     }

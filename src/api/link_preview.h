@@ -1,21 +1,21 @@
 #pragma once
 
-// A diff, task or knot named in a message, drawn as a card under it (the
-// reference's LinkPreview / LinkPreviewCardView, kt-ghu5 + kt-lgsh;
+// A diff, task or issue named in a message, drawn as a card under it (the
+// reference's LinkPreview / LinkPreviewCardView, iss-ghu5 + iss-lgsh;
 // puffin_gaps.md D53).
 //
 // WHERE A CARD COMES FROM. Diffs and tasks: the web app's /api/graphql root
-// field `xfb_gchat_powertools_json_config(command: "getLinkPreview")` -- the
+// field `link_preview(command: "getLinkPreview")` -- the
 // same server read GChat PowerTools makes, so the viewer's own entitlement
 // decides what can be shown (a diff they cannot see comes back "not found",
-// and draws no card). Knots: `meta knots.issue locate` (which board the id is
-// on) then `meta knots.issue get`, the CLI the knot filer already runs; the
-// knots service has no web root field. The URL asked about is BUILT here from
+// and draws no card). Issues: `metan issue locate` (which board the id is
+// on) then `metan issue get`, the CLI the issue filer already runs; the
+// issues service has no web root field. The URL asked about is BUILT here from
 // digits matched here, never taken from the message: a link an agent wrote
 // could name any host.
 //
 // WHAT IT DRAWS: the PowerTools card, field for field -- an id row with the
-// id and its badges (a task's or knot's priority before its status), the
+// id and its badges (a task's or issue's priority before its status), the
 // title, then a footer (namespace, type, owner, "Created 3d ago").
 //
 // Pure: text in, text and JSON out. No fetch runs here.
@@ -37,7 +37,7 @@ namespace api::link_preview {
 
 using json = nlohmann::json;
 
-// Which messages draw cards under them (kt-nede, the reference's b75af242561e:
+// Which messages draw cards under them (iss-nede, the reference's b75af242561e:
 // cards under session messages, not only replies). The reader's own messages
 // count -- a diff the reader pasted is the one they most want opened -- while
 // tool and system rows have their own rendering and never carry a strip. The
@@ -46,45 +46,34 @@ inline bool shows_cards(api::Role role) {
     return role == api::Role::User || role == api::Role::Assistant;
 }
 
-enum class Kind { Diff, Task, Knot };
+enum class Kind { Diff, Task, Issue };
 
 inline const char* kind_name(Kind k) {
     switch (k) {
         case Kind::Diff: return "diff";
         case Kind::Task: return "task";
-        case Kind::Knot: return "knot";
+        case Kind::Issue: return "issue";
     }
     return "diff";
 }
 
 struct Ref {
     Kind kind = Kind::Diff;
-    std::string id;  // D117423523, T275363905, kt-lgsh
+    std::string id;  // D117423523, T275363905, iss-lgsh
     bool operator==(const Ref&) const = default;
     bool operator<(const Ref& o) const { return id < o.id; }
 
-    // The URL the server is asked about (never opened as-is for a knot: its
-    // card's url comes from `knots.issue get`).
-    [[nodiscard]] std::string url() const {
-        switch (kind) {
-            case Kind::Diff: return "https://www.internalfb.com/diff/" + id;
-            case Kind::Task: return "https://www.internalfb.com/intern/tasks/?t=" + id.substr(1);
-            case Kind::Knot: return "https://knots.internalmeta.com/";
-        }
-        return {};
-    }
 };
 
 // ---- Finding references ----------------------------------------------------
 
-// One byte pass: a reference needs "D<digit>", "T<digit>" or "kt-". Almost no
+// One byte pass: a reference needs "D<digit>", "T<digit>" or "iss-". Almost no
 // message has one, and this is what keeps the scan off an ordinary turn.
 inline bool may_hold_reference(std::string_view text) {
-    unsigned char older = 0, prev = 0;
+    if (text.find("iss-") != std::string_view::npos) return true;
+    unsigned char prev = 0;
     for (unsigned char c : text) {
         if ((prev == 'D' || prev == 'T') && c >= '0' && c <= '9') return true;
-        if (older == 'k' && prev == 't' && c == '-') return true;
-        older = prev;
         prev = c;
     }
     return false;
@@ -97,7 +86,7 @@ inline bool word(unsigned char c) { return std::isalnum(c) != 0 || c == '_'; }
 // Every distinct reference in `text`, in the order first written.
 //   D + 4..10 digits, T + 4..15 digits: a whole word, not after `[` (already
 //   markdown) or `/` (inside a path or URL).
-//   kt- + 4 lower-case letters or digits: not after `/`, `-`, `[` or a word
+//   iss- + 4 lower-case letters or digits: not after `/`, `-`, `[` or a word
 //   character, and not followed by a word character or `-`.
 inline std::vector<Ref> refs_in(std::string_view text) {
     std::vector<Ref> out;
@@ -121,18 +110,18 @@ inline std::vector<Ref> refs_in(std::string_view text) {
             i = j > i ? j - 1 : i;
             continue;
         }
-        if (c == 'k' && i + 7 <= n && text.substr(i, 3) == "kt-" && !detail::word(before) &&
+        if (c == 'i' && i + 8 <= n && text.substr(i, 4) == "iss-" && !detail::word(before) &&
             before != '/' && before != '-' && before != '[') {
             bool ok = true;
-            for (std::size_t k = i + 3; k < i + 7; ++k) {
+            for (std::size_t k = i + 4; k < i + 8; ++k) {
                 const unsigned char d = static_cast<unsigned char>(text[k]);
                 if (!((d >= 'a' && d <= 'z') || (d >= '0' && d <= '9'))) ok = false;
             }
-            if (ok && i + 7 < n) {
-                const unsigned char after = static_cast<unsigned char>(text[i + 7]);
+            if (ok && i + 8 < n) {
+                const unsigned char after = static_cast<unsigned char>(text[i + 8]);
                 if (detail::word(after) || after == '-') ok = false;
             }
-            if (ok) add(Kind::Knot, std::string(text.substr(i, 7)));
+            if (ok) add(Kind::Issue, std::string(text.substr(i, 8)));
         }
     }
     return out;
@@ -150,9 +139,9 @@ struct Card {
     std::string owner;
     std::int64_t created_unix = 0;
     std::string status;    // the server's own word
-    std::string priority;  // tasks and knots
-    std::string ns;        // knots: the board
-    std::string issue_type;  // knots: bug / feature / task
+    std::string priority;  // tasks and issues
+    std::string ns;        // issues: the board
+    std::string issue_type;  // issues: bug / feature / task
     bool operator==(const Card&) const = default;
 };
 
@@ -228,7 +217,7 @@ inline std::string task_priority(std::string_view raw) {
     const std::string v = detail::lower_spaced(raw);
     using detail::has;
     if (v == "none") return {};
-    if (has(v, "unbreak") || v == "p0") return "UBN!";
+    if (has(v, "unbreak") || v == "p0") return "Urgent";
     if (v == "p1" || has(v, "high") || has(v, "hi pri")) return "High";
     if (v == "p2" || has(v, "mid") || has(v, "medium")) return "Mid";
     if (v == "p3" || has(v, "low") || has(v, "lo pri")) return "Low";
@@ -243,16 +232,16 @@ inline Tone task_priority_tone(std::string_view raw) {
     if (v == "p2" || has(v, "mid") || has(v, "medium")) return Tone::Active;
     return Tone::Quiet;
 }
-inline std::string knot_status(std::string_view raw) { return detail::title_words(raw); }
-inline Tone knot_tone(std::string_view raw) {
+inline std::string issue_status(std::string_view raw) { return detail::title_words(raw); }
+inline Tone issue_tone(std::string_view raw) {
     const std::string v = detail::lower_spaced(raw);
     if (v == "closed" || v == "done" || v == "resolved") return Tone::Settled;
     if (v == "blocked") return Tone::Wrong;
     if (v == "open" || detail::has(v, "in progress") || v == "review") return Tone::Active;
     return Tone::Quiet;
 }
-// Knots priorities are 0 (highest) to 4, written as a number.
-inline std::string knot_priority(std::string_view raw) {
+// Issues priorities are 0 (highest) to 4, written as a number.
+inline std::string issue_priority(std::string_view raw) {
     std::string v = detail::lower_spaced(raw);
     while (!v.empty() && v.front() == ' ') v.erase(v.begin());
     while (!v.empty() && v.back() == ' ') v.pop_back();
@@ -260,8 +249,8 @@ inline std::string knot_priority(std::string_view raw) {
     if (v.size() != 1 || v[0] < '0' || v[0] > '4') return {};
     return std::string("P") + v[0];
 }
-inline Tone knot_priority_tone(std::string_view raw) {
-    const std::string p = knot_priority(raw);
+inline Tone issue_priority_tone(std::string_view raw) {
+    const std::string p = issue_priority(raw);
     if (p == "P0" || p == "P1") return Tone::Wrong;
     if (p == "P2") return Tone::Active;
     return Tone::Quiet;
@@ -272,7 +261,7 @@ inline std::string status_label(const Card& c) {
     switch (c.kind) {
         case Kind::Diff: return diff_status(c.status);
         case Kind::Task: return task_status(c.status);
-        case Kind::Knot: return knot_status(c.status);
+        case Kind::Issue: return issue_status(c.status);
     }
     return {};
 }
@@ -280,16 +269,16 @@ inline Tone status_tone(const Card& c) {
     switch (c.kind) {
         case Kind::Diff: return diff_tone(c.status);
         case Kind::Task: return task_tone(c.status);
-        case Kind::Knot: return knot_tone(c.status);
+        case Kind::Issue: return issue_tone(c.status);
     }
     return Tone::Quiet;
 }
 inline std::string priority_label(const Card& c) {
     if (c.priority.empty()) return {};
-    return c.kind == Kind::Knot ? knot_priority(c.priority) : task_priority(c.priority);
+    return c.kind == Kind::Issue ? issue_priority(c.priority) : task_priority(c.priority);
 }
 inline Tone priority_tone(const Card& c) {
-    return c.kind == Kind::Knot ? knot_priority_tone(c.priority) : task_priority_tone(c.priority);
+    return c.kind == Kind::Issue ? issue_priority_tone(c.priority) : task_priority_tone(c.priority);
 }
 
 // "Created 3d ago"'s second half.
@@ -302,7 +291,7 @@ inline std::string age(std::int64_t created_unix, std::int64_t now) {
     return std::to_string(e / 86400) + "d ago";
 }
 
-// "example/client · feature · Gabe Ochoa · Created 3d ago", whichever parts
+// "hanabi/backend · feature · Gabe Ochoa · Created 3d ago", whichever parts
 // are known ("" when none).
 inline std::string footer(const Card& c, std::int64_t now) {
     std::vector<std::string> parts;
@@ -318,7 +307,7 @@ inline std::string footer(const Card& c, std::int64_t now) {
     return out;
 }
 
-// "13 diffs", "4 tasks", "2 knots", "13 references" when mixed.
+// "13 diffs", "4 tasks", "2 issues", "13 references" when mixed.
 inline std::string count_label(const std::vector<Card>& cards) {
     std::set<Kind> kinds;
     for (const auto& c : cards) kinds.insert(c.kind);
@@ -328,7 +317,7 @@ inline std::string count_label(const std::vector<Card>& cards) {
         switch (*kinds.begin()) {
             case Kind::Diff: noun = one ? "diff" : "diffs"; break;
             case Kind::Task: noun = one ? "task" : "tasks"; break;
-            case Kind::Knot: noun = one ? "knot" : "knots"; break;
+            case Kind::Issue: noun = one ? "issue" : "issues"; break;
         }
     }
     return std::to_string(cards.size()) + " " + noun;
@@ -338,13 +327,13 @@ inline std::string count_label(const std::vector<Card>& cards) {
 
 inline constexpr const char* kDocument =
     "query HanabiLinkPreview($params: String!) { "
-    "xfb_gchat_powertools_json_config(command: \"getLinkPreview\", params: $params) "
+    "link_preview(command: \"getLinkPreview\", params: $params) "
     "{ success data error } }";
 
 // The web app's /api/graphql body: the command is fixed in the document and
 // only the URL travels, as a variable.
 inline std::string request_body(const Ref& r) {
-    const std::string params = json{{"url", r.url()}}.dump();
+    const std::string params = json{{"kind", kind_name(r.kind)}, {"id", r.id}}.dump();
     return json{{"query_text", kDocument}, {"variables", json{{"params", params}}.dump()}}.dump();
 }
 
@@ -367,8 +356,8 @@ inline std::optional<Card> decode(const json& field, const Ref& r) {
     c.kind = r.kind;
     c.id = r.id;
     c.title = title;
-    c.url = common.contains("url") && common["url"].is_string() ? common["url"].get<std::string>()
-                                                                 : r.url();
+    c.url = common.contains("url") && common["url"].is_string()
+                ? common["url"].get<std::string>() : std::string();
     if (common.contains("authorName") && common["authorName"].is_string())
         c.owner = common["authorName"].get<std::string>();
     if (common.contains("creationTime") && common["creationTime"].is_number())
@@ -390,35 +379,34 @@ inline int ttl_seconds(const json& field, int fallback) {
     return fallback;
 }
 
-// The CLI argv for a knot.
-inline std::vector<std::string> knot_locate_args(const Ref& r) {
-    return {"knots.issue", "locate", "--id=" + r.id, "--output=json"};
+// The CLI argv for an issue.
+inline std::vector<std::string> issue_locate_args(const Ref& r) {
+    return {"issue", "locate", "--id=" + r.id, "--output=json"};
 }
-inline std::vector<std::string> knot_get_args(const Ref& r, const std::string& ns) {
-    return {"knots.issue", "get", "--namespace=" + ns, "--id=" + r.id,
+inline std::vector<std::string> issue_get_args(const Ref& r, const std::string& ns) {
+    return {"issue", "get", "--namespace=" + ns, "--id=" + r.id,
             "--columns=id,title,status,priority,type,url", "--output=json"};
 }
-inline std::string knot_namespace(const std::string& locateOut) {
+inline std::string issue_namespace(const std::string& locateOut) {
     const json j = json::parse(locateOut, nullptr, false);
     if (!j.is_object() || !j.contains("namespace") || !j["namespace"].is_string()) return {};
     return j["namespace"].get<std::string>();
 }
 // `locate` (where) + `get` (what) -> a card, or nullopt.
-inline std::optional<Card> decode_knot(const std::string& locateOut, const std::string& issueOut,
+inline std::optional<Card> decode_issue(const std::string& locateOut, const std::string& issueOut,
                                        const Ref& r) {
-    if (r.kind != Kind::Knot) return std::nullopt;
+    if (r.kind != Kind::Issue) return std::nullopt;
     const json place = json::parse(locateOut, nullptr, false);
     const json f = json::parse(issueOut, nullptr, false);
     if (!place.is_object() || !f.is_object()) return std::nullopt;
     const std::string title = f.value("title", std::string());
     if (title.empty() || f.value("id", r.id) != r.id) return std::nullopt;
     Card c;
-    c.kind = Kind::Knot;
+    c.kind = Kind::Issue;
     c.id = r.id;
     c.title = title;
     if (f.contains("url") && f["url"].is_string()) c.url = f["url"].get<std::string>();
     else if (place.contains("url") && place["url"].is_string()) c.url = place["url"].get<std::string>();
-    else c.url = r.url();
     if (f.contains("status") && f["status"].is_string()) c.status = f["status"].get<std::string>();
     if (f.contains("priority")) {
         if (f["priority"].is_string()) c.priority = f["priority"].get<std::string>();
@@ -433,7 +421,7 @@ inline std::optional<Card> decode_knot(const std::string& locateOut, const std::
 
 inline constexpr int kFailureTtl = 600;     // a blip, not a verdict
 inline constexpr int kFallbackTtl = 3600;   // when the reply names none
-inline constexpr int kKnotTtl = 900;
+inline constexpr int kIssueTtl = 900;
 inline constexpr std::size_t kFetchesPerPass = 8;
 inline constexpr std::size_t kRowsScanned = 200;
 

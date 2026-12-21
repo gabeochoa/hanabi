@@ -41,7 +41,7 @@ int main() {
         child.parent_id = "p";
         CHECK(!rail::shows(child, false));
         api::SessionSummary bot = s;
-        bot.origin_application = "metamate";
+        bot.origin_application = "automation";
         bot.title_is_human = false;
         CHECK(api::is_automation_born(bot));
         CHECK(!rail::shows(bot, false));

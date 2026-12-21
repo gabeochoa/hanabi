@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "../../src/api/knots_runner.h"
+#include "../../src/api/issue_runner.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \
@@ -18,7 +18,7 @@ static int failures = 0;
         }                                                         \
     } while (0)
 
-namespace kn = api::knots;
+namespace kn = api::issues;
 
 static kn::Context ctx() {
     kn::Context c;
@@ -44,7 +44,7 @@ static void test_capture_splits_and_carries_overflow() {
     CHECK(big && big->title.size() == 500 && big->detail.size() == 100);
 }
 
-static void test_a_thread_knot_carries_both_link_spellings() {
+static void test_a_thread_issue_carries_both_link_spellings() {
     const auto c = ctx();
     const std::string d = kn::description("detail", c);
     CHECK(d.find("Session: sess-42") != std::string::npos);
@@ -53,7 +53,7 @@ static void test_a_thread_knot_carries_both_link_spellings() {
     const auto meta = nlohmann::json::parse(kn::metadata(c, kn::Board::App));
     CHECK(meta["sessionId"] == "sess-42" && meta["source"] == "hanabi-in-app");
     const auto args = kn::create_args("ns/x", "t", d, kn::metadata(c, kn::Board::App), kn::labels(c));
-    CHECK(args[0] == "knots.issue" && args[1] == "create");
+    CHECK(args[0] == "issue" && args[1] == "create");
     CHECK(arg_after(args, "--type") == "task" && arg_after(args, "--namespace") == "ns/x");
     CHECK(arg_after(args, "--label").find("triage:untriaged") != std::string::npos);
 }
@@ -61,44 +61,44 @@ static void test_a_thread_knot_carries_both_link_spellings() {
 static void test_filing_through_the_mock_runner() {
     kn::runner_override() = kn::MockRunner::run;
     kn::MockRunner::calls().clear();
-    unsetenv("HANABI_MOCK_KNOTS");
+    unsetenv("HANABI_MOCK_ISSUES");
     auto r = kn::file("the sidebar flickers\nwhen resizing", ctx(), kn::Board::App);
-    CHECK(r.ok && r.value.id == "kt-mock1");
-    CHECK(r.value.url.find("/gabeochoa/manager/issues/kt-mock1") != std::string::npos);
+    CHECK(r.ok && r.value.id == "iss-mock1");
+    CHECK(r.value.url.find("/hanabi/app/issues/iss-mock1") != std::string::npos);
     CHECK(kn::MockRunner::calls().size() == 1);
 
     // A membership refusal joins once and retries.
     kn::MockRunner::calls().clear();
-    setenv("HANABI_MOCK_KNOTS", "member", 1);
+    setenv("HANABI_MOCK_ISSUES", "member", 1);
     r = kn::file("x", ctx(), kn::Board::Backend);
     CHECK(r.ok && kn::MockRunner::calls().size() == 3);
     CHECK(kn::MockRunner::calls()[1][1] == "join");
-    CHECK(arg_after(kn::MockRunner::calls()[2], "--namespace") == "example/client");
+    CHECK(arg_after(kn::MockRunner::calls()[2], "--namespace") == "hanabi/backend");
 
-    // A join that does not help says so; a failure says Knots refused it.
+    // A join that does not help says so; a failure says Issues refused it.
     kn::MockRunner::calls().clear();
-    setenv("HANABI_MOCK_KNOTS", "member-stuck", 1);
+    setenv("HANABI_MOCK_ISSUES", "member-stuck", 1);
     r = kn::file("x", ctx(), kn::Board::App);
     CHECK(!r.ok && r.error.find("joining it was refused") != std::string::npos);
     kn::MockRunner::calls().clear();
-    setenv("HANABI_MOCK_KNOTS", "fail", 1);
+    setenv("HANABI_MOCK_ISSUES", "fail", 1);
     r = kn::file("x", ctx(), kn::Board::App);
-    CHECK(!r.ok && r.error.rfind("Knots refused it:", 0) == 0);
+    CHECK(!r.ok && r.error.rfind("Issues refused it:", 0) == 0);
     CHECK(!kn::file("   ", ctx(), kn::Board::App).ok);
-    unsetenv("HANABI_MOCK_KNOTS");
+    unsetenv("HANABI_MOCK_ISSUES");
     kn::runner_override() = nullptr;
 }
 
 static void test_the_real_runner_never_spawns_in_a_test_build() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-    const auto r = kn::run_real({"knots.namespace", "list"});
+    const auto r = kn::run_real({"board", "list"});
     CHECK(!r.spawned);
 #endif
 }
 
 int main() {
     test_capture_splits_and_carries_overflow();
-    test_a_thread_knot_carries_both_link_spellings();
+    test_a_thread_issue_carries_both_link_spellings();
     test_filing_through_the_mock_runner();
     test_the_real_runner_never_spawns_in_a_test_build();
     if (failures == 0) {

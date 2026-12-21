@@ -76,7 +76,7 @@ struct FrameSignals {
     bool animation = false;
     bool streaming = false;
     bool thinking = false;  // retained vocabulary; no producer sets it --
-                               // thinking never wakes a frame (kt-s4vb)
+                               // thinking never wakes a frame (iss-s4vb)
     bool scrolling = false;
     bool dragging = false;
     bool caret = false;
@@ -272,7 +272,7 @@ class FrameActivityPolicy {
         // still gets Active above it, and a caret or timer beside it
         // gets this rather than the slower Periodic.
         if (s.backdrop) return FrameCadence::Backdrop;
-        // THINKING sets no cadence (kt-s4vb): the indicator is wall-clock
+        // THINKING sets no cadence (iss-s4vb): the indicator is wall-clock
         // and renders on frames drawn for another reason. Text arriving is
         // `streaming`, and stays at the display rate.
         if (s.caret || s.timer || s.pending_future)

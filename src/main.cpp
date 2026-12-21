@@ -85,7 +85,7 @@
 #include "ecs/bug_report_open.h"
 #include "ecs/companion_open.h"
 #include "ecs/pane_state.h"
-#include "api/knots_runner.h"
+#include "api/issue_runner.h"
 #include "ecs/e2e_unit.h"
 #include "ui/accessibility.h"
 // The systems, by factory rather than by header. This file decides the order
@@ -446,15 +446,15 @@ static void setup_app_state() {
         }
     }
     app.backend_label = app.client ? app.client->backend_label() : "none";
-    // The Knots filer runs the real CLI only against a real backend in a
+    // The Issues filer runs the real CLI only against a real backend in a
     // shipping build. The mock backend and every scripted run file into a
-    // fake (api/knots_runner.h) -- a real run would file a real issue under
+    // fake (api/issue_runner.h) -- a real run would file a real issue under
     // a real name.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-    api::knots::runner_override() = api::knots::MockRunner::run;
+    api::issues::runner_override() = api::issues::MockRunner::run;
 #else
     if (app.backend_label == "mock" || app.backend_label == "unavailable")
-        api::knots::runner_override() = api::knots::MockRunner::run;
+        api::issues::runner_override() = api::issues::MockRunner::run;
 #endif
     app.trackerBaseUrl = cfg.tracker_base_url;  // empty => ids stay prose
     app.codeBaseUrl = cfg.code_base_url;
@@ -753,7 +753,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(ecs::make_loader_system());
     sm.register_update_system(ecs::make_artifact_fetch_system());
     sm.register_update_system(ecs::make_memory_system());
-    sm.register_update_system(ecs::make_knots_system());
+    sm.register_update_system(ecs::make_issue_system());
     sm.register_update_system(ecs::make_layout_system());
 
     // Ahead of every UI-creating system: a rotation lands the new palette
@@ -1309,11 +1309,11 @@ static void post_frame_work() {
                 native_set_run_music(Settings::get().get_run_music() && runWorks &&
                                      hanabi::os_app_active());
             }
-            // The MM3 face says what the catalog adds up to (ui/mm3_menubar.h);
+            // The Faces face says what the catalog adds up to (ui/face_menubar.h);
             // an unreadable catalog outranks its rows.
-            menubar_set_mm3_mood(needsYou, working,
+            menubar_set_faces_mood(needsYou, working,
                                  app.listState == ecs::LoadState::Error || app.showAuth);
-            menubar_set_mm3(Settings::get().get_icon_set() == "mm3");
+            menubar_set_faces(Settings::get().get_icon_set() == "faces");
 
             if (app.backend_label != "mock" && app.backend_label != "none") {
                 // The catalog itself is cached by revision and sensitive set;
@@ -1875,9 +1875,9 @@ static void app_frame_body() {
     float dt = afterhours::graphics::get_frame_time();
     if (framePolicy.started()) {
         dt = static_cast<float>(nowUs - framePolicy.last_frame_us()) / 1000000.0f;
-        // The MM3 faces keep real time across a frame gap the cap would
+        // The Faces faces keep real time across a frame gap the cap would
         // shorten (a 4.5 s rest is one gap).
-        hanabi::status_mark::mm3_motion().clock += std::max(0.0f, dt - 0.1f);
+        hanabi::status_mark::faces_motion().clock += std::max(0.0f, dt - 0.1f);
         dt = std::min(dt, 0.1f);
     }
     framePolicy.rendered(nowUs);
@@ -3253,7 +3253,7 @@ static void run_idle_timing(afterhours::SystemManager& sm) {
         float dt = 1.0f / 120.0f;
         if (policy.started()) {
             dt = static_cast<float>(nowUs - policy.last_frame_us()) / 1000000.0f;
-            hanabi::status_mark::mm3_motion().clock += std::max(0.0f, dt - 0.1f);
+            hanabi::status_mark::faces_motion().clock += std::max(0.0f, dt - 0.1f);
             dt = std::min(dt, 0.1f);
         }
         policy.rendered(nowUs);

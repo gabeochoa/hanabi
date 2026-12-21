@@ -1,4 +1,4 @@
-# Mark up a staged picture before it goes (Knots kt-cimg; the reference's
+# Mark up a staged picture before it goes (Issues iss-cimg; the reference's
 # markup canvas): clicking the staged picture's thumbnail opens the sheet;
 # a drag draws an arrow, Box switches the tool, Undo drops the newest mark;
 # Done burns the marks into a new PNG at full resolution and the staged file

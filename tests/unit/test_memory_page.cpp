@@ -81,7 +81,7 @@ static void test_create_adds_the_file_and_opens_it() {
 static void test_a_refusal_a_retry_cannot_fix_says_what_to_do() {
     using api::memory::Failure;
     using api::memory::classify_write;
-    CHECK(classify_write("no data.memex_memory_write (msl\\memex\\VersionConflict: memory was modified)") ==
+    CHECK(classify_write("no data.memory_write (VersionConflict: memory was modified)") ==
           Failure::VersionConflict);
     CHECK(classify_write("no data.x (expected version v1 but found v2)") == Failure::VersionConflict);
     CHECK(classify_write("no data.x (MemoryAlreadyExists: notes.md)") == Failure::AlreadyExists);

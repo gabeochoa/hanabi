@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <set>
 
-#include "../../src/ui/mm3_menubar.h"
+#include "../../src/ui/face_menubar.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \
@@ -12,8 +12,8 @@ static int failures = 0;
         }                                                         \
     } while (0)
 
-namespace mb = hanabi::mm3::menubar;
-namespace m = hanabi::mm3;
+namespace mb = hanabi::faces::menubar;
+namespace m = hanabi::faces;
 
 int main() {
     // The owner's map, and the connection outranks the rows.

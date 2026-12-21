@@ -257,7 +257,7 @@ struct IndexDoc {
     bool content = false;  // real message lines, not a preview alone
     bool has_link = false;
     bool has_diff = false;
-    bool has_knot = false;
+    bool has_issue = false;
     bool has_code = false;
     bool has_status = false;
     std::size_t bytes = 0;
@@ -274,15 +274,15 @@ inline bool looks_like_diff(std::string_view s) {
     }
     return false;
 }
-inline bool looks_like_knot(std::string_view s) {
+inline bool looks_like_issue(std::string_view s) {
     const std::string low = sidebar_query::lowered_str(s);
-    for (std::size_t at = low.find("kt-"); at != std::string::npos;
-         at = low.find("kt-", at + 1)) {
-        std::size_t j = at + 3;
+    for (std::size_t at = low.find("iss-"); at != std::string::npos;
+         at = low.find("iss-", at + 1)) {
+        std::size_t j = at + 4;
         while (j < low.size() &&
                ((low[j] >= 'a' && low[j] <= 'z') || (low[j] >= '0' && low[j] <= '9')))
             ++j;
-        if (j - at - 3 >= 4) return true;
+        if (j - at - 4 >= 4) return true;
     }
     return false;
 }
@@ -355,7 +355,7 @@ class MessageIndex {
                 find_ci(line.text, "https://") != std::string_view::npos)
                 doc.has_link = true;
             if (!doc.has_diff && looks_like_diff(line.text)) doc.has_diff = true;
-            if (!doc.has_knot && looks_like_knot(line.text)) doc.has_knot = true;
+            if (!doc.has_issue && looks_like_issue(line.text)) doc.has_issue = true;
             if (line.text.find('`') != std::string::npos) doc.has_code = true;
             found.clear();
             append_tokens_flagged(line.text, found);

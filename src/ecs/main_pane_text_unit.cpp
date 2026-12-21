@@ -800,7 +800,7 @@ float MainPaneSystem::bubble_height(const api::Message& m, float paneWidth, bool
         // messages (sync==None) add nothing. Mirrors render_bubble.
         const float authorH = (!m.author_name.empty() || !m.author_id.empty())
                                   ? kAuthorH + kAuthorGap : 0.0f;
-        // Link-preview cards under the reader's own message too (kt-nede):
+        // Link-preview cards under the reader's own message too (iss-nede):
         // the strip is a child of the bubble, so its height is inside the
         // bubble's own pads. Mirrors render_bubble's user path.
         AppComponent* app = app_singleton();
@@ -1860,7 +1860,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
                                                   : hanabi::syntax::scan(slang, cl, sstate);
         if (!runs.empty())
             cfg = cfg.with_styled_label(code_spans(shown, runs, &audit));
-        // A code line is selectable like a prose line (kt-pgws: the
+        // A code line is selectable like a prose line (iss-pgws: the
         // reference quotes code into chat, and Hanabi's existing chip
         // can too once the line itself is selectable). The
         // drag-select machinery (text_select) keys off the element, and
@@ -2156,7 +2156,7 @@ void MainPaneSystem::render_md_image(UIContext<InputAction>& ctx, Entity& parent
                 })
                 .with_debug_name("md_image"));
         // A click opens the picture in the app's own viewer, full size,
-        // not the browser (the reference's D123319957, kt-5uml) -- the
+        // not the browser (the reference's D123319957, iss-5uml) -- the
         // same viewer an artifact picture opens in.
         img.ent().addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
         if (img.ent().get<afterhours::ui::HasClickListener>().down) {
@@ -2313,7 +2313,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
         if (is_code_fence(line)) {
             const std::string lang = fence_lang(line);
             // ```chart: drawn as a chart when it is closed and parses
-            // (kt-exwb); otherwise its source, under the reason.
+            // (iss-exwb); otherwise its source, under the reason.
             std::string chartReason;
             if (hanabi::chart::is_chart_lang(lang)) {
                 std::string src;

@@ -356,7 +356,7 @@ int main() {
     api::StreamSink creation_sink;
     // Automatic naming off for this kickoff: the local server asserts the
     // prompt-slice title on the create, which is the off path's contract
-    // (kt-jko9); the attachment route this test guards is unchanged.
+    // (iss-jko9); the attachment route this test guards is unchanged.
     auto kickoff = api::attachments::outgoing("start with evidence", {markdown.value});
     kickoff.auto_name_threads = false;
     const auto created = client.create_with_message(kickoff, creation_sink);

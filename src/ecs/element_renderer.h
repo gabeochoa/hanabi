@@ -3931,11 +3931,10 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                             std::all_of(
                                 text.begin() + 1, text.end(),
                                 [](char ch) { return ch >= '0' && ch <= '9'; }))
-                            href =
-                                text[0] == 'D'
-                                    ? "https://www.internalfb.com/diff/" + text
-                                    : "https://www.internalfb.com/tasks/" +
-                                          text;
+                            href = h_.tracker_base.empty()
+                                       ? ""
+                                       : h_.tracker_base +
+                                             (h_.tracker_base.back() == '/' ? "" : "/") + text;
                         if (!href.empty())
                             link_text(text, href, widths[c] - 16, {cell, 6, 8},
                                       ground, s);
@@ -4990,7 +4989,7 @@ inline float Renderer::live_kind(const el::Planned& p, float w, Place at,
         return "";
     };
     std::string type = p.node.type.substr(5);
-    std::string id = get({"id", "number", "unixname"});
+    std::string id = get({"id", "number", "handle"});
     if (type == "Diff" && !id.empty() && id[0] >= '0' && id[0] <= '9')
         id = "D" + id;
     if (type == "Task" && !id.empty() && id[0] >= '0' && id[0] <= '9')
@@ -5023,10 +5022,8 @@ inline float Renderer::live_kind(const el::Planned& p, float w, Place at,
     }
     std::string url = get({"url", "href", "permalink"});
     if (url.empty()) {
-        if (type == "Diff")
-            url = "https://www.internalfb.com/diff/" + id;
-        else if (type == "Task")
-            url = "https://www.internalfb.com/tasks/" + id;
+        if ((type == "Diff" || type == "Task") && !h_.tracker_base.empty() && !id.empty())
+            url = h_.tracker_base + (h_.tracker_base.back() == '/' ? "" : "/") + id;
         else if (type == "Session" && !h_.origin.empty())
             url = h_.origin + "/" + el::field_string(fields, "id");
         else if (type == "Artifact")
@@ -5204,7 +5201,7 @@ inline float Renderer::piece(const el::Planned& p, float w, Place at,
         t == "std/Toggle" || t == "std/Toolbar")
         return layout_kind(p, w, at, ground, dim);
     if (t == "std/ItemList") return list_kind(p, w, at, ground, dim);
-    if (t == "std/Query" || t.rfind("meta/", 0) == 0)
+    if (t == "std/Query" || t.rfind("app/", 0) == 0)
         return live_kind(p, w, at, ground, dim);
     return small_kind(p, w, at, ground, dim);
 }

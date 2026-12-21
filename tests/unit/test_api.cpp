@@ -305,7 +305,7 @@ static void test_attachment_caps_say_why() {
     std::filesystem::remove(over, ec);
 }
 
-// An archived thread wakes when it goes from not working to working (kt-vzgj).
+// An archived thread wakes when it goes from not working to working (iss-vzgj).
 static void test_an_archived_thread_wakes_when_it_starts_working() {
     std::printf("test_an_archived_thread_wakes_when_it_starts_working\n");
     api::SessionSummary before, after;

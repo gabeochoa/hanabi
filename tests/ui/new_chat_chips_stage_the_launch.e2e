@@ -3,7 +3,7 @@
 # the setup, and the model panel's Harness submenu names a kind the models
 # reply offers. Creation is what proves the choices weren't decoration.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","session_grouping":"folder"}
-# env: HANABI_TEST_OVERLAY=composer HANABI_MOCK_WEB_FOLDERS=1 HANABI_MOCK_HARNESSES=codex_faas,pi
+# env: HANABI_TEST_OVERLAY=composer HANABI_MOCK_WEB_FOLDERS=1 HANABI_MOCK_HARNESSES=codex_container,pi
 
 wait_frames 20
 expect_text "Only you"
@@ -27,8 +27,8 @@ click_ui composer_model
 wait_frames 10
 click_ui harness_section
 wait_frames 8
-expect_text "Codex (FaaS)  ·  Experimental"
-click_ui harness_row_codex_faas
+expect_text "Codex (container)  ·  Experimental"
+click_ui harness_row_codex_container
 wait_frames 8
 key ESCAPE
 wait_frames 8

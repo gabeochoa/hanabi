@@ -9,13 +9,13 @@
 //
 // THE WIRE. POST http://<journal host>/api/graphql with the same
 // `hanabi_credential` cookie the inbox-state route takes (a CAT for
-// XInternNestGraphQLThriftController), body
+// the companion GraphQL route), body
 //   {"query_text": <document>, "variables": <variables as a JSON STRING>}
 // -- a string, not an object, because one reading of the route refuses an
 // object and the string satisfies both. The answer is two envelopes deep:
 //   {"success": true, "result": {"data": {<field>: {...}}, "errors": [...]}}
 //
-// THE NAMESPACE. Personal memory is usecase `metamate_personal` (the server
+// THE NAMESPACE. Personal memory is usecase `personal` (the server
 // picks the root namespace for the viewer); a folder is a `sub_namespace`
 // path, "" for the root. A file is a key with no '/' in it. Writes say
 // CREATE_ONLY for a new file and UPDATE_ONLY with the version that was read
@@ -39,19 +39,19 @@ namespace api::memory {
 
 using json = nlohmann::json;
 
-inline constexpr const char* kUsecase = "metamate_personal";
+inline constexpr const char* kUsecase = "personal";
 inline constexpr std::size_t kMaxBytes = 256 * 1024;
 inline constexpr const char* kRoute = "/api/graphql";
 
 inline constexpr const char* kListDoc =
-    "query HanabiMemoryDirectory($input: MemexListMemoryNamespaceInput!) { "
-    "memex_memory_namespace(input: $input) { usecase root_namespace sub_namespace "
+    "query HanabiMemoryDirectory($input: ListMemoryNamespaceInput!) { "
+    "memory_namespace(input: $input) { usecase root_namespace sub_namespace "
     "memories { key content_length updated_at is_link } sub_namespaces next_cursor } }";
 inline constexpr const char* kReadDoc =
-    "query HanabiMemoryFile($input: MemexReadMemoryInput!) { memex_memory(input: $input) "
+    "query HanabiMemoryFile($input: ReadMemoryInput!) { memory(input: $input) "
     "{ key content content_length version is_link usecase root_namespace sub_namespace } }";
 inline constexpr const char* kWriteDoc =
-    "mutation HanabiMemoryWrite($input: MemexWriteMemoryInput!) { memex_memory_write(input: "
+    "mutation HanabiMemoryWrite($input: WriteMemoryInput!) { memory_write(input: "
     "$input) { key content content_length version is_link usecase root_namespace "
     "sub_namespace } }";
 
@@ -77,7 +77,7 @@ inline bool valid_path(std::string_view path) {
 
 inline bool valid_key(std::string_view key) {
     return !key.empty() && key.find('/') == std::string_view::npos && valid_path(key) &&
-           key != ".placeholder" && key != ".memex_keep";
+           key != ".placeholder" && key != ".keep";
 }
 
 inline json input_for(const std::string& path) {

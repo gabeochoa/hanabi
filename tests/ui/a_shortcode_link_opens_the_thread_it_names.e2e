@@ -1,20 +1,20 @@
-# A link to a session SHORTCODE (`<web app>/ACS1042`, the alias a person
+# A link to a session SHORTCODE (`<web app>/HNB1042`, the alias a person
 # shares) opens the thread it names, here, when this Mac holds it -- the
-# reference's kt-qvid / kt-8a2f. The code is resolved over the intern graph as
+# reference's iss-qvid / iss-8a2f. The code is resolved over the intern graph as
 # the viewer (the web app's own `session_from_reference`);
 # a code that names nothing this viewer can open goes to the web page, which
 # resolves it and says why.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_WEB_BASE_URL=https://web.example.test/chat HANABI_MOCK_SHORTCODES=ACS1042:t6 HANABI_LINK_AUDIT=1
+# env: HANABI_WEB_BASE_URL=https://web.example.test/chat HANABI_MOCK_SHORTCODES=HNB1042:t6 HANABI_LINK_AUDIT=1
 
 require_thread t2
 click_ui composer_reply_input
 wait_frames 4
-type "https://web.example.test/chat/ACS1042"
+type "https://web.example.test/chat/HNB1042"
 key ENTER
 wait_frames 30
-click_link thread:ACS1042
+click_link thread:HNB1042
 wait_frames 30
 expect_open t6
 
@@ -23,7 +23,7 @@ click_ui tab_t2
 wait_frames 20
 click_ui composer_reply_input
 wait_frames 4
-type "https://web.example.test/chat/ACS999"
+type "https://web.example.test/chat/HNB999"
 key ENTER
 wait_frames 30
 # Scroll the exchange clear of the dock first. Left pinned, the reader's
@@ -33,7 +33,7 @@ wait_frames 30
 mouse_move 650 400
 scroll_wheel 0 10
 wait_frames 12
-click_link thread:ACS999
+click_link thread:HNB999
 wait_frames 30
-expect_link_opened https://web.example.test/chat/ACS999
+expect_link_opened https://web.example.test/chat/HNB999
 expect_open t2

@@ -1011,7 +1011,7 @@ friction is mostly in the measuring, not the library.
    Diffing the two frames whole (`ImageChops.difference(...).getbbox()`) found
    the band immediately and is the better first move regardless.
 
-5. **Puffin's source is on this box** (`~/kt-ng2w-puffin`) and answers questions
+5. **Puffin's source is on this box** (`~/iss-ng2w-puffin`) and answers questions
    the frozen screenshot cannot. `HomeSessionList.swift` settled the hover
    question and the "is the open thread highlighted" question in about two
    minutes, with no need to touch the live app. Nothing in `REFERENCE.md`
@@ -1338,7 +1338,7 @@ a semibold because it is the correct render, never because of a parity number.
    - **Class** — `TEDIOUS`
 
 4. **The source checkout is not the build that shot the reference.** The brief
-   described "a small round avatar with a G in it"; `~/kt-ng2w-puffin`'s
+   described "a small round avatar with a G in it"; `~/iss-ng2w-puffin`'s
    `BubbleAvatar` draws `Image(systemName: "person.fill")`. Zoomed 3x, the
    reference is unambiguously a **G**. So `REFERENCE.md`'s "the source says
    WHY" rule needs a rider: the checkout can be ahead of or behind the frozen
@@ -1649,7 +1649,7 @@ a semibold because it is the correct render, never because of a parity number.
 
 - **What I wanted** — the state→glyph rule, read out of Puffin's source the way
   REFERENCE.md says to, instead of guessed off the capture.
-- **What happened** — `~/kt-ng2w-puffin` is **v0.5.2** (`VERSION`); the frozen
+- **What happened** — `~/iss-ng2w-puffin` is **v0.5.2** (`VERSION`); the frozen
   reference's own footer reads **v0.5.5**. Between them the row mark changed
   shape vocabulary entirely — the checkout's `SessionRowView` draws a `Circle()`
   for every childless row and a `chevron` for every row with sub-agents, full
@@ -1965,7 +1965,7 @@ Worth recording as dead so nobody spends another round on them.
   `LazyVStack`. hanabi's list is flat for the same reason.
 - **Fixture drift — no.** Nineteen visible rows, same order, same strings, same
   glyph shape on every row. The `pf()` catalog in `src/api/mock_client.h` is a
-  faithful port of the v0.5.5 reference (NOT of `~/kt-ng2w-puffin`'s v0.5.2
+  faithful port of the v0.5.5 reference (NOT of `~/iss-ng2w-puffin`'s v0.5.2
   `MockBackend.swift`, which is missing five of these rows entirely — see
   REFERENCE.md). One row differs and only one: `t2` carries two sub-agents, one
   running and one done, so `ChildActivity`'s rule renders `1/2` where the
@@ -3416,7 +3416,7 @@ o'clock, increasing clockwise) that is −49 to 240 against the shipped −170 t
 85.
 
 **Which source I used, and why.** The PNG, alone.
-`~/kt-ng2w-puffin`'s `SessionRowView.statusDot` is a 7pt filled `Circle()` with
+`~/iss-ng2w-puffin`'s `SessionRowView.statusDot` is a 7pt filled `Circle()` with
 no arc anywhere in it — the five-shape vocabulary arrived after v0.5.2, exactly
 as REFERENCE.md warns. Read the checkout here and you would conclude hanabi
 should draw a dot. (The brief's path for that file is also stale: it is

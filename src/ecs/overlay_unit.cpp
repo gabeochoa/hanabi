@@ -9,7 +9,7 @@
 
 #include "auth_system.h"
 #include "bug_report_system.h"
-#include "knots_system.h"
+#include "issue_system.h"
 #include "markup_system.h"
 #include "rename_modal_system.h"
 #include "view_editor.h"
@@ -26,8 +26,8 @@ std::unique_ptr<afterhours::SystemBase> make_bug_report_system() {
     return std::make_unique<BugReportSystem>();
 }
 
-std::unique_ptr<afterhours::SystemBase> make_knots_system() {
-    return std::make_unique<KnotsSystem>();
+std::unique_ptr<afterhours::SystemBase> make_issue_system() {
+    return std::make_unique<IssueSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_markup_system() {

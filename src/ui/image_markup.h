@@ -1,9 +1,9 @@
 #pragma once
 
 // Marks a reader puts on a staged picture before sending it (the reference's
-// ImageMarkup / MarkupGeometry; Knots kt-cimg). The reference's two
+// ImageMarkup / MarkupGeometry; Issues iss-cimg). The reference's two
 // primitives: an ARROW (one drag says "look here") and a BOX (frames a region
-// a point cannot name). And the knot's two more, which the reference does not
+// a point cannot name). And the issue's two more, which the reference does not
 // have: REDACT (a solid black block -- the reason this matters on a work
 // machine: the pixels under it are gone from what is sent, not covered) and
 // CROP (keep only a region; the newest crop wins, and undo takes it back like

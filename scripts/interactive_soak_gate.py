@@ -102,13 +102,13 @@ def layout(threads, collapsed):
     items.update({
         "other:agenttree": {"kind": "unknown", "key": "other:agenttree"},
         "other:automations": {"kind": "automations"},
-        "other:birdwatch": {"kind": "birdwatch"},
+        "other:taskBoard": {"kind": "taskBoard"},
         "other:calendar": {"kind": "calendar"},
         "other:emptycell?q=cell1": {"kind": "emptyCell", "uuid": "cell1"},
-        "other:metachat?q=room1": {"kind": "metachat", "room": "room1",
+        "other:chat?q=room1": {"kind": "chat", "room": "room1",
                                    "theme": "dark"},
-        "other:metachat?q=room2": {"kind": "metachat", "room": "room2"},
-        "other:metachatview?q=home": {"kind": "metachatView", "view": "home"},
+        "other:chat?q=room2": {"kind": "chat", "room": "room2"},
+        "other:chatview?q=home": {"kind": "chatView", "view": "home"},
         "other:new": {"kind": "unknown", "key": "other:new"},
         "other:settings": {"kind": "settings", "title": "Settings"},
         "other:spaces": {"kind": "spaces"},
@@ -116,16 +116,16 @@ def layout(threads, collapsed):
         "new:a2": {"kind": "new", "uuid": "a2"},
     })
     kinds = ("settings settings unknown1 MISS settings unknown2 chat1 chat1 "
-             "settings birdwatch settings birdwatch settings calendar "
+             "settings taskBoard settings taskBoard settings calendar "
              "automations MISS MISS MISS MISS MISS MISS MISS MISS MISS settings "
-             "MISS new1 settings chat1 chatview birdwatch chat1 settings "
+             "MISS new1 settings chat1 chatview taskBoard chat1 settings "
              "settings spaces chat1 MISS MISS MISS new2 chat1 chat1 empty "
              "chatview MISS MISS MISS MISS MISS MISS").split()
     keys = {"settings": "other:settings", "unknown1": "other:agenttree",
-            "unknown2": "other:new", "chat1": "other:metachat?q=room1",
-            "birdwatch": "other:birdwatch", "calendar": "other:calendar",
+            "unknown2": "other:new", "chat1": "other:chat?q=room1",
+            "taskBoard": "other:taskBoard", "calendar": "other:calendar",
             "automations": "other:automations", "new1": "new:a1",
-            "new2": "new:a2", "chatview": "other:metachatview?q=home",
+            "new2": "new:a2", "chatview": "other:chatview?q=home",
             "spaces": "other:spaces", "empty": "other:emptycell?q=cell1"}
     closed, missing = [], 0
     for i, kind in enumerate(kinds):

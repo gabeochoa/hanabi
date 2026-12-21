@@ -1,4 +1,4 @@
-# Display math in an assistant reply (kt-heop, the reference 2026-10-14):
+# Display math in an assistant reply (iss-heop, the reference 2026-10-14):
 # $$...$$ and \[...\] blocks draw as centred typeset equations, not as
 # raw dollar signs between the prose lines around them. An equation the
 # typeset table cannot set keeps its source, still without delimiters.

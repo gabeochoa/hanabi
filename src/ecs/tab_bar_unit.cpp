@@ -131,7 +131,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
         model::reopen_closed(strip, app);
     }
 
-    // ---- Workspaces (kt-4m8b Station layout) -------------------------
+    // ---- Workspaces (iss-4m8b Station layout) -------------------------
     // Seed once from Settings, then keep the model in sync with the
     // strip: open chats join the active workspace, closed chats leave.
     if (!app.workspacesSeeded) {

@@ -1,5 +1,5 @@
 #pragma once
-// Named workspaces (the reference's Station layout, kt-4m8b): each workspace
+// Named workspaces (the reference's Station layout, iss-4m8b): each workspace
 // keeps its own open chats; the bar is a row of workspace chips, and under
 // the Station layout a second row lists every chat once (session chips).
 // Pure and graphics-free, like pane_layout.h. Hanabi has panes/tabs and

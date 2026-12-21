@@ -1,13 +1,13 @@
 #pragma once
 
-// Running `meta` for the Knots filer (knots_reporter.h), and the filing flow:
+// Running `meta` for the Issues filer (issue_reporter.h), and the filing flow:
 // create, and on a membership refusal join the namespace once and retry.
 //
 // THE SEAM. `runner_override()` replaces the process entirely. The mock
 // backend, the scripted-UI harness and the unit tests install one; an E2E
 // build with no override REFUSES to spawn (a suite that ran the real CLI
 // would file real issues under a real person's name -- the reference lost 13
-// knots to its board that way in under an hour). The real run is argv-only
+// issues to its board that way in under an hour). The real run is argv-only
 // (posix_spawn, never a shell), bounded (30 s, then SIGTERM, then SIGKILL),
 // and finds `meta` by absolute path because an app launched from the Finder
 // has no login PATH.
@@ -26,11 +26,11 @@
 #include <vector>
 
 #include "client.h"
-#include "knots_reporter.h"
+#include "issue_reporter.h"
 
 extern char** environ;
 
-namespace api::knots {
+namespace api::issues {
 
 struct RunResult {
     bool spawned = false;
@@ -50,22 +50,22 @@ inline RunFn& runner_override() {
 
 inline constexpr int kTimeoutSecs = 30;
 
-inline std::string meta_path() {
-    for (const char* p : {"/opt/facebook/bin/meta", "/usr/local/bin/meta"})
-        if (::access(p, X_OK) == 0) return p;
-    return {};
+inline std::string issue_cli_path() {
+    const char* p = std::getenv("HANABI_ISSUE_CLI");
+    if (p == nullptr || *p != '/' || ::access(p, X_OK) != 0) return {};
+    return p;
 }
 
 inline RunResult run_real(const std::vector<std::string>& args) {
     RunResult r;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     (void)args;
-    r.spawnError = "a test build never runs meta";
+    r.spawnError = "a test build never runs the issue command";
     return r;
 #else
-    const std::string tool = meta_path();
+    const std::string tool = issue_cli_path();
     if (tool.empty()) {
-        r.spawnError = "meta is not installed (looked in /opt/facebook/bin and /usr/local/bin)";
+        r.spawnError = "no issue command is configured (set HANABI_ISSUE_CLI to its absolute path)";
         return r;
     }
     int outp[2], errp[2];
@@ -84,8 +84,7 @@ inline RunResult run_real(const std::vector<std::string>& args) {
     std::vector<char*> argv;
     for (auto& s : argvS) argv.push_back(s.data());
     argv.push_back(nullptr);
-    // USER set explicitly: without it meta falls back to the certificate
-    // identity with a warning.
+    // USER set explicitly: some commands need it to identify the reader.
     std::vector<std::string> envS;
     bool hasUser = false;
     for (char** e = environ; e && *e; ++e) {
@@ -105,7 +104,7 @@ inline RunResult run_real(const std::vector<std::string>& args) {
     if (rc != 0) {
         ::close(outp[0]);
         ::close(errp[0]);
-        r.spawnError = "could not start meta";
+        r.spawnError = "could not start the issue command";
         return r;
     }
     r.spawned = true;
@@ -156,8 +155,8 @@ inline RunResult run(const std::vector<std::string>& args) {
 }
 
 inline std::string namespace_for(Board b) {
-    const char* env = std::getenv(b == Board::App ? "HANABI_KNOTS_NAMESPACE"
-                                                  : "HANABI_KNOTS_BACKEND_NAMESPACE");
+    const char* env = std::getenv(b == Board::App ? "HANABI_ISSUE_NAMESPACE"
+                                                  : "HANABI_ISSUE_BACKEND_NAMESPACE");
     if (env != nullptr && *env != '\0') return env;
     return b == Board::App ? kDefaultAppNamespace : kDefaultBackendNamespace;
 }
@@ -191,13 +190,13 @@ inline Result<Filed> file(const std::string& raw, const Context& ctx, Board boar
         std::string t = trim(r.err);
         const std::string o = trim(r.out);
         if (!o.empty()) t += (t.empty() ? "" : "\n") + o;
-        return t.empty() ? "meta exited with status " + std::to_string(r.exitCode) : t;
+        return t.empty() ? "the issue command exited with status " + std::to_string(r.exitCode) : t;
     };
     RunResult r = run(args);
     if (!r.spawned) return Result<Filed>::failure("Nothing was filed: " + r.spawnError + ".");
     if (r.timedOut)
         return Result<Filed>::failure(
-            "meta did not answer within 30 seconds, so nothing was filed. Your text is still here.");
+            "the issue command did not answer within 30 seconds, so nothing was filed. Your text is still here.");
     if (r.exitCode != 0 && is_permission_refusal(words(r))) {
         const RunResult j = run(join_args(ns));
         if (!j.spawned || j.exitCode != 0)
@@ -206,16 +205,16 @@ inline Result<Filed> file(const std::string& raw, const Context& ctx, Board boar
         if (!r.spawned || r.timedOut || r.exitCode != 0)
             return Result<Filed>::failure(not_a_member(ns) + " -- joined, and the retry was refused.");
     }
-    if (r.exitCode != 0) return Result<Filed>::failure("Knots refused it: " + words(r));
+    if (r.exitCode != 0) return Result<Filed>::failure("Issues refused it: " + words(r));
     auto filed = parse_created(r.out, ns);
     if (!filed)
         return Result<Filed>::failure(
-            "meta answered without an issue id; it may have filed. Check the board before retrying.");
+            "the issue command answered without an issue id; it may have filed. Check the board before retrying.");
     return Result<Filed>::success(std::move(*filed));
 }
 
-// The fake the mock backend and the harness install: "kt-mock<n>" on the
-// board asked, or a refusal shaped by HANABI_MOCK_KNOTS=member|fail. Records
+// The fake the mock backend and the harness install: "iss-mock<n>" on the
+// board asked, or a refusal shaped by HANABI_MOCK_ISSUES=member|fail. Records
 // what it was asked, so a test can read the argv back.
 struct MockRunner {
     static std::vector<std::vector<std::string>>& calls() {
@@ -226,20 +225,20 @@ struct MockRunner {
         calls().push_back(args);
         RunResult r;
         r.spawned = true;
-        const char* mode = std::getenv("HANABI_MOCK_KNOTS");
+        const char* mode = std::getenv("HANABI_MOCK_ISSUES");
         const std::string m = mode ? mode : "";
-        if (args.size() >= 2 && args[0] == "phabricator.file" && args[1] == "upload") {
+        if (args.size() >= 2 && args[0] == "file" && args[1] == "upload") {
             if (m == "upload-fail") {
                 r.exitCode = 1;
                 r.err = "upload refused";
                 return r;
             }
             r.exitCode = 0;
-            r.out = json{{"f_handle", "F1000001"}, {"url", "https://www.internalfb.com/F1000001"}}
+            r.out = json{{"file_id", "F1000001"}, {"url", "https://files.example.test/F1000001"}}
                         .dump();
             return r;
         }
-        if (args.size() >= 2 && args[0] == "knots.namespace" && args[1] == "join") {
+        if (args.size() >= 2 && args[0] == "board" && args[1] == "join") {
             r.exitCode = m == "member-stuck" ? 1 : 0;
             return r;
         }
@@ -247,7 +246,7 @@ struct MockRunner {
         for (const auto& c : calls()) creates += (c.size() >= 2 && c[1] == "create");
         if (m == "fail") {
             r.exitCode = 1;
-            r.err = "knots backend unavailable";
+            r.err = "issues backend unavailable";
             return r;
         }
         if ((m == "member" && creates == 1) || m == "member-stuck") {
@@ -258,13 +257,13 @@ struct MockRunner {
         std::string ns = "?";
         for (std::size_t i = 0; i + 1 < args.size(); ++i)
             if (args[i] == "--namespace") ns = args[i + 1];
-        const std::string id = "kt-mock" + std::to_string(creates);
+        const std::string id = "iss-mock" + std::to_string(creates);
         r.exitCode = 0;
         r.out = json{{"id", id}, {"status", "open"}, {"labels_failed", ""},
-                     {"url", "https://knots.internalmeta.com/" + ns + "/issues/" + id}}
+                     {"url", "https://issues.example.test/" + ns + "/issues/" + id}}
                     .dump();
         return r;
     }
 };
 
-}  // namespace api::knots
+}  // namespace api::issues

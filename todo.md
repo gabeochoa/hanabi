@@ -21,11 +21,11 @@ repo-mutator per file (parallel agents in isolated worktrees, parent merges gate
 ## afterhours pin: cc889090 (2026-12-19)
 - [x] Bump `vendor/afterhours` d1d7f0ec → cc889090 and migrate Hanabi: upstream owns macOS window sizing and same-step live-resize drawing, grapheme breaking, default edit chords (Hanabi claims the verbs it routes itself), visible-centre clicks, clip-honouring visible text, and ambiguous-lookup refusal. Unit and UI suites match or beat the recorded baseline; the allocation gate is knowingly much redder (gaps #613 + #622, both inside per-frame library systems), and the windowed resize gate needs a new negative control (#626).
 
-## OPEN — knot backlog from gabeochoa/hanabi (lead lane, 2026-10-05)
-The working list, derived from the knots converted into the `gabeochoa/hanabi`
-namespace on 2026-10-05 (every knot of the reference app's namespace, open and
-closed, with a source line naming the original). Knot ids below are the
-SOURCE ids; each converted knot names its source in its description and
+## OPEN — issue backlog from gabeochoa/hanabi (lead lane, 2026-10-05)
+The working list, derived from the issues converted into the `gabeochoa/hanabi`
+namespace on 2026-10-05 (every issue of the reference app's namespace, open and
+closed, with a source line naming the original). Issue ids below are the
+SOURCE ids; each converted issue names its source in its description and
 metadata, so either id finds it.
 
 Order: parity gaps first (a reference behaviour Hanabi lacks), then the unowned
@@ -35,23 +35,23 @@ One local commit per item; GitHub push stays with the owner.
 Status words: TODO, DOING, DONE (commit), VERIFIED (already in Hanabi; the
 evidence is named), GATED (waits on the owner).
 
-In gabeochoa/hanabi the top ten are kt-na8p, kt-zdk0, kt-6eo6, kt-8k49,
-kt-y7w7, kt-acwr, kt-3vkn, kt-pb52, kt-ai4w, kt-38gg (in order).
+In gabeochoa/hanabi the top ten are iss-na8p, iss-zdk0, iss-6eo6, iss-8k49,
+iss-y7w7, iss-acwr, iss-3vkn, iss-pb52, iss-ai4w, iss-38gg (in order).
 
 ### Parity gaps, in order
 
-| # | Item | Source knot | Status |
+| # | Item | Source issue | Status |
 |---|---|---|---|
-| 1 | Name a thread as you create it: an optional "Thread name" field on the New Thread page; blank keeps the usual naming | kt-2guz | DONE (b9a6e3c) |
-| 2 | An archived thread that is pinged and starts working unarchives itself | kt-vzgj | DONE (02ccc4e) |
-| 3 | Signed out, in words: the list says this Mac is not signed in and offers Try again, never an HTTP code; a failed list is no longer "all caught up" | kt-qu8m | DONE (cdc7bde) |
-| 4 | The first keystroke after a thread switch lands in the NEW thread's composer (guard + test) | kt-zueu | VERIFIED (already right: keystrokes before the caret ride typedSeed to the pane they were typed at; pinned by `typing_right_after_a_thread_switch_lands_in_the_new_thread.e2e`) |
-| 5 | A redeploy close redials at once instead of waiting out the reconnect backoff (the rest of kt-0wjy) | kt-0wjy | GATED (the journal backend client holds no live connection to redial -- it polls; the knot parks the rest on the owner's call on a live subscription) |
-| 6 | Select text in the transcript and add it to the chat: fenced when it is code, quoted when it is prose | kt-tlnb | DONE (f1ad7c8) |
-| 7 | The Companion's task panel shows who and what a task is connected to: owner and creator with handles, tags, subscribers, and a Related page (linked diffs, depends on, blocks, subtasks, parent) | kt-pv24 | DONE (0821e65) |
-| 8 | Inline HTML widgets in the transcript: decide the safe subset Hanabi can draw, then draw it | kt-h6g6 | DONE to the reference's line (it answered this with the journal backend Elements, not HTML, and draws a std/Table's cells and every other element's text projection; Hanabi now does the same, item 10) |
-| 9 | The rows under the cursor hold still while the list updates: the main list already did (faac24f); the sub-agent list now does too | kt-mdk3 | DONE (61bcb4b) |
-| 10 | A std/Table element shows its rows, not the server's one-line summary | kt-nooi | DONE (5b20058) |
+| 1 | Name a thread as you create it: an optional "Thread name" field on the New Thread page; blank keeps the usual naming | iss-2guz | DONE (b9a6e3c) |
+| 2 | An archived thread that is pinged and starts working unarchives itself | iss-vzgj | DONE (02ccc4e) |
+| 3 | Signed out, in words: the list says this Mac is not signed in and offers Try again, never an HTTP code; a failed list is no longer "all caught up" | iss-qu8m | DONE (cdc7bde) |
+| 4 | The first keystroke after a thread switch lands in the NEW thread's composer (guard + test) | iss-zueu | VERIFIED (already right: keystrokes before the caret ride typedSeed to the pane they were typed at; pinned by `typing_right_after_a_thread_switch_lands_in_the_new_thread.e2e`) |
+| 5 | A redeploy close redials at once instead of waiting out the reconnect backoff (the rest of iss-0wjy) | iss-0wjy | GATED (the journal backend client holds no live connection to redial -- it polls; the issue parks the rest on the owner's call on a live subscription) |
+| 6 | Select text in the transcript and add it to the chat: fenced when it is code, quoted when it is prose | iss-tlnb | DONE (f1ad7c8) |
+| 7 | The Companion's task panel shows who and what a task is connected to: owner and creator with handles, tags, subscribers, and a Related page (linked diffs, depends on, blocks, subtasks, parent) | iss-pv24 | DONE (0821e65) |
+| 8 | Inline HTML widgets in the transcript: decide the safe subset Hanabi can draw, then draw it | iss-h6g6 | DONE to the reference's line (it answered this with the journal backend Elements, not HTML, and draws a std/Table's cells and every other element's text projection; Hanabi now does the same, item 10) |
+| 9 | The rows under the cursor hold still while the list updates: the main list already did (faac24f); the sub-agent list now does too | iss-mdk3 | DONE (61bcb4b) |
+| 10 | A std/Table element shows its rows, not the server's one-line summary | iss-nooi | DONE (5b20058) |
 
 ### From the reference's work since its 0.8.9 cut (weekly feed, 2026-10-05)
 
@@ -65,49 +65,49 @@ kt-y7w7, kt-acwr, kt-3vkn, kt-pb52, kt-ai4w, kt-38gg (in order).
 | Messages keep to an 80% lane, tool calls and thinking to 75% | D122693862 | DONE |
 | A thread archived on the web (or before launch) leaves Recents | D123051693 / D123155869 | VERIFIED (archived-ness reads the row's own server stamp on every list apply and from the cache; `thread_model.h is_archived`) |
 | A paragraph under a list gets a paragraph's gap | D122984730 | VERIFIED (`ui/md_list_gap.h`) |
-| A markdown image draws as a picture (a file on this Mac) or a chip that says where to see it (the web app, CodeHub) -- never the raw `![alt](...)` text; list items too | kt-g07i / D122946722 | DONE (fetching web-app bytes behind intern auth stays out: the reference's own fetch mostly fails there and draws the same chip) |
+| A markdown image draws as a picture (a file on this Mac) or a chip that says where to see it (the web app, CodeHub) -- never the raw `![alt](...)` text; list items too | iss-g07i / D122946722 | DONE (fetching web-app bytes behind intern auth stays out: the reference's own fetch mostly fails there and draws the same chip) |
 | Run details (usage, cache, calls, cost) behind a Debug setting, off by default | D122961363 | VERIFIED (Hanabi draws no run-detail block) |
-| A new thread compacts at the boundary the person set on the web (synced `autocompactPct`), kept for the next launch | D122911567 (kt-ltvd) | DONE (Hanabi has no app-level boundary setting of its own, so with none set on the web the harness's rule still applies, as before) |
-| A session shortcode link (`<web app>/ACS<n>`) opens the thread it names, not the browser | kt-8a2f | DONE |
+| A new thread compacts at the boundary the person set on the web (synced `autocompactPct`), kept for the next launch | D122911567 (iss-ltvd) | DONE (Hanabi has no app-level boundary setting of its own, so with none set on the web the harness's rule still applies, as before) |
+| A session shortcode link (`<web app>/HNB<n>`) opens the thread it names, not the browser | iss-8a2f | DONE |
 | Find never counts text inside a markdown image line (it is drawn as a picture or chip); the lines after it keep their band | follow-up to 338914d | DONE |
 | New Conversation as a card over the whole window, with a scrim (Walker) | D123070383 | NEEDS A CALL (large: Hanabi deliberately replaced its modal sheet with the in-pane New Thread surface, `ecs/new_thread.h`; the reference has now gone the other way) |
 | The narrowest composer strip shows the model's vendor logo | D122735871 / D122947969 | TODO (needs the vendor logo files rasterized; Hanabi draws no SVG) |
 | Typing with the keyboard on a sidebar row (nothing typed into yet) after a click: the reference sends it to the composer only for a TAB click (verified in Hanabi); a sidebar-row click keeps the keyboard on the list | aa53ed52 | NOTE (not a gap as the reference defines it) |
 | The New Chat thread name types like the message box | 6fa7eddf | DONE (b9a6e3c: the field is the app's standard text field) |
 | Transcript pictures held at the size they are drawn | D123324882 | VERIFIED (`ui/decode_to_fit.h` decodes to the display box) |
-| A markdown table honours its separator row's column alignment | kt-gkph (a held proposal there) | DONE |
-| Diff links open in the browser by default; "Open diffs in Hanabi" (Settings > General, default off) opens them in the Companion; tasks still open in the Companion | kt-exuw (the owner's 2026-09-24 ruling; the reference's NativeDiffPreference) | DONE |
+| A markdown table honours its separator row's column alignment | iss-gkph (a held proposal there) | DONE |
+| Diff links open in the browser by default; "Open diffs in Hanabi" (Settings > General, default off) opens them in the Companion; tasks still open in the Companion | iss-exuw (the owner's 2026-09-24 ruling; the reference's NativeDiffPreference) | DONE |
 
 ### From the reference's work 2026-10-04 19:10 -> 2026-10-06 21:00 ET (weekly feed 2026-W41)
 
 Enumerated from the reference's landed commits on master (200 commits, back to
 the 2026-10-05 feed's window; 113 not tests/snapshots), deduped against the
-section above. Knots are filed in gabeochoa/manager, tagged hanabi.
+section above. Issues are filed in gabeochoa/manager, tagged hanabi.
 
-| Item | Source | Knot | Status |
+| Item | Source | Issue | Status |
 |---|---|---|---|
-| Automation-born threads stay off the sidebar list unless pinned; reserved machine-run names (`medi_mission_<32 hex>`, `Automation TaskAttempt <n>`) count as automation whatever the origin; List options > Automations · N brings them back | D123743261 (+ the 0.8.6 cut) | kt-tp4t | DONE |
-| /goal and /plan on the slash menu; Return sends them as ordinary text (live thread or a new thread's first input) | D123649564 | kt-3n69 | DONE |
-| Group by Origin: one section per origin term (chat, cli, metamate, web...) | D122502051 | kt-xk2o | DONE |
-| A std/Table nested in a Card draws its rows in place of its summary line | D123313992 | kt-kxc4 | DONE |
-| Line spacing runs 100-200%; a stored value under 100% reads 100%; the extra room goes between lines, not above the first | D123401186-90 | kt-riry | DONE (208e102) |
-| A message's time and verbs sit under its words, above its link cards | D123322904 | kt-tbwp | VERIFIED (the verbs row is an overlay on the text bubble, `message_actions`; link cards draw after the bubble); knot closed |
-| The command picker hides sub-agents unless the sidebar shows them (or one is an open tab) | D123317198 | kt-2lvo | DONE (7a9191d) |
-| The collapsed sidebar: a dot per Home session, hover card with the last message sent, scroll with edge arrows | D122996655-66 | kt-9vy8 | DONE (701fc9b; the card quotes the cached transcript, no server read) |
-| A transcript picture opens in the in-app viewer | D123319957 | kt-u4t7 | DONE (a994c2b) |
-| An inline image that scrolls away mid-load keeps its loading chip | D123319242 | kt-9s10 | N/A (Hanabi decodes pictures from disk synchronously and never fetches one; no mid-load state) |
-| A click on an artifact row with its hover preview up opens the Companion | D123345757 | kt-wxqg | N/A (artifact rows have no hover preview) |
-| A docked Companion stays docked when a new artifact opens | D123331079 | kt-koaz | N/A (the Companion has no docked/floating modes) |
-| A chart fence draws as a chart | D123317236 | kt-exwb | DONE (c067b97) |
-| Pixelcloud pictures draw, or say where to see them | D123327745 | kt-g05s | DONE (a994c2b: the chip says Pixelcloud; Hanabi fetches no picture bytes, so it is a chip, never an HTTP code) |
-| Settings > Chat Behavior: return-position help under its switch; one row per minimap mark switch | D123350952, D123350899 | kt-dvhg | N/A (no help line to move; the marks are one evenly divided five-button row) |
-| handoff / hook_delay_notice inputs, context commands, every origin name parse as real arms | D123323994 | kt-0yfj | DONE (c8994fb delivery labels; b324d60 origin names; Hanabi draws no context-entry rows) |
-| Sidebar search row glyphs carry accessibility names | D123315532 | kt-xm2v | DONE (7a9191d: Clear search; List options already named; no pop-out glyph in Hanabi) |
-| Catalog counts read a repeated id once | D123317171 | kt-zxuf | VERIFIED (replace_sessions keeps one row per id; no Dock badge) |
+| Automation-born threads stay off the sidebar list unless pinned; reserved machine-run names (`machine_run_<32 hex>`, `Automation run <n>`) count as automation whatever the origin; List options > Automations · N brings them back | D123743261 (+ the 0.8.6 cut) | iss-tp4t | DONE |
+| /goal and /plan on the slash menu; Return sends them as ordinary text (live thread or a new thread's first input) | D123649564 | iss-3n69 | DONE |
+| Group by Origin: one section per origin term (chat, cli, metamate, web...) | D122502051 | iss-xk2o | DONE |
+| A std/Table nested in a Card draws its rows in place of its summary line | D123313992 | iss-kxc4 | DONE |
+| Line spacing runs 100-200%; a stored value under 100% reads 100%; the extra room goes between lines, not above the first | D123401186-90 | iss-riry | DONE (208e102) |
+| A message's time and verbs sit under its words, above its link cards | D123322904 | iss-tbwp | VERIFIED (the verbs row is an overlay on the text bubble, `message_actions`; link cards draw after the bubble); issue closed |
+| The command picker hides sub-agents unless the sidebar shows them (or one is an open tab) | D123317198 | iss-2lvo | DONE (7a9191d) |
+| The collapsed sidebar: a dot per Home session, hover card with the last message sent, scroll with edge arrows | D122996655-66 | iss-9vy8 | DONE (701fc9b; the card quotes the cached transcript, no server read) |
+| A transcript picture opens in the in-app viewer | D123319957 | iss-u4t7 | DONE (a994c2b) |
+| An inline image that scrolls away mid-load keeps its loading chip | D123319242 | iss-9s10 | N/A (Hanabi decodes pictures from disk synchronously and never fetches one; no mid-load state) |
+| A click on an artifact row with its hover preview up opens the Companion | D123345757 | iss-wxqg | N/A (artifact rows have no hover preview) |
+| A docked Companion stays docked when a new artifact opens | D123331079 | iss-koaz | N/A (the Companion has no docked/floating modes) |
+| A chart fence draws as a chart | D123317236 | iss-exwb | DONE (c067b97) |
+| Pixelcloud pictures draw, or say where to see them | D123327745 | iss-g05s | DONE (a994c2b: the chip says Pixelcloud; Hanabi fetches no picture bytes, so it is a chip, never an HTTP code) |
+| Settings > Chat Behavior: return-position help under its switch; one row per minimap mark switch | D123350952, D123350899 | iss-dvhg | N/A (no help line to move; the marks are one evenly divided five-button row) |
+| handoff / hook_delay_notice inputs, context commands, every origin name parse as real arms | D123323994 | iss-0yfj | DONE (c8994fb delivery labels; b324d60 origin names; Hanabi draws no context-entry rows) |
+| Sidebar search row glyphs carry accessibility names | D123315532 | iss-xm2v | DONE (7a9191d: Clear search; List options already named; no pop-out glyph in Hanabi) |
+| Catalog counts read a repeated id once | D123317171 | iss-zxuf | VERIFIED (replace_sessions keeps one row per id; no Dock badge) |
 | Settings search finds theme, typeface and shortcut controls | D123370242 | -- | VERIFIED (ui/settings_catalog.h rows) |
 | node__connect / node__copy rows are named | D123346605 | -- | VERIFIED (api::tools::display_name spells "node connect" / "node copy") |
 | An archived-on-the-web thread leaves Recents after a relaunch | D123539502 | -- | VERIFIED (previous feed) |
-| Pinging an archived thread unarchives it | D123311128 | -- | DONE earlier (02ccc4e, kt-vzgj) |
+| Pinging an archived thread unarchives it | D123311128 | -- | DONE earlier (02ccc4e, iss-vzgj) |
 | Push-to-talk transcript stays in the active composer | D121295166 | -- | N/A (no voice input) |
 | A relaunch after a managed update reopens no closed window | D123355431 | -- | N/A (no managed updates) |
 
@@ -117,26 +117,26 @@ removal, shader frame slots, stall sampling, test and snapshot changes.
 
 ### Hanabi backlog (unowned)
 
-| Item | Source knot | Status |
+| Item | Source issue | Status |
 |---|---|---|
-| Compile-time defines audit: product invariants unconditional, only linkage/test variants left | kt-jcjp | DONE (the audit's split holds; scripts/check_build_switches.py keeps it: no branch on an invariant, variants only where listed) |
-| The notification/chime gate passes on bare main | kt-zvwr | VERIFIED (`notification-gate: PASS` in every full gate, e.g. gates 91-92 on 2026-10-05) |
-| Mock fixture string-concatenation warning | kt-9vu6 | VERIFIED (the literals are one parenthesised string in `src/api/mock_client.h`; no warning in the gate build) |
-| Snooze one thread, not the whole app | kt-s1mk | VERIFIED (per-thread snooze with wake; `a_message_after_the_snooze_wakes_*`, `a_refused_snooze_*` fixtures) |
-| Pick a node before the thread exists; the nodes chip | kt-4ei4 | VERIFIED (`a_node_is_picked_before_the_thread_exists.e2e`) |
-| Turn grouping off, and filter to ungrouped | kt-nysr | DONE (ee74409) |
-| Pin and archive reach the server; pins read back | kt-if8e | DONE (9bde6af, fe56cc6, 2e2785e) |
-| Mark up a staged image: arrow, box, crop, redact | kt-cimg | DONE (e2af993, 303f836) |
-| Open an artifact full-size; play audio | kt-nmbp | DONE (0c640e2 and earlier) |
-| A file question can be answered | kt-zmwc | DONE (8985d77) |
-| Folders writable; a refile sticks | kt-im8t | DONE (3d5b159, 9f628f5, 8e92163; survives-refetch asserted 6e6bfa4) |
+| Compile-time defines audit: product invariants unconditional, only linkage/test variants left | iss-jcjp | DONE (the audit's split holds; scripts/check_build_switches.py keeps it: no branch on an invariant, variants only where listed) |
+| The notification/chime gate passes on bare main | iss-zvwr | VERIFIED (`notification-gate: PASS` in every full gate, e.g. gates 91-92 on 2026-10-05) |
+| Mock fixture string-concatenation warning | iss-9vu6 | VERIFIED (the literals are one parenthesised string in `src/api/mock_client.h`; no warning in the gate build) |
+| Snooze one thread, not the whole app | iss-s1mk | VERIFIED (per-thread snooze with wake; `a_message_after_the_snooze_wakes_*`, `a_refused_snooze_*` fixtures) |
+| Pick a node before the thread exists; the nodes chip | iss-4ei4 | VERIFIED (`a_node_is_picked_before_the_thread_exists.e2e`) |
+| Turn grouping off, and filter to ungrouped | iss-nysr | DONE (ee74409) |
+| Pin and archive reach the server; pins read back | iss-if8e | DONE (9bde6af, fe56cc6, 2e2785e) |
+| Mark up a staged image: arrow, box, crop, redact | iss-cimg | DONE (e2af993, 303f836) |
+| Open an artifact full-size; play audio | iss-nmbp | DONE (0c640e2 and earlier) |
+| A file question can be answered | iss-zmwc | DONE (8985d77) |
+| Folders writable; a refile sticks | iss-im8t | DONE (3d5b159, 9f628f5, 8e92163; survives-refetch asserted 6e6bfa4) |
 
 ### Owner-gated (not worked)
 
 | Item | Source | Why |
 |---|---|---|
 | A Space sets a default theme for its threads (D04) | puffin_gaps D04 | needs per-thread themes: the owner's call |
-| The screenshot hotkey on real hardware (D66) | kt-8uce | built and mock-tested (6e6bfa4); a real run writes a Screen Recording grant on the Mac the owner picks |
+| The screenshot hotkey on real hardware (D66) | iss-8uce | built and mock-tested (6e6bfa4); a real run writes a Screen Recording grant on the Mac the owner picks |
 
 ---
 

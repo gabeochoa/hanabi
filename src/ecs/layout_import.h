@@ -689,7 +689,7 @@ inline void sidebar_state(const json& in, LayoutImport& out, bool onlyUnstated,
     const LayoutDocument& doc) {
     std::map<std::string, std::string> out;
     for (const auto& [id, item] : doc.items) {
-        if (item.kind != "session" && item.kind.rfind("metachat", 0) != 0)
+        if (item.kind != "session" && item.kind.rfind("chat", 0) != 0)
             continue;
         if (!item.extra.is_object() || !item.extra.contains("theme") ||
             !item.extra["theme"].is_string())

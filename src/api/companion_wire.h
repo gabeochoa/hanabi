@@ -12,7 +12,7 @@
 //             description, tags, subscribers (the web's 9/21 task panel)
 //   related:  linked diffs with their status, the tasks it depends on and
 //             blocks, subtasks and parent -- its own read, like comments,
-//             so a miss fails that page and never the card (kt-pv24)
+//             so a miss fails that page and never the card (iss-pv24)
 //   comments: the newest ten, author, time, plain text (the reference's
 //             0.8.9 Comments page), in their own query so a schema or
 //             permission miss fails that page and never the card
@@ -42,55 +42,54 @@ inline constexpr int kMaxRelated = 12;
 inline constexpr std::size_t kProseLimit = 64000;
 
 inline constexpr const char* kDiffDoc =
-    "query HanabiCompanionDiff($queryParams: [PhabricatorDiffQueryParams!]!, $files: Int!) { "
-    "phabricator_diff_query(query_params: $queryParams) { results { nodes { number diff_title "
+    "query HanabiCompanionDiff($queryParams: [DiffQueryParams!]!, $files: Int!) { "
+    "diff_query(query_params: $queryParams) { results { nodes { number diff_title "
     "commit_message file_count repository { name } status_badge { "
-    "label(should_show_land_job_status: true) } latest_active_visible_phabricator_version { id "
-    "number ordinal_label { abbreviated } phabricator_version_changesets(first: $files) { nodes "
-    "{ filename old_file add_lines delete_lines source_file_change_type } } } } } } }";
+    "label(include_merge_status: true) } latest_visible_version { id "
+    "number ordinal_label { abbreviated } version_files(first: $files) { nodes "
+    "{ filename old_file add_lines delete_lines change_type } } } } } } }";
 inline constexpr const char* kFileDoc =
     "query HanabiCompanionDiffFile($version: ID!, $paths: [String!]!) { "
-    "phabricator_version(fbid: $version) { id number phabricator_version_changesets(first: 1, "
-    "files: $paths) { nodes { filename old_file source_file_change_type comparison_hunks { "
+    "diff_version(person_id: $version) { id number version_files(first: 1, "
+    "files: $paths) { nodes { filename old_file change_type comparison_hunks { "
     "old_contents new_contents new_offset new_length } } } } }";
 inline constexpr const char* kTaskDoc =
     "query HanabiCompanionTask($number: Int!, $tags: Int!, $subscribers: Int!) { task(number: "
     "$number) { task_number task_title task_priority task_progress_status is_closed created_time "
-    "updated_time task_description { text } task_owner { name unixname } task_creator { name "
-    "unixname } tags(first: $tags) { count nodes { name } } subscribers(first: $subscribers) { "
-    "count nodes { __typename ... on Employee { name unixname } } } } }";
+    "updated_time task_description { text } task_owner { name handle } task_creator { name "
+    "handle } tags(first: $tags) { count nodes { name } } subscribers(first: $subscribers) { "
+    "count nodes { __typename ... on Person { name handle } } } } }";
 inline constexpr const char* kRelatedDoc =
     "query HanabiCompanionTaskRelated($number: Int!, $rows: Int!) { task(number: $number) { "
-    "task_number task_phabricator_diffs(first: $rows) { count nodes { number diff_title "
-    "status_badge { label(should_show_land_job_status: true) } } } task_parents(first: $rows) { "
+    "task_number related_diffs(first: $rows) { count nodes { number diff_title "
+    "status_badge { label(include_merge_status: true) } } } task_parents(first: $rows) { "
     "count nodes { task_number task_title task_progress_status is_closed } } task_children(first: "
     "$rows) { count nodes { task_number task_title task_progress_status is_closed } } "
     "subtasks(first: $rows) { count nodes { task_number task_title task_progress_status is_closed "
     "} } subtask_parent { task_number task_title task_progress_status is_closed } } }";
 inline constexpr const char* kCommentsDoc =
     "query HanabiCompanionTaskComments($number: Int!, $rows: Int!) { task(number: $number) { "
-    "task_number intern_activity_comments(first: $rows, exclude_deleted: true) { count nodes { "
-    "id created_time activity_actor { full_name } rte_content { rte_content_plain_text } } } } }";
+    "task_number comments(first: $rows, exclude_deleted: true) { count nodes { "
+    "id created_time author { name } content { plain_text } } } } }";
 
 // The viewer's Sensitive-mode rollout gate, the same lookup the web client
 // makes before create (the reference's SensitiveModeGate). Advisory: the
 // journal server stays the admission authority.
 inline constexpr const char* kProjectDoc =
-    "query HanabiCompanionProject($projectNumber: String!) { tasks_gsd_project(project_number: "
-    "$projectNumber) { prefixed_number name description { rte_content_markdown } "
-    "project_progress_status plannable_priority start_date target_date num_closed_tasks num_tasks "
-    "percent_complete owner { name unixname } gsd_teams { nodes { name } } "
-    "documents_in_collection(first: 3) { nodes { name url_link } } } }";
+    "query HanabiCompanionProject($projectNumber: String!) { project(project_number: "
+    "$projectNumber) { prefixed_number name description { markdown } "
+    "project_progress_status priority start_date target_date num_closed_tasks num_tasks "
+    "percent_complete owner { name handle } teams { nodes { name } } "
+    "documents(first: 3) { nodes { name url } } } }";
 inline constexpr std::size_t kProjectProseLimit = 16000;
 inline constexpr const char* kSensitiveGateDoc =
-    "query HanabiSensitiveModeGate { viewer { sensitive_mode: "
-    "if_gk(gk: \"sensitive_mode_switch\") { __typename } } }";
+    "query HanabiSensitiveModeGate { viewer { sensitive_mode { allowed } } }";
 
 inline bool sensitive_gate_admits(const json& data) {
     if (!data.is_object() || !data.contains("viewer") || !data["viewer"].is_object()) return false;
     const json& v = data["viewer"];
     return v.contains("sensitive_mode") && v["sensitive_mode"].is_object() &&
-           v["sensitive_mode"].value("__typename", std::string()) == "Viewer";
+           v["sensitive_mode"].value("allowed", false);
 }
 
 inline std::string body(const char* doc, const json& vars) {
@@ -173,7 +172,7 @@ struct Task {
     // People as the web's panel names them: name, and the handle beside it.
     std::string ownerHandle;
     std::string creatorHandle;
-    std::vector<std::string> subscribers;  // "Name (handle)", employees only
+    std::vector<std::string> subscribers;  // "Name (handle)", people only
     int subscriberCount = -1;              // the server's total; -1 = not read
 };
 
@@ -209,17 +208,17 @@ using Parsed = std::variant<T, std::string>;  // the value, or the reader's sent
 
 inline Parsed<Diff> parse_diff(const json& data, const std::string& number) {
     const auto fail = [](const char* s) { return Parsed<Diff>(std::string(s)); };
-    if (!data.contains("phabricator_diff_query") || !data["phabricator_diff_query"].is_array() ||
-        data["phabricator_diff_query"].empty())
+    if (!data.contains("diff_query") || !data["diff_query"].is_array() ||
+        data["diff_query"].empty())
         return fail("Couldn't read the diff response. Try reloading.");
-    const json& results = data["phabricator_diff_query"][0].value("results", json::object());
+    const json& results = data["diff_query"][0].value("results", json::object());
     if (!results.contains("nodes") || !results["nodes"].is_array())
         return fail("Couldn't read the diff response. Try reloading.");
     const json* node = nullptr;
     for (const json& n : results["nodes"])
         if (digits(n.value("number", json())) == number) node = &n;
     if (node == nullptr) return fail("This diff was not found, or you do not have access to it.");
-    const json& v = node->value("latest_active_visible_phabricator_version", json());
+    const json& v = node->value("latest_visible_version", json());
     if (!v.is_object() || str(v, "id").empty())
         return fail("This diff has no readable version. Open it in your browser.");
     Diff d;
@@ -231,14 +230,14 @@ inline Parsed<Diff> parse_diff(const json& data, const std::string& number) {
     d.repo = str(node->value("repository", json::object()), "name");
     d.versionId = str(v, "id");
     d.versionLabel = str(v.value("ordinal_label", json::object()), "abbreviated");
-    const json& cs = v.value("phabricator_version_changesets", json::object());
+    const json& cs = v.value("version_files", json::object());
     if (!cs.contains("nodes") || !cs["nodes"].is_array() ||
         cs["nodes"].size() > static_cast<std::size_t>(kMaxFiles))
         return fail("Couldn't read the file list. Try reloading.");
     for (const json& f : cs["nodes"]) {
         File file;
         file.path = str(f, "filename");
-        file.change = str(f, "source_file_change_type");
+        file.change = str(f, "change_type");
         if (file.path.empty() || file.change.empty())
             return fail("Couldn't read the file list. Try reloading.");
         file.oldPath = str(f, "old_file");
@@ -254,10 +253,10 @@ inline Parsed<Diff> parse_diff(const json& data, const std::string& number) {
 inline Parsed<std::vector<Hunk>> parse_file(const json& data, const std::string& versionId,
                                             const File& expected) {
     using R = Parsed<std::vector<Hunk>>;
-    const json& v = data.value("phabricator_version", json());
+    const json& v = data.value("diff_version", json());
     if (!v.is_object() || str(v, "id") != versionId)
         return R(std::string("The file response does not match this diff version. Reload the diff."));
-    const json& cs = v.value("phabricator_version_changesets", json::object());
+    const json& cs = v.value("version_files", json::object());
     if (!cs.contains("nodes") || !cs["nodes"].is_array() || cs["nodes"].size() != 1 ||
         str(cs["nodes"][0], "filename") != expected.path)
         return R(std::string("The file response does not match this diff version. Reload the diff."));
@@ -310,13 +309,13 @@ inline Parsed<Task> parse_task(const json& data, const std::string& number) {
     if (k.description.size() > kProseLimit) k.description.resize(kProseLimit);
     const json& owner = t.value("task_owner", json());
     if (owner.is_object()) {
-        k.owner = str(owner, "name").empty() ? str(owner, "unixname") : str(owner, "name");
-        k.ownerHandle = str(owner, "unixname");
+        k.owner = str(owner, "name").empty() ? str(owner, "handle") : str(owner, "name");
+        k.ownerHandle = str(owner, "handle");
     }
     const json& creator = t.value("task_creator", json());
     if (creator.is_object()) {
-        k.creator = str(creator, "name").empty() ? str(creator, "unixname") : str(creator, "name");
-        k.creatorHandle = str(creator, "unixname");
+        k.creator = str(creator, "name").empty() ? str(creator, "handle") : str(creator, "name");
+        k.creatorHandle = str(creator, "handle");
     }
     const json& subs = t.value("subscribers", json());
     if (subs.is_object() && subs.contains("nodes") && subs["nodes"].is_array()) {
@@ -324,11 +323,11 @@ inline Parsed<Task> parse_task(const json& data, const std::string& number) {
                                 ? subs["count"].get<int>()
                                 : static_cast<int>(subs["nodes"].size());
         for (const json& n : subs["nodes"]) {
-            // Employees only (a group or a bot carries no handle to name).
-            if (str(n, "__typename") != "Employee" || str(n, "unixname").empty()) continue;
+            // Persons only (a group or a bot carries no handle to name).
+            if (str(n, "__typename") != "Person" || str(n, "handle").empty()) continue;
             if (static_cast<int>(k.subscribers.size()) >= kMaxSubscribers) break;
-            const std::string name = str(n, "name").empty() ? str(n, "unixname") : str(n, "name");
-            k.subscribers.push_back(name + " (" + str(n, "unixname") + ")");
+            const std::string name = str(n, "name").empty() ? str(n, "handle") : str(n, "name");
+            k.subscribers.push_back(name + " (" + str(n, "handle") + ")");
         }
     }
     k.created = seconds(t.value("created_time", json()));
@@ -400,9 +399,9 @@ inline std::string status_label(const json& v) {
 }
 
 inline Parsed<Project> parse_project(const json& data, const std::string& number) {
-    if (!data.is_object() || !data.contains("tasks_gsd_project"))
+    if (!data.is_object() || !data.contains("project"))
         return Parsed<Project>(std::string("Couldn't read the project response. Try reloading."));
-    const json& p = data["tasks_gsd_project"];
+    const json& p = data["project"];
     if (p.is_null()) return Parsed<Project>(std::string("This project was not found, or you do not have access to it."));
     if (!p.is_object() || str(p, "prefixed_number") != "PRJ" + number ||
         (p.contains("owner") && !p["owner"].is_null() && !p["owner"].is_object()))
@@ -411,11 +410,11 @@ inline Parsed<Project> parse_project(const json& data, const std::string& number
     k.number = number;
     k.title = str(p, "name").empty() ? "PRJ" + number : str(p, "name");
     k.status = status_label(p.value("project_progress_status", json()));
-    k.priority = str(p, "plannable_priority");
+    k.priority = str(p, "priority");
     const json& owner = p.value("owner", json());
     if (owner.is_object()) {
-        k.owner = str(owner, "name").empty() ? str(owner, "unixname") : str(owner, "name");
-        k.ownerHandle = str(owner, "unixname");
+        k.owner = str(owner, "name").empty() ? str(owner, "handle") : str(owner, "name");
+        k.ownerHandle = str(owner, "handle");
     }
     k.start = calendar_day(p.value("start_date", json()));
     k.target = calendar_day(p.value("target_date", json()));
@@ -423,23 +422,23 @@ inline Parsed<Project> parse_project(const json& data, const std::string& number
     k.closedTasks = count_or_minus(p.value("num_closed_tasks", json()));
     k.totalTasks = count_or_minus(p.value("num_tasks", json()));
     const json& desc = p.value("description", json());
-    if (desc.is_object()) k.description = str(desc, "rte_content_markdown");
+    if (desc.is_object()) k.description = str(desc, "markdown");
     if (k.description.size() > kProjectProseLimit) {
         k.description.resize(kProjectProseLimit);
         k.truncated = true;
     }
-    const json& teams = p.value("gsd_teams", json());
+    const json& teams = p.value("teams", json());
     if (teams.is_object() && teams.contains("nodes") && teams["nodes"].is_array())
         for (const json& n : teams["nodes"]) {
             const std::string name = str(n, "name");
             if (!name.empty() && std::find(k.teams.begin(), k.teams.end(), name) == k.teams.end())
                 k.teams.push_back(name);
         }
-    const json& docs = p.value("documents_in_collection", json());
+    const json& docs = p.value("documents", json());
     if (docs.is_object() && docs.contains("nodes") && docs["nodes"].is_array())
         for (const json& n : docs["nodes"]) {
             if (k.documents.size() >= 3) break;
-            const std::string url = str(n, "url_link");
+            const std::string url = str(n, "url");
             if (url.empty() || url.size() > 4096 || (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0))
                 continue;
             const std::string title = str(n, "name");
@@ -495,7 +494,7 @@ inline Parsed<Related> parse_related(const json& data, const std::string& number
     const auto take = [&](const char* key, bool diff, RelatedList& into) {
         if (auto l = detail::related_list(t, key, diff)) into = std::move(*l);
     };
-    take("task_phabricator_diffs", true, out.diffs);
+    take("related_diffs", true, out.diffs);
     take("task_parents", false, out.dependsOn);
     take("task_children", false, out.blocks);
     take("subtasks", false, out.subtasks);
@@ -509,7 +508,7 @@ inline Parsed<std::vector<Comment>> parse_comments(const json& data, const std::
     const json& t = data.value("task", json());
     if (!t.is_object() || digits(t.value("task_number", json())) != number)
         return R(std::string("Couldn't read this task's comments. Try reloading."));
-    const json& c = t.value("intern_activity_comments", json());
+    const json& c = t.value("comments", json());
     if (!c.is_object() || !c.contains("nodes") || !c["nodes"].is_array() ||
         c["nodes"].size() > static_cast<std::size_t>(kMaxComments))
         return R(std::string("This task's comments are unavailable."));
@@ -518,10 +517,10 @@ inline Parsed<std::vector<Comment>> parse_comments(const json& data, const std::
         Comment m;
         m.id = str(n, "id");
         if (m.id.empty()) continue;
-        m.author = str(n.value("activity_actor", json::object()), "full_name");
+        m.author = str(n.value("author", json::object()), "name");
         if (m.author.empty()) m.author = "Unknown";
         m.created = seconds(n.value("created_time", json()));
-        m.text = str(n.value("rte_content", json::object()), "rte_content_plain_text");
+        m.text = str(n.value("content", json::object()), "plain_text");
         if (m.text.size() > kProseLimit) m.text.resize(kProseLimit);
         out.push_back(std::move(m));
     }

@@ -1,6 +1,6 @@
-# The scriptable debug driver (kt-h26z)
+# The scriptable debug driver (iss-h26z)
 
-kt-h26z is the 6.9 epic asking for "a scriptable debug driver so an agent
+iss-h26z is the 6.9 epic asking for "a scriptable debug driver so an agent
 can measure a gesture": drive resize, scroll, drag, tab switch and pane
 focus from a script, and read back frame timing. On Hanabi that driver
 already exists -- it is the scripted-UI harness, `tests/ui/*.e2e`, run
@@ -55,7 +55,7 @@ Hanabi does not register them -- `AFTERHOURS_ENABLE_PROFILING` is off, so
 the collector would report nothing. Frame-time numbers come from the
 gates above, not from a script command. Wiring the collector in would
 instrument every system every frame in the test binary; that is future
-work, not this knot.
+work, not this issue.
 
 ## Prove the driver moved the thing (the epic's rule 4)
 
@@ -80,12 +80,12 @@ loop in one script: a scroll gesture measured by `watch_ink` +
 `expect_latency`, a resize proved moved by `expect_resizes_applied`,
 a tab switch proved by `expect_open`.
 
-## What the epic's Puffin sub-knots became on Hanabi
+## What the epic's Puffin sub-issues became on Hanabi
 
-The stress half's Puffin knots (kt-mlbv text layout in a resize frame,
-kt-vz0u second-long resize stalls, kt-3j4a transcript re-measure per
-width, kt-pui0 three layouts per frame, kt-g4hh PaneWidthLevel,
-kt-9j9w sidebar-resize harness) are SwiftUI/Puffin mechanisms. Their
+The stress half's Puffin issues (iss-mlbv text layout in a resize frame,
+iss-vz0u second-long resize stalls, iss-3j4a transcript re-measure per
+width, iss-pui0 three layouts per frame, iss-g4hh PaneWidthLevel,
+iss-9j9w sidebar-resize harness) are SwiftUI/Puffin mechanisms. Their
 Hanabi equivalents live in docs/perf/RESIZE.md (transcript
 +natural-width rule, same-step draw), `scripts/resize_drive_gate.sh`,
 `scripts/stress_resize_gate.sh`, `scripts/viewport_bound_gate.sh` and

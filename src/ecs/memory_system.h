@@ -81,7 +81,7 @@ inline void service_link_previews(AppComponent& app) {
     }
 }
 
-// Space settings: the roster and the viewer's fbid on open, the people search
+// Space settings: the roster and the viewer's person_id on open, the people search
 // a beat after typing stops, and one write at a time; every answer lands here,
 // off the frame. A write Metamate confirmed re-reads the Spaces list (and the
 // roster, for member writes); a refusal is shown in the server's words and
@@ -104,15 +104,15 @@ inline void service_space_settings(AppComponent& app) {
     if (!S.rosterAsked) {
         S.rosterAsked = true;
         const std::string body = sm::roster_body(S.spaceId);
-        S.rosterFuture = std::async(std::launch::async, [c, body] { return c->graphql_field(body, "xfb_metamate_project"); });
+        S.rosterFuture = std::async(std::launch::async, [c, body] { return c->graphql_field(body, "space_by_id"); });
     }
     if (!S.viewerAsked) {
         S.viewerAsked = true;
-        S.viewerFuture = std::async(std::launch::async, [c] { return c->graphql_field(sm::viewer_body(), "viewer_intern_user"); });
+        S.viewerFuture = std::async(std::launch::async, [c] { return c->graphql_field(sm::viewer_body(), "viewer"); });
     }
     if (ready(S.rosterFuture)) {
         auto r = S.rosterFuture.get();
-        const auto parsed = r.ok ? sm::parse_roster(nlohmann::json{{"xfb_metamate_project", r.value}}) : std::nullopt;
+        const auto parsed = r.ok ? sm::parse_roster(nlohmann::json{{"space_by_id", r.value}}) : std::nullopt;
         if (parsed) {
             S.roster = *parsed;
             S.rosterLoaded = true;
@@ -123,7 +123,7 @@ inline void service_space_settings(AppComponent& app) {
     }
     if (ready(S.viewerFuture)) {
         auto r = S.viewerFuture.get();
-        if (r.ok) S.viewerFbid = sm::parse_viewer(nlohmann::json{{"viewer_intern_user", r.value}});
+        if (r.ok) S.viewerPersonId = sm::parse_viewer(nlohmann::json{{"viewer", r.value}});
     }
     // People search, ~300 ms (18 frames) after the last keystroke.
     ++S.sinceTyped;
@@ -136,12 +136,12 @@ inline void service_space_settings(AppComponent& app) {
         S.searchedFor = S.query;
         S.searching = true;
         const std::string body = sm::people_body(S.query);
-        S.peopleFuture = std::async(std::launch::async, [c, body] { return c->graphql_field(body, "intern_typeahead_query"); });
+        S.peopleFuture = std::async(std::launch::async, [c, body] { return c->graphql_field(body, "people_search"); });
     }
     if (ready(S.peopleFuture)) {
         auto r = S.peopleFuture.get();
         S.searching = false;
-        const auto parsed = r.ok ? sm::parse_people(nlohmann::json{{"intern_typeahead_query", r.value}}) : std::nullopt;
+        const auto parsed = r.ok ? sm::parse_people(nlohmann::json{{"people_search", r.value}}) : std::nullopt;
         if (S.searchedFor == S.query) {  // an answer for an older query is not shown
             S.peopleFailed = !parsed;
             S.people = parsed ? *parsed : std::vector<sm::Person>{};
@@ -201,15 +201,15 @@ inline void service_people_photos(AppComponent& app) {
         it = P.pending.erase(it);
     }
     while (!P.wanted.empty() && P.pending.size() < 4) {
-        const std::string fbid = P.wanted.front();
+        const std::string person_id = P.wanted.front();
         P.wanted.erase(P.wanted.begin());
         auto c = app.client;
         const std::string dir = api::disk_cache::cache_dir();
-        P.pending.emplace(fbid, std::async(std::launch::async, [c, fbid, dir] { return c->fetch_person_photo(fbid, dir); }));
+        P.pending.emplace(person_id, std::async(std::launch::async, [c, person_id, dir] { return c->fetch_person_photo(person_id, dir); }));
     }
 }
 
-// Screenshot to composer (Knots kt-8uce): a press becomes a capture off the
+// Screenshot to composer (Issues iss-8uce): a press becomes a capture off the
 // frame, and the shot is staged where the reader is looking -- or refused in
 // a sentence that names the move (ui/screen_capture.h).
 extern "C" void metal_activate_app(void);
@@ -457,7 +457,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
             }
             it = app.refiles.erase(it);
         }
-        // Pins read back from the web, once a minute (kt-if8e).
+        // Pins read back from the web, once a minute (iss-if8e).
         {
             auto& ps = app.pinSync;
             const double now = static_cast<double>(std::time(nullptr));
@@ -497,7 +497,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
                 ps.reach = r.reach;
                 ps.reachStatus = r.status;
                 // The one-shot carry of this Mac's pins to the web's column,
-                // on the first synced read and before the reconcile (kt-ubwg):
+                // on the first synced read and before the reconcile (iss-ubwg):
                 // queued as pin writes that have not landed, so the reconcile
                 // keeps them and a refused one is retried with the rest.
                 if (r.overlays && !ps.migrationAsked &&
@@ -574,7 +574,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
                                     std::string(), AppComponent::ToastUndo::None);
             }
         }
-        // Pins and archives on their way to the server (kt-if8e).
+        // Pins and archives on their way to the server (iss-if8e).
         if (!app.overlayWriteQueue.empty() && app.client && app.client->supports_overlay_writes()) {
             const auto archive_in_flight = [&app](const std::string& sid) {
                 for (const auto& w : app.overlayWrites)

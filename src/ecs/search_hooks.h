@@ -71,13 +71,13 @@ inline model::SearchHooks search_hooks(AppComponent& app) {
         if (const auto* doc = app.searchIndex.index.doc(s.id)) {
             f.hasLink = doc->has_link;
             f.hasDiff = doc->has_diff;
-            f.hasKnot = doc->has_knot;
+            f.hasIssue = doc->has_issue;
             f.hasCode = doc->has_code;
             f.hasStatus = doc->has_status;
         } else {
             f.hasLink = false;
             f.hasDiff = false;
-            f.hasKnot = false;
+            f.hasIssue = false;
             f.hasCode = false;
             f.hasStatus = false;
         }

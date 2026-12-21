@@ -1,4 +1,4 @@
-# Redact and crop a staged picture before it goes (Knots kt-cimg, the knot's
+# Redact and crop a staged picture before it goes (Issues iss-cimg, the issue's
 # DONE beyond the reference's arrow and box): Redact draws a solid black block
 # -- the pixels under it are not sent -- and Crop keeps only the region
 # dragged (the newest crop wins; undo takes it back like a mark). The status

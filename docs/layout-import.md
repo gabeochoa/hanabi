@@ -103,7 +103,7 @@ The same `.settings.json` is where the look goes, in this client's own words:
   "background_kind": "shader",
   "shader_preset": "lavaLamp",
   "text_scale": 0.9,
-  "icon_theme": "mm3",
+  "icon_theme": "faces",
   "per_thread_themes": {
     "one-thread-id": "day",
     "another-thread-id": "win95"
@@ -118,7 +118,7 @@ The same `.settings.json` is where the look goes, in this client's own words:
 | `background_kind` | `shader`, `solid`, `photo`, `off` |
 | `shader_preset` | `smoke`, `flock`, `beach`, `orbit`, `gradient`, `glow`, `aurora`, `lava`, `embers`, `northlight`, `deep-current`, `fogline`, `tidal-reef`, `silk-loom`, `test-card`, `off`; the reference spells some `lavaLamp`, `beachDay`, `starChart`, `lightsInSmoke`, `deepCurrent`, `tidalReef`, `silkLoom` and `testCard`, and those work too |
 | `text_scale` | A number from 0.7 to 2.0, where 1 is the stock size and 0.9 is ninety percent |
-| `icon_theme` | `normal`, `mm3` |
+| `icon_theme` | `normal`, `faces` |
 | `per_thread_themes` | Thread id to any filed preset above, or `inherit` to clear that thread's own theme |
 
 The presets are the reference's filed rows as data -- each one's declared

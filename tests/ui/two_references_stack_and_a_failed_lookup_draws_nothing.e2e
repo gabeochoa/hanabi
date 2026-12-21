@@ -13,4 +13,4 @@ expect_no_ui link_strip_more
 reset_link_opened
 click_ui link_card_D117423523
 wait_frames 4
-expect_link_opened https://www.internalfb.com/diff/D117423523
+expect_link_opened https://tracker.example.test/D117423523

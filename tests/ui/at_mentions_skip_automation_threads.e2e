@@ -1,5 +1,5 @@
 # The @ picker never offers a thread an automation started (the reference's
-# 0.8.6): origin_application "metamate" with no title a person set. The mock
+# 0.8.6): origin_application "automation" with no title a person set. The mock
 # marks t5 that way; it still sits in the catalogue, and (since the
 # reference's default cut) not on the sidebar list either.
 #

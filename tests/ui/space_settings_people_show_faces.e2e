@@ -1,5 +1,5 @@
 # Space settings: members and people found by name show faces (the
-# reference's PersonFace / PeoplePhotoStore, kt-eofk): a photo where the
+# reference's PersonFace / PeoplePhotoStore, iss-eofk): a photo where the
 # person has one, else the monogram -- and the name never waits for it.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}

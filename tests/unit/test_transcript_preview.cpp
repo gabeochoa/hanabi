@@ -92,8 +92,8 @@ int main(){
  CHECK(timer.label=="timer sub-3: \"probe the thing\"");
  auto resume=api::wake::from_delivery(json{{"subscription",3},{"key",json{{"kind","timer"},{"resume",true}}}},json::object());
  CHECK(resume.label.find("scheduled resume")!=std::string::npos);
- auto ev=api::wake::from_delivery(json{{"subscription",17},{"key",json{{"kind","event"},{"source","phabricator"},{"event_type","diff.landed"},{"entity","D1"}}}},json::object());
- CHECK(ev.label=="event sub-17: phabricator diff.landed D1");
+ auto ev=api::wake::from_delivery(json{{"subscription",17},{"key",json{{"kind","event"},{"source","code_review"},{"event_type","diff.landed"},{"entity","D1"}}}},json::object());
+ CHECK(ev.label=="event sub-17: code_review diff.landed D1");
 
  // One wake row and two runs is one wake: runs are tool groups, so they
  // aren't evidence that another wake happened off the page.

@@ -1,4 +1,4 @@
-# The Station Appearance switch (kt-4m8b): Classic has no workspace bar and
+# The Station Appearance switch (iss-4m8b): Classic has no workspace bar and
 # Cmd+1-9 selects tabs; choosing Station in Settings > Appearance grows the
 # tab strip, shows the workspace bar and session chips, and remaps Cmd+1-9
 # to workspaces (Alt+Cmd+1-9 keeps tabs).

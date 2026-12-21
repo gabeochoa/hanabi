@@ -103,12 +103,10 @@ static void test_the_emphasis_alias_draws_the_chosen_weight() {
     CHECK(row(bold, "__default@medium")->path == "/f/M.otf");
 }
 
-static void test_the_default_family_is_the_reference_face_then_the_platform_then_bundled() {
-    std::printf("test_the_default_family_is_the_reference_face_then_the_platform_then_bundled\n");
-    CHECK(hanabi::fonts::pick_default_source(true, true) == "optimistic");
-    CHECK(hanabi::fonts::pick_default_source(true, false) == "optimistic");
-    CHECK(hanabi::fonts::pick_default_source(false, true) == "system");
-    CHECK(hanabi::fonts::pick_default_source(false, false) == "bundled");
+static void test_the_default_family_is_the_platform_then_bundled() {
+    std::printf("test_the_default_family_is_the_platform_then_bundled\n");
+    CHECK(hanabi::fonts::pick_default_source(true) == "system");
+    CHECK(hanabi::fonts::pick_default_source(false) == "bundled");
 }
 
 int main() {
@@ -116,7 +114,7 @@ int main() {
     test_a_missing_weight_falls_to_the_nearest_real_face_and_says_so();
     test_emphasis_off_is_a_choice_not_a_fallback();
     test_the_emphasis_alias_draws_the_chosen_weight();
-    test_the_default_family_is_the_reference_face_then_the_platform_then_bundled();
+    test_the_default_family_is_the_platform_then_bundled();
     if (failures == 0) {
         std::puts("font weights: PASS");
         return 0;

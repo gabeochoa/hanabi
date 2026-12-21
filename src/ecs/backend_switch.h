@@ -22,7 +22,7 @@
 #include <utility>
 
 #include "../api/disk_cache.h"
-#include "../api/knots_runner.h"
+#include "../api/issue_runner.h"
 #include "pane_state.h"
 #include "tab_model.h"
 
@@ -309,9 +309,9 @@ inline void clear_backend_state(AppComponent& app) {
     app.requestForkMessage.reset();
     app.forkPending = false;
     reset(app.forkFuture);
-    app.requestKnotText.clear();
-    app.knotPending = false;
-    reset(app.knotFuture);
+    app.requestIssueText.clear();
+    app.issuePending = false;
+    reset(app.issueFuture);
     reset(app.companion);
     app.markupOpen = false;
     app.generatedTitleWait = {};
@@ -371,9 +371,9 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
                                          : app.backendBaseConfig.web_base_url;
     Settings::get().set_backend_endpoint(id);
 #ifndef AFTER_HOURS_ENABLE_E2E_TESTING
-    api::knots::runner_override() =
-        app.backend_label == "mock" ? api::knots::MockRunner::run
-                                    : api::knots::RunFn{};
+    api::issues::runner_override() =
+        app.backend_label == "mock" ? api::issues::MockRunner::run
+                                    : api::issues::RunFn{};
 #endif
 
     // Panes and layout, rebuilt rather than pruned: a group, a Multiplex

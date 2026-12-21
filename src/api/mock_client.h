@@ -293,15 +293,15 @@ class MockClient : public Client {
         if (method == "POST" && path == "/api/elements/query") {
             const auto b = nlohmann::json::parse(body, nullptr, false);
             const std::string id = b.is_object() ? b.value("queryId", std::string()) : "";
-            if (id == "meta.diff")
+            if (id == "app.diff")
                 return Result<WebReply>::success({200, R"({"result":{"title":"Keep the annotated tree instead of flattening it","status":"needs_review","author":"ada","summary":"The card draws piece by piece now, and a nested chart no longer swallows its card."}})"});
-            if (id == "meta.task")
+            if (id == "app.task")
                 return Result<WebReply>::success({200, R"({"result":{"title":"Element renderer","status":"in_progress","owner":"ada","priority":"high"}})"});
-            if (id == "meta.session")
+            if (id == "app.session")
                 return Result<WebReply>::success({200, R"({"result":{"title":"Rollout watch","state":"running","status":"watching phase 3"}})"});
-            if (id == "meta.person")
+            if (id == "app.person")
                 return Result<WebReply>::success({200, R"({"result":{"name":"Ada Lovelace","title":"Engineer","team":"Elements"}})"});
-            if (id == "meta.artifact")
+            if (id == "app.artifact")
                 return Result<WebReply>::success({200, R"({"result":{"title":"Rollout report","status":"done"}})"});
             return Result<WebReply>::success({200, R"({"result":{"diffs":[{"id":"D101","title":"Tree and ladder","state":"landed","pct":100},{"id":"D102","title":"Table grid","state":"in review","pct":70},{"id":"D103","title":"Chart marks","state":"building","pct":35}]}})"});
         }
@@ -359,7 +359,7 @@ class MockClient : public Client {
             // Both web-owned rows offered; what the person switched lives in
             // the synced document below.
             json rows = json::array();
-            for (const char* slug : {"chief-of-staff", "show-qr-code"})
+            for (const char* slug : {"briefing", "show-qr-code"})
                 rows.push_back({{"slug", slug},
                                 {"href", std::string("/?settings=experiments&experiment=") + slug}});
             return Result<WebReply>::success({200, json{{"experiments", rows}}.dump()});
@@ -507,11 +507,11 @@ class MockClient : public Client {
             out.push_back(catalog_row(s.summary));
         }
         // HANABI_MOCK_AUTOMATION=<id,id>: those rows were started by an
-        // automation (origin_application "metamate", no human title).
+        // automation (origin_application "automation", no human title).
         if (const char* a = std::getenv("HANABI_MOCK_AUTOMATION"); a != nullptr && *a) {
             const std::string list = std::string(",") + a + ",";
             for (auto& s : out)
-                if (list.find("," + s.id + ",") != std::string::npos) s.origin_application = "metamate";
+                if (list.find("," + s.id + ",") != std::string::npos) s.origin_application = "automation";
         }
         // HANABI_MOCK_ORIGINS=<id>=<wire origin>;... and
         // HANABI_MOCK_TITLES=<id>=<title>;... : a row's origin_application
@@ -1089,7 +1089,7 @@ class MockClient : public Client {
         // The mock stands in for the server, so it carries what the wire
         // would: with automatic naming on and no typed name the create
         // carried no title, and the row is untitled until a name lands
-        // (the mock never generates one) (kt-jko9).
+        // (the mock never generates one) (iss-jko9).
         if (Session* fresh = find_mutable(created.value);
             fresh != nullptr && last_create_title().empty() && message.auto_name_threads)
             fresh->summary.title = "(untitled)";
@@ -2123,7 +2123,7 @@ class MockClient : public Client {
             return R::success(lp::decode(
                 field({{"success", true}, {"link_type", "diff"}, {"ttl_seconds", 3600},
                        {"common_data", {{"title", "[puffin] Cmd+click on an artifact opens it on the web"},
-                                        {"url", "https://www.internalfb.com/diff/D117423523"},
+                                        {"url", "https://tracker.example.test/D117423523"},
                                         {"authorName", "Gabe Ochoa"},
                                         {"creationTime", 1781400000}}},
                        {"type_data", {{"status", "NEEDS_REVIEW"}}}}),
@@ -2132,14 +2132,14 @@ class MockClient : public Client {
             return R::success(lp::decode(
                 field({{"success", true}, {"link_type", "task"}, {"ttl_seconds", 3600},
                        {"common_data", {{"title", "Sidebar rows stay single-line"},
-                                        {"url", "https://www.internalfb.com/tasks/?t=275363905"},
+                                        {"url", "https://tracker.example.test/T275363905"},
                                         {"authorName", "Gabe Ochoa"}}},
                        {"type_data", {{"status", "in-progress"}, {"priority", "hi-pri"}}}}),
                 r));
-        if (r.id == "kt-lgsh")
-            return R::success(lp::decode_knot(
-                R"({"id":"kt-lgsh","namespace":"example/client","url":"https://knots.internalmeta.com/example/client/issues/kt-lgsh"})",
-                R"({"id":"kt-lgsh","title":"Render knots as cards in the transcript","status":"in_progress","priority":"1","type":"feature"})",
+        if (r.id == "iss-lgsh")
+            return R::success(lp::decode_issue(
+                R"({"id":"iss-lgsh","namespace":"hanabi/backend","url":"https://issues.example.test/hanabi/backend/issues/iss-lgsh"})",
+                R"({"id":"iss-lgsh","title":"Render issues as cards in the transcript","status":"in_progress","priority":"1","type":"feature"})",
                 r));
         return R::success(std::nullopt);
     }
@@ -2152,7 +2152,7 @@ class MockClient : public Client {
                               : json::object();
         const auto has = [&](const char* op) { return doc.find(op) != std::string::npos; };
         if (has("session_from_reference(")) {
-            // HANABI_MOCK_SHORTCODES=ACS1042:t6,...: the codes this mock
+            // HANABI_MOCK_SHORTCODES=HNB1042:t6,...: the codes this mock
             // resolves; any other is the server's null.
             const std::string ref = vars.is_object() ? vars.value("reference", std::string()) : "";
             std::string sid;
@@ -2204,7 +2204,7 @@ class MockClient : public Client {
             const char* v = std::getenv("HANABI_MOCK_SENSITIVE");
             const bool admitted = v != nullptr && *v == '1';
             return Result<json>::success(
-                {{"viewer", {{"sensitive_mode", admitted ? json{{"__typename", "Viewer"}} : json()}}}});
+                {{"viewer", {{"sensitive_mode", json{{"allowed", admitted}}}}}});
         }
         if (has("query HanabiCompanionDiffFile(")) {
             json hunks = json::array(
@@ -2216,11 +2216,11 @@ class MockClient : public Client {
                   {"new_offset", 80}, {"new_length", 2}}});
             const std::string path = vars.contains("paths") ? vars["paths"][0].get<std::string>() : "";
             return Result<json>::success(
-                {{"phabricator_version",
+                {{"diff_version",
                   {{"id", vars.value("version", std::string())},
-                   {"phabricator_version_changesets",
+                   {"version_files",
                     {{"nodes", json::array({{{"filename", path},
-                                             {"source_file_change_type", "TYPE_CHANGE"},
+                                             {"change_type", "TYPE_CHANGE"},
                                              {"comparison_hunks", hunks}}})}}}}}});
         }
         if (has("query HanabiCompanionDiff(")) {
@@ -2234,19 +2234,19 @@ class MockClient : public Client {
                      {"file_count", 2},
                      {"repository", {{"name", "fbsource"}}},
                      {"status_badge", {{"label", "Needs Review"}}},
-                     {"latest_active_visible_phabricator_version",
+                     {"latest_visible_version",
                       {{"id", "ver-" + std::to_string(n)},
                        {"number", "7"},
                        {"ordinal_label", {{"abbreviated", "V3"}}},
-                       {"phabricator_version_changesets",
+                       {"version_files",
                         {{"nodes", json::array({{{"filename", "payouts/reconcile.cpp"},
-                                                 {"source_file_change_type", "TYPE_CHANGE"},
+                                                 {"change_type", "TYPE_CHANGE"},
                                                  {"add_lines", 3}, {"delete_lines", 2}},
                                                 {{"filename", "payouts/retry.h"},
-                                                 {"source_file_change_type", "TYPE_ADD"},
+                                                 {"change_type", "TYPE_ADD"},
                                                  {"add_lines", 12}}})}}}}}});
             return Result<json>::success(
-                {{"phabricator_diff_query", json::array({{{"results", {{"nodes", nodes}}}}})}});
+                {{"diff_query", json::array({{{"results", {{"nodes", nodes}}}}})}});
         }
         if (has("query HanabiCompanionTaskComments(")) {
             const char* f = std::getenv("HANABI_MOCK_COMPANION_COMMENTS_FAIL");
@@ -2254,14 +2254,14 @@ class MockClient : public Client {
             return Result<json>::success(
                 {{"task",
                   {{"task_number", vars.value("number", 0)},
-                   {"intern_activity_comments",
+                   {"comments",
                     {{"count", 2},
                      {"nodes", json::array({{{"id", "c2"}, {"created_time", mock_now() - 3600},
-                                            {"activity_actor", {{"full_name", "Second Reviewer"}}},
-                                            {"rte_content", {{"rte_content_plain_text", "Looks right; ship it."}}}},
+                                            {"author", {{"name", "Second Reviewer"}}},
+                                            {"content", {{"plain_text", "Looks right; ship it."}}}},
                                            {{"id", "c1"}, {"created_time", mock_now() - 86400},
-                                            {"activity_actor", {{"full_name", "First Author"}}},
-                                            {"rte_content", {{"rte_content_plain_text", "Filed from the reconcile run."}}}}})}}}}}});
+                                            {"author", {{"name", "First Author"}}},
+                                            {"content", {{"plain_text", "Filed from the reconcile run."}}}}})}}}}}});
         }
         if (has("query HanabiCompanionTask(")) {
             return Result<json>::success(
@@ -2274,37 +2274,37 @@ class MockClient : public Client {
                    {"created_time", mock_now() - 172800},
                    {"updated_time", mock_now() - 3600},
                    {"task_description", {{"text", "Two accounts did not reconcile; retry once before paging."}}},
-                   {"task_owner", {{"name", "Pat Owner"}, {"unixname", "pat"}}},
-                   {"task_creator", {{"name", "Sam Filer"}, {"unixname", "sam"}}},
+                   {"task_owner", {{"name", "Pat Owner"}, {"handle", "pat"}}},
+                   {"task_creator", {{"name", "Sam Filer"}, {"handle", "sam"}}},
                    {"tags", {{"count", 1}, {"nodes", json::array({{{"name", "payouts"}}})}}},
                    {"subscribers",
                     {{"count", 3},
-                     {"nodes", json::array({{{"__typename", "Employee"}, {"name", "Pat Owner"}, {"unixname", "pat"}},
-                                            {{"__typename", "Employee"}, {"name", "Rae Reviewer"}, {"unixname", "rae"}},
+                     {"nodes", json::array({{{"__typename", "Person"}, {"name", "Pat Owner"}, {"handle", "pat"}},
+                                            {{"__typename", "Person"}, {"name", "Rae Reviewer"}, {"handle", "rae"}},
                                             {{"__typename", "Group"}, {"name", "payouts-oncall"}}})}}}}}});
         }
         // HANABI_MOCK_COMPANION_RELATED_FAIL=1 refuses the related read alone.
         if (has("query HanabiCompanionProject(")) {
             const std::string want = vars.value("projectNumber", std::string());
-            if (want != "PRJ4471120") return Result<json>::success({{"tasks_gsd_project", nullptr}});
+            if (want != "PRJ4471120") return Result<json>::success({{"project", nullptr}});
             return Result<json>::success(
-                {{"tasks_gsd_project",
+                {{"project",
                   {{"prefixed_number", "PRJ4471120"},
                    {"name", "Payouts reconciliation program"},
-                   {"description", {{"rte_content_markdown", "Reconcile every payout batch before it commits.\n\nTwo accounts drift each cycle; this closes the gap."}}},
+                   {"description", {{"markdown", "Reconcile every payout batch before it commits.\n\nTwo accounts drift each cycle; this closes the gap."}}},
                    {"project_progress_status", "ON_TRACK"},
-                   {"plannable_priority", "P1"},
+                   {"priority", "P1"},
                    {"start_date", "2026-09-01"},
                    {"target_date", "2026-12-15"},
                    {"num_closed_tasks", 7},
                    {"num_tasks", 12},
                    {"percent_complete", 58},
-                   {"owner", {{"name", "Pat Owner"}, {"unixname", "pat"}}},
-                   {"gsd_teams", {{"nodes", json::array({{{"name", "Subscriptions"}}, {{"name", "Payouts"}}, {{"name", "Payouts"}}})}}},
-                   {"documents_in_collection",
-                    {{"nodes", json::array({{{"name", "Program brief"}, {"url_link", "https://docs.example.test/brief"}},
-                                            {{"name", "Runbook"}, {"url_link", "https://docs.example.test/runbook"}},
-                                            {{"name", "Not a link"}, {"url_link", "ftp://nope"}}})}}}}}});
+                   {"owner", {{"name", "Pat Owner"}, {"handle", "pat"}}},
+                   {"teams", {{"nodes", json::array({{{"name", "Subscriptions"}}, {{"name", "Payouts"}}, {{"name", "Payouts"}}})}}},
+                   {"documents",
+                    {{"nodes", json::array({{{"name", "Program brief"}, {"url", "https://docs.example.test/brief"}},
+                                            {{"name", "Runbook"}, {"url", "https://docs.example.test/runbook"}},
+                                            {{"name", "Not a link"}, {"url", "ftp://nope"}}})}}}}}});
         }
         if (has("query HanabiCompanionTaskRelated(")) {
             if (const char* f = std::getenv("HANABI_MOCK_COMPANION_RELATED_FAIL"); f != nullptr && *f == '1')
@@ -2315,7 +2315,7 @@ class MockClient : public Client {
             return Result<json>::success(
                 {{"task",
                   {{"task_number", vars.value("number", 0)},
-                   {"task_phabricator_diffs",
+                   {"related_diffs",
                     {{"count", 1},
                      {"nodes", json::array({{{"number", 117423523}, {"diff_title", "Retry the reconcile once"},
                                              {"status_badge", {{"label", "Needs Review"}}}}})}}},
@@ -2395,99 +2395,99 @@ class MockClient : public Client {
         auto& m = mock_spaces();
         std::lock_guard<std::mutex> lk(m.mu);
         const auto refuse = [&](const std::string& words) { return R::failure("no data." + f + " (" + words + ")"); };
-        if (f == "xfb_metamate_project") {
+        if (f == "space_by_id") {
             const std::string id = vars.value("spaceId", std::string());
             const auto it = m.rosters.find(id);
             if (it == m.rosters.end()) return refuse("not found");
             json edges = json::array();
             for (const auto& mem : it->second) {
                 json node{{"id", mem.id}, {"name", mem.name}};
-                if (!mem.fbid.empty()) node["fbid"] = mem.fbid;
+                if (!mem.person_id.empty()) node["person_id"] = mem.person_id;
                 edges.push_back({{"role", mem.role}, {"node", node}});
             }
             return R::success(json{{"team_members", {{"count", it->second.size()}, {"edges", edges}}}});
         }
-        if (f == "viewer_intern_user")
-            return R::success(json{{"intern_user", {{"unencoded_id", "1015795541"}}}});
-        if (f == "intern_typeahead_query") {
+        if (f == "viewer")
+            return R::success(json{{"user", {{"id", "1015795541"}}}});
+        if (f == "people_search") {
             const std::string q = vars.value("query", std::string());
             json nodes = json::array();
             if (q.rfind("Dev", 0) == 0 || q.rfind("dev", 0) == 0)
-                nodes.push_back({{"fbid", "100000000000003"}, {"title", "Devon Reyes"}, {"subtitle", "Infra"}});
+                nodes.push_back({{"person_id", "100000000000003"}, {"title", "Devon Reyes"}, {"subtitle", "Infra"}});
             return R::success(json{{"results", {{"nodes", nodes}}}});
         }
         // A write.
         const json d = vars.contains("data") ? vars["data"] : json::object();
         if (const char* deny = std::getenv("HANABI_MOCK_SPACE_DENY"); deny != nullptr && *deny == '1')
             return refuse("Only admins of this Space can change it (permission denied)");
-        const std::string space = d.value("metamate_project_id", d.value("project_id", std::string()));
+        const std::string space = d.value("space_id", d.value("project_id", std::string()));
         spaces::Space* s = nullptr;
         for (auto& x : m.list)
             if (x.id == space) s = &x;
         if (s == nullptr) return refuse("not found");
         auto& roster = m.rosters[space];
-        if (f == "xfb_update_metamate_project") {
+        if (f == "update_space") {
             std::string name = d.value("name", std::string());
             while (!name.empty() && name.back() == ' ') name.pop_back();  // Metamate normalizes
             s->name = name;
             m.writes.push_back("rename " + space + " " + name);
-            return R::success(json{{"metamate_project", {{"id", space}, {"name", name}}}});
+            return R::success(json{{"space", {{"id", space}, {"name", name}}}});
         }
-        if (f == "xfb_set_emoji_metamate_project") {
+        if (f == "set_space_emoji") {
             s->emoji = d.contains("emoji") && d["emoji"].is_string() ? d["emoji"].get<std::string>() : "";
             m.writes.push_back("emoji " + space + " " + (s->emoji.empty() ? "<none>" : s->emoji));
-            return R::success(json{{"metamate_project", {{"id", space}, {"emoji", s->emoji.empty() ? json() : json(s->emoji)}}}});
+            return R::success(json{{"space", {{"id", space}, {"emoji", s->emoji.empty() ? json() : json(s->emoji)}}}});
         }
-        if (f == "xfb_set_visibility_metamate_project") {
+        if (f == "set_space_visibility") {
             const std::string v = d.value("visibility", std::string());
             if (s->sensitivity == "SENSITIVE" && v == "PUBLIC") return refuse("A sensitive Space cannot be public");
             s->visibility = v;
             m.writes.push_back("visibility " + space + " " + v);
-            return R::success(json{{"metamate_project", {{"id", space}, {"visibility", v}}}});
+            return R::success(json{{"space", {{"id", space}, {"visibility", v}}}});
         }
-        if (f == "xfb_add_member_metamate_project") {
-            const std::string fbid = d.value("member", std::string());
-            roster.push_back({"n-" + fbid, fbid, fbid == "100000000000003" ? "Devon Reyes" : fbid, "MEMBER"});
-            m.writes.push_back("add " + space + " " + fbid);
-            return R::success(json{{"metamate_project", {{"id", space}}}});
+        if (f == "add_space_member") {
+            const std::string person_id = d.value("member", std::string());
+            roster.push_back({"n-" + person_id, person_id, person_id == "100000000000003" ? "Devon Reyes" : person_id, "MEMBER"});
+            m.writes.push_back("add " + space + " " + person_id);
+            return R::success(json{{"space", {{"id", space}}}});
         }
-        if (f == "xfb_remove_member_metamate_project") {
-            const std::string fbid = d.value("member", std::string());
+        if (f == "remove_space_member") {
+            const std::string person_id = d.value("member", std::string());
             roster.erase(std::remove_if(roster.begin(), roster.end(),
-                                        [&](const space_manage::Member& x) { return x.fbid == fbid; }),
+                                        [&](const space_manage::Member& x) { return x.person_id == person_id; }),
                          roster.end());
-            m.writes.push_back("remove " + space + " " + fbid);
-            if (fbid == "1015795541")
+            m.writes.push_back("remove " + space + " " + person_id);
+            if (person_id == "1015795541")
                 m.list.erase(std::remove_if(m.list.begin(), m.list.end(),
                                             [&](const spaces::Space& x) { return x.id == space; }),
                              m.list.end());
-            return R::success(json{{"metamate_project", {{"id", space}}}});
+            return R::success(json{{"space", {{"id", space}}}});
         }
-        if (f == "xfb_upsert_metamate_project_membership") {
-            const std::string fbid = d.value("member_id", std::string());
+        if (f == "set_space_membership") {
+            const std::string person_id = d.value("member_id", std::string());
             const std::string role = d.value("role", std::string());
             for (auto& x : roster)
-                if (x.fbid == fbid) x.role = role;
-            m.writes.push_back("role " + space + " " + fbid + " " + role);
-            return R::success(json{{"metamate_project_membership", {{"role", role}}}});
+                if (x.person_id == person_id) x.role = role;
+            m.writes.push_back("role " + space + " " + person_id + " " + role);
+            return R::success(json{{"membership", {{"role", role}}}});
         }
-        if (f == "xfb_archive_metamate_project") {
+        if (f == "archive_space") {
             m.writes.push_back("archive " + space);
             m.list.erase(std::remove_if(m.list.begin(), m.list.end(),
                                         [&](const spaces::Space& x) { return x.id == space; }),
                          m.list.end());
-            return R::success(json{{"metamate_project", {{"id", space}, {"is_archived", true}}}});
+            return R::success(json{{"space", {{"id", space}, {"is_archived", true}}}});
         }
         (void)doc;
         return refuse("unknown field");
     }
     // Photos: Ana and Devon have one (fixture PNGs); everyone else has none,
     // and draws a monogram. HANABI_MOCK_PHOTO_FAIL=1: nothing answers.
-    Result<std::string> fetch_person_photo(const std::string& fbid, const std::string&) override {
+    Result<std::string> fetch_person_photo(const std::string& person_id, const std::string&) override {
         if (const char* f = std::getenv("HANABI_MOCK_PHOTO_FAIL"); f != nullptr && *f == '1')
             return Result<std::string>::failure("the picture did not arrive");
-        if (fbid == "100000000000001") return Result<std::string>::success("tests/fixtures/people/ana.png");
-        if (fbid == "100000000000003") return Result<std::string>::success("tests/fixtures/people/devon.png");
+        if (person_id == "100000000000001") return Result<std::string>::success("tests/fixtures/people/ana.png");
+        if (person_id == "100000000000003") return Result<std::string>::success("tests/fixtures/people/devon.png");
         return Result<std::string>::failure("no picture");
     }
     static std::vector<std::string> space_writes() {
@@ -2533,7 +2533,7 @@ class MockClient : public Client {
             const std::string kind = w;
             if (kind == "denied")
                 return Result<memory::Document>::failure(
-                    "no data.memex_memory_write (Permission denied: user None cannot write namespace 'user:1')");
+                    "no data.memory_write (Permission denied: user None cannot write namespace 'user:1')");
             return Result<memory::Document>::failure("memory HTTP " + kind);
         }
         if (!memory::valid_path(path) || !memory::valid_key(key))
@@ -2544,13 +2544,13 @@ class MockClient : public Client {
         auto it = folder.find(key);
         if (version.empty()) {
             if (it != folder.end())
-                return Result<memory::Document>::failure("no data.memex_memory_write (MemoryAlreadyExists: " + key + ")");
+                return Result<memory::Document>::failure("no data.memory_write (MemoryAlreadyExists: " + key + ")");
             folder[key] = {content, 1};
             return Result<memory::Document>::success({key, content, "v1", false});
         }
         if (it == folder.end() || "v" + std::to_string(it->second.version) != version)
             return Result<memory::Document>::failure(
-                "no data.memex_memory_write (msl\\memex\\VersionConflict: memory was modified since the caller last read it)");
+                "no data.memory_write (VersionConflict: memory was modified since the caller last read it)");
         it->second.content = content;
         ++it->second.version;
         return Result<memory::Document>::success(
@@ -4194,7 +4194,7 @@ class MockClient : public Client {
                 }
             }
             // HANABI_LINK_PREVIEW_DEMO: a reply naming a diff, a task and a
-            // knot (and a diff this viewer may not see) for the link cards;
+            // issue (and a diff this viewer may not see) for the link cards;
             // "two" names only the diff and the task.
             if (const char* lpd = std::getenv("HANABI_LINK_PREVIEW_DEMO"); lpd != nullptr && *lpd) {
                 Message m;
@@ -4204,7 +4204,7 @@ class MockClient : public Client {
                 m.text = std::string(lpd) == "two"       ? "Landed D117423523; the follow-up is T275363905."
                          : std::string(lpd) == "project" ? "Tracked under PRJ4471120 for the payouts program."
                                                          : "Landed D117423523; the follow-up is T275363905, and I filed "
-                                                           "kt-lgsh for the cards. D99990000 is someone else's.";
+                                                           "iss-lgsh for the cards. D99990000 is someone else's.";
                 m.created_at = mins_ago(8);
                 s.messages.push_back(std::move(m));
             }
@@ -5318,7 +5318,7 @@ class MockClient : public Client {
 
             // A table whose projection is the server's one-line summary and
             // whose cells ride the tree's props -- the shape that drew as a
-            // summary with no values (kt-nooi); the same reader the wire runs.
+            // summary with no values (iss-nooi); the same reader the wire runs.
             // Only under HANABI_ELEMENTS_TABLE=1, so the thread the export
             // fixtures read byte for byte is unchanged.
             if (const char* et = std::getenv("HANABI_ELEMENTS_TABLE"); et != nullptr && *et == '1') {
@@ -5333,7 +5333,7 @@ class MockClient : public Client {
             audit.table_text = elements::table_text_from_props(
                 audit.element,
                 nlohmann::json{{"cols", nlohmann::json::array({"Activity", "Measured"})},
-                               {"rows", nlohmann::json::array({nlohmann::json::array({"Reading the knot", "4 min"}),
+                               {"rows", nlohmann::json::array({nlohmann::json::array({"Reading the issue", "4 min"}),
                                                                nlohmann::json::array({"Building", 11}),
                                                                nlohmann::json::array({"Full gate", "21 min"})})}});
             elements::fold_element(s.messages, audit, 7, hrs_ago(1));
@@ -5466,7 +5466,7 @@ class MockClient : public Client {
                     ["atn",1240000,0.42,1204,98400,0.004,[3,5,4,8,7,9]],
                     ["prn",860000,0.29,-340,61100,0.13,[8,7,7,5,6,5]],
                     ["frc",410000,0.14,95,29800,0.0004,[2,3,3,4,4,5]],
-                    [{"text":"D123456","href":"https://www.internalfb.com/diff/D123456"},220000,0.08,12,14200,0.42,[4,4,5,4,5,5]],
+                    [{"text":"D123456","href":"https://tracker.example.test/D123456"},220000,0.08,12,14200,0.42,[4,4,5,4,5,5]],
                     ["lhr",130000,0.05,-18,9100,0.9,[5,4,4,4,3,3]],
                     ["sin",60000,0.02,4,4300,0.07,[1,2,2,3,3,3]]]}},
                   {"t":"std/Steps","o":"Steps","p":{"title":"Run","steps":[
@@ -5489,7 +5489,7 @@ class MockClient : public Client {
                   {"t":"std/Query","o":"Live query","p":{"declared":"design_review.queue","each":"diffs","key":"id","empty":"Nothing here."},"c":[
                     {"t":"std/Card","o":"{row.title}","p":{"title":"{row.id}  {row.title}","subtitle":"{row.state}"},"c":[
                       {"t":"std/Progress","o":"progress","p":{"label":"Progress","value":"{row.pct}"}}]}]},
-                  {"t":"meta/Diff","o":"D123456","p":{"id":"D123456","title":"the agent's stale title"}}
+                  {"t":"app/Diff","o":"D123456","p":{"id":"D123456","title":"the agent's stale title"}}
                 ]})JSON", 3);
             } else if (which == "icons") {
                 add("marks", "std/Card", R"JSON({"t":"std/Card","i":"marks","o":"Marks","p":{"title":"Marks","subtitle":"badges and icons carry shapes"},"c":[
@@ -5617,7 +5617,7 @@ class MockClient : public Client {
             };
             v.push_back(std::move(s));
         }
-        // ```chart fences (kt-exwb): a bar chart with a title and axis names,
+        // ```chart fences (iss-exwb): a bar chart with a title and axis names,
         // a two-series line chart, and one that does not parse. Only under
         // HANABI_CHART_DEMO.
         if (const char* ch = std::getenv("HANABI_CHART_DEMO"); ch && *ch == '1') {
@@ -5647,7 +5647,7 @@ class MockClient : public Client {
             };
             v.push_back(std::move(s));
         }
-        // Display math (kt-heop): a typeset equation between prose lines
+        // Display math (iss-heop): a typeset equation between prose lines
         // and one this typeset table cannot set. Only under HANABI_MATH_DEMO.
         if (const char* mh = std::getenv("HANABI_MATH_DEMO"); mh && *mh == '1') {
             Session s;

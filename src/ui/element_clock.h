@@ -5,7 +5,7 @@
 // piece that holds an `ago` token, a live age, a timer or a running step
 // registers a holder for the frame, and the frame loop reads the fast ones
 // back at the periodic cadence -- a card scrolled away asks for nothing,
-// which is the discipline the thinking indicator already follows (kt-s4vb).
+// which is the discipline the thinking indicator already follows (iss-s4vb).
 // Nobody read the holders for a long time, so a spinner on screen got the
 // 2fps idle pulse and jumped instead of turning.
 //

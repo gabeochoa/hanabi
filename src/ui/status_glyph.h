@@ -256,10 +256,10 @@ inline float dot_pulse(DotCentre c, double seconds, bool reduce_motion = false) 
                       std::sin(seconds * 4.0 - (c.x + c.y) * 0.35));
 }
 
-// Which tool outcomes change under MM3. Only success does, and it takes
+// Which tool outcomes change under Faces. Only success does, and it takes
 // the small smile; a failure keeping its circled cross is the point,
 // because a face in the alarm ink would say less than the cross does.
-inline bool mm3_outcome(Outcome o) { return o == Outcome::Completed; }
+inline bool faces_outcome(Outcome o) { return o == Outcome::Completed; }
 
 // Element icons the atlas doesn't honestly carry. Calendar was a clock,
 // person was a hand, warning and error shared a no-entry sign, and

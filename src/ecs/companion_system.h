@@ -10,7 +10,7 @@
 //   Comments (the newest ten, author, when, text -- the reference's 0.8.9),
 //   the comments in their own read so a miss fails that page, not the card;
 //   and Related (linked diffs with their status, the tasks it depends on and
-//   blocks, subtasks and parent -- the web's 9/21 task panel, kt-pv24), also
+//   blocks, subtasks and parent -- the web's 9/21 task panel, iss-pv24), also
 //   its own read; a row opens that diff or task right here.
 //
 // Reads go over the client's GraphQL route off the frame (api/companion_wire
@@ -160,7 +160,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
-    // A Companion diff line made selectable (kt-pgws, the reference's
+    // A Companion diff line made selectable (iss-pgws, the reference's
     // quote-code-into-chat): the same
     // drag-select wiring MainPaneSystem::selectable_text gives a
     // transcript line, so the composer's Add-to-chat chip can quote a
@@ -361,7 +361,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 return;
             }
             auto cfg = make_cfg();
-            // Selectable (kt-pgws, diff lines only): the band paints in
+            // Selectable (iss-pgws, diff lines only): the band paints in
             // on_draw_bg behind the glyphs, as on a transcript line --
             // this element's fill is transparent, so nothing covers it.
             const auto ep = mk(at, id);
@@ -564,7 +564,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 line(panel.ent(), 6, "Tags: " + tags, 20.0f, theme::text_secondary(),
                      theme::type::SM, "companion_tags");
             }
-            // Subscribers: the count, then who (employees only).
+            // Subscribers: the count, then who (people only).
             if (t.subscriberCount >= 0) {
                 std::string who = t.subscriberCount == 0
                                       ? std::string("No subscribers")

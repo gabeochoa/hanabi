@@ -1,4 +1,4 @@
-# kt-h26z: the scriptable debug driver, one script -- drive a scroll
+# iss-h26z: the scriptable debug driver, one script -- drive a scroll
 # gesture and MEASURE it, drive a resize and PROVE it moved, switch a
 # tab and prove it landed. The full epic loop (docs/perf/DRIVER.md) in
 # one script, from the harness's existing commands.

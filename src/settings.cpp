@@ -253,7 +253,7 @@ bool Settings::load_save_file() {
                     : std::string("space");
         }
         only_ungrouped_ = j.value("only_ungrouped", false);
-        icon_set_ = j.value("icon_set", std::string("normal")) == "mm3" ? "mm3" : "normal";
+        icon_set_ = j.value("icon_set", std::string("normal")) == "faces" ? "faces" : "normal";
         templates_.clear();
         if (j.contains("composer_templates") && j["composer_templates"].is_array())
             for (const auto& e : j["composer_templates"]) {
@@ -2088,7 +2088,7 @@ void Settings::set_artifacts_kinds(const std::string& kinds) {
 
 std::string Settings::get_icon_set() const { return icon_set_; }
 void Settings::set_icon_set(const std::string& s) {
-    const std::string v = s == "mm3" ? "mm3" : "normal";
+    const std::string v = s == "faces" ? "faces" : "normal";
     if (v == icon_set_) return;
     icon_set_ = v;
     if (auto_save_enabled) write_save_file();

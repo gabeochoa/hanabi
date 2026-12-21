@@ -1,7 +1,7 @@
 #pragma once
 
 // Mark up a staged picture before it goes (the reference's markup canvas;
-// Knots kt-cimg). Clicking a staged image's thumbnail opens this sheet: the
+// Issues iss-cimg). Clicking a staged image's thumbnail opens this sheet: the
 // picture, fitted and never enlarged; Arrow and Box; Undo; Cancel; Done.
 // Strokes are recorded in the picture's own pixels (ui/image_markup.h), drawn
 // here at canvas scale, and burned into a new PNG at full resolution on Done

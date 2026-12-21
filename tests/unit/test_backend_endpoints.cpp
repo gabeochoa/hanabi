@@ -110,7 +110,7 @@ int main() {
     // and no sentence repeats what the reader wrote.
     const auto look = parse_backend_settings(
         R"({"theme":"night","background_kind":"shader","shader_preset":"lavaLamp",)"
-        R"("text_scale":0.9,"icon_theme":"mm3",)"
+        R"("text_scale":0.9,"icon_theme":"faces",)"
         R"("per_thread_themes":{"t1":"day","t2":"win95","t3":"inherit"},)"
         R"("endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://127.0.0.1:1"}]})",
         "p");
@@ -121,14 +121,14 @@ int main() {
     CHECK(look.appearance.shader_preset &&
           *look.appearance.shader_preset == "lava");
     CHECK(look.appearance.text_scale && *look.appearance.text_scale == 0.9);
-    CHECK(look.appearance.icon_theme && *look.appearance.icon_theme == "mm3");
+    CHECK(look.appearance.icon_theme && *look.appearance.icon_theme == "faces");
     CHECK(look.appearance.per_thread_themes &&
           look.appearance.per_thread_themes->at("t1") == "light" &&
           look.appearance.per_thread_themes->at("t2") == "win95+light" &&
           look.appearance.per_thread_themes->at("t3").empty());
 
     const auto look_bad = parse_backend_settings(
-        R"({"theme":"secret-theme","text_scale":90,"icon_theme":"mm3",)"
+        R"({"theme":"secret-theme","text_scale":90,"icon_theme":"faces",)"
         R"("per_thread_themes":{"t1":"day","t2":"secret-theme"},)"
         R"("layout_file":"~/layouts/main.json",)"
         R"("endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://127.0.0.1:1"}]})",
@@ -139,7 +139,7 @@ int main() {
           look_bad.appearance_error.find("secret") == std::string::npos);
     CHECK(!look_bad.appearance.theme && !look_bad.appearance.text_scale);
     CHECK(look_bad.appearance.icon_theme &&
-          *look_bad.appearance.icon_theme == "mm3");
+          *look_bad.appearance.icon_theme == "faces");
     CHECK(look_bad.appearance.per_thread_themes &&
           look_bad.appearance.per_thread_themes->size() == 1 &&
           look_bad.appearance.per_thread_themes->at("t1") == "light");

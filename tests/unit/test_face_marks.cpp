@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <cmath>
 
-#include "../../src/ui/mm3_marks.h"
+#include "../../src/ui/face_marks.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \
@@ -12,7 +12,7 @@ static int failures = 0;
         }                                                         \
     } while (0)
 
-namespace m = hanabi::mm3;
+namespace m = hanabi::faces;
 using G = ecs::model::StatusGlyph;
 
 int main() {

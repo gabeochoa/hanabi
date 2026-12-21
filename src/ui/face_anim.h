@@ -1,6 +1,6 @@
 #pragma once
 
-// The MM3 library's animations (the reference's MM3Animation, landed in
+// The Faces library's animations (the reference's FaceAnimation, landed in
 // D123023215, D123162830, D123167028 and D123182666; puffin_gaps.md D51): each
 // is the `values` list of its source SVG's <animate> composed with the file's
 // still paths, so the frames and their timing are the library's own -- copied
@@ -14,9 +14,9 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "mm3_faces.h"
+#include "faces.h"
 
-namespace hanabi::mm3 {
+namespace hanabi::faces {
 
 enum class Animation { Blink, Angry, SmileBlink, Wave, Tired, Wink, HeartBlink, Thinking, Sleeping, Confused };
 
@@ -133,7 +133,7 @@ inline Anim anim(Animation a) {
 }
 
 // A calm face (a live run) plays then rests; an urgent one (a row waiting on
-// you) loops end to end at the library's own timing (D123162830, kt-p22h); a
+// you) loops end to end at the library's own timing (D123162830, iss-p22h); a
 // cycle (thinking dots, a sleeping z) never rests; a once-play is not a loop.
 inline constexpr double kRest = 4.5;
 inline constexpr double kUrgentRest = 0.0;
@@ -191,4 +191,4 @@ inline Cells2 frame_cells(const Anim& a, std::size_t frame) {
     return {a.cells + a.frameStart[frame], static_cast<std::size_t>(a.frameStart[frame + 1] - a.frameStart[frame])};
 }
 
-}  // namespace hanabi::mm3
+}  // namespace hanabi::faces

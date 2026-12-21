@@ -1,5 +1,5 @@
-# The one-shot carry (kt-if8e; the reference's migrateLocalPinsToOverlay,
-# kt-ubwg): threads pinned on this Mac before pins reached the server are
+# The one-shot carry (iss-if8e; the reference's migrateLocalPinsToOverlay,
+# iss-ubwg): threads pinned on this Mac before pins reached the server are
 # told to the web's pin column on the first read that answers -- the ones the
 # web lacks, once each -- and stay pinned here. With nothing left local-only,
 # the Pinned view says nothing about where pins live.

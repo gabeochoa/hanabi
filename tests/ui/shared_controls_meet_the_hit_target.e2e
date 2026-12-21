@@ -35,7 +35,7 @@ wait_frames 10
 # plus 4 and 4, which lands under the floor by the reference's own
 # arithmetic, so the drilled rows join the explicit per-row exceptions --
 # no threshold change, no invisible overlap.
-expect_hit_targets sb_resize sb_about sb_memory sb_bug_report sb_settings model_row_claude-opus-5 model_row_claude-fable-5 model_row_claude-opus-4-8 model_row_claude-sonnet-5 model_row_avocado-code-flex model_row_muse-spark-1.2-internal model_row_gpt-5.6-sol model_row_gpt-5.5 model_row_default effort_row_low effort_row_medium effort_row_high effort_row_xhigh effort_row_max effort_row_default model_family_GPT model_family_Claude model_family_Muse model_row_automatic model_nav_effort model_nav_harness
+expect_hit_targets sb_resize sb_about sb_memory sb_bug_report sb_settings model_row_claude-opus-5 model_row_claude-fable-5 model_row_claude-opus-4-8 model_row_claude-sonnet-5 model_row_aurora-code-flex model_row_aurora-spark-1.2 model_row_gpt-5.6-sol model_row_gpt-5.5 model_row_default effort_row_low effort_row_medium effort_row_high effort_row_xhigh effort_row_max effort_row_default model_family_GPT model_family_Claude model_family_Aurora model_row_automatic model_nav_effort model_nav_harness
 key ESCAPE
 wait_frames 6
 

@@ -117,9 +117,9 @@ int main() {
     hidden.push_back(sess("titled"));
     hidden.back().title = "hide-this-session-secret";
     hidden.push_back(sess("auto"));
-    hidden.back().title = "medi_mission_0123456789abcdef0123456789abcdef";
+    hidden.back().title = "machine_run_0123456789abcdef0123456789abcdef";
     hidden.push_back(sess("auto-pinned"));
-    hidden.back().origin_application = "metamate_automation";
+    hidden.back().origin_application = "automation";
     hidden.back().starred = true;
     hidden.push_back(sess("plain"));
     o = ListOptions{};
@@ -132,13 +132,13 @@ int main() {
     b.rebuild(3, hidden, "", o, kNone);
     CHECK(b.total_rows() == 2);  // roots, not explicitly hidden, pins included
     o.shelf = "home";
-    b.rebuild(3, hidden, "origin:metamate", o, kNone);
+    b.rebuild(3, hidden, "origin:automation", o, kNone);
     CHECK(b.total_rows() >= 1);  // asking by name lifts the layer
     VisibilityRules bad;
     bad.hidePattern = "[";
     CHECK(!title_is_hidden("anything", bad.hidePattern));  // invalid hides nothing
-    CHECK(title_is_hidden("kicker-1", "^(kicker-|medi_)"));
-    CHECK(!title_is_hidden("plain", "^(kicker-|medi_)"));
+    CHECK(title_is_hidden("kicker-1", "^(kicker-|machine_)"));
+    CHECK(!title_is_hidden("plain", "^(kicker-|machine_)"));
     CHECK(!title_is_hidden("kicker-1", "^other-"));  // pattern change drops verdicts
     CHECK(title_is_hidden("other-1", "^other-"));
     CHECK(display_title_without_hide_prefix("hide-this-session-x") == "x");

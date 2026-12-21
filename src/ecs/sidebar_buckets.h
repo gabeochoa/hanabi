@@ -203,14 +203,14 @@ inline bool is_hidden_session(const api::SessionSummary& s,
 // query arrives lowercased, so these are spelled the way it reads.
 inline bool query_asks_for_automations(std::string_view q) {
     const std::string low = hanabi::sidebar_query::lowered_str(q);
-    return low.find("medi_mission_") != std::string::npos ||
-           low.find("automation taskattempt") != std::string::npos;
+    return low.find("machine_run_") != std::string::npos ||
+           low.find("automation run") != std::string::npos;
 }
 inline bool query_asks_for_automations(const hanabi::sidebar_query::Query& q) {
     if (q.asks_for_automation_origin()) return true;
     const std::string low = hanabi::sidebar_query::lowered_str(q.text);
-    return low.rfind("medi_mission_", 0) == 0 ||
-           low.rfind("automation taskattempt", 0) == 0;
+    return low.rfind("machine_run_", 0) == 0 ||
+           low.rfind("automation run", 0) == 0;
 }
 
 // The shared predicate. The list asks it per row, the rail asks it for its

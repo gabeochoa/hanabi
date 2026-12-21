@@ -1,5 +1,5 @@
-# A diff, a task and a knot named in a reply draw as cards under it (the
-# reference's LinkPreview, kt-ghu5 + kt-lgsh; puffin_gaps.md D53): the id, its
+# A diff, a task and an issue named in a reply draw as cards under it (the
+# reference's LinkPreview, iss-ghu5 + iss-lgsh; puffin_gaps.md D53): the id, its
 # badges, the title and a footer. Three or more show a count and the first
 # two, with "Show all N". A diff this viewer may not see draws no card, and
 # neither does one the server could not name. A card is a link.
@@ -14,24 +14,24 @@ expect_text "Needs Review"
 expect_text "Sidebar rows stay single-line"
 expect_text "High"
 expect_text "In Progress"
-expect_no_text "Render knots as cards in the transcript"
+expect_no_text "Render issues as cards in the transcript"
 expect_no_ui link_card_D99990000
 expect_no_ui link_card_D948120
 click_ui link_strip_more
 wait_frames 10
-expect_text "Render knots as cards in the transcript"
-expect_text "example/client · feature"
+expect_text "Render issues as cards in the transcript"
+expect_text "hanabi/backend · feature"
 expect_text "P1"
 expect_text "Show fewer"
 reset_link_opened
 click_ui link_card_kt-lgsh
 wait_frames 4
-expect_link_opened https://knots.internalmeta.com/example/client/issues/kt-lgsh
+expect_link_opened https://issues.example.test/hanabi/backend/issues/iss-lgsh
 
 # Every card says what kind of thing it is, and its badges carry shapes
 # rather than colour alone.
 assert_any_ui link_card_glyph_diff hidden=false
 assert_any_ui link_card_glyph_task hidden=false
-assert_any_ui link_card_glyph_knot hidden=false
+assert_any_ui link_card_glyph_issue hidden=false
 assert_any_ui link_card_status_glyph_dial hidden=false
 assert_any_ui link_card_priority_glyph_bang hidden=false

@@ -109,12 +109,12 @@ int main() {
         CHECK(sg::dot_pulse(c, 1.7, true) == 0.5f);
     }
     CHECK(sg::dot_pulse(sg::kDotGrid[0], 1.0) != sg::dot_pulse(sg::kDotGrid[8], 1.0));
-    // MM3 moves success and nothing else. The pane header used to be the
+    // Faces moves success and nothing else. The pane header used to be the
     // one thing that changed, which is exactly backwards.
-    CHECK(sg::mm3_outcome(sg::Outcome::Completed));
-    CHECK(!sg::mm3_outcome(sg::Outcome::Failed));
-    CHECK(!sg::mm3_outcome(sg::Outcome::Running));
-    CHECK(!sg::mm3_outcome(sg::Outcome::Cancelled));
+    CHECK(sg::faces_outcome(sg::Outcome::Completed));
+    CHECK(!sg::faces_outcome(sg::Outcome::Failed));
+    CHECK(!sg::faces_outcome(sg::Outcome::Running));
+    CHECK(!sg::faces_outcome(sg::Outcome::Cancelled));
 
     if (failures == 0) {
         std::printf("OK\n");

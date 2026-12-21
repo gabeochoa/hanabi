@@ -132,8 +132,8 @@ inline NativeKind native_from_tree(const std::string& el, const nlohmann::json& 
         std::string src=kind_prop(p,"declared");
         if(src.empty()&&p.is_object()&&p.contains("data")&&p["data"].is_object()) {
             auto eng=kind_prop(p["data"],"engine"); src=eng;
-            auto ds=kind_prop(p["data"].contains("scuba")?p["data"]["scuba"]:nlohmann::json::object(),"dataset");
-            auto ent=kind_prop(p["data"].contains("ods")?p["data"]["ods"]:nlohmann::json::object(),"entity");
+            auto ds=kind_prop(p["data"].contains("events")?p["data"]["events"]:nlohmann::json::object(),"dataset");
+            auto ent=kind_prop(p["data"].contains("metrics")?p["data"]["metrics"]:nlohmann::json::object(),"entity");
             if(!ds.empty()) src+=": "+ds; if(!ent.empty()) src+=": "+ent;
         }
         if(src.empty()&&p.is_object()&&p.contains("graphql")) src="GraphQL";
@@ -146,7 +146,7 @@ inline NativeKind native_from_tree(const std::string& el, const nlohmann::json& 
     }
     // W45 blitz (the reference, 4b34c545 cluster): smallest kinds first.
     // All are pure text; kinds needing new layout engines (Calendar, Tree,
-    // Diff, NestApp, Carousel, Pagination, ScrollArea, TabbedPage, PageTab,
+    // Diff, EmbeddedApp, Carousel, Pagination, ScrollArea, TabbedPage, PageTab,
     // Dialog, SelectableCards, ClickableCard, Toolbar, Menu, Popover, Delta)
     // are documented divergences in the bank README, not built here.
     if (el=="std/EmptyState") {

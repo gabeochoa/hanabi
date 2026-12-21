@@ -30,6 +30,8 @@ struct Host {
     std::string
         session_page;  // the session on the web, for doors and dock links
     std::string origin;
+    std::string tracker_base;  // empty: tracker ids stay plain text
+    std::string tracker_base;  // empty: tracker ids stay plain text
     bool advertised = false;  // elements_v1 on this attach
     bool owner = false;
     std::shared_ptr<api::Client> client;

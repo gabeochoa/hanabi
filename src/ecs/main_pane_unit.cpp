@@ -28,9 +28,9 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     hanabi::prof::Scope _sys("system.main_pane");
     hanabi::audio::advance(dt);
     {
-        // MM3 faces' clock and motion gates (ui/status_mark.h).
-        auto& mo = hanabi::status_mark::mm3_motion();
-        hanabi::status_mark::mm3_advance(dt);
+        // Faces faces' clock and motion gates (ui/status_mark.h).
+        auto& mo = hanabi::status_mark::faces_motion();
+        hanabi::status_mark::faces_advance(dt);
 #if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
         constexpr bool scripted = true;
 #else
@@ -749,7 +749,7 @@ float MainPaneSystem::connecting_banner(UIContext<InputAction>& ctx, Entity& par
                 r.x + r.width * 0.5f, r.y + r.height * 0.5f + 4.0f,
                 theme::over_opacity(theme::roles().stamp, theme::header(), 0.60),
                 capture_clock::anim_time(afterhours::graphics::get_time()),
-                hanabi::status_mark::mm3_motion().reduceMotion);
+                hanabi::status_mark::faces_motion().reduceMotion);
         })
         .with_debug_name("connecting_ellipsis"));
     const float labelW = std::ceil(
@@ -811,7 +811,7 @@ void MainPaneSystem::earlier_history_row(UIContext<InputAction>& ctx, Entity& pa
                     r.x + r.width * 0.5f, r.y + r.height * 0.5f,
                     theme::over_opacity(theme::roles().stamp, theme::canvas(), 0.55),
                     capture_clock::anim_time(afterhours::graphics::get_time()),
-                    hanabi::status_mark::mm3_motion().reduceMotion);
+                    hanabi::status_mark::faces_motion().reduceMotion);
             })
             .with_debug_name("earlier_history_ellipsis"));
         return;
@@ -907,7 +907,7 @@ void MainPaneSystem::loading_spinner(UIContext<InputAction>& ctx, Entity& parent
                     theme::accent(), theme::panel_bg(),
                     capture_clock::anim_time(
                         afterhours::graphics::get_time()),
-                    hanabi::status_mark::mm3_motion().reduceMotion);
+                    hanabi::status_mark::faces_motion().reduceMotion);
             })
             .with_debug_name("transcript_loading_ring"));
     div(ctx, mk(wrap.ent(), 2),
@@ -1456,7 +1456,7 @@ void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
     // A list that FAILED with nothing to show is not "all caught up" --
     // that sentence was the empty state lying about an error. It says
     // what happened, in words (signed out is never a status code), and
-    // offers the one move: try again (kt-qu8m).
+    // offers the one move: try again (iss-qu8m).
     if (noRows && app.listState == LoadState::Error) {
         list_failure_card(ctx, wrap, app, paneW - 48.0f);
         return;
@@ -3112,7 +3112,7 @@ void MainPaneSystem::link_hotspot(UIContext<InputAction>& ctx, Entity& el,
             app->requestOpenTab = sid;
             return;
         }
-        // A SHORTCODE (`<web app>/ACS1042`) is not an id: ask the intern
+        // A SHORTCODE (`<web app>/HNB1042`) is not an id: ask the intern
         // graph which thread it names, as the web app's ShortcodeRedirect
         // does, then open that thread here if this Mac holds it -- else
         // the web page, which resolves the same code and says why.
@@ -3477,7 +3477,7 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
     // The mark beside the title, only where there's something to
     // report. An idle thread used to wear a grey square in a 16pt
     // slot that pushed every title 27pt right of the band's edge,
-    // and a working one wore a blue arc spinner -- or, under MM3, a
+    // and a working one wore a blue arc spinner -- or, under Faces, a
     // face the reference never puts here. The catalog row speaks
     // where there is one, since it's the copy the list polls keep
     // current.
@@ -3493,12 +3493,12 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
                           : mark == Mark::WorkingDot ? 8.0f
                                                      : 6.0f;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-    if (mark == Mark::Status && hanabi::status_mark::mm3_on())
-        if (const auto mk3 = hanabi::mm3::mark_for(
+    if (mark == Mark::Status && hanabi::status_mark::faces_on())
+        if (const auto mk3 = hanabi::faces::mark_for(
                 glyph, status_of.tag == api::ThreadTag::Failed)) {
-            const auto& motion = hanabi::status_mark::mm3_motion();
+            const auto& motion = hanabi::status_mark::faces_motion();
             hanabi::status_mark::header_marks_seen()[sum.id] = {
-                *mk3, hanabi::mm3::plays(*mk3, motion.reduceMotion,
+                *mk3, hanabi::faces::plays(*mk3, motion.reduceMotion,
                                          motion.appActive,
                                          motion.windowVisible)};
         }

@@ -1,4 +1,4 @@
-# Station layout (kt-4m8b, the reference 834d2fafb283): the workspace bar
+# Station layout (iss-4m8b, the reference 834d2fafb283): the workspace bar
 # names workspaces, the chip row lists every open chat once, Cmd+1-9 selects
 # a workspace and Alt+Cmd+1-9 selects a tab. The harness holds real Super
 # for CMD+, so ALT+CMD+2 is the Alt+Cmd tab chord itself.

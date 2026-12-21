@@ -738,15 +738,15 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             start = r;
         }
         std::optional<Row> link;
-        if (const auto typedLink = typed_link(app.paletteQuery)) {
+        if (const auto typedLink = typed_link(app.paletteQuery);
+            typedLink && !app.trackerBaseUrl.empty()) {
             Row r;
             r.kind = Kind::Link;
             const std::string name =
                 std::string(1, typedLink->first) + typedLink->second;
             const std::string url =
-                typedLink->first == 'D'
-                    ? "https://www.internalfb.com/diff/" + name
-                    : "https://www.internalfb.com/tasks/" + name;
+                app.trackerBaseUrl +
+                (app.trackerBaseUrl.back() == '/' ? "" : "/") + name;
             r.id = "link:" + url;
             r.title = "Open " + name;
             r.detail = url;

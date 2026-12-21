@@ -1,5 +1,5 @@
 # A markdown image is a picture, or says where it can be seen -- never the raw
-# `![alt](...)` text (the reference's MarkdownImageView, kt-g07i: "an image
+# `![alt](...)` text (the reference's MarkdownImageView, iss-g07i: "an image
 # that cannot load must SAY so"). A file on this Mac draws; an app-relative
 # web address is a chip whose button opens it in the web app (a repo path opens under the configured code base. A
 # click on the drawn picture opens it full size in the app's own viewer.

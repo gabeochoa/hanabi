@@ -129,7 +129,7 @@ def settings(scene):
         # The measured install has a hidden-name pattern in use, and a
         # custom pattern is the expensive one: the default is a prefix
         # test, anything else is a regex.
-        "hide_sessions_matching": "^(hide-this-session-|medi_mission_|kicker-)",
+        "hide_sessions_matching": "^(hide-this-session-|machine_run_|kicker-)",
         "saved_views": saved_views(),
         "starred": [f"s{k}" for k in ACTIVE[:PINNED]],
         # Years of reading. Every settings setter serialises the whole

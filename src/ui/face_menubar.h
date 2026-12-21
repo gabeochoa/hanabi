@@ -1,6 +1,6 @@
 #pragma once
 
-// The MM3 face in the menu bar, moving (the reference's MM3MenuBar, draft
+// The Faces face in the menu bar, moving (the reference's FaceMenuBar, draft
 // D123023215; puffin_gaps.md D51). What it says -- the owner's map: idle
 // smiles and blinks now and then, a run blinks in a slow loop, a thread
 // waiting on you waves, a lost connection is tired.
@@ -21,10 +21,10 @@
 #include <string>
 #include <vector>
 
-#include "mm3_anim.h"
-#include "mm3_faces.h"
+#include "face_anim.h"
+#include "faces.h"
 
-namespace hanabi::mm3::menubar {
+namespace hanabi::faces::menubar {
 
 enum class Mood { Idle, Working, NeedsYou, Offline };
 
@@ -116,7 +116,7 @@ inline std::vector<std::uint64_t> pixel_key(const Cell* cells, std::size_t n, Bo
 }
 
 // Animation frames and faces in the menu bar share the face box (the
-// reference draws both in MM3Face.smile.box / the rest face's own box).
+// reference draws both in Face.smile.box / the rest face's own box).
 inline Box frame_box() { return {kBoxX, kBoxY, kBoxW, kBoxH}; }
 
-}  // namespace hanabi::mm3::menubar
+}  // namespace hanabi::faces::menubar

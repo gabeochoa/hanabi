@@ -105,7 +105,7 @@ enum class Command : int {
     ResizePaneUpFine,
     ResizePaneDownFine,
     SelectPreviousWorkspace,
-    CaptureToKnots,
+    CaptureIssue,
     // View > Catch Up… / Live Agents…, unassigned on purpose: the reference
     // gives neither a chord, because a chord is a claim on the reader's
     // hands a board the palette lists by name hasn't earned.
@@ -598,9 +598,9 @@ inline constexpr std::array<Definition,
          "Select Previous Workspace",
          "Window",
          {afterhours::keys::ZERO, static_cast<std::uint8_t>(CommandModifier | ControlModifier)},},
-        {Command::CaptureToKnots,
-         "capture_to_knots",
-         "Capture to Knots",
+        {Command::CaptureIssue,
+         "capture_issue",
+         "Capture an Issue",
          "Help",
          {afterhours::keys::F, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
         {Command::CatchUp,

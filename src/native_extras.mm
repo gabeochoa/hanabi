@@ -2626,15 +2626,6 @@ const std::vector<NativeFontEntry>& native_font_entries() {
         native_font_add(value, "system", "System", "italic", @"SFProText-Italic");
         native_font_add(value, "system", "System", "semibold_italic", @"SFProText-SemiboldItalic");
         native_font_add(value, "system", "System", "bold_italic", @"SFProText-BoldItalic");
-        native_font_add(value, "optimistic", "Optimistic", "light", @"Optimistic-Light");
-        native_font_add(value, "optimistic", "Optimistic", "regular", @"Optimistic-Regular");
-        native_font_add(value, "optimistic", "Optimistic", "medium", @"Optimistic-Medium");
-        native_font_add(value, "optimistic", "Optimistic", "semibold", @"Optimistic-SemiBold");
-        native_font_add(value, "optimistic", "Optimistic", "bold", @"Optimistic-Bold");
-        native_font_add(value, "optimistic", "Optimistic", "light_italic", @"Optimistic-LightIt");
-        native_font_add(value, "optimistic", "Optimistic", "italic", @"Optimistic-RegularIt");
-        native_font_add(value, "optimistic", "Optimistic", "semibold_italic", @"Optimistic-SemiBoldIt");
-        native_font_add(value, "optimistic", "Optimistic", "bold_italic", @"Optimistic-BoldIt");
         native_font_add(value, "default", "Standard", "light", @"Roboto-Light");
         native_font_add(value, "default", "Standard", "medium", @"Roboto-Medium");
         native_font_add(value, "default", "Standard", "bold", @"Roboto-Bold");

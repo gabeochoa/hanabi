@@ -166,14 +166,11 @@ inline std::vector<AliasPlan> plan_code_aliases(const PlanFaces& faces) {
     return out;
 }
 
-// Which installed family the "default" (Standard) choice resolves to: the
-// reference's own default face where it is installed, the platform UI face
-// where only that is, the bundled face otherwise. Pure; `default_source()`
-// reports the one preload picked.
-inline std::string pick_default_source(bool has_reference_face, bool has_platform_face) {
-    if (has_reference_face) return "optimistic";
-    if (has_platform_face) return "system";
-    return "bundled";
+// Which family the "default" (Standard) choice resolves to: the platform
+// UI face where it is installed, the bundled face otherwise. Pure;
+// `default_source()` reports the one preload picked.
+inline std::string pick_default_source(bool has_platform_face) {
+    return has_platform_face ? "system" : "bundled";
 }
 
 // -- Sizes the reader can name -----------------------------------------------

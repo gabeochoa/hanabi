@@ -12,7 +12,7 @@
 // write.
 //
 // The query is the TAIL of the draft: the last `@`, which must open a word
-// (draft start or after whitespace, so `gabe@meta.com` and `foo@bar` stay
+// (draft start or after whitespace, so `person@example.test` and `foo@bar` stay
 // text), followed by at most 64 characters whose first is not a space. Spaces
 // after that are part of the query (thread names have them); what stops a
 // query running into the sentence is having no match left, which closes the
@@ -159,7 +159,7 @@ struct Row {
 inline constexpr std::size_t kMaxSpaces = 5;
 
 // What a Space pick writes (the reference's spelling); "" for an id that is
-// not an fbid, which is then never offered.
+// not an person_id, which is then never offered.
 inline std::string space_reference(const std::string& id) {
     return api::spaces::valid_id(id) ? "space:" + id : std::string();
 }
@@ -261,7 +261,7 @@ inline std::vector<Found> find_threads(const std::string& text, const std::strin
     return out;
 }
 
-// THE DISPLAY HALF (the reference's kt-dg5c): a thread reference is DRAWN as
+// THE DISPLAY HALF (the reference's iss-dg5c): a thread reference is DRAWN as
 // "@<title>", resolved against the catalogue as it stands now -- the wire keeps
 // the bare URL, so a rename is never stale and no title is ever sent. Only a
 // thread this client holds is named (`titleOf` answers "" otherwise), so the

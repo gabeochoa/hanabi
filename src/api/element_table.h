@@ -1,7 +1,7 @@
 #pragma once
 
 // The cells a `std/Table` element carried, drawn as the table and not only as
-// the server's one-line summary (Knots kt-nooi / kt-h6g6: "none of these
+// the server's one-line summary (Issues iss-nooi / iss-h6g6: "none of these
 // tables render" -- the reference drew "Table: 5 rows (Activity, Measured)"
 // and none of the values). Pure.
 //
@@ -168,7 +168,7 @@ inline void collect_tables(const nlohmann::json& node, std::size_t depth,
 }
 }  // namespace detail
 
-// A container root's body (a Card around a Table, kt-nooi follow-up, the
+// A container root's body (a Card around a Table, iss-nooi follow-up, the
 // reference's D123313992): its projection, with each nested std/Table's
 // summary line replaced by the table's rows. A table whose line the
 // projection does not carry (cut at its size cap) is drawn after the text, so

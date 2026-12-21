@@ -15,7 +15,7 @@
 //   shader_preset      a scene key below, including lavaLamp and the
 //                      reference's other raw names where they differ
 //   text_scale         0.7 to 2.0, where 1 is the stock size
-//   icon_theme         normal, mm3
+//   icon_theme         normal, faces
 //   per_thread_themes  {thread id: a preset key or inherit, ...}
 //
 // Only filed looks resolve here. A name this client doesn't carry is
@@ -44,7 +44,7 @@ struct Overrides {
     std::optional<std::string> background_kind;  // shader/solid/photo/off
     std::optional<std::string> shader_preset;    // canonical preset key
     std::optional<double> text_scale;
-    std::optional<std::string> icon_theme;  // normal/mm3
+    std::optional<std::string> icon_theme;  // normal/faces
     // Thread id to canonical per-thread choice. An empty choice is
     // "inherit", which is a real instruction to clear the thread's own
     // theme, so the map itself is what says whether the key was present.
@@ -140,7 +140,7 @@ inline std::optional<std::string> shader_preset(std::string_view value) {
 }
 
 inline std::optional<std::string> icon_theme(std::string_view value) {
-    if (value == "normal" || value == "mm3") return std::string(value);
+    if (value == "normal" || value == "faces") return std::string(value);
     return std::nullopt;
 }
 

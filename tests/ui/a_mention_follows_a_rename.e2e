@@ -1,5 +1,5 @@
 # A thread reference in a sent message is drawn by the thread's CURRENT title
-# (the reference's kt-dg5c): the wire keeps the bare URL, so renaming the
+# (the reference's iss-dg5c): the wire keeps the bare URL, so renaming the
 # thread renames every mention of it on screen, and the bubble re-measures for
 # the longer name instead of keeping the old height.
 #

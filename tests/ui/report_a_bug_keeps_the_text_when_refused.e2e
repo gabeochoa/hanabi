@@ -1,8 +1,8 @@
-# A bug report Knots refuses keeps the sheet open and every word in it, with
+# A bug report Issues refuses keeps the sheet open and every word in it, with
 # the refusal said plainly. Escape closes the sheet.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_MOCK_KNOTS=fail
+# env: HANABI_MOCK_ISSUES=fail
 
 require_thread t2
 open_bug_report
@@ -12,7 +12,7 @@ type "keep me"
 wait_frames 4
 click_ui bug_report_send
 wait_frames 40
-expect_text "Knots refused it"
+expect_text "Issues refused it"
 assert_ui bug_report_panel hidden=false
 expect_text "keep me"
 key ESCAPE

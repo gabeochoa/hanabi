@@ -1,4 +1,4 @@
-# Pinning and archiving reach the server (Knots kt-if8e, the reference's
+# Pinning and archiving reach the server (Issues iss-if8e, the reference's
 # SessionOverlayPins and set_archived): the local mark moves at once, and
 # the act is carried off the frame to the web app's session overlay (pin) and
 # to the session's own archive state (archive). The mock records the writes.

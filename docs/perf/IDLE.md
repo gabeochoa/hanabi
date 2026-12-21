@@ -77,14 +77,14 @@ HANABI_IDLE_FIXED_10FPS=1 HANABI_IDLE_DIAG_SECS=10 HANABI_PROF=1 ./output/hanabi
 | split (two panes) | **1,200 / 52.5–60.1 / 103,206** | 20 / 1.09 / 2,310 | `state_request` every callback |
 | settings (search focused) | **1,200 / 39.8–47.0 / 95,526** | 93 / 3.45 / 7,958 | `state_request` + caret |
 | thinking (reply in flight) | 586 / 22.6 / 34,593 | 294 / 10.2 / 17,657 | `thinking` at the display rate |
-| mm3 (needs-you rows, faces moving) | faces frozen (see 2); "draw while moving" = 600 / 22.9 / 33,603 | 252 / 9.6 / 14,462 | `animation` |
+| faces (needs-you rows, faces moving) | faces frozen (see 2); "draw while moving" = 600 / 22.9 / 33,603 | 252 / 9.6 / 14,462 | `animation` |
 | list1hz2000 (list lands every second, 2,000 threads) | 20 / 1.29 / 9,164 | -- | not a finding: main-thread cost flat |
 | sidebar scroll (scroll gate, 2,000 threads, list expanded) | 0.62 ms/frame min-of-half, 288 entities | -- | not a finding: bounded by the viewport |
 
 The three fixes:
 
 1. **A stale open-at-bottom request held the loop at the display rate.** `Pane::scrollBottomPending` is consumed by the pane's own draw when the thread it names is on screen. The restore sets it on the last tab opened; with another tab showing, or a surface (Settings has no transcript), or a split's second pane, it was never consumed -- and `pane_has_request` counted it, so every callback was an immediate wake. Now `scroll_bottom_due` counts it only while that thread is the pane's open session; the request itself is kept for when the tab comes on screen. 38-48x less idle CPU in those states.
-2. **MM3 faces now wake the loop when their frame changes, not every callback.** The moving faces (an angry loop on rows waiting on you, the calm blink on a run) set a "moved" flag the collector cleared on EVERY display callback, rendered or not -- so in a real window the faces drew at the 2 fps idle pulse (frozen-looking); the scripted fixture passed only because scripted runs force full cadence. Now each drawn face reports when its frame next changes (`mm3::next_change_in`), the loop wakes at that deadline (`Mm3Motion::change_due`), and the face clock keeps real time across a long frame gap (a 4.5 s rest is one gap). Against the naive fix ("keep drawing while anything moves"): 600 -> 252 frames, 22.9 -> 9.6 ms/s.
+2. **Faces faces now wake the loop when their frame changes, not every callback.** The moving faces (an angry loop on rows waiting on you, the calm blink on a run) set a "moved" flag the collector cleared on EVERY display callback, rendered or not -- so in a real window the faces drew at the 2 fps idle pulse (frozen-looking); the scripted fixture passed only because scripted runs force full cadence. Now each drawn face reports when its frame next changes (`faces::next_change_in`), the loop wakes at that deadline (`FaceMotion::change_due`), and the face clock keeps real time across a long frame gap (a 4.5 s rest is one gap). Against the naive fix ("keep drawing while anything moves"): 600 -> 252 frames, 22.9 -> 9.6 ms/s.
 3. **A thinking turn pulses at 30 fps.** Its one slow dot (1.4 s period) and seconds counter do not need the display rate, and the state lasts minutes. `FrameCadence::Pulse` (33 ms); text arriving is still `streaming`, at the display rate. 586 -> 294 frames, 22.6 -> 10.2 ms/s.
 
 Both follow-ups from that pass were then fixed (same day):
@@ -120,23 +120,23 @@ Both follow-ups from that pass were then fixed (same day):
    | | 100 drafts of 4 KB (406 KB) | 4.1 ms | | nobody holds 100 unsent drafts; revisit if the file ever reaches that |
    | `created_at.json` | 2,000 rows | 0.60 ms | once per learned batch, then never | no change |
    | Pulse cadence (thinking) | | 10.2 ms/s | 30 fps while a thinking turn is visible | the floor item 3 set; its dot period does not need more |
-   | MM3 deadline wake | | 9.6 ms/s | at each face's next change | the floor item 2 set |
+   | Faces deadline wake | | 9.6 ms/s | at each face's next change | the floor item 2 set |
 
    The catalog is the one with a real cost, and it was on the frame thread: `LoaderSystem` called `save_sessions` where a list landed. It now hands a copy to one background writer (`api::disk_cache::save_sessions_async`): the newest snapshot wins, `load_sessions` answers from a queued or in-flight one, `wipe_all` drops the queue and waits out the write in flight, `set_namespace` and the quit flush it (3 s bound). Unit: `test_transcript_writer` (newest wins, read-through, a clear is not resurrected).
 
 Still open: nothing steady is left above 1 ms at the sizes in use; the Pulse
 row is a floor, not a cost to remove.
 
-2026-10-24 (kt-47nf): the MM3 row is gone too. Faces no longer wake the
+2026-10-24 (iss-47nf): the Faces row is gone too. Faces no longer wake the
 frame loop at all -- a face changing is a few rectangles in a 10pt slot, and
-waking a full immediate-mode rebuild for it held mm3 idle at 276 frames /
+waking a full immediate-mode rebuild for it held faces idle at 276 frames /
 10 s. Faces still animate on frames drawn for another reason (input,
 streaming, the 2 fps idle pulse), with the clock jumping the gap, the way
 the reference's CoreAnimation keyframes cost no app redraw. Gate:
-`zig build mm3-idle-gate` (mm3 arm ~20 frames, no `animation` IdleWhy
-entry); the mm3 e2e scripts still pin the faces moving when frames flow.
+`zig build faces-idle-gate` (faces arm ~20 frames, no `animation` IdleWhy
+entry); the faces e2e scripts still pin the faces moving when frames flow.
 
-2026-10-24 (kt-s4vb): the thinking Pulse is gone too. A thinking turn no
+2026-10-24 (iss-s4vb): the thinking Pulse is gone too. A thinking turn no
 longer pulses at 30 fps (294 frames / 10 s, ~19k allocs/s, a
 pending_future entry on every frame): the indicator is wall-clock, so it
 renders correctly on frames drawn for another reason, and the collect

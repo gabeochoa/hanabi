@@ -32,11 +32,10 @@ namespace {
 static_assert(std::string_view(kDefaultFontName) ==
               std::string_view(afterhours::ui::UIComponent::DEFAULT_FONT));
 
-const std::array<Choice, 4> kFamilyChoices{{
+const std::array<Choice, 3> kFamilyChoices{{
     {"default", "Standard"},
     {"hyperlegible", "Hyperlegible"},
     {"system", "System"},
-    {"optimistic", "Optimistic"},
 }};
 
 // The system designs a message side can wear besides the app families. The
@@ -392,7 +391,7 @@ void preload(afterhours::ui::FontManager& manager) {
     // platform's, and any installed heavier weights of the bundled family) are
     // kept out of it, whatever the headless allow flag says, so a test can
     // stand on a machine with no installed faces. Explicit families (system,
-    // optimistic) still resolve from the catalog as usual.
+    // still resolves from the catalog as usual.
     const char* pin = std::getenv("HANABI_FONT_DEFAULT");
     const bool pinBundled = pin != nullptr && std::strcmp(pin, "bundled") == 0;
     if (allow_native()) add_native_catalog();
@@ -418,24 +417,17 @@ void preload(afterhours::ui::FontManager& manager) {
         }
     }
 
-    // "default" (Standard) is the reference's default face where the machine
-    // has it -- the reference names its faces by family and falls back to the
-    // platform UI face where that family is not installed -- and the bundled
-    // face only where neither is. An explicit family choice (system,
-    // optimistic, hyperlegible) is never touched by this.
+    // "default" (Standard) is the platform UI face where the machine has
+    // it, and the bundled face otherwise. An explicit family choice is
+    // never touched by this.
     {
-        const Family* reference = pinBundled ? nullptr : find_family("optimistic");
         const Family* platform = pinBundled ? nullptr : find_family("system");
         state.default_source = pick_default_source(
-            reference != nullptr && reference->faces.contains("regular"),
             platform != nullptr && platform->faces.contains("regular"));
         Family* def = find_family("default");
-        const Family* from = state.default_source == "optimistic" ? reference
-                             : state.default_source == "system"  ? platform
-                                                                  : nullptr;
-        if (def != nullptr && from != nullptr) {
-            def->faces = from->faces;
-            def->point_scale = from->point_scale;
+        if (def != nullptr && platform != nullptr && state.default_source == "system") {
+            def->faces = platform->faces;
+            def->point_scale = platform->point_scale;
         }
     }
 

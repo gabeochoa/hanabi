@@ -37,7 +37,7 @@ enum class Surface {
     Calendar,
     Welcome,
     Nodes,
-    Birdwatch,
+    TaskBoard,
     Automations,
     Artifacts,
     Search,
@@ -49,8 +49,8 @@ enum class Surface {
     Terminal,
     LocalTerminal,
     Companion,
-    Smartlog,
-    ChiefOfStaff,
+    History,
+    Briefing,
     AgentTree,
     Browser,
     Multiplex,
@@ -86,20 +86,20 @@ inline constexpr std::array<SurfaceDef, 23> kSurfaceDefs = {{
     {Surface::Calendar, "calendar", "Calendar"},
     {Surface::Welcome, "welcome", "Welcome"},
     {Surface::Nodes, "nodes", "Nodes", Presentation::Tab, true},
-    {Surface::Birdwatch, "birdwatch", "Birdwatch"},
+    {Surface::TaskBoard, "taskBoard", "Task board"},
     {Surface::Automations, "automations", "Automations"},
     {Surface::Artifacts, "artifacts", "Artifacts", Presentation::Tab, true},
     {Surface::Search, "search", "Search", Presentation::Tab, true},
     {Surface::Subagents, "subagents", "Sub-agents", Presentation::Tab, true},
     {Surface::Files, "files", "Files"},
-    {Surface::Chat, "metachat", "Chat"},
-    {Surface::ChatView, "metachatView", "Chat"},
-    {Surface::ChatThread, "metachatThread", "Chat thread"},
+    {Surface::Chat, "chat", "Chat"},
+    {Surface::ChatView, "chatView", "Chat"},
+    {Surface::ChatThread, "chatThread", "Chat thread"},
     {Surface::Terminal, "terminal", "Terminal"},
     {Surface::LocalTerminal, "localTerminal", "Terminal"},
     {Surface::Companion, "companion", "Companion", Presentation::OwnWindow, true},
-    {Surface::Smartlog, "smartlog", "Smartlog"},
-    {Surface::ChiefOfStaff, "chiefOfStaff", "Chief of Staff", Presentation::Tab, true},
+    {Surface::History, "history", "History"},
+    {Surface::Briefing, "briefing", "Briefing", Presentation::Tab, true},
     {Surface::AgentTree, "agentTree", "Agent tree", Presentation::Tab, true},
     {Surface::Browser, "browser", "Browser"},
     {Surface::Multiplex, "multiplex", "Multiplex view"},
@@ -139,12 +139,12 @@ inline constexpr std::string_view kUnknownNodePrefix = "hanabi:unknown/";
     for (const SurfaceDef& def : kSurfaceDefs)
         if (def.name == name) return def.surface;
     // Spellings a stored layout may carry for a surface that already has a
-    // name here: the web's all-lowercase chief of staff, and the lowercase
+    // name here: the web's all-lowercase briefing, and the lowercase
     // forms of the kinds whose stored name has a capital in it. Reading one
     // must not turn a known pane into an unknown one.
-    if (name == "chiefofstaff") return Surface::ChiefOfStaff;
-    if (name == "metachatview") return Surface::ChatView;
-    if (name == "metachatthread") return Surface::ChatThread;
+    if (name == "briefing") return Surface::Briefing;
+    if (name == "chatview") return Surface::ChatView;
+    if (name == "chatthread") return Surface::ChatThread;
     if (name == "localterminal") return Surface::LocalTerminal;
     if (name == "agenttree") return Surface::AgentTree;
     return std::nullopt;
@@ -313,7 +313,7 @@ struct SurfaceRef {
 // disagree about it.
 [[nodiscard]] inline ShelfActivation shelf_activation(std::string_view builtInId) {
     if (builtInId == "automations" || builtInId == "artifacts" || builtInId == "spaces" ||
-        builtInId == "agentTree" || builtInId == "agenttree" || builtInId == "birdwatch")
+        builtInId == "agentTree" || builtInId == "agenttree" || builtInId == "taskBoard")
         return ShelfActivation::OpenPane;
     if (builtInId == "calendar") return ShelfActivation::SelectAndSwapList;
     return ShelfActivation::CarveList;

@@ -38,7 +38,7 @@ expect_text "115%"
 # The search reveal above already leaves the stepper in view; the old
 # hover+scroll -400 before these clicks now moves it under the pane
 # edge (the Appearance pane is taller by the Station layout row,
-# kt-4m8b), so the clicks missed. No scroll: the stepper is clicked
+# iss-4m8b), so the clicks missed. No scroll: the stepper is clicked
 # where the reveal left it, which is what the clicks always meant.
 click_ui settings_line_spacing_up
 wait_frames 4

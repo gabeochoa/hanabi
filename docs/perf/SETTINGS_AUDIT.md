@@ -1,6 +1,6 @@
-# Settings audit (kt-huok)
+# Settings audit (iss-huok)
 
-kt-huok is the standing rule from the `restoreManyAnswer`
+iss-huok is the standing rule from the `restoreManyAnswer`
 incident (Gabe, 2026-09-04): **every setting must appear in the
 Settings page -- no hidden defaults keys.** A preference the reader
 cannot see, cannot find, and can only undo with a terminal command is
@@ -44,14 +44,14 @@ Settings entry. No other "don't ask again" exists in Hanabi (grep:
 - **Other files** (`sessions.json`, `drafts.json`, transcripts,
   `created_at.json`, outbox): data and per-thread state, not
   preferences.
-- **Part 1 of the original knot** (`restoreManyAnswer = all` on juniper): a
+- **Part 1 of the original issue** (`restoreManyAnswer = all` on juniper): a
   `com.meta.puffin` key on Gabe's machine. It needs Gabe's call, and no
   lane writes to his daily driver without his say-so. It is not a
   Hanabi key and this lane did not touch it.
 
 ## The list: all 96 persisted keys
 
-`class` is the knot's classification: `settings` = a real preference
+`class` is the issue's classification: `settings` = a real preference
 with a Settings-page row (third column names the catalog row id);
 `ui_state` = remembered UI state, toggled from the chrome itself;
 `per_thread` = per-thread / per-turn state, set from rows, menus and

@@ -90,18 +90,18 @@ inline std::optional<Request> meta_request(const Node& n) {
         if (value.empty()) return std::nullopt;
         return Request{id, Json{{"id", value}}, ttl, false};
     };
-    if (n.type == "meta/Diff") return by_id("meta.diff", 30000);
-    if (n.type == "meta/Task") return by_id("meta.task", 30000);
-    if (n.type == "meta/Session") return by_id("meta.session", 10000);
-    if (n.type == "meta/Person") {
-        const std::string unix = prop_string(n, "unixname");
+    if (n.type == "app/Diff") return by_id("app.diff", 30000);
+    if (n.type == "app/Task") return by_id("app.task", 30000);
+    if (n.type == "app/Session") return by_id("app.session", 10000);
+    if (n.type == "app/Person") {
+        const std::string unix = prop_string(n, "handle");
         if (unix.empty()) return std::nullopt;
-        return Request{"meta.person", Json{{"unixname", unix}}, 300000, false};
+        return Request{"app.person", Json{{"handle", unix}}, 300000, false};
     }
-    if (n.type == "meta/Artifact") {
+    if (n.type == "app/Artifact") {
         const std::string id = artifact_id_of(prop_string(n, "id"));
         if (id.empty()) return std::nullopt;
-        return Request{"meta.artifact", Json{{"id", id}}, 60000, false};
+        return Request{"app.artifact", Json{{"id", id}}, 60000, false};
     }
     return std::nullopt;
 }

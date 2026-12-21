@@ -18,13 +18,13 @@ using json = nlohmann::json;
 static json node(const char* id, const char* name, bool pinned, json rank,
                  const char* type = "PROJECT") {
     return json{{"node", {{"id", id}, {"name", name}, {"emoji", "\xf0\x9f\x90\xa6"},
-                          {"project_type", type}, {"if_viewer_has_pinned", pinned},
+                          {"space_type", type}, {"if_viewer_has_pinned", pinned},
                           {"viewer_rank", rank}}}};
 }
 
 static void test_parse_orders_and_drops_named_agents() {
-    const json data{{"viewer_intern_user",
-                     {{"metamate_projects",
+    const json data{{"viewer",
+                     {{"spaces",
                        {{"edges", json::array({node("3", "Zeta", false, nullptr),
                                                node("2", "Beta", false, 1),
                                                node("1", "Alpha", true, 9),
@@ -40,7 +40,7 @@ static void test_parse_orders_and_drops_named_agents() {
     }
     CHECK(!sp::parse(json::object()).has_value());
     CHECK(sp::valid_id("1593993452358360") && !sp::valid_id("12a") && !sp::valid_id(""));
-    CHECK(json::parse(sp::body())["query_text"].get<std::string>().find("metamate_projects") !=
+    CHECK(json::parse(sp::body())["query_text"].get<std::string>().find("spaces") !=
           std::string::npos);
 }
 

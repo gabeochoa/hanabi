@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/thinking_idle_gate.sh -- a thinking turn must not hold the frame loop.
 #
-# kt-s4vb: while a reply was being collected, the loop ran at the thinking
+# iss-s4vb: while a reply was being collected, the loop ran at the thinking
 # Pulse cadence (294 frames / 10 s, ~19k allocs/s) with a pending_future
 # IdleWhy entry on every frame -- the `streamCollecting` bool re-asserted
 # the pending wake for the whole collect instead of once per state. The

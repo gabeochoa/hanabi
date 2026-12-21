@@ -1,6 +1,6 @@
 #include <cstdio>
 
-#include "../../src/ui/mm3_faces.h"
+#include "../../src/ui/faces.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \
@@ -11,7 +11,7 @@ static int failures = 0;
         }                                                         \
     } while (0)
 
-namespace m = hanabi::mm3;
+namespace m = hanabi::faces;
 
 int main() {
     // Every face has cells, every cell has area, and every face but the

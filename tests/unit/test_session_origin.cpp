@@ -35,35 +35,35 @@ static SessionSummary row(std::string id, std::string title, std::string origin 
 static void test_machine_run_names_are_anchored_and_exact() {
     std::printf("test_machine_run_names_are_anchored_and_exact\n");
     const std::string hex32 = "0123456789abcdef0123456789abcdef";
-    CHECK(o::is_machine_run_name("medi_mission_" + hex32));
-    CHECK(o::is_machine_run_name("  medi_mission_" + hex32 + "\n"));  // outer whitespace
-    CHECK(!o::is_machine_run_name("medi_mission_" + hex32.substr(1)));  // 31 digits
-    CHECK(!o::is_machine_run_name("medi_mission_" + hex32 + "0"));      // 33 digits
-    CHECK(!o::is_machine_run_name("medi_mission_0123456789ABCDEF0123456789abcdef"));  // upper
-    CHECK(!o::is_machine_run_name("medi_mission_" + hex32 + " notes"));
-    CHECK(!o::is_machine_run_name("re: medi_mission_" + hex32));  // never a prefix match
-    CHECK(o::is_machine_run_name("Automation TaskAttempt 42"));
-    CHECK(o::is_machine_run_name("Automation TaskAttempt 0"));
-    CHECK(!o::is_machine_run_name("Automation TaskAttempt "));
-    CHECK(!o::is_machine_run_name("Automation TaskAttempt 4a"));
-    CHECK(!o::is_machine_run_name("automation taskattempt 4"));
-    CHECK(!o::is_machine_run_name("Automation TaskAttempt 4 retry"));
+    CHECK(o::is_machine_run_name("machine_run_" + hex32));
+    CHECK(o::is_machine_run_name("  machine_run_" + hex32 + "\n"));  // outer whitespace
+    CHECK(!o::is_machine_run_name("machine_run_" + hex32.substr(1)));  // 31 digits
+    CHECK(!o::is_machine_run_name("machine_run_" + hex32 + "0"));      // 33 digits
+    CHECK(!o::is_machine_run_name("machine_run_0123456789ABCDEF0123456789abcdef"));  // upper
+    CHECK(!o::is_machine_run_name("machine_run_" + hex32 + " notes"));
+    CHECK(!o::is_machine_run_name("re: machine_run_" + hex32));  // never a prefix match
+    CHECK(o::is_machine_run_name("Automation run 42"));
+    CHECK(o::is_machine_run_name("Automation run 0"));
+    CHECK(!o::is_machine_run_name("Automation run "));
+    CHECK(!o::is_machine_run_name("Automation run 4a"));
+    CHECK(!o::is_machine_run_name("automation run 4"));
+    CHECK(!o::is_machine_run_name("Automation run 4 retry"));
     CHECK(!o::is_machine_run_name(""));
     CHECK(!o::is_machine_run_name("Fix the build"));
 }
 
 static void test_automation_precedence_is_the_references() {
     std::printf("test_automation_precedence_is_the_references\n");
-    const std::string mission = "medi_mission_ffffffffffffffffffffffffffffffff";
+    const std::string mission = "machine_run_ffffffffffffffffffffffffffffffff";
     // 1. a reserved name decides whatever else says -- even a human flag and no origin.
     CHECK(o::is_automation_born("", mission, true));
-    CHECK(o::is_automation_born("gchat", "Automation TaskAttempt 7", false));
+    CHECK(o::is_automation_born("chat", "Automation run 7", false));
     // 2. a human-set title exempts a metamate row.
-    CHECK(!o::is_automation_born("metamate", "My Space chat", true));
+    CHECK(!o::is_automation_born("automation", "My Space chat", true));
     // 3. only then the origin: metamate and its canonical spelling.
-    CHECK(o::is_automation_born("metamate", "Nightly digest", false));
-    CHECK(o::is_automation_born("metamate_automation", "Nightly digest", false));
-    CHECK(!o::is_automation_born("gchat", "Nightly digest", false));
+    CHECK(o::is_automation_born("automation", "Nightly digest", false));
+    CHECK(o::is_automation_born("automation", "Nightly digest", false));
+    CHECK(!o::is_automation_born("chat", "Nightly digest", false));
     // No recorded origin is never an automation.
     CHECK(!o::is_automation_born("", "Nightly digest", false));
     CHECK(api::is_automation_born(row("a", mission)));
@@ -73,10 +73,10 @@ static void test_origin_terms_are_total() {
     std::printf("test_origin_terms_are_total\n");
     CHECK(o::term_of("") == "web");
     CHECK(o::term_of("web") == "web");
-    CHECK(o::term_of("gchat") == "chat");
+    CHECK(o::term_of("chat") == "chat");
     CHECK(o::term_of("cli") == "cli");
     CHECK(o::term_of("zoom") == "vc" && o::term_of("google_meet") == "vc");
-    CHECK(o::term_of("metamate_automation") == "metamate");
+    CHECK(o::term_of("automation") == "automation");
     CHECK(o::term_of("tasks") == "tasks");
     // An unregistered name answers its own word, never "web".
     CHECK(o::term_of("brand_new_surface") == "brand_new_surface");
@@ -106,12 +106,12 @@ static void test_the_sidebar_keeps_automations_off_unless_pinned_or_shown() {
     std::printf("test_the_sidebar_keeps_automations_off_unless_pinned_or_shown\n");
     std::vector<SessionSummary> cat = {
         row("mine", "Fix the build", "web"),
-        row("cron", "Nightly digest", "metamate"),
-        row("medi", "medi_mission_0123456789abcdef0123456789abcdef"),
-        row("pinned", "Automation TaskAttempt 3", "", false, true),
-        row("spacechat", "Ask about Q4", "metamate", true),
+        row("cron", "Nightly digest", "automation"),
+        row("medi", "machine_run_0123456789abcdef0123456789abcdef"),
+        row("pinned", "Automation run 3", "", false, true),
+        row("spacechat", "Ask about Q4", "automation", true),
     };
-    cat.push_back(row("filed", "Automation TaskAttempt 9"));
+    cat.push_back(row("filed", "Automation run 9"));
     cat.back().folder = "ops";
     ecs::model::SidebarBuckets b;
     ecs::model::ListOptions o;
@@ -123,7 +123,7 @@ static void test_the_sidebar_keeps_automations_off_unless_pinned_or_shown() {
     b.rebuild(1, cat, "digest", o, none);
     CHECK(!has(all_rows(b), "cron"));
     // Asking for the machinery by name lifts the layer.
-    b.rebuild(1, cat, "medi_mission_", o, none);
+    b.rebuild(1, cat, "machine_run_", o, none);
     CHECK(has(all_rows(b), "medi"));
     o.visibility.showAutomation = true;
     b.rebuild(1, cat, "", o, none);
@@ -135,10 +135,10 @@ static void test_group_by_origin_sections_every_thread() {
     std::printf("test_group_by_origin_sections_every_thread\n");
     std::vector<SessionSummary> cat = {
         row("w", "Web thread", ""),
-        row("c", "Chat thread", "gchat"),
+        row("c", "Chat thread", "chat"),
         row("l", "CLI thread", "cli"),
         row("u", "New surface", "brand_new_surface"),
-        row("m", "Space chat", "metamate", true),
+        row("m", "Space chat", "automation", true),
     };
     cat[0].folder = "ops";
     ecs::model::SidebarBuckets b;
@@ -149,7 +149,7 @@ static void test_group_by_origin_sections_every_thread() {
     CHECK(has(members(b, "origin:chat"), "c"));
     CHECK(has(members(b, "origin:cli"), "l"));
     CHECK(has(members(b, "origin:brand_new_surface"), "u"));
-    CHECK(has(members(b, "origin:metamate"), "m"));
+    CHECK(has(members(b, "origin:automation"), "m"));
     CHECK(ecs::model::grouping_from("origin") == ecs::model::Grouping::Origin);
     CHECK(!ecs::model::grouping_has_ungrouped(ecs::model::Grouping::Origin));
 

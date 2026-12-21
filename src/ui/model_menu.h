@@ -12,7 +12,7 @@
 // which answers per-harness rows with the deployment's default marked and the
 // caller's entitlements applied. hanabi does not speak that command yet, so
 // this is the curated list copied verbatim from the server's own source —
-// ids exactly as the gateway serves them (`muse-spark-1.2-internal` keeps its
+// ids exactly as the gateway serves them (`aurora-spark-1.2` keeps its
 // suffix; the tidier spelling 404s), display names exactly as the menu spells
 // them. When hanabi learns the `models` verb, this becomes the fallback for a
 // server that answers nothing.
@@ -51,8 +51,8 @@ inline const std::vector<Entry>& all() {
         {"claude-fable-5", "Fable 5"},
         {"claude-opus-4-8", "Opus 4.8"},
         {"claude-sonnet-5", "Sonnet 5"},
-        {"avocado-code-flex", "Avocado Code Flex"},
-        {"muse-spark-1.2-internal", "Muse Spark 1.2"},
+        {"aurora-code-flex", "Aurora Code Flex"},
+        {"aurora-spark-1.2", "Aurora Spark 1.2"},
         {"gpt-5.6-sol", "GPT-5.6 Sol"},
         {"gpt-5.5", "GPT-5.5"},
     };
@@ -82,12 +82,12 @@ inline std::string family(std::string_view id, std::string_view name = {}) {
     auto has=[&](const char* n){return x.find(n)!=std::string::npos;};
     if (has("gpt")||has("codex")||has("o3")||has("o4")) return "GPT";
     if (has("claude")||has("opus")||has("sonnet")||has("fable")||has("haiku")) return "Claude";
-    if (has("muse")||has("avocado")||has("pluto")||has("galaxy")||has("spacecraft")||has("meta")) return "Muse";
+    if (has("aurora")) return "Aurora";
     if (has("gemini")) return "Gemini";
     return "Other";
 }
 inline const std::vector<std::string>& families() {
-    static const std::vector<std::string> f={"GPT","Claude","Muse","Gemini","Other"};
+    static const std::vector<std::string> f={"GPT","Claude","Aurora","Gemini","Other"};
     return f;
 }
 

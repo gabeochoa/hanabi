@@ -1,23 +1,23 @@
 #pragma once
 
 // Help > Report a Bug (the reference's 0.8.9 bug report): a sheet that files
-// a Knots issue as the person at the keyboard, with a capture of the window
+// a Issues issue as the person at the keyboard, with a capture of the window
 // taken as it opened (bug_report_open.h).
 //
 // What it shows is what gets sent: the text box (line 1 the title, the rest
 // the body), which board -- this app's or the backend's, each saying what it
 // is for -- whether the capture rides along, and the exact context lines the
 // issue will carry. Nothing is attached invisibly. Filing runs off the frame
-// (api/knots_runner.h, the fake runner in every scripted run); a refusal
+// (api/issue_runner.h, the fake runner in every scripted run); a refusal
 // keeps the sheet and every word in it, a success closes it with a Copy for
-// the knot's link.
+// the issue's link.
 
 #include <chrono>
 #include <cstdlib>
 #include <future>
 #include <string>
 
-#include "../api/knots_runner.h"
+#include "../api/issue_runner.h"
 #include "../ui/field_caret.h"
 #include "../ui/overlay_lifecycle.h"
 #include "../ui/secondary_surface.h"
@@ -26,7 +26,7 @@
 #include "components.h"
 #include "keyboard_focus.h"
 #include "text_edit_actions.h"
-#include "knots_system.h"
+#include "issue_system.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -35,8 +35,8 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kPanelW = 620.0f;
     static constexpr float kPanelH = 470.0f;
 
-    static api::knots::Context context_for(const AppComponent& app) {
-        api::knots::Context c;
+    static api::issues::Context context_for(const AppComponent& app) {
+        api::issues::Context c;
         c.version = hanabi::kVersion;
         c.os = macos_version();
         c.surface = app.bugReportSurface;
@@ -59,7 +59,7 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
             auto r = app->bugReportFuture.get();
             app->bugReportPending = false;
             if (r.ok) {
-                app->lastKnotUrl = r.value.url;
+                app->lastIssueUrl = r.value.url;
                 app->bugReportText.clear();
                 app->showBugReport = false;
                 app->raise_copy_toast("Filed " + r.value.id, r.value.url);
@@ -179,8 +179,8 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
         if (choice(2, "Backend", app->bugReportBackend,
                    "bug_report_board_backend"))
             app->bugReportBackend = true;
-        const std::string ns = api::knots::namespace_for(
-            app->bugReportBackend ? api::knots::Board::Backend : api::knots::Board::App);
+        const std::string ns = api::issues::namespace_for(
+            app->bugReportBackend ? api::issues::Board::Backend : api::issues::Board::App);
         text(panel.ent(), 5,
              (app->bugReportBackend
                   ? std::string("Something the server did \xe2\x80\x94 a session, a run, the wire. ")
@@ -211,7 +211,7 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
         text(panel.ent(), 7, "Sent with the report:", 20.0f, theme::text_secondary(),
              theme::type::SM, "bug_report_context_label");
         int id = 20;
-        for (const auto& line : api::knots::context_lines(context_for(*app))) {
+        for (const auto& line : api::issues::context_lines(context_for(*app))) {
             text(panel.ent(), id, line, 18.0f, theme::text_faint(), theme::type::SM,
                  "bug_report_context_" + std::to_string(id - 20));
             ++id;
@@ -252,7 +252,7 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
             return;
         }
         const bool canSend = !app->bugReportPending &&
-                             api::knots::capture(app->bugReportText).has_value();
+                             api::issues::capture(app->bugReportText).has_value();
         auto send = button(ctx, mk(actions.ent(), 2),
             ComponentConfig{}
                 .with_label("Send report")
@@ -272,10 +272,10 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
             const std::string text = app->bugReportText;
             const auto ctxv = context_for(*app);
             const auto board =
-                app->bugReportBackend ? api::knots::Board::Backend : api::knots::Board::App;
+                app->bugReportBackend ? api::issues::Board::Backend : api::issues::Board::App;
             const std::string capture = app->bugReportAttach ? app->bugReportCapture : "";
             app->bugReportFuture = std::async(std::launch::async, [text, ctxv, board, capture] {
-                return api::knots::file(text, ctxv, board, capture);
+                return api::issues::file(text, ctxv, board, capture);
             });
         }
     }

@@ -49,7 +49,7 @@ int main() {
     CHECK(sl::refusal("new", fresh).empty() && sl::refusal("title", fresh).empty());
     sl::Context reader = live;
     reader.writable = false;
-    CHECK(sl::refusal("knot", reader).empty());  // read-only included
+    CHECK(sl::refusal("issue", reader).empty());  // read-only included
     CHECK(sl::refusal("btw", reader).empty());
     CHECK(sl::refusal("queue", reader) == "This session is read-only.");
     CHECK(sl::ghost("/queue ", live) == "then run the tests");

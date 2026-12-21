@@ -50,7 +50,7 @@ int main() {
     json held = {{"cols", {"n"}}, {"rows", {{1}, {2}, {3}}}, {"maxRows", 2.0}};
     // A link cell keeps the table; one row is a row, so a nested table
     // still finds its summary line.
-    json linked = {{"cols", {"Diff", "CI"}}, {"rows", {{{{"text", "D1"}, {"href", "https://www.internalfb.com/diff/D1"}}, json::array({1, 2})}}}};
+    json linked = {{"cols", {"Diff", "CI"}}, {"rows", {{{{"text", "D1"}, {"href", "https://tracker.example.test/D1"}}, json::array({1, 2})}}}};
     CHECK(el::table_text_from_props("std/Table", linked) == "Diff | CI\nD1 | [1, 2]");
     CHECK(el::table_summary(json{{"cols", json::array({"A"})}, {"rows", json::array({json::array({1})})}}) == "Table: 1 row (A)");
     CHECK(el::table_text_from_props("std/Table", held) == "n\n1\n2\n(+1 more rows)");

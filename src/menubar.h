@@ -19,12 +19,12 @@ void menubar_set_blocked(int n);
 // The preview's menu-bar chip beside the glyph ("2 working · 1 needs you"),
 // or an empty string while its switch is off. Change-guarded.
 void menubar_set_chip(const char* text);
-// MM3: the status item wears the resting face (the reference's MenuBarIcon.mm3,
-// a template image of MM3Face.neutral) instead of the spark; off restores it.
-void menubar_set_mm3(bool on);
-// What the MM3 face says (ui/mm3_menubar.h): threads waiting on you, runs in
+// Faces: the status item wears the resting face (the reference's MenuBarIcon.faces,
+// a template image of Face.neutral) instead of the spark; off restores it.
+void menubar_set_faces(bool on);
+// What the Faces face says (ui/face_menubar.h): threads waiting on you, runs in
 // flight, and whether the catalog can be read. Change-guarded; call per frame.
-void menubar_set_mm3_mood(int needsYou, int working, bool offline);
+void menubar_set_faces_mood(int needsYou, int working, bool offline);
 
 // Action flags set by the menu items, polled + cleared by the C++ side once
 // per frame. Each returns true exactly once per fire, then clears.

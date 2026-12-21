@@ -2252,7 +2252,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // host is configured, which is what keeps an id prose instead of a link
     // that goes nowhere (src/ui/link_detect.h says why).
     // A user message's thread references drawn by their CURRENT titles (the
-    // reference's kt-dg5c; ui/thread_mention.h titled): only threads this
+    // reference's iss-dg5c; ui/thread_mention.h titled): only threads this
     // client holds are named, the rest stay their URL. Cheap when the text
     // holds no reference -- one find.
     // Whether raw message text could hold a thread reference: one find on the
@@ -4392,13 +4392,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // page isn't an image just because markdown called it one.
         std::string path;
         if (im.source.rfind("/api/attachments/view",0)==0 ||
-            im.source.rfind("/api/phabricator-file-image",0)==0) path=im.source;
+            im.source.rfind("/api/tracker-file-image",0)==0) path=im.source;
         else if (t.kind==hanabi::md_image::Kind::Web &&
                  hanabi::md_image::host_of(t.where)==hanabi::md_image::host_of(base)) {
             const auto at=t.where.find("/api/");
             if(at!=std::string::npos) path=t.where.substr(at);
             if(path.rfind("/api/attachments/view",0)!=0 &&
-               path.rfind("/api/phabricator-file-image",0)!=0) path.clear();
+               path.rfind("/api/tracker-file-image",0)!=0) path.clear();
         }
         if (path.empty()) return t;
         const std::string local = web_image_local(path);
@@ -4587,7 +4587,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                kCodeVMarginBot;
     }
 
-    // ---- Display math (kt-heop, ui/display_math.h) -----------------------
+    // ---- Display math (iss-heop, ui/display_math.h) -----------------------
     // One atomic segment, measured and drawn by the same count of typeset
     // (or preserved-source) lines so the virtualisation mirror stays exact.
     static constexpr float kMathPadTop = 6.0f;
@@ -4685,7 +4685,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (line.find('|') == std::string::npos) break;
             if (lineIdx == 1 && is_table_separator(line)) {
                 // The separator row draws nothing; it says how each column
-                // aligns (kt-gkph).
+                // aligns (iss-gkph).
                 if (aligns) *aligns = hanabi::md_table::alignments(line);
             } else if (rows) {
                 rows->push_back(table_cells(line));
@@ -5121,8 +5121,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         int index, bool showAuthor = true);
 
     // ---- Link-preview cards (api/link_preview.h; puffin_gaps.md D53) -------
-    // A diff, task or knot named in a message draws as a card under it: an id row
-    // (id, then a task's or knot's priority badge, then the status badge), the
+    // A diff, task or issue named in a message draws as a card under it: an id row
+    // (id, then a task's or issue's priority badge, then the status badge), the
     // title, and a footer (board, type, owner, "Created 3d ago"). The card is
     // PowerTools' layout, capped at its 320px. A message with three or more
     // shows a count and the first two, with "Show all N" -- the reference
@@ -5187,7 +5187,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     // What kind of thing the id names: a branch for a diff, a ticked
-    // square for a task, two linked rings for a knot. The card had no id
+    // square for a task, two linked rings for an issue. The card had no id
     // glyph at all, so the prefix letter did all the work.
     static void draw_link_kind(api::link_preview::Kind kind, RectangleType r,
                                theme::Color c) {
@@ -5216,7 +5216,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 line(-2.6f, 0.2f, -0.8f, 2.2f);
                 line(-0.8f, 2.2f, 2.8f, -2.4f);
                 return;
-            case api::link_preview::Kind::Knot:
+            case api::link_preview::Kind::Issue:
                 ring(-2.4f, 0.0f, 3.4f);
                 ring(2.4f, 0.0f, 3.4f);
                 return;
@@ -5424,7 +5424,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_on_draw_fg([](RectangleType r) {
                     const double t = capture_clock::anim_time(
                         afterhours::graphics::get_time());
-                    if (!hanabi::status_mark::mm3_motion().reduceMotion &&
+                    if (!hanabi::status_mark::faces_motion().reduceMotion &&
                         std::fmod(t, 1.06) >= 0.53)
                         return;
                     afterhours::draw_rectangle(r, theme::accent());
@@ -5528,7 +5528,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return spans;
     }
 
-    // ---- ```chart fences (kt-exwb, the reference's D123317236) -------------
+    // ---- ```chart fences (iss-exwb, the reference's D123317236) -------------
     //
     // A settled ```chart fence whose body parses (ui/chart_spec.h) draws as a
     // chart -- the reference's ChartBlockView: an optional title, a 220pt plot
@@ -6405,7 +6405,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::status_glyph::draw_dot_grid(
             r.x + r.width * 0.5f, r.y + r.height * 0.5f, stamp_ink(true),
             capture_clock::anim_time(afterhours::graphics::get_time()),
-            hanabi::status_mark::mm3_motion().reduceMotion);
+            hanabi::status_mark::faces_motion().reduceMotion);
     }
 
     // ---- Tool fold defaults (src/ui/fold_menu.h) --------------------------
@@ -7144,6 +7144,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 h.session_id = pane->openSession->summary.id;
                 h.session_page = model::web_url_for(app->webBaseUrl, h.session_id);
                 h.origin = model::web_base_for(app->webBaseUrl);
+                h.tracker_base = app->trackerBaseUrl;
+                h.tracker_base = app->trackerBaseUrl;
                 h.advertised = pane->openSession->elements_advertised;
                 h.owner = api::access_is_owner(pane->openSession->access);
                 h.sends = pane->openSession->element_sends;

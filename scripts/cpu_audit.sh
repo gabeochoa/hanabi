@@ -3,7 +3,7 @@
 #
 # The idle gate (scripts/idle_gate.sh) measures ONE state: Home, nothing open.
 # A reader leaves the app in many others -- a thread open, two panes split,
-# Settings up, the MM3 icon set with a row waiting on them, a 2000-thread
+# Settings up, the Faces icon set with a row waiting on them, a 2000-thread
 # catalog -- and any one of them can hold the frame loop awake. This runs the
 # same deterministic harness (HANABI_IDLE_TIMING: N simulated 120 Hz display
 # callbacks, the real system tree, the real frame-admission policy) in each,
@@ -24,8 +24,8 @@ S_THREAD='{"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_ta
 S_TABS='{"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3","t4","t5"],"active_tab":"t1","theme":"dark"}'
 S_SPLIT='{"window_width":1400,"window_height":860,"open_tabs":["t1","t2"],"active_tab":"t2","split_open":true,"split_ratio":0.5,"split_panes":["t1","t2"],"split_focused_pane":1,"theme":"dark"}'
 S_BIG='{"window_width":1100,"window_height":760,"open_tabs":["rbig"],"active_tab":"rbig","theme":"dark"}'
-S_MM3='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","icon_set":"mm3"}'
-S_MM3T='{"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","icon_set":"mm3"}'
+S_Faces='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","icon_set":"faces"}'
+S_FacesT='{"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","icon_set":"faces"}'
 
 arm() {  # name settings env...
     local name="$1" settings="$2"
@@ -51,7 +51,7 @@ arm() {  # name settings env...
     rm -rf "$home" "$log"
 }
 
-ARMS="${HANABI_AUDIT_ARMS:-home home2000 thread tabs5 split settings caret live5 mm3 mm3thread thinking list1hz list1hz2000}"
+ARMS="${HANABI_AUDIT_ARMS:-home home2000 thread tabs5 split settings caret live5 faces facesthread thinking list1hz list1hz2000}"
 echo "=== hanabi idle CPU audit ($CALLBACKS callbacks) ==="
 for a in $ARMS; do
     case "$a" in
@@ -63,8 +63,8 @@ for a in $ARMS; do
         settings) arm settings "$S_HOME" HANABI_TEST_OVERLAY=settings ;;
         # A focused field, in real time (the caret runs on the wall clock).
         caret) arm caret "$S_HOME" HANABI_TEST_OVERLAY=settings HANABI_IDLE_REALTIME=1 ;;
-        mm3) arm mm3 "$S_MM3" ;;
-        mm3thread) arm mm3thread "$S_MM3T" HANABI_OPEN=t1 ;;
+        faces) arm faces "$S_Faces" ;;
+        facesthread) arm facesthread "$S_FacesT" HANABI_OPEN=t1 ;;
         # Five tabs, all with a live run (2 events/s each), one on screen; real time.
         live5) arm live5 "$S_TABS" HANABI_OPEN=t1 HANABI_MOCK_LIVE=2 HANABI_IDLE_REALTIME=1 HANABI_AUDIT_WARM_TABS=1 ;;
         # Persisting: the disk cache on, a long thread on screen with a live

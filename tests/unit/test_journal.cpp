@@ -140,7 +140,7 @@ static void test_null_title_falls_back_and_does_not_throw() {
     CHECK(out[1].title == "(untitled)");
 }
 
-// kt-jko9: the reference's ThreadTitle.named ladder on the wire. A stored
+// iss-jko9: the reference's ThreadTitle.named ladder on the wire. A stored
 // title that is the create-time placeholder must not bury the subject; a
 // server-generated title in `title` is adopted; a human title wins even
 // when it reads as the placeholder; the headline is the last rung.
@@ -549,7 +549,7 @@ static void test_a_voice_turn_is_an_unsupported_row_that_carries_none_of_its_pay
 }
 
 // A std/Table's cells ride tree.p; the row shows them, not the one-line
-// summary its projection is (kt-nooi).
+// summary its projection is (iss-nooi).
 static void test_a_table_element_row_shows_its_cells() {
     const std::string reply = "{\"type\":\"page\",\"frames\":[" +
         std::string(R"j({"seq":1,"event":{"type":"element_emitted","element":{"instance":"audit","revision":1,)j"
@@ -567,7 +567,7 @@ static void test_a_table_element_row_shows_its_cells() {
 
 // A std/Chart's rows+encoding ride tree.p through the wire: the row keeps
 // the values as text and carries the fence JSON the plotter draws
-// (kt-672r). Regression: revert element_chart wiring and chart_source is
+// (iss-672r). Regression: revert element_chart wiring and chart_source is
 // empty while the projection summary still shows.
 static void test_a_chart_element_row_carries_its_plot_data() {
     const std::string reply = "{\"type\":\"page\",\"frames\":[" +
@@ -1384,8 +1384,8 @@ static void test_a_shown_artifact_is_a_row_with_its_file_and_size() {
        "event":{"type":"user_input","text":"chart it"}},
       {"seq":4,"created_at_unix_ms":1700000100000,
        "event":{"type":"artifact_created",
-                "lineage":{"artifact_id":"art-1","owner":{"kind":"user","fbid":1},"origin_session_id":"s1"},
-                "version":{"version_id":"v1","created_by":{"kind":"user","fbid":1},
+                "lineage":{"artifact_id":"art-1","owner":{"kind":"user","person_id":1},"origin_session_id":"s1"},
+                "version":{"version_id":"v1","created_by":{"kind":"user","person_id":1},
                            "actor":{"kind":"agent","run":3},
                            "source":{"source_type":"stored_file",
                                      "payload":{"files":[{"path":"price-tiers.png","mime":"image/png",
@@ -1399,8 +1399,8 @@ static void test_a_shown_artifact_is_a_row_with_its_file_and_size() {
                 "audience":"to_client","selection":"latest"}},
       {"seq":9,"created_at_unix_ms":1700000200000,
        "event":{"type":"artifact_version_added",
-                "lineage":{"artifact_id":"art-1","owner":{"kind":"user","fbid":1},"origin_session_id":"s1"},
-                "version":{"version_id":"v2","created_by":{"kind":"user","fbid":1},
+                "lineage":{"artifact_id":"art-1","owner":{"kind":"user","person_id":1},"origin_session_id":"s1"},
+                "version":{"version_id":"v2","created_by":{"kind":"user","person_id":1},
                            "actor":{"kind":"agent","run":4},
                            "source":{"source_type":"stored_file",
                                      "payload":{"files":[{"path":"note.wav","mime":"audio/wav",
@@ -1622,8 +1622,8 @@ static void test_a_hidden_artifact_keeps_its_row_marked_and_a_stale_hide_is_igno
     const std::string reply = R"({"type":"page","frames":[
       {"seq":2,"created_at_unix_ms":1700000000000,
        "event":{"type":"artifact_created",
-                "lineage":{"artifact_id":"art-1","owner":{"kind":"user","fbid":1},"origin_session_id":"s1"},
-                "version":{"version_id":"v1","created_by":{"kind":"user","fbid":1},
+                "lineage":{"artifact_id":"art-1","owner":{"kind":"user","person_id":1},"origin_session_id":"s1"},
+                "version":{"version_id":"v1","created_by":{"kind":"user","person_id":1},
                            "source":{"source_type":"stored_file",
                                      "payload":{"files":[{"path":"a.png","mime":"image/png","bytes_len":10},
                                                          {"path":"b.png","mime":"image/png","bytes_len":11}]}}},
@@ -1640,8 +1640,8 @@ static void test_a_hidden_artifact_keeps_its_row_marked_and_a_stale_hide_is_igno
        "event":{"type":"artifact_hidden","artifact_id":"art-1","audience":"to_client"}},
       {"seq":7,"created_at_unix_ms":1700000000000,
        "event":{"type":"artifact_version_added",
-                "lineage":{"artifact_id":"art-1","owner":{"kind":"user","fbid":1},"origin_session_id":"s1"},
-                "version":{"version_id":"v2","created_by":{"kind":"user","fbid":1},
+                "lineage":{"artifact_id":"art-1","owner":{"kind":"user","person_id":1},"origin_session_id":"s1"},
+                "version":{"version_id":"v2","created_by":{"kind":"user","person_id":1},
                            "source":{"source_type":"stored_file",
                                      "payload":{"files":[{"path":"c.png","mime":"image/png","bytes_len":12}]}}}}},
       {"seq":8,"created_at_unix_ms":1700000000000,
@@ -2748,11 +2748,11 @@ static void test_create_carries_the_launch_tuning_as_options_llm() {
     }
     {
         LaunchTuning staged;
-        staged.harness = "codex_faas";
+        staged.harness = "codex_container";
         staged.selection = "automatic";
         staged.fast = true;
         const auto j = json::parse(create_command_json("t", "od-1", staged));
-        CHECK(j["harness"] == "codex_faas");
+        CHECK(j["harness"] == "codex_container");
         CHECK(j["options"]["llm"]["selection"] == "automatic");
         CHECK(j["options"]["llm"]["fast"] == true);
         CHECK(!staged.empty());
@@ -2872,7 +2872,7 @@ static void test_hello_state_folds_the_session_tuning() {
     CHECK(hanabi::harness::display_name("native") == "journal");
     CHECK(hanabi::harness::display_name("claude_code") == "Claude Code");
     CHECK(hanabi::harness::display_name("codex") == "Codex (tier)");
-    CHECK(hanabi::harness::display_name("muse_code") == "Muse Code");
+    CHECK(hanabi::harness::display_name("aurora_code") == "Aurora Code");
     CHECK(hanabi::harness::display_name("some_future_kind") == "some_future_kind");
     // Untuned: requested copies the harness default but is NOT a pin, and
     // there is no effort pin -- the "default" rows are what is current.

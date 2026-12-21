@@ -71,7 +71,7 @@ struct Availability {
     bool harness = true;   // harness:
     bool chats = true;     // is:chat/mention/thread, in:#room
     bool attachments = true;  // has:images/files
-    bool links = true;     // has:link/diff/knot/code, from the message index
+    bool links = true;     // has:link/diff/issue/code, from the message index
 
     static Availability in_this_client() {
         Availability a;
@@ -171,7 +171,7 @@ struct Query {
         for (const Filter& f : filters)
             if (f.kind == Kind::Origin && !f.negated)
                 for (const std::string& v : f.values)
-                    if (v == "metamate") return true;
+                    if (v == "automation") return true;
         return false;
     }
     // The Filter button's count pill: distinct parsed filters, plus one for
@@ -200,7 +200,7 @@ struct Query {
     // refuse the row on no evidence.
     struct Facts {
         std::int64_t updatedAt = 0;
-        std::string spaceGroup;  // "space:<fbid>", "" when unfiled
+        std::string spaceGroup;  // "space:<person_id>", "" when unfiled
         std::string spaceName;
         bool spaceKnown = true;  // a cold Space walk fails open
         std::vector<std::string> sectionLabels;  // Pinned, Recents, ...
@@ -226,7 +226,7 @@ struct Query {
         std::optional<bool> hasImages;
         std::optional<bool> hasFiles;
         std::optional<bool> hasDiff;
-        std::optional<bool> hasKnot;
+        std::optional<bool> hasIssue;
         std::optional<bool> hasLink;
         std::optional<bool> hasCode;
         // Folded author terms (ids, handles, first and full names, plus
@@ -286,7 +286,7 @@ struct Query {
         if (v == "unarchived") return !f.archived;
         if (v == "home") return !f.archived || f.pinned;
         if (v == "running") return f.running;
-        if (v == "chat" || v == "metachat") return f.chat;
+        if (v == "chat" || v == "chat") return f.chat;
         if (v == "session") return !f.chat;
         if (v == "child") return f.child;
         if (v == "root") return !f.child;
@@ -294,8 +294,8 @@ struct Query {
         if (v == "review") return f.review;
         if (v == "needs-me") return f.needsMe || f.chat;
         if (v == "mine") return f.mine;
-        if (v == "metamate")
-            return ::api::origin::term_of(f.originWire) == "metamate";
+        if (v == "automation")
+            return ::api::origin::term_of(f.originWire) == "automation";
         if (v == "done") return f.done;
         if (v == "mention" || v == "thread") return f.chat;
         return std::nullopt;
@@ -306,7 +306,7 @@ struct Query {
         if (v == "images") return f.hasImages;
         if (v == "files") return f.hasFiles;
         if (v == "diff") return f.hasDiff;
-        if (v == "knot") return f.hasKnot;
+        if (v == "issue") return f.hasIssue;
         if (v == "link") return f.hasLink;
         if (v == "code") return f.hasCode;
         if (v == "children") return f.hasChildren;
@@ -727,7 +727,7 @@ inline const std::vector<std::string>& known_operators() {
         "in", "from", "before", "after", "on", "during", "within", "has",
         "is", "tag", "space", "state", "harness", "attention", "origin",
         "source", "label", "last_active", "with", "category", "project",
-        "codehub", "gsd", "workspace"};
+        "workspace"};
     return ops;
 }
 inline bool known_operator(std::string_view op) {
@@ -748,8 +748,8 @@ inline std::string normalized_is(std::string_view v) {
     static constexpr std::string_view kOk[] = {
         "unread", "pinned", "archived", "running", "chat", "session",
         "child", "root", "mention", "thread", "blocked", "review",
-        "needs-me", "mine", "metamate", "home", "done", "unarchived",
-        "starred", "unpinned", "unstarred", "metachat"};
+        "needs-me", "mine", "automation", "home", "done", "unarchived",
+        "starred", "unpinned", "unstarred", "chat"};
     for (const std::string_view ok : kOk)
         if (ok == v) return std::string(v);
     return {};
@@ -759,12 +759,12 @@ inline std::string normalized_has(std::string_view v) {
     if (v == "image") return "images";
     if (v == "file") return "files";
     if (v == "diffs") return "diff";
-    if (v == "knots") return "knot";
+    if (v == "issues") return "issue";
     if (v == "links") return "link";
     if (v == "subagents" || v == "sub-agents" || v == "child") return "children";
     if (v == "nodes") return "node";
     static constexpr std::string_view kOk[] = {
-        "humans", "images", "files", "diff", "knot", "link", "code",
+        "humans", "images", "files", "diff", "issue", "link", "code",
         "children", "node", "status"};
     for (const std::string_view ok : kOk)
         if (ok == v) return std::string(v);
@@ -779,10 +779,10 @@ inline bool partial_closed(std::string_view op, std::string_view v) {
         words = {"unread", "pinned", "archived", "running", "chat",
                  "session", "child", "subagent", "root", "parent",
                  "mentions", "threads", "blocked", "review", "needs-me",
-                 "mine", "metamate", "home", "done", "finished",
-                 "unarchived", "starred", "unpinned", "metachat"};
+                 "mine", "automation", "home", "done", "finished",
+                 "unarchived", "starred", "unpinned", "chat"};
     else if (op == "has")
-        words = {"humans", "images", "files", "diff", "knot", "link",
+        words = {"humans", "images", "files", "diff", "issue", "link",
                  "code", "children", "subagents", "node", "status"};
     else if (op == "attention") words = {"concerned", "review"};
     else if (op == "state")
@@ -852,8 +852,7 @@ inline Query parse(std::string_view q, std::int64_t now,
             continue;
         }
         // Retired and never-answerable operators parse so they can be named.
-        if (op == "category" || op == "project" || op == "codehub" ||
-            op == "gsd" || op == "workspace") {
+        if (op == "category" || op == "project" || op == "workspace") {
             out.ignored.push_back(word);
             continue;
         }
@@ -908,7 +907,7 @@ inline Query parse(std::string_view q, std::int64_t now,
                 const std::string v = normalized_is(lowered_str(a));
                 if (v.empty()) { ok = false; break; }
                 if (!have.chats && (v == "chat" || v == "mention" ||
-                                    v == "thread" || v == "metachat"))
+                                    v == "thread" || v == "chat"))
                     unanswerable = true;
                 if (v == "mine") mine = true;
                 else f.values.push_back(v);
@@ -937,7 +936,7 @@ inline Query parse(std::string_view q, std::int64_t now,
                 if ((!have.people && v == "humans") ||
                     (!have.attachments && (v == "images" || v == "files")) ||
                     (!have.links && (v == "link" || v == "diff" ||
-                                     v == "knot" || v == "code")))
+                                     v == "issue" || v == "code")))
                     unanswerable = true;
                 f.values.push_back(v);
             }
