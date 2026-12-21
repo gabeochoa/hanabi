@@ -160,11 +160,11 @@ int main() {
         CHECK(ids(L::apply(entries, f)) ==
               std::vector<std::string>({"clip", "zip", "chart", "table", "code"}));
         f = {};
-        f.query = "csv pricing";
+        f.query = "csv orchard";
         CHECK(ids(L::apply(entries, f)) == std::vector<std::string>{"table"});
-        f.query = "TIERS";
+        f.query = "ORCHARD";
         CHECK(L::apply(entries, f).size() == 3);  // the conversation matches too
-        f.query = "tiers launch";
+        f.query = "orchard launch";
         CHECK(L::apply(entries, f).empty());
         f = {};
         f.kinds = {L::Kind::Images, L::Kind::Video};

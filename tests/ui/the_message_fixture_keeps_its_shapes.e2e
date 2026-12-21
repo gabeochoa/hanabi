@@ -12,7 +12,7 @@
 # didn't with the frame rate.
 #
 # settings: {"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1}
-# env: HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+# env: HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_WEB_BASE_URL=https://web.example.test/chat
 
 require_thread rmessages
 wait_frames 30

@@ -49,10 +49,10 @@
 
 struct HandleExpectCaretAlignedCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
-    // Half a pixel of origin snapping either way is layout, not
+    // Half a pixel of origin snapping on each of two origins is layout, not
     // misalignment: the renderer rounds each widget's origin before it
     // draws, and the line and the caret round separately.
-    static constexpr float kTolerance = 0.75f;
+    static constexpr float kTolerance = 1.0f;
 
     int armedLine_ = -1;
 

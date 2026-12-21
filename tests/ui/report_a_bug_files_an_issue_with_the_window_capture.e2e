@@ -10,7 +10,7 @@ require_thread t2
 open_bug_report
 wait_frames 10
 expect_text "Report a bug"
-expect_text "Files to example/manager."
+expect_text "Files to hanabi/app."
 expect_text "Filed from: menu"
 # Nothing typed: Send does nothing.
 click_ui bug_report_send

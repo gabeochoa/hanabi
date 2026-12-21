@@ -10,7 +10,7 @@
 require_thread t2
 click_ui composer_reply_input
 wait_frames 6
-type "/kn"
+type "/is"
 wait_frames 8
 assert_ui slash_command_0 text="/issue <what needs doing>"
 

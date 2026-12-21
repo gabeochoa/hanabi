@@ -206,10 +206,10 @@ int main() {
         const auto nodes = B::node_allocation(roster, holders, {});
         std::vector<std::string> got;
         for (const auto& n : nodes) got.push_back(n.id);
-        CHECK(got == std::vector<std::string>({"linux-box", "box-1", "quiet-box", "laptop"}));
-        CHECK(nodes[1].holders.size() == 2 && nodes[1].holders[0]->id == "two");
+        CHECK(got == std::vector<std::string>({"box-1", "linux-box", "quiet-box", "laptop"}));
+        CHECK(nodes[0].holders.size() == 2 && nodes[0].holders[0]->id == "two");
         CHECK(nodes[2].node == nullptr && nodes[2].holders.size() == 1);
-        CHECK(nodes[0].holders.empty());  // announcing, holding nothing
+        CHECK(nodes[1].holders.empty());  // announcing, holding nothing
     }
 
     // The roster walks the whole subtree, decides Failed first off the state

@@ -99,7 +99,7 @@ static void test_a_thread_url_in_text_is_a_thread_link() {
 }
 
 static void test_spaces_follow_threads_and_write_space_ids() {
-    const std::vector<api::SessionSummary> cat{thread("t", "subs migration", 9)};
+    const std::vector<api::SessionSummary> cat{thread("t", "club migration", 9)};
     const std::vector<api::spaces::Space> spaces{{"1000000000000001", "Club", "\xf0\x9f\x90\xa6", true, 0, "", "", false, ""},
                                                  {"22", "Infra", "", false, 1, "", "", false, ""},
                                                  {"bad", "Club bad id", "", false, 2, "", "", false, ""}};

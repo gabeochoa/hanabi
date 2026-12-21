@@ -166,7 +166,7 @@ static void test_project_document() {
                                                {{"name", ""}, {"url", "http://x.test/run"}},
                                                {{"name", "Nope"}, {"url", "ftp://x"}},
                                                {{"name", "Fourth"}, {"url", "https://x.test/4"}}})}}}}}};
-    const auto parsed = co::parse_project(data, "4471120");
+    const auto parsed = co::parse_project(data, "1234567");
     const auto* p = std::get_if<co::Project>(&parsed);
     CHECK(p != nullptr);
     if (p == nullptr) return;

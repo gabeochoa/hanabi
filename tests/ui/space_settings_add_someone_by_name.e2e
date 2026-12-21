@@ -11,7 +11,7 @@ wait_frames 30
 mouse_move 140 600
 scroll_wheel 0 -30
 wait_frames 12
-right_click_text "SUBS"
+right_click_text "CLUB"
 wait_frames 6
 click_ui space_menu_settings
 wait_frames 20

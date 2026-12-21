@@ -1,4 +1,4 @@
-# env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_WIN_W=1024 HANABI_WIN_H=2417
+# env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_WEB_BASE_URL=https://web.example.test/chat
 # A planned card is content at the transcript's own margin, not an event
 # row hung 14pt off the left edge. Its table carries the Wrap switch and a
 # rule under the last row, controls that can't act say so once, and the

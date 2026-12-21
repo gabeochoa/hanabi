@@ -13,6 +13,6 @@ expect_text "PERSONAL"
 mouse_move 140 600
 scroll_wheel 0 -30
 wait_frames 12
-expect_text "SUBS"
+expect_text "CLUB"
 expect_text "INFRA NOTES"
 expect_text "watchdog clean for 6h"

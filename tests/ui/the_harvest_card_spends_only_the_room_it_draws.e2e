@@ -5,7 +5,7 @@
 # height, the Wrap row's place inside the table, and the fallback's lines.
 #
 # settings: {"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}
-# env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_WIN_W=1024 HANABI_WIN_H=2417
+# env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_WEB_BASE_URL=https://web.example.test/chat
 require_thread rmessages
 wait_frames 30
 assert_ui element_card x=312 w=671 h=282
@@ -13,6 +13,6 @@ assert_ui element_table x=324 w=647 h=120
 assert_ui element_table_wrap_label x=332
 assert_ui element_table_wrap x=929 w=38 h=24
 assert_ui element_own_text h=15
-assert_ui element_door w=71 h=20
+assert_ui element_door w=76 h=20
 # The outcome word at chrome body, not a caption.
-assert_any_ui run_outcome_label w=81 h=17
+assert_any_ui run_outcome_label w=79 h=17

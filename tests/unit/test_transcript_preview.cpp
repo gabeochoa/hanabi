@@ -37,8 +37,8 @@ int main(){
  CHECK(same(tr::metadata_ink(nightStamp,night,true,true),0xb6,0xbe,0xc8));
  CHECK(same(tr::metadata_ink(dayStamp,day,true),0x40,0x46,0x51));
  CHECK(same(tr::metadata_ink(dayStamp,day,true,true),0x57,0x60,0x6f));
- CHECK(tr::initials("Ana Lopez",20)=="GO");
- CHECK(tr::initials("Ana Lopez",16)=="G");
+ CHECK(tr::initials("Ana Lopez",20)=="AL");
+ CHECK(tr::initials("Ana Lopez",16)=="A");
  CHECK(tr::initials("12345",20).empty());
  CHECK(theme::color::contrast(theme::color::kWhite,tr::avatar_fill("Ana Lopez"))>=4.5);
  // The disc's name: an author the wire named, else the reader the

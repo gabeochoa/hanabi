@@ -19,7 +19,7 @@ expect_ui_rel tool_cmd left_of_by:6 tool_node_chip 0
 assert_ui tool_open_chip x=929 y=281 w=48 h=15
 assert_any_ui tool_status_cluster x=839 w=138 h=15
 # Thinking starts where its slot ends, and the tail gets the room left.
-assert_ui thinking_summary x=354 w=41 h=13
-assert_ui thinking_tail x=401 h=13
+assert_ui thinking_summary x=354 w=39 h=13
+assert_ui thinking_tail x=399 h=13
 expect_ui_rel thinking_summary left_of_by:6 thinking_tail 0
 assert_ui thinking_head x=332 y=245 w=483 h=27

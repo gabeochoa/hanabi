@@ -227,7 +227,7 @@ const THREADS = {
   t1: { title:"Multi-tier pricing rollout", state:"attn", tag:"blocked", folder:"stars", star:true,
         sub:"waiting on you · 8m", msgs:[
     {role:"system", ts:"3h", text:"Task: land the orchard watering config once CI is green."},
-    {role:"assistant", ts:"2h", text:"Built the config diff <b>D948120</b> adding Row 1/2/3 water levels. Running the shadow comparison against prod now."},
+    {role:"assistant", ts:"2h", text:"Built the config diff <b>D948120</b> adding Row 1/2/3 water levels. Running Running the shadow comparison against prod now."},
     {role:"tool", ts:"1h", text:"shadow_compare → 4,812 accounts · max delta 0.3% · within tolerance ✓"},
     {role:"assistant", ts:"12m", text:"All CI green, shadow matched. This is the config being added:", code:
       '<span class="cm"># pricing/rows.cinc</span>\n<span class="kw">tiers</span> = {\n  <span class="st">"tier_1"</span>: { price_usd: 4.99 },\n  <span class="st">"tier_2"</span>: { price_usd: 9.99 },\n  <span class="st">"tier_3"</span>: { price_usd: 19.99 },\n}', after:"Nothing else is blocking. <b>I need your approval to land.</b>"},

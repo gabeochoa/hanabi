@@ -65,18 +65,18 @@ int main() {
         if (r.value == "1 item" || r.value == "1 property") one = true;
         if (r.key == "notes") empty = r.value == "0 items";
     }
-    CHECK(tiers && empty);
+    CHECK(rows && empty);
     const auto single = ad::from_bytes(R"({"only":[1]})", "", "x.json");
     CHECK(single.json_root == "1 property" && single.json.front().value == "1 item");
     (void)one;
     // Folding a container hides its children and nothing after them.
-    int tiers_at = -1;
+    int rows_at = -1;
     for (int i = 0; i < static_cast<int>(json.json.size()); ++i)
-        if (json.json[static_cast<std::size_t>(i)].key == "rows") tiers_at = i;
-    const auto shown = ad::visible_json(json.json, {tiers_at});
+        if (json.json[static_cast<std::size_t>(i)].key == "rows") rows_at = i;
+    const auto shown = ad::visible_json(json.json, {rows_at});
     CHECK(shown.size() < json.json.size());
     CHECK(json.json[static_cast<std::size_t>(shown.back())].key == "notes");
-    CHECK(json.json[static_cast<std::size_t>(tiers_at + 1)].parent == tiers_at);
+    CHECK(json.json[static_cast<std::size_t>(rows_at + 1)].parent == rows_at);
 
     // JSON that doesn't parse, and a read that stopped at the cap, both draw
     // as the text they are.

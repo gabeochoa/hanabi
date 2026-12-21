@@ -11,7 +11,7 @@ expect_text "shared-mac.local"
 expect_text "box-7f3a"
 expect_no_text "macos"
 expect_no_text "managed_laptop"
-expect_no_text "linux"
+expect_no_text "linux_server"
 expect_no_text "container"
 click_ui node_row_0
 wait_frames 8

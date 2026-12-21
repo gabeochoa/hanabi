@@ -2,7 +2,7 @@
 # flatten the tree at parse again, or plan only the root, and the nested
 # pieces below go back to one projection line.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_ELEMENTS_TREE=ladder HANABI_OPEN=relementtree
+# env: HANABI_ELEMENTS_TREE=ladder HANABI_OPEN=relementtree HANABI_WEB_BASE_URL=https://web.example.test/chat
 require_thread relementtree
 expect_text "Capacity"
 expect_text "The real child, standing at the mark."

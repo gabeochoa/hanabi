@@ -2317,7 +2317,7 @@ class MockClient : public Client {
                   {{"task_number", vars.value("number", 0)},
                    {"related_diffs",
                     {{"count", 1},
-                     {"nodes", json::array({{{"number", 117423523}, {"diff_title", "Retry the reconcile once"},
+                     {"nodes", json::array({{{"number", 123456789}, {"diff_title", "Retry the reconcile once"},
                                              {"status_badge", {{"label", "Needs Review"}}}}})}}},
                    {"task_parents", {{"count", 1}, {"nodes", json::array({task_row(444, "Harvest ledger cutover", "IN_PROGRESS", false)})}}},
                    {"task_children", {{"count", 0}, {"nodes", json::array()}}},
@@ -2420,7 +2420,7 @@ class MockClient : public Client {
         const json d = vars.contains("data") ? vars["data"] : json::object();
         if (const char* deny = std::getenv("HANABI_MOCK_SPACE_DENY"); deny != nullptr && *deny == '1')
             return refuse("Only admins of this Space can change it (permission denied)");
-        const std::string space = d.value("space_id", d.value("project_id", std::string()));
+        const std::string space = d.value("space_id", std::string());
         spaces::Space* s = nullptr;
         for (auto& x : m.list)
             if (x.id == space) s = &x;
@@ -2464,7 +2464,7 @@ class MockClient : public Client {
             return R::success(json{{"space", {{"id", space}}}});
         }
         if (f == "set_space_membership") {
-            const std::string person_id = d.value("member_id", std::string());
+            const std::string person_id = d.value("member", std::string());
             const std::string role = d.value("role", std::string());
             for (auto& x : roster)
                 if (x.person_id == person_id) x.role = role;
@@ -4097,7 +4097,7 @@ class MockClient : public Client {
                  hrs_ago(3), ""},
                 {"m2", Role::Assistant,
                  "Built the config diff D948120 adding Row 1/2/3 water "
-                 "points. Running the shadow comparison against prod now.",
+                 "levels. Running the shadow comparison against prod now.",
                  hrs_ago(2), ""},
                 {"m3", Role::Tool,
                  "shadow_compare \xe2\x86\x92 4,812 accounts \xc2\xb7 max "
@@ -4462,8 +4462,8 @@ class MockClient : public Client {
                  "irrigation.",
                  hrs_ago(4), ""},
                 {"m2", Role::Assistant,
-                 "Implemented the irrigation path with a irrigation line item on "
-                 "the receipt. The core of it:\n"
+                 "Implemented the move with an irrigation line in "
+                 "the schedule. The core of it:\n"
                  "```ts\n"
                  "function irrigate(from: Row, to: Row, daysLeft: number) {\n"
                  "  const delta = to.water - from.water;\n"

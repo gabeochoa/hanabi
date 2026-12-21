@@ -7,5 +7,5 @@ expect_text "SHARED-MAC"
 expect_text "NO NODE"
 expect_no_text "ORCHARDS"
 expect_no_text "RECENTS"
-expect_ui_rel folder_head_shared-mac above folder_head_linux-box
-expect_ui_rel folder_head_linux-box above "folder_head_No node"
+expect_ui_rel folder_head_linux-box above folder_head_shared-mac
+expect_ui_rel folder_head_shared-mac above "folder_head_No node"

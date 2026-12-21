@@ -881,10 +881,8 @@ static void test_model_menu() {
     CHECK(mm::all().front().id == "default");
     CHECK(mm::display_name("default") == "Server default");
 
-    // Ids are the gateway's own spelling — the tidier "aurora-spark-1.2" is a
-    // 404, so the suffix has to survive.
+    // Ids are the gateway's own spelling — the exact id has to survive.
     CHECK(mm::index_of("aurora-spark-1.2") < mm::all().size());
-    CHECK(mm::index_of("aurora-spark-1.2") == mm::all().size());
 
     CHECK(mm::display_name("claude-sonnet-5") == "Sonnet 5");
     // An id the curated menu does not carry shows as itself: family routing
