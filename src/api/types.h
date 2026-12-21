@@ -360,6 +360,10 @@ struct OutgoingMessage {
     // keeps the old naming (the first line of the prompt). Read only by the
     // create path.
     std::string title;
+    // The Space a compose surface chose. Creation itself is personal; the
+    // loader files the returned session through the same refile write the
+    // row menu uses, so a filing refusal can't lose the conversation.
+    std::string space_id;
     // Whether an unnamed create leaves the naming to the server (Knots
     // kt-jko9; the reference's ThreadTitle.createTitle with automatic naming
     // on). Stamped from Settings at the kickoff boundary

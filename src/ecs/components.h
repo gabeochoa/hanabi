@@ -941,6 +941,12 @@ struct AppComponent : public afterhours::BaseComponent {
     // the next create and is cleared only when that create made a thread, so
     // a refused create keeps what was typed for the retry.
     std::string newThreadName;
+    // The New Chat Space pill's staged choice ("" = Personal), and its
+    // searchable panel. One panel at a time, in the pane that opened it.
+    std::string newThreadSpaceId;
+    bool newChatSpacePickerOpen = false;
+    int newChatSpacePickerPane = -1;
+    std::string newChatSpaceQuery;
     // The transcript selection the composer's "Add to chat" chip would add
     // (kt-tlnb): a copy, because the press on the chip drops the selection.
     std::string chatSelection;
@@ -1504,6 +1510,12 @@ struct AppComponent : public afterhours::BaseComponent {
         newThreadSensitiveAsk = false;
         newThreadBornSensitive = false;
         message.title = api::create_title::explicit_title(newThreadName);
+        // Only a compose surface spends its Space choice. Home, voice and
+        // launcher creates neither take it nor clear it. An unknown Space
+        // falls back to Personal rather than filing into a stale id.
+        if (view == SmartView::Chat)
+            for (const auto& sp : spaces)
+                if (sp.id == newThreadSpaceId) message.space_id = sp.id;
         // The automatic-naming choice, stamped here with the other launch
         // defaults so a change mid-flight cannot retune a create already
         // asked for (kt-jko9).

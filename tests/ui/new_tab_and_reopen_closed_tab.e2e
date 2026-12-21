@@ -11,7 +11,7 @@ wait_frames 16
 # Cmd+T lands on the one surface, with the caret already in the composer.
 key CMD+T
 wait_frames 24
-expect_text "What can I help with?"
+expect_text "Only you"
 type "opened with cmd t"
 wait_frames 10
 expect_input_text composer_reply_input "opened with cmd t"

@@ -355,9 +355,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // here and drawn in render_composer, so both have to open the
             // same scopes or a mini's dock is priced full size.
             const PaneTextScope paneText(pane_factor(leafMini));
+            const bool capsule =
+                chat && app->composer_target_for(i).session_id.empty();
+            if (capsule) leafW = new_chat_form(leafW, leafContentH, 144.0f).w;
             const ComposerTypeScope composerType(
-                app->composer_target_for(i).session_id.empty());
-            const float own = kComposerBaseH + toolbarExtra_[static_cast<std::size_t>(i)] +
+                app->composer_target_for(i).session_id.empty(), capsule);
+            const float own = composer_base_h() + toolbarExtra_[static_cast<std::size_t>(i)] +
                               attachments_h(*app, app->composer_target_for(i), leafW) +
                               composer_extra_h(composerRows_[static_cast<std::size_t>(i)]) +
                               queue_h(*app, i);
@@ -385,9 +388,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (leaf.pane == focused && !leaf.group_selected) focusedMini = leaf.mini;
             const PaneTextScope paneText(pane_factor(focusedMini));
             const ComposerTypeScope composerType(
-                app->composer_target_for(focused).session_id.empty());
+                app->composer_target_for(focused).session_id.empty(),
+                chat && app->composer_target_for(focused).session_id.empty());
             app->lastComposerChromeH =
-                kComposerBaseH + toolbarExtra_[static_cast<std::size_t>(focused)] +
+                composer_base_h() + toolbarExtra_[static_cast<std::size_t>(focused)] +
                 attachments_h(*app) +
                 composer_extra_h(composerRows_[static_cast<std::size_t>(focused)]);
         }
@@ -523,8 +527,21 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             ? app->companionHost.y - ownH
                             : lr.y + lr.height - ownH;
                     const PaneTextScope paneText(pane_factor(leaf.mini));
-                    render_composer(ctx, uiRoot, *app, i, composerW, ownH,
-                                    composerKickoff, lr.x, composerY);
+                    float drawW = composerW;
+                    float drawX = lr.x;
+                    float drawY = composerY;
+                    if (app->composer_target_for(i).session_id.empty()) {
+                        const float stripH = leaf.mini
+                            ? shell::strip_height(true)
+                            : layout->tabStripHeight;
+                        const NewChatForm form = new_chat_form(
+                            lr.width, lr.height - stripH, ownH);
+                        drawW = form.w;
+                        drawX = lr.x + form.x;
+                        drawY = lr.y + stripH + form.composer_y;
+                    }
+                    render_composer(ctx, uiRoot, *app, i, drawW, ownH,
+                                    composerKickoff, drawX, drawY);
                 }
             } else if (!reservedTab) {
                 const PaneTextScope paneText(pane_factor(false));
@@ -1273,18 +1290,64 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         static bool value = false;
         return value;
     }
+    static bool& new_chat_capsule_ref() {
+        static bool value = false;
+        return value;
+    }
     struct ComposerTypeScope {
         bool prev;
-        explicit ComposerTypeScope(bool kickoff) : prev(composer_kickoff_ref()) {
+        bool prevCapsule;
+        explicit ComposerTypeScope(bool kickoff, bool capsule = false)
+            : prev(composer_kickoff_ref()), prevCapsule(new_chat_capsule_ref()) {
             composer_kickoff_ref() = kickoff;
+            new_chat_capsule_ref() = capsule;
         }
-        ~ComposerTypeScope() { composer_kickoff_ref() = prev; }
+        ~ComposerTypeScope() {
+            composer_kickoff_ref() = prev;
+            new_chat_capsule_ref() = prevCapsule;
+        }
         ComposerTypeScope(const ComposerTypeScope&) = delete;
         ComposerTypeScope& operator=(const ComposerTypeScope&) = delete;
     };
     static float composer_points() {
         return composer_kickoff_ref() ? theme::type::HEADING_PT
                                       : theme::type::INPUT_PT;
+    }
+    // The New Chat form's one geometry (reference sheet 07): the welcome
+    // page and the composer caller both read it, so the pill, the name
+    // card, the capsule and the hints can't disagree about the column or
+    // where the stack starts. The harness card isn't here yet, so the
+    // hints take their 330 gate; when it lands, its height and the 780
+    // gate belong in this function rather than at either call site.
+    struct NewChatForm {
+        float x = 0.0f;
+        float w = 0.0f;
+        float top = 0.0f;
+        float name_y = 0.0f;
+        float composer_y = 0.0f;
+        float hints_y = 0.0f;
+        bool sharing = false;
+        bool hints = false;
+    };
+    static constexpr float kNewChatNameH = 60.0f;
+    static NewChatForm new_chat_form(float paneW, float paneH, float composerH) {
+        NewChatForm f;
+        const float inset = paneW < 600.0f ? 16.0f : 40.0f;
+        const float available = std::max(0.0f, paneW - 2.0f * inset);
+        f.w = std::max(std::min(available, 720.0f), 0.65f * available);
+        f.x = std::max(0.0f, (paneW - f.w) * 0.5f);
+        f.sharing = paneH >= 280.0f;
+        f.hints = paneH >= 330.0f;
+        const float headerH = 38.0f + (f.sharing ? 28.0f : 0.0f);
+        const float headerGap = f.hints ? 18.0f : 4.0f;
+        const float hintsH = f.hints ? 38.0f : 0.0f;
+        const float total = headerH + headerGap + kNewChatNameH + 12.0f +
+                            composerH + hintsH;
+        f.top = std::max(0.0f, (paneH - total) * 0.5f);
+        f.name_y = f.top + headerH + headerGap;
+        f.composer_y = f.name_y + kNewChatNameH + 12.0f;
+        f.hints_y = f.composer_y + composerH + 18.0f;
+        return f;
     }
     // The face's own line at `pt`, from the measured table. The reference
     // adds nothing at 100%, so a pinned pitch is only ever right for one
@@ -1434,20 +1497,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // than derived through the field.
     static constexpr float kComposerBoxH1 = 56.0f;
 
-    static constexpr size_t composer_rows_clamped(size_t rows) {
-        return rows < 1 ? 1 : rows > kComposerMaxRows ? kComposerMaxRows : rows;
+    static size_t composer_max_rows() {
+        return new_chat_capsule_ref() ? 12 : kComposerMaxRows;
+    }
+    static size_t composer_rows_clamped(size_t rows) {
+        const size_t most = composer_max_rows();
+        return rows < 1 ? 1 : rows > most ? most : rows;
+    }
+    static float composer_base_h() {
+        return new_chat_capsule_ref() ? 144.0f : kComposerBaseH;
     }
     static float composer_box_h(size_t rows) {
         // The floor follows text zoom, (56 * entryScale).rounded(), while
         // the 120 ceiling doesn't move. composer_extra_h still measures
         // against the unscaled 56 in the 98 base, so a zoomed field grows
         // the dock and a shrunk one gives the transcript its points back.
+        if (new_chat_capsule_ref())
+            return std::clamp(static_cast<float>(composer_rows_clamped(rows)) *
+                                      composer_line_h() + 12.0f,
+                              zoomed(83.0f),
+                              12.0f * composer_line_h() + 12.0f);
         return std::clamp(static_cast<float>(composer_rows_clamped(rows)) *
                                   composer_line_h() + 12.0f,
                           zoomed(kComposerBoxH1), 120.0f);
     }
     static float composer_extra_h(size_t rows) {
-        return composer_box_h(rows) - kComposerBoxH1;
+        return composer_box_h(rows) -
+               (new_chat_capsule_ref() ? 83.0f : kComposerBoxH1);
     }
 
     // The FIELD's height, which is not the box's and is not a round number.
@@ -3374,118 +3450,316 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return c;
     }
 
-    // Chat welcome / empty state (no thread open): a centered hero — brand mark,
-    // a greeting, and a few suggestion chips — instead of a bare "open a thread"
-    // note in a tall void. Modern-chat "What can I help with?" landing.
+    // A New Conversation is a form, not a greeting (reference sheet 07):
+    // a Space pill and its sharing line, the optional thread name in its
+    // own card, the composer capsule the caller places from this same
+    // geometry, then the key hints. The hero and its suggestion chips are
+    // gone because the reference never had them. The harness card, owner
+    // chip, and folder choice still aren't here; the geometry function is
+    // where their height belongs when they land.
     void render_chat_welcome(UIContext<InputAction>& ctx, Entity& parent,
-                             AppComponent& app, float paneW, float paneH) {
-        const float chipW = std::max(180.0f, std::min(360.0f, paneW - 48.0f));
-        float colH = paneH - 20.0f;
-        if (colH < 120.0f) colH = 120.0f;
-        auto col = div(ctx, mk(parent, 90),
+                             AppComponent& app, float paneW, float paneH,
+                             int paneIndex) {
+        const float composerH =
+            paneIndex >= 0 && paneIndex < static_cast<int>(composerHeights_.size())
+                ? composerHeights_[static_cast<std::size_t>(paneIndex)]
+                : 144.0f;
+        const NewChatForm form = new_chat_form(paneW, paneH, composerH);
+        auto page = div(ctx, mk(parent, 90),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(colH)})
-                .with_flex_direction(FlexDirection::Column)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_justify_content(JustifyContent::Center)
+                .with_size(ComponentSize{pixels(paneW), pixels(paneH)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("chat_welcome"));
-        // Brand mark (the sparkle), muted.
-        div(ctx, mk(col.ent(), 1),
+        const api::spaces::Space* chosen = nullptr;
+        for (const auto& sp : app.spaces)
+            if (sp.id == app.newThreadSpaceId) chosen = &sp;
+        const std::string spaceName = chosen ? chosen->name : "Personal";
+        const float nameW = std::min(
+            form.w - 90.0f,
+            theme::text_px(spaceName, theme::type::chrome_points(16.0f),
+                           theme::type::EMPHASIS) + 8.0f);
+        const float pillW = 14.0f + 22.0f + 8.0f + std::max(30.0f, nameW) +
+                            6.0f + 10.0f + 12.0f;
+        const float pillX = (paneW - pillW) * 0.5f;
+        const theme::Color pillGround = theme::header();
+        auto pill = button(ctx, mk(page.ent(), 1),
             ComponentConfig{}
                 .with_label(" ")
-                .with_size(ComponentSize{pixels(40), pixels(40)})
-                .with_custom_background(theme::over(theme::accent_soft(),
-                                                    theme::panel_bg_2()))
-                .with_border(theme::border(), pixels(1.0f))
-                .with_corner_radius(12.0f)
-                .with_on_draw_fg([](RectangleType r) {
-                    hanabi::icons::draw_at("brand", r.x + r.width * 0.5f,
-                                           r.y + r.height * 0.5f, 30.0f,
-                                           theme::text_secondary());
-                })
-                .with_debug_name("welcome_mark"));
-        div(ctx, mk(col.ent(), 2),
-            ComponentConfig{}
-                .with_label("What can I help with?")
-                .with_size(ComponentSize{pixels(chipW), pixels(28)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::H1)
-                .with_alignment(TextAlignment::Center)
-                .with_margin(Margin{.top = pixels(14), .bottom = pixels(4)})
-                .with_roundness(0.0f)
-                .with_debug_name("welcome_greeting"));
-        div(ctx, mk(col.ent(), 3),
-            ComponentConfig{}
-                .with_label("Start with a prompt or write your own below")
-                .with_size(ComponentSize{pixels(chipW), pixels(22)})
-                .with_margin(Margin{.bottom = pixels(12)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Center)
-                .with_debug_name("welcome_subtitle"));
-        // An optional name for the thread this page will create (Knots
-        // kt-2guz; the reference's "Thread name (optional)"). Empty keeps the
-        // usual naming from the first line of the prompt. Styled as the
-        // app's other fields, at the composer's width of the column.
-        if (app.view == SmartView::Chat) {
-            hanabi::ui::edged_text_input(
-                ctx, mk(col.ent(), 5), app.newThreadName,
-                ComponentConfig{}
-                    .with_size(ComponentSize{pixels(chipW), pixels(hanabi::surface::kFieldH)})
-                    .with_margin(Margin{.bottom = pixels(14)})
-                    .with_custom_background(theme::panel_bg_2())
-                    .with_border(theme::border(), pixels(1.0f))
-                    .with_corner_radius(hanabi::surface::kControlCorner),
-                // The composer's family at the composer's own size, which
-                // on this page is the title step. Half the field's height
-                // was raw 19 and drew 14.7pt.
-                "new_thread_name",
-                theme::type::chrome_points(theme::type::HEADING_PT) *
-                    static_cast<float>(text_zoom()),
-                "Thread name (optional)");
-        }
-        static const char* kChips[] = {
-            "Summarize what's waiting on me",
-            "What changed since I last looked?",
-            "Draft a status update",
-        };
-        auto chips = div(ctx, mk(col.ent(), 4),
-            ComponentConfig{}
-                .with_size(ComponentSize{children(), children()})
-                .with_flex_direction(FlexDirection::Column)
+                .with_size(ComponentSize{pixels(pillW), pixels(38)})
+                .with_absolute_position()
+                .with_translate(pillX, form.top)
+                .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.left = pixels(14), .right = pixels(12)})
+                .with_custom_background(pillGround)
+                .with_custom_hover_bg(theme::hover_over(pillGround))
+                .with_border(theme::over_opacity(theme::roles().tab_ink,
+                                                 pillGround, 0.12),
+                             pixels(1.0f))
+                .with_corner_radius(19.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_debug_name("new_chat_space_pill"));
+        hanabi::a11y::set_name(pill.ent(), "Space: " + spaceName);
+        const std::string emblem =
+            chosen && !chosen->emoji.empty()
+                ? chosen->emoji
+                : spaceName.substr(0, 1);
+        div(ctx, mk(pill.ent(), 1),
+            ComponentConfig{}
+                .with_label(emblem)
+                .with_size(ComponentSize{pixels(22), pixels(22)})
+                .with_custom_background(
+                    chosen && chosen->emoji.empty() ? theme::accent()
+                    : chosen                        ? theme::Color{0, 0, 0, 0}
+                                                    : theme::text_secondary())
+                .with_custom_text_color(theme::Color{255, 255, 255, 255})
+                .with_font_size(theme::type::chrome_points(
+                    chosen && !chosen->emoji.empty() ? 15.0f : 12.0f))
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_corner_radius(6.0f)
+                .with_debug_name("new_chat_space_emblem"));
+        div(ctx, mk(pill.ent(), 2),
+            ComponentConfig{}
+                .with_label(spaceName)
+                .with_size(ComponentSize{pixels(std::max(30.0f, nameW)), pixels(22)})
+                .with_margin(Margin{.left = pixels(8)})
                 .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::chrome_points(16.0f))
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name("welcome_chips"));
-        for (int i = 0; i < 3; ++i) {
-            auto chip = button(ctx, mk(chips.ent(), 10 + i),
-                hanabi::surface::option_row(chipW, 38.0f, false, 2,
-                                            theme::panel_bg_2())
-                    .with_label(kChips[i])
-                    .with_padding(Padding{.top = pixels(6), .left = pixels(14),
-                                          .bottom = pixels(6),
-                                          .right = pixels(14)})
-                    .with_font_size(theme::type::MD)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
+                .with_debug_name("new_chat_space_name"));
+        const bool pickerOpen = app.newChatSpacePickerOpen &&
+                                app.newChatSpacePickerPane == paneIndex;
+        div(ctx, mk(pill.ent(), 3),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(16), pixels(22)})
+                .with_margin(Margin{.left = pixels(6)})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_on_draw_fg([pickerOpen](RectangleType r) {
+                    const float cx = r.x + r.width * 0.5f;
+                    const float cy = r.y + r.height * 0.5f;
+                    const float d = pickerOpen ? -3.0f : 3.0f;
+                    afterhours::draw_line_ex({cx - 5.0f, cy - d}, {cx, cy + d},
+                                             1.6f, theme::text_secondary());
+                    afterhours::draw_line_ex({cx, cy + d}, {cx + 5.0f, cy - d},
+                                             1.6f, theme::text_secondary());
+                })
+                .with_debug_name("new_chat_space_chevron"));
+        if (pill) {
+            app.newChatSpacePickerOpen = !pickerOpen;
+            app.newChatSpacePickerPane = paneIndex;
+            if (app.newChatSpacePickerOpen) app.newChatSpaceQuery.clear();
+        }
+        if (form.sharing) {
+            const std::string sharing =
+                chosen ? "Shared with members" : "Only you";
+            const float sharingW =
+                theme::text_px(sharing, theme::type::chrome_points(12.0f),
+                               theme::type::EMPHASIS) + 30.0f;
+            auto line = div(ctx, mk(page.ent(), 2),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(sharingW), pixels(16)})
+                    .with_absolute_position()
+                    .with_translate((paneW - sharingW) * 0.5f, form.top + 50.0f)
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
-                    .with_margin(Margin{.bottom = pixels(8)})
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_debug_name("welcome_chip_" + std::to_string(i)));
-            if (chip) {
-                // Seed the LANDING composer's kickoff draft (below) instead of
-                // opening the modal overlay — the composer picks up welcomeSeed
-                // in kickoff mode, so the chip pre-fills the visible input and
-                // the user hits Send/Enter to start the new session.
-                app.welcomeSeed = kChips[i];
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("new_chat_sharing"));
+            div(ctx, mk(line.ent(), 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(12), pixels(12)})
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_on_draw_fg([chosen](RectangleType r) {
+                        const theme::Color ink = theme::text_secondary();
+                        if (chosen) {
+                            afterhours::draw_circle_v({r.x + 4.0f, r.y + 4.0f}, 2.4f, ink);
+                            afterhours::draw_circle_v({r.x + 9.0f, r.y + 4.0f}, 2.4f, ink);
+                            afterhours::draw_rectangle({r.x + 1.0f, r.y + 8.0f, 11.0f, 3.0f}, ink);
+                        } else {
+                            afterhours::draw_rectangle_lines_ex(
+                                {r.x + 3.0f, r.y + 1.0f, 6.0f, 6.0f}, 1.2f, ink);
+                            afterhours::draw_rectangle({r.x + 2.0f, r.y + 6.0f, 8.0f, 6.0f}, ink);
+                        }
+                    })
+                    .with_debug_name("new_chat_sharing_icon"));
+            div(ctx, mk(line.ent(), 2),
+                ComponentConfig{}
+                    .with_label(sharing)
+                    .with_size(ComponentSize{pixels(sharingW - 18.0f), pixels(16)})
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::chrome_points(12.0f))
+                    .with_font_weight(theme::type::EMPHASIS)
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_debug_name("new_chat_sharing_text"));
+        }
+        // The name card: a radius-10 header card holding the field well,
+        // at exactly the column's width. Empty keeps automatic naming.
+        auto nameCard = div(ctx, mk(page.ent(), 5),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(form.w), pixels(kNewChatNameH)})
+                .with_absolute_position()
+                .with_translate(form.x, form.name_y)
+                .with_padding(Padding{.top = pixels(10), .right = pixels(12),
+                                      .bottom = pixels(18), .left = pixels(12)})
+                .with_custom_background(theme::header())
+                .with_border(theme::over_opacity(theme::resolved().text_secondary,
+                                                 theme::header(), 0.25),
+                             pixels(1.0f))
+                .with_corner_radius(10.0f)
+                .with_debug_name("new_chat_name_card"));
+        hanabi::ui::edged_text_input(
+            ctx, mk(nameCard.ent(), 1), app.newThreadName,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(std::max(0.0f, form.w - 24.0f)),
+                                         pixels(32)})
+                .with_padding(Padding{.top = pixels(6), .right = pixels(8),
+                                      .bottom = pixels(6), .left = pixels(8)})
+                .with_custom_background(theme::canvas())
+                .with_border(theme::over_opacity(theme::resolved().text_secondary,
+                                                 theme::canvas(), 0.25),
+                             pixels(1.0f))
+                .with_corner_radius(6.0f),
+            "new_thread_name",
+            theme::type::chrome_points(theme::type::HEADING_PT) *
+                static_cast<float>(text_zoom()),
+            "Thread name (optional)");
+        if (form.hints) {
+            const std::string sendCap =
+                Settings::get().get_send_key() == hanabi::kSendKeyCmdReturn
+                    ? "\xe2\x8c\x98\xe2\x86\xa9"
+                    : "\xe2\x86\xa9";
+            const std::vector<std::pair<std::string, std::string>> hints{
+                {"/", "commands"}, {"@", "people and agents"}, {sendCap, "send"}};
+            float hintsW = 0.0f;
+            for (const auto& [cap, word] : hints)
+                hintsW += std::max(22.0f, theme::text_px_mono(
+                                              cap, theme::type::code_chrome_points(12.0f)) + 10.0f) +
+                          5.0f + theme::text_px(word, theme::type::CHROME_BODY) + 22.0f;
+            hintsW -= 14.0f;
+            auto row = div(ctx, mk(page.ent(), 6),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(hintsW), pixels(20)})
+                    .with_absolute_position()
+                    .with_translate((paneW - hintsW) * 0.5f, form.hints_y)
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("new_chat_hints"));
+            int id = 1;
+            for (const auto& [cap, word] : hints) {
+                const float capW = std::max(
+                    22.0f, theme::text_px_mono(cap, theme::type::code_chrome_points(12.0f)) + 10.0f);
+                div(ctx, mk(row.ent(), id),
+                    ComponentConfig{}
+                        .with_label(cap)
+                        .with_size(ComponentSize{pixels(capW), pixels(20)})
+                        .with_margin(Margin{.left = pixels(id == 1 ? 0.0f : 14.0f)})
+                        .with_custom_background(theme::keycap_fill_on(
+                            theme::canvas(), theme::resolved().text_secondary))
+                        .with_border(theme::keycap_border_on(
+                                         theme::canvas(), theme::resolved().text_secondary),
+                                     pixels(1.0f))
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font("mono", theme::type::code_chrome_points(12.0f))
+                        .with_alignment(TextAlignment::Center)
+                        .with_justify_content(JustifyContent::Center)
+                        .with_align_items(AlignItems::Center)
+                        .with_corner_radius(4.0f)
+                        .with_debug_name("new_chat_hint_cap"));
+                div(ctx, mk(row.ent(), id + 10),
+                    ComponentConfig{}
+                        .with_label(word)
+                        .with_size(ComponentSize{
+                            pixels(theme::text_px(word, theme::type::CHROME_BODY) + 8.0f),
+                            pixels(20)})
+                        .with_margin(Margin{.left = pixels(5)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font_size(theme::type::CHROME_BODY)
+                        .with_alignment(TextAlignment::Left)
+                        .with_roundness(0.0f)
+                        .with_debug_name("new_chat_hint"));
+                ++id;
             }
         }
+        if (!pickerOpen) return;
+        // The searchable Space panel, over everything below the pill.
+        std::string query = app.newChatSpaceQuery;
+        std::transform(query.begin(), query.end(), query.begin(),
+                       [](unsigned char c) { return std::tolower(c); });
+        std::vector<const api::spaces::Space*> shown;
+        for (const auto& sp : app.spaces) {
+            std::string name = sp.name;
+            std::transform(name.begin(), name.end(), name.begin(),
+                           [](unsigned char c) { return std::tolower(c); });
+            if (query.empty() || name.find(query) != std::string::npos)
+                shown.push_back(&sp);
+            if (shown.size() >= 8) break;
+        }
+        const float panelW = std::min(form.w, 360.0f);
+        const float panelH = 46.0f + 34.0f * (shown.size() + 1) + 8.0f;
+        auto panel = div(ctx, mk(page.ent(), 20),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(panelW), pixels(panelH)})
+                .with_absolute_position()
+                .with_translate((paneW - panelW) * 0.5f, form.top + 44.0f)
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_padding(Padding{.top = pixels(6), .right = pixels(6),
+                                      .bottom = pixels(6), .left = pixels(6)})
+                .with_custom_background(theme::surface())
+                .with_border(theme::hairline_on(theme::surface()), pixels(1.0f))
+                .with_corner_radius(12.0f)
+                .with_render_layer(12)
+                .with_debug_name("new_chat_space_picker"));
+        hanabi::ui::edged_text_input(
+            ctx, mk(panel.ent(), 1), app.newChatSpaceQuery,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(panelW - 12.0f), pixels(34)})
+                .with_margin(Margin{.bottom = pixels(6)})
+                .with_custom_background(theme::canvas())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(8.0f)
+                .with_render_layer(13),
+            "new_chat_space_search", theme::type::CHROME_BODY, "Search Spaces");
+        const auto pick = [&](int id, const std::string& label,
+                              const std::string& spaceId, const std::string& dbg) {
+            const bool selected = (spaceId.empty() && !chosen) ||
+                                  (chosen && chosen->id == spaceId);
+            auto row = button(ctx, mk(panel.ent(), id),
+                hanabi::surface::option_row(panelW - 12.0f, 34.0f, selected, 13,
+                                            theme::surface())
+                    .with_label((selected ? "\xe2\x9c\x93  " : "    ") + label)
+                    .with_padding(Padding{.left = pixels(10), .right = pixels(10)})
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_alignment(TextAlignment::Left)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_debug_name(dbg));
+            if (row) {
+                app.newThreadSpaceId = spaceId;
+                app.newChatSpacePickerOpen = false;
+                app.refocusComposer = true;
+            }
+        };
+        pick(2, "Personal", "", "new_chat_space_personal");
+        int id = 3;
+        for (const auto* sp : shown)
+            pick(id++, sp->name, sp->id, "new_chat_space_" + sp->id);
     }
 
     // ---- SPLIT VIEW: two transcripts side by side ---------------------------
@@ -3642,7 +3916,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const float ownH = i < static_cast<int>(composerHeights_.size())
                                    ? composerHeights_[static_cast<std::size_t>(i)]
                                    : 0.0f;
-            const float bodyH = std::max(0.0f, card.height - stripH - ownH);
+            const bool newChat = ownH > 0.0f &&
+                                 app.composer_target_for(i).session_id.empty();
+            const float bodyH = std::max(
+                0.0f, card.height - stripH - (newChat ? 0.0f : ownH));
             // The focused conversation's Companion carves its own card: a
             // side pane takes width, the stage takes height above the
             // composer, and Full Focus leaves the conversation its 380.
@@ -5490,7 +5767,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 loading_spinner(ctx, parent, "Loading conversation\xe2\x80\xa6");
                 return;
             }
-            render_chat_welcome(ctx, parent, app, paneW, paneH);
+            render_chat_welcome(ctx, parent, app, paneW, paneH, pane_index(app, pane));
             return;
         }
         // A copy of the thread being asked for stays on screen under a
@@ -10719,7 +10996,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // A new conversation types at 16 and a reply at 12. The parameter
         // this function takes describes the focused pane, which in a split
         // isn't necessarily this one, so the target decides.
-        const ComposerTypeScope composerType(targetKickoff);
+        const bool capsule = targetKickoff && app.view == SmartView::Chat;
+        const ComposerTypeScope composerType(targetKickoff, capsule);
         const std::string& draftKey = composerTarget.draft_key;
         const std::string composerStateKey = model::pane_key(
             composerTarget.pane_index, composerTarget.draft_key);
@@ -11018,12 +11296,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         const AskPaneScope askScope(
             ownPane, paneW, askContentH,
-            kComposerBaseH + toolbarExtra_[static_cast<std::size_t>(paneIndex)] +
+            composer_base_h() + toolbarExtra_[static_cast<std::size_t>(paneIndex)] +
                 attachH + composer_extra_h(composerRows_[static_cast<std::size_t>(paneIndex)]) +
                 queueH,
             paneIndex == focused);
         const float askH = ask_card_h(app);
-        const float fieldH = 3.0f + composer_box_h(composerRows_[static_cast<std::size_t>(paneIndex)]);
+        const float fieldH = (capsule ? 15.0f : 3.0f) + composer_box_h(composerRows_[static_cast<std::size_t>(paneIndex)]);
         // The bands this frame will actually draw, over the height the
         // caller priced. Those disagree for exactly one frame whenever
         // a chip is staged outside the chat path -- the layout rect still
@@ -11032,11 +11310,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // and the toolbar all stood below the pane. Growing the bar
         // upward keeps its bottom where the pane's bottom is.
         {
-            const float bandsH = queueH + askH + attachH + fieldH + 1.0f +
-                                 38.0f +
+            const float bandsH = queueH + askH + attachH + fieldH +
+                                 (capsule ? 0.0f : 1.0f) +
+                                 (capsule ? 46.0f : 38.0f) +
                                  toolbarExtra_[static_cast<std::size_t>(paneIndex)];
             if (bandsH > composerH) {
-                if (absY >= 0.0f) absY -= bandsH - composerH;
+                if (absY >= 0.0f && !capsule) absY -= bandsH - composerH;
                 composerH = bandsH;
             }
         }
@@ -11086,6 +11365,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                          .with_translate(absX, absY)
                          .with_render_layer(6);  // above pane content
         }
+        if (capsule) {
+            // Afterhours has no Liquid Glass, so this is the reference's
+            // own fallback: the header fill at full opacity, a 1pt primary
+            // 12% stroke, and the 26pt continuous corner.
+            const theme::Color ground = theme::header();
+            barCfg = barCfg.with_custom_background(ground)
+                         .with_border(theme::over_opacity(
+                                          theme::roles().tab_ink, ground, 0.12),
+                                      pixels(1.0f))
+                         .with_corner_radius(26.0f)
+                         .with_overflow(Overflow::Hidden);
+        }
         // IN FLIGHT: dim and lock. Send was already disabled, but the field
         // stayed live, so a reader could keep typing into a composer whose
         // create was already running -- and Enter reached the router (see the
@@ -11123,7 +11414,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const theme::Color fieldGround = wasFocused
             ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
             : theme::color::to_color(theme::roles().field);
-        auto shelfBand = band(11, askH + attachH, dockGround, "composer_shelf");
+        const theme::Color clear{0, 0, 0, 0};
+        auto shelfBand = band(11, askH + attachH, capsule ? clear : dockGround,
+                              "composer_shelf");
         // No askH gate: render_ask_card is the only writer of askOnScreen
         // and askFocused, so skipping the call once a card leaves left the
         // composer yielding its caret to a card that wasn't there.
@@ -11135,11 +11428,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_transparent_bg().with_roundness(0.0f)
                 .with_debug_name(cname("composer_attach_band")));
-        auto fieldBand = band(12, fieldH, fieldGround,
+        auto fieldBand = band(12, fieldH, capsule ? clear : fieldGround,
                               "composer_field");
         div(ctx, mk(bar.ent(), 1),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(1)})
+                .with_size(ComponentSize{percent(1.0f), pixels(capsule ? 0.0f : 1.0f)})
                 .with_custom_background(theme::hairline_on(
                     theme::color::to_color(theme::roles().dock)))
                 .with_roundness(0.0f)
@@ -11440,8 +11733,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             toolbarRung_[static_cast<std::size_t>(paneIndex)]);
         toolbarRung_[static_cast<std::size_t>(paneIndex)] = stripPlan.rung;
         toolbarExtra_[static_cast<std::size_t>(paneIndex)] = stripPlan.extra_h;
-        auto toolbarBand = band(13, 38.0f + stripPlan.extra_h, dockGround,
-                                "composer_toolbar");
+        auto toolbarBand = band(13, (capsule ? 46.0f : 38.0f) + stripPlan.extra_h,
+                                capsule ? clear : dockGround, "composer_toolbar");
 
         // Meta row ABOVE the input: the model label and the capacity meter at
         // the left, the control pills at the right — Puffin's arrangement
@@ -11476,9 +11769,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_size(ComponentSize{
                     percent(1.0f), pixels(24.0f + stripPlan.extra_h)})
-                .with_margin(Margin{.top = pixels(6)})
-                .with_padding(Padding{.right = pixels(composerGutter),
-                                      .left = pixels(composerGutter)})
+                .with_margin(Margin{.top = pixels(capsule ? 10.0f : 6.0f)})
+                .with_padding(Padding{.right = pixels(capsule ? 12.0f : composerGutter),
+                                      .left = pixels(capsule ? 20.0f : composerGutter)})
                 .with_flex_direction(stripPlan.stacked ? FlexDirection::Column
                                                        : FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
@@ -12116,7 +12409,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto& attachmentState = staged_state(composerTarget);
         if (attachmentState.attachments.empty() ||
             composerH + 0.5f >=
-                kComposerBaseH + attachmentState.attachmentLayoutHeight)
+                composer_base_h() + attachmentState.attachmentLayoutHeight)
             render_attachments(ctx, attachBand.ent(), app, composerGutter,
                                composerTarget, cname("composer_attachments"));
 
@@ -12253,9 +12546,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto row = div(ctx, mk(fieldBand.ent(), 2),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(kInputH)})
-                .with_margin(Margin{.top = pixels(3)})
-                .with_padding(Padding{.right = pixels(2),
-                                      .left = pixels(2)})
+                .with_margin(Margin{.top = pixels(capsule ? 15.0f : 3.0f)})
+                .with_padding(Padding{.right = pixels(capsule ? 8.0f : 2.0f),
+                                      .left = pixels(capsule ? 8.0f : 2.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -12264,7 +12557,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(cname("composer_row")));
 
         const bool stopBeside = toolbarStop;
-        const float inputRoom = paneW - 4.0f; (void)stopBeside;
+        const float inputRoom = paneW - (capsule ? 16.0f : 4.0f); (void)stopBeside;
         float inputW = inputRoom < 1.0f ? 1.0f : inputRoom;
 
         auto inputWrap = div(ctx, mk(row.ent(), 1),
@@ -12324,7 +12617,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // otherwise draw.
         const char* placeholder =
             brake.refuses_input  ? "This thread is frozen"
-            : targetKickoff       ? "Start a new conversation\xe2\x80\xa6"
+            : targetKickoff       ? capsule ? "What are we working on?" : "Start a new conversation\xe2\x80\xa6"
             : phSteer            ? "Steer the running agent\xe2\x80\xa6"
                                  : "Message hanabi\xe2\x80\xa6";
         // The FIELD inside the box is 29px, not the box's 45. Not a style
@@ -12437,7 +12730,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ctx, composerEp, replyDraft,
             ComponentConfig{}
                 .with_line_height(pixels(composer_line_h()))
-                .with_max_lines(kComposerMaxRows)
+                .with_max_lines(composer_max_rows())
                 // Enter stays ARMED while a create runs, deliberately. The
                 // router refuses it and SAYS SO (the reference's own sentence
                 // for this state), which is better than a key that silently does
@@ -12484,7 +12777,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                     .get<afterhours::text_input::HasTextAreaState>()
                                     .layout_cache.line_count();
             composerRows_[paneIndex] = rows < 1 ? 1
-                                       : rows > kComposerMaxRows ? kComposerMaxRows
+                                       : rows > composer_max_rows() ? composer_max_rows()
                                                                  : rows;
         }
 
@@ -12530,6 +12823,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const theme::Color field = focused
                 ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
                 : theme::color::to_color(theme::roles().field);
+            if (capsule) return;
             for (auto [entity, colour] : {std::pair{&shelfBand.ent(), dock},
                                           {&toolbarBand.ent(), dock},
                                           {&fieldBand.ent(), field}})

@@ -1420,6 +1420,10 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             std::chrono::duration_cast<std::chrono::milliseconds>(
                                 std::chrono::system_clock::now().time_since_epoch())
                                 .count());
+                    if (!message.space_id.empty()) {
+                        app.requestRefileId = verdict.session_id;
+                        app.requestRefileSpace = message.space_id;
+                    }
                     app.requestListRefresh = true;
                     app.requestOpenTab = verdict.session_id;
                     app.requestOpenTabPane = app.kickoffPaneIndex;

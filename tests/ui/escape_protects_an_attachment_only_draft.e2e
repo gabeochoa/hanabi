@@ -30,7 +30,7 @@ wait_frames 16
 # to close back to.
 key CMD+T
 wait_frames 24
-expect_text "What can I help with?"
+expect_text "Only you"
 
 # Two files through the picker, one through a paste. Three ordered chips.
 focus_ui composer_attach
@@ -52,7 +52,7 @@ expect_input_text composer_reply_input ""
 key ESCAPE
 wait_frames 12
 expect_text "Files are still attached"
-expect_text "What can I help with?"
+expect_text "Only you"
 
 # SECOND Escape: still protected. A rule that merely deferred the close by one
 # press would fail here, and so would one that "completed" the two-step by
@@ -60,13 +60,13 @@ expect_text "What can I help with?"
 key ESCAPE
 wait_frames 12
 expect_text "Files are still attached"
-expect_text "What can I help with?"
+expect_text "Only you"
 
 # A third, for good measure: the protection is a property of the draft, not a
 # counter that runs out.
 key ESCAPE
 wait_frames 12
-expect_text "What can I help with?"
+expect_text "Only you"
 
 # FOCUS SURVIVES. The press that puts a sentence up must not also take the
 # caret out of the field, or the reader's next keystroke goes nowhere. Typed
@@ -86,12 +86,12 @@ expect_input_text composer_reply_input ""
 
 # All three files are still staged, IN THE ORDER THEY WERE STAGED. Each
 # chip carries its own name, so a reordered or dropped file fails here by
-# name; the chips also share a row on the dock shelf, whose 14 inset is
-# what puts the first one at 296 + 14 = 310.
+# name; the chips also share a row inside the capsule, whose 40 form
+# inset and 14 shelf inset put the first one at 296 + 40 + 14 = 350.
 assert_ui attach_name_0 text="sample.pdf" hidden=false
 assert_ui attach_name_1 text="sample.md" hidden=false
 assert_ui attach_name_2 text="sample.png" hidden=false
-assert_ui attach_chip_0 x=310 hidden=false
+assert_ui attach_chip_0 x=350 hidden=false
 expect_ui_rel attach_chip_1 same_y attach_chip_0
 expect_ui_rel attach_chip_2 same_y attach_chip_0
 

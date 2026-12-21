@@ -1,8 +1,24 @@
+# A New Conversation is the reference's form: the Space pill and sharing
+# line, the optional name card, the composer capsule, and the key hints.
+# Picking a Space is a real staged choice -- creation files the returned
+# session through the same refile write the row menu uses.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_VIEW=chat
 
-expect_text "What can I help with?"
-expect_text "Start with a prompt or write your own below"
-click_ui welcome_chip_2
+expect_text "Personal"
+expect_text "Only you"
+expect_text "commands"
+expect_text "people and agents"
+click_ui new_chat_space_pill
+wait_frames 6
+expect_text "Subs"
+click_ui new_chat_space_1593993452358360
+wait_frames 6
+expect_text "Shared with members"
+click_ui composer_reply_input
+type "Draft a status update"
 wait_frames 6
 expect_input_text composer_reply_input "Draft a status update"
+click_ui composer_send
+wait_frames 60
+expect_text "Moved to Subs"

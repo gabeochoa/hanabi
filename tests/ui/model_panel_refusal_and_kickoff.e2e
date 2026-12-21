@@ -7,7 +7,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=composer HANABI_MOCK_REFUSE_OPTIONS='not served by this harness'
 wait_frames 16
-expect_text "What can I help with?"
+expect_text "Only you"
 click_ui composer_model
 wait_frames 8
 assert_ui model_popover hidden=false
