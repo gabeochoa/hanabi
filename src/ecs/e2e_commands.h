@@ -71,8 +71,10 @@
 
 #include <unistd.h>
 
+#include <afterhours/src/image.h>
 #include <afterhours/src/plugins/clipboard.h>
 #include "e2e_coord_args.h"
+#include "../lava_gpu.h"
 #include "../api/attachments.h"
 #include "../api/disk_cache.h"
 #include "../api/mock_client.h"
@@ -102,6 +104,7 @@
 #include "../api/mock_journal.h"
 #include <afterhours/src/plugins/e2e_testing/platform_test_input.h>
 #include "../ui/background.h"
+#include "../ui/viewport.h"
 #include "background_pane.h"
 #include "../ui/font_system.h"
 #include "../ui/link_detect.h"
@@ -2521,7 +2524,8 @@ struct HandleCaptureReceiptCommand
 };
 
 // presented_begin / expect_presented <label> <name>... /
-// expect_presented_flat_between <left> <right>: what the real drawable
+// expect_presented_flat_between <left> <right> / capture_presented <path>:
+// what the real drawable
 // holds, not what the app built.
 //
 // Sokol drops the rest of a frame that overruns its vertex buffer, and
@@ -2591,7 +2595,8 @@ struct HandlePresentedCommand
         const bool begin = cmd.is("presented_begin");
         const bool expect = cmd.is("expect_presented");
         const bool flat = cmd.is("expect_presented_flat_between");
-        if (!begin && !expect && !flat) return;
+        const bool capture = cmd.is("capture_presented");
+        if (!begin && !expect && !flat && !capture) return;
         const ecs::AppComponent* app = app_component();
         const std::string backend = app ? app->backend_label : std::string("none");
         if (backend != "mock") {
@@ -2627,6 +2632,27 @@ struct HandlePresentedCommand
         hanabi_native_content_size(&cw, &ch);
         if (cw <= 0 || ch <= 0) { cmd.fail("expect_presented: no content size"); return; }
         const double scale = px.w / static_cast<double>(cw);
+        if (capture) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("capture_presented requires <path>");
+                return;
+            }
+            const auto png = afterhours::encode_image(
+                afterhours::Image{px.w, px.h, px.rgba});
+            std::ofstream out(cmd.arg(0), std::ios::binary);
+            if (!png || !out) {
+                cmd.fail(std::format("capture_presented: couldn't write '{}'",
+                                     cmd.arg(0)));
+                return;
+            }
+            out.write(reinterpret_cast<const char*>(png->data()),
+                      static_cast<std::streamsize>(png->size()));
+            std::printf("[presented] capture %s drawable=%dx%d content=%.1fx%.1f scale=%.2f\n",
+                        cmd.arg(0).c_str(), px.w, px.h, cw, ch, scale);
+            std::fflush(stdout);
+            cmd.consume();
+            return;
+        }
         const auto& budget = hanabi::draw_budget::counts();
         if (flat) {
             if (!cmd.has_args(2)) {
@@ -3431,6 +3457,7 @@ inline bool latency_input_command(std::string_view name) {
         "right_click_ui", "right_click_text",
         "middle_click",   "key",
         "type",           "scroll_wheel",
+        "scroll_trackpad",
         "focus_ui",       "toggle_checkbox",
         "drag",           "drag_to",
         "mouse_down",     "mouse_up",
@@ -4252,6 +4279,30 @@ struct HandleExpectBackgroundCommand
                 return;
             }
         }
+        if (cmd.has_args(4) && cmd.arg(3) == "gpu") {
+            const auto st = hanabi::lava_gpu::stats();
+            const int wantW = static_cast<int>(std::lround(
+                hanabi::viewport::width() *
+                afterhours::graphics::metal_detail::dpi_scale() *
+                hanabi::viewport::scale()));
+            const int wantH = static_cast<int>(std::lround(
+                hanabi::viewport::height() *
+                afterhours::graphics::metal_detail::dpi_scale() *
+                hanabi::viewport::scale()));
+            if (!st.compiled || st.renders == 0 || st.failures != 0 ||
+                st.last_width != wantW || st.last_height != wantH) {
+                if (cmd.frames_alive < kGiveUpFrame) {
+                    cmd.retry();
+                    return;
+                }
+                cmd.fail(std::format(
+                    "expect_background gpu: compiled={} renders={} failures={} "
+                    "target={}x{}, wanted the window's backing size {}x{}",
+                    st.compiled, st.renders, st.failures, st.last_width,
+                    st.last_height, wantW, wantH));
+                return;
+            }
+        }
         cmd.consume();
     }
 };
@@ -4360,6 +4411,27 @@ struct HandleExpectMockJournalCommand
     }
 };
 
+// scroll_trackpad <dx points> <dy points>: a precise delta, spelled the
+// way a finger produces it. Sokol divides AppKit's points by ten before
+// the app sees them, so this does too -- a script that says 60 means
+// sixty points of finger and can assert sixty points of travel.
+struct HandleScrollTrackpadCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("scroll_trackpad")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("scroll_trackpad requires dx dy in finger points");
+            return;
+        }
+        afterhours::testing::input_injector::set_mouse_wheel(
+            cmd.arg_as<float>(0) * 0.1f, cmd.arg_as<float>(1) * 0.1f,
+            afterhours::WheelDeltaKind::Precise);
+        cmd.consume();
+    }
+};
+
 struct HandleReleaseStreamDemoCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -4379,7 +4451,7 @@ struct HandleInjectedInputWhileNativeCommand
             "triple_click", "right_click", "right_click_ui", "right_click_text",
             "double_click_word", "middle_click", "middle_down", "middle_up", "mouse_move",
             "mouse_down", "mouse_up", "drag", "drag_to", "pinch", "pane_pinch",
-            "scroll_wheel", "type", "key", "hold", "release", "arrow", "enter",
+            "scroll_wheel", "scroll_trackpad", "type", "key", "hold", "release", "arrow", "enter",
             "escape", "tab", "shift_tab", "action", "select_all",
             "toggle_checkbox", "set_slider", "select_dropdown", "focus_ui"};
         for (const char* n : kNames)
@@ -6899,6 +6971,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectHaltCommand>());
     sm.register_update_system(std::make_unique<HandleExpectAccessCommand>());
     sm.register_update_system(std::make_unique<HandleReleaseHaltObserveCommand>());
+    sm.register_update_system(std::make_unique<HandleScrollTrackpadCommand>());
     sm.register_update_system(std::make_unique<HandleReleaseStreamDemoCommand>());
     sm.register_update_system(std::make_unique<HandleClearMockJournalCommand>());
     sm.register_update_system(std::make_unique<HandleDropMemoryCacheCommand>());

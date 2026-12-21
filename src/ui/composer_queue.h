@@ -41,6 +41,10 @@ inline bool blank(const std::string& text, const std::vector<api::Attachment>& f
 struct Outgoing {
     std::uint64_t local = 0;
     api::OutgoingMessage message;
+    // This send is the held edit on its way back. The held record stays
+    // until the server confirms the send, but it and the replacement
+    // are one message, so only the replacement gets a row.
+    bool closes_edit = false;
 };
 
 inline std::vector<Row> rows(const std::vector<api::QueuedInput>& server,
@@ -55,7 +59,10 @@ inline std::vector<Row> rows(const std::vector<api::QueuedInput>& server,
         out.push_back({Kind::Server, q.input, 0, q.text, q.full_text, q.apply,
                        q.author_id, q.author_name, q.files});
     }
-    if (held != nullptr)
+    bool edit_travelling = false;
+    for (const auto& o : outgoing)
+        edit_travelling = edit_travelling || o.closes_edit;
+    if (held != nullptr && !edit_travelling)
         out.push_back({Kind::Held, held->input, 0, held->original, true, held->apply,
                        "", "", {}});
     for (const auto& o : outgoing) {

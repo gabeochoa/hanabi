@@ -65,6 +65,13 @@ int main() {
     CHECK(cq::last_deliverable(rows) == 0);
     CHECK(cq::expandable(rows[1]));
     CHECK(cq::rows({}, {cq::Outgoing{2, {}}}, nullptr).empty());  // blank never rows
+    // Closing an edit keeps the held record until confirmation, but its
+    // replacement is the same message rather than a second queue row.
+    out.closes_edit = true;
+    const auto closing = cq::rows({a, b}, {out}, &held);
+    CHECK(closing.size() == 2);
+    CHECK(closing[0].kind == cq::Kind::Server &&
+          closing[1].kind == cq::Kind::Outgoing);
 
     if (failures == 0) { std::printf("OK\n"); return 0; }
     std::printf("%d failure(s)\n", failures);

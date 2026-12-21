@@ -1,0 +1,31 @@
+# Return puts the reader's bubble in the transcript that frame builds.
+#
+# The bubble used to be two frame hops away: the field submitted during
+# one frame's composer build, the next frame's composer routed it after
+# that frame's transcript was built, and the loader appended it on the
+# frame after. The trace read paint with no outcome, another quiet
+# frame, then the bubble at +4. The router runs before the loader now,
+# so the loader appends the bubble and starts the worker in the frame
+# Return arrived, and the thinking row is ink on the first frame the
+# latency probe can look at.
+#
+# A long transcript with the lamp on, because that's the window the
+# complaint came from. The held stream means the network can't be what
+# makes this pass: the bubble owes the wire nothing.
+#
+# settings: {"window_width":1709,"window_height":1050,"open_tabs":["rbig"],"active_tab":"rbig","theme":"dark","background":"lava","visual_migration":1,"font":"optimistic"}
+# env: HANABI_OPEN=rbig HANABI_BIG_TRANSCRIPT=1 HANABI_BIG_TURNS=150 HANABI_MOCK_STREAM_HOLD=1 HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+require_thread rbig
+wait_frames 30
+click_ui composer_reply_input
+wait_frames 6
+type "latency probe bubble zqx"
+wait_frames 8
+watch_ink send_bubble ui thinking_row
+key ENTER
+wait_frames 10
+expect_latency send_bubble 2
+expect_text "latency probe bubble zqx"
+expect_input_text composer_reply_input ""
+mock_release_stream
+wait_frames 60

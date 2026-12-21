@@ -22,7 +22,7 @@
 # env: HANABI_E2E_WINDOWED=1 HANABI_PROF=1
 require_thread t2
 wait_frames 30
-expect_background lava balanced painted
+expect_background lava balanced painted gpu
 assert_ui sidebar w=280
 native_mode on
 windowed_smoke_begin
@@ -80,5 +80,5 @@ wait_wall 0.7
 expect_content_size_changed dragged 80
 
 expect_open t2
-expect_background lava balanced painted
+expect_background lava balanced painted gpu
 windowed_smoke_expect 6 100 30

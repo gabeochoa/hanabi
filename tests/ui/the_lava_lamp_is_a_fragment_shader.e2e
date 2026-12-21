@@ -1,0 +1,14 @@
+# The lamp runs on the GPU, at the window's backing size.
+#
+# Linear filtering was on the whole time, which is why this gate doesn't
+# ask about the sampler. A six-point texel is twelve backing pixels on a
+# Retina panel and a blob's rim spans ten to twenty points, so two or
+# three bilinear samples drew the polygon Gabe was looking at. The pass
+# in src/sokol_impl.mm evaluates the same arithmetic per backing pixel
+# before the frame opens; HANABI_LAVA_GPU=0 brings the CPU field back,
+# and this script fails under it because no pass ever runs.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark","background":"lava","visual_migration":1,"split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0}
+wait_frames 30
+expect_background lava balanced painted gpu
+expect_open t2

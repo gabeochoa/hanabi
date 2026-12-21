@@ -41,8 +41,11 @@ namespace ecs {
 
 // main_pane_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_main_pane_system();
+std::unique_ptr<afterhours::SystemBase> make_send_routing_system();
 // sidebar_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_sidebar_system();
+// The lava lamp's pass, run before a frame opens (ecs/shell_chrome.h).
+void render_backdrop_gpu_pass();
 // settings_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_settings_system();
 std::unique_ptr<afterhours::SystemBase> make_shortcuts_system();
@@ -87,6 +90,7 @@ std::unique_ptr<afterhours::SystemBase> make_text_edit_chords_system();
 std::unique_ptr<afterhours::SystemBase> make_attachment_intake_system();
 std::unique_ptr<afterhours::SystemBase> make_scrollbar_occlusion_reset_system();
 std::unique_ptr<afterhours::SystemBase> make_scrollbar_occlusion_system();
+std::unique_ptr<afterhours::SystemBase> make_scroll_snap_system();
 std::unique_ptr<afterhours::SystemBase> make_pointer_state_system();
 std::unique_ptr<afterhours::SystemBase> make_tooltip_system();
 std::unique_ptr<afterhours::SystemBase> make_widget_retire_system();

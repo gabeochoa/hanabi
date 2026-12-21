@@ -32,6 +32,7 @@
 // sokol headers.
 #include <afterhours/src/backends/sokol/capture_impl.h>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -646,3 +647,267 @@ extern "C" int metal_take_pointer_edge(int* button, int* down, float* x, float* 
     *button = e.button; *down = e.down; *x = e.x; *y = e.y;
     return 1;
 }
+
+// The lava lamp's own pass. src/lava_gpu.h carries the reasoning -- why
+// this lives in the translation unit Hanabi owns, and why the draw
+// callback isn't a place a shader can go. The fragment body below is
+// fields::lava (src/ui/background_fields.h) term for term, with the
+// blobs prepared on the CPU exactly as they are for the CPU field. That
+// last part matters more than it looks: the lamp's hash is a sine of a
+// large argument multiplied by 43758, so a GPU that re-derived the
+// blobs would land them somewhere else entirely and the screenshot
+// baselines would be comparing two lamps.
+#include "lava_gpu.h"
+
+namespace hanabi::lava_gpu {
+namespace {
+
+struct Pipeline {
+    sg_shader shader{};
+    sg_pipeline pip{};
+    bool ready = false;
+    bool failed = false;
+    Stats stats;
+};
+Pipeline& pipeline() {
+    static Pipeline p;
+    return p;
+}
+
+bool build_pipeline() {
+    Pipeline& p = pipeline();
+    if (p.ready) return true;
+    if (p.failed || !sg_isvalid()) return false;
+    static constexpr const char* kVertex = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct VsOut { float4 pos [[position]]; float2 uv; };
+vertex VsOut _main(uint vid [[vertex_id]]) {
+  float2 q = float2(float((vid << 1) & 2), float(vid & 2)) * 0.5f;
+  VsOut o;
+  o.uv = q;
+  o.pos = float4(q.x * 2.0f - 1.0f, 1.0f - q.y * 2.0f, 0.0f, 1.0f);
+  return o;
+}
+)MSL";
+    // One backing pixel of the lamp. The constants are the reference's
+    // own, by way of fields::lava: 420x640 cells, the 0.40 everyday
+    // ceiling on the lit colour, and the composited pixel capped so
+    // body text keeps 4.6:1 on it. The dither at the end is the one
+    // term the CPU field doesn't have. A dark gradient in eight bits
+    // bands however finely it's evaluated -- the field went from blocky
+    // bands to smooth ones without it -- and half a least-significant
+    // bit of interleaved-gradient noise is what breaks a band up
+    // without moving the colour anyone measures.
+    static constexpr const char* kFragment = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct FsIn { float4 pos [[position]]; float2 uv; };
+struct Blob { float4 cell_pos; float4 shape; float4 lamp; };
+struct Params {
+  float4 window;
+  float4 background;
+  float4 counts;
+  Blob blobs[288];
+};
+static float clamp01(float v) { return clamp(v, 0.0f, 1.0f); }
+static float smooth01(float a, float b, float v) {
+  float t = clamp01((v - a) / (b - a));
+  return t * t * (3.0f - 2.0f * t);
+}
+static float linear1(float c) {
+  return c <= 0.04045f ? c / 12.92f : pow((c + 0.055f) / 1.055f, 2.4f);
+}
+static float srgb1(float c) {
+  return c <= 0.0031308f ? c * 12.92f
+                         : 1.055f * pow(max(c, 0.0f), 1.0f / 2.4f) - 0.055f;
+}
+static float3 linear3(float3 c) {
+  return float3(linear1(c.r), linear1(c.g), linear1(c.b));
+}
+static float3 srgb3(float3 c) {
+  return float3(srgb1(c.r), srgb1(c.g), srgb1(c.b));
+}
+fragment float4 _main(FsIn in [[stage_in]], constant Params &p [[buffer(0)]]) {
+  float x = in.uv.x * p.window.x;
+  float y = in.uv.y * p.window.y;
+  float homeX = floor(x / 420.0f);
+  float homeY = floor(y / 640.0f);
+  float bodySum = 0.0f;
+  float heatSum = 0.0f;
+  float3 tintSum = float3(0.0f);
+  int count = int(p.counts.x);
+  for (int i = 0; i < count; ++i) {
+    Blob blob = p.blobs[i];
+    if (abs(blob.cell_pos.x - homeX) > 1.0f ||
+        abs(blob.cell_pos.y - homeY) > 1.0f)
+      continue;
+    float dx = x - blob.cell_pos.z;
+    float dy = (y - blob.cell_pos.w) / blob.shape.x;
+    float q = dx * dx + dy * dy;
+    float kk = max(0.0f, 1.0f - q / (blob.shape.y * blob.shape.y));
+    float weight = kk * kk * kk * 2.5f;
+    float heatK = max(0.0f, 1.0f - q / (440.0f * 440.0f));
+    float heatW = heatK * heatK;
+    bodySum += weight;
+    heatSum += heatW;
+    float w = weight + heatW * 0.05f;
+    tintSum += float3(blob.shape.z, blob.shape.w, blob.lamp.x) * w;
+  }
+  float3 bg = p.background.xyz;
+  float denom = max(bodySum + heatSum * 0.05f, 1e-4f);
+  float3 tint = tintSum / denom;
+  float body = smooth01(1.0f - 0.22f, 1.0f + 0.22f, bodySum);
+  float rim = body * exp(-max(bodySum - 1.0f, 0.0f) * 0.6f);
+  float halo = 0.55f * (1.0f - exp(-bodySum * 1.2f));
+  float heat = 0.16f * (1.0f - exp(-heatSum));
+  float glow = 0.25f * halo * (1.0f - body);
+  float coverage = clamp01(max(body, halo + heat));
+  float intensity = clamp(p.window.z, 0.01f, 1.0f);
+  float3 lit = tint * ((0.7f + 0.45f * rim + glow) * intensity);
+  lit = max(lit, float3(0.0f));
+  float peak = max(lit.r, max(lit.g, lit.b));
+  if (peak > 0.4f) lit *= 0.4f / peak;
+  lit = lit / intensity;
+  float3 col = mix(bg, lit, coverage);
+  float3 effective = col * intensity + bg * (1.0f - intensity);
+  float fgLum = p.window.w;
+  float3 lin = linear3(effective);
+  float effLum = 0.2126f * lin.r + 0.7152f * lin.g + 0.0722f * lin.b;
+  if (fgLum <= 0.18f) {
+    float need = 4.6f * (fgLum + 0.05f) - 0.05f;
+    if (effLum < need) {
+      float t = clamp01((need - effLum) / max(1.0f - effLum, 1e-4f));
+      effective = srgb3(mix(lin, float3(1.0f), t));
+    }
+  } else {
+    float need = (fgLum + 0.05f) / 4.6f - 0.05f;
+    if (effLum > need && effLum > 1e-4f)
+      effective = srgb3(lin * clamp01(need / effLum));
+  }
+  effective = clamp(effective, 0.0f, 1.0f);
+  float noise = fract(52.9829189f * fract(dot(in.pos.xy,
+                                               float2(0.06711056f, 0.00583715f))));
+  effective += (noise - 0.5f) / 255.0f;
+  return float4(clamp(effective, 0.0f, 1.0f), 1.0f);
+}
+)MSL";
+    sg_shader_desc sd{};
+    sd.vertex_func.source = kVertex;
+    sd.fragment_func.source = kFragment;
+    sd.uniform_blocks[0].stage = SG_SHADERSTAGE_FRAGMENT;
+    sd.uniform_blocks[0].size = sizeof(Params);
+    sd.uniform_blocks[0].msl_buffer_n = 0;
+    sd.label = "hanabi-lava-shader";
+    p.shader = sg_make_shader(&sd);
+    if (sg_query_shader_state(p.shader) != SG_RESOURCESTATE_VALID) {
+        p.failed = true;
+        std::fprintf(stderr, "[lava-gpu] the lamp's shader wouldn't compile; "
+                             "the CPU field keeps the backdrop\n");
+        return false;
+    }
+    sg_pipeline_desc pd{};
+    pd.shader = p.shader;
+    pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+    pd.colors[0].pixel_format = SG_PIXELFORMAT_RGBA8;
+    pd.depth.pixel_format = SG_PIXELFORMAT_NONE;
+    pd.sample_count = 1;
+    pd.label = "hanabi-lava-pipeline";
+    p.pip = sg_make_pipeline(&pd);
+    if (sg_query_pipeline_state(p.pip) != SG_RESOURCESTATE_VALID) {
+        p.failed = true;
+        std::fprintf(stderr, "[lava-gpu] the lamp's pipeline wouldn't build; "
+                             "the CPU field keeps the backdrop\n");
+        return false;
+    }
+    p.ready = true;
+    p.stats.compiled = true;
+    return true;
+}
+
+}  // namespace
+
+bool enabled() {
+    static const bool on = [] {
+        const char* v = std::getenv("HANABI_LAVA_GPU");
+        return v == nullptr || *v == '\0' || std::strcmp(v, "0") != 0;
+    }();
+    return on && !pipeline().failed;
+}
+
+void destroy(Target& t) {
+    if (!sg_isvalid()) {
+        t = {};
+        return;
+    }
+    if (t.texture_view) sg_destroy_view({t.texture_view});
+    if (t.color_view) sg_destroy_view({t.color_view});
+    if (t.sampler) sg_destroy_sampler({t.sampler});
+    if (t.image) sg_destroy_image({t.image});
+    t = {};
+}
+
+bool render(Target& t, int width, int height, const Params& params) {
+    Pipeline& p = pipeline();
+    if (width <= 0 || height <= 0 || !build_pipeline()) {
+        ++p.stats.failures;
+        return false;
+    }
+    if (t.image == 0 || t.width != width || t.height != height) {
+        destroy(t);
+        sg_image_desc id{};
+        id.usage.color_attachment = true;
+        id.usage.immutable = true;
+        id.width = width;
+        id.height = height;
+        id.pixel_format = SG_PIXELFORMAT_RGBA8;
+        id.sample_count = 1;
+        id.label = "hanabi-lava-field";
+        const sg_image image = sg_make_image(&id);
+        sg_view_desc cvd{};
+        cvd.color_attachment.image = image;
+        cvd.label = "hanabi-lava-color";
+        const sg_view color = sg_make_view(&cvd);
+        sg_view_desc tvd{};
+        tvd.texture.image = image;
+        tvd.label = "hanabi-lava-texture";
+        const sg_view texture = sg_make_view(&tvd);
+        // Linear, and it matters less than it used to: the texture is
+        // the window's own backing size, so the UI samples it 1:1 and
+        // the filter only speaks during a live resize's stretch.
+        sg_sampler_desc sd{};
+        sd.min_filter = SG_FILTER_LINEAR;
+        sd.mag_filter = SG_FILTER_LINEAR;
+        sd.wrap_u = SG_WRAP_CLAMP_TO_EDGE;
+        sd.wrap_v = SG_WRAP_CLAMP_TO_EDGE;
+        sd.label = "hanabi-lava-sampler";
+        const sg_sampler sampler = sg_make_sampler(&sd);
+        if (sg_query_image_state(image) != SG_RESOURCESTATE_VALID ||
+            sg_query_view_state(color) != SG_RESOURCESTATE_VALID ||
+            sg_query_view_state(texture) != SG_RESOURCESTATE_VALID ||
+            sampler.id == 0) {
+            t = {image.id, color.id, texture.id, sampler.id, 0, 0};
+            destroy(t);
+            ++p.stats.failures;
+            return false;
+        }
+        t = {image.id, color.id, texture.id, sampler.id, width, height};
+    }
+    sg_pass pass{};
+    pass.action.colors[0].load_action = SG_LOADACTION_CLEAR;
+    pass.action.colors[0].clear_value = {0.0f, 0.0f, 0.0f, 1.0f};
+    pass.attachments.colors[0] = {t.color_view};
+    sg_begin_pass(&pass);
+    sg_apply_pipeline(p.pip);
+    sg_apply_uniforms(0, SG_RANGE(params));
+    sg_draw(0, 4, 1);
+    sg_end_pass();
+    ++p.stats.renders;
+    p.stats.last_width = width;
+    p.stats.last_height = height;
+    return true;
+}
+
+Stats stats() { return pipeline().stats; }
+
+}  // namespace hanabi::lava_gpu

@@ -169,3 +169,31 @@ as the control beside it. The windowed numbers aren't gated: presented
 fps on a shared box measures the box, and the diagnostics that produced
 them (`HANABI_IDLE_DIAG_SECS`, `HANABI_IDLE_DIAG_TOGGLE_AT`) are how
 anyone re-measures them.
+
+## The lamp moved to the GPU, 2026-12-21
+
+Gabe said the lava looked very low resolution, and he was right in a
+way the numbers above didn't catch. Linear filtering was on -- the
+backend's sampler hardcodes it, and a scanline through a rim ramps
+rather than stepping in plateaus -- but the lamp's texel had only come
+down to six points, which is twelve backing pixels on a Retina panel.
+A blob's rim spans ten to twenty points. Two or three bilinear samples
+across a rim draw a polygon with soft corners, and the crop proved it.
+
+Afterhours still won't take shader text or a uniform block (#616,
+#617). Hanabi owns the sokol translation unit and every frame loop,
+though, so `src/sokol_impl.mm` now runs an offscreen sokol pass before
+the UI's pass opens and evaluates the lamp once per backing pixel. The
+direct draw inside a callback isn't available: sokol_gl uploads its
+vertices once a frame, so flushing it mid-frame strands everything
+recorded after. Rendering ahead of the frame into a texture keeps the
+draw order, the corner patches and the per-palette surfaces intact,
+and the CPU field stays as the fallback and the arithmetic the shader
+is held to. The blobs are still prepared on the CPU, because the lamp's
+hash is a sine of a large argument and a GPU that re-derived them would
+land them somewhere else.
+
+What this buys beyond the picture is the workers: a lava window no
+longer evaluates a field on four threads and rebuilds a mip chain on
+the frame thread sixty times a second. The other scenes still do, and
+#616's measured core is still theirs.

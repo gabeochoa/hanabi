@@ -15,6 +15,7 @@
 #include <optional>
 #include <thread>
 #include <deque>
+#include <functional>
 #include <condition_variable>
 #include <string>
 #include <unordered_map>
@@ -75,6 +76,7 @@ void set_namespace(const std::string& key, bool migrate_flat) {
     // writer reads the namespace when it writes.
     flush_transcript_writes(std::chrono::milliseconds(5000));
     flush_session_writes(std::chrono::milliseconds(5000));
+    flush_draft_writes();
     invalidate_content_index();  // a different namespace is a different corpus
     g_epoch.fetch_add(1, std::memory_order_relaxed);
     g_namespace = key.empty() ? std::string() : ns_token(key);
@@ -1783,7 +1785,55 @@ std::string drafts_file() {
     return dir.empty() ? "" : (fs::path(dir) / "drafts.json").string();
 }
 
-json load_drafts_doc() {
+struct DraftWriter {
+    std::mutex mu;
+    std::condition_variable work;
+    std::condition_variable idle;
+    std::deque<std::pair<std::string, std::function<void()>>> queue;
+    bool busy = false;
+    bool started = false;
+};
+DraftWriter& draft_writer() {
+    static auto* w = new DraftWriter;
+    return *w;
+}
+thread_local bool in_draft_writer = false;
+std::mutex& drafts_file_mu() {
+    static auto* m = new std::mutex;
+    return *m;
+}
+void draft_writer_loop() {
+    in_draft_writer = true;
+    DraftWriter& w = draft_writer();
+    std::unique_lock<std::mutex> lk(w.mu);
+    for (;;) {
+        w.work.wait(lk, [&] { return !w.queue.empty(); });
+        auto job = std::move(w.queue.front());
+        w.queue.pop_front();
+        w.busy = true;
+        lk.unlock();
+        job.second();
+        lk.lock();
+        w.busy = false;
+        if (w.queue.empty()) w.idle.notify_all();
+    }
+}
+void enqueue_draft_write(std::string coalesce, std::function<void()> run) {
+    DraftWriter& w = draft_writer();
+    std::lock_guard<std::mutex> lk(w.mu);
+    if (!w.started) {
+        w.started = true;
+        std::thread(draft_writer_loop).detach();
+        std::atexit([] { flush_draft_writes(); });
+    }
+    if (!coalesce.empty())
+        std::erase_if(w.queue,
+                      [&](const auto& q) { return q.first == coalesce; });
+    w.queue.emplace_back(std::move(coalesce), std::move(run));
+    w.work.notify_one();
+}
+
+json load_drafts_doc_unflushed() {
     const std::string path = drafts_file();
     if (path.empty()) return json::object();
     std::ifstream in(path);
@@ -1800,6 +1850,11 @@ json load_drafts_doc() {
     }
     return json::object();
 }
+json load_drafts_doc() {
+    // A read never sees a file older than a write already asked for.
+    if (!in_draft_writer) flush_draft_writes();
+    return load_drafts_doc_unflushed();
+}
 
 // Read-modify-write the per-key entry, then rewrite drafts.json atomically.
 // mutate() receives the key's entry object (created if absent) to edit; after
@@ -1807,8 +1862,12 @@ json load_drafts_doc() {
 // file stays tidy (empty drafts leave no residue).
 template <typename Fn>
 void update_draft_entry(const std::string& key, Fn&& mutate) {
+    if (!in_draft_writer) flush_draft_writes();
+    std::lock_guard<std::mutex> file_lock(drafts_file_mu());
     if (!ensure_dir(cache_dir())) return;
-    json doc = load_drafts_doc();
+    // Not load_drafts_doc(): flushing while holding the file lock would
+    // wait on a writer job that's waiting for that same lock.
+    json doc = load_drafts_doc_unflushed();
     if (!doc.contains("drafts") || !doc["drafts"].is_object())
         doc["drafts"] = json::object();
     json& entry = doc["drafts"][key];
@@ -2017,6 +2076,30 @@ void outbox_remove_message(const std::string& id,
             }
         }
     });
+}
+
+void flush_draft_writes() {
+    if (in_draft_writer) return;
+    DraftWriter& w = draft_writer();
+    std::unique_lock<std::mutex> lk(w.mu);
+    w.idle.wait(lk, [&] { return w.queue.empty() && !w.busy; });
+}
+void save_draft_state_async(const std::string& key, const Draft& draft) {
+    enqueue_draft_write("draft:" + key,
+                        [key, draft] { save_draft_state(key, draft); });
+}
+void outbox_add_async(const std::string& id, const OutgoingMessage& message) {
+    enqueue_draft_write("", [id, message] { outbox_add(id, message); });
+}
+void outbox_begin_delivery_async(const std::string& id,
+                                 OutgoingMessage& message) {
+    attachments::mark_delivery_started(message);
+    outbox_add_async(id, message);
+}
+void outbox_remove_message_async(const std::string& id,
+                                 const std::string& local_id) {
+    enqueue_draft_write(
+        "", [id, local_id] { outbox_remove_message(id, local_id); });
 }
 
 std::vector<OutgoingMessage> outbox_messages(const std::string& id) {

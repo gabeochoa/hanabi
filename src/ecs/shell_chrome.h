@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "../lava_gpu.h"
 #include "../settings.h"
 #include "../backdrop_activity.h"
 #include "../ui/background_render.h"
@@ -107,6 +108,17 @@ struct FieldEntry {
     // Replaced last frame; destroyed on a later frame, never while a
     // draw queued against it might still be waiting for the flush.
     TextureType retired{};
+    // The lava lamp's own target when the GPU pass made this field.
+    // `tex` points at it while gpu_live, so drawing never has to know,
+    // and the target is retired beside the texture it replaces.
+    hanabi::lava_gpu::Target gpu;
+    hanabi::lava_gpu::Target retired_gpu;
+    bool gpu_live = false;
+    std::optional<hanabi::background::FieldJob> gpu_job;
+    bool gpu_dirty = false;
+    // This identity's lamp wouldn't fit or build on the GPU. The CPU
+    // field owns it until the identity moves.
+    bool gpu_refused = false;
     FieldIdentity identity;
     std::uint64_t identity_seq = 0;
     double requested_time = -1.0;
@@ -146,6 +158,15 @@ inline void install_field(FieldEntry& entry,
                           hanabi::background::FieldPixels made) {
     const hanabi::AutoreleaseFrame pool;
     hanabi::prof::Scope _p("backdrop.upload");
+    if (entry.gpu_live) {
+        if (entry.retired_gpu.image != 0)
+            hanabi::lava_gpu::destroy(entry.retired_gpu);
+        entry.retired_gpu = entry.gpu;
+        entry.gpu = {};
+        entry.gpu_live = false;
+        entry.tex = TextureType{};
+        entry.w = entry.h = 0;
+    }
     if (entry.tex.img_id != 0 && entry.w == made.w && entry.h == made.h) {
         // The texture keeps its ids (afterhours_gaps.md #618). Making a
         // new one a frame would cycle the image and sampler pools at the
@@ -178,16 +199,19 @@ inline void prepare_frame(FieldCache& cache, std::uint32_t frame,
     cache.frame_prepared = true;
     cache.prepared_frame = frame;
     for (FieldEntry& entry : cache.entries) {
-        if (entry.retired.img_id != 0) {
+        if (entry.retired.img_id != 0 || entry.retired_gpu.image != 0) {
             const hanabi::AutoreleaseFrame pool;
-            afterhours::unload_texture(entry.retired);
+            if (entry.retired.img_id != 0) afterhours::unload_texture(entry.retired);
             entry.retired = TextureType{};
+            hanabi::lava_gpu::destroy(entry.retired_gpu);
         }
     }
     if (winW != cache.last_win_w || winH != cache.last_win_h) {
+        // The first size a window has isn't a resize in flight.
+        const bool first = cache.last_win_w <= 0.0f;
         cache.last_win_w = winW;
         cache.last_win_h = winH;
-        cache.size_changed_at = now;
+        cache.size_changed_at = first ? now - 1.0 : now;
     }
     if (hanabi::ui_clock::headless_run() && !hanabi::click_sweep::enabled())
         return;
@@ -201,12 +225,13 @@ inline void prepare_frame(FieldCache& cache, std::uint32_t frame,
     }
 }
 
-// One palette's backdrop field, at the texel size its scene can afford,
-// moving at the display's cadence. There is no custom-shader path
-// through afterhours (#616, #617), so the honest version is the one the
-// gaps named: low-resolution fields evaluated off the frame thread and
-// bilinear-upscaled by the GPU, with each texture rewritten in place
-// now that updates exist. A window holds one texture per palette in
+// One palette's backdrop field, moving at the display's cadence. The
+// lava lamp is a fragment shader in a pass of Hanabi's own
+// (src/lava_gpu.h), evaluated at the window's backing size before the
+// frame opens. Every other scene keeps the honest version #616 and
+// #617 left it: a field at the texel size it can afford, evaluated off
+// the frame thread and bilinear-upscaled, with each texture rewritten
+// in place now that updates exist. A window holds one texture per palette in
 // use -- chrome, plus a themed pane's own where one differs -- and
 // every texture samples the same window coordinates on the same clock,
 // so the field's geometry never restarts at a pane. The frame policy
@@ -271,8 +296,10 @@ inline FieldEntry* field_entry(float winW, float winH,
             const hanabi::AutoreleaseFrame pool;
             std::erase_if(cache.entries, [&](FieldEntry& e) {
                 if (e.frame_decided && e.frame == frame) return false;
-                if (e.tex.img_id != 0) afterhours::unload_texture(e.tex);
+                if (e.gpu_live) hanabi::lava_gpu::destroy(e.gpu);
+                else if (e.tex.img_id != 0) afterhours::unload_texture(e.tex);
                 if (e.retired.img_id != 0) afterhours::unload_texture(e.retired);
+                hanabi::lava_gpu::destroy(e.retired_gpu);
                 return true;
             });
             if (cache.entries.size() >= hanabi::gpu::kMaxBackdropFields)
@@ -307,6 +334,7 @@ inline FieldEntry* field_entry(float winW, float winH,
     if (identity_changed) {
         entry->identity = identity;
         entry->identity_seq = ++cache.next_seq;
+        entry->gpu_refused = false;
     }
 
     const double time = reduced ? 0.0 : now;
@@ -367,6 +395,20 @@ inline FieldEntry* field_entry(float winW, float winH,
         background_pane::state().lastPrimitives =
             hanabi::background::primitive_count(job.scene);
     }
+    if (chosen == hanabi::background::Preset::Lava && !entry->gpu_refused &&
+        hanabi::lava_gpu::enabled()) {
+        // The pass that makes this runs before the next frame opens,
+        // so this frame draws the lamp it already has. A palette that
+        // appears out of nowhere gets one synchronous CPU field rather
+        // than a flat pane, and the shader replaces it a frame later.
+        entry->gpu_job = job;
+        entry->gpu_dirty = true;
+        if (entry->tex.img_id != 0) return entry;
+        hanabi::prof::tick("backdrop.lava_cpu_fallback");
+        install_field(*entry, hanabi::background::render_field(std::move(job)));
+        return entry->tex.img_id != 0 ? entry : nullptr;
+    }
+    entry->gpu_job.reset();
     if (entry->tex.img_id == 0 || (headless && !hanabi::click_sweep::enabled())) {
         hanabi::prof::tick("smoke.sync_regen");
         install_field(*entry, hanabi::background::render_field(std::move(job)));
@@ -383,7 +425,131 @@ inline FieldEntry* field_entry(float winW, float winH,
 #endif
 }
 
+// One lamp's uniform block, from the same prepared inputs the CPU
+// field would have evaluated.
+inline bool lava_params(const hanabi::background::FieldJob& job,
+                        hanabi::lava_gpu::Params& out) {
+    const auto inputs = hanabi::background::field_inputs(job.scene, {});
+    if (inputs.lava_blobs.empty() ||
+        inputs.lava_blobs.size() >
+            static_cast<std::size_t>(hanabi::lava_gpu::kMaxBlobs))
+        return false;
+    out = {};
+    out.window[0] = inputs.width;
+    out.window[1] = inputs.height;
+    out.window[2] = inputs.lava_intensity;
+    out.window[3] = inputs.lava_fg_luminance;
+    out.background[0] = inputs.background.r;
+    out.background[1] = inputs.background.g;
+    out.background[2] = inputs.background.b;
+    out.background[3] = 1.0f;
+    out.counts[0] = static_cast<float>(inputs.lava_blobs.size());
+    for (std::size_t i = 0; i < inputs.lava_blobs.size(); ++i) {
+        const auto& b = inputs.lava_blobs[i];
+        auto& o = out.blobs[i];
+        o.cell_pos[0] = b.cell_x;
+        o.cell_pos[1] = b.cell_y;
+        o.cell_pos[2] = b.x;
+        o.cell_pos[3] = b.y;
+        o.shape[0] = b.stretch;
+        o.shape[1] = b.reach;
+        o.shape[2] = b.lamp.r;
+        o.shape[3] = b.lamp.g;
+        o.lamp[0] = b.lamp.b;
+    }
+    return true;
+}
+
+inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
+    if (!entry.gpu_job) return;
+    if (moving) {
+        entry.gpu_job->time = now;
+        entry.gpu_job->scene.field_uniforms.time = static_cast<float>(now);
+        entry.gpu_dirty = true;
+    }
+    if (!entry.gpu_dirty) return;
+    const auto refuse = [&] {
+        entry.gpu_job.reset();
+        entry.gpu_dirty = false;
+        entry.gpu_refused = true;
+        entry.requested_time = -1.0;
+        if (entry.gpu_live && entry.gpu.image == 0) {
+            entry.gpu_live = false;
+            entry.tex = TextureType{};
+            entry.w = entry.h = 0;
+        }
+    };
+    hanabi::lava_gpu::Params params;
+    if (!lava_params(*entry.gpu_job, params)) {
+        refuse();
+        return;
+    }
+    // Backing pixels, not points: the display's own scale, times a
+    // supersampled capture's. This is the whole point of the pass --
+    // the field it replaces had a texel for every six points, which
+    // is twelve backing pixels on a Retina panel, and a blob's rim
+    // spans ten to twenty points. Linear filtering was on the whole
+    // time; two or three samples across a rim just don't make a curve,
+    // they make a polygon with soft corners.
+    const float scale = entry.gpu_job->scale * hanabi::viewport::scale();
+    const int w = std::max(1, static_cast<int>(std::lround(entry.gpu_job->win_w * scale)));
+    const int h = std::max(1, static_cast<int>(std::lround(entry.gpu_job->win_h * scale)));
+    const hanabi::AutoreleaseFrame pool;
+    hanabi::prof::Scope _p("backdrop.gpu_pass");
+    if (!hanabi::lava_gpu::render(entry.gpu, w, h, params)) {
+        refuse();
+        return;
+    }
+    if (!entry.gpu_live && entry.tex.img_id != 0) {
+        if (entry.retired.img_id != 0) afterhours::unload_texture(entry.retired);
+        entry.retired = entry.tex;
+    }
+    entry.gpu_live = true;
+    entry.gpu_dirty = false;
+    entry.tex = TextureType{static_cast<float>(w), static_cast<float>(h),
+                            entry.gpu.image, entry.gpu.texture_view,
+                            entry.gpu.sampler};
+    entry.w = w;
+    entry.h = h;
+    hanabi::prof::tick("backdrop.gpu_rendered");
+    hanabi::prof::tick("smoke.installed");
+}
+
+// The lamp, before the frame. Entries drawn last frame are the ones
+// worth a pass; a palette with no entry yet gets the CPU field in
+// field_entry and joins the shader a frame later. A live resize
+// keeps stretching the target it has, for the reason field_entry gives: the size settles, then one pass makes
+// the new one.
+inline void render_gpu_fields() {
+#if defined(AFTER_HOURS_USE_METAL)
+    if (preset() != hanabi::background::Preset::Lava ||
+        !hanabi::lava_gpu::enabled())
+        return;
+    FieldCache& cache = field_cache();
+    const std::uint32_t frame =
+        afterhours::graphics::metal_detail::g_frame_index;
+    const double now = hanabi::ui_clock::now_seconds();
+    const bool headless = hanabi::ui_clock::headless_run();
+    if (!headless && cache.last_win_w > 0.0f &&
+        now - cache.size_changed_at < 0.15)
+        return;
+    const bool moving = hanabi::backdrop_moving();
+    for (FieldEntry& entry : cache.entries) {
+        if (entry.frame_decided && entry.frame != frame) continue;
+        render_gpu_entry(entry, now, moving);
+    }
+#endif
+}
+
+
 }  // namespace detail
+
+inline void render_gpu_fields() { detail::render_gpu_fields(); }
+
+// What the lamp's pass has done, for the scripted gate.
+inline hanabi::lava_gpu::Stats lava_gpu_stats() {
+    return hanabi::lava_gpu::stats();
+}
 
 // The backdrop inside `rect`, in one surface's palette and sampled in
 // window coordinates, so the geometry never restarts where a pane

@@ -47,6 +47,7 @@
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 #endif
 #include "../util/no_sigpipe.h"
+#include "../util/send_diag.h"
 #include <httplib.h>
 
 #include "../../vendor/nlohmann/json.hpp"
@@ -4451,12 +4452,14 @@ void AgentcloudClient::run_turn(const std::string& session_id,
     const auto& cfg = auth_.config();
     std::string auth_err;
     const auto token = auth_.get(&auth_err);
+    hanabi::send_diag::mark("auth");
     if (token.empty()) { sink.emit_error(auth_err); return; }
 
     const auto qOwned = std::make_shared<FrameQueue>();
     FrameQueue& q = *qOwned;
     const std::string url = ws_chat_url(cfg);
     ws_conn* conn = open_chat_socket(cfg, url, qOwned);
+    hanabi::send_diag::mark("dialed");
     if (conn == nullptr) { sink.emit_error("could not parse " + url); return; }
     struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
 
@@ -4471,7 +4474,9 @@ void AgentcloudClient::run_turn(const std::string& session_id,
         sink.emit_error("socket closed before attach was sent");
         return;
     }
+    hanabi::send_diag::mark("attach-sent");
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
+    hanabi::send_diag::mark("hello");
     if (hello.is_discarded()) {
         auth_.invalidate();
         sink.emit_error("no hello for " + session_id + " (" + q.why_closed() + ")");
@@ -4495,6 +4500,7 @@ void AgentcloudClient::run_turn(const std::string& session_id,
             sink.emit_error("socket closed before input was sent");
             return;
         }
+        hanabi::send_diag::mark("wire");
     } else {
         const MessagePost posted = post_message(session_id, message, apply, sink);
         if (!posted.accepted) {

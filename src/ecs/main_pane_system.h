@@ -141,8 +141,10 @@
 #include "../ui/slash_extras.h"
 #include "../ui/session_theme.h"
 #include "../util/switch_probe.h"
+#include "../util/send_diag.h"
 #include "../util/clipboard.h"
 #include "pointer_state_system.h"
+#include "activate_system.h"
 
 #include <afterhours/src/plugins/clipboard.h>
 
@@ -583,6 +585,236 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("file_drop_hover"));
         }
         render_message_menu(ctx, uiRoot, *app);
+    }
+
+    // What a submission becomes, decided in one place.
+    //
+    // This used to live at the top of render_composer, which put it two
+    // frames from the keystroke: the field submits during one frame's
+    // composer build, the next frame's composer routes it after that
+    // frame's transcript is already built, and the loader appends the
+    // bubble on the frame after that. SendRoutingSystem runs this
+    // before the loader instead, so the bubble is in the transcript
+    // the same frame builds. The composer still calls it for a
+    // submission the early pass left alone -- a slash command is the
+    // composer's own business, and it comes back here as `slash`.
+    struct RoutedSubmission {
+        std::optional<AppComponent::ComposerSubmission> slash;
+        // The field this send empties, or hands a stashed draft back to.
+        std::optional<std::pair<api::OutgoingTarget, std::string>> field;
+    };
+    static RoutedSubmission route_submission(
+        AppComponent& app, AppComponent::ComposerSubmission submitted) {
+        RoutedSubmission out;
+        const api::OutgoingTarget target = submitted.message.target;
+        const int paneIndex = app.clamp_pane(target.pane_index);
+        const Pane& owner = app.panes[static_cast<std::size_t>(paneIndex)];
+        const bool canSend = app.client && app.client->supports_send();
+        const bool canStream = app.client && app.client->supports_stream();
+        const ecs::model::Brake submittedBrake = ecs::model::brake_for(
+            target.session_id, app.find_summary(target.session_id),
+            owner.openSession &&
+                    owner.openSession->summary.id == target.session_id
+                ? &*owner.openSession
+                : nullptr);
+        // A CREATE ALREADY IN FLIGHT REFUSES A SECOND ONE. Send is
+        // disabled while one runs, but Enter reached this router anyway,
+        // and the loader only guards `!kickoffPending` -- so the second
+        // request sat in requestKickoff and fired the moment the first
+        // finished. Two presses, two conversations. The text is handed
+        // back rather than swallowed, and the reason is said out loud.
+        const bool createInFlight =
+            target.session_id.empty() && app.kickoffPending;
+        if (createInFlight) {
+            staged_state(target).replyDraft = submitted.message.text;
+            app.composerRestore.target = target;
+            app.composerRestore.notice =
+                "Still starting this conversation \xe2\x80\x94 nothing is "
+                "sent until it exists.";
+            app.composerRestore.offerRetry = false;
+            app.composerRestore.adopted = false;
+        } else if (!submittedBrake.refuses_input &&
+            (submitted.chord != AppComponent::SendChord::None ||
+             hanabi::enter_sends(Settings::get().get_send_key(),
+                                 submitted.withCmd))) {
+            submitted.message.apply = hanabi::send_chords::boundary(
+                hanabi::send_chords::mode_from_key(Settings::get().get_apply_mode()),
+                submitted.chord, !target.session_id.empty() && running_for(app, target),
+                Settings::get().get_send_chords(),
+                staged_state(target).editingQueued != 0);
+            if (submitted.message.text.empty() && submitted.message.attachments.empty()) {
+                // Return on an empty box delivers the queue.
+                if (!target.session_id.empty() && owner.openSession &&
+                    !owner.openSession->queue.empty()) {
+                    app.requestInterruptId = target.session_id;
+                    app.requestInterruptPane = paneIndex;
+                }
+            } else if ((staged_state(target).editingQueued == 0 && staged_state(target).slashArmed &&
+                 hanabi::slash::is_command_text(submitted.message.text) &&
+                 !hanabi::slash::sends_as_text(submitted.message.text, app.slashMenuOpen)) ||
+                (app.mentionMenuOpen && app.mentionMenuPane == paneIndex &&
+                 hanabi::mention::span_start(submitted.message.text))) {
+                out.slash = std::move(submitted);
+            } else if (model::PaneState& qs = staged_state(target);
+                       qs.editingQueued != 0 && app.held_edit(target.session_id) != nullptr) {
+                // Return puts the edit back on the queue.
+                const std::string text = submitted.message.text;
+                const std::string stashed = qs.stashedDraft;
+                qs.editingQueued = 0;
+                qs.walkIndex = 0;
+                close_queued_edit(app, target, text, true);
+                qs.replyDraft = stashed;
+                out.field = {{target, stashed}};
+                app.raise_toast("Queued message updated", std::string(),
+                                AppComponent::ToastUndo::None);
+            } else if (canStream || canSend) {
+                remember_composer_snapshot(submitted.message);
+                consume_composer_snapshot(submitted.message);
+                if (target.session_id.empty()) {
+                    Pane& launching = app.panes[static_cast<std::size_t>(paneIndex)];
+                    if (launching.nextAutocompactPct > 0 && submitted.message.launch.autocompactPct == 0)
+                        submitted.message.launch.autocompactPct = launching.nextAutocompactPct;
+                    launching.nextAutocompactPct = 0;
+                    if (!app.slashTitle.empty()) {
+                        app.newThreadName = app.slashTitle;
+                        app.slashTitle.clear();
+                    }
+                    app.request_kickoff(std::move(submitted.message));
+                } else {
+                    dispatch_message(app, std::move(submitted.message));
+                }
+                hanabi::send_diag::mark("routed");
+                out.field = {{target, std::string()}};
+            }
+        }
+        return out;
+    }
+
+    // Empty (or refill) the field a send came from, by entity. The
+    // widget owns its storage, so the draft alone isn't the field.
+    static void set_composer_field(AppComponent& app,
+                                   const api::OutgoingTarget& target,
+                                   const std::string& text) {
+        staged_state(target).replyDraft = text;
+        const int pane = app.clamp_pane(target.pane_index);
+        if (pane < 0 ||
+            pane >= static_cast<int>(app.composerFieldEntities.size()))
+            return;
+        auto ent = afterhours::ui::UICollectionHolder::getEntityForID(
+            static_cast<afterhours::EntityID>(
+                app.composerFieldEntities[static_cast<std::size_t>(pane)]));
+        if (!ent.valid() ||
+            !ent->has<afterhours::text_input::HasTextAreaState>())
+            return;
+        auto& st = ent->get<afterhours::text_input::HasTextAreaState>();
+        st.storage.clear();
+        st.storage.insert(0, text);
+        st.cursor_position = text.size();
+        st.clear_selection();
+    }
+
+    // Return, read before anything builds.
+    //
+    // The field still owns editing, and this only takes the keystroke
+    // when Return is the whole of the frame's keyboard input -- a
+    // character, a Backspace or a paste riding in the same frame means
+    // the field hasn't applied it yet, so the send goes the old way
+    // and loses nothing. Menus keep Return too: a slash or mention
+    // popover is choosing, not sending.
+    static void route_early_send(AppComponent& app, afterhours::EntityID focusId) {
+        app.enterConsumedBySend = false;
+        if (app.composerSubmit) {
+            auto routed = route_submission(
+                app, std::move(*app.composerSubmit));
+            app.composerSubmit = std::move(routed.slash);
+            if (routed.field)
+                set_composer_field(app, routed.field->first,
+                                   routed.field->second);
+            if (app.composerSubmit) return;
+        }
+        if (!hanabi::keys::pressed(hanabi::keys::kEnter) ||
+            hanabi::keys::shift_down() || app.slashMenuOpen ||
+            app.mentionMenuOpen)
+            return;
+        if (!hanabi::enter_sends(Settings::get().get_send_key(),
+                                 hanabi::keys::cmd_down()))
+            return;
+        if (!model::composer_holds_keyboard(app.keyboardClaim) ||
+            !caret_in_composer(focusId))
+            return;
+        // A menu, picker, sheet or ask can own Return while the caret
+        // is still sitting in the composer behind it. Only the ordinary
+        // list-cursor state leaves Return to the field.
+        const auto* strip = find_singleton<TabStripComponent>();
+        if (hanabi::activate::resolve(activate_surfaces(
+                app, strip != nullptr && strip->menuOpen)) !=
+            hanabi::activate::Intent::ListCursor)
+            return;
+        for (int key = 32; key < 340; ++key) {
+            if (key == hanabi::keys::kEnter) continue;
+            if (hanabi::keys::pressed(key)) return;
+        }
+        // Which composer has the caret, by the entities last frame's
+        // build filed.
+        int paneIndex = -1;
+        std::string text;
+        for (std::size_t i = 0; i < app.composerFieldEntities.size(); ++i) {
+            auto ent = afterhours::ui::UICollectionHolder::getEntityForID(
+                static_cast<afterhours::EntityID>(app.composerFieldEntities[i]));
+            if (!ent.valid() || !is_composer_field(**ent)) continue;
+            const auto& st =
+                ent->get<afterhours::text_input::HasTextAreaState>();
+            if (!st.is_focused || st.disabled || st.readonly) continue;
+            paneIndex = static_cast<int>(i);
+            text = st.text();
+            break;
+        }
+        if (paneIndex < 0) return;
+        while (!text.empty() &&
+               (text.back() == '\n' || text.back() == '\r' ||
+                text.back() == ' '))
+            text.pop_back();
+        const api::OutgoingTarget target = app.composer_target_for(paneIndex);
+        // A command is the composer's, not a message's.
+        auto& state = staged_state(target);
+        // The field and this target's draft agreed at the end of last
+        // frame's build. If they don't now, the pane changed threads
+        // or a seed is waiting, and only the build knows whose words
+        // these are.
+        {
+            std::string draft = state.replyDraft;
+            while (!draft.empty() &&
+                   (draft.back() == '\n' || draft.back() == '\r' ||
+                    draft.back() == ' '))
+                draft.pop_back();
+            if (!app.typedSeed.empty() || text != draft) return;
+        }
+        if (state.editingQueued == 0 && state.slashArmed &&
+            hanabi::slash::is_command_text(text) &&
+            !hanabi::slash::sends_as_text(text, app.slashMenuOpen))
+            return;
+        hanabi::send_diag::mark("enter");
+        AppComponent::ComposerSubmission submitted;
+        submitted.message =
+            snapshot_composer_message(app, std::move(text), target);
+        submitted.withCmd = hanabi::keys::cmd_down();
+        if (Settings::get().get_send_chords())
+            submitted.chord = hanabi::send_chords::classify(
+                hanabi::keys::cmd_or_ctrl_down(),
+                hanabi::keys::shift_down(),
+                hanabi::keys::option_down());
+        auto routed = route_submission(app, std::move(submitted));
+        if (routed.slash) {
+            app.composerSubmit = std::move(routed.slash);
+            return;
+        }
+        // The field will see Return later this frame and submit what
+        // it holds by then, which is nothing. Empty Return delivers
+        // the queue, so the listener has to know this one was spent.
+        app.enterConsumedBySend = true;
+        if (routed.field)
+            set_composer_field(app, routed.field->first,
+                               routed.field->second);
     }
 
   private:
@@ -7655,7 +7887,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (!message.attachments.empty()) state.attachmentNotice.clear();
         state.persistedReplyDraft.clear();
         state.persistedAttachments = state.attachments;
-        api::disk_cache::save_draft_state(
+        api::disk_cache::save_draft_state_async(
             model::persisted_reply_key(message.target.pane_index,
                                        message.target.draft_key),
             api::disk_cache::Draft{"", state.attachments});
@@ -9426,7 +9658,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const std::string id = reply
                                        ? app.pane().openSession->summary.id
                                        : std::string("__kickoff__");
-            api::disk_cache::save_draft_state(
+            api::disk_cache::save_draft_state_async(
                 model::persisted_reply_key(app.focusedPane, id),
                 api::disk_cache::Draft{state.replyDraft, attachments});
             state.persistedAttachments = attachments;
@@ -11477,7 +11709,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
 
         const bool canSend = app.client && app.client->supports_send();
-        const bool canStream = app.client && app.client->supports_stream();
         const auto outgoing = [&](const std::string& text) {
             return snapshot_composer_message(app, text, composerTarget);
         };
@@ -11520,94 +11751,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             (!app.splitOpen ||
              app.composerSubmit->message.target.pane_index == paneIndex);
         if (submissionIsMine) {
-            AppComponent::ComposerSubmission submitted =
-                std::move(*app.composerSubmit);
+            auto routed = route_submission(
+                app, std::move(*app.composerSubmit));
             app.composerSubmit.reset();
-            const api::OutgoingTarget& target = submitted.message.target;
-            const int paneIndex = app.clamp_pane(target.pane_index);
-            const Pane& owner = app.panes[static_cast<std::size_t>(paneIndex)];
-            const ecs::model::Brake submittedBrake = ecs::model::brake_for(
-                target.session_id, app.find_summary(target.session_id),
-                owner.openSession &&
-                        owner.openSession->summary.id == target.session_id
-                    ? &*owner.openSession
-                    : nullptr);
-            // A CREATE ALREADY IN FLIGHT REFUSES A SECOND ONE. Send is
-            // disabled while one runs, but Enter reached this router anyway,
-            // and the loader only guards `!kickoffPending` -- so the second
-            // request sat in requestKickoff and fired the moment the first
-            // finished. Two presses, two conversations. The text is handed
-            // back rather than swallowed, and the reason is said out loud.
-            const bool createInFlight =
-                target.session_id.empty() && app.kickoffPending;
-            if (createInFlight) {
-                // The refused text goes back to the slot it was typed in,
-                // which need not be the one being drawn: in a split the other
-                // pane's Enter lands here too.
-                staged_state(target).replyDraft = submitted.message.text;
-                app.composerRestore.target = target;
-                app.composerRestore.notice =
-                    "Still starting this conversation \xe2\x80\x94 nothing is "
-                    "sent until it exists.";
-                app.composerRestore.offerRetry = false;
-                app.composerRestore.adopted = false;
-            } else if (!submittedBrake.refuses_input &&
-                (submitted.chord != AppComponent::SendChord::None ||
-                 hanabi::enter_sends(Settings::get().get_send_key(),
-                                     submitted.withCmd))) {
-                submitted.message.apply = hanabi::send_chords::boundary(
-                    hanabi::send_chords::mode_from_key(Settings::get().get_apply_mode()),
-                    submitted.chord, !target.session_id.empty() && running_for(app, target),
-                    Settings::get().get_send_chords(),
-                    staged_state(target).editingQueued != 0);
-                if (submitted.message.text.empty() && submitted.message.attachments.empty()) {
-                    // Return on an empty box delivers the queue. That's the
-                    // bare interrupt "Deliver now" sends, and with nothing
-                    // held it's honestly nothing.
-                    if (!target.session_id.empty() && owner.openSession &&
-                        !owner.openSession->queue.empty()) {
-                        app.requestInterruptId = target.session_id;
-                        app.requestInterruptPane = paneIndex;
-                    }
-                } else if ((staged_state(target).editingQueued == 0 && staged_state(target).slashArmed &&
-                     hanabi::slash::is_command_text(submitted.message.text) &&
-                     !hanabi::slash::sends_as_text(submitted.message.text, app.slashMenuOpen)) ||
-                    (app.mentionMenuOpen && app.mentionMenuPane == paneIndex &&
-                     hanabi::mention::span_start(submitted.message.text))) {
-                    slashSubmit = std::move(submitted);
-                } else if (model::PaneState& qs = staged_state(target);
-                           qs.editingQueued != 0 && app.held_edit(target.session_id) != nullptr) {
-                    // Return puts the edit back on the queue. It was taken
-                    // off when editing opened, so nothing sent it meanwhile.
-                    const std::string text = submitted.message.text;
-                    const std::string stashed = qs.stashedDraft;
-                    qs.editingQueued = 0;
-                    qs.walkIndex = 0;
-                    close_queued_edit(app, target, text, true);
-                    if (target == composerTarget) restoreFieldAfterSubmit = stashed;
-                    else qs.replyDraft = stashed;
-                    app.raise_toast("Queued message updated", std::string(),
-                                    AppComponent::ToastUndo::None);
-                } else if (canStream || canSend) {
-                    remember_composer_snapshot(submitted.message);
-                    consume_composer_snapshot(submitted.message);
-                    if (target.session_id.empty()) {
-                        Pane& launching = app.panes[static_cast<std::size_t>(paneIndex)];
-                        if (launching.nextAutocompactPct > 0 && submitted.message.launch.autocompactPct == 0)
-                            submitted.message.launch.autocompactPct = launching.nextAutocompactPct;
-                        launching.nextAutocompactPct = 0;
-                        if (!app.slashTitle.empty()) {
-                            // /title named it; request_kickoff reads the
-                            // typed name field, so put it there first.
-                            app.newThreadName = app.slashTitle;
-                            app.slashTitle.clear();
-                        }
-                        app.request_kickoff(std::move(submitted.message));
-                    } else {
-                        dispatch_message(app, std::move(submitted.message));
-                    }
-                    clearFieldAfterSubmit = target == composerTarget;
-                }
+            slashSubmit = std::move(routed.slash);
+            if (routed.field && routed.field->first == composerTarget) {
+                if (routed.field->second.empty()) clearFieldAfterSubmit = true;
+                else restoreFieldAfterSubmit = routed.field->second;
             }
         }
         // "Sending" covers BOTH the synchronous reply in flight and a live
@@ -13270,6 +13420,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto composerFieldId = focusable_field(inputRes.ent());
         composerIdsLast_[static_cast<size_t>(paneIndex)] = {static_cast<long long>(composerFieldId),
                                                             static_cast<long long>(inputRes.ent().id)};
+        if (app.composerFieldEntities.size() <= static_cast<std::size_t>(paneIndex))
+            app.composerFieldEntities.resize(static_cast<std::size_t>(paneIndex) + 1, -1);
+        app.composerFieldEntities[static_cast<std::size_t>(paneIndex)] =
+            static_cast<long long>(inputRes.ent().id);
         const bool composerFocused =
             inputRes.ent().has<afterhours::text_input::HasTextAreaState>() &&
             inputRes.ent()
@@ -13917,7 +14071,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             auto& targetState = staged_state(target);
             targetState.replyDraft = text;
             targetState.persistedReplyDraft = text;
-            api::disk_cache::save_draft_state(
+            api::disk_cache::save_draft_state_async(
                 model::persisted_reply_key(target.pane_index,
                                            target.draft_key),
                 api::disk_cache::Draft{text, targetState.attachments});
@@ -14482,6 +14636,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // for the widget's life and the pane's thread changes under
                 // it, so the target is resolved at the moment of the send.
                 [appPtr = &app, paneIndex](Entity& e) {
+                    if (appPtr->enterConsumedBySend) {
+                        appPtr->enterConsumedBySend = false;
+                        return;
+                    }
+                    hanabi::send_diag::mark("enter");
                     // Read the CURRENT field text off the input state (the most
                     // up-to-date value, incl. the char typed just before Enter).
                     std::string text;
@@ -14940,7 +15099,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (!draftKey.empty() &&
             (replyDraft != composerState.persistedReplyDraft ||
              composerState.attachments != composerState.persistedAttachments)) {
-            api::disk_cache::save_draft_state(
+            api::disk_cache::save_draft_state_async(
                 persistedDraftKey,
                 api::disk_cache::Draft{replyDraft, composerState.attachments});
             composerState.persistedReplyDraft = replyDraft;
@@ -23421,6 +23580,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
+};
+
+// Return and any standing submission, before the loader. The loader
+// appends the reader's bubble and starts the worker later in this same
+// frame, and the transcript built after that already holds both.
+struct SendRoutingSystem : afterhours::System<UIContext<InputAction>> {
+    void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
+        auto* app = find_singleton<AppComponent>();
+        if (app != nullptr) MainPaneSystem::route_early_send(*app, ctx.focus_id);
+    }
 };
 
 }  // namespace ecs

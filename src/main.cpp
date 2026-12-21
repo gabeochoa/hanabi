@@ -687,6 +687,7 @@ static void setup_app_state() {
 // windowed and headless (screenshot) paths so both render identically.
 static void build_systems(afterhours::SystemManager& sm) {
     using namespace afterhours;
+    hanabi::gfx::pre_frame_hook() = &ecs::render_backdrop_gpu_pass;
 
     // CRITICAL: populate the InputCollector each frame. add_singleton_components
     // (preload) only ADDS the collector component; the InputSystem that FILLS it
@@ -721,6 +722,7 @@ static void build_systems(afterhours::SystemManager& sm) {
 
     // Data + layout must run before UI-creating systems.
     sm.register_update_system(ecs::make_tab_flow_system());
+    sm.register_update_system(ecs::make_send_routing_system());
     sm.register_update_system(ecs::make_loader_system());
     sm.register_update_system(ecs::make_artifact_fetch_system());
     sm.register_update_system(ecs::make_memory_system());
@@ -796,6 +798,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     // for the scripts' `dump_last_press`.
     sm.register_update_system(hanabi::e2e_unit::make_click_observer_system());
 #endif
+    sm.register_update_system(ecs::make_scroll_snap_system());
     sm.register_update_system(ecs::make_pointer_state_system());
     sm.register_update_system(
         ecs::make_scrollbar_occlusion_system());
@@ -1848,6 +1851,7 @@ static void app_frame_body() {
     metal_live_resize_frame_begin();
     hanabi::resize_drive::frame_begin();
     const unsigned long long frameCpu0 = hanabi::prof::cpu_nanos();
+    hanabi::gfx::run_pre_frame();
     afterhours::graphics::begin_drawing();
     hanabi::resize_drive::phase(0);
     afterhours::graphics::clear_background(theme::window_bg());

@@ -18,6 +18,7 @@
 #include "text_edit_chords_system.h"
 #include "attachment_intake_system.h"
 #include "scrollbar_occlusion_system.h"
+#include "scroll_snap_system.h"
 #include "pointer_state_system.h"
 #include "tooltip_system.h"
 #include "widget_retire_system.h"
@@ -71,6 +72,10 @@ std::unique_ptr<afterhours::SystemBase> make_scrollbar_occlusion_reset_system() 
 
 std::unique_ptr<afterhours::SystemBase> make_scrollbar_occlusion_system() {
     return std::make_unique<ScrollbarOcclusionSystem>();
+}
+
+std::unique_ptr<afterhours::SystemBase> make_scroll_snap_system() {
+    return std::make_unique<ScrollSnapSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_pointer_state_system() {
