@@ -2166,6 +2166,20 @@ the widget tree, which is a real design question and a much bigger one than
 this. Within an element covers grabbing a value, a path, or a sentence, which is
 the thing people actually do.
 
+**Update, 2026-12-20.** A globe before every web link made the missing
+geometry visible in one frame. The inline object is a priced box now, which
+is real progress and worth crediting, but underlines and link hits still
+re-derive their rectangles from the styled runs, face and size the label
+actually drew, because plain text can't price bold, the message face or the
+globe, and the scale is gone by the time a draw callback runs (#102). The old
+path put an underline a word away from its link once bold came back. A
+streaming caret needs the same answer at the other end of the line, after the
+last glyph of prose, a heading, a code line or a table cell.
+`src/ui/link_detect.h` and `src/ecs/main_pane_system.h` carry both
+reconstructions. One published text layout — lines, runs, byte ranges and
+rects, keyed to the label that drew them — would retire the pair, and find
+highlighting with them.
+
 ### #52 — Selection across elements needs a document order (deliberately not built)
 
 Filing this separately from #37 so it can be judged on its own, because it is
@@ -2623,6 +2637,34 @@ should.
   the other sokol events already are — a `files_dropped` callback on `Config`,
   or a `get_dropped_files()` the frame can poll. Everything underneath it is
   already written and shipping inside sokol_app.
+**Update, 2026-12-20 at cc889090: the flag exists, and a destination still
+doesn't.** `RunConfig::enable_file_drop` reaches `desc.enable_dragndrop`
+(`backends/sokol/backend.h:1393`), so the headline above is fixed. What it
+hands back is bare paths from `file_drop.h`, capped at eight files in the
+backend, with sokol registering the *window*. There's no point, so a drop
+can't go to the pane a person aimed at; no hover, so nothing can highlight;
+no declared types, so the app can't accept a file in order to explain why it
+won't take it; and no image data, so pixels dragged out of a browser have
+nowhere to land. Real cross-process drags measured the rest. Sokol's
+registered window doesn't swallow anything — AppKit hit-tests first and the
+content view won every drag — and the failures were in the app's own
+destination, which is the point: an app that has to write the destination
+gets to make these mistakes. Ours answered `None` at `draggingEntered:` when
+reading the files came back empty, and `None` there is final, because AppKit
+doesn't ask again. A lazy or promised source hasn't filled that promise in
+yet, so the types have to decide and `perform` is where the data must be
+real. Sources also differ in what they write behind a file-URL type, and
+reading one spelling staged nothing from a drop AppKit had delivered.
+
+What's wanted now is the destination rather than the flag:
+`file_drop::events()` carrying entered, moved, exited, performed and
+cancelled, each with the point in content space, the declared types and a
+count, and the performed event carrying paths or image bytes. `src/native_extras.mm`
+is still the whole implementation, `tests/unit/test_file_drop_bridge.mm`
+drives the real view classes, and the windowed smoke drags files in from
+another process because a bridge test can't see AppKit resolve a
+destination.
+
 ### #61 — A scripted test can assert a rect and a string, never a colour
 
 - **What I was trying to build.** Syntax colouring in fenced code blocks
@@ -9615,6 +9657,12 @@ CLASS: FOOTGUN
 
 ---
 
+**Update, 2026-12-20 at cc889090: the split is fixed.** `default_keymap`
+binds word operations to Option and line motion to Command, clipboard to
+Command alone, and Ctrl+A/E beside them. This entry stays as the record;
+#660 carries what's still missing from Cocoa, and #649 the defaults that
+don't claim their keys.
+
 # The rail, the transcript, and three gaps under both (2026-08-26, perf/post-merge)
 
 Found while bounding the transcript minimap's cost after `feat/event-model`
@@ -12340,6 +12388,21 @@ CLASS: MISSING
 
 ---
 
+**Update, 2026-12-20 at cc889090.** Shift is read now — `systems.h:2576` maps
+a vertical delta onto x when Shift is held and x is empty — and precise
+trackpad deltas carry their own speed, so #405's flag landed too. A plain
+vertical wheel over a horizontal-only view still moves nothing, the OS
+natural-scroll preference still isn't the library's to know (`invert_scroll`
+is a bool the app sets, beside a TODO saying so), and nobody owns the delta
+(#656). Hanabi's tab rails were the day's case: the rail subtracted the delta
+outright while every scroll view asked the OS preference, so with natural
+scrolling on, a swipe toward the off-screen tabs hit the clamp at zero and
+nothing moved, and a gentle trackpad swipe multiplied by a whole tab slot
+went past the far end. Both rails share `rail_wheel_px` in
+`src/ecs/tab_bar_system.h` now. A rail isn't a scroll view, which is why the
+axis policy can't simply move into `HasScrollView` and be done; the policy
+wants to be a function a hand-rolled surface can call.
+
 ### #447 — Drag groups start on press, with no click threshold or nested-control exclusion
 
 **What was wanted.** A tab should remain a click until the pointer moves, and a
@@ -13189,6 +13252,15 @@ CLASS: MISSING / PERFORMANCE
 
 ---
 
+**Update, 2026-12-20 at cc889090.** `frame_loop::request_frame()` exists, with
+an on-demand mode the sokol callback honours and events that request a frame
+for themselves, so the primitive above landed. It's one bool, though. There's
+no reason, no deadline and no cadence class, and on-demand is all or nothing:
+a host that needs immediate wakes for input, a periodic cadence for timers and
+continuous frames while something moves can't express any two of those at
+once, so Hanabi still runs its own policy in front of a continuous callback.
+#547 carries what that cost today.
+
 ### #543 — UI clear, emit, layout, input resolution, and draw are one indivisible frame
 
 **What was wanted.** Run cheap polling or input work without clearing and rebuilding the UI tree.
@@ -13278,6 +13350,24 @@ CLASS: MISSING / PERFORMANCE
 CLASS: MISSING / PERFORMANCE
 
 ---
+
+**Update, 2026-12-20 at cc889090, with the numbers.** The animated backdrop
+had no frame signal at all, so it rode the two-frames-a-second idle pulse
+while its texture stepped on a half-second clock. In the real windowed loop
+at 1709x1050 that presented 1.90 fps with a 508 ms median gap, and forcing
+every callback to render presented 111 fps with the texture still installing
+twice a second: the frames were never slow, and a fast frame showing a field
+that hasn't moved is still a slideshow. A sidebar fold had the same shape in
+miniature, sitting still for 501 ms and then jumping to 56% of its tween,
+because the only signal was the tween's own progress and the toggle flips
+after the layout system runs. Element spinners were a third instance, since
+nothing read their holders back. Each one is a system that knows it will
+change and has nowhere to say so. `next_frame_at`, or an activity a draw can
+declare with a cadence and a visibility condition, would have covered all
+three; instead `src/frame_activity_collect.h` enumerates them by hand and
+`docs/perf/BACKDROP.md` records what the enumeration bought. The other half
+is #543's: showing the field move means rebuilding and redrawing the whole
+UI sixty times a second, because there are no layers to composite.
 
 ### #548 — Frame `dt` measures display callbacks, not time between frames the app actually ran
 
@@ -14705,6 +14795,16 @@ CLASS: UI / WRONG
 
 CLASS: PLATFORM / MISSING
 
+**Update, 2026-12-20.** Two more surfaces met the same wall and neither one
+is a torn-off tab. Catch Up and Live Agents float over the work as panels
+drawn in the window, where the reference has nonactivating windows that join
+other apps' spaces, so they can't sit beside another app or stay up while
+the reader works elsewhere. The Companion's postures are likewise the ones
+one window can hold, and only the focused conversation's is drawn. A second
+window is the large ask; a nonactivating panel with its own UI root would
+cover a surprising amount of it, and it's worth saying which one an app
+actually needs first.
+
 ### #621 — the none backend's `font_has_glyph` and `is_font_loaded` answer false for EVERY face, so a headless run cannot ask what a face draws, and a coverage rule that is right headed reads as "nothing is covered"
 
 **Class:** GRAPHICS / WRONG (none backend; d1d7f0e. `backends/none/font_helper.h:70-71`: `inline bool is_font_loaded(const Font &) { return false; }` and `inline bool font_has_glyph(const Font, int) { return false; }`. The sokol backend answers from the cmap it records at load (`backends/sokol/font_helper.h:118`, the answer #48 asked for); the none backend, which every headless test run uses, answers the same call with a constant.)
@@ -14848,6 +14948,15 @@ CLASS: GRAPHICS / FIDELITY
 CLASS: GRAPHICS / MISSING
 
 <a id="gap-631"></a>
+
+**Update, 2026-12-20.** A picture standing in a message bubble hit this from
+the texture side. The texture path has no rounded clip either, so the draw
+lays the image down in horizontal slices and only the two radius bands pay
+for the chords, at a point a slice. That works because an image is one
+rectangle the app controls; it doesn't generalise to content, and the slices
+are visible to anybody who looks at 2x. `src/ui/inline_image.h` carries it.
+`with_clip_children` honouring the declared corners remains the fix, and a
+rounded texture draw would be a useful smaller one.
 
 ### #631 — one circular radius for every rounded corner: no continuous corners, and no per-corner radius, so a flush tab can't match the card on one side and the strip on the other
 
@@ -15085,6 +15194,15 @@ CLASS: UI / WRONG
 
 <a id="gap-645"></a>
 
+**Update, 2026-12-20.** The hint over an empty field turned out to need the
+same origin, and it was wrong at every window size but the suite's: a stated
+12px against a padding that's a share of the window put the caret inside the
+hint's first letter on a wide window, and the first keystroke shifted the
+text. The slash ghost had it too. Both ask the built field for its glyph
+origin now, which is one more caller for the single number this entry asks
+the widget to publish. Every composer instance also got a real-click script
+that day, and the probe grew byte-addressed mouse verbs to write them (#671).
+
 ### #645 — `is_idle_waiting` doesn't recognise `wait_frames`, so the library can't tell a host which frames nothing will read
 
 **Class:** E2E / PERF (cc889090. `plugins/e2e_testing/runner.h:710` answers true only when the previous command's name is `wait` and `wait_time_` is still positive. `wait_frames` is parsed into `wait_ticks` at line 252 and never touches either, so a script that waits the way Hanabi's scripts actually wait — 44,869 explicit frames across 663 scripts, essentially all of them `wait_frames` — reads as busy on every one.)
@@ -15116,6 +15234,13 @@ CLASS: E2E / PERF
 CLASS: E2E / PERF
 
 <a id="gap-647"></a>
+
+**Update, 2026-12-20.** The suite's own numbers after the runner work: a
+typical script renders about 26 of its 114 frames, because wait frames defer
+only the Metal pass, and the update is what's left. Raising the pool from
+eight jobs to twelve moved 47.4 s of runner wall to 46.0 s while the median
+script got 43% slower, which is what a shared GPU looks like. Dispatch is
+the floor, and it isn't a floor more parallelism goes under.
 
 ### #647 — there's no way to tear a world down and build another in the same process, so every script pays a fresh process, graphics context and font load
 
@@ -15194,3 +15319,323 @@ CLASS: BUILD / FOOTGUN
 **Cost of the workaround.** A precompiled header of about 190 MB per flag set, a serial step at the front of a clean build, and a rule somebody has to keep by hand — nothing goes into the prelude that a system doesn't already read, or units start rebuilding for edits they never saw. It also doesn't touch the backend, which is where most of an optimised unit's time is. The library's code is still inlined into every unit that draws, and the optimizer still works through it there.
 
 CLASS: BUILD / PERF
+
+<a id="gap-652"></a>
+
+### #652 — a frame that overruns sokol_gl loses everything drawn after the overrun, and nothing in the library says so
+
+**Class:** GRAPHICS / WRONG (cc889090. `backends/sokol/backend.h:279` fixes the immediate-mode buffers at 262,144 vertices and 65,536 commands. `end_drawing` at :957 calls `sgl_draw()` and commits without ever reading `sgl_error()`, and no draw path checks room first: `check_draw_batch_limit` in `low_level_draw.h:348` has no caller in the tree, its sokol arm only ends and reopens a primitive — which doesn't free the buffer, `sgl_draw` does — and its counter only sees vertices sent through `vertex2f`/`vertex3f`, while the UI's fills and fontstash glyphs write to sokol_gl directly.)
+
+**What happens.** One tall transcript label spent the whole vertex buffer (#653), and the window kept the early layers and lost both tab bars, both headers, both composer docks and the sibling pane, because they draw later. Nothing logged, nothing returned an error, and every geometry assertion still passed: as far as the app knows, each widget was built, laid out and painted. Which chrome survives is an accident of layer order, so the same content in a different arrangement loses a different half of the window. Raising the constants only moves the content size at which it happens.
+
+**What was wanted.** Two things, and the second matters more. `graphics::frame_draw_stats()` returning vertices, commands and the `sgl_error` flags for the frame just ended, with a warn-once in `end_drawing` so a consumer who never asks still learns. And a flush that actually flushes — the backend drawing what's queued and continuing in the same pass when a buffer fills, or at least `flush_draw_batch()` reaching `sgl_draw()` — so a big frame costs another submit instead of its tail. A run config field for the buffer sizes belongs beside them, the way the pool sizes already have theirs.
+
+**Hanabi reference.** `src/util/draw_budget.h` keeps the counts, `src/main.cpp` (`frame overran Sokol`) reads `sgl_error()` before presenting and says so once, and `src/ecs/e2e_commands.h` (`expect_presented`) fails a windowed gate on any overrun frame.
+
+**Cost of the workaround.** The app reaches past the library for sokol's own error call, and it can only report the loss after the frame is gone. Keeping every frame under the ceiling is still the app's job, one tall block at a time.
+
+CLASS: GRAPHICS / WRONG
+
+<a id="gap-653"></a>
+
+### #653 — a label that touches its clip draws every line it holds, because the renderer culls entities and never lines
+
+**Class:** UI / PERF (cc889090. Both draw paths compute the ancestor clip and use it only as a scissor — `plugins/ui/rendering.h:2331` and :3056 — then hand the label's own rect, not the clip, to `draw_text_in_rect` and `draw_runs_in_rect`. Those loops at :1343, :1514 and :3210 skip a line only when it falls past the label's own box, which for a label sized to its content never happens. The scroll view above it isn't an input to the question at all.)
+
+**What happens.** Scrolling a split through a mocked 1,500-line turn put a few thousand lines of one message into a window showing a few dozen. The scissor hid them, so the picture looked right until the vertices ran out and the rest of the frame vanished (#652). Short of that ceiling the cost is quieter and still real: a frame's text work follows the size of the largest message that touches the viewport rather than the size of the viewport, and no amount of list windowing above the label can fix the inside of one item. #619 is the same loops from the other side — a line half a pixel past its own box is dropped whole, while a thousand lines a screen past the clip are drawn.
+
+**What was wanted.** The draw functions taking the clip they already have: `draw_text_in_rect(..., std::optional<RectangleType> clip)`, with lines wholly above or below it skipped and the partially visible ones left to the scissor. The line pitch is uniform, so the visible span is arithmetic rather than a walk. Selection bands and inline objects need the same span, or a culled label will still paint its highlight.
+
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`kTallBlockLines`) gives blocks past 32 lines a host with one label per line, across user turns, rich prose, headings, raw source and compaction summaries, and the find bands, selection and underlines beside them skip what the window can't show.
+
+**Cost of the workaround.** Thousands of entities for one message, so the entity cull can do a job the text loop could do with two divisions, plus a threshold somebody has to keep right as panes multiply. Every consumer with a long document in a scroll view writes some version of this.
+
+CLASS: UI / PERF
+
+<a id="gap-654"></a>
+
+### #654 — a window zoom opened a second swapchain pass inside the first, because the resize draw's guard only knows about itself
+
+**Class:** GRAPHICS / WRONG (cc889090. `backends/sokol/window_macos.h` draws inside `windowDidResize:` when the window is in live resize or event tracking, and `drawing_for_resize()` stops that draw re-entering itself. It doesn't ask whether a display-link frame is already running. The backend knows — `g_pass_active` in `metal_state.h:66`, set at `backend.h:906` — but `begin_drawing` doesn't check it before `sg_begin_pass`, and the resize path doesn't read it either.)
+
+**What happens.** A double-click on the drag band called `[NSWindow zoom:]` from inside the tab-strip system, with the pass open. AppKit animates a zoom by pumping a nested run loop, so its display link stepped the window, `windowDidResize` fired, the library's same-step draw called `[MTKView draw]` straight back into the frame callback, and the nested frame tripped sokol's `!_sg.cur_pass.valid`. The app aborted on a double-click. Any synchronous AppKit operation that resizes will do it — a zoom, an animated `setFrame:`, a fullscreen transition — and headless tests never open a swapchain pass, which is how it shipped. The gate that now covers it aborts with the shipped assertion, exit 134, when the fix is reverted.
+
+**What was wanted.** The frame callback refusing a draw that arrives while a frame is running, whoever asked: the library owns that callback and already tracks the pass, so one check in `sokol_frame_cb` covers its own resize draw, an AppKit display and anything that comes later. Nothing is lost by refusing, since the resize stays recorded and the next callback draws the size the window actually has. A count of refusals belongs in the stats, because a refusal is a real nested draw and a log should be able to say one happened. `begin_drawing` should also fail loudly on a second pass rather than letting sokol assert.
+
+**Hanabi reference.** `src/sokol_impl.mm` (`metal_mark_frame_begin`) is the choke point the app owns, `src/main.cpp` refuses there and defers the zoom to the main queue, and `tests/ui/windowed_smoke_lava_zooms_folds_and_resizes.e2e` drives three real zooms with a fold and a corner drag.
+
+**Cost of the workaround.** Every sokol consumer who draws in a live resize needs the same guard in their own callback, and they'll find out the way Hanabi did. The deferral is also per call site: the next synchronous window operation somebody adds has to remember it.
+
+CLASS: GRAPHICS / WRONG
+
+<a id="gap-655"></a>
+
+### #655 — the backend records that a button went down and where the pointer is now, so a press during a slow frame is hit-tested where the hand ended up
+
+**Class:** INPUT / WRONG (cc889090. `InputState` at `backends/sokol/backend.h:361` holds `mouse_pressed[]`, `mouse_released[]` and one `mouse_x`/`mouse_y` pair. The event handler at :625 writes the edge's own coordinates into that pair, and the next move overwrites them, so by the time a frame reads the two facts they don't describe the same moment. Scroll has the same shape: deltas accumulate with no point, so a wheel that started over one pane is delivered wherever the pointer is when the frame runs.)
+
+**What happens.** #637's latch preserved the button levels and not the point each edge happened at. A tab press that landed during a slow frame was hit-tested hundreds of points from the tab, wherever the hand had already dragged to, so nothing recorded a candidate and the gesture dragged air before snapping back. The faster the person moves and the slower the frame, the worse it gets, which is exactly when dragging already feels worst. Scripted input can't show any of it, because an injected click holds the button across frames on purpose.
+
+**What was wanted.** Edges as a queue rather than flags beside a position: `input::pointer_edges()` handing back each transition with its button, its point, its modifiers and its time, with the UI presenting that point for the edge frame. That one queue closes #637 as well, since a tap between frames is just two entries in it. A scroll event should carry its point for the same reason.
+
+**Hanabi reference.** `src/sokol_impl.mm` (`metal_pointer_edges_install`) reads each event's own location from a local monitor, in sokol's own mapping, and `src/util/click_latch.h` (`ClickLatch`) presents that point for the edge frame, with the release judging the distance itself in case no held frame came between.
+
+**Cost of the workaround.** A second input path in Objective-C++ that has to exclude the resize edges and the traffic lights by hand, or it hands the UI clicks sokol never saw, and it exists on one platform. The mapping is copied from sokol verbatim, so it drifts the day sokol changes it.
+
+CLASS: INPUT / WRONG
+
+<a id="gap-656"></a>
+
+### #656 — nobody owns a wheel event, so every scroll view under the pointer moves and there's no chaining at a limit
+
+**Class:** INPUT / MISSING (cc889090. `get_mouse_wheel_move_v()` at `backends/sokol/backend.h:1318` returns the accumulated deltas and clears nothing; the harness's `consume_wheel()` marks the delta read for the frame boundary but hands the same value to every reader in the frame. `HandleScrollInput` at `plugins/ui/systems.h:2570` therefore moves each scroll view the pointer is inside, `text_area.h:342` reads the wheel again for its own field, and no system can say it took some or all of it. The text area's comment even says the wheel is consume-once and leaves a delta it can't use for the view enclosing it, which isn't true on either backend.)
+
+**What happens.** Nested views scroll together: a wheel over a wide table, a code block or a composer with a draft longer than its box also moves the transcript behind it, and when the inner view reaches its end there's no handoff to describe because the outer one was never waiting. Axes don't help once both views want the same one. Hanabi's tab rails hit the readable half of this today — reading the wheel unconditionally spent it for the views below in some harness orders, and Shift scrolled every pane's rail at once, so each rail now checks the pointer itself before it dares look.
+
+**What was wanted.** Wheel routing in the library, where the tree and the layer order are: the innermost scrollable under the pointer takes what it can use on each axis, the remainder chains outward, and `input::claim_wheel(delta)` lets a hand-rolled rail join the same bargain. Momentum should stay with the view that started the gesture, which needs a gesture identity the backend doesn't carry yet either.
+
+**Hanabi reference.** `src/ecs/tab_bar_system.h` (`rail_wheel_px`) gates on the rail under the pointer before reading, and `src/util/scroll_prefs.h` (`apply_scroll_prefs`) is where every library scroll view gets its direction and smoothing instead.
+
+**Cost of the workaround.** Pointer checks scattered at call sites, each one a guess about what the library's systems will do later in the same frame. Nested same-axis scrolling simply isn't offered where it would show.
+
+CLASS: INPUT / MISSING
+
+<a id="gap-657"></a>
+
+### #657 — a pinch arrives as a bare delta with no anchor, no phase and nobody installing the monitor
+
+**Class:** INPUT / MISSING (cc889090. `gestures_macos.h` does have magnification, so this isn't the absence it looks like from the app side. It's opt-in behind `AFTER_HOURS_ENABLE_MACOS_GESTURES` plus `-fblocks -framework AppKit`, nothing in `run()` calls `install_pinch_monitor()`, and the monitor keeps two atomics: an accumulated delta and a bool. It throws away `locationInWindow`, collapses began/changed/ended/cancelled into that bool, and doesn't say which window the gesture belongs to. `consume_pinch_delta()` drains on read, so exactly one reader per frame gets it and a second one reads zero with no way to tell that from stillness.)
+
+**What happens.** Zooming the pane under the fingers is the gesture a person expects, and the delta alone can't name that pane honestly. The current pointer position is close, until the accumulated delta spans a slow frame or the hand drifts across a pane boundary mid-gesture, and then the zoom anchors somewhere the fingers never were. A threshold with hysteresis — pinch past 0.30 to enter a zoom, back under 0.20 to leave — also needs the gesture's own start and cumulative scale, which a bool and a drained delta force every app to reconstruct and get subtly wrong at cancellation. Hanabi has the tokens filed and no pinch, partly because nothing announced the opt-in existed.
+
+**What was wanted.** `input::pinch()` returning the gesture rather than its residue — phase, anchor point in content space, cumulative magnification since it began, and the delta — installed by the macOS backend itself when it creates the window, with the e2e `pinch` command able to state a point and a phase. Smart magnify, rotate and swipe are the same monitor with more masks, and none of them exist today.
+
+**Hanabi reference.** None — no app-side workaround is implemented. `src/ui/design_tokens.h` (`kPinchThreshold`) files the reference's threshold and hysteresis with nothing reading them, and pane zoom stays a keyboard and menu command.
+
+**Cost of the workaround.** There isn't one worth having. An app-side monitor would duplicate the library's, fight it for the same events, and still leave the harness unable to drive a gesture at a point.
+
+CLASS: INPUT / MISSING
+
+<a id="gap-658"></a>
+
+### #658 — `text_area` overwrites the caller's padding and hard-codes its caret and selection, so a composer can't state its own geometry
+
+**Class:** UI / FOOTGUN (cc889090. `text_area.h` builds its field with `.with_padding(Padding{.top = h720(4), .bottom = h720(4), .left = w1280(6), .right = w1280(6)})` after inheriting the caller's config, so an explicit padding is discarded rather than honoured or refused. The single-line field learned this lesson — `component.h` reads `caller_set_padding` — and the multiline one didn't. Beside it, both widgets write the selection as `Color{70, 130, 220, 110}` and the caret as a 2px bar in the text colour, with no config or theme field for either.)
+
+**What happens.** The padding is a share of the window, so the composer's text column moves as the window does, and anything painted over an empty field has to go and ask where byte 0 landed. Hanabi's hint and slash ghost stated 12px, which agreed with the field only at the scripted suite's 1100 width; on a wide window the caret sat inside the hint's first letter and the first keystroke shifted the text, measured at `dx=-1.00` at 1728 and a size error of -3.87 once text zoom was in. Auto-grow carries a second lag of the same kind: it sizes the field from the previous frame's wrap, so the box around a field and the field itself only agree if the app reads the same stale count on purpose. The selection blue, meanwhile, is the same blue in every theme, including the ones where it isn't legible.
+
+**What was wanted.** The caller's padding honoured, with the window-share values as the default they already are. `with_caret(color, width)` and `with_selection_color(...)` on the config, or theme fields both widgets read. And a published result from the widget — glyph origin, line height, visual row count, the height it'll take — so an app drawing a hint, a ghost completion or a box around the field doesn't read private-by-convention state a frame late. #306 asked for the row count; the origin turned out to matter just as much.
+
+**Hanabi reference.** `src/ui/field_caret.h` (`area_glyph_origin_x`) recovers the origin from the built field, `src/ecs/main_pane_system.h` (`composer_field_pad`) resolves the widget's padding the way the widget will, and the same file keeps last frame's row count per pane so the box and the field can't disagree.
+
+**Cost of the workaround.** The app mirrors the widget's padding arithmetic and its staleness, and both copies break silently if upstream changes a constant. The scripts catch it at two window sizes, which is the only reason it's safe.
+
+CLASS: UI / FOOTGUN
+
+<a id="gap-659"></a>
+
+### #659 — a font family is a naming convention, so weights and italics are aliases the app has to plan, ladder and register itself
+
+**Class:** TEXT / MISSING (cc889090. `FontWeight` has five steps and `FontManager::resolve_weighted` at `plugins/ui/ui_core_components.h:560` looks up the exact string `<base>@semibold`, falling back to the base with a warn-once when nobody registered it. There's no nearest-weight rule, no numeric weight, no variable-font axis, and no slant anywhere: `TextSpan` carries text, colour, weight and an inline object, and a label names one base face. The sixteen-font cap in #577 is gone, which is what makes the app-side answer below possible at all.)
+
+**What happens.** Asking the mono face for semibold tool names drew regular, because there's no semibold mono file and the fallback is the base rather than the bold that does exist. A quote that should lean needed the machine's italic files registered as a family of their own, with its own aliases, so bold inside an italic line resolves against the semibold italic instead of falling upright mid-sentence — and a family without italics registers nothing, which becomes the signal the caller reads. Inline emphasis still can't lean at all, since a run has nowhere to say so, and inline code can't take the mono face. Every family also needs a full set of aliases registered before anything asks, or the first frame warns about a weight the app was about to provide.
+
+**What was wanted.** A family the manager knows about: `register_family(name, {Face{weight, italic, path}, ...})`, resolution to the nearest real face on both axes, and a query that says which face a request actually got, so a settings screen can report a fallback instead of inferring one. `TextSpan` wants an optional face and a slant beside its weight, with the wrap, selection and draw paths measuring each stretch in its own face. A variable font would then be one file with an axis rather than five files the app found by hand.
+
+**Hanabi reference.** `src/ui/font_plan.h` (`plan_aliases`) is the ladder as a pure, tested rule, `src/ui/font_system.cpp` registers every family and its italic base, and the same file loads the symbols and dingbats faces the fallback mesh needed somebody to load.
+
+**Cost of the workaround.** A font catalog, a ladder and an alias report in the app, all of it macOS-shaped, and it still can't put two faces in one line. The warn-once goes to a log, so a missing weight reads as a design choice until somebody compares captures.
+
+CLASS: TEXT / MISSING
+
+<a id="gap-660"></a>
+
+### #660 — the macOS text defaults split Option from Command now, and the rest of Cocoa isn't there
+
+**Class:** INPUT / MISSING (cc889090. #264's complaint is fixed and worth saying so: `default_keymap` at `plugins/ui/utilities.h:537` binds word operations to Option, line motion to Command and Ctrl+A/E, and clipboard to Command alone. What's left is a partial table written twice — `default_keymap` and `default_text_chord_table()` in `text_input/utils.h:613` carry the same chords in two shapes, one permissive through the action map and one exact on modifiers — with no document start or end, no page motion, no transpose, and most of Control unbound.)
+
+**What happens.** Ctrl+A selected all in Hanabi until today, which was our own Ctrl twins from when the harness couldn't hold Super, and removing them showed how much the app still has to state: Ctrl+B/F/H/D/W/U, Cmd+Delete, Ctrl+P/N inside a multiline field, and Cmd+Up/Down as the document ends, a chord the action set has no name for at all, so a system reads raw keys beside the widget. Naming an action without binding it also silently disables the library default for it. Hanabi uses that on purpose for the clipboard verbs, but nothing distinguishes a deliberate unbinding from a forgotten row, and the two tables can drift without any test noticing.
+
+**What was wanted.** One platform table both paths read, carrying the whole Cocoa set — document and page motion as named actions, the Control emacs chords, Cmd+Delete beside Ctrl+K — plus a way to say an action is deliberately unbound, and a report of which names the library will default for. #649 is the other half: a default that does fire should claim its key.
+
+**Hanabi reference.** `src/input_mapping.h` (`key_mapping`) writes the table out with the unbound names explained, and `src/ecs/text_edit_chords_system.h` owns the vertical chords the action set can't name.
+
+**Cost of the workaround.** Every macOS consumer re-derives a keymap Apple published decades ago, and the ones who take the default get an app that feels almost native in the places a person's fingers go first.
+
+CLASS: INPUT / MISSING
+
+<a id="gap-661"></a>
+
+### #661 — the layout overflow warning counts a margin twice, so a negative margin makes a child that fits look like it doesn't
+
+**Class:** UI / WRONG (cc889090. In `plugins/autolayout.h`, `cx` is the child's extent plus its total margin, and `child_end_x` is the position plus `cx`, so the margin is already inside the end. The test near :2080 then allows `sx + margin_x + tolerance`, a concession written for a `percent(1.0f)` child whose positive margin pushes it past the content box. With a negative margin the same term lowers the bar instead of raising it.)
+
+**What happens.** A child whose margin box ends at 98 in a 100-wide parent, carrying -7 on the left, is tested against 97 and warned about, although it's inside. Positive margins get the opposite error and larger than intended: the margin is forgiven twice, so real overflow up to twice the margin passes quietly. Overlapping avatars at -7 and a footer pulled -4 to meet its card's edge are ordinary design, and they're exactly the shapes that trip it. The warning is once per pair now, which fixed #53's flood, but a warning that's wrong in both directions teaches the same lesson as a flood did.
+
+**What was wanted.** The test stated on the box it means. If the question is whether the painted box leaves the parent, compare the extent without margin against the content box; if it's whether the flow overran, compare the margin box against the container with no margin term at all. Naming which one in the message would let a reader act on it, and a library test with a negative margin would hold it.
+
+**Hanabi reference.** `src/ecs/element_renderer.h` (`element_avatars`) overlaps faces by seven points and `src/ecs/main_pane_system.h` (`slash_footer`) pulls a footer to its card's edge; `scripts/bounds_gate.sh` measures resolved rects itself rather than trusting the log.
+
+**Cost of the workaround.** The app keeps its own containment audit and ignores the library's warning, which means a real overflow in a shape the audit doesn't cover has no signal left.
+
+CLASS: UI / WRONG
+
+<a id="gap-662"></a>
+
+### #662 — there's nowhere to put a native view in the tree, so a web page, a video or a terminal can't be a pane
+
+**Class:** PLATFORM / MISSING (cc889090. The backend owns one `MTKView` and exposes no host view, no window handle in public API, and no way to declare a rectangle somebody else paints. Render layers sort draws inside that one view, the tree is cleared and rebuilt each frame with its structure gone by the time app code runs (#74), and clipping is a scissor on the GPU rather than a shape another view could be masked to (#630). `pointer_is_owned_externally()` is a bool for a tracking menu, not a rect with focus.)
+
+**What happens.** Anything the platform already renders well — a web artifact, a PDF, a video, a terminal, a map — has to be reimplemented in immediate mode or sent to the browser. Hanabi's Companion grew real postures today, a side pane, a stage at three detents, full focus and an overlay, and every item in it is strings the app draws itself; the ones it can't draw honestly leave the window. An app that adds a subview anyway owns all of it alone: following a rect that's a frame stale on resize, hiding when a popover should cover it, because a subview is above the whole canvas and no render layer can get over it, taking focus and giving it back, scrolling with the pane, and being invisible to capture, the harness and accessibility.
+
+**What was wanted.** A native island as a node: `imm::native_view(ctx, ep, config, host)` where the library publishes the resolved rect, clip and visibility after layout, keeps the view's order against its own layers — at minimum by splitting the canvas or by telling the app when something covers it — routes focus in and out, and names it for the harness and the accessibility tree. The platform half can stay the app's; the rectangle, the order and the focus are the library's to know.
+
+**Hanabi reference.** None — no app-side workaround is implemented. `src/ecs/companion_container.h` routes what the app can't draw to the browser, and `src/ecs/artifact_viewer_system.h` hand-renders the rest.
+
+**Cost of the workaround.** Whole content kinds don't exist in the window, and the ones that do cost a renderer each. This was rejected in yesterday's pass for want of a claim the source supports; the Companion is what pinned it, since the postures now exist and the content still can't come in.
+
+CLASS: PLATFORM / MISSING
+
+<a id="gap-663"></a>
+
+### #663 — disabled is a meaning and a paint, coupled, so an app with its own tokens has to lie about one of them
+
+**Class:** UI / FOOTGUN (cc889090. `plugins/ui/rendering.h:1022` darkens disabled label text by half whatever colour the caller stated, while backgrounds go through `disabled_opacity` at 0.3 in `theme.h:495`. Neither number is per widget, they don't agree with each other, and there's no way to ask for the semantics — no activation, no focus, the right accessibility state — without the paint.)
+
+**What happens.** A disabled primary button in an element card took the reference's 35% fill and 55% label here and then lost another half in the library, so it vanished into its own fill. The fix was to stop telling the library the control is disabled and refuse the press in app code, which means the widget is focusable, hoverable and announced as live unless the app remembers to undo each of those too. Every design system with filed disabled opacities hits this, because the tokens are never 0.5 and 0.3.
+
+**What was wanted.** The state separated from its rendering: `with_disabled(true)` for behaviour, and disabled colours the caller can state — `with_disabled_background(...)`, `with_disabled_text_color(...)` — with the current darkening as the default when nobody does. One theme number would be better than two that disagree, even before the per-widget door exists.
+
+**Hanabi reference.** `src/ecs/element_renderer.h` (`applied once`) states the opacities and leaves the config enabled, refusing the press below it.
+
+**Cost of the workaround.** A control that looks disabled and isn't, which is the worst of the combinations for a keyboard or a screen reader. #636 came from the same neighbourhood: a disabled widget still wins hit testing.
+
+CLASS: UI / FOOTGUN
+
+<a id="gap-664"></a>
+
+### #664 — `segmented_control` only makes equal segments in one row, so real settings rows wrap their own
+
+**Class:** UI / MISSING (cc889090. `plugins/ui/imm_containers.h:495` forces a row with `with_no_wrap()`, gives every segment `expand()` so they all take the same width whatever their labels say, ellipsizes what doesn't fit, and paints the selection in `theme.surface` with `theme.font` over it. A caller can set the whole control's size and padding and nothing inside it: no track colour, no selection colour, no per-segment width or disabled segment, no hug.)
+
+**What happens.** Settings got the reference's grouped form today, and its controls are labels like "Space, Folder, Status, Origin, Node, None" in a pane that can be narrow. Equal segments ellipsize the long ones to pay for the short ones, and one row means a narrow pane either clips the control or squeezes it past reading. Hanabi measures each label, packs lines that fit, draws a track per line and puts the selection at the filed opacity, for every segmented row in Settings. It's #632's switch again in a second preset: the widget exists, and the size a caller asks for is a box the inside doesn't respect.
+
+**What was wanted.** A `SegmentedStyle` on the config beside the toggle's: track and selection colours, segment padding, hug or equal, and wrapping with the track following each line. Disabled segments belong in the same door. The tray navigation and accessibility the preset already has are the parts worth keeping, and they're what a hand-rolled row has to earn back.
+
+**Hanabi reference.** `src/ecs/settings_system.h` (`real_segmented`) measures, wraps and paints every segmented row, and `src/ecs/settings_system.h` (`real_switch`) is the 38x24 switch #632 describes, now in the grouped form.
+
+**Cost of the workaround.** Keyboard stepping reimplemented per control family, and no shared answer for what a selected segment looks like when the theme changes.
+
+CLASS: UI / MISSING
+
+<a id="gap-665"></a>
+
+### #665 — a script can only assert the settled state, so a one-frame jump passes every assertion written after a wait
+
+**Class:** TESTING / MISSING (cc889090. `assert_ui` and its neighbours retry until a rect matches or the budget runs out, which is right for "did it get there" and useless for "how did it get there". The runner has no variables, no mark, and no trace: nothing in `plugins/e2e_testing/` remembers a rect from an earlier frame or samples one across a window of frames.)
+
+**What happens.** The first character in a narrow composer stacked the dock and grew it 60pt, and the transcript followed a frame later. Both states are defensible on their own, so an assertion after a wait passed while a reader watched the window jump twice. The same blindness covers a glide that collapses into one step, a fold that sits still for half a second and then jumps halfway, and any pair of elements that should move in the same frame and don't. Those are the defects people describe as jank, and they're invisible to a suite that only reads destinations.
+
+**What was wanted.** Geometry across time in the runner: `mark_ui <label> <name>...` and `expect_ui_mark` reading the most recent build once, immediately, with no retry, plus a trace that samples a gap or a scroll offset every frame of a window and fails by count. A name that matches several panes needs an index, which #625 already asks for in another shape.
+
+**Hanabi reference.** `src/ecs/e2e_commands.h` (`HandleUiMarkCommands`) implements marks, `trace_ui_gap` and `trace_scroll`, and `tests/ui/a_narrow_composer_does_not_move_on_the_first_character.e2e` holds the dock, field, viewport and transcript foot still through a character and its clear.
+
+**Cost of the workaround.** The commands live in one app, against the collection directly, so they don't get the runner's scoping or ambiguity rules and every other consumer rediscovers the blindness first.
+
+CLASS: TESTING / MISSING
+
+<a id="gap-666"></a>
+
+### #666 — nothing can read back what the window actually presented
+
+**Class:** TESTING / MISSING (cc889090. `capture_screen_to_memory` on sokol warns and points at render textures, and `screenshot_presented` in the runner exists only as a callback the host supplies. The backend doesn't keep the drawable, doesn't clear `framebufferOnly`, and exposes neither a presented count nor the pixels, although it's the only party that knows when a frame reached the screen.)
+
+**What happens.** Two of today's defects were invisible to every other instrument. A frame that overran the vertex buffer left the tree, the layout and the draw calls all correct while the window showed half a shell (#652), and a live resize presented a size the window had already left while every rect matched (#635). An offscreen capture can't see either one, because it renders a fresh frame into a texture rather than reading the one a person got. Hanabi now gates scrolling to the top of a 1,500-line turn on ink in both tab strips, headers, docks and transcripts, read from the real drawable.
+
+**What was wanted.** The backend keeping the last presented drawable and offering `graphics::presented_pixels()` with its size and time, plus a presented count a script can wait on. The runner's existing `screenshot_presented` would then work without a host callback, which is presumably what it was for.
+
+**Hanabi reference.** `src/resize_drive.mm` (`service_drawable_pixels`) blits the drawable to a shared texture between frames, and `src/ecs/e2e_commands.h` (`expect_presented`) asserts ink and flat strips against it.
+
+**Cost of the workaround.** Metal code in the app that reaches for sokol's command queue and has to know the drawable is BGRA, plus a probe that every windowed gate has to install in the right order.
+
+CLASS: TESTING / MISSING
+
+<a id="gap-667"></a>
+
+### #667 — injected input never meets AppKit, so drags, menus and the real frame cadence stay outside the harness
+
+**Class:** TESTING / MISSING (cc889090. `input_injector.h` writes the state the UI reads, and `platform_test_input.h` only chooses between that state and the real backend. No command posts an OS event, begins a dragging session, or leaves the host's frame policy alone; #594 covers the live resize, and the same hole runs under every gesture the platform owns.)
+
+**What happens.** A script could drag a tab all day while a person couldn't, for three separate reasons found today. The harness lends a script full cadence, so a drag that only works while something else keeps frames coming looked fine. A posted mouse-down doesn't move the window server's cursor, and AppKit's drag manager follows that cursor, so a file drag begun that way sat wherever the person's hand happened to be. And a synthetic drop can't see AppKit resolve a destination, a source that writes its files lazily, an inactive window, or a frame loop that's gone quiet, which is the whole list of ways drops were actually failing.
+
+**What was wanted.** A native input driver in the macOS backend, behind the harness: press, drag and release through `CGEvent` at the HID tap, files dragged in from another process's window so AppKit builds the dragging info itself, and a switch that leaves the frame policy at its shipping cadence. It needs the Accessibility grant and a machine-wide cursor lock, and both of those are worth stating rather than discovering.
+
+**Hanabi reference.** `src/resize_drive.mm` drives the real drags, `src/ecs/e2e_commands.h` exposes them to scripts, and `src/main.cpp` (`HANABI_E2E_REAL_CADENCE`) keeps the shipping policy for the arms that need it.
+
+**Cost of the workaround.** Several hundred lines of platform test code in the app, and a gate that can't run beside anything else. Every consumer with a drag in it needs the same thing and will build a worse one first.
+
+CLASS: TESTING / MISSING
+
+<a id="gap-668"></a>
+
+### #668 — every texture gets a full mip chain on every update, including the ones that never minify
+
+**Class:** GRAPHICS / PERF (cc889090. `load_texture_from_pixels` at `backends/sokol/drawing_helpers.h:2085` always calls `build_mip_chain` and sets `num_mipmaps` from it, and `update_texture_rgba` rebuilds the chain on each update, as does the pending-update flush. The creation call takes a filter and a dynamic flag and nothing else, so there's no way to say a texture is drawn at or above its own size.)
+
+**What happens.** The backdrop is a low-resolution field the window stretches, rewritten in place every frame now that #618 is fixed. The upload costs 0.10 ms of frame CPU for the cheapest scene and 0.65 ms for the flock, most of it building mips for a texture that only ever magnifies, sixty times a second. It's small beside the field's own arithmetic and it's pure waste, in the one path a live texture takes.
+
+**What was wanted.** Texture options at creation — mips on or off, filter, wrap — remembered on the handle so updates honour them. A rect update also shouldn't rebuild levels the rect didn't touch.
+
+**Hanabi reference.** `src/ecs/shell_chrome.h` rewrites the field through `update_texture_rgba`, and `docs/perf/BACKDROP.md` carries the upload numbers beside the field table.
+
+**Cost of the workaround.** None available short of making the field smaller than the scene can afford, which trades picture quality for mips nobody samples.
+
+CLASS: GRAPHICS / PERF
+
+<a id="gap-669"></a>
+
+### #669 — the rounded-rectangle primitive takes a fraction, so a capsule is 1 and a 6pt corner is arithmetic at the call site
+
+**Class:** GRAPHICS / FOOTGUN (cc889090. `ComponentConfig` learned this: `with_corner_radius(px)` exists and `with_roundness` warns when a value looks like pixels. The draw primitive under it didn't. `draw_rectangle_rounded(rect, roundness, segments, color)` still takes a fraction of half the short side, and there's no radius spelling for the fill, the lines or the rotated form.)
+
+**What happens.** Anything drawn from a callback — which is anything the presets can't reach, #632 and #664 among them — converts by hand, and the conversion depends on a height that may not be the one in the rect. An element switch asked for 0.5 and drew a rectangle with soft corners where a capsule belongs, because a capsule is 1. Settings writes `6.0f/11.0f` for a segmented track, which is correct only while that track stays 22 points tall. Both shipped, because a wrong fraction still looks like a rounded rectangle.
+
+**What was wanted.** `draw_rectangle_rounded_radius(rect, radius_px, ...)` beside the fraction, or the radius as the primary spelling with the fraction kept for compatibility. Per-corner radii (#631) and a continuous curve belong in the same signature, since they're the same geometry.
+
+**Hanabi reference.** `src/ecs/settings_system.h` (`real_segmented`) does the division inline, and `src/ecs/element_renderer.h` carries the comment explaining that a capsule is 1 rather than a half.
+
+**Cost of the workaround.** Comments explaining a constant, at sites where the height is a token away from changing under them.
+
+CLASS: GRAPHICS / FOOTGUN
+
+<a id="gap-670"></a>
+
+### #670 — the canvas doesn't take the first press, so coming back from another app spends a click on activation
+
+**Class:** PLATFORM / FOOTGUN (cc889090. Nothing in the macOS backend answers `acceptsFirstMouse:`, and sokol's view doesn't either, so AppKit's default stands: a press on an inactive window activates it and goes no further. There's no run config field for it and no window hook to set it through.)
+
+**What happens.** A reader who came back from another app and went straight for a tab dragged nothing, however carefully they aimed, and the second attempt worked — the shape of bug people blame on themselves. It also hides from tests, since a scripted run is active throughout, and it only showed up once real drags ran against a real window at real cadence (#667).
+
+**What was wanted.** The backend answering yes for its own content view, or `accepts_first_mouse` on the run config for apps that would rather not. Window chrome of this kind — titlebar, transparency, first mouse, position — has no home in `RunConfig` at all today, and each piece arrives as its own surprise.
+
+**Hanabi reference.** `src/native_extras.mm` (`acceptsFirstMouse`) adds it in the same category that carries the file drop, for want of anywhere better.
+
+**Cost of the workaround.** One method, in a category on a view class the app doesn't own. That's the whole cost, and it's still not an API.
+
+CLASS: PLATFORM / FOOTGUN
+
+<a id="gap-671"></a>
+
+### #671 — a script can't say where the caret is, which end of a selection it's on, or select text with the mouse by byte
+
+**Class:** TESTING / MISSING (cc889090. `expect_input_selection` at `plugins/e2e_testing/ui_commands.h:1377` compares `selection_start()` and `selection_end()`, which are normalised, so a selection extended leftwards and one extended rightwards read the same. There's no caret assertion at all. Mouse commands take coordinates (#285), and a field's byte edges aren't coordinates a script can know, since they depend on the face, the inset and a padding that's a share of the window (#658).)
+
+**What happens.** The caret work today needed to prove that clicking the glyph edge before byte 5 of a run of narrow letters puts the caret on byte 5, that Shift+Left leaves the caret at the start, and that a drag selects the bytes it crossed. None of that was sayable. A normalised selection also can't catch the commonest editing bug, where a movement collapses a selection to the wrong end, because both ends were in the answer either way.
+
+**What was wanted.** `expect_input_caret <name> <byte> [anchor <byte>]`, and field-addressed mouse verbs — click, drag and double-click at a byte offset — resolving the point through the widget's own layout, the way `double_click_ui` already resolves a name to a point. A caret geometry probe belongs with them: the library has the draw capture, and "the caret sits on its line" shouldn't need an app to read raw draw calls.
+
+**Hanabi reference.** `src/ecs/caret_probe_commands.h` measures the caret against the glyphs the frame drew and carries the byte verbs, held by the composer, search and palette scripts.
+
+**Cost of the workaround.** A probe in the app that finds widgets by debug name, so a rename upstream returns silence rather than a build failure. #644 is why it exists.
+
+CLASS: TESTING / MISSING

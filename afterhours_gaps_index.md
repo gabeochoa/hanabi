@@ -1,16 +1,41 @@
 # afterhours gaps — index
 
-## For the maintainers: what blocks pixel parity today
+## For the maintainers: what blocks the shell today
 
 Hanabi mirrors an existing client, called the reference throughout these
 files. The shell is built — cards, tabs, backdrop, settings — so what's left
-isn't layout. It's a short list of things the library can't draw, each one
-visible in a side-by-side capture. This section is the whole ask; you
+isn't layout. Two of the items below blanked or aborted a real window on
+2026-12-20, which is why they now come before the things the library can't
+draw, each one visible in a side-by-side capture. This section is the whole ask; you
 shouldn't need the rest of the index to work from it. Every claim here was
 re-read in `vendor/afterhours` at `cc889090`, and the linked entry carries
 the file and line evidence plus what Hanabi does instead.
 
-1. **Colour emoji — [#627](afterhours_gaps.md#gap-627).** *Needs:* an emoji
+1. **A frame can lose its tail in silence —
+   [#652](afterhours_gaps.md#gap-652),
+   [#653](afterhours_gaps.md#gap-653).** *Needs:* a long message in a split,
+   with the chrome still on screen. *Why not:* a label that touches its clip
+   draws every line it holds, because the clip is only a scissor, and
+   `end_drawing` never reads `sgl_error()`, so one tall turn spent all
+   262,144 vertices and the tab bars, headers and docks that draw later
+   simply didn't appear. *Today:* blocks past 32 lines become thousands of
+   entities so the entity cull can do the text loop's job, and the app reads
+   sokol's error call itself. *Ask:* lines culled to the clip the renderer
+   already computed, frame draw stats with a warn-once, and a flush that
+   submits and continues rather than dropping the rest.
+
+2. **A zoom can open a pass inside a pass —
+   [#654](afterhours_gaps.md#gap-654).** *Needs:* a double-click on the drag
+   band. *Why not:* the live-resize draw's guard only stops it re-entering
+   itself, and `begin_drawing` doesn't check the pass flag the backend
+   already keeps, so AppKit's nested run loop called the frame callback back
+   with the swapchain open and sokol asserted. *Today:* the app refuses
+   nested draws in its own callback and defers the zoom, gated by a real
+   window that aborts with the fix reverted. *Ask:* that refusal in
+   `sokol_frame_cb`, with a count, since every consumer who draws in a live
+   resize has this crash waiting.
+
+3. **Colour emoji — [#627](afterhours_gaps.md#gap-627).** *Needs:* an emoji
    a person typed, drawn in colour, in messages, names and icons. *Why
    not:* outline fallback and the replacement glyph both work now, but
    loading goes through stb_truetype and a single R8 atlas, so there's no
@@ -22,7 +47,7 @@ the file and line evidence plus what Hanabi does instead.
    rasterises what the loaded faces lack. This is first because it's the
    only item where the screen shows different information.
 
-2. **User fragment shaders and their uniforms —
+4. **User fragment shaders and their uniforms —
    [#616](afterhours_gaps.md#gap-616),
    [#617](afterhours_gaps.md#gap-617).** *Needs:* the window backdrop as a
    fragment program, plus an in-app editor where a person writes one.
@@ -37,7 +62,7 @@ the file and line evidence plus what Hanabi does instead.
    vertex stage, the compiler's message on failure, and a uniform block as
    bytes.
 
-3. **Backdrop blur behind translucent cards —
+5. **Backdrop blur behind translucent cards —
    [#628](afterhours_gaps.md#gap-628).** *Needs:* glass — the backdrop
    blurred where a card, popover or composer capsule covers it, radius 1 to
    40. *Why not:* `BlurPass` exists and its kernel is fine, but a windowed
@@ -48,7 +73,7 @@ the file and line evidence plus what Hanabi does instead.
    which is the only party that knows the layer order and the clip; failing
    that, a readable windowed frame and the radius clamp lifted.
 
-4. **Corners: clip, curve and radius per corner —
+6. **Corners: clip, curve and radius per corner —
    [#630](afterhours_gaps.md#gap-630),
    [#631](afterhours_gaps.md#gap-631).** *Needs:* content clipped to a
    card's 13pt continuous corner, and a flush tab that's 13 on the outside
@@ -61,17 +86,22 @@ the file and line evidence plus what Hanabi does instead.
    `CornerRadii{tl, tr, br, bl}`, and a continuous-curve option in the
    geometry fills, borders and shadows already share.
 
-5. **A second window — [#620](afterhours_gaps.md#gap-620).** *Needs:* a tab
+7. **A second window — [#620](afterhours_gaps.md#gap-620).** *Needs:* a tab
    torn off into its own window, and tabs dragged between windows. *Why
    not:* one `sapp` window, process-global size, DPI, fontstash context and
    frame callbacks, and one entity collection and `UIContext` above it.
    *Today:* the layout document holds windows as values and keeps the ones
-   it can't draw unharmed, so an upstream fix won't force a rewrite here.
+   it can't draw unharmed, so an upstream fix won't force a rewrite here;
+   floating panels and the Companion are the postures one window can hold.
    *Ask:* per-window layer, drawable size, DPI and input queue hosting its
-   own UI root. It's the largest item here and the only whole feature
-   that's absent.
+   own UI root, and a nonactivating panel if that's the smaller first step.
+   It's the largest item here. Two neighbours belong with it:
+   [#662](afterhours_gaps.md#gap-662), nowhere to put a native view in the
+   tree, so a web page or a terminal can't be a pane, and #60, whose flag
+   landed while the drag destination didn't — bare paths, no point, no
+   hover, no types, so the app still writes AppKit's half itself.
 
-6. **Gaussian shadows — [#629](afterhours_gaps.md#gap-629).** *Needs:* the
+8. **Gaussian shadows — [#629](afterhours_gaps.md#gap-629).** *Needs:* the
    reference's shadow tokens passed through as numbers: blur 11 at 32% for
    a card, out to blur 70 for a hover plate. *Why not:* `with_soft_shadow`
    draws three to eight flat rectangles whose total spread is the number
@@ -81,10 +111,10 @@ the file and line evidence plus what Hanabi does instead.
    *Ask:* `Shadow{offset, blur_sigma, spread, color}`, cached as an alpha
    texture the way text effects already are.
 
-7. **Controls and shapes the presets can't reach —
+9. **Controls and shapes the presets can't reach —
    [#632](afterhours_gaps.md#gap-632),
    [#633](afterhours_gaps.md#gap-633),
-   [#634](afterhours_gaps.md#gap-634).** *Needs:* a 38x22 switch, a concave
+   [#634](afterhours_gaps.md#gap-634), [#664](afterhours_gaps.md#gap-664).** *Needs:* a 38x24 switch, segmented rows that wrap, a concave
    fillet where a tab meets its pane, and a 24pt hit box on a 20pt button.
    *Why not:* `toggle_switch` hard-codes a 52x28 track, its own grey and a
    white knob, so a smaller box is one the track overflows; splines stroke
@@ -95,7 +125,7 @@ the file and line evidence plus what Hanabi does instead.
    config, `Path` with filled and stroked (dashed) verbs plus render
    commands, and `with_hit_expand`.
 
-8. **Per-frame allocations — [#622](afterhours_gaps.md#gap-622), with [#613](afterhours_gaps.md#gap-613)
+10. **Per-frame allocations — [#622](afterhours_gaps.md#gap-622), with [#613](afterhours_gaps.md#gap-613)
    still live under it.** *Needs:* an idle frame that doesn't allocate for
    every label. *Why not:* `contains_arabic` heap-decodes a label to learn
    it isn't Arabic, `build_tab_order` builds a `std::set` of the whole tree
@@ -105,21 +135,50 @@ the file and line evidence plus what Hanabi does instead.
    ceilings. *Ask:* an in-place byte scan, a frame stamp instead of a set,
    and an early return when the pseudo-locale mode is `None`.
 
-9. **Two small correctness items — [#619](afterhours_gaps.md#gap-619),
+11. **Small correctness items, most of them a condition — [#619](afterhours_gaps.md#gap-619),
    [#626](afterhours_gaps.md#gap-626).** A styled label's self-clip drops a
    whole line whose bottom falls half a pixel past its box, where clipping
    would have shaved a pixel; Hanabi's prose sites are safe now and every
    other tight label is a hazard an ink check has to catch one at a time.
    And same-step live-resize drawing has no opt-out, so the resize gate
-   can't plant the negative control that proves it can still go red. Both
-   asks are a condition and a switch.
+   can't plant the negative control that proves it can still go red.
+   [#661](afterhours_gaps.md#gap-661) counts a margin twice, so a negative
+   margin makes a child that fits look like it doesn't while real overflow
+   passes. [#663](afterhours_gaps.md#gap-663) couples disabled to its paint,
+   which makes an app with filed opacities lie about the state.
+   [#670](afterhours_gaps.md#gap-670) spends the first press on activation,
+   [#669](afterhours_gaps.md#gap-669) still takes a fraction where a radius
+   belongs, and [#668](afterhours_gaps.md#gap-668) rebuilds mips for a
+   texture that only magnifies, sixty times a second.
+
+12. **Input and the harness can't see the real window —
+    [#655](afterhours_gaps.md#gap-655),
+    [#656](afterhours_gaps.md#gap-656),
+    [#666](afterhours_gaps.md#gap-666),
+    [#667](afterhours_gaps.md#gap-667).** A press loses its point, nobody
+    owns a wheel event, a pinch has no anchor
+    ([#657](afterhours_gaps.md#gap-657)), and injected input never meets
+    AppKit, so drags, drops and the shipping frame cadence stay outside the
+    suite while nothing can read back what the window presented. Today's
+    two window defects were invisible to every other instrument for exactly
+    that reason. *Ask:* edges as a queue with points, wheel routing with
+    chaining, presented pixels from the backend, and a native input driver
+    behind the harness. [#665](afterhours_gaps.md#gap-665) and
+    [#671](afterhours_gaps.md#gap-671) are the script half: geometry across
+    time, and a caret a script can name.
 
 Texture updates aren't on this list. [#618](afterhours_gaps.md#gap-618) is
-fixed at `cc889090` — dynamic images, `update_texture_rgba`, mips — and
-Hanabi hasn't migrated its backdrop onto it yet. That's our work, not
-yours.
+fixed at `cc889090` — dynamic images, `update_texture_rgba`, mips — and the
+backdrop rewrites one texture in place at the display's cadence now. The
+2026-12-20 pass also found several older entries overtaken and said so in
+place rather than refiling them: the file-drop flag (#60), Shift on the
+wheel and precise deltas (#446, #405), `request_frame()` (#542), the
+Option/Command split (#264), and pinch itself, which exists as a bare delta
+nobody installs (#657). Occlusion-blind visible text, the caret origin and
+the harness's frame floor were already filed as #638, #644 and #645-#647,
+and each gained today's measurements instead of a second number.
 
-`afterhours_gaps.md` is about 15,000 lines and 307 parsed entries, written by dozens of
+`afterhours_gaps.md` is about 15,600 lines and 344 parsed entries, written by dozens of
 hands over several months. As a record it is good. As a work queue it is
 unusable: you cannot see what matters, what is one change, what is the same
 finding filed four times, and what has already been fixed under it.
@@ -145,10 +204,10 @@ that do not exist, and `make source-checks` runs it.
 
 | | |
 |---|---|
-| Numbered headings parsed by the reference checker | **307** (288 through #615, then #616–#634; the number 604 is unused) |
-| Distinct numeric gap numbers | **302** (283 through #615, then #616–#634; several numbers are used twice, #31 three times - §5) |
+| Numbered headings parsed by the reference checker | **344** (288 through #615, then #616–#671; the number 604 is unused) |
+| Distinct numeric gap numbers | **339** (283 through #615, then #616–#671; several numbers are used twice, #31 three times - §5) |
 | Plus the `AN-8`…`AN-12` animation sub-series | **5** |
-| **Rows in the triage table (§6)** | **322** rows, **322** unique identifiers - includes index-only ids with no detailed entry |
+| **Rows in the triage table (§6)** | **342** rows, **342** unique identifiers - includes index-only ids with no detailed entry |
 | Standalone live asks | not recounted; see §6 verdicts |
 | **Live with NO app-side workaround** (status pass 2026-10-02) | **6** — #36 #54 #92 #155 #212 #336, each judged not app-fixable (migration risk / library seam / vendor renderer / library-level); every other live row's status now names what Hanabi does instead (app workaround, proof patch, negative result, or perf finding) |
 | Live but subsumed into a family canonical | **56** (§3) |
@@ -1060,6 +1119,26 @@ correction narrows them rather than closing them.
 | 649 | A library default text chord doesn't claim its key, so the host's bare binding fires beside it and Cmd+Backspace eats a newline too | INPUT / FOOTGUN | HIGH | S | live - app names all four actions itself |
 | 650 | `imm::default_component_size` is a namespace-scope static, so each unit owns a copy and the first writer will be ignored elsewhere | BUILD / FOOTGUN | MED | XS | live - nobody writes it; the app checks its own headers for the same shape |
 | 651 | The shared floor a unit pays before its first line, priced by time-trace: 7.3 s of frontend for a file that draws nothing | BUILD / PERF | HIGH | L | live - app-maintained precompiled prelude, about 190 MB a flag set |
+| 652 | A frame that overruns sokol_gl loses everything drawn after it: `end_drawing` never reads `sgl_error()`, and the batch-limit check has no caller | GRAPHICS / WRONG | CRIT | S | live - app reads the error itself and gates presented pixels |
+| 653 | A label that touches its clip draws every line it holds, because the clip is only a scissor and the text loops test the label's own box | UI / PERF | CRIT | S | live - blocks past 32 lines become one label per line |
+| 654 | A window zoom opens a second pass inside the first: the resize draw's guard only knows about itself, and `begin_drawing` ignores the pass flag | GRAPHICS / WRONG | CRIT | XS | live - app refuses nested draws and defers the zoom |
+| 655 | The backend keeps button flags beside one pointer position, so a press during a slow frame is hit-tested where the hand ended up (extends #637) | INPUT / WRONG | HIGH | S | live - app monitor reads each event's own location |
+| 656 | Nobody owns a wheel event: every scroll view under the pointer moves, the text area reads it again, and there's no chaining at a limit | INPUT / MISSING | HIGH | M | live - pointer checks at call sites; nested same-axis scrolling isn't offered |
+| 657 | A pinch is a bare drained delta with no anchor, phase or window, behind an opt-in macro nobody installs | INPUT / MISSING | MED | S | live - tokens filed, no pinch |
+| 658 | `text_area` overwrites the caller's padding, hard-codes caret and selection colours, and publishes no glyph origin or row count | UI / FOOTGUN | HIGH | S | live - app mirrors the padding arithmetic and its staleness |
+| 659 | A font family is a naming convention: exact `@semibold` aliases, five steps, no nearest weight, no slant on a run | TEXT / MISSING | HIGH | M | live - app catalog, ladder and italic bases; inline code still isn't mono |
+| 660 | The Option/Command split landed (#264) and the rest of Cocoa didn't, in two tables that can drift | INPUT / MISSING | MED | S | live - app writes the keymap out and reads raw keys for vertical chords |
+| 661 | The overflow warning counts a margin twice, so a negative margin flags a child that fits and a positive one hides real overflow | UI / WRONG | MED | XS | live - app keeps its own containment audit |
+| 662 | There's nowhere to put a native view in the tree, so a web page, video or terminal can't be a pane | PLATFORM / MISSING | HIGH | L | live - what the app can't draw goes to the browser |
+| 663 | Disabled couples meaning to paint: label text darkens by half whatever the caller stated, backgrounds use another number | UI / FOOTGUN | MED | S | live - app leaves the control enabled and refuses the press |
+| 664 | `segmented_control` makes equal segments in one row and paints them itself, so settings rows measure and wrap their own | UI / MISSING | MED | S | live - hand-rolled track, wrapping and keyboard stepping |
+| 665 | Assertions retry to the settled state, with no marks or traces, so a one-frame jump passes | TESTING / MISSING | MED | S | live - app `mark_ui`, `trace_ui_gap`, `trace_scroll` |
+| 666 | Nothing reads back what the window presented: `capture_screen_to_memory` warns, and `screenshot_presented` needs a host callback | TESTING / MISSING | HIGH | S | live - app blits the drawable between frames |
+| 667 | Injected input never meets AppKit, so drags, drops, menus and the shipping cadence stay outside the harness (extends #594) | TESTING / MISSING | HIGH | M | live - CGEvent drags and a real-cadence switch in the app |
+| 668 | Every texture gets a full mip chain on creation and on every update, including one that only magnifies | GRAPHICS / PERF | MED | S | live - 0.65 ms a frame of mips nobody samples |
+| 669 | `draw_rectangle_rounded` takes a fraction where a radius belongs, so a capsule is 1 and a 6pt corner is inline arithmetic | GRAPHICS / FOOTGUN | LOW | XS | live - comments explaining constants |
+| 670 | The canvas doesn't take the first press, so returning from another app spends a click on activation | PLATFORM / FOOTGUN | MED | XS | live - one method in a category on sokol's view |
+| 671 | A script can't name the caret, the end of a selection it's on, or a byte to click in a field | TESTING / MISSING | MED | S | live - app caret probe reading draw calls |
 | 550–559 | Session-lifecycle audit: no new framework gaps; existing #112/#458 and #326/#420 apply | NOT A GAP | — | — | unassigned |
 ---
 
