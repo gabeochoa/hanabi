@@ -13,7 +13,10 @@ require_thread rmodel
 expect_text "Here is a warmer draft."
 
 # Fable was asked for; Opus answered. The chip says which, and that it moved.
-expect_text "Opus 4.8 (high, fell back)"
+# This thread has no effort pin, so the chip doesn't invent one from the
+# server's default -- "high" here would read as a choice somebody made, and
+# clearing a pin could never take it off the chip.
+assert_ui composer_model text="Opus 4.8 (fell back)"
 expect_no_text "Server default"
 expect_no_text "Fable 5"
 
@@ -21,7 +24,7 @@ expect_no_text "Fable 5"
 click_ui tab_rpinned
 wait_frames 12
 expect_text "Ported."
-expect_text "GPT-5.5"
+assert_ui composer_model text="GPT-5.5"
 expect_no_text "fell back"
 expect_no_text "Server default"
 
@@ -30,5 +33,5 @@ expect_no_text "Server default"
 # placeholder.
 click_ui tab_t2
 wait_frames 12
-expect_text "Opus 5"
+assert_ui composer_model text="Opus 5"
 expect_no_text "GPT-5.5"
