@@ -564,6 +564,26 @@ struct Settings {
     bool get_show_timestamps() const;
     void set_show_timestamps(bool on);  // auto-persists
 
+    // The marks a sidebar thread row may draw, one choice each. All on by
+    // default, which is the row as it has always read. Last updated used to
+    // ride show_timestamps, so a file written before the split gives the new
+    // key that key's answer rather than putting ages back on a list whose
+    // reader had turned times off. This Mac only; auto-persist.
+    bool get_mark_status() const;
+    void set_mark_status(bool on);
+    bool get_mark_pin() const;
+    void set_mark_pin(bool on);
+    bool get_mark_muted_bell() const;
+    void set_mark_muted_bell(bool on);
+    bool get_mark_archive() const;
+    void set_mark_archive(bool on);
+    bool get_mark_last_updated() const;
+    void set_mark_last_updated(bool on);
+    bool get_mark_subagent_total() const;
+    void set_mark_subagent_total(bool on);
+    bool get_mark_working_subagents() const;
+    void set_mark_working_subagents(bool on);
+
     // Agent replies without bubbles. Off fresh, the way the reference has
     // it; on, a reply takes the whole column as bare text.
     bool get_bare_replies() const;
@@ -884,6 +904,13 @@ struct Settings {
     int auto_archive_days_ = 5;
     bool notification_sound_ = true;
     bool show_timestamps_ = true;
+    bool mark_status_ = true;
+    bool mark_pin_ = true;
+    bool mark_muted_bell_ = true;
+    bool mark_archive_ = true;
+    bool mark_last_updated_ = true;
+    bool mark_subagent_total_ = true;
+    bool mark_working_subagents_ = true;
     bool bare_replies_ = false;
     bool find_newest_first_ = false;
     bool auto_name_threads_ = true;

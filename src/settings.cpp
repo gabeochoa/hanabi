@@ -175,6 +175,14 @@ bool Settings::load_save_file() {
         notification_sound_ =
             j.value("notification_sound", notification_sound_);
         show_timestamps_ = j.value("show_timestamps", show_timestamps_);
+        mark_status_ = j.value("mark_status", mark_status_);
+        mark_pin_ = j.value("mark_pin", mark_pin_);
+        mark_muted_bell_ = j.value("mark_muted_bell", mark_muted_bell_);
+        mark_archive_ = j.value("mark_archive", mark_archive_);
+        // Before the split the age rode show_timestamps; inherit it once.
+        mark_last_updated_ = j.value("mark_last_updated", show_timestamps_);
+        mark_subagent_total_ = j.value("mark_subagent_total", mark_subagent_total_);
+        mark_working_subagents_ = j.value("mark_working_subagents", mark_working_subagents_);
         bare_replies_ = j.value("bare_replies", bare_replies_);
         find_newest_first_ = j.value("find_newest_first", find_newest_first_);
         auto_name_threads_ = j.value("auto_name_threads", auto_name_threads_);
@@ -544,6 +552,13 @@ void Settings::write_save_file() {
     j["auto_archive_days"] = auto_archive_days_;
     j["notification_sound"] = notification_sound_;
     j["show_timestamps"] = show_timestamps_;
+    j["mark_status"] = mark_status_;
+    j["mark_pin"] = mark_pin_;
+    j["mark_muted_bell"] = mark_muted_bell_;
+    j["mark_archive"] = mark_archive_;
+    j["mark_last_updated"] = mark_last_updated_;
+    j["mark_subagent_total"] = mark_subagent_total_;
+    j["mark_working_subagents"] = mark_working_subagents_;
     j["bare_replies"] = bare_replies_;
     j["find_newest_first"] = find_newest_first_;
     j["auto_name_threads"] = auto_name_threads_;
@@ -1657,6 +1672,49 @@ bool Settings::get_show_timestamps() const { return show_timestamps_; }
 void Settings::set_show_timestamps(bool on) {
     if (on == show_timestamps_) return;
     show_timestamps_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_mark_status() const { return mark_status_; }
+void Settings::set_mark_status(bool on) {
+    if (on == mark_status_) return;
+    mark_status_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_pin() const { return mark_pin_; }
+void Settings::set_mark_pin(bool on) {
+    if (on == mark_pin_) return;
+    mark_pin_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_muted_bell() const { return mark_muted_bell_; }
+void Settings::set_mark_muted_bell(bool on) {
+    if (on == mark_muted_bell_) return;
+    mark_muted_bell_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_archive() const { return mark_archive_; }
+void Settings::set_mark_archive(bool on) {
+    if (on == mark_archive_) return;
+    mark_archive_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_last_updated() const { return mark_last_updated_; }
+void Settings::set_mark_last_updated(bool on) {
+    if (on == mark_last_updated_) return;
+    mark_last_updated_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_subagent_total() const { return mark_subagent_total_; }
+void Settings::set_mark_subagent_total(bool on) {
+    if (on == mark_subagent_total_) return;
+    mark_subagent_total_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_mark_working_subagents() const { return mark_working_subagents_; }
+void Settings::set_mark_working_subagents(bool on) {
+    if (on == mark_working_subagents_) return;
+    mark_working_subagents_ = on;
     if (auto_save_enabled) write_save_file();
 }
 

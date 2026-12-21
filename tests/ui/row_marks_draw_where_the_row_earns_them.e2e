@@ -1,0 +1,31 @@
+# The control arm for row_marks_off_...: the same settings file, with the
+# mark choices left at their defaults, earns every mark somewhere in this
+# walk. Without it the off script could pass on a fixture that never drew a
+# pin or an archive mark in the first place.
+#
+# Transcript timestamps are off here and the age is explicitly on, on
+# purpose. The age used to ride that key, so a row_age on this list is what
+# says the split is real rather than a second name for the same switch. A
+# file with no age key at all inherits the timestamps answer instead, which
+# test_settings covers.
+#
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark","muted":["t6"],"starred":["t1"],"archived":{"r4":true},"show_timestamps":false,"mark_last_updated":true}
+
+mouse_move 650 400
+wait_frames 12
+assert_any_ui row_glyph hidden=false
+assert_any_ui row_age hidden=false
+assert_any_ui row_subagent_count hidden=false
+assert_any_ui row_muted hidden=false
+expect_no_ui row_glyph_slot
+
+# A pin only shows outside the pinned section, where it isn't redundant.
+click_text "Blocked" under=sidebar
+wait_frames 10
+expect_text "stickers broke"
+assert_any_ui row_pin hidden=false
+
+click_text Archived
+wait_frames 10
+expect_text "oncall sweep finished"
+assert_any_ui row_archived_mark hidden=false

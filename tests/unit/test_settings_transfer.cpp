@@ -21,6 +21,9 @@ int main() {
     CHECK(st::export_path("/Users/x/Desktop/") == "/Users/x/Desktop/hanabi-settings.json");
     CHECK(st::is_allowed("theme") && st::is_allowed("sound_override") && st::is_allowed("session_theme"));
     CHECK(st::is_allowed("preview_tabs"));
+    for (const char* k : {"mark_status", "mark_pin", "mark_muted_bell", "mark_archive",
+                          "mark_last_updated", "mark_subagent_total", "mark_working_subagents"})
+        CHECK(st::is_allowed(k));
     for (const char* state : {"open_tabs", "active_tab", "last_session", "last_read", "read_seq", "archived", "muted",
                               "starred", "starred_turns", "window_width", "window_height", "split_open", "split_ratio",
                               "split_panes", "split_focused_pane", "sidebar_collapsed", "export_dir",
