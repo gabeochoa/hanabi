@@ -181,7 +181,7 @@ def seed():
                       {"command": "sed -n '40,96p' shaders/water.metal", "node": "laptop"},
                       ago(7099)),
             tool_result("tc1", "roughness = 0.08\nnormal_scale = 1.4", "success", ago(7095)),
-            txt("Roughness 0.18 with a gentler normal scale keeps the sparkle without the hard white sheet. The shoreline still needs a foam mask."),
+            txt("Roughness **0.18** with a gentler normal scale keeps the sparkle without the hard white sheet.\n\n```metal\nfloat roughness = 0.18;\nfloat normal_scale = 0.9;\nfloat foam = smoothstep(0.72, 0.95, shore_distance);\n```\n\nThe shoreline still needs a foam mask, but noon no longer blows out."),
         ]),
         msg("m3", "user", ago(660), [txt("That looks right. Try the foam next.")]),
     ]
@@ -190,14 +190,35 @@ def seed():
                      updated=ago(300), created=ago(50000),
                      workspace="Studio", workspace_id="ws-studio")
     SESSIONS[s2["id"]] = s2
+    turns = [
+        ("user", "The save file loads, but the inventory comes back empty after the version 6 migration."),
+        ("assistant", "That points at the migration rather than the loader. It probably builds a fresh save and copies only the fields it knows."),
+        ("user", "I added a test with an unknown field and it disappears too."),
+        ("assistant", """Keep unknown fields in a map, then merge them back before saving:
+
+```rust
+#[derive(Serialize, Deserialize)]
+struct Save {
+    version: u32,
+    inventory: Vec<Item>,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
+}
+```
+
+That preserves fields from newer builds instead of replacing them with defaults."""),
+        ("user", "The round-trip test passes now. Should the migration still fill in missing inventory?"),
+        ("assistant", "Only when the field is absent. An empty inventory is a real state, and treating it as missing is how the bug hid for so long."),
+    ]
+    # Earlier turns keep the thread long enough for pagination.
     long_msgs = []
-    for i in range(30):
+    for i in range(24):
         role = "user" if i % 2 == 0 else "assistant"
-        created = ago(50000 - i * 1500)
-        body = (f"[turn {i}] Version {i // 2 + 1} still drops the inventory. What changed?"
-                if role == "user" else
-                f"[turn {i}] The migration reads version {i // 2 + 1}, then writes defaults over the fields it didn't know.")
-        long_msgs.append(msg(f"lm{i}", role, created, [txt(body)]))
+        body = (f"Checking save version {i // 2 + 1} against the fixture."
+                if role == "assistant" else f"Does version {i // 2 + 1} round-trip?")
+        long_msgs.append(msg(f"lm{i}", role, ago(50000 - i * 1500), [txt(body)]))
+    for i, (role, body) in enumerate(turns):
+        long_msgs.append(msg(f"lm{24 + i}", role, ago(14000 - i * 1200), [txt(body)]))
     MESSAGES[s2["id"]] = long_msgs
 
     s3 = new_session("s-short1", "Coffee notes: espresso dial-in",
@@ -206,7 +227,7 @@ def seed():
     MESSAGES[s3["id"]] = [
         msg("s3m1", "user", ago(9000), [txt("18g in, 38g out in 24 seconds. It's bright but a little thin.")]),
         msg("s3m2", "assistant", ago(8900),
-            [txt("Grind one step finer and keep the yield. You're looking for about 28 seconds before the sweetness drops off.")]),
+            [txt("Grind one step finer and keep the yield. You're looking for about **28 seconds** before the sweetness drops off.\n\n| Shot | Time | Taste |\n|---|---:|---|\n| 18g to 38g | 24s | bright, thin |\n| 18g to 38g | 28s | sweet, round |\n| 18g to 36g | 31s | heavy, dry |")]),
     ]
 
     s4 = new_session("s-short2", "Plan the ridge hike",
@@ -216,7 +237,7 @@ def seed():
     MESSAGES[s4["id"]] = [
         msg("s4m1", "user", ago(4000), [txt("We have Saturday free and want a ridge walk under five hours.")]),
         msg("s4m2", "assistant", ago(3900),
-            [txt("Start at the north trailhead by 8:30. The loop is 11 km, water at the saddle, and a bailout down the forest road if weather turns.")]),
+            [txt("Start at the north trailhead by **8:30**.\n\n- 11 km loop, about 620 m of climbing\n- Water at the saddle, lunch on the ridge\n- Bailout down the forest road if weather turns\n\nBring a shell. The ridge is exposed for the middle hour.")]),
     ]
 
     s5 = new_session("s-running", "Rendering shader comparisons",
