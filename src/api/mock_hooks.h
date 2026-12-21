@@ -4,13 +4,20 @@
 //
 // main.cpp used to include mock_client.h whole -- 6,000 lines of fixture --
 // to install an RSS reader, release a held stream, and print two summaries
-// at exit. The fixture has to live somewhere, and it already does: config.cpp
-// compiles it because config.cpp is what constructs a MockClient. These are
-// the four questions the rest of the app actually asks it, answered there.
+// at exit, and config.cpp compiled it because config.cpp constructed a
+// MockClient. The fixture has its own unit now (mock_client.cpp). These are
+// the questions the rest of the app actually asks it, answered there.
 // Scripts still reach the mock through e2e_commands.h, which is test code and
 // can afford the header.
 
 #include <cstddef>
+#include <memory>
+
+namespace api {
+class Client;
+// The offline fixture, constructed in the unit that compiles it.
+std::unique_ptr<Client> make_mock_client();
+}  // namespace api
 
 namespace api::mock_hooks {
 

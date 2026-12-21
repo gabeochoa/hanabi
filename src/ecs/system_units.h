@@ -65,8 +65,10 @@ std::unique_ptr<afterhours::SystemBase> make_catalog_board_panels_system();
 // companion_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_companion_system();
 std::unique_ptr<afterhours::SystemBase> make_companion_container_system();
+// artifact_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_artifact_viewer_system();
 std::unique_ptr<afterhours::SystemBase> make_artifact_fetch_system();
+// memory_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_memory_system();
 // overlay_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_auth_system();
