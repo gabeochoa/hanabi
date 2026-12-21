@@ -515,6 +515,16 @@ inline void draw_grab(RectangleType gutter, bool row, bool dragging) {
                  theme::geometry::split::kGrabWidth * 0.5f, ink);
 }
 
+// One device pixel in drawn coordinates. A windowed run rasterises logical
+// points at the display's DPI and a headless one at its render scale, and
+// neither number is the other's: dpi_scale() answers 1 offscreen on purpose.
+inline float device_pixel() {
+    const float scale = std::max(
+        {1.0f, afterhours::graphics::metal_detail::dpi_scale(),
+         static_cast<float>(afterhours::graphics::render_scale())});
+    return 1.0f / scale;
+}
+
 // One outline on the focused panel, in its own stripe, at the silhouette's
 // radius. Drawn as four edges and four arcs' worth of short strokes,
 // because a rounded-lines primitive takes a roundness fraction this
