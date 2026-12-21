@@ -6,8 +6,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-LOCAL_TEST = ROOT / "scripts/test_agentcloud_local.sh"
-BINARY = ROOT / "output/tests/test_agentcloud_local"
+LOCAL_TEST = ROOT / "scripts/test_journal_local.sh"
+BINARY = ROOT / "output/tests/test_journal_local"
 
 
 def run_fixture(mutant: bool) -> subprocess.CompletedProcess[str]:
@@ -38,7 +38,7 @@ def main() -> None:
     parser.add_argument("--selftest", action="store_true")
     parser.parse_args()
     # The test executable's step is its own name (build.zig: `zig build
-    # test_agentcloud_local` builds and runs it; tests-build only builds).
+    # test_journal_local` builds and runs it; tests-build only builds).
     built = subprocess.run(
         ["zig", "build", "tests-build"],
         cwd=ROOT,

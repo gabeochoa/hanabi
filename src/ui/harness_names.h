@@ -1,6 +1,6 @@
 #pragma once
 
-// The harness a session runs on, as the wire spells it (agentcloud
+// The harness a session runs on, as the wire spells it (the journal backend
 // HarnessKind: native / claude_code / codex / muse_code) and as the reference
 // names it on screen (Vocabulary.swift HarnessKind.displayName). A token this
 // build does not know is shown as itself rather than guessed at.
@@ -11,7 +11,7 @@
 namespace hanabi::harness {
 
 inline std::string display_name(std::string_view token) {
-    if (token == "native") return "agentcloud";
+    if (token == "native") return "journal";
     if (token == "claude_code") return "Claude Code";
     if (token == "codex") return "Codex (tier)";
     if (token == "muse_code") return "Muse Code";

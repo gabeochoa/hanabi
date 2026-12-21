@@ -37,7 +37,7 @@ wait_frames 8
 expect_text "Export to Clipboard"
 click_ui row_menu_export_clipboard
 wait_frames 8
-expect_clipboard_escaped "# shard health table\n\n### **You**\n\nshow me the shard health table\n\n### **Agentcloud**\n\nHere is the current shard health.\n\n### **Element: Shard health** (pinned · std/Table · rev 2)\n\n```text\n| shard | status | lag |\n| A | ok | 0s |\n| B | ok | 1s |\n| C | ok | 0s |\n```\n\n### **Agentcloud**\n\nShard C recovered; the table above is updated in place.\n\n### **Element: std/Note**\n\n````text\nQuote the query as ```sql ... ``` in the doc; **these ticks and stars are literal** and <b>so is this</b>.\n````\n\n### **Agentcloud**\n\nNothing else needs you.\n\n### **Element: Run summary** (artifact art_9 · std/Card)\n\n```text\nRun summary\n```\n\n"
+expect_clipboard_escaped "# shard health table\n\n### **You**\n\nshow me the shard health table\n\n### **Assistant**\n\nHere is the current shard health.\n\n### **Element: Shard health** (pinned · std/Table · rev 2)\n\n```text\n| shard | status | lag |\n| A | ok | 0s |\n| B | ok | 1s |\n| C | ok | 0s |\n```\n\n### **Assistant**\n\nShard C recovered; the table above is updated in place.\n\n### **Element: std/Note**\n\n````text\nQuote the query as ```sql ... ``` in the doc; **these ticks and stars are literal** and <b>so is this</b>.\n````\n\n### **Assistant**\n\nNothing else needs you.\n\n### **Element: Run summary** (artifact art_9 · std/Card)\n\n```text\nRun summary\n```\n\n"
 
 # Copy Turn from a body line of the table -- the transcript no longer
 # prints the provenance, but the clipboard below still carries it whole:
@@ -50,7 +50,7 @@ wait_frames 6
 expect_text "Copy Turn"
 click_text "Copy Turn"
 wait_frames 6
-expect_clipboard_escaped "### **You**\n\nshow me the shard health table\n\n### **Agentcloud**\n\nHere is the current shard health.\n\n### **Element: Shard health** (pinned · std/Table · rev 2)\n\n```text\n| shard | status | lag |\n| A | ok | 0s |\n| B | ok | 1s |\n| C | ok | 0s |\n```\n\n### **Agentcloud**\n\nShard C recovered; the table above is updated in place.\n\n### **Element: std/Note**\n\n````text\nQuote the query as ```sql ... ``` in the doc; **these ticks and stars are literal** and <b>so is this</b>.\n````\n\n### **Agentcloud**\n\nNothing else needs you.\n\n### **Element: Run summary** (artifact art_9 · std/Card)\n\n```text\nRun summary\n```\n"
+expect_clipboard_escaped "### **You**\n\nshow me the shard health table\n\n### **Assistant**\n\nHere is the current shard health.\n\n### **Element: Shard health** (pinned · std/Table · rev 2)\n\n```text\n| shard | status | lag |\n| A | ok | 0s |\n| B | ok | 1s |\n| C | ok | 0s |\n```\n\n### **Assistant**\n\nShard C recovered; the table above is updated in place.\n\n### **Element: std/Note**\n\n````text\nQuote the query as ```sql ... ``` in the doc; **these ticks and stars are literal** and <b>so is this</b>.\n````\n\n### **Assistant**\n\nNothing else needs you.\n\n### **Element: Run summary** (artifact art_9 · std/Card)\n\n```text\nRun summary\n```\n"
 
 # Copy Message on the note copies its projection alone: the ticks, the
 # stars and the tag are bytes, not formatting, and nothing is added.

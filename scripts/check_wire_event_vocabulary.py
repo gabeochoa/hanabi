@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FIXTURE = ROOT / "tests/fixtures/agentcloud/session_event_types.txt"
-WIRE = ROOT / "src/api/agentcloud_client.cpp"
+FIXTURE = ROOT / "tests/fixtures/journal/session_event_types.txt"
+WIRE = ROOT / "src/api/journal_client.cpp"
 MOCK = ROOT / "src/api/mock_client.h"
 DEMO_TAG = "quota_ledger_rebalanced"
 TAG = re.compile(r"^[a-z][a-z0-9_.]*$")

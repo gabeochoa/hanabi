@@ -1,7 +1,7 @@
 #pragma once
 
 // The Companion's reads (the reference's CompanionDiff / CompanionTask):
-// a Phabricator diff and a task, over the agentcloud web app's /api/graphql
+// a Phabricator diff and a task, over the backend web app's /api/graphql
 // with the same credential as memory -- the queries are the reference's own.
 //
 //   diff:     title, status, repo, the latest visible version, its files
@@ -74,7 +74,7 @@ inline constexpr const char* kCommentsDoc =
 
 // The viewer's Sensitive-mode rollout gate, the same lookup the web client
 // makes before create (the reference's SensitiveModeGate). Advisory: the
-// orchestrator stays the admission authority.
+// journal server stays the admission authority.
 inline constexpr const char* kProjectDoc =
     "query HanabiCompanionProject($projectNumber: String!) { tasks_gsd_project(project_number: "
     "$projectNumber) { prefixed_number name description { rte_content_markdown } "
@@ -84,7 +84,7 @@ inline constexpr const char* kProjectDoc =
 inline constexpr std::size_t kProjectProseLimit = 16000;
 inline constexpr const char* kSensitiveGateDoc =
     "query HanabiSensitiveModeGate { viewer { sensitive_mode: "
-    "if_gk(gk: \"agentcloud_sensitive_mode_switch\") { __typename } } }";
+    "if_gk(gk: \"sensitive_mode_switch\") { __typename } } }";
 
 inline bool sensitive_gate_admits(const json& data) {
     if (!data.is_object() || !data.contains("viewer") || !data["viewer"].is_object()) return false;

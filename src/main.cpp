@@ -457,6 +457,7 @@ static void setup_app_state() {
         api::knots::runner_override() = api::knots::MockRunner::run;
 #endif
     app.trackerBaseUrl = cfg.tracker_base_url;  // empty => ids stay prose
+    app.codeBaseUrl = cfg.code_base_url;
     app.configuredContextBudget = cfg.context_budget_tokens;
     app.requestListRefresh = true;
 
@@ -2623,7 +2624,7 @@ static void apply_test_knobs(ecs::AppComponent* app) {
     }
 
     // Screenshot affordance: HANABI_CONTEXT_USAGE=<used>[,stale] stands in for
-    // the token accounting agentcloud sends on attach, so the composer's
+    // the token accounting the journal backend sends on attach, so the composer's
     // proportion bar and its stale marker can be captured and tested against
     // the mock. The DENOMINATOR is not here — that is the real config key
     // (HANABI_CONTEXT_BUDGET_TOKENS); this supplies only the counted numerator

@@ -371,7 +371,7 @@ the app's transcript footprint. Fixed: `close()` releases it.
 `session_index.h` said the caller adds them newest-first. `build_index`
 iterated `app.sessions` unmodified; `app.sessions` comes straight from the
 adapter; `MockClient::list_sessions` sorts, but `HttpClient::list_sessions` and
-`AgentcloudClient::list_sessions` push rows in wire order. The sidebar sorts
+`JournalClient::list_sessions` push rows in wire order. The sidebar sorts
 its own copy precisely because it cannot trust the incoming order — the
 codebase disproving its own comment.
 
@@ -453,7 +453,7 @@ is. #369 carries the repo's own figure for the unvirtualized path.
 because *"the http adapter folds a thinking block's text into the assistant
 text run, so nothing distinguishes it once it is stored"*. It does not:
 `http_client.cpp:189` sets `subtitle` from the block type,
-`agentcloud_client.cpp:511` sets `"thinking"` explicitly, and
+`journal_client.cpp:511` sets `"thinking"` explicitly, and
 `main_pane_system.h` tests exactly that in three places.
 `find_operators.h:26-28` already corrects itself and gives the real reason —
 a thinking row has no highlight path, so the operator could only ever answer

@@ -302,7 +302,7 @@ inline std::string age(std::int64_t created_unix, std::int64_t now) {
     return std::to_string(e / 86400) + "d ago";
 }
 
-// "agentcloud/puffin · feature · Gabe Ochoa · Created 3d ago", whichever parts
+// "example/client · feature · Gabe Ochoa · Created 3d ago", whichever parts
 // are known ("" when none).
 inline std::string footer(const Card& c, std::int64_t now) {
     std::vector<std::string> parts;

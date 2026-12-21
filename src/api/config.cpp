@@ -8,7 +8,7 @@
 #include "../../vendor/nlohmann/json.hpp"
 #include "backend_endpoints.h"
 #include "http_client.h"
-#include "agentcloud_client.h"
+#include "journal_client.h"
 #include "mock_hooks.h"
 
 namespace api {
@@ -66,6 +66,7 @@ void load_config_file(Config& c) {
     str("base_url", c.base_url);  // accept either spelling
     str("web_base_url", c.web_base_url);
     str("tracker_base_url", c.tracker_base_url);
+    str("code_base_url", c.code_base_url);
     str("token", c.token);
     str("sessions_path", c.sessions_path);
     str("messages_path", c.messages_path);
@@ -165,6 +166,7 @@ Config Config::from_env() {
     c.web_base_url = env_or("HANABI_WEB_BASE_URL", c.web_base_url);
     c.tracker_base_url =
         env_or("HANABI_TRACKER_BASE_URL", c.tracker_base_url);
+    c.code_base_url = env_or("HANABI_CODE_BASE_URL", c.code_base_url);
     c.token = env_or("HANABI_TOKEN", c.token);
     c.sessions_path = env_or("HANABI_SESSIONS_PATH", c.sessions_path);
     c.messages_path = env_or("HANABI_MESSAGES_PATH", c.messages_path);
@@ -296,12 +298,12 @@ Config Config::from_env() {
 }
 
 std::unique_ptr<Client> make_client(const Config& cfg) {
-    // agentcloud is opt-in by name AND has to be configured: its credential
+    // The journal backend is opt-in by name AND has to be configured: its credential
     // comes from a local proxy, so on a machine without one there is nothing
     // to fall forward to. Falling back to the mock beats failing at startup.
-    if (cfg.backend == "agentcloud") {
-        auto ac = std::make_unique<AgentcloudClient>(
-            agentcloud::auth_config_from_env());
+    if (cfg.backend == "journal") {
+        auto ac = std::make_unique<JournalClient>(
+            journal::auth_config_from_env());
         if (ac->ready()) return ac;
     }
     if (cfg.backend == "http" && cfg.http_ready())
@@ -320,7 +322,7 @@ std::unique_ptr<Client> make_endpoint_client(const BackendEndpoint& endpoint,
         cfg.web_base_url = endpoint.web_base_url;
         return std::make_unique<HttpClient>(cfg);
     }
-    return std::make_unique<AgentcloudClient>(endpoint.auth_config());
+    return std::make_unique<JournalClient>(endpoint.auth_config());
 }
 
 namespace {

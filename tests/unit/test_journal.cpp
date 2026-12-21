@@ -1,9 +1,9 @@
-// Unit tests for the agentcloud transport slice: query encoding and the
+// Unit tests for the journal transport slice: query encoding and the
 // env-driven config gate. No network — mint_token and the socket are covered
 // by running the real thing, not by a test that would need a proxy.
 //
 // percent_encode earns a test because it fails SILENTLY: the verifier is
-// `SERVICE_IDENTITY:<name>`, and an unescaped colon comes back as an HTTP 400
+// `service:<name>`, and an unescaped colon comes back as an HTTP 400
 // with an opaque body, which reads like an auth problem rather than a typo.
 #include <atomic>
 #include <chrono>
@@ -23,8 +23,8 @@
 
 #include <httplib.h>
 
-#include "../../src/api/agentcloud_auth.h"
-#include "../../src/api/agentcloud_client.h"
+#include "../../src/api/journal_auth.h"
+#include "../../src/api/journal_client.h"
 #include "../../src/api/attachments.h"
 #include "../../src/api/disk_cache.h"
 #include "../../src/api/wire_envelope.h"
@@ -46,24 +46,24 @@ static int g_failures = 0;
         }                                                           \
     } while (0)
 
-using api::agentcloud::auth_config_from_env;
-using api::agentcloud::percent_encode;
-using api::agentcloud::parse_sessions_reply;
-using api::agentcloud::parse_page_frames;
+using api::journal::auth_config_from_env;
+using api::journal::percent_encode;
+using api::journal::parse_sessions_reply;
+using api::journal::parse_page_frames;
 using api::Role;
-using api::agentcloud::classify_live_frame;
-using api::agentcloud::classify_live_frame_parsed;
-using api::agentcloud::fold_session_renamed;
+using api::journal::classify_live_frame;
+using api::journal::classify_live_frame_parsed;
+using api::journal::fold_session_renamed;
 using api::SessionSummary;
-using api::agentcloud::delta_from_accumulated;
-using LF = api::agentcloud::LiveFrame;
+using api::journal::delta_from_accumulated;
+using LF = api::journal::LiveFrame;
 using api::ThreadState;
 using api::ThreadTag;
 
 static void test_percent_encode_escapes_the_colon() {
     // The one that matters: the verifier's separator.
-    CHECK(percent_encode("SERVICE_IDENTITY:a.b.c") ==
-          "SERVICE_IDENTITY%3Aa.b.c");
+    CHECK(percent_encode("service:a.b.c") ==
+          "service%3Aa.b.c");
 }
 
 static void test_percent_encode_keeps_unreserved() {
@@ -81,9 +81,9 @@ static void test_percent_encode_escapes_the_rest() {
 }
 
 static void test_unconfigured_by_default() {
-    unsetenv("HANABI_AC_MINT_HOST");
-    unsetenv("HANABI_AC_VERIFIER");
-    unsetenv("HANABI_AC_HOST");
+    unsetenv("HANABI_JOURNAL_MINT_HOST");
+    unsetenv("HANABI_JOURNAL_VERIFIER");
+    unsetenv("HANABI_JOURNAL_HOST");
     const auto cfg = auth_config_from_env();
     // Nothing set means "run the mock", not "fail at startup" — this is what
     // keeps a machine with no proxy working out of the box.
@@ -94,30 +94,30 @@ static void test_unconfigured_by_default() {
 }
 
 static void test_configured_needs_all_three() {
-    setenv("HANABI_AC_MINT_HOST", "mint.example", 1);
+    setenv("HANABI_JOURNAL_MINT_HOST", "mint.example", 1);
     CHECK(!auth_config_from_env().configured());
-    setenv("HANABI_AC_VERIFIER", "SERVICE_IDENTITY:x", 1);
+    setenv("HANABI_JOURNAL_VERIFIER", "service:x", 1);
     CHECK(!auth_config_from_env().configured());
-    setenv("HANABI_AC_HOST", "orch.example", 1);
+    setenv("HANABI_JOURNAL_HOST", "journal.example", 1);
     CHECK(auth_config_from_env().configured());
 }
 
 static void test_bad_numbers_keep_the_default() {
-    setenv("HANABI_AC_PROXY_PORT", "not-a-port", 1);
+    setenv("HANABI_JOURNAL_PROXY_PORT", "not-a-port", 1);
     // A typo should not silently dial port 0.
     CHECK(auth_config_from_env().proxy_port == 10054);
-    setenv("HANABI_AC_PROXY_PORT", "0", 1);
+    setenv("HANABI_JOURNAL_PROXY_PORT", "0", 1);
     CHECK(auth_config_from_env().proxy_port == 10054);
-    setenv("HANABI_AC_PROXY_PORT", "9999", 1);
+    setenv("HANABI_JOURNAL_PROXY_PORT", "9999", 1);
     CHECK(auth_config_from_env().proxy_port == 9999);
-    unsetenv("HANABI_AC_PROXY_PORT");
+    unsetenv("HANABI_JOURNAL_PROXY_PORT");
 }
 
 static void test_empty_env_reads_as_unset() {
-    setenv("HANABI_AC_PROXY_HOST", "", 1);
+    setenv("HANABI_JOURNAL_PROXY_HOST", "", 1);
     // `FOO= ./hanabi` means "leave it alone", not "set it to nothing".
     CHECK(auth_config_from_env().proxy_host == "127.0.0.1");
-    unsetenv("HANABI_AC_PROXY_HOST");
+    unsetenv("HANABI_JOURNAL_PROXY_HOST");
 }
 
 
@@ -146,11 +146,11 @@ static void test_null_title_falls_back_and_does_not_throw() {
 // when it reads as the placeholder; the headline is the last rung.
 static void test_title_ladder_adopts_server_title() {
     const std::string reply = R"({"type":"sessions","sessions":[
-      {"session_id":"ph","title":"agentcloud session","last_seq":9,
+      {"session_id":"ph","title":"New session","last_seq":9,
        "status":{"state":"working","subject":"Counting invoices","headline":""}},
       {"session_id":"gen","title":"Invoice count for March","last_seq":8,
        "status":{"state":"working","subject":"Counting invoices","headline":""}},
-      {"session_id":"hum","title":"agentcloud session","title_is_human":true,"last_seq":7,
+      {"session_id":"hum","title":"New session","title_is_human":true,"last_seq":7,
        "status":{"state":"working","subject":"Counting invoices","headline":""}},
       {"session_id":"hl","title":null,"last_seq":6,
        "status":{"state":"working","subject":"","headline":"Working on it"}}
@@ -159,7 +159,7 @@ static void test_title_ladder_adopts_server_title() {
     CHECK(out.size() == 4);
     CHECK(out[0].title == "Counting invoices");
     CHECK(out[1].title == "Invoice count for March");
-    CHECK(out[2].title == "agentcloud session");
+    CHECK(out[2].title == "New session");
     CHECK(out[2].title_is_human);
     CHECK(out[3].title == "Working on it");
 }
@@ -361,7 +361,7 @@ static void test_per_session_scratch_workspace_is_not_a_folder() {
     // id is machine-generated, not a place a person picked.
     const std::string reply = R"({"type":"sessions","sessions":[
       {"session_id":"0051e820-bf8c","last_seq":2,
-       "workspace":"/tmp/agentcloud-101-workspace/0051e820-bf8c"},
+       "workspace":"/tmp/example-101-workspace/0051e820-bf8c"},
       {"session_id":"b","last_seq":1,"workspace":"/tmp"}
     ]})";
     const auto out = parse_sessions_reply(reply);
@@ -669,14 +669,14 @@ static void test_a_malformed_element_frame_is_the_degraded_row_at_its_seq() {
     CHECK(sparse[0].element().run == 0);
     CHECK(sparse[1].kind == api::EventKind::Unsupported && sparse[1].id == "9");
     api::ElementFacts facts;
-    CHECK(api::agentcloud::element_facts_from_json(
+    CHECK(api::journal::element_facts_from_json(
         R"({"instance":"a","revision":2,"placement":"artifact","element":"std/Card","projection":"p","run":3,"artifact":{"artifact_id":"art_9","version_id":"v2"}})",
         &facts));
     CHECK(facts.run == 3);
     CHECK(facts.artifact_id == "art_9" && facts.artifact_version_id == "v2");
-    CHECK(!api::agentcloud::element_facts_from_json(R"({"instance":"a","revision":-1,"placement":"inline","element":"e","projection":"p"})", &facts));
-    CHECK(!api::agentcloud::element_facts_from_json(R"({"instance":"a","revision":1,"placement":"inline","element":"e","projection":"p","run":"one"})", &facts));
-    CHECK(!api::agentcloud::element_facts_from_json("not json", &facts));
+    CHECK(!api::journal::element_facts_from_json(R"({"instance":"a","revision":-1,"placement":"inline","element":"e","projection":"p"})", &facts));
+    CHECK(!api::journal::element_facts_from_json(R"({"instance":"a","revision":1,"placement":"inline","element":"e","projection":"p","run":"one"})", &facts));
+    CHECK(!api::journal::element_facts_from_json("not json", &facts));
 }
 
 static void test_the_attach_seed_folds_into_the_page_and_moves_a_windowed_anchor() {
@@ -696,7 +696,7 @@ static void test_the_attach_seed_folds_into_the_page_and_moves_a_windowed_anchor
       {"anchor_seq":32,"instance":"runless","revision":1,"placement":"inline","element":"std/Note","projection":"x"},
       {"anchor_seq":33,"instance":"run-zero","revision":1,"placement":"inline","element":"std/Note","projection":"first run","run":0}
     ]}})";
-    const auto outcome = api::agentcloud::parse_element_state(hello, session);
+    const auto outcome = api::journal::parse_element_state(hello, session);
     CHECK(outcome.folded == 3);
     CHECK(outcome.skipped == 3);
     CHECK(session.elements_advertised);
@@ -713,7 +713,7 @@ static void test_the_attach_seed_folds_into_the_page_and_moves_a_windowed_anchor
     CHECK(session.messages[2].element().run == 0);
     CHECK(session.messages[3].text == "later question");
     CHECK(session.messages[4].text == "answer");
-    const auto again = api::agentcloud::parse_element_state(hello, session);
+    const auto again = api::journal::parse_element_state(hello, session);
     CHECK(again.folded == 3 && session.messages.size() == 5);
 }
 
@@ -721,9 +721,9 @@ static void test_the_elements_capability_is_recorded_and_changes_nothing() {
     api::Session with;
     api::Session without;
     const char* elements = R"("elements":[{"anchor_seq":5,"instance":"i","revision":1,"placement":"inline","element":"std/Note","projection":"note","run":1}])";
-    api::agentcloud::parse_element_state(
+    api::journal::parse_element_state(
         std::string(R"({"type":"hello","capabilities":["elements_v1","halt_v1"],"state":{)") + elements + "}}", with);
-    api::agentcloud::parse_element_state(
+    api::journal::parse_element_state(
         std::string(R"({"type":"hello","capabilities":["halt_v1"],"state":{)") + elements + "}}", without);
     CHECK(with.elements_advertised);
     CHECK(!without.elements_advertised);
@@ -731,10 +731,10 @@ static void test_the_elements_capability_is_recorded_and_changes_nothing() {
     CHECK(with.messages[0].text == without.messages[0].text);
     CHECK(with.messages[0].element() == without.messages[0].element());
     api::Session bare;
-    const auto none = api::agentcloud::parse_element_state(R"({"type":"hello","state":{}})", bare);
+    const auto none = api::journal::parse_element_state(R"({"type":"hello","state":{}})", bare);
     CHECK(none.folded == 0 && none.skipped == 0 && bare.messages.empty());
     CHECK(!bare.elements_advertised);
-    const auto junk = api::agentcloud::parse_element_state("{{not json", bare);
+    const auto junk = api::journal::parse_element_state("{{not json", bare);
     CHECK(junk.folded == 0 && junk.skipped == 0);
 }
 
@@ -775,7 +775,7 @@ static void test_declared_tool_calls_that_did_not_run_are_counted_on_the_run_ter
     CHECK(out[2].run_note == "2 of 3 declared calls did not run");
     CHECK(out[0].run_outcome.empty() && out[1].run_outcome.empty());
     CHECK(tc::body_of(out[2]) ==
-          "### **Agentcloud**\n\nDone what I could.\n\n---\n\n"
+          "### **Assistant**\n\nDone what I could.\n\n---\n\n"
           "*(turn failed \xc2\xb7 2 of 3 declared calls did not run)*\n\n");
 
     const std::string t2 = R"({"type":"page","frames":[
@@ -859,7 +859,7 @@ static void test_declared_tool_calls_that_did_not_run_are_counted_on_the_run_ter
     CHECK(tc::body_of(out[1]).empty());
     CHECK(tc::body_of(out[3]) == "---\n\n*(turn completed \xc2\xb7 1 of 1 declared call did not run)*\n\n");
 
-    using api::agentcloud::undispatched_declared_calls_note;
+    using api::journal::undispatched_declared_calls_note;
     CHECK(undispatched_declared_calls_note(3, 1) == "2 of 3 declared calls did not run");
     CHECK(undispatched_declared_calls_note(1, 0) == "1 of 1 declared call did not run");
     CHECK(undispatched_declared_calls_note(3, 3).empty());
@@ -895,58 +895,57 @@ static void test_a_delivered_input_is_labelled_by_its_source_kind() {
     CHECK(out[6].subtitle.empty());
     CHECK(out[7].subtitle.empty());
     CHECK(out[8].kind == api::EventKind::Text && out[8].role == Role::User);
-    CHECK(api::agentcloud::delivery_label_for("goal_drive", "") == "goal driver");
-    CHECK(api::agentcloud::delivery_label_for("task", "") == "task");
-    CHECK(api::agentcloud::delivery_label_for("", "").empty());
+    CHECK(api::journal::delivery_label_for("goal_drive", "") == "goal driver");
+    CHECK(api::journal::delivery_label_for("task", "") == "task");
+    CHECK(api::journal::delivery_label_for("", "").empty());
     // The reference's D123323994 arms.
-    CHECK(api::agentcloud::delivery_label_for("handoff", "") == "handoff brief");
-    CHECK(api::agentcloud::delivery_label_for("hook_delay_notice", "7") == "hook delayed");
+    CHECK(api::journal::delivery_label_for("handoff", "") == "handoff brief");
+    CHECK(api::journal::delivery_label_for("hook_delay_notice", "7") == "hook delayed");
     // Every dial declares the multiplexed dialect, this client, and the
     // connection-hello ask. The app identity rides along only when it is a
     // number.
-    api::agentcloud::AuthConfig c;
-    c.host = "orch.example:443";
+    api::journal::AuthConfig c;
+    c.host = "journal.example:443";
     const std::string tail = std::string("&mux=1&client=hanabi/") + hanabi::kVersion +
                              "&corr=1&caps=corr_v1";
-    CHECK(api::agentcloud::ws_chat_url(c) ==
-          "ws://orch.example:443/ws/chat?v=1" + tail);
+    CHECK(api::journal::ws_chat_url(c) ==
+          "ws://journal.example:443/ws/chat?v=1" + tail);
     c.app_id = "1234567890123456";
-    CHECK(api::agentcloud::ws_chat_url(c) ==
-          "ws://orch.example:443/ws/chat?v=1&app_id=1234567890123456" + tail);
+    CHECK(api::journal::ws_chat_url(c) ==
+          "ws://journal.example:443/ws/chat?v=1&app_id=1234567890123456" + tail);
     c.app_id = "12&x=1";
-    CHECK(api::agentcloud::ws_chat_url(c) ==
-          "ws://orch.example:443/ws/chat?v=1" + tail);
+    CHECK(api::journal::ws_chat_url(c) ==
+          "ws://journal.example:443/ws/chat?v=1" + tail);
     // A `+` in a version survives form decoding only escaped, and a version
     // that is not a coordinate declares the product alone.
-    CHECK(api::agentcloud::client_declaration("1.0+x") == "hanabi/1.0+x");
-    CHECK(api::agentcloud::dial_query_value("hanabi/1.0+x") == "hanabi/1.0%2Bx");
-    CHECK(api::agentcloud::client_declaration(" (dev) ") == "hanabi/dev");
-    CHECK(api::agentcloud::client_declaration("") == "hanabi");
-    CHECK(api::agentcloud::user_agent() ==
+    CHECK(api::journal::client_declaration("1.0+x") == "hanabi/1.0+x");
+    CHECK(api::journal::dial_query_value("hanabi/1.0+x") == "hanabi/1.0%2Bx");
+    CHECK(api::journal::client_declaration(" (dev) ") == "hanabi/dev");
+    CHECK(api::journal::client_declaration("") == "hanabi");
+    CHECK(api::journal::user_agent() ==
           std::string("Hanabi/") + hanabi::kVersion + " (macOS)");
-    // Both credentials mint as the person. A lowbox one carries an agent
-    // identity, so this word is the whole of that fix and it is pinned here
-    // as well as on the web client's own mint.
-    c.verifier = "SERVICE_IDENTITY:x.y";
+    // The mint path is the public template unless local configuration
+    // replaces it.
+    c.verifier = "service:x.y";
     c.validity_secs = 60;
-    CHECK(api::agentcloud::mint_path(c) ==
-          "/create?lowbox=false&verifiers=SERVICE_IDENTITY%3Ax.y&validity_period=60");
-    CHECK(!api::agentcloud::is_app_id("") && !api::agentcloud::is_app_id("-1") &&
-          !api::agentcloud::is_app_id(std::string(21, '1')) && api::agentcloud::is_app_id("42"));
-    CHECK(std::string(api::agentcloud::kAppIdHeader) == "x-agentcloud-app-id");
+    CHECK(api::journal::mint_path(c) ==
+          "/create?verifiers=service%3Ax.y&validity_period=60");
+    CHECK(!api::journal::is_app_id("") && !api::journal::is_app_id("-1") &&
+          !api::journal::is_app_id(std::string(21, '1')) && api::journal::is_app_id("42"));
+    CHECK(c.app_id_header == "x-hanabi-app-id");
     // The dial and every HTTP call present this one string. A malformed
     // configured value becomes nothing on both, never a value on one.
     c.app_id = "1234567890123456";
-    CHECK(api::agentcloud::configured_app_id(c) == "1234567890123456");
-    CHECK(api::agentcloud::ws_chat_url(c).find(
-              "&app_id=" + api::agentcloud::configured_app_id(c) + "&") !=
+    CHECK(api::journal::configured_app_id(c) == "1234567890123456");
+    CHECK(api::journal::ws_chat_url(c).find(
+              "&app_id=" + api::journal::configured_app_id(c) + "&") !=
           std::string::npos);
     c.app_id = "12&x=1";
-    CHECK(api::agentcloud::configured_app_id(c).empty());
+    CHECK(api::journal::configured_app_id(c).empty());
     // The echoed state names the blocker the body's one sentence can't.
     const auto refusal = [](const char* state) {
-        return api::agentcloud::app_id_refusal_message(
-            "app_id_not_grandfathered", state, "sending files");
+        return api::journal::app_id_refusal_message(
+            "app_id_not_allowed", state, "sending files");
     };
     CHECK(refusal("registered").find("saw Hanabi's registered app id") !=
           std::string::npos);
@@ -955,7 +954,7 @@ static void test_a_delivered_input_is_labelled_by_its_source_kind() {
           std::string::npos);
     CHECK(refusal("absent").find("No well-formed app id reached") !=
           std::string::npos);
-    CHECK(api::agentcloud::app_id_refusal_message("other", "registered",
+    CHECK(api::journal::app_id_refusal_message("other", "registered",
                                                   "sending files")
               .empty());
 }
@@ -972,14 +971,14 @@ static void test_the_parser_keeps_thinking_tags_in_the_stored_text() {
     CHECK(out[0].text == "<thinking></thinking>");
     CHECK(out[1].text == "<thinking>plan</thinking>\nAnswer");
     CHECK(hanabi::transcript_copy::body_of(out[1]) ==
-          "### **Agentcloud**\n\n<thinking>plan</thinking>\nAnswer\n\n");
+          "### **Assistant**\n\n<thinking>plan</thinking>\nAnswer\n\n");
     CHECK(out[2].kind == api::EventKind::Thinking && out[2].text == "<thinking>real block</thinking>");
 }
 
 static void test_an_unknown_tag_reaches_the_row_bounded_and_clean() {
-    using api::agentcloud::kUntypedWireTag;
-    using api::agentcloud::kWireTagMaxBytes;
-    using api::agentcloud::sanitized_wire_tag;
+    using api::journal::kUntypedWireTag;
+    using api::journal::kWireTagMaxBytes;
+    using api::journal::sanitized_wire_tag;
 
     CHECK(sanitized_wire_tag("quota_ledger_rebalanced") ==
           "quota_ledger_rebalanced");
@@ -1335,7 +1334,7 @@ static void test_a_live_turn_is_only_what_the_agent_said() {
         if (e.kind == api::StreamEventKind::ToolCall) ++tool_events;
     };
 
-    api::agentcloud::LiveTurn turn;
+    api::journal::LiveTurn turn;
     bool finished = false;
     for (const char* f : kRealTurnFrames) {
         if (!turn.feed(nlohmann::json::parse(f, nullptr, false), sink)) {
@@ -1435,8 +1434,8 @@ static void test_a_shown_artifact_is_a_row_with_its_file_and_size() {
     CHECK(out[3].subtitle == "art-unknown");
     CHECK(out[3].artifact().media_type.empty());
     CHECK(out[3].text.empty());
-    CHECK(api::agentcloud::artifact_size_label(512) == "512 B");
-    CHECK(api::agentcloud::artifact_size_label(20u * 1024u * 1024u) == "20 MB");
+    CHECK(api::journal::artifact_size_label(512) == "512 B");
+    CHECK(api::journal::artifact_size_label(20u * 1024u * 1024u) == "20 MB");
     CHECK(out[1].artifact().shown_seq == 6);
     CHECK(out[1].artifact().file_count == 1);
     CHECK(!out[1].artifact().hidden && !out[2].artifact().hidden && !out[3].artifact().hidden);
@@ -1468,7 +1467,7 @@ static void test_the_artifact_fetch_keeps_a_capped_prefix_and_stops() {
                                          });
     });
     svr.Get("/artifacts/small/content", [&](const httplib::Request& req, httplib::Response& res) {
-        CHECK(req.has_header("crypto_auth_tokens"));
+        CHECK(req.has_header("x-hanabi-credential"));
         CHECK(req.get_param_value("session") == "s1");
         res.set_header("Content-Disposition", "attachment; filename=\"chart.png\"");
         res.set_content(std::string("\x89PNG\r\n\x1a\n", 8) + "rest", "image/png; charset=binary");
@@ -1478,14 +1477,14 @@ static void test_the_artifact_fetch_keeps_a_capped_prefix_and_stops() {
     std::thread th([&] { svr.listen_after_bind(); });
     svr.wait_until_ready();
 
-    api::agentcloud::AuthConfig cfg;
+    api::journal::AuthConfig cfg;
     cfg.proxy_host.clear();
     cfg.proxy_port = 0;
     cfg.host = "127.0.0.1:" + std::to_string(port);
-    api::agentcloud::Token tok;
+    api::journal::Token tok;
     tok.value = "t";
     tok.expires_at = static_cast<int64_t>(std::time(nullptr)) + 3600;
-    api::AgentcloudClient client(cfg, tok);
+    api::JournalClient client(cfg, tok);
 
     {
         api::ArtifactRef ref;
@@ -1543,7 +1542,7 @@ static void test_a_refused_artifact_credential_is_dropped_and_retried_once() {
     });
     svr.Get(R"(/artifacts/(\w+)/content)", [&](const httplib::Request& req, httplib::Response& res) {
         ++reads;
-        const std::string tok = req.get_header_value("crypto_auth_tokens");
+        const std::string tok = req.get_header_value("x-hanabi-credential");
         const std::string id = req.matches[1];
         if (id == "forbidden") {
             res.status = 403;
@@ -1560,19 +1559,19 @@ static void test_a_refused_artifact_credential_is_dropped_and_retried_once() {
     std::thread th([&] { svr.listen_after_bind(); });
     svr.wait_until_ready();
 
-    api::agentcloud::AuthConfig cfg;
+    api::journal::AuthConfig cfg;
     cfg.proxy_host.clear();
     cfg.proxy_port = 0;
     cfg.host = "127.0.0.1:" + std::to_string(port);
     cfg.mint_host = cfg.host;
     cfg.verifier = "v";
-    api::agentcloud::Token stale;
+    api::journal::Token stale;
     stale.value = "stale";
     stale.expires_at = static_cast<int64_t>(std::time(nullptr)) + 3600;
 
     // The cached token is refused: dropped, re-minted, read again -- once.
     {
-        api::AgentcloudClient client(cfg, stale);
+        api::JournalClient client(cfg, stale);
         api::ArtifactRef ref;
         ref.id = "img";
         auto r = client.fetch_artifact("s1", ref);
@@ -1584,7 +1583,7 @@ static void test_a_refused_artifact_credential_is_dropped_and_retried_once() {
         reads = 0;
         mints = 0;
         mintValue = "also-refused";
-        api::AgentcloudClient client(cfg, stale);
+        api::JournalClient client(cfg, stale);
         api::ArtifactRef ref;
         ref.id = "img";
         auto r = client.fetch_artifact("s1", ref);
@@ -1595,7 +1594,7 @@ static void test_a_refused_artifact_credential_is_dropped_and_retried_once() {
     {
         reads = 0;
         mints = 0;
-        api::AgentcloudClient client(cfg, stale);
+        api::JournalClient client(cfg, stale);
         api::ArtifactRef ref;
         ref.id = "forbidden";
         auto r = client.fetch_artifact("s1", ref);
@@ -1607,7 +1606,7 @@ static void test_a_refused_artifact_credential_is_dropped_and_retried_once() {
         reads = 0;
         mints = 0;
         mintValue = "stale";
-        api::AgentcloudClient client(cfg, stale);
+        api::JournalClient client(cfg, stale);
         api::ArtifactRef ref;
         ref.id = "img";
         auto r = client.fetch_artifact("s1", ref);
@@ -1683,7 +1682,7 @@ static void test_a_compaction_round_is_reported_while_it_runs() {
     // The ephemeral carries the anchor on every re-stage and the reading only
     // once the summarizer has one; a field the wire left out stays out of the
     // payload, so "no reading yet" and "0 tokens" stay different facts.
-    api::agentcloud::LiveBlocks blocks;
+    api::journal::LiveBlocks blocks;
     const std::string first =
         R"({"type":"frame","frame":"value","seq":9,"key":{"Compaction":{"run":3}},
             "event":{"type":"compaction_started","run":3,
@@ -1745,7 +1744,7 @@ static void test_a_compaction_round_is_reported_while_it_runs() {
         if (e.kind == api::StreamEventKind::CompactionRetracted)
             seen.push_back("gone");
     };
-    api::agentcloud::LiveTurn turn;
+    api::journal::LiveTurn turn;
     turn.feed(nlohmann::json::parse(first, nullptr, false), sink);
     turn.feed(nlohmann::json::parse(marker, nullptr, false), sink);
     turn.feed(nlohmann::json::parse(retract, nullptr, false), sink);
@@ -1759,7 +1758,7 @@ static void test_an_unattributed_increment_is_still_shown() {
     // past. Dropping the append would lose real reply text, so an increment
     // this build cannot attribute is text -- the same reading the stateless
     // classifier has always taken.
-    api::agentcloud::LiveBlocks blocks;
+    api::journal::LiveBlocks blocks;
     const std::string app =
         R"({"type":"frame","frame":"delta","event":{"type":"block_delta","index":4,
             "delta":{"delta":"append","text":"orphan"}}})";
@@ -1772,7 +1771,7 @@ static void test_an_unattributed_increment_is_still_shown() {
 static void test_block_indices_restart_with_each_model_call() {
     // Indices are per model call. Without the reset, call N+1's index 0 --
     // its reply -- inherits call N's index 0, which is usually reasoning.
-    api::agentcloud::LiveBlocks blocks;
+    api::journal::LiveBlocks blocks;
     const auto feed = [&](const std::string& s) {
         return classify_live_frame_parsed(nlohmann::json::parse(s, nullptr, false),
                                           blocks);
@@ -1891,7 +1890,7 @@ static void test_attach_greeting_carries_budget_and_occupancy() {
       "tokens":{"context":{"budget":800000,"window":1000000},
                 "occupancy":{"tokens":258937,"basis":"settled","stale":0,
                              "anchor_seq":1329894}}}})";
-    const auto u = api::agentcloud::parse_context_usage(hello);
+    const auto u = api::journal::parse_context_usage(hello);
     CHECK(u.used_tokens == 258937);
     // 800k, not the 1M window: the budget is what triggers compaction.
     CHECK(u.budget_tokens == 800000);
@@ -1903,17 +1902,17 @@ static void test_attach_greeting_carries_budget_and_occupancy() {
 static void test_stale_occupancy_is_reported_not_swallowed() {
     const std::string as_int = R"({"state":{"tokens":{
       "context":{"budget":100},"occupancy":{"tokens":5,"stale":1}}}})";
-    CHECK(api::agentcloud::parse_context_usage(as_int).stale);
+    CHECK(api::journal::parse_context_usage(as_int).stale);
     // The wire says 0/1 today; a server that switches to a real boolean must
     // not silently start reading as fresh.
     const std::string as_bool = R"({"state":{"tokens":{
       "context":{"budget":100},"occupancy":{"tokens":5,"stale":true}}}})";
-    CHECK(api::agentcloud::parse_context_usage(as_bool).stale);
+    CHECK(api::journal::parse_context_usage(as_bool).stale);
 }
 
 static void test_no_tokens_bag_means_no_meter() {
     const std::string hello = R"({"type":"hello","state":{"title":"t"}})";
-    const auto u = api::agentcloud::parse_context_usage(hello);
+    const auto u = api::journal::parse_context_usage(hello);
     CHECK(!u.counted());
     CHECK(!u.has_denominator());
     CHECK(!u.stale);
@@ -1924,19 +1923,19 @@ static void test_occupancy_without_a_budget_still_counts() {
     // no bar.
     const std::string hello =
         R"({"state":{"tokens":{"occupancy":{"tokens":4200}}}})";
-    const auto u = api::agentcloud::parse_context_usage(hello);
+    const auto u = api::journal::parse_context_usage(hello);
     CHECK(u.counted());
     CHECK(u.used_tokens == 4200);
     CHECK(!u.has_denominator());
 }
 
 static void test_unreadable_greeting_is_empty_not_a_crash() {
-    CHECK(!api::agentcloud::parse_context_usage("{not json").counted());
-    CHECK(!api::agentcloud::parse_context_usage("").has_denominator());
+    CHECK(!api::journal::parse_context_usage("{not json").counted());
+    CHECK(!api::journal::parse_context_usage("").has_denominator());
     const std::string nulls =
         R"({"state":{"tokens":{"context":{"budget":null},
                                "occupancy":{"tokens":null,"stale":null}}}})";
-    const auto u = api::agentcloud::parse_context_usage(nulls);
+    const auto u = api::journal::parse_context_usage(nulls);
     CHECK(!u.counted());
     CHECK(!u.has_denominator());
     CHECK(!u.stale);
@@ -1944,13 +1943,13 @@ static void test_unreadable_greeting_is_empty_not_a_crash() {
 
 static void test_fork_wire_contract_and_child_catalog() {
     const auto fork =
-        nlohmann::json::parse(api::agentcloud::fork_command_json("source-1"));
+        nlohmann::json::parse(api::journal::fork_command_json("source-1"));
     CHECK(fork["cmd"] == "fork");
     CHECK(fork["source_session_id"] == "source-1");
     CHECK(!fork.contains("before_seq"));
 
     const auto btw =
-        nlohmann::json::parse(api::agentcloud::fork_with_prompt_command_json(
+        nlohmann::json::parse(api::journal::fork_with_prompt_command_json(
             "source-1", "why?", "BTW: why?"));
     CHECK(btw["cmd"] == "fork_with_prompt");
     CHECK(btw["source_session_id"] == "source-1");
@@ -1958,16 +1957,16 @@ static void test_fork_wire_contract_and_child_catalog() {
     CHECK(btw["title"] == "BTW: why?");
     CHECK(!btw.contains("input"));
 
-    CHECK(api::agentcloud::parse_created_session_id(
+    CHECK(api::journal::parse_created_session_id(
               R"({"type":"created","session":{"session_id":"fork-1"}})") ==
           "fork-1");
-    CHECK(api::agentcloud::parse_created_session_id("{}") == "");
-    CHECK(api::agentcloud::hello_has_capability(
+    CHECK(api::journal::parse_created_session_id("{}") == "");
+    CHECK(api::journal::hello_has_capability(
         R"({"capabilities":["rename_v1","fork_with_prompt_v1"]})",
         "fork_with_prompt_v1"));
-    CHECK(!api::agentcloud::hello_has_capability(
+    CHECK(!api::journal::hello_has_capability(
         R"({"capabilities":["rename_v1"]})", "fork_with_prompt_v1"));
-    CHECK(!api::agentcloud::hello_has_capability("{}", "fork_with_prompt_v1"));
+    CHECK(!api::journal::hello_has_capability("{}", "fork_with_prompt_v1"));
 
     const std::string reply = R"({"type":"sessions","sessions":[
       {"session_id":"root","last_seq":9},
@@ -1978,7 +1977,7 @@ static void test_fork_wire_contract_and_child_catalog() {
       {"session_id":"done","title":"done child","last_seq":6,
        "parent":"root","status":{"state":"done"}}
     ]})";
-    const auto children = api::agentcloud::parse_subagents_reply(reply, 2);
+    const auto children = api::journal::parse_subagents_reply(reply, 2);
     CHECK(children.size() == 2);
     if (children.size() == 2) {
         CHECK(children[0].id == "run");
@@ -2040,7 +2039,7 @@ static void test_row_carries_the_server_brakes() {
 // a row-shaped fixture would pass while the real client saw nothing.
 static void test_attach_state_carries_the_brakes() {
     api::Session s;
-    api::agentcloud::parse_session_brakes(
+    api::journal::parse_session_brakes(
         R"({"type":"hello","state":{"channel_replies_paused":true,
             "halted":true,
             "halted_by":{"by":"root9","reason":"parent halted the subtree"}}})",
@@ -2053,7 +2052,7 @@ static void test_attach_state_carries_the_brakes() {
 
     // Both are skip-if-false, and both REPLACE: a re-attach after the brakes
     // were lifted sends neither key, and neither may survive it.
-    api::agentcloud::parse_session_brakes(R"({"type":"hello","state":{}})", s);
+    api::journal::parse_session_brakes(R"({"type":"hello","state":{}})", s);
     CHECK(!s.summary.replies_paused);
     CHECK(!s.halted);
     CHECK(!s.halt_engaged());
@@ -2062,20 +2061,20 @@ static void test_attach_state_carries_the_brakes() {
 
     // Paused alone, which is the ordinary case: a live thread that will not
     // answer is not a halted one.
-    api::agentcloud::parse_session_brakes(
+    api::journal::parse_session_brakes(
         R"({"type":"hello","state":{"channel_replies_paused":true}})", s);
     CHECK(s.summary.replies_paused);
     CHECK(!s.halted);
 
     // Explicit false clears, and unreadable input changes nothing.
-    api::agentcloud::parse_session_brakes(
+    api::journal::parse_session_brakes(
         R"({"type":"hello","state":{"channel_replies_paused":false,
             "halted":false}})",
         s);
     CHECK(!s.summary.replies_paused);
     s.summary.replies_paused = true;
     s.halted = true;
-    api::agentcloud::parse_session_brakes("{not json", s);
+    api::journal::parse_session_brakes("{not json", s);
     CHECK(s.summary.replies_paused);
     CHECK(s.halted);
 }
@@ -2088,7 +2087,7 @@ static void test_attach_state_carries_the_brakes() {
 // that will start no run while the composer says everything is fine.
 static void test_containment_engages_without_the_own_flag() {
     api::Session s;
-    api::agentcloud::parse_session_brakes(
+    api::journal::parse_session_brakes(
         R"({"type":"hello","state":{"halted":false,
             "halted_by":{"by":"root9","reason":"the parent halted the whole subtree"}}})",
         s);
@@ -2108,7 +2107,7 @@ static void test_containment_engages_without_the_own_flag() {
 
     // `halted_by` is cleared by ABSENCE alone. An own-halt with no containment
     // is the other half of the pair and still engages.
-    api::agentcloud::parse_session_brakes(
+    api::journal::parse_session_brakes(
         R"({"type":"hello","state":{"halted":true}})", s);
     CHECK(s.halted);
     CHECK(!s.halt_contained);
@@ -2118,7 +2117,7 @@ static void test_containment_engages_without_the_own_flag() {
           "Halted \xe2\x80\x94 no run will start until it is resumed");
 
     // Neither key: nothing engaged.
-    api::agentcloud::parse_session_brakes(R"({"type":"hello","state":{}})", s);
+    api::journal::parse_session_brakes(R"({"type":"hello","state":{}})", s);
     CHECK(!s.halt_engaged());
     CHECK(!ecs::model::brake_for("s", nullptr, &s).engaged);
 }
@@ -2157,7 +2156,7 @@ static void test_a_malformed_freeze_still_freezes() {
 // next refresh -- the window in which the reader types into a dead thread.
 static void test_attach_state_carries_the_freeze() {
     api::Session s;
-    api::agentcloud::parse_session_brakes(
+    api::journal::parse_session_brakes(
         R"({"type":"hello","state":{"frozen":{"by":"root7","reason":"under review"}}})",
         s);
     CHECK(s.summary.frozen);
@@ -2167,7 +2166,7 @@ static void test_attach_state_carries_the_freeze() {
 
     // REPLACE, like every other key in the bag: a re-attach after the thaw
     // omits it, and the brake must lift rather than persist.
-    api::agentcloud::parse_session_brakes(R"({"type":"hello","state":{}})", s);
+    api::journal::parse_session_brakes(R"({"type":"hello","state":{}})", s);
     CHECK(!s.summary.frozen);
     CHECK(s.summary.frozen_by.empty());
     CHECK(!ecs::model::brake_for("s", &s.summary, &s).engaged);
@@ -2187,7 +2186,7 @@ static void test_the_row_does_not_carry_paused() {
 
 static void test_backward_paging_never_rewinds_the_live_plan() {
     api::Session session;
-    api::agentcloud::parse_plan_goal_state(
+    api::journal::parse_plan_goal_state(
         R"({"type":"hello","state":{
           "goal":{"objective":"ship the fix","done_when":"all tests pass",
                   "phase":"active","note":"one failure left","set_by":"user",
@@ -2219,7 +2218,7 @@ static void test_backward_paging_never_rewinds_the_live_plan() {
     CHECK(session.goal->phase == api::GoalPhase::Active);
 
     api::Session mismatched;
-    api::agentcloud::parse_plan_goal_state(
+    api::journal::parse_plan_goal_state(
         R"({"state":{"plan":{"steps":[
           {"step":"Tolerated decoder spelling","status":"completed"}]}}})",
         mismatched);
@@ -2239,7 +2238,7 @@ static void test_backward_paging_never_rewinds_the_live_plan() {
 
     const auto read_phase = [](const std::string& phase) {
         api::Session value;
-        api::agentcloud::parse_plan_goal_state(
+        api::journal::parse_plan_goal_state(
             "{\"state\":{\"goal\":{\"objective\":\"x\",\"phase\":\"" +
                 phase + "\"}}}",
             value);
@@ -2260,7 +2259,7 @@ static void test_backward_paging_never_rewinds_the_live_plan() {
       {"seq":81,"created_at_unix_ms":1700000001000,
        "event":{"type":"goal_updated","goal":{"objective":"old goal",
          "phase":"completed","set_by":"user","revision":1}}}]})";
-    api::agentcloud::install_paged_transcript(old_page, session);
+    api::journal::install_paged_transcript(old_page, session);
     CHECK(session.plan->revision == 4);
     CHECK(session.plan->current()->text == "Fix");
     CHECK(session.goal->revision == 2);
@@ -2272,10 +2271,10 @@ static void test_backward_paging_never_rewinds_the_live_plan() {
           std::string::npos);
     CHECK(session.messages[1].kind == api::EventKind::Goal);
 
-    api::agentcloud::parse_plan_goal_state(R"({"state":{}})", session);
+    api::journal::parse_plan_goal_state(R"({"state":{}})", session);
     CHECK(!session.plan.has_value());
     CHECK(!session.goal.has_value());
-    api::agentcloud::install_paged_transcript(old_page, session);
+    api::journal::install_paged_transcript(old_page, session);
     CHECK(!session.plan.has_value());
     CHECK(!session.goal.has_value());
     CHECK(session.messages.size() == 2);
@@ -2312,7 +2311,7 @@ static void test_the_watermark_drops_a_late_frame() {
         return api::elicitation::asks_from_state(st, "owner").size();
     };
 
-    api::agentcloud::LiveTurn turn;
+    api::journal::LiveTurn turn;
     turn.seed_asks(nlohmann::json::object(), sink);
 
     turn.feed(frame(41, 41, true), sink);
@@ -2335,7 +2334,7 @@ static void test_the_watermark_drops_a_late_frame() {
     // The reachable half: a key with NO watermark yet. Once one exists the
     // absent cause folds to 0 and the <= test drops the frame anyway, so this
     // is the only shape that ever installed on a malformed required field.
-    api::agentcloud::LiveTurn fresh;
+    api::journal::LiveTurn fresh;
     fresh.seed_asks(nlohmann::json::object(), sink);
     nlohmann::json headless = frame(52, 5, true);
     headless["event"]["session"] = "other";
@@ -2374,9 +2373,9 @@ static void test_the_watermark_outlives_the_turn() {
         return api::elicitation::asks_from_state(st, "owner").size();
     };
 
-    api::agentcloud::LiveTurn::ChildCauseMap causes;
+    api::journal::LiveTurn::ChildCauseMap causes;
     {
-        api::agentcloud::LiveTurn first;
+        api::journal::LiveTurn first;
         first.share_child_causes(&causes);
         first.seed_asks(nlohmann::json::object(), sink);
         first.feed(frame(41, 41, true), sink);
@@ -2385,7 +2384,7 @@ static void test_the_watermark_outlives_the_turn() {
         CHECK(asks_now() == 0);
     }
 
-    api::agentcloud::LiveTurn second;
+    api::journal::LiveTurn second;
     second.share_child_causes(&causes);
     second.seed_asks(nlohmann::json::object(), sink);
     second.feed(frame(41, 41, true), sink);
@@ -2423,7 +2422,7 @@ static void test_a_null_elicitation_row_does_not_kill_the_turn() {
             reports.push_back(e.payload);
     };
 
-    api::agentcloud::LiveTurn turn;
+    api::journal::LiveTurn turn;
     turn.seed_asks(state, sink);
 
     const nlohmann::json raised = {
@@ -2469,7 +2468,7 @@ static void test_attachment_message_contract() {
         api::OutgoingTarget{1, "session-7", "session-7"});
     api::attachments::mark_delivery_started(message);
     const auto encoded =
-        api::agentcloud::message_request_json(message, "after_tool_round");
+        api::journal::message_request_json(message, "after_tool_round");
     CHECK(encoded.ok);
     if (encoded.ok) {
         const auto wire = nlohmann::json::parse(encoded.value);
@@ -2506,7 +2505,7 @@ static void test_an_unreadable_file_does_not_hold_the_message() {
     std::filesystem::remove(dir / "gone.md");  // staged, then deleted before the send
     api::OutgoingMessage message = api::attachments::outgoing(
         "read these", {kept.value, gone.value}, api::OutgoingTarget{1, "s", "s"});
-    const auto encoded = api::agentcloud::message_request_json(message, "after_tool_round");
+    const auto encoded = api::journal::message_request_json(message, "after_tool_round");
     CHECK(encoded.ok);
     if (encoded.ok) {
         const auto input = nlohmann::json::parse(encoded.value)["messages"][0];
@@ -2540,24 +2539,24 @@ static void test_attachment_staging_limits() {
 
 static void test_attachment_response_contract() {
     const auto accepted =
-        api::agentcloud::parse_message_response(R"({"input_ids":[81]})");
+        api::journal::parse_message_response(R"({"input_ids":[81]})");
     CHECK(accepted.ok && accepted.value == 81);
-    CHECK(!api::agentcloud::parse_message_response("{}").ok);
-    CHECK(!api::agentcloud::parse_message_response(
+    CHECK(!api::journal::parse_message_response("{}").ok);
+    CHECK(!api::journal::parse_message_response(
                R"({"input_ids":[81,82]})")
                .ok);
-    CHECK(api::agentcloud::message_http_failure(413, "{}").kind ==
+    CHECK(api::journal::message_http_failure(413, "{}").kind ==
           api::SendFailureKind::Rejected);
-    CHECK(api::agentcloud::message_http_failure(503, "{}").kind ==
+    CHECK(api::journal::message_http_failure(503, "{}").kind ==
           api::SendFailureKind::Unknown);
-    CHECK(api::agentcloud::message_http_failure(
+    CHECK(api::journal::message_http_failure(
               400, R"({"error":{"message":"hosted CLI sessions reject attachments"}})")
               .message == "hosted CLI sessions reject attachments");
     // An allowlist refusal keeps Rejected, which is the kind that hands the
     // draft and files back, and the headers outrank the body's sentence.
-    const auto unallowlisted = api::agentcloud::message_http_failure(
+    const auto unallowlisted = api::journal::message_http_failure(
         403, R"({"message":"this call has none"})",
-        "app_id_not_grandfathered", "registered");
+        "app_id_not_allowed", "registered");
     CHECK(unallowlisted.kind == api::SendFailureKind::Rejected);
     CHECK(unallowlisted.message.find("registered app id") !=
           std::string::npos);
@@ -2579,7 +2578,7 @@ static void test_user_input_attachment_handles_are_preserved() {
 static void test_the_serving_model_is_read_off_the_attach() {
     std::printf("test_the_serving_model_is_read_off_the_attach\n");
     api::Session s;
-    api::agentcloud::parse_serving_model(R"({"state":{
+    api::journal::parse_serving_model(R"({"state":{
         "options":{"llm":{"model":null,"effort":"high"}},
         "option_defaults":{"llm":{"model":"claude-fable-5","effort":"high"}}}})",
         s);
@@ -2588,14 +2587,14 @@ static void test_the_serving_model_is_read_off_the_attach() {
     CHECK(s.model.serving == "claude-fable-5");
     CHECK(!s.model.fallback);
 
-    api::agentcloud::parse_serving_model(R"({"state":{
+    api::journal::parse_serving_model(R"({"state":{
         "options":{"llm":{"model":"gpt-5.5"}},
         "option_defaults":{"llm":{"model":"claude-fable-5"}}}})", s);
     CHECK(s.model.requested == "gpt-5.5");
     CHECK(s.model.serving == "gpt-5.5");
     CHECK(!s.model.fallback);
 
-    api::agentcloud::parse_serving_model(R"({"state":{
+    api::journal::parse_serving_model(R"({"state":{
         "options":{"llm":{"model":null}},
         "option_defaults":{"llm":{"model":"claude-fable-5"}},
         "model_fallback":{"from":"claude-fable-5","to":"claude-opus-4-8",
@@ -2604,7 +2603,7 @@ static void test_the_serving_model_is_read_off_the_attach() {
     CHECK(s.model.serving == "claude-opus-4-8");
     CHECK(s.model.fallback);
 
-    api::agentcloud::parse_serving_model(R"({"state":{}})", s);
+    api::journal::parse_serving_model(R"({"state":{}})", s);
     CHECK(s.model.serving.empty());
     CHECK(s.model.requested.empty());
     CHECK(!s.model.fallback);
@@ -2612,28 +2611,28 @@ static void test_the_serving_model_is_read_off_the_attach() {
 
 static void test_a_fallback_frame_names_the_model_now_answering() {
     std::printf("test_a_fallback_frame_names_the_model_now_answering\n");
-    api::agentcloud::LiveFrame lf = api::agentcloud::classify_live_frame(
+    api::journal::LiveFrame lf = api::journal::classify_live_frame(
         R"({"seq":41,"event":{"type":"model_call_fallback","call":38,
             "from":"claude-fable-5","to":"claude-opus-4-8"}})");
-    CHECK(lf.kind == api::agentcloud::LiveFrame::Kind::ModelFallback);
+    CHECK(lf.kind == api::journal::LiveFrame::Kind::ModelFallback);
     CHECK(lf.payload == "claude-opus-4-8");
 
-    lf = api::agentcloud::classify_live_frame(
+    lf = api::journal::classify_live_frame(
         R"({"seq":42,"event":{"type":"options_changed","principal":"u",
             "options":{"llm":{"model":"gpt-5.5"}}}})");
-    CHECK(lf.kind == api::agentcloud::LiveFrame::Kind::ModelPinned);
+    CHECK(lf.kind == api::journal::LiveFrame::Kind::ModelPinned);
     CHECK(lf.payload == "gpt-5.5");
 
-    lf = api::agentcloud::classify_live_frame(
+    lf = api::journal::classify_live_frame(
         R"({"seq":43,"event":{"type":"options_changed","principal":"u",
             "options":{"llm":{"model":null}}}})");
-    CHECK(lf.kind == api::agentcloud::LiveFrame::Kind::ModelPinned);
+    CHECK(lf.kind == api::journal::LiveFrame::Kind::ModelPinned);
     CHECK(lf.payload.empty());
 }
 
 static void test_the_node_roster_and_the_create_node_clause() {
     std::printf("test_the_node_roster_and_the_create_node_clause\n");
-    const auto roster = api::agentcloud::parse_nodes_reply(R"({"type":"nodes",
+    const auto roster = api::journal::parse_nodes_reply(R"({"type":"nodes",
         "nodes":[
           {"node_id":"od-1","attributes":{"os":"linux","host_class":"faas"},
            "instance":{},"capabilities":[],"last_seen_unix_ms":1000},
@@ -2647,22 +2646,22 @@ static void test_the_node_roster_and_the_create_node_clause() {
     CHECK(roster[0].host_class.empty());
     CHECK(roster[1].id == "od-1");
     CHECK(roster[1].host_class == "faas");
-    CHECK(api::agentcloud::parse_nodes_reply("not json").empty());
+    CHECK(api::journal::parse_nodes_reply("not json").empty());
 
     api::Session s;
-    api::agentcloud::parse_attached_nodes(
+    api::journal::parse_attached_nodes(
         R"({"state":{"attached_nodes":["od-1","mac-2"]}})", s);
     CHECK(s.attached_nodes.size() == 2 && s.attached_nodes[1] == "mac-2");
-    api::agentcloud::parse_attached_nodes(R"({"state":{}})", s);
+    api::journal::parse_attached_nodes(R"({"state":{}})", s);
     CHECK(s.attached_nodes.empty());
 
     const auto bare = nlohmann::json::parse(
-        api::agentcloud::create_command_json("a title", ""));
+        api::journal::create_command_json("a title", ""));
     CHECK(bare["cmd"] == "create");
     CHECK(bare["title"] == "a title");
     CHECK(!bare.contains("node"));
     const auto withNode = nlohmann::json::parse(
-        api::agentcloud::create_command_json("", "od-1"));
+        api::journal::create_command_json("", "od-1"));
     CHECK(!withNode.contains("title"));
     CHECK(withNode["node"]["existing"]["node_id"] == "od-1");
     // Neither launch knob: no `options` at all (the create seam's
@@ -2693,7 +2692,7 @@ static void test_the_account_compaction_boundary_is_read_from_synced() {
 static void test_create_carries_the_launch_tuning_as_options_llm() {
     std::printf("test_create_carries_the_launch_tuning_as_options_llm\n");
     using api::LaunchTuning;
-    using api::agentcloud::create_command_json;
+    using api::journal::create_command_json;
     using nlohmann::json;
     {
         const auto j = json::parse(create_command_json("t", "od-1", LaunchTuning{"gpt-5.5", ""}));
@@ -2771,7 +2770,7 @@ static void test_create_carries_the_launch_tuning_as_options_llm() {
 static void test_session_options_patch_wire_shape() {
     std::printf("test_session_options_patch_wire_shape\n");
     using api::SessionOptionsPatch;
-    using api::agentcloud::session_options_patch_json;
+    using api::journal::session_options_patch_json;
     // RFC 7386 per knob: absent = untouched, null = unset, value = set. A
     // patch that names one knob must not mention the other.
     {
@@ -2806,7 +2805,7 @@ static void test_session_options_patch_wire_shape() {
 
 static void test_options_changed_echo_is_the_merged_layer() {
     std::printf("test_options_changed_echo_is_the_merged_layer\n");
-    using api::agentcloud::fold_options_changed;
+    using api::journal::fold_options_changed;
     api::SessionOptionsEcho echo;
     // The echo carries the COMPLETE merged llm layer: a knob the patch did
     // not touch comes back as it was (here effort survives a model change).
@@ -2846,7 +2845,7 @@ static void test_hello_state_folds_the_session_tuning() {
     api::Session s;
     // The attach snapshot: a pinned model and effort in state.options; the
     // harness default in option_defaults.
-    api::agentcloud::parse_serving_model(
+    api::journal::parse_serving_model(
         R"({"type":"hello","state":{"option_defaults":{"llm":{"model":"claude-fable-5"}},"options":{"llm":{"model":"gpt-5.5","effort":"max"}}}})",
         s);
     CHECK(s.model.model_pinned);
@@ -2858,19 +2857,19 @@ static void test_hello_state_folds_the_session_tuning() {
     // (kept as the token, never guessed), and absent (an old server or a
     // pre-stamp journal omits the key; `null` reads the same).
     api::Session h;
-    api::agentcloud::parse_serving_model(
+    api::journal::parse_serving_model(
         R"({"type":"hello","state":{"harness":"claude_code","options":{}}})", h);
     CHECK(h.model.harness == "claude_code");
     api::Session hu;
-    api::agentcloud::parse_serving_model(
+    api::journal::parse_serving_model(
         R"({"type":"hello","state":{"harness":"some_future_kind","options":{}}})", hu);
     CHECK(hu.model.harness == "some_future_kind");
     CHECK(s.model.harness.empty());  // the first hello did not carry it
     api::Session hn;
-    api::agentcloud::parse_serving_model(R"({"type":"hello","state":{"harness":null}})", hn);
+    api::journal::parse_serving_model(R"({"type":"hello","state":{"harness":null}})", hn);
     CHECK(hn.model.harness.empty());
     // And the label each state gets on the panel's Harness row.
-    CHECK(hanabi::harness::display_name("native") == "agentcloud");
+    CHECK(hanabi::harness::display_name("native") == "journal");
     CHECK(hanabi::harness::display_name("claude_code") == "Claude Code");
     CHECK(hanabi::harness::display_name("codex") == "Codex (tier)");
     CHECK(hanabi::harness::display_name("muse_code") == "Muse Code");
@@ -2878,7 +2877,7 @@ static void test_hello_state_folds_the_session_tuning() {
     // Untuned: requested copies the harness default but is NOT a pin, and
     // there is no effort pin -- the "default" rows are what is current.
     api::Session u;
-    api::agentcloud::parse_serving_model(
+    api::journal::parse_serving_model(
         R"({"type":"hello","state":{"option_defaults":{"llm":{"model":"claude-fable-5"}},"options":{}}})",
         u);
     CHECK(!u.model.model_pinned);
@@ -2893,7 +2892,7 @@ static void test_hello_state_folds_the_session_tuning() {
 static void test_options_patch_settles_only_on_its_own_postcondition() {
     std::printf("test_options_patch_settles_only_on_its_own_postcondition\n");
     using api::SessionOptionsPatch;
-    using api::agentcloud::PatchSettle;
+    using api::journal::PatchSettle;
     api::SessionOptionsEcho echo;
     std::string why;
     const auto set_model = SessionOptionsPatch::set_model("claude-sonnet-5");
@@ -2901,7 +2900,7 @@ static void test_options_patch_settles_only_on_its_own_postcondition() {
     // gate has its own test below.
     const auto settle_options_patch = [&](const std::string& m, const SessionOptionsPatch& p,
                                           api::SessionOptionsEcho& e, std::string& w) {
-        return api::agentcloud::settle_options_patch(m, 0, p, e, w);
+        return api::journal::settle_options_patch(m, 0, p, e, w);
     };
 
     // 1. The attach snapshot is a hello, not a frame: ignored even though it
@@ -2961,12 +2960,12 @@ static void test_options_patch_settles_only_on_its_own_postcondition() {
 // ── spec 115 FR5, at the PRODUCTION loop over a scripted source: the
 // hello's boundary gates replay; the postcondition gates concurrent changes;
 // a typed error is a refusal; a dry source is an UNKNOWN outcome, not a
-// refusal. Mirrors agentcloud's own client test
+// refusal. Mirrors the journal backend's own client test
 // (clients/ctl/src/lib_test.rs `patch_options_settles_on_the_durable_echo`).
 static void test_patch_awaits_the_boundary_gated_durable_echo() {
     std::printf("test_patch_awaits_the_boundary_gated_durable_echo\n");
     using api::SessionOptionsPatch;
-    using api::agentcloud::await_options_patch;
+    using api::journal::await_options_patch;
     using nlohmann::json;
     const auto far = std::chrono::steady_clock::now() + std::chrono::hours(1);
     const auto scripted = [](std::vector<std::string> frames) {
@@ -3054,7 +3053,7 @@ static void test_patch_awaits_the_boundary_gated_durable_echo() {
 // dropped; a menu that names no default has none.
 static void test_models_reply_parses_the_deployment_menu() {
     std::printf("test_models_reply_parses_the_deployment_menu\n");
-    const auto menu = api::agentcloud::parse_models_reply(
+    const auto menu = api::journal::parse_models_reply(
         R"({"type":"models","harnesses":[
              {"harness":"native","models":[
                {"model_key":"claude-opus-5","friendly_name":"Opus 5","default":true,
@@ -3076,8 +3075,8 @@ static void test_models_reply_parses_the_deployment_menu() {
     CHECK(cc != nullptr && cc->models.size() == 1);
     CHECK(cc->models[0].name == "opus");  // an empty friendly name falls back to the key
     CHECK(menu.row_for("codex") == nullptr);
-    CHECK(api::agentcloud::parse_models_reply(R"({"type":"models"})").empty());
-    CHECK(api::agentcloud::parse_models_reply("garbage").empty());
+    CHECK(api::journal::parse_models_reply(R"({"type":"models"})").empty());
+    CHECK(api::journal::parse_models_reply("garbage").empty());
 }
 
 // spec 081's wider token vocabulary on the attach: each key additive, absent
@@ -3085,7 +3084,7 @@ static void test_models_reply_parses_the_deployment_menu() {
 // names, the child rollup.
 static void test_attach_greeting_carries_the_wider_token_accounting() {
     std::printf("test_attach_greeting_carries_the_wider_token_accounting\n");
-    const auto u = api::agentcloud::parse_context_usage(
+    const auto u = api::journal::parse_context_usage(
         R"({"type":"hello","state":{"tokens":{"input_durable":412000,"output_durable":38000,
            "cache_read_durable":301000,"cache_creation_durable":44000,
            "last_call":{"input":14200,"output":620,"cache_read":9000},
@@ -3101,7 +3100,7 @@ static void test_attach_greeting_carries_the_wider_token_accounting() {
     CHECK(u.children_input == 96000 && u.children_output == 7100);
     CHECK(u.used_tokens == 258937 && u.budget_tokens == 800000);
     // A pre-spec payload: nothing wider, and the old fields still read.
-    const auto old = api::agentcloud::parse_context_usage(
+    const auto old = api::journal::parse_context_usage(
         R"({"type":"hello","state":{"tokens":{"context":{"budget":100},"occupancy":{"tokens":5}}}})");
     CHECK(!old.has_lifetime());
     CHECK(old.last_call_input == -1 && old.last_compaction_before == -1 &&
@@ -3116,40 +3115,40 @@ static void test_compact_command_and_its_receipts() {
     std::printf("test_compact_command_and_its_receipts\n");
     api::CompactionRequest bare;
     bare.idempotency_key = "k1";
-    CHECK(api::agentcloud::compact_command_json(bare) ==
+    CHECK(api::journal::compact_command_json(bare) ==
           R"({"cmd":"compact","idempotency_key":"k1"})");
     api::CompactionRequest steered;
     steered.idempotency_key = "k2";
     steered.apply = "now";
     steered.instructions = "keep the payout numbers";
-    const auto j = nlohmann::json::parse(api::agentcloud::compact_command_json(steered));
+    const auto j = nlohmann::json::parse(api::journal::compact_command_json(steered));
     CHECK(j["cmd"] == "compact" && j["apply"] == "now" &&
           j["instructions"] == "keep the payout numbers" && j["idempotency_key"] == "k2");
     CHECK(j.size() == 4);  // nothing else rides the frame
 
     api::Session s;
-    api::agentcloud::parse_pending_compaction(
+    api::journal::parse_pending_compaction(
         R"({"type":"hello","state":{"pending_compaction":{"apply":"end_of_turn",
            "has_instructions":true,"principal":{"kind":"user"},"request":41}}})", s);
     CHECK(s.pending_compaction.has_value());
     CHECK(s.pending_compaction->apply == "end_of_turn" && s.pending_compaction->has_instructions);
     CHECK(s.pending_compaction->request == 41);
-    api::agentcloud::parse_pending_compaction(
+    api::journal::parse_pending_compaction(
         R"({"type":"hello","state":{"pending_compaction":null}})", s);
     CHECK(!s.pending_compaction.has_value());
-    api::agentcloud::parse_pending_compaction(R"({"type":"hello","state":{}})", s);
+    api::journal::parse_pending_compaction(R"({"type":"hello","state":{}})", s);
     CHECK(!s.pending_compaction.has_value());
 
     // The stream: compact_requested carries the key and the seq; compact_applied names it.
     {
-        using LF = api::agentcloud::LiveFrame;
-        const LF q = api::agentcloud::classify_live_frame(
+        using LF = api::journal::LiveFrame;
+        const LF q = api::journal::classify_live_frame(
             R"({"type":"frame","seq":42,"event":{"type":"compact_requested","apply":"after_tool_round",
                "idempotency_key":"k1","principal":{"kind":"user"}}})");
         CHECK(q.kind == LF::Kind::CompactRequested);
         const auto p0 = nlohmann::json::parse(q.payload);
         CHECK(p0["idempotency_key"] == "k1" && p0["seq"] == 42 && p0["apply"] == "after_tool_round");
-        const LF a = api::agentcloud::classify_live_frame(
+        const LF a = api::journal::classify_live_frame(
             R"({"type":"frame","seq":43,"event":{"type":"compact_applied","request":42}})");
         CHECK(a.kind == LF::Kind::CompactApplied);
         CHECK(nlohmann::json::parse(a.payload)["request"] == 42);
@@ -3163,7 +3162,7 @@ static void test_hello_access_folds_to_the_reference_read_only_rule() {
     std::printf("test_hello_access_folds_to_the_reference_read_only_rule\n");
     const auto access_of = [](const char* hello) {
         api::Session s;
-        api::agentcloud::parse_pending_compaction(hello, s);
+        api::journal::parse_pending_compaction(hello, s);
         return s.access;
     };
     CHECK(access_of(R"({"type":"hello","access":"none","state":{}})") == api::SessionAccess::None);
@@ -3224,12 +3223,12 @@ static void test_a_detached_session_ends_the_connection() {
     CHECK(e.app_id_state == "present");
     const auto refused = explain_error(
         nlohmann::json::parse(
-            R"({"type":"error","code":"app_id_not_grandfathered","message":"this call has none"})"),
+            R"({"type":"error","code":"app_id_not_allowed","message":"this call has none"})"),
         e.app_id_state);
     CHECK(refused.value("message", "").find("saw the id on the dial") !=
           std::string::npos);
-    CHECK(refused.value("code", "") == "app_id_not_grandfathered");
-    CHECK(api::live::terminal_refusal("app_id_not_grandfathered", ""));
+    CHECK(refused.value("code", "") == "app_id_not_allowed");
+    CHECK(api::live::terminal_refusal("app_id_not_allowed", ""));
 }
 
 static void test_control_modes_keep_absence_away_from_standard() {
@@ -3251,15 +3250,15 @@ static void test_control_modes_keep_absence_away_from_standard() {
     // there leaves what the summary already held.
     api::Session s;
     s.summary.control_modes = std::vector<std::string>{"sensitive"};
-    api::agentcloud::parse_session_brakes(R"({"type":"hello","state":{}})", s);
+    api::journal::parse_session_brakes(R"({"type":"hello","state":{}})", s);
     CHECK(api::session_is_sensitive(s.summary));
-    api::agentcloud::parse_session_brakes(
+    api::journal::parse_session_brakes(
         R"({"type":"hello","state":{"control_modes":["protected"]}})", s);
     CHECK(s.summary.control_modes && (*s.summary.control_modes)[0] == "protected");
 
     // A switch during a turn leaves the turn as state, with no row of its
     // own, and only once it is past the attach boundary.
-    api::agentcloud::LiveTurn turn;
+    api::journal::LiveTurn turn;
     turn.set_boundary(5);
     std::vector<std::string> seen;
     api::StreamSink sink;
@@ -3328,10 +3327,10 @@ static void test_capabilities_name_the_whole_vocabulary_and_gate_the_verbs() {
     CHECK(!api::wire::note_drift("capability", "token_from_next_quarter"));
 
     const auto keyed = nlohmann::json::parse(
-        api::agentcloud::input_command_json("hi", "steer", "local-1", true), nullptr, false);
+        api::journal::input_command_json("hi", "steer", "local-1", true), nullptr, false);
     CHECK(keyed.value("idempotency_key", "") == "local-1");
     const auto plain = nlohmann::json::parse(
-        api::agentcloud::input_command_json("hi", "steer", "local-1", false), nullptr, false);
+        api::journal::input_command_json("hi", "steer", "local-1", false), nullptr, false);
     CHECK(!plain.contains("idempotency_key") && plain.value("text", "") == "hi");
 }
 
@@ -3479,7 +3478,7 @@ static void test_pushes_coalesce_into_one_batch() {
 }
 
 static void test_a_fleet_row_carries_its_clock_and_its_tree() {
-    const auto s = api::agentcloud::summary_from_wire_row(nlohmann::json{
+    const auto s = api::journal::summary_from_wire_row(nlohmann::json{
         {"session_id", "a"},
         {"last_seq", 9},
         {"last_activity_unix_ms", 1700000000000LL},
@@ -3494,20 +3493,20 @@ static void test_a_fleet_row_carries_its_clock_and_its_tree() {
     CHECK(s.working_descendants == 3 && s.parked_descendants == 2);
     CHECK(s.parked_wait == "a gate" && s.parked_since_unix_ms == 1700000001000LL);
     // An inconsistent set is unknown rather than half-believed.
-    const auto bad = api::agentcloud::summary_from_wire_row(nlohmann::json{
+    const auto bad = api::journal::summary_from_wire_row(nlohmann::json{
         {"session_id", "a"},
         {"tree", {{"root", "a"}, {"working_descendants", 5}, {"tree_working", 4}}}});
     CHECK(!bad.working_descendants);
     // A parked question is its own fact: the run can still be working
     // around it, and a row with no ask list teaches nothing either way.
-    const auto asking = api::agentcloud::summary_from_wire_row(nlohmann::json{
+    const auto asking = api::journal::summary_from_wire_row(nlohmann::json{
         {"session_id", "q"},
         {"running", true},
         {"status", {{"state", "working"}}},
         {"pending_elicitations", nlohmann::json::array({{{"elicitation", 7}}})}});
     CHECK(asking.asking);
     CHECK(asking.state == api::ThreadState::Running);
-    const auto answered = api::agentcloud::summary_from_wire_row(nlohmann::json{
+    const auto answered = api::journal::summary_from_wire_row(nlohmann::json{
         {"session_id", "q"},
         {"pending_elicitations", nlohmann::json::array()}});
     CHECK(!answered.asking);
@@ -3557,15 +3556,15 @@ static void test_a_herd_of_redials_starts_spaced_and_bounded() {
 }
 
 static void test_the_events_route_shapes_are_the_routes_own() {
-    CHECK(api::agentcloud::events_path("a/b", 7, 900) ==
+    CHECK(api::journal::events_path("a/b", 7, 900) ==
           "/sessions/a%2Fb/events?cursor=7&limit=500");
-    const auto page = api::agentcloud::events_page_from_reply(
+    const auto page = api::journal::events_page_from_reply(
         nlohmann::json{{"events", nlohmann::json::array()},
                        {"next_cursor", 42},
                        {"has_more", true}},
         7, 500);
     CHECK(page.next_cursor == 42 && page.has_more);  // empty is not done
-    const auto lines = api::agentcloud::searchable_lines(
+    const auto lines = api::journal::searchable_lines(
         {nlohmann::json{{"seq", 1},
                         {"event", {{"type", "block"},
                                    {"block", {{"kind", "text"}, {"text", "hello"}}}}}},
@@ -3574,7 +3573,7 @@ static void test_the_events_route_shapes_are_the_routes_own() {
           lines[0].find("hello") != std::string::npos);
     // A tool line is tagged a tool line: find cannot paint it, so the
     // digest may not flatten it into prose.
-    const auto tool_lines = api::agentcloud::searchable_lines(
+    const auto tool_lines = api::journal::searchable_lines(
         {nlohmann::json{{"seq", 3},
                         {"event", {{"type", "tool_result"},
                                    {"outcome", {{"content", {{"text", "zanzibar"}}}}}}}}});
@@ -3645,7 +3644,7 @@ static void test_search_says_when_it_did_not_look() {
 
 static void test_the_server_queue_joins_previews_to_journal_words() {
     api::Session out;
-    api::agentcloud::install_paged_transcript(
+    api::journal::install_paged_transcript(
         R"({"type":"page","frames":[
           {"seq":10,"event":{"type":"user_input","text":"the whole queued message, longer than its preview"}},
           {"seq":11,"event":{"type":"queued_input_edited","input":10,"text":"the edited whole message"}},
@@ -3653,7 +3652,7 @@ static void test_the_server_queue_joins_previews_to_journal_words() {
           {"seq":13,"event":{"type":"queued_input_dropped","input":12}},
           {"seq":14,"event":{"type":"user_input","text":"delivered long ago"}}
         ]})", out);
-    api::agentcloud::parse_queue(
+    api::journal::parse_queue(
         R"({"state":{"queue":[
           {"input":10,"apply":"end_of_turn","preview":"the edited whol"},
           {"input":20,"apply":"after_tool_round","preview":"preview only"},
@@ -3667,13 +3666,13 @@ static void test_the_server_queue_joins_previews_to_journal_words() {
     // with no input_applied in its journal stays.
     CHECK(out.messages.size() == 1 && out.messages[0].text == "delivered long ago");
     CHECK(out.dropped_inputs == std::vector<std::uint64_t>{12});
-    const auto catalog = api::agentcloud::parse_skill_catalog(
+    const auto catalog = api::journal::parse_skill_catalog(
         R"({"type":"skills","generation":2,"skills":[
           {"kind":"skill","name":"code-review","description":"Review","argument_hint":"<x>"},
           {"kind":"command","name":"ship-check"},
           {"kind":"mystery","name":"nope"}]})");
     CHECK(catalog.size() == 2 && catalog[1].kind == "command");
-    CHECK(api::agentcloud::queue_op_command_json(api::QueueOpKind::Remove, 10)
+    CHECK(api::journal::queue_op_command_json(api::QueueOpKind::Remove, 10)
               .find("remove_queued") != std::string::npos);
 }
 
@@ -3681,7 +3680,7 @@ int main() {
     test_the_account_compaction_boundary_is_read_from_synced();
     test_a_table_element_row_shows_its_cells();
     test_a_chart_element_row_carries_its_plot_data();
-    std::printf("== test_agentcloud (transport config, encoding, session mapping) ==\n");
+    std::printf("== test_journal (transport config, encoding, session mapping) ==\n");
     test_percent_encode_escapes_the_colon();
     test_row_clocks_read_activity_then_event_and_run_complete();
     test_models_reply_parses_the_deployment_menu();

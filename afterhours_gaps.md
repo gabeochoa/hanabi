@@ -2918,11 +2918,11 @@ background one, so `with_border_right` survives its own children (this is #63's
 ### #66 — A placeholder is a string, so a hint the font cannot draw cannot be drawn
 
 - **What I was trying to build.** Puffin's composer placeholder, verbatim:
-  `Message Agentcloud… (↵)`. The return arrow is the whole point of the hint —
+  `Message the assistant… (↵)`. The return arrow is the whole point of the hint —
   it says which key sends without spending a sentence on it.
 
 - **What happened.** Roboto has no U+21B5 and a missing codepoint paints
-  NOTHING (gap #48), so the placeholder renders as `Message Agentcloud… ()`.
+  NOTHING (gap #48), so the placeholder renders as `Message the assistant… ()`.
   The established fix for that in this codebase is to draw the mark as vectors
   (`hanabi::glyph::chevron`, and now `arrow_up`) — but a placeholder cannot be
   drawn. `with_placeholder(std::string)` hands the widget a string; the widget
@@ -2944,7 +2944,7 @@ background one, so `with_border_right` survives its own children (this is #63's
   gap #48's fourth ask and would make the plain string just work), or a
   placeholder that accepts styled runs the way the transcript's spans do.
 
-**Hanabi reference.** `src/ecs/main_pane_composer_unit.cpp` (`Puffin's reads "Message Agentcloud… (↵)". The key hint is dropped`) — composer placeholder drops the return-arrow hint and explains why. `src/ecs/main_pane_system.h` (`with_on_draw_fg([placeholder]`) — current placeholder is an app-drawn overlay over text_area. Tests: `tests/ui/composer_hints_are_legible.e2e` (`The composer's keyboard hint must be TEXT`) — script covers the composer hint/status text.
+**Hanabi reference.** `src/ecs/main_pane_composer_unit.cpp` (`Puffin's reads "Message the assistant… (↵)". The key hint is dropped`) — composer placeholder drops the return-arrow hint and explains why. `src/ecs/main_pane_system.h` (`with_on_draw_fg([placeholder]`) — current placeholder is an app-drawn overlay over text_area. Tests: `tests/ui/composer_hints_are_legible.e2e` (`The composer's keyboard hint must be TEXT`) — script covers the composer hint/status text.
 
 
 
@@ -3969,7 +3969,7 @@ the Right case, where the inset has no reader-facing purpose.
 ### #87 — A box cannot be sized to its own text AND capped: `Dim::Text` measures unwrapped, and `max_width` clamps nothing but itself
 
 **What was wanted.** Puffin's user turn, verbatim from
-`Sources/Views/AgentcloudTranscriptView.swift`:
+`Sources/Views/TranscriptView.swift`:
 
 ```swift
 HStack(alignment: .top, spacing: 6) {
@@ -4398,7 +4398,7 @@ CLASS: FOOTGUN
 **What was wanted.** Puffin's composer strip, which is four text runs and a
 pill: `Opus 5` then `(high)` butted onto it, a meter, `0%`, and a capsule
 carrying a 9pt icon 3pt before its label inside 6pt of padding
-(`AgentcloudChatView.StripMetrics`, `ToggleChip`). Three ordinary asks — size a
+(`ChatView.StripMetrics`, `ToggleChip`). Three ordinary asks — size a
 widget to the words in it, put a gap of N between two runs, and start a label N
 pixels in from its own box.
 
@@ -4872,7 +4872,7 @@ CLASS: NOT A GAP
 ### #97 — An absolute child cannot be sized against what it overlays: `percent()` is refused outright, so every overlay is handed a literal pixel width
 
 **What was wanted.** Puffin's per-message Copy affordance, verbatim from
-`Sources/Views/AgentcloudTranscriptView.swift`:
+`Sources/Views/TranscriptView.swift`:
 
 ```swift
 VStack(alignment: .leading, spacing: 4) { Text(row.text) ... }
@@ -5365,7 +5365,7 @@ CLASS: TEDIOUS
 ### #105 — A text field's PLACEHOLDER colour is not a property of the field: it is whatever `ctx.theme.font_muted` holds when the field is built
 
 **What was wanted.** hanabi's composer hint in Puffin's colour. Puffin draws
-"Message Agentcloud… (↵)" in `mutedText` (140,140,166); hanabi drew "Message
+"Message the assistant… (↵)" in `mutedText` (140,140,166); hanabi drew "Message
 hanabi…" at (94,94,106) measured off the two frames, the largest single colour
 gap left in the composer band.
 

@@ -2037,12 +2037,12 @@ static void test_copy_turn_spans_from_the_opening_user_message_to_the_next() {
     const std::string want1 =
         "### **You**\n\nfirst question\n\n"
         "*tool: bash on boulder \xe2\x80\x94 completed*\n\n"
-        "### **Agentcloud**\n\nfirst answer\n\n\n"
+        "### **Assistant**\n\nfirst answer\n\n\n"
         "---\n\n*(turn completed)*\n";
     if (turn1 != want1) std::printf("turn1:\n%s\n--- want:\n%s\n", turn1.c_str(), want1.c_str());
     CHECK(turn1 == want1);
     CHECK(turn1.find("private reasoning") == std::string::npos);
-    CHECK(tc::copy_turn_payload(ms, "u2") == "### **You**\n\nsecond question\n\n### **Agentcloud**\n\nsecond answer\n");
+    CHECK(tc::copy_turn_payload(ms, "u2") == "### **You**\n\nsecond question\n\n### **Assistant**\n\nsecond answer\n");
     CHECK(tc::copy_turn_payload(ms, "missing").empty());
     // Copying from the same turn by any member yields the same bytes.
     CHECK(tc::copy_turn_payload(ms, "u1") == turn1);
@@ -2086,7 +2086,7 @@ static void test_export_transcript_is_the_title_then_every_row_untrimmed() {
         "# SKU backfill\n\n"
         "### **You**\n\nfirst question\n\n"
         "*tool: bash on boulder \xe2\x80\x94 completed*\n\n"
-        "### **Agentcloud**\n\nfirst answer\n\n\n"
+        "### **Assistant**\n\nfirst answer\n\n\n"
         "---\n\n*(turn completed)*\n\n"
         "> **notice** \xe2\x80\x94 the node went away\n\n"
         "*(context compacted)*\n\n"
@@ -2095,7 +2095,7 @@ static void test_export_transcript_is_the_title_then_every_row_untrimmed() {
         "*(halted by the owner)*\n\n"
         "> **mystery_event** \xe2\x80\x94 payload\n\n"
         "### **You**\n\nsecond question\n\n"
-        "### **Agentcloud**\n\nsecond answer\n\n";
+        "### **Assistant**\n\nsecond answer\n\n";
     if (got != want) std::printf("export:\n%s\n--- want:\n%s\n", got.c_str(), want.c_str());
     CHECK(got == want);
     CHECK(got.find("private reasoning") == std::string::npos);
@@ -2140,7 +2140,7 @@ static void test_export_payload_is_absent_for_a_detached_target_even_with_cache_
 
     const auto before = tc::export_clipboard_payload(app.session_with_messages("t9"), "kicker-tick", "t9");
     CHECK(before.has_value());
-    CHECK(*before == "# kicker-tick\n\n### **Agentcloud**\n\nright body\n\n");
+    CHECK(*before == "# kicker-tick\n\n### **Assistant**\n\nright body\n\n");
 
     ecs::model::reset_pane_to(app.panes[1], "");
     CHECK(app.transcriptCache.peek("t9") != nullptr);
@@ -2267,7 +2267,7 @@ static void test_copy_turn_starts_at_what_is_loaded_and_maps_every_row_kind() {
     ms.push_back(tc_msg("sys", api::Role::System, "Halted by the owner"));
     const std::string got = tc::copy_turn_payload(ms, "n1");
     const std::string want =
-        "### **Agentcloud**\n\nmid-turn answer, opener paged out\n\n"
+        "### **Assistant**\n\nmid-turn answer, opener paged out\n\n"
         "### **Delivered** (cron)\n\nthe platform said\n\n"
         "> **notice** \xe2\x80\x94 watch out\n\n"
         "*(skill: meta-cli)*\n\n"
@@ -2322,7 +2322,7 @@ static void test_element_rows_export_through_one_fenced_body_arm() {
         "```text\n"
         "**literal stars** and [not a link](http://example.invalid)\n"
         "```\n\n"
-        "### **Agentcloud**\n\nDone.\n";
+        "### **Assistant**\n\nDone.\n";
     const std::string turn = tc::copy_turn_payload(ms, "element:fence-note");
     if (turn != want) std::printf("turn:\n%s\n--- want:\n%s\n", turn.c_str(), want.c_str());
     CHECK(turn == want);

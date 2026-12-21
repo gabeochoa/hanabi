@@ -115,7 +115,7 @@ Bottom of the main pane, and structurally different from hanabi's:
 
 - A thin progress bar with a `0%` label at the **top left** of the composer area
 - Three pill chips at the **top right**: `Tools`, `Thinking`, `Deliveries`
-- A rounded multi-line input, placeholder `Message Agentcloud… (↵)`
+- A rounded multi-line input, placeholder `Message the assistant… (↵)`
 - A **circular** send button with an up-arrow, at the input's right
 
 hanabi has a rectangular `Send` button, chips at the bottom left, and the meter
@@ -221,7 +221,7 @@ count rather than a chevron is what says a row opens.
 Two of those seven needed states hanabi's model did not hold — `Working` (a
 `working` claim with no run behind it, which Puffin calls a corpse and buckets
 as finished) and `Failed` (the fifth member of the wire vocabulary
-`working/waiting/blocked/done/failed`, which hanabi's own agentcloud adapter
+`working/waiting/blocked/done/failed`, which hanabi's own journal adapter
 was dropping on the floor). Both are now in `api/types.h` and both are reachable
 from the live backend, not just the mock.
 

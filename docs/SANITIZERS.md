@@ -11,7 +11,7 @@ with no crash report worth reading.
 ```bash
 scripts/build_sanitized.py                     # the app and the harness
 scripts/build_sanitized.py uitest-build
-scripts/build_sanitized.py test_agentcloud -Dtls=false
+scripts/build_sanitized.py test_journal -Dtls=false
 ```
 
 `-Dsanitize=true` is the underlying build option. It puts

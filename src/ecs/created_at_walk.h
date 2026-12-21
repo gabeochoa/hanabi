@@ -2,7 +2,7 @@
 
 // Creation times for the sidebar's Oldest-first order (the reference's 0.8.9).
 //
-// The catalog row does not carry a creation time -- agentcloud's `list` reply
+// The catalog row does not carry a creation time -- the journal backend's `list` reply
 // has none, and the reference reads one off a separate catalog walk -- so the
 // app learns it per session (api::Client::session_created_at) and keeps every
 // answer: a creation time never changes, so a session is asked once, ever.

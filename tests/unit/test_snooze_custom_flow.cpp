@@ -218,7 +218,7 @@ int main() {
         CHECK(!np::hold_admitted(false, true, "mock"));
         CHECK(!np::hold_admitted(true, false, "mock"));
         CHECK(!np::hold_admitted(true, true, "http"));
-        CHECK(!np::hold_admitted(true, true, "agentcloud"));
+        CHECK(!np::hold_admitted(true, true, "journal"));
         CHECK(!np::hold_admitted(true, true, "none"));
         CHECK(!np::hold_admitted(true, true, ""));
         CHECK(!np::hold_admitted(false, false, "http"));

@@ -2,7 +2,7 @@
 // A WebSocket client, as a C seam over NSURLSessionWebSocketTask.
 //
 // hanabi's HTTP goes through cpp-httplib, which does not speak WebSocket, and
-// the agentcloud orchestrator speaks nothing else. Rather than take a new
+// the journal server speaks nothing else. Rather than take a new
 // dependency, this wraps the one the OS already ships — the same class the
 // reference client uses against this server, so the upgrade handshake, the
 // 64MB read bound and the server's 5s pings are all somebody else's problem.
@@ -14,7 +14,7 @@
 // which terminates and re-originates TLS carrying the device identity. The app
 // itself performs no TLS. Point it somewhere without such a proxy and it will
 // happily talk cleartext to the network, so the proxy is not optional — see
-// agentcloud_auth.h, which mints the credential through the same one.
+// journal_auth.h, which mints the credential through the same one.
 //
 // THREADING. on_text fires on URLSession's delegate queue, never the UI
 // thread. on_close fires there too, EXCEPT when ws_close is what ends the

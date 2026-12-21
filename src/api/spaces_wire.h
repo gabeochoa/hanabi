@@ -1,7 +1,7 @@
 #pragma once
 
-// The viewer's Metamate Spaces, read from the agentcloud web app's
-// /api/graphql (the reference's AgentcloudSpaces; the query is the web's
+// The viewer's Metamate Spaces, read from the backend web app's
+// /api/graphql (the reference's Spaces; the query is the web's
 // `metamateSpacesQuery.ts` field selection) -- for the @ picker's Space rows.
 //
 // One round trip, no paging: a viewer has tens of Spaces, so `first: 100`
@@ -61,7 +61,7 @@ inline std::string body() { return json{{"query_text", kDoc}}.dump(); }
 // rides as a variable so every page reuses one persisted document.
 inline constexpr const char* kIndexDoc =
     "query HanabiSessionSpaceIndex($first: Int!, $after: String) { "
-    "xfb_agentcloud_session_list_for_viewer(first: $first, after: $after) { sessions { "
+    "session_list_for_viewer(first: $first, after: $after) { sessions { "
     "session_id space { id } } next_cursor } }";
 inline constexpr int kIndexPageSize = 200;
 inline constexpr int kIndexMaxPages = 25;
@@ -80,8 +80,8 @@ struct IndexPage {
 // not see, is simply absent. An unreadable answer ENDS the walk.
 inline IndexPage parse_index(const json& data) {
     IndexPage out;
-    if (!data.is_object() || !data.contains("xfb_agentcloud_session_list_for_viewer")) return out;
-    const json& p = data["xfb_agentcloud_session_list_for_viewer"];
+    if (!data.is_object() || !data.contains("session_list_for_viewer")) return out;
+    const json& p = data["session_list_for_viewer"];
     if (!p.is_object()) return out;
     if (p.contains("sessions") && p["sessions"].is_array())
         for (const json& row : p["sessions"]) {

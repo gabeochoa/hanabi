@@ -1,4 +1,4 @@
-# The control: with no boundary set in agentcloud (the web's Auto), a new
+# The control: with no boundary set on the web (the web's Auto), a new
 # thread asks for none and the harness's own rule applies.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}

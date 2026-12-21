@@ -1,8 +1,8 @@
-# hanabi — real-backend API parity (Navi + AgentCloud)
+# hanabi — real-backend API parity (Navi + The journal backend)
 
 Companion detail for **Phase API** in docs/phased-plan.md. This file documents how
 hanabi's HTTP adapter maps onto two real backends, the client-side thread-state
-derivation, and the successor (AgentCloud) adaptation. Everything here is GENERIC:
+derivation, and the successor (The journal backend) adaptation. Everything here is GENERIC:
 no real endpoints, keys, tokens, schemas, internal URLs, or company names. The mock
 backend stays the zero-config default; the real API is selected only at runtime via
 `HANABI_BACKEND` / `HANABI_API_BASE_URL` / `HANABI_TOKEN` and is never hardcoded.
@@ -41,12 +41,12 @@ schedules / nodes / preferences.
 overrides; no server-side change is needed for the Navi API. Prove each with a LOCAL,
 UNCOMMITTED, sanitized fixture per response shape (generic sample data only).
 
-## Backend 2 — AgentCloud (the successor orchestration service)
+## Backend 2 — The journal backend (the successor orchestration service)
 Same session / message / stream / event concept-shape, with three adaptations:
 
 1. **OpenAPI-spec-driven.** `openapi.json` is the capability source of truth —
    including default-model and harness enums the client should READ from the spec
-   rather than hardcode. Targeting AgentCloud = generate/consume the client from
+   rather than hardcode. Targeting The journal backend = generate/consume the client from
    `openapi.json`.
 2. **`sessionOptions` + a session-options patch model** for per-session config
    (structured options object; patch to change per-session settings).

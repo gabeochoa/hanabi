@@ -640,12 +640,12 @@ struct Settings {
     // set_theme) AND marks the sync-dirty flag. They persist locally FIRST --
     // the app is fully usable offline. The loader's `update_settings` push
     // (a camelCase JSON body) goes ONLY to the legacy HTTP backend's
-    // configured `settings_update_path`; it is not a contract of agentcloud,
+    // configured `settings_update_path`; it is not a contract of the journal backend,
     // whose shared choices live in the synced preferences document
     // (api/synced_preferences.h) and move through its own driver, one
     // top-level key at a time. The slots below are not among them, which is
     // why their Settings rows say On this Mac. The launch
-    // defaults (default model / effort) reach agentcloud through the create
+    // defaults (default model / effort) reach the journal backend through the create
     // command's own `options.llm` -- see AppComponent::request_kickoff.
 
     // Yap / verbosity level: 0 = No yapping, 1 = A little, 2 = Full. Default 2.
@@ -751,7 +751,7 @@ struct Settings {
     // pinsMigratedToOverlayVersion). Written only when every pin landed.
     int get_pins_migrated_version() const;
     void set_pins_migrated_version(int v);
-    // The compaction boundary the person set in agentcloud, as last read
+    // The compaction boundary the person set on the web, as last read
     // (0 = never set / Auto). A new thread asks for it.
     int get_account_autocompact() const;
     void set_account_autocompact(int pct);

@@ -4,7 +4,7 @@
 # were already fetching through the same route.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rattach
+# env: HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rattach HANABI_WEB_BASE_URL=https://web.example.test
 
 require_thread rattach
 wait_frames 30
@@ -14,4 +14,4 @@ assert_ui message_attachment_icon_pdf hidden=false
 reset_link_opened
 click_ui message_attachment_chip_1
 wait_frames 6
-expect_link_opened https://agentcloud.internalmeta.com/api/attachments/view?file_id=fixture-pdf
+expect_link_opened https://web.example.test/api/attachments/view?file_id=fixture-pdf

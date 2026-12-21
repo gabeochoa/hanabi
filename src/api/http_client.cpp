@@ -303,7 +303,7 @@ void derive_state_heuristic(SessionSummary& s, const json& e) {
     // an unambiguous "on you" phrase flips a thread to needs-you.
     // Two lists, not one. Both mean the thread wants a person and both ride
     // the Blocked view, but "waiting on you" is an answer being awaited and
-    // "blocked" is a run that stopped -- the same split the agentcloud adapter
+    // "blocked" is a run that stopped -- the same split the journal adapter
     // reads off `status.state`, made here from the only evidence this backend
     // gives: the words in the title.
     static const std::vector<std::string> kWaiting = {

@@ -1,5 +1,5 @@
 # The OWNER, on a client that serves the verb, against a server whose Hello
-# did not advertise halt_v1 (an older orchestrator): no rows. Owner access
+# did not advertise halt_v1 (an older journal server): no rows. Owner access
 # plus a capable client cannot stand in for the attach's own advert. The thread is ATTACHED first (the
 # transcript is on screen) so the menu is built from a real observation:
 # an unattached row offers no halt rows for a different reason.

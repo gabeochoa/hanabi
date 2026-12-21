@@ -26,11 +26,11 @@ int main() {
     CHECK(!sc::normalized("D1042"));
     CHECK(!sc::normalized("7bd3c487-ba80-4618-8eee-1f4c2221852b"));
     const json b = json::parse(sc::body("ACS1042"));
-    CHECK(b["query_text"].get<std::string>().find("xfb_agentcloud_catalog_session_from_reference(reference: $reference)") !=
+    CHECK(b["query_text"].get<std::string>().find("session_from_reference(reference: $reference)") !=
           std::string::npos);
     CHECK(json::parse(b["variables"].get<std::string>())["reference"] == "ACS1042");
-    CHECK(sc::session_id(json{{"xfb_agentcloud_catalog_session_from_reference", {{"session_id", "abc"}}}}) == "abc");
-    CHECK(sc::session_id(json{{"xfb_agentcloud_catalog_session_from_reference", nullptr}}).empty());
+    CHECK(sc::session_id(json{{"session_from_reference", {{"session_id", "abc"}}}}) == "abc");
+    CHECK(sc::session_id(json{{"session_from_reference", nullptr}}).empty());
     CHECK(sc::session_id(json()).empty());
     if (failures == 0) {
         std::printf("OK\n");

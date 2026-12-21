@@ -172,12 +172,12 @@ that, the units would mostly have been a way to pay the same floor ten times.
 ## The interactive build, December 2026
 
 The section above left `-O2` as the default on purpose, and that was the
-right call for `zig build` and the wrong one for `make agc`. Launching the
+right call for `zig build` and the wrong one for `make live`. Launching the
 app against the live backend to look at an edit depended on the install
 step, so it paid the optimizer for a binary nobody was measuring, every
 time. The dev steps existed; they just weren't what anyone's fingers typed.
 
-`run`, `run-mock` and `agc` build the `-O0` app now, and it lands in
+`run`, `run-mock` and `live` build the `-O0` app now, and it lands in
 `output/dev/` rather than sharing `output/hanabi.exe`. That separation is
 what makes the change safe, and it's worth saying which accidents it closes.
 A gate reached through zig was already honest — zig notices the installed
@@ -199,17 +199,17 @@ lanes were compiling and rendering throughout, with load averages between
 11 and 47 depending on the run. The table gives the load at the start of
 each build rather than pretending these are laboratory numbers, and it
 gives compiler CPU beside wall clock because CPU is the steadier of the two
-when neighbours are involved. The baseline is `9be96642` in its own clone. Its clean `make agc` number is
+when neighbours are involved. The baseline is `9be96642` in its own clone. Its clean `make live` number is
 the clean `zig build` it depended on, since the old script would have
-launched the real window; the newer one is a literal clean `make agc` with
+launched the real window; the newer one is a literal clean `make live` with
 the launch stubbed through `HANABI_EXE`.
 
 | Build | Before | After |
 |---|---:|---:|
-| One padding line in the composer, the `make agc` path | 88.4 s wall, 67 CPU-s (load 23) | 5.9 s, 6.5 CPU-s (load 12) |
+| One padding line in the composer, the `make live` path | 88.4 s wall, 67 CPU-s (load 23) | 5.9 s, 6.5 CPU-s (load 12) |
 | The same edit, dev build both times | 11.3 s, 11.5 CPU-s (load 24) | 5.9 s, 6.5 CPU-s (load 12) |
 | One line in a sidebar row, dev | — | 11.4 s, 10.8 CPU-s (load 33) |
-| Clean `make agc`, no cache and no `output/` | 119.3 s, 594 CPU-s (load 18) | 44.5 s, 334 CPU-s (load 11) |
+| Clean `make live`, no cache and no `output/` | 119.3 s, 594 CPU-s (load 18) | 44.5 s, 334 CPU-s (load 11) |
 | Clean dev build alone | 50.1 s, 272 CPU-s (load 21) | 44.5 s, 334 CPU-s (load 11) |
 | Clean `zig build` at `-O2` | 119.3 s, 594 CPU-s (load 18) | 110.0 s, 778 CPU-s (load 11) |
 | No-op dev build | — | 5.2 s (load 27) |
@@ -226,7 +226,7 @@ unit dominates any more, and an edit rebuilds the thing you edited.
 The five slowest translation units at `-O2`, measured by recompiling each
 command from the build with four jobs running, are
 `main_pane_rows_unit.cpp` at 22.5 CPU-seconds, `sidebar_unit.cpp` at 18.2,
-`agentcloud_client.cpp` at 15.8, and then the two big preludes at 15.7 and
+`journal_client.cpp` at 15.8, and then the two big preludes at 15.7 and
 15.2. The main pane used to be roughly twice the next unit; now the whole
 top of the list sits within about 50% of each other. The socket client is
 the one heavy unit left intact, because its anonymous-namespace helpers are
@@ -281,7 +281,7 @@ bigger change than this one and shouldn't be smuggled into it.
 
 One cost isn't the compiler's. The dev app starts slower than the optimised
 one — a headless mock capture took 2.2 s against 0.45 s, with
-byte-identical pixels — so `make agc OPT=2` is there for when speed itself
+byte-identical pixels — so `make live OPT=2` is there for when speed itself
 is the thing being looked at.
 
 On the finished tree the unit tests pass 210/210, the scripted-UI suite

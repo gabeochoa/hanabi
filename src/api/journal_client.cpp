@@ -3,7 +3,7 @@
 #include "pins_wire.h"
 #include "element_table.h"
 #include "element_kinds.h"
-#include "agentcloud_client.h"
+#include "journal_client.h"
 #include "resume_paging.h"
 #include "wire_clock.h"
 #include "disk_cache.h"
@@ -249,12 +249,12 @@ void fq_close_cb(void* user, const char* reason) {
 // The one way this client dials the chat socket. Every command opens its own
 // connection, and fourteen copies of the config meant fourteen chances for
 // a dial to keep an old shape -- the multiplexed marker and the client
-// declaration live in the URL (agentcloud_auth.h), the User-Agent goes on
+// declaration live in the URL (journal_auth.h), the User-Agent goes on
 // the upgrade here, and no caller can send one without the other.
-ws_conn* open_chat_socket(const agentcloud::AuthConfig& cfg,
+ws_conn* open_chat_socket(const journal::AuthConfig& cfg,
                           const std::string& url,
                           const std::shared_ptr<FrameQueue>& q) {
-    const std::string agent = agentcloud::user_agent();
+    const std::string agent = journal::user_agent();
     const char* keys[] = {"User-Agent"};
     const char* values[] = {agent.c_str()};
     ws_config wc{};
@@ -276,7 +276,7 @@ double steady_secs() {
         .count();
 }
 
-// Jitter in [lo, hi], from one process-wide source. A dropped orchestrator
+// Jitter in [lo, hi], from one process-wide source. A dropped journal server
 // wakes every client at once; the jitter is what keeps their redials from
 // arriving as one herd.
 double jitter_between(double lo, double hi) {
@@ -291,8 +291,8 @@ bool send_envelope(ws_conn* conn, int sub, json payload) {
     return ws_send_text(conn, wire.data(), wire.size());
 }
 
-json cat_auth(const std::string& token) {
-    return json{{"cat", {{"payload", token}}}};
+json credential_auth(const journal::AuthConfig& cfg, const std::string& token) {
+    return json{{cfg.credential_kind, {{"payload", token}}}};
 }
 
 // Every HTTP call to the socket host or its web companion carries the same
@@ -300,9 +300,9 @@ json cat_auth(const std::string& token) {
 // because a few routes had it and the events, message, artifact, inbox
 // read and memory routes did not.
 void add_app_id_header(httplib::Headers& headers,
-                       const agentcloud::AuthConfig& cfg) {
-    if (const std::string id = agentcloud::configured_app_id(cfg); !id.empty())
-        headers.emplace(agentcloud::kAppIdHeader, id);
+                       const journal::AuthConfig& cfg) {
+    if (const std::string id = journal::configured_app_id(cfg); !id.empty())
+        headers.emplace(cfg.app_id_header, id);
 }
 
 // One short-lived attached connection for a verb that waits for its own
@@ -320,7 +320,7 @@ struct Attached {
     bool send(json payload) { return conn != nullptr && send_envelope(conn, 1, std::move(payload)); }
 };
 
-std::unique_ptr<Attached> open_attached(const agentcloud::AuthConfig& cfg,
+std::unique_ptr<Attached> open_attached(const journal::AuthConfig& cfg,
                                         const std::string& token,
                                         const std::string& session_id) {
     auto out = std::make_unique<Attached>();
@@ -329,7 +329,7 @@ std::unique_ptr<Attached> open_attached(const agentcloud::AuthConfig& cfg,
     out->conn = open_chat_socket(cfg, url, out->q);
     if (out->conn == nullptr) { out->error = "could not parse " + url; return out; }
     if (!out->send(json{{"cmd", "attach"}, {"session_id", session_id},
-                        {"auth", cat_auth(token)}})) {
+                        {"auth", credential_auth(cfg, token)}})) {
         out->error = "socket closed before attach was sent";
         return out;
     }
@@ -526,7 +526,7 @@ SessionSummary summary_from_row(const json& s) {
     // then a stored title that is not the create-time placeholder, then
     // the agent's subject, then its headline. Before this the stored title
     // was taken as-is, so a row the web created untitled drew the literal
-    // placeholder "agentcloud session" here, and a server-generated title
+    // placeholder "New session" here, and a server-generated title
     // arriving in `title` was adopted only because nothing filtered it --
     // the ladder is what makes that adoption the rule rather than luck.
     sum.title = api::create_title::named_title(
@@ -682,14 +682,14 @@ ContextUsage context_usage_from_state(const json& state) {
 
 }  // namespace
 
-AgentcloudClient::AgentcloudClient(agentcloud::AuthConfig cfg)
+JournalClient::JournalClient(journal::AuthConfig cfg)
     : auth_(cfg), web_auth_(cfg.web_auth()) {}
 
-AgentcloudClient::AgentcloudClient(agentcloud::AuthConfig cfg,
-                                   agentcloud::Token token)
+JournalClient::JournalClient(journal::AuthConfig cfg,
+                                   journal::Token token)
     : auth_(cfg, std::move(token)), web_auth_(cfg.web_auth()) {}
 
-void AgentcloudClient::seed_web_token(agentcloud::Token token) {
+void JournalClient::seed_web_token(journal::Token token) {
     web_auth_.seed(std::move(token));
 }
 
@@ -703,9 +703,9 @@ bool looks_signed_out(const httplib::Response& r) {
 
 }  // namespace
 
-Result<InboxStateRead> AgentcloudClient::read_inbox_state() {
+Result<InboxStateRead> JournalClient::read_inbox_state() {
     if (!supports_inbox_state())
-        return Result<InboxStateRead>::failure("inbox state is not addressable from this orchestrator");
+        return Result<InboxStateRead>::failure("inbox state is not addressable from this journal server");
     const auto& cfg = web_auth_.config();
     std::string auth_error;
     const auto token = web_auth_.get(&auth_error);
@@ -718,7 +718,7 @@ Result<InboxStateRead> AgentcloudClient::read_inbox_state() {
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(20, 0);
     httplib::Headers headers{
-        {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
+        {"Cookie", cfg.auth_cookie + "=" + token.value},
         {"Accept", "application/json"}};
     add_app_id_header(headers, cfg);
     auto res = client.Get(inbox_state::kRoutePath, headers);
@@ -737,30 +737,30 @@ Result<InboxStateRead> AgentcloudClient::read_inbox_state() {
     return Result<InboxStateRead>::success(std::move(out));
 }
 
-Result<InboxStateWrite> AgentcloudClient::write_read(const std::string& session_id) {
+Result<InboxStateWrite> JournalClient::write_read(const std::string& session_id) {
     inbox_state::Patch patch;
     patch.read = true;
     return post_inbox_patch(session_id, patch, "read");
 }
 
-Result<InboxStateWrite> AgentcloudClient::write_unread(const std::string& session_id) {
+Result<InboxStateWrite> JournalClient::write_unread(const std::string& session_id) {
     inbox_state::Patch patch;
     patch.read = false;
     return post_inbox_patch(session_id, patch, "unread");
 }
 
-Result<InboxStateWrite> AgentcloudClient::write_snooze(const std::string& session_id,
+Result<InboxStateWrite> JournalClient::write_snooze(const std::string& session_id,
                                                        std::optional<int64_t> snoozed_until_sec) {
     inbox_state::Patch patch;
     patch.snoozed_until = std::optional<std::optional<int64_t>>{snoozed_until_sec};
     return post_inbox_patch(session_id, patch, "snooze");
 }
 
-Result<InboxStateWrite> AgentcloudClient::post_inbox_patch(const std::string& session_id,
+Result<InboxStateWrite> JournalClient::post_inbox_patch(const std::string& session_id,
                                                            const inbox_state::Patch& patch,
                                                            const char* what) {
     if (!supports_inbox_state())
-        return Result<InboxStateWrite>::failure("inbox state is not addressable from this orchestrator");
+        return Result<InboxStateWrite>::failure("inbox state is not addressable from this journal server");
     const auto body = inbox_state::body_for(session_id, patch);
     if (!body) return Result<InboxStateWrite>::failure("the session id is not one the inbox accepts");
     const auto& cfg = web_auth_.config();
@@ -775,8 +775,8 @@ Result<InboxStateWrite> AgentcloudClient::post_inbox_patch(const std::string& se
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(20, 0);
     httplib::Headers headers{
-        {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
-        {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
+        {"Cookie", cfg.auth_cookie + "=" + token.value},
+        {cfg.csrf_header, inbox_state::kCsrfHeaderValue},
         {"Accept", "application/json"}};
     add_app_id_header(headers, cfg);
     auto res = client.Post(inbox_state::kRoutePath, headers, *body, "application/json");
@@ -791,10 +791,10 @@ Result<InboxStateWrite> AgentcloudClient::post_inbox_patch(const std::string& se
     return Result<InboxStateWrite>::success(std::move(out));
 }
 
-bool AgentcloudClient::memory_post(const std::string& body, const char* field,
+bool JournalClient::memory_post(const std::string& body, const char* field,
                                    nlohmann::json* out, std::string* error) {
     if (!supports_memory()) {
-        *error = "Agent memory is not reachable from this orchestrator.";
+        *error = "Agent memory is not reachable from this journal server.";
         return false;
     }
     const auto& cfg = web_auth_.config();
@@ -812,7 +812,7 @@ bool AgentcloudClient::memory_post(const std::string& body, const char* field,
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(30, 0);
     httplib::Headers headers{
-        {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
+        {"Cookie", cfg.auth_cookie + "=" + token.value},
         {"Accept", "application/json"}};
     add_app_id_header(headers, cfg);
     auto res = client.Post(memory::kRoute, headers, body, "application/json");
@@ -829,7 +829,7 @@ bool AgentcloudClient::memory_post(const std::string& body, const char* field,
         std::string again_error;
         const auto fresh = web_auth_.get(&again_error);
         if (!fresh.empty() && fresh.value != token.value) {
-            headers = {{"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + fresh.value},
+            headers = {{"Cookie", cfg.auth_cookie + "=" + fresh.value},
                        {"Accept", "application/json"}};
             add_app_id_header(headers, cfg);
             res = client.Post(memory::kRoute, headers, body, "application/json");
@@ -848,14 +848,14 @@ bool AgentcloudClient::memory_post(const std::string& body, const char* field,
     return memory::unwrap(res->body, field, out, error);
 }
 
-Result<nlohmann::json> AgentcloudClient::graphql(const std::string& body) {
+Result<nlohmann::json> JournalClient::graphql(const std::string& body) {
     nlohmann::json data;
     std::string error;
     if (!memory_post(body, nullptr, &data, &error)) return Result<nlohmann::json>::failure(error);
     return Result<nlohmann::json>::success(std::move(data));
 }
 
-Result<nlohmann::json> AgentcloudClient::graphql_field(const std::string& body, const char* field) {
+Result<nlohmann::json> JournalClient::graphql_field(const std::string& body, const char* field) {
     nlohmann::json v;
     std::string error;
     if (!memory_post(body, field, &v, &error)) return Result<nlohmann::json>::failure(error);
@@ -866,7 +866,7 @@ Result<nlohmann::json> AgentcloudClient::graphql_field(const std::string& body, 
 // (used once), fetched without a credential from an https fbcdn host through
 // the same proxy, capped at 2 MB, written atomically. The decode is the
 // texture cache's, from the file.
-Result<std::string> AgentcloudClient::fetch_person_photo(const std::string& fbid, const std::string& cacheDir) {
+Result<std::string> JournalClient::fetch_person_photo(const std::string& fbid, const std::string& cacheDir) {
     using R = Result<std::string>;
     namespace sm = space_manage;
     if (!spaces::valid_id(fbid)) return R::failure("not an fbid");
@@ -922,7 +922,7 @@ Result<std::string> AgentcloudClient::fetch_person_photo(const std::string& fbid
 #endif
 }
 
-Result<std::optional<link_preview::Card>> AgentcloudClient::fetch_link_preview(
+Result<std::optional<link_preview::Card>> JournalClient::fetch_link_preview(
     const link_preview::Ref& r, int* ttl) {
     using R = Result<std::optional<link_preview::Card>>;
     namespace lp = link_preview;
@@ -948,7 +948,7 @@ Result<std::optional<link_preview::Card>> AgentcloudClient::fetch_link_preview(
     return R::success(lp::decode(v, r));
 }
 
-Result<std::vector<spaces::Space>> AgentcloudClient::list_spaces() {
+Result<std::vector<spaces::Space>> JournalClient::list_spaces() {
     nlohmann::json v;
     std::string error;
     if (!memory_post(spaces::body(), "viewer_intern_user", &v, &error))
@@ -958,7 +958,7 @@ Result<std::vector<spaces::Space>> AgentcloudClient::list_spaces() {
     return Result<std::vector<spaces::Space>>::success(std::move(*list));
 }
 
-Result<memory::Listing> AgentcloudClient::memory_list(const std::string& path) {
+Result<memory::Listing> JournalClient::memory_list(const std::string& path) {
     if (!memory::valid_path(path))
         return Result<memory::Listing>::failure("That folder name is not one memory accepts.");
     nlohmann::json v;
@@ -970,7 +970,7 @@ Result<memory::Listing> AgentcloudClient::memory_list(const std::string& path) {
     return Result<memory::Listing>::success(std::move(*listing));
 }
 
-Result<memory::Document> AgentcloudClient::memory_read(const std::string& path,
+Result<memory::Document> JournalClient::memory_read(const std::string& path,
                                                        const std::string& key) {
     if (!memory::valid_path(path) || !memory::valid_key(key))
         return Result<memory::Document>::failure("That file name is not one memory accepts.");
@@ -983,7 +983,7 @@ Result<memory::Document> AgentcloudClient::memory_read(const std::string& path,
     return Result<memory::Document>::success(std::move(*doc));
 }
 
-Result<memory::Document> AgentcloudClient::memory_write(const std::string& path,
+Result<memory::Document> JournalClient::memory_write(const std::string& path,
                                                         const std::string& key,
                                                         const std::string& content,
                                                         const std::string& version) {
@@ -1003,11 +1003,11 @@ Result<memory::Document> AgentcloudClient::memory_write(const std::string& path,
     return Result<memory::Document>::success(std::move(*doc));
 }
 
-AgentcloudClient::~AgentcloudClient() = default;
+JournalClient::~JournalClient() = default;
 
-std::string AgentcloudClient::backend_label() const { return "agentcloud"; }
+std::string JournalClient::backend_label() const { return "journal"; }
 
-std::string AgentcloudClient::round_trip(const std::string& payload_json,
+std::string JournalClient::round_trip(const std::string& payload_json,
                                          const std::string& expect_type,
                                          std::string* error, int timeout_secs) {
     const auto fail = [&](const std::string& why) {
@@ -1031,7 +1031,7 @@ std::string AgentcloudClient::round_trip(const std::string& payload_json,
     // The credential travels IN the command, not as a header: control commands
     // (list/create/attach) must each carry it.
     json cmd = json::parse(payload_json);
-    cmd["auth"] = {{"cat", {{"payload", token.value}}}};
+    cmd["auth"] = credential_auth(cfg, token.value);
     const json envelope = {{"sub", 0}, {"payload", cmd}};
     const std::string wire = envelope.dump();
 
@@ -1062,7 +1062,7 @@ std::string AgentcloudClient::round_trip(const std::string& payload_json,
     return msg.dump();
 }
 
-namespace agentcloud {
+namespace journal {
 
 SessionSummary summary_from_wire_row(const nlohmann::json& row) {
     return summary_from_row(row);
@@ -1080,7 +1080,7 @@ std::vector<SessionSummary> parse_sessions_reply(const std::string& msg_json) {
     // --- children fold into their parent's count, and leave the list ------
     // Every session the server knows is its own row here, spawned sub-agents
     // included, each carrying the id of the thread that spawned it in
-    // `parent` (agentcloud's durable parent link, spec 024, projected into
+    // `parent` (the journal backend's durable parent link, spec 024, projected into
     // the catalog by spec 036 DEC-9 precisely so "a client can badge or group
     // children"). Rendered as-is that puts every sub-agent in the sidebar as
     // a peer of the thread that owns it — which is noise, and not what the
@@ -1273,7 +1273,7 @@ void parse_session_brakes(const std::string& hello_json, Session& out) {
     apply_brakes_from_state(obj_at(hello, "state"), out);
 }
 
-}  // namespace agentcloud
+}  // namespace journal
 
 // --- The catalog: one walk, held -------------------------------------------
 //
@@ -1287,7 +1287,7 @@ void parse_session_brakes(const std::string& hello_json, Session& out) {
 // since the server refuses it past its own cap and a page cursor reaches
 // the same rows inside stated bounds.
 
-Result<fleet::Walk> AgentcloudClient::walk_control(
+Result<fleet::Walk> JournalClient::walk_control(
     const char* cmd, const char* expect,
     const std::unordered_map<std::string, fleet::HeldMark>* held,
     bool by_recency) {
@@ -1306,7 +1306,7 @@ Result<fleet::Walk> AgentcloudClient::walk_control(
     return fleet::walk_pages(
         [&](const std::optional<json>& cursor) -> Result<fleet::Page> {
             json payload = {{"cmd", cmd},
-                            {"auth", cat_auth(token.value)},
+                            {"auth", credential_auth(cfg, token.value)},
                             {"page", fleet::page_ask(fleet::kPageLimit, cursor,
                                                      is_fleet)}};
             if (!send_envelope(conn, 0, std::move(payload)))
@@ -1338,7 +1338,7 @@ Result<fleet::Walk> AgentcloudClient::walk_control(
         held, by_recency);
 }
 
-SessionSummary AgentcloudClient::catalog_summary(const Catalog& c,
+SessionSummary JournalClient::catalog_summary(const Catalog& c,
                                                  const Catalog::Row& row) {
     SessionSummary out = row.summary;
     if (auto it = c.child_tally.find(out.id); it != c.child_tally.end()) {
@@ -1348,7 +1348,7 @@ SessionSummary AgentcloudClient::catalog_summary(const Catalog& c,
     return out;
 }
 
-void AgentcloudClient::rebuild_child_tally(Catalog& c) {
+void JournalClient::rebuild_child_tally(Catalog& c) {
     c.child_tally.clear();
     for (const auto& [id, row] : c.rows) {
         (void)id;
@@ -1359,7 +1359,7 @@ void AgentcloudClient::rebuild_child_tally(Catalog& c) {
     }
 }
 
-Result<bool> AgentcloudClient::refresh_catalog() {
+Result<bool> JournalClient::refresh_catalog() {
     std::lock_guard<std::mutex> read_lock(catalog_read_mu_);
     Catalog& c = *catalog_;
     const double now = steady_secs();
@@ -1515,17 +1515,17 @@ Result<bool> AgentcloudClient::refresh_catalog() {
     return Result<bool>::success(true);
 }
 
-AgentcloudClient::CatalogCost AgentcloudClient::catalog_cost() const {
+JournalClient::CatalogCost JournalClient::catalog_cost() const {
     std::lock_guard<std::mutex> lock(catalog_->mu);
     return catalog_->cost;
 }
 
-void AgentcloudClient::note_app_active(bool active) {
+void JournalClient::note_app_active(bool active) {
     std::lock_guard<std::mutex> lock(catalog_->mu);
     catalog_->presence.note(active, steady_secs());
 }
 
-CatalogUpdate AgentcloudClient::fold_catalog_delta(Catalog& c,
+CatalogUpdate JournalClient::fold_catalog_delta(Catalog& c,
                                                    fleet::DeltaBatch batch,
                                                    bool snapshot) {
     // Decode before the lock; the lock is for the fold, not the JSON.
@@ -1621,7 +1621,7 @@ CatalogUpdate AgentcloudClient::fold_catalog_delta(Catalog& c,
 }
 
 
-Result<std::vector<SessionSummary>> AgentcloudClient::list_sessions() {
+Result<std::vector<SessionSummary>> JournalClient::list_sessions() {
     auto refreshed = refresh_catalog();
     if (!refreshed.ok)
         return Result<std::vector<SessionSummary>>::failure(refreshed.error);
@@ -1639,7 +1639,7 @@ Result<std::vector<SessionSummary>> AgentcloudClient::list_sessions() {
     return Result<std::vector<SessionSummary>>::success(std::move(out));
 }
 
-Result<std::vector<SessionSummary>> AgentcloudClient::list_subagents(
+Result<std::vector<SessionSummary>> JournalClient::list_subagents(
     std::size_t limit) {
     // The children arrived with the roots. A fresh catalog answers this
     // with no wire at all; a stale one takes the same paged walk the roots
@@ -1718,14 +1718,14 @@ live::RedialPacer& redial_pacer() {
 
 }  // namespace
 
-std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_events(
+std::unique_ptr<EventSubscription> JournalClient::subscribe_events(
     const std::string& session_id, EventSink sink) {
     auto sub = std::make_unique<ThreadSubscription>();
     const auto stopped = sub->stopped;
-    const agentcloud::AuthConfig cfg = auth_.config();
-    const agentcloud::Token seed = auth_.cached();
+    const journal::AuthConfig cfg = auth_.config();
+    const journal::Token seed = auth_.cached();
     sub->worker = std::thread([cfg, seed, session_id, sink, stopped] {
-        agentcloud::TokenCache auth(cfg);  // minted here, never on the caller's thread
+        journal::TokenCache auth(cfg);  // minted here, never on the caller's thread
         if (!seed.empty()) auth.seed(seed);
         live::ReconnectGovernor governor;
         int attempt = 0;
@@ -1751,7 +1751,7 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_events(
                                conn, 1,
                                json{{"cmd", "attach"},
                                     {"session_id", session_id},
-                                    {"auth", cat_auth(token.value)}})) {
+                                    {"auth", credential_auth(cfg, token.value)}})) {
                     message = "socket closed before attach was sent";
                 } else {
                     // One reader for the connection's whole life: the hello,
@@ -1842,15 +1842,15 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_events(
     return sub;
 }
 
-std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_catalog(
+std::unique_ptr<EventSubscription> JournalClient::subscribe_catalog(
     CatalogSink sink) {
     auto sub = std::make_unique<ThreadSubscription>();
     const auto stopped = sub->stopped;
-    const agentcloud::AuthConfig cfg = auth_.config();
+    const journal::AuthConfig cfg = auth_.config();
     const auto catalog = catalog_;
-    const agentcloud::Token seed = auth_.cached();
+    const journal::Token seed = auth_.cached();
     sub->worker = std::thread([cfg, seed, sink, stopped, catalog] {
-        agentcloud::TokenCache auth(cfg);
+        journal::TokenCache auth(cfg);
         if (!seed.empty()) auth.seed(seed);
         const auto set_live = [&](bool on) {
             {
@@ -1872,7 +1872,7 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_catalog(
                 }
                 std::string auth_err;
                 const auto token = asks ? auth.get(&auth_err)
-                                        : agentcloud::Token{};
+                                        : journal::Token{};
                 const auto qOwned = std::make_shared<FrameQueue>();
                 FrameQueue& q = *qOwned;
                 ws_conn* conn = token.empty()
@@ -1882,7 +1882,7 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_catalog(
                 if (conn != nullptr &&
                     send_envelope(conn, 0,
                                   json{{"cmd", "fleet"},
-                                       {"auth", cat_auth(token.value)},
+                                       {"auth", credential_auth(cfg, token.value)},
                                        {"page", fleet::page_ask(
                                                     fleet::kFeedOpeningLimit,
                                                     std::nullopt, true)}})) {
@@ -1893,7 +1893,7 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_catalog(
                     const auto deliver = [&] {
                         flush_at.reset();
                         if (pending.empty()) return;
-                        CatalogUpdate update = AgentcloudClient::fold_catalog_delta(
+                        CatalogUpdate update = JournalClient::fold_catalog_delta(
                             *catalog, pending.take(), false);
                         if (sink.on_update) sink.on_update(std::move(update));
                     };
@@ -1935,7 +1935,7 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_catalog(
                                 fleet::DeltaBatch batch;
                                 batch.upserts = std::move(page->sessions);
                                 CatalogUpdate update =
-                                    AgentcloudClient::fold_catalog_delta(
+                                    JournalClient::fold_catalog_delta(
                                         *catalog, std::move(batch), true);
                                 if (sink.on_update)
                                     sink.on_update(std::move(update));
@@ -1998,10 +1998,10 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_catalog(
 // limit outside 1...500 is refused rather than clamped, so it is clamped
 // here; the reply's cursor is `next_cursor`; and `has_more`, not an empty
 // page, says whether more follows, because a filtered page can be empty
-// while its cursor advances. The credential rides `crypto_auth_tokens`,
+// while its cursor advances. The credential rides the configured credential header,
 // the one header the route reads.
 
-namespace agentcloud {
+namespace journal {
 
 std::string events_path(const std::string& id, std::uint64_t cursor, int limit) {
     return "/sessions/" + percent_encode(id) +
@@ -2104,7 +2104,7 @@ std::vector<std::string> searchable_lines(const std::vector<nlohmann::json>& row
     return out;
 }
 
-}  // namespace agentcloud
+}  // namespace journal
 
 namespace {
 
@@ -2118,13 +2118,13 @@ struct EventsFailure {
 // One page, or the typed reason there is none. A 404 and a coded refusal
 // are the route's own answer about that session; everything else may be
 // the route, and a sweep counts only the second kind toward its cutoff.
-Result<agentcloud::EventsPage> read_events_page(agentcloud::TokenCache& auth,
+Result<journal::EventsPage> read_events_page(journal::TokenCache& auth,
                                                 const std::string& id,
                                                 std::uint64_t cursor, int limit,
                                                 EventsFailure* failure) {
     const auto fail = [&](EventsFailure f) {
         if (failure != nullptr) *failure = f;
-        return Result<agentcloud::EventsPage>::failure(f.message);
+        return Result<journal::EventsPage>::failure(f.message);
     };
     const auto& cfg = auth.config();
     std::string auth_err;
@@ -2137,16 +2137,16 @@ Result<agentcloud::EventsPage> read_events_page(agentcloud::TokenCache& auth,
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(30, 0);
-    httplib::Headers headers{{"crypto_auth_tokens", token.value},
-                             {"User-Agent", agentcloud::user_agent()}};
+    httplib::Headers headers{{cfg.credential_header, token.value},
+                             {"User-Agent", journal::user_agent()}};
     add_app_id_header(headers, cfg);
-    auto res = client.Get(agentcloud::events_path(id, cursor, limit).c_str(), headers);
+    auto res = client.Get(journal::events_path(id, cursor, limit).c_str(), headers);
     if (!res) return fail({"could not reach the events route", 0, false, false});
     if (res->status != 200) {
         const std::string code =
-            res->get_header_value(agentcloud::kErrorCodeHeader);
-        const std::string refused = agentcloud::app_id_refusal_message(
-            code, res->get_header_value(agentcloud::kAppIdStateHeader),
+            res->get_header_value(cfg.error_code_header);
+        const std::string refused = journal::app_id_refusal_message(
+            code, res->get_header_value(cfg.app_id_state_header),
             "reading conversation history");
         EventsFailure f;
         f.status = res->status;
@@ -2164,13 +2164,13 @@ Result<agentcloud::EventsPage> read_events_page(agentcloud::TokenCache& auth,
     if (reply.is_discarded() || !reply.is_object())
         return fail({"the events route sent a reply this build could not read",
                      200, false, false});
-    return Result<agentcloud::EventsPage>::success(
-        agentcloud::events_page_from_reply(reply, cursor, std::clamp(limit, 1, 500)));
+    return Result<journal::EventsPage>::success(
+        journal::events_page_from_reply(reply, cursor, std::clamp(limit, 1, 500)));
 }
 
 }  // namespace
 
-Result<TranscriptTail> AgentcloudClient::read_transcript_tail(const std::string& id,
+Result<TranscriptTail> JournalClient::read_transcript_tail(const std::string& id,
                                                               int limit) {
     // Forward from the journal start, keeping the last `limit` rows. A seq
     // is not an event count -- 656 durable events can spread over 264,653
@@ -2237,7 +2237,7 @@ Result<TranscriptTail> AgentcloudClient::read_transcript_tail(const std::string&
                 frame["created_at_unix_ms"] = row.at("created_at_unix_ms");
             frames.push_back(std::move(frame));
         }
-        agentcloud::install_paged_transcript(
+        journal::install_paged_transcript(
             json{{"type", "page"}, {"frames", std::move(frames)}}.dump(),
             tail.session);
         tail.session.has_more_older = dropped;
@@ -2246,7 +2246,7 @@ Result<TranscriptTail> AgentcloudClient::read_transcript_tail(const std::string&
     return Result<TranscriptTail>::failure("the events route did not answer");
 }
 
-Result<SearchHarvest> AgentcloudClient::read_search_text(const std::string& id,
+Result<SearchHarvest> JournalClient::read_search_text(const std::string& id,
                                                          std::uint64_t after,
                                                          int max_events) {
     std::uint64_t cursor = after;
@@ -2270,7 +2270,7 @@ Result<SearchHarvest> AgentcloudClient::read_search_text(const std::string& id,
             break;
         }
         read += static_cast<int>(page.value.events.size());
-        for (std::string& line : agentcloud::searchable_lines(page.value.events))
+        for (std::string& line : journal::searchable_lines(page.value.events))
             lines.push_back(std::move(line));
         const bool advanced = page.value.next_cursor > cursor;
         cursor = std::max(cursor, page.value.next_cursor);
@@ -2288,7 +2288,7 @@ Result<SearchHarvest> AgentcloudClient::read_search_text(const std::string& id,
     return Result<SearchHarvest>::success(std::move(out));
 }
 
-Result<CreateOutcome> AgentcloudClient::create_with_message(
+Result<CreateOutcome> JournalClient::create_with_message(
     const OutgoingMessage& message, const StreamSink& sink) {
     // The typed name when there is one; else, with automatic naming on, no
     // title at all -- an empty title is omitted by create_command_json, and
@@ -2299,12 +2299,12 @@ Result<CreateOutcome> AgentcloudClient::create_with_message(
         !message.attachments.empty());
     std::string error;
     const std::string reply = round_trip(
-        agentcloud::create_command_json(title, message.node_id, message.launch),
+        journal::create_command_json(title, message.node_id, message.launch),
         "created",
         &error, kForkTimeoutSecs);
     if (reply.empty()) return Result<CreateOutcome>::failure(error);
     CreateOutcome outcome;
-    outcome.session_id = agentcloud::parse_created_session_id(reply);
+    outcome.session_id = journal::parse_created_session_id(reply);
     if (outcome.session_id.empty())
         return Result<CreateOutcome>::failure(
             "created reply had no destination session id");
@@ -2322,21 +2322,21 @@ Result<CreateOutcome> AgentcloudClient::create_with_message(
     return Result<CreateOutcome>::success(std::move(outcome));
 }
 
-Result<std::string> AgentcloudClient::fork_session(
+Result<std::string> JournalClient::fork_session(
     const std::string& session_id) {
     std::string error;
     const std::string reply =
-        round_trip(agentcloud::fork_command_json(session_id), "created", &error,
+        round_trip(journal::fork_command_json(session_id), "created", &error,
                    kForkTimeoutSecs);
     if (reply.empty()) return Result<std::string>::failure(error);
-    const std::string id = agentcloud::parse_created_session_id(reply);
+    const std::string id = journal::parse_created_session_id(reply);
     if (id.empty())
         return Result<std::string>::failure(
             "created reply had no destination session id");
     return Result<std::string>::success(id);
 }
 
-Result<std::string> AgentcloudClient::fork_with_prompt(
+Result<std::string> JournalClient::fork_with_prompt(
     const std::string& session_id, const std::string& prompt,
     const std::string& title) {
     std::string capability_error;
@@ -2351,17 +2351,17 @@ Result<std::string> AgentcloudClient::fork_with_prompt(
 
     std::string error;
     const std::string reply = round_trip(
-        agentcloud::fork_with_prompt_command_json(session_id, prompt, title),
+        journal::fork_with_prompt_command_json(session_id, prompt, title),
         "created", &error, kForkTimeoutSecs);
     if (reply.empty()) return Result<std::string>::failure(error);
-    const std::string id = agentcloud::parse_created_session_id(reply);
+    const std::string id = journal::parse_created_session_id(reply);
     if (id.empty())
         return Result<std::string>::failure(
             "created reply had no destination session id");
     return Result<std::string>::success(id);
 }
 
-Result<CreateOutcome> AgentcloudClient::fork_with_message(
+Result<CreateOutcome> JournalClient::fork_with_message(
     const std::string& session_id, const OutgoingMessage& message,
     const std::string& title, const StreamSink& sink) {
     if (message.attachments.empty()) {
@@ -2382,7 +2382,7 @@ Result<CreateOutcome> AgentcloudClient::fork_with_message(
     return Result<CreateOutcome>::success(std::move(outcome));
 }
 
-namespace agentcloud {
+namespace journal {
 
 namespace {
 
@@ -2774,7 +2774,7 @@ std::string create_command_json(const std::string& title,
     if (!launch.effort.empty()) llm["effort"] = launch.effort;
     if (!launch.selection.empty()) llm["selection"] = launch.selection;
     if (launch.fast) llm["fast"] = true;
-    // Only a boundary the wire admits (25..90, the orchestrator's
+    // Only a boundary the wire admits (25..90, the journal server's
     // AUTOCOMPACT_PCT_RANGE); anything else is omitted, never sent.
     if (pins::admits_autocompact(launch.autocompactPct)) llm["autocompact_pct"] = launch.autocompactPct;
     if (!llm.empty()) command["options"] = {{"llm", llm}};
@@ -3548,9 +3548,9 @@ std::string queue_op_command_json(QueueOpKind op, std::uint64_t input,
     return p.dump();
 }
 
-}  // namespace agentcloud
+}  // namespace journal
 
-namespace agentcloud {
+namespace journal {
 
 std::string delta_from_accumulated(const std::string& emitted,
                                    const std::string& accumulated) {
@@ -3577,7 +3577,7 @@ std::string delta_from_accumulated(const std::string& emitted,
 //   dump() + re-parse            11.6 ms   (2.3 us/frame)
 //   read the parsed object        0.096 ms (0.02 us/frame)   -- 121x cheaper
 //
-// Published (agentcloud_client.h) so the path production actually takes is the
+// Published (journal_client.h) so the path production actually takes is the
 // path a test can drive; .cpp-private would have left the hot path untested.
 LiveFrame classify_live_frame_parsed(const json& root, LiveBlocks& blocks) {
     LiveFrame lf;
@@ -3967,7 +3967,7 @@ LiveFrame classify_live_frame_parsed(const json& root) {
 }
 
 // The published entry point: parse, then classify. Unchanged contract — never
-// throws, anything unrecognised is Ignore. tests/unit/test_agentcloud.cpp
+// throws, anything unrecognised is Ignore. tests/unit/test_journal.cpp
 // drives the classifier through this overload.
 LiveFrame classify_live_frame(const std::string& msg_json) {
     return classify_live_frame_parsed(json::parse(msg_json, nullptr, false));
@@ -3984,9 +3984,9 @@ bool fold_session_renamed(const std::string& msg_json, SessionSummary& summary) 
     return true;
 }
 
-}  // namespace agentcloud
+}  // namespace journal
 
-bool AgentcloudClient::read_pending_asks(const std::string& id,
+bool JournalClient::read_pending_asks(const std::string& id,
                                          std::vector<PendingAsk>* out) {
     const auto& cfg = auth_.config();
     std::string auth_err;
@@ -4005,7 +4005,7 @@ bool AgentcloudClient::read_pending_asks(const std::string& id,
 
     const json attach = {{"cmd", "attach"},
                          {"session_id", id},
-                         {"auth", {{"cat", {{"payload", token.value}}}}}};
+                         {"auth", credential_auth(cfg, token.value)}};
     const json env = {{"sub", 1}, {"payload", attach}};
     const std::string wire = env.dump();
     if (!ws_send_text(conn, wire.data(), wire.size())) return false;
@@ -4018,7 +4018,7 @@ bool AgentcloudClient::read_pending_asks(const std::string& id,
     return true;
 }
 
-void AgentcloudClient::forget_child_questions(
+void JournalClient::forget_child_questions(
     const std::vector<PendingAsk>& live) {
     std::set<std::pair<std::string, std::uint64_t>> keep;
     std::set<std::string> kids;
@@ -4036,7 +4036,7 @@ void AgentcloudClient::forget_child_questions(
                                         : std::next(it);
 }
 
-void AgentcloudClient::resolve_child_questions(
+void JournalClient::resolve_child_questions(
     std::vector<PendingAsk>& asks) {
     std::set<std::string> kids;
     {
@@ -4120,7 +4120,7 @@ void AgentcloudClient::resolve_child_questions(
 // durable frame carries `created_at_unix_ms`. So: attach, ask for one frame
 // below seq 2, read its stamp. One attach per session, asked once -- the
 // caller keeps the answer, since a creation time never changes.
-Result<int64_t> AgentcloudClient::session_created_at(const std::string& id) {
+Result<int64_t> JournalClient::session_created_at(const std::string& id) {
     const auto fail = [](const std::string& why) {
         return Result<int64_t>::failure(why);
     };
@@ -4144,7 +4144,7 @@ Result<int64_t> AgentcloudClient::session_created_at(const std::string& id) {
         {"payload",
          {{"cmd", "attach"},
           {"session_id", id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -4180,7 +4180,7 @@ Result<int64_t> AgentcloudClient::session_created_at(const std::string& id) {
     return Result<int64_t>::success(ms / 1000);
 }
 
-std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
+std::string JournalClient::attach_and_page(const std::string& id, int limit,
                                               Session* out, std::string* error,
                                               bool* refused,
                                               std::uint64_t since_seq) {
@@ -4209,7 +4209,7 @@ std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
     // sub 1 is the session channel; attach must carry the credential.
     json attach = {{"cmd", "attach"},
                    {"session_id", id},
-                   {"auth", {{"cat", {{"payload", token.value}}}}}};
+                   {"auth", credential_auth(cfg, token.value)}};
     const json attach_env = {{"sub", 1}, {"payload", attach}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
@@ -4250,11 +4250,11 @@ std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
     apply_state(state, out->summary);
     out->context = context_usage_from_state(state);
     apply_brakes_from_state(state, *out);
-    agentcloud::parse_serving_model(hello.dump(), *out);
-    agentcloud::parse_pending_compaction(hello.dump(), *out);
-    agentcloud::parse_attached_nodes(hello.dump(), *out);
-    agentcloud::parse_plan_goal_state(hello.dump(), *out);
-    agentcloud::parse_pending_asks(hello.dump(), *out);
+    journal::parse_serving_model(hello.dump(), *out);
+    journal::parse_pending_compaction(hello.dump(), *out);
+    journal::parse_attached_nodes(hello.dump(), *out);
+    journal::parse_plan_goal_state(hello.dump(), *out);
+    journal::parse_pending_asks(hello.dump(), *out);
     resolve_child_questions(out->pending_asks);
     forget_child_questions(out->pending_asks);
 
@@ -4341,16 +4341,16 @@ std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
     for (auto it = pages.rbegin(); it != pages.rend(); ++it)
         for (const json& f : *it) all.push_back(f);
     const json combined = {{"type", "page"}, {"frames", all}};
-    agentcloud::install_paged_transcript(combined.dump(), *out);
-    agentcloud::parse_queue(hello.dump(), *out);
+    journal::install_paged_transcript(combined.dump(), *out);
+    journal::parse_queue(hello.dump(), *out);
     out->snapshot_seq = static_cast<std::uint64_t>(std::max<int64_t>(0, int_or(hello, "boundary", 0)));
-    agentcloud::parse_element_state(hello.dump(), *out);
+    journal::parse_element_state(hello.dump(), *out);
     // Only claim there is more when the server said so and we stopped asking.
     out->has_more_older = hanabi::api::resume_paging::has_more_older(resume, reached, serverDone, done);
     return hello.dump();
 }
 
-AgentcloudClient::MessagePost AgentcloudClient::post_message(
+JournalClient::MessagePost JournalClient::post_message(
     const std::string& session_id, const OutgoingMessage& message,
     const std::string& apply, const StreamSink& sink) {
     MessagePost out;
@@ -4364,7 +4364,7 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
                                         message.attachments.size(), 0,
                                         message.attachments[i].size_bytes});
     }
-    auto request = agentcloud::message_request_json(message, apply);
+    auto request = journal::message_request_json(message, apply);
     if (!request.ok) {
         out.failure = {SendFailureKind::Rejected, request.error};
         return out;
@@ -4383,12 +4383,12 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
             return out;
         }
         std::vector<std::pair<std::string, std::string>> headers{
-            {"crypto_auth_tokens", token.value},
-            {"User-Agent", agentcloud::user_agent()}};
-        if (const std::string id = agentcloud::configured_app_id(cfg);
+            {cfg.credential_header, token.value},
+            {"User-Agent", journal::user_agent()}};
+        if (const std::string id = journal::configured_app_id(cfg);
             !id.empty())
-            headers.emplace_back(agentcloud::kAppIdHeader, id);
-        const std::string path = "/sessions/" + agentcloud::percent_encode(session_id) +
+            headers.emplace_back(cfg.app_id_header, id);
+        const std::string path = "/sessions/" + journal::percent_encode(session_id) +
                                  "/messages";
         std::size_t uploadedBytes = 0;
         std::size_t uploadBytes = request.value.size();
@@ -4440,15 +4440,15 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
         }
         if (response.status != 202) {
             out.failure =
-                agentcloud::message_http_failure(
+                journal::message_http_failure(
                     response.status, response.body,
                     upload_post::header_value(response,
-                                              agentcloud::kErrorCodeHeader),
+                                              cfg.error_code_header.c_str()),
                     upload_post::header_value(response,
-                                              agentcloud::kAppIdStateHeader));
+                                              cfg.app_id_state_header.c_str()));
             return out;
         }
-        auto accepted = agentcloud::parse_message_response(response.body);
+        auto accepted = journal::parse_message_response(response.body);
         if (!accepted.ok) {
             out.failure = {SendFailureKind::Unknown, accepted.error};
             return out;
@@ -4471,7 +4471,7 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
     return out;
 }
 
-void AgentcloudClient::run_turn(const std::string& session_id,
+void JournalClient::run_turn(const std::string& session_id,
                                 const OutgoingMessage& message,
                                 const std::string& apply,
                                 const StreamSink& sink) {
@@ -4494,7 +4494,7 @@ void AgentcloudClient::run_turn(const std::string& session_id,
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size())) {
         sink.emit_error("socket closed before attach was sent");
@@ -4518,7 +4518,7 @@ void AgentcloudClient::run_turn(const std::string& session_id,
     if (message.attachments.empty()) {
         const json input_env = {
             {"sub", 1},
-            {"payload", json::parse(agentcloud::input_command_json(
+            {"payload", json::parse(journal::input_command_json(
                             message.text, apply, message.local_id,
                             wire::capabilities_from(hello).has("input_idempotency")))}};
         const std::string input_wire = input_env.dump();
@@ -4541,7 +4541,7 @@ void AgentcloudClient::run_turn(const std::string& session_id,
     // An agent turn can legitimately run for minutes -- tool rounds, model
     // calls -- so the wait is bounded by SILENCE, not by total duration:
     // as long as frames keep arriving we keep reading.
-    agentcloud::LiveTurn turn;
+    journal::LiveTurn turn;
     turn.share_child_causes(&childCauses_);
     turn.set_boundary(int_or(hello, "boundary", 0));
     if (const std::string payload =
@@ -4587,25 +4587,25 @@ void AgentcloudClient::run_turn(const std::string& session_id,
     sink.emit_done(turn.assembled());
 }
 
-void AgentcloudClient::send_message_streaming(const std::string& session_id,
+void JournalClient::send_message_streaming(const std::string& session_id,
                                                const std::string& prompt,
                                                const StreamSink& sink) {
     send_message_streaming(session_id, attachments::outgoing(prompt), sink);
 }
 
-void AgentcloudClient::send_message_streaming(const std::string& session_id,
+void JournalClient::send_message_streaming(const std::string& session_id,
                                                const OutgoingMessage& message,
                                                const StreamSink& sink) {
     run_turn(session_id, message,
              apply_wire(message.apply), sink);
 }
 
-Result<Message> AgentcloudClient::send_message(const std::string& session_id,
+Result<Message> JournalClient::send_message(const std::string& session_id,
                                                 const std::string& prompt) {
     return send_message(session_id, attachments::outgoing(prompt));
 }
 
-Result<Message> AgentcloudClient::send_message(const std::string& session_id,
+Result<Message> JournalClient::send_message(const std::string& session_id,
                                                 const OutgoingMessage& message) {
     Result<Message> result = Result<Message>::failure("no reply");
     StreamSink sink;
@@ -4619,12 +4619,12 @@ Result<Message> AgentcloudClient::send_message(const std::string& session_id,
     return result;
 }
 
-Result<Message> AgentcloudClient::steer(const std::string& session_id,
+Result<Message> JournalClient::steer(const std::string& session_id,
                                         const std::string& prompt) {
     return steer(session_id, attachments::outgoing(prompt));
 }
 
-Result<Message> AgentcloudClient::steer(const std::string& session_id,
+Result<Message> JournalClient::steer(const std::string& session_id,
                                         const OutgoingMessage& message) {
     Result<Message> result = Result<Message>::failure("no reply");
     StreamSink sink;
@@ -4638,7 +4638,7 @@ Result<Message> AgentcloudClient::steer(const std::string& session_id,
     return result;
 }
 
-Result<std::string> AgentcloudClient::rename_session(
+Result<std::string> JournalClient::rename_session(
     const std::string& session_id, const std::string& title) {
     const auto fail = [](const std::string& why) {
         return Result<std::string>::failure(why);
@@ -4661,7 +4661,7 @@ Result<std::string> AgentcloudClient::rename_session(
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -4700,7 +4700,7 @@ Result<std::string> AgentcloudClient::rename_session(
             return fail(str_or(msg, "message", "rename refused"));
         if (str_or(msg, "type", "") != "frame") continue;
         SessionSummary echoed;
-        if (agentcloud::fold_session_renamed(msg.dump(), echoed))
+        if (journal::fold_session_renamed(msg.dump(), echoed))
             return Result<std::string>::success(echoed.title);
     }
 }
@@ -4711,7 +4711,7 @@ Result<std::string> AgentcloudClient::rename_session(
 // new, so there would be no echo to wait for. Otherwise the durable
 // user_input echo carrying our key is the acknowledgement, an error frame is
 // the refusal, and twenty seconds of silence is unconfirmed.
-Result<std::string> AgentcloudClient::send_element_event(const std::string& session_id,
+Result<std::string> JournalClient::send_element_event(const std::string& session_id,
                                                           const ElementEventRequest& request) {
     const auto fail = [](const std::string& why) { return Result<std::string>::failure(why); };
     if (session_id.empty() || request.instance.empty() || request.event.empty() ||
@@ -4732,7 +4732,7 @@ Result<std::string> AgentcloudClient::send_element_event(const std::string& sess
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -4740,7 +4740,7 @@ Result<std::string> AgentcloudClient::send_element_event(const std::string& sess
     if (hello.is_discarded()) return fail("no hello for " + session_id + " (" + q.why_closed() + ")");
     if (str_or(hello, "type", "") == "error")
         return fail("attach refused: " + str_or(hello, "message", "(no message)"));
-    if (!agentcloud::hello_has_capability(hello.dump(), "elements_v1"))
+    if (!journal::hello_has_capability(hello.dump(), "elements_v1"))
         return fail("this session does not accept element interactions");
     const json& keys = obj_at(obj_at(hello, "state"), "input_keys");
     if (keys.contains(request.idempotency_key))
@@ -4776,11 +4776,11 @@ Result<std::string> AgentcloudClient::send_element_event(const std::string& sess
     }
 }
 
-Result<Client::WebReply> AgentcloudClient::web_call(const std::string& method,
+Result<Client::WebReply> JournalClient::web_call(const std::string& method,
                                                     const std::string& path,
                                                     const std::string& body) {
     if (!supports_inbox_state())
-        return Result<WebReply>::failure("the web app is not addressable from this orchestrator");
+        return Result<WebReply>::failure("the web app is not addressable from this journal server");
     const auto& cfg = web_auth_.config();
     std::string auth_error;
     const auto token = web_auth_.get(&auth_error);
@@ -4793,8 +4793,8 @@ Result<Client::WebReply> AgentcloudClient::web_call(const std::string& method,
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(20, 0);
     httplib::Headers headers{
-        {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
-        {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
+        {"Cookie", cfg.auth_cookie + "=" + token.value},
+        {cfg.csrf_header, inbox_state::kCsrfHeaderValue},
         {"Accept", "application/json"}};
     add_app_id_header(headers, cfg);
     httplib::Result res;
@@ -4809,7 +4809,7 @@ Result<Client::WebReply> AgentcloudClient::web_call(const std::string& method,
     return Result<WebReply>::success(WebReply{res->status, res->body});
 }
 
-Result<Client::WebReply> AgentcloudClient::fetch_web_image(const std::string& path) {
+Result<Client::WebReply> JournalClient::fetch_web_image(const std::string& path) {
     if (path.rfind("/api/attachments/view",0)!=0 && path.rfind("/api/phabricator-file-image",0)!=0)
         return Result<WebReply>::failure("not a first-party picture route");
     if (!supports_inbox_state()) return Result<WebReply>::failure("the web app is not addressable");
@@ -4822,8 +4822,8 @@ Result<Client::WebReply> AgentcloudClient::fetch_web_image(const std::string& pa
     client.set_follow_location(false);
     client.set_payload_max_length(16ull*1024*1024);
     client.set_connection_timeout(5,0); client.set_read_timeout(20,0);
-    httplib::Headers headers{{"Cookie", std::string(inbox_state::kAuthCookieName)+"="+token.value},
-        {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
+    httplib::Headers headers{{"Cookie", cfg.auth_cookie+"="+token.value},
+        {cfg.csrf_header, inbox_state::kCsrfHeaderValue},
         {"Accept","image/png,image/jpeg,image/gif,image/webp"}};
     add_app_id_header(headers, cfg);
     auto res = client.Get(path,headers);
@@ -4839,9 +4839,9 @@ Result<Client::WebReply> AgentcloudClient::fetch_web_image(const std::string& pa
 // on the same origin, cookie and CSRF header as the inbox state route.
 // Never the Inbox star (inbox_session_state.starred_at): that is the Inbox's
 // own, separate mark.
-Result<bool> AgentcloudClient::set_pinned(const std::string& session_id, bool pinned) {
+Result<bool> JournalClient::set_pinned(const std::string& session_id, bool pinned) {
     if (!supports_inbox_state())
-        return Result<bool>::failure("the web app is not addressable from this orchestrator");
+        return Result<bool>::failure("the web app is not addressable from this journal server");
     if (!inbox_state::is_valid_session_id(session_id))
         return Result<bool>::failure("the session id is not one the web app accepts");
     const auto& cfg = web_auth_.config();
@@ -4856,8 +4856,8 @@ Result<bool> AgentcloudClient::set_pinned(const std::string& session_id, bool pi
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(20, 0);
     httplib::Headers headers{
-        {"Cookie", std::string(inbox_state::kAuthCookieName) + "=" + token.value},
-        {inbox_state::kCsrfHeader, inbox_state::kCsrfHeaderValue},
+        {"Cookie", cfg.auth_cookie + "=" + token.value},
+        {cfg.csrf_header, inbox_state::kCsrfHeaderValue},
         {"Accept", "application/json"}};
     add_app_id_header(headers, cfg);
     const std::string body = nlohmann::json{{"sessionId", session_id}, {"isPinned", pinned}}.dump();
@@ -4872,7 +4872,7 @@ Result<bool> AgentcloudClient::set_pinned(const std::string& session_id, bool pi
 // advertises archive_v1 when it advertises anything, send set_archived, and
 // take the correlated archive_result -- its archived_at_unix_ms is the state
 // that settled (present = archived).
-Result<bool> AgentcloudClient::set_archived(const std::string& session_id, bool archived) {
+Result<bool> JournalClient::set_archived(const std::string& session_id, bool archived) {
     const auto fail = [](const std::string& why) { return Result<bool>::failure(why); };
     const auto& cfg = auth_.config();
     std::string auth_err;
@@ -4889,7 +4889,7 @@ Result<bool> AgentcloudClient::set_archived(const std::string& session_id, bool 
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -4898,7 +4898,7 @@ Result<bool> AgentcloudClient::set_archived(const std::string& session_id, bool 
     if (str_or(hello, "type", "") == "error")
         return fail("attach refused: " + str_or(hello, "message", "(no message)"));
     if (!wire::capabilities_from(hello).permits("archive_v1"))
-        return fail("this orchestrator cannot archive sessions yet");
+        return fail("this journal server cannot archive sessions yet");
     const json env = {{"sub", 1}, {"payload", {{"cmd", "set_archived"}, {"archived", archived}}}};
     const std::string wire = env.dump();
     if (!ws_send_text(conn, wire.data(), wire.size()))
@@ -4922,7 +4922,7 @@ Result<bool> AgentcloudClient::set_archived(const std::string& session_id, bool 
 // ref -- a concurrent refile from the web journals a different filing on the
 // same subscription and must not settle this one. A quiet socket past the
 // deadline is "unconfirmed", not done.
-Result<bool> AgentcloudClient::refile_session(const std::string& session_id,
+Result<bool> JournalClient::refile_session(const std::string& session_id,
                                               const std::string& space_id) {
     const auto fail = [](const std::string& why) { return Result<bool>::failure(why); };
     if (!space_id.empty() && !spaces::valid_id(space_id)) return fail("that Space id is not an fbid");
@@ -4941,7 +4941,7 @@ Result<bool> AgentcloudClient::refile_session(const std::string& session_id,
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -4985,7 +4985,7 @@ Result<bool> AgentcloudClient::refile_session(const std::string& session_id,
     }
 }
 
-Result<std::string> AgentcloudClient::compact_session(const std::string& session_id,
+Result<std::string> JournalClient::compact_session(const std::string& session_id,
                                                       const CompactionRequest& request) {
     const auto fail = [](const std::string& why) {
         return Result<std::string>::failure(why);
@@ -5010,7 +5010,7 @@ Result<std::string> AgentcloudClient::compact_session(const std::string& session
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -5027,7 +5027,7 @@ Result<std::string> AgentcloudClient::compact_session(const std::string& session
     // with a generic invalid-message error) and is reported as one; the
     // window closing quietly is "sent", nothing more.
     const json env = {{"sub", 1},
-                      {"payload", json::parse(agentcloud::compact_command_json(request))}};
+                      {"payload", json::parse(journal::compact_command_json(request))}};
     const std::string wire = env.dump();
     if (!ws_send_text(conn, wire.data(), wire.size()))
         return fail("socket closed before the compaction was sent");
@@ -5046,7 +5046,7 @@ Result<std::string> AgentcloudClient::compact_session(const std::string& session
 }
 
 
-namespace agentcloud {
+namespace journal {
 // The wire shape of a patch (spec 115, RFC 7386 per knob): a knob the caller
 // did not touch is ABSENT; a knob to unset is `null`; a value sets it.
 json session_options_patch_json(const SessionOptionsPatch& patch) {
@@ -5096,7 +5096,7 @@ bool echo_satisfies_patch(const SessionOptionsPatch& patch, const SessionOptions
 
 // One message off the socket after our send, classified against OUR ask.
 // The protocol carries no request id; two gates decide, the same two the
-// platform's own client applies (agentcloud ctl, spec 115 FR5): (1) the
+// platform's own client applies (the journal server, spec 115 FR5): (1) the
 // BOUNDARY -- the hello names the journal seq the attach snapshot stands at,
 // and only a DURABLE frame with seq > boundary is a change that happened
 // after it; anything at or below is replay of history the snapshot already
@@ -5147,9 +5147,9 @@ Result<SessionOptionsEcho> await_options_patch(
         }
     }
 }
-}  // namespace agentcloud
+}  // namespace journal
 
-Result<SessionOptionsEcho> AgentcloudClient::patch_session_options(
+Result<SessionOptionsEcho> JournalClient::patch_session_options(
     const std::string& session_id, const SessionOptionsPatch& patch) {
     const auto fail = [](const std::string& why) {
         return Result<SessionOptionsEcho>::failure(why);
@@ -5173,7 +5173,7 @@ Result<SessionOptionsEcho> AgentcloudClient::patch_session_options(
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -5196,14 +5196,14 @@ Result<SessionOptionsEcho> AgentcloudClient::patch_session_options(
     const json env = {{"sub", 1},
                       {"payload",
                        {{"cmd", "patch_session_options"},
-                        {"patch", agentcloud::session_options_patch_json(patch)}}}};
+                        {"patch", journal::session_options_patch_json(patch)}}}};
     const std::string wire = env.dump();
     if (!ws_send_text(conn, wire.data(), wire.size()))
         return fail("socket closed before the change was sent");
 
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::seconds(kReplyTimeoutSecs);
-    return agentcloud::await_options_patch(
+    return journal::await_options_patch(
         [&q](std::chrono::steady_clock::time_point d) { return q.wait_for_next(d); },
         deadline, boundary, patch, [&q, &session_id] {
             return q.closed_note("no confirmation for " + session_id +
@@ -5214,9 +5214,9 @@ Result<SessionOptionsEcho> AgentcloudClient::patch_session_options(
 // The bare interrupt: attach, send `{"cmd":"interrupt"}`, done. No text, no
 // ack -- the same contract as input: the run's end arrives as frames on the
 // live stream the loader already holds (run_finished), which is what turns the
-// thread's state back to idle. the reference's AgentcloudSocket.interrupt() is the
+// thread's state back to idle. the reference's JournalSocket.interrupt() is the
 // same transmit-and-return.
-Result<std::string> AgentcloudClient::interrupt_session(
+Result<std::string> JournalClient::interrupt_session(
     const std::string& session_id) {
     const auto fail = [](const std::string& why) {
         return Result<std::string>::failure(why);
@@ -5238,7 +5238,7 @@ Result<std::string> AgentcloudClient::interrupt_session(
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -5258,7 +5258,7 @@ Result<std::string> AgentcloudClient::interrupt_session(
     return Result<std::string>::success("interrupt sent");
 }
 
-Result<std::uint64_t> AgentcloudClient::send_input(const std::string& session_id,
+Result<std::uint64_t> JournalClient::send_input(const std::string& session_id,
                                                     const OutgoingMessage& message) {
     const auto fail = [](const std::string& why) {
         return Result<std::uint64_t>::failure(why);
@@ -5279,7 +5279,7 @@ Result<std::uint64_t> AgentcloudClient::send_input(const std::string& session_id
     const json& keys = obj_at(obj_at(a->hello, "state"), "input_keys");
     if (!message.local_id.empty() && keys.contains(message.local_id))
         return Result<std::uint64_t>::success(0);  // already journaled
-    if (!a->send(json::parse(agentcloud::input_command_json(
+    if (!a->send(json::parse(journal::input_command_json(
             message.text, apply_wire(message.apply), message.local_id,
             caps.has("input_idempotency")))))
         return fail("socket closed before the input was sent");
@@ -5301,7 +5301,7 @@ Result<std::uint64_t> AgentcloudClient::send_input(const std::string& session_id
     return Result<std::uint64_t>::success(input);
 }
 
-Result<std::string> AgentcloudClient::queue_op(const std::string& session_id,
+Result<std::string> JournalClient::queue_op(const std::string& session_id,
                                                 QueueOpKind op, std::uint64_t input,
                                                 const std::string& text) {
     const auto fail = [](const std::string& why) {
@@ -5326,7 +5326,7 @@ Result<std::string> AgentcloudClient::queue_op(const std::string& session_id,
         for (const json& q : queue)
             if (static_cast<std::uint64_t>(int_or(q, "input", 0)) == input) held = true;
     if (!held) return Result<std::string>::success("gone");
-    if (!a->send(json::parse(agentcloud::queue_op_command_json(op, input, text))))
+    if (!a->send(json::parse(journal::queue_op_command_json(op, input, text))))
         return fail("socket closed before the queue change was sent");
     const char* echo = op == QueueOpKind::Deliver  ? "input_applied"
                        : op == QueueOpKind::Remove ? "queued_input_dropped"
@@ -5343,7 +5343,7 @@ Result<std::string> AgentcloudClient::queue_op(const std::string& session_id,
     return Result<std::string>::success("done");
 }
 
-Result<std::vector<SkillCatalogEntry>> AgentcloudClient::skill_catalog(
+Result<std::vector<SkillCatalogEntry>> JournalClient::skill_catalog(
     const std::string& session_id) {
     const auto fail = [](const std::string& why) {
         return Result<std::vector<SkillCatalogEntry>>::failure(why);
@@ -5362,10 +5362,10 @@ Result<std::vector<SkillCatalogEntry>> AgentcloudClient::skill_catalog(
     if (str_or(msg, "type", "") == "error")
         return fail(str_or(msg, "message", "the catalog was refused"));
     return Result<std::vector<SkillCatalogEntry>>::success(
-        agentcloud::parse_skill_catalog(msg.dump()));
+        journal::parse_skill_catalog(msg.dump()));
 }
 
-Result<std::string> AgentcloudClient::switch_to_sensitive(const std::string& session_id) {
+Result<std::string> JournalClient::switch_to_sensitive(const std::string& session_id) {
     const auto fail = [](const std::string& why) {
         return Result<std::string>::failure(why);
     };
@@ -5391,7 +5391,7 @@ Result<std::string> AgentcloudClient::switch_to_sensitive(const std::string& ses
     return Result<std::string>::success("sensitive");
 }
 
-Result<std::string> AgentcloudClient::exec_clear(const std::string& session_id,
+Result<std::string> JournalClient::exec_clear(const std::string& session_id,
                                                   const OutgoingMessage& message) {
     const auto fail = [](const std::string& why) {
         return Result<std::string>::failure(why);
@@ -5428,7 +5428,7 @@ Result<std::string> AgentcloudClient::exec_clear(const std::string& session_id,
     return Result<std::string>::success("cleared");
 }
 
-hanabi::halt::Outcome AgentcloudClient::set_halt_state(const std::string& session_id,
+hanabi::halt::Outcome JournalClient::set_halt_state(const std::string& session_id,
                                                        hanabi::halt::Intent intent) {
     using namespace hanabi::halt;
     Outcome out;
@@ -5457,7 +5457,7 @@ hanabi::halt::Outcome AgentcloudClient::set_halt_state(const std::string& sessio
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -5512,22 +5512,22 @@ hanabi::halt::Outcome AgentcloudClient::set_halt_state(const std::string& sessio
         });
 }
 
-Result<ModelMenu> AgentcloudClient::model_menu() {
+Result<ModelMenu> JournalClient::model_menu() {
     std::string error;
     const std::string reply = round_trip(R"({"cmd":"models"})", "models", &error);
     if (reply.empty()) return Result<ModelMenu>::failure(error);
-    return Result<ModelMenu>::success(agentcloud::parse_models_reply(reply));
+    return Result<ModelMenu>::success(journal::parse_models_reply(reply));
 }
 
-Result<std::vector<NodeInfo>> AgentcloudClient::list_nodes() {
+Result<std::vector<NodeInfo>> JournalClient::list_nodes() {
     std::string error;
     const std::string reply = round_trip(R"({"cmd":"nodes"})", "nodes", &error);
     if (reply.empty()) return Result<std::vector<NodeInfo>>::failure(error);
     return Result<std::vector<NodeInfo>>::success(
-        agentcloud::parse_nodes_reply(reply));
+        journal::parse_nodes_reply(reply));
 }
 
-Result<std::string> AgentcloudClient::attach_node(const std::string& session_id,
+Result<std::string> JournalClient::attach_node(const std::string& session_id,
                                                   const std::string& node_id) {
     const auto fail = [](const std::string& why) {
         return Result<std::string>::failure(why);
@@ -5551,7 +5551,7 @@ Result<std::string> AgentcloudClient::attach_node(const std::string& session_id,
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -5567,7 +5567,7 @@ Result<std::string> AgentcloudClient::attach_node(const std::string& session_id,
                     str_or(hello, "message", "(no message)"));
     }
     Session seen;
-    agentcloud::parse_attached_nodes(hello.dump(), seen);
+    journal::parse_attached_nodes(hello.dump(), seen);
     for (const std::string& n : seen.attached_nodes)
         if (n == node_id) return Result<std::string>::success(node_id);
 
@@ -5594,7 +5594,7 @@ Result<std::string> AgentcloudClient::attach_node(const std::string& session_id,
     }
 }
 
-Result<std::string> AgentcloudClient::resolve_ask(const std::string& session_id,
+Result<std::string> JournalClient::resolve_ask(const std::string& session_id,
                                                   const PendingAsk& ask,
                                                   AskAction action,
                                                   const AskAnswer& answer) {
@@ -5625,7 +5625,7 @@ Result<std::string> AgentcloudClient::resolve_ask(const std::string& session_id,
         {"payload",
          {{"cmd", "attach"},
           {"session_id", session_id},
-          {"auth", {{"cat", {{"payload", token.value}}}}}}}};
+          {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
     if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
         return fail("socket closed before attach was sent");
@@ -5695,7 +5695,7 @@ Result<std::string> AgentcloudClient::resolve_ask(const std::string& session_id,
     }
 }
 
-Result<ArtifactContent> AgentcloudClient::fetch_artifact(
+Result<ArtifactContent> JournalClient::fetch_artifact(
     const std::string& session_id, const ArtifactRef& ref) {
     if (session_id.empty() || ref.id.empty())
         return Result<ArtifactContent>::failure("The artifact has no address.");
@@ -5717,7 +5717,7 @@ Result<ArtifactContent> AgentcloudClient::fetch_artifact(
     return fetch_artifact_with(session_id, ref, fresh.value);
 }
 
-bool AgentcloudClient::artifact_get(
+bool JournalClient::artifact_get(
     const std::string& session_id, const ArtifactRef& ref,
     const std::string& tokenValue, bool whole,
     const std::function<bool(const char*, std::size_t)>& sink, int* status,
@@ -5729,18 +5729,18 @@ bool AgentcloudClient::artifact_get(
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_connection_timeout(5, 0);
     client.set_read_timeout(60, 0);
-    httplib::Headers headers{{"crypto_auth_tokens", tokenValue}};
+    httplib::Headers headers{{cfg.credential_header, tokenValue}};
     add_app_id_header(headers, cfg);
-    std::string path = "/artifacts/" + agentcloud::percent_encode(ref.id) +
+    std::string path = "/artifacts/" + journal::percent_encode(ref.id) +
                        "/content?session=" +
-                       agentcloud::percent_encode(session_id);
+                       journal::percent_encode(session_id);
     // A download omits the version and the path on purpose, as the
     // reference's does: the latest whole artifact is what a person means
     // by downloading it, not the one file a row happened to name.
     if (!whole && !ref.version.empty())
-        path += "&version=" + agentcloud::percent_encode(ref.version);
+        path += "&version=" + journal::percent_encode(ref.version);
     if (!whole && !ref.file.empty())
-        path += "&path=" + agentcloud::percent_encode(ref.file);
+        path += "&path=" + journal::percent_encode(ref.file);
     bool answered = false;
     *status = 0;
     *total_bytes = 0;
@@ -5772,7 +5772,7 @@ bool AgentcloudClient::artifact_get(
     return answered;
 }
 
-Result<ArtifactContent> AgentcloudClient::fetch_artifact_with(
+Result<ArtifactContent> JournalClient::fetch_artifact_with(
     const std::string& session_id, const ArtifactRef& ref,
     const std::string& tokenValue) {
     constexpr std::uint64_t cap = disk_cache::kArtifactMaxBytes;
@@ -5805,7 +5805,7 @@ Result<ArtifactContent> AgentcloudClient::fetch_artifact_with(
     return Result<ArtifactContent>::success(std::move(out));
 }
 
-Result<std::uint64_t> AgentcloudClient::download_artifact(const std::string& session_id,
+Result<std::uint64_t> JournalClient::download_artifact(const std::string& session_id,
                                                            const ArtifactRef& ref,
                                                            const std::string& dest) {
     if (session_id.empty() || ref.id.empty() || dest.empty())
@@ -5856,10 +5856,10 @@ Result<std::uint64_t> AgentcloudClient::download_artifact(const std::string& ses
     return Result<std::uint64_t>::failure("The artifact could not be reached.");
 }
 
-Result<Session> AgentcloudClient::get_session(const std::string& id) {
+Result<Session> JournalClient::get_session(const std::string& id) {
     return get_session(id, 200);
 }
-Result<Session> AgentcloudClient::get_session_since(const std::string& id,
+Result<Session> JournalClient::get_session_since(const std::string& id,
                                                     std::uint64_t since_seq,
                                                     int window) {
     if (since_seq == 0 || window <= 0) return get_session(id, window);
@@ -5875,7 +5875,7 @@ Result<Session> AgentcloudClient::get_session_since(const std::string& id,
     return Result<Session>::success(std::move(session));
 }
 
-Result<Session> AgentcloudClient::get_session(const std::string& id, int limit) {
+Result<Session> JournalClient::get_session(const std::string& id, int limit) {
     // One socket for the pair: attach binds the principal for this
     // subscription, and page inherits it. Splitting them across two sockets
     // would re-attach for nothing.

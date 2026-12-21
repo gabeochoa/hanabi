@@ -55,7 +55,7 @@ under everyone else. These files do not move.
   Puffin's source independently.** The avatar disc measures 20px across
   (`BubbleAvatar.diameter = 20`), it sits 6px left of the bubble (the user
   row's `HStack(spacing: 6)`) and 6px below its top (`.padding(.top, 6)`).
-  Three constants read out of `AgentcloudTranscriptView.swift`, three
+  Three constants read out of `TranscriptView.swift`, three
   confirmations off a frame the source was not consulted for. When the source
   and a measurement agree to the pixel, the constant is settled.
 
@@ -331,7 +331,7 @@ say so and I will arrange it, awake and with permission.
 ## Read Puffin's source before you probe its pixels
 
 **Puffin's own Swift source is checked out on this machine:
-`~/kt-ng2w-puffin`** (`Sources/Views/`, `Sources/Agentcloud/`). It is the
+`~/kt-ng2w-puffin`** (`Sources/Views/`, `Sources/The journal backend/`). It is the
 authority on every question a screenshot can only be argued about, and it
 answers in minutes:
 
@@ -525,7 +525,7 @@ number:
 The reference frame's open thread is `6cb2dacc-3bb3-455b-beba-71055c8d5065` —
 a real session id, not one of Puffin's `mock-*` fixtures. Puffin's mock backend
 has no transcript for it and falls through to
-`Sources/Agentcloud/Mock/MockBackend.swift:936`, which emits a single line:
+`Sources/The journal backend/Mock/MockBackend.swift:936`, which emits a single line:
 
 > No fixture transcript for 6cb2dacc-3bb3-455b-beba-71055c8d5065 yet.
 

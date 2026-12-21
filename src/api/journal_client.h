@@ -1,11 +1,11 @@
 #pragma once
 
-// api::Client over the agentcloud orchestrator.
+// api::Client over the journal server.
 //
 // The transport is one WebSocket speaking a keyed-fold protocol, which is a
 // different shape from the REST+SSE the Config field-mapping was built for —
 // so this is a sibling adapter rather than another set of config values. See
-// ws_socket.h for the socket and agentcloud_auth.h for the credential.
+// ws_socket.h for the socket and journal_auth.h for the credential.
 //
 // The adapter implements catalog, transcript, turn, rename, and native fork
 // control commands. Unsupported lifecycle operations stay on Client defaults.
@@ -35,17 +35,17 @@
 
 #include "client.h"
 #include "elicitation.h"
-#include "agentcloud_auth.h"
+#include "journal_auth.h"
 #include "inbox_state_wire.h"
 #include "fleet_catalog.h"
 
 namespace api {
 
-class AgentcloudClient : public Client {
+class JournalClient : public Client {
    public:
-    explicit AgentcloudClient(agentcloud::AuthConfig cfg);
-    AgentcloudClient(agentcloud::AuthConfig cfg, agentcloud::Token token);
-    ~AgentcloudClient() override;
+    explicit JournalClient(journal::AuthConfig cfg);
+    JournalClient(journal::AuthConfig cfg, journal::Token token);
+    ~JournalClient() override;
 
     Result<std::vector<SessionSummary>> list_sessions() override;
 
@@ -193,7 +193,7 @@ class AgentcloudClient : public Client {
 
     std::string backend_label() const override;
 
-    // True when the HANABI_AC_* environment names a reachable configuration.
+    // True when the HANABI_JOURNAL_* environment names a reachable configuration.
     // make_client checks this before choosing us over the mock.
     [[nodiscard]] bool ready() const { return auth_.config().configured(); }
 
@@ -207,7 +207,7 @@ class AgentcloudClient : public Client {
                                              const inbox_state::Patch& patch, const char* what);
     Result<InboxStateWrite> write_snooze(const std::string& session_id,
                                          std::optional<int64_t> snoozed_until_sec) override;
-    void seed_web_token(agentcloud::Token token);
+    void seed_web_token(journal::Token token);
 
     // Agent memory rides the web app's GraphQL route on the same web
     // credential as the inbox state.
@@ -349,11 +349,11 @@ class AgentcloudClient : public Client {
         const std::unordered_map<std::string, fleet::HeldMark>* held,
         bool by_recency);
 
-    agentcloud::TokenCache auth_;
-    agentcloud::TokenCache web_auth_;
+    journal::TokenCache auth_;
+    journal::TokenCache web_auth_;
 };
 
-namespace agentcloud {
+namespace journal {
 
 // The `sessions` reply body -> SessionSummary rows, newest first.
 //
@@ -640,6 +640,6 @@ Result<SessionOptionsEcho> await_options_patch(
 std::string delta_from_accumulated(const std::string& emitted,
                                    const std::string& accumulated);
 
-}  // namespace agentcloud
+}  // namespace journal
 
 }  // namespace api

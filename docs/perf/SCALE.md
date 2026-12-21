@@ -15,7 +15,7 @@ the base transcript `n` times over, so sessions, messages per thread, tool
 rows and attachments all scale by `n` together. Clone messages are numbered
 `1..N` in order with `last_seq = N` and timestamps 30 s apart up to the mock
 clock — a thread shaped like the wire's, so the since/window paging, the read
-cursor and a delta fetch all see what they would see from the orchestrator.
+cursor and a delta fetch all see what they would see from the journal server.
 The base rows are untouched; every fixture that names one still holds. The
 pass is a pure function of the base seed and the indices, so the same knob
 value yields the same catalog on every run.
@@ -75,7 +75,7 @@ What the numbers say, read honestly:
   cache in 0 frames (0.73 ms) against 1 frame for a first open.
   Instant-threads cannot move this number on the mock; what it removes is
   the full newest-N fetch a relaunch paid per thread against a real
-  orchestrator, which the probe can only show as `(cache)` on a re-open
+  journal server, which the probe can only show as `(cache)` on a re-open
   and as the mock's attach journal ("since N" instead of "full").
 - **Cold start is flat from 1× to 10× (61–80 ms) and 2.5–3× at 100×**
   (169–225 ms): two thousand sessions through the catalog's seed, sort and

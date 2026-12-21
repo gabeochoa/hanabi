@@ -163,7 +163,7 @@ static void test_except_paths_and_doors() {
     CHECK(el::except_matches(p, {"band.series", std::nullopt}));
     CHECK(el::except_matches(p, {"align[]", std::vector<json>{json("right")}}));
     CHECK(!el::except_matches(p, {"series.axis", std::nullopt}));
-    const std::string page = "https://agentcloud.internalmeta.com/abc";
+    const std::string page = "https://web.example.test/abc";
     CHECK_EQ(el::door_url("pinned", "rollout", page,
                           "https://artifacts.internalmeta.com/a/1"),
              page + "?dock=element:rollout");

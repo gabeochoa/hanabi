@@ -225,7 +225,7 @@ inline std::string sub_agent_label(const api::SessionSummary& s,
 // than settled. Drives the colour, which is the only thing distinguishing the
 // two bare-number cases above.
 // The age a sidebar row shows, in the reference's own ladder
-// (AgentcloudSessionList.relativeAge): "now" under a minute, then minutes,
+// (SessionList.relativeAge): "now" under a minute, then minutes,
 // then hours, then DAYS for as long as the thread is old -- "412d", never a
 // week, a month, a year or a calendar date. One vocabulary keeps the column
 // one width, and it never has to say what locale it is in. A clock ahead of

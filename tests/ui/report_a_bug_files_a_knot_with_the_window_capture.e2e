@@ -22,11 +22,11 @@ type "The sidebar flickers"
 wait_frames 6
 click_ui bug_report_board_backend
 wait_frames 6
-expect_text "Files to agentcloud/client."
+expect_text "Files to example/client."
 click_ui bug_report_send
 wait_frames 40
 expect_no_ui bug_report_panel
 expect_toast_holds "Filed kt-mock1"
 expect_mock_knot_arg Screenshot: [hanabi-window.png](https://www.internalfb.com/F1000001)
-expect_mock_knot_arg agentcloud/client
+expect_mock_knot_arg example/client
 expect_mock_knot_arg The sidebar flickers

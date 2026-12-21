@@ -10,15 +10,14 @@
 //     picture itself, fit to the column;
 //   - anything else is a chip naming the picture with a button to where it
 //     can be seen -- an app-relative /api/... address resolves against the
-//     web app (whose intern auth this app has no cookie for, the same wall the
-//     reference documents), http(s) opens as written, and a bare repo path
-//     opens in CodeHub (no server this app can ask serves repo bytes).
+//     web app, http(s) opens as written, and a bare repo path opens under
+//     the configured code base. With no base configured, either kind says
+//     it has no address instead of borrowing a host this client can't know.
 
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "../api/agentcloud_hosts.h"
 
 namespace hanabi::md_image {
 
@@ -68,9 +67,14 @@ struct Target {
 inline bool starts(std::string_view s, std::string_view p) { return s.substr(0, p.size()) == p; }
 
 // `exists` answers whether an absolute path is a file on this Mac (injected so
-// this stays pure); `webBase` is the web app's origin.
+// this stays pure); `webBase` and `codeBase` are local configuration.
+inline std::string joined_base(std::string base, const std::string& path) {
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    return base.empty() ? std::string() : base + "/" + path;
+}
 template <typename Exists>
-Target resolve(const std::string& source, const std::string& webBase, Exists&& exists) {
+Target resolve(const std::string& source, const std::string& webBase,
+               const std::string& codeBase, Exists&& exists) {
     if (source.empty()) return {};
     if (starts(source, "file://")) return {Kind::Local, source.substr(7)};
     if (starts(source, "http://") || starts(source, "https://")) return {Kind::Web, source};
@@ -82,7 +86,8 @@ Target resolve(const std::string& source, const std::string& webBase, Exists&& e
         return {Kind::Web, base + source};
     }
     if (source.find("://") != std::string::npos || starts(source, "data:")) return {};
-    return {Kind::Repo, "https://www.internalfb.com/code/fbsource/" + source};
+    const std::string where = joined_base(codeBase, source);
+    return where.empty() ? Target{} : Target{Kind::Repo, where};
 }
 
 // The name a chip shows: the alt text, or "Image" when there is none.
@@ -103,37 +108,21 @@ inline std::string host_of(std::string_view url) {
     return out;
 }
 
-// Where a web chip's button takes the reader, in words. A Pixelcloud post
-// (pxl.cl redirects to a gated page, which is why it cannot be drawn: the
-// reference's D123327745) says Pixelcloud; the web app's own addresses say
-// the web app; any other address opens in the browser. `webBase` is the web
-// app's origin; empty keeps the old wording.
+// Where a web chip's button takes the reader, in words. The configured web
+// app says so; every other address opens in the browser. There is no list of
+// known hosts here, because a generic client doesn't have one deployment
+// whose aliases it should recognize.
 inline std::string web_place(std::string_view where, std::string_view webBase) {
     const std::string host = host_of(where);
-    if (host == "pxl.cl" || host.find("pixelcloud") != std::string::npos) return "Pixelcloud";
-    if (webBase.empty() || host.empty() || host == host_of(webBase)) return "the web app";
-    // An attachment address under the web app's second host is still the
-    // web app, but only in the /api/ shape this reader already knows: that
-    // host serves other products, and their pages belong in the browser.
-    const std::size_t scheme = where.find("://");
-    const std::string_view rest =
-        scheme == std::string_view::npos ? where : where.substr(scheme + 3);
-    const std::size_t slash = rest.find('/');
-    const std::string_view path =
-        slash == std::string_view::npos ? std::string_view() : rest.substr(slash);
-    if ((host == api::agentcloud_hosts::kWebOrigin ||
-         host == api::agentcloud_hosts::kAlternateWebOrigin) &&
-        starts(path, "/api/") &&
-        (host_of(webBase) == api::agentcloud_hosts::kWebOrigin ||
-         host_of(webBase) == api::agentcloud_hosts::kAlternateWebOrigin))
-        return "the web app";
-    return "the browser";
+    return !webBase.empty() && !host.empty() && host == host_of(webBase)
+               ? "the web app"
+               : "the browser";
 }
 
 inline std::string chip_label(const Image& im, Kind kind, std::string_view where = {},
                               std::string_view webBase = {}) {
     if (kind == Kind::None) return name(im) + " \xc2\xb7 this picture has no address Hanabi can open";
-    const std::string place = kind == Kind::Repo ? std::string("CodeHub") : web_place(where, webBase);
+    const std::string place = kind == Kind::Repo ? std::string("the code browser") : web_place(where, webBase);
     return name(im) + " \xc2\xb7 can't be shown here \xc2\xb7 open it in " + place;
 }
 

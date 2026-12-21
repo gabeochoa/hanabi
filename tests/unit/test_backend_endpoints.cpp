@@ -24,12 +24,13 @@ using namespace api;
 static const char* kGood = R"({
   "default_endpoint": "staging",
   "endpoints": [
-    {"id":"live","name":"Live","type":"agentcloud","host":"socket.example",
-     "mint_host":"mint.example","verifier":"SERVICE_IDENTITY:example.prod",
-     "app_id":"1234567890123456","web_origin":"web.example",
+    {"id":"live","name":"Live","type":"journal","host":"socket.example",
+     "mint_host":"mint.example","verifier":"service:example.prod",
+     "app_id":"1234567890123456","web_origin":"web.example","web_verifier":"service:example.web",
+     "credential_kind":"example_token","mint_path":"/mint?v={verifier}&ttl={validity}",
      "web_base_url":"https://app.example"},
     {"id":"staging","name":"Staging","host":"staging.example:8443",
-     "mint_host":"mint.example","verifier":"SERVICE_IDENTITY:example.rc",
+     "mint_host":"mint.example","verifier":"service:example.rc",
      "proxy_host":"127.0.0.1","proxy_port":10055,"validity_secs":3600},
     {"id":"local","name":"Local HTTP","type":"http",
      "base_url":"http://127.0.0.1:8787","token":"local-only"}
@@ -56,9 +57,12 @@ int main() {
         const auto auth = live->auth_config();
         CHECK(auth.configured() && auth.host == "socket.example");
         CHECK(auth.app_id == "1234567890123456");
-        CHECK(agentcloud::ws_chat_url(auth).find("&app_id=1234567890123456&") !=
+        CHECK(journal::ws_chat_url(auth).find("&app_id=1234567890123456&") !=
               std::string::npos);
-        CHECK(auth.web_origin == "web.example");
+        CHECK(auth.web_origin == "web.example" && auth.web_verifier == "service:example.web");
+        CHECK(auth.credential_kind == "example_token");
+        CHECK(auth.mint_path == "/mint?v={verifier}&ttl={validity}");
+        CHECK(auth.credential_header == "x-hanabi-credential");
     }
     CHECK(good.find("local") != nullptr &&
           good.find("local")->type == "http");
@@ -196,6 +200,9 @@ int main() {
         R"({"endpoints":[{"id":"a","name":"A","type":"carrier-pigeon","base_url":"http://x.example"}]})",
         R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","proxy_port":70000}]})",
         R"({"endpoints":[{"id":"a","name":"A","type":"http","base_url":"127.0.0.1:8787","token":"secret-token"}]})",
+        R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","web_origin":"web.example"}]})",
+        R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","credential_header":"bad header"}]})",
+        R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","mint_path":"/mint"}]})",
         R"({"layout_file":42,"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
     };
     for (const char* text : bad_files) {
@@ -238,17 +245,17 @@ int main() {
     fs::remove_all(root);
 
     // The environment still describes an endpoint when there's no file.
-    setenv("HANABI_AC_HOST", "socket.example", 1);
-    setenv("HANABI_AC_MINT_HOST", "mint.example", 1);
-    setenv("HANABI_AC_VERIFIER", "SERVICE_IDENTITY:example.prod", 1);
-    setenv("HANABI_AC_APP_ID", "424242", 1);
+    setenv("HANABI_JOURNAL_HOST", "socket.example", 1);
+    setenv("HANABI_JOURNAL_MINT_HOST", "mint.example", 1);
+    setenv("HANABI_JOURNAL_VERIFIER", "service:example.prod", 1);
+    setenv("HANABI_JOURNAL_APP_ID", "424242", 1);
     Config cfg;
-    cfg.backend = "agentcloud";
+    cfg.backend = "journal";
     const auto env = environment_endpoint(cfg);
     CHECK(env && env->id == "environment" && env->app_id == "424242");
-    unsetenv("HANABI_AC_HOST");
-    unsetenv("HANABI_AC_MINT_HOST");
-    unsetenv("HANABI_AC_VERIFIER");
+    unsetenv("HANABI_JOURNAL_HOST");
+    unsetenv("HANABI_JOURNAL_MINT_HOST");
+    unsetenv("HANABI_JOURNAL_VERIFIER");
     // A settings endpoint that omits the id inherits the environment's;
     // one that names its own keeps it, whatever the environment says.
     {
@@ -259,7 +266,7 @@ int main() {
         CHECK(live != nullptr &&
               live->auth_config().app_id == "1234567890123456");
     }
-    unsetenv("HANABI_AC_APP_ID");
+    unsetenv("HANABI_JOURNAL_APP_ID");
     Config http;
     http.backend = "http";
     http.base_url = "http://127.0.0.1:8787";

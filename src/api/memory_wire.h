@@ -4,11 +4,11 @@
 
 #include <cctype>
 
-// Agent memory over the agentcloud web app's GraphQL route (the reference's
-// 0.8.4 Settings > Memory; its AgentMemoryStore / AgentcloudNestGraphQL).
+// Agent memory over the backend web app's GraphQL route (the reference's
+// 0.8.4 Settings > Memory; its AgentMemoryStore / WebGraphQL).
 //
-// THE WIRE. POST http://<agentcloud host>/api/graphql with the same
-// `intern_cat_token` cookie the inbox-state route takes (a CAT for
+// THE WIRE. POST http://<journal host>/api/graphql with the same
+// `hanabi_credential` cookie the inbox-state route takes (a CAT for
 // XInternNestGraphQLThriftController), body
 //   {"query_text": <document>, "variables": <variables as a JSON STRING>}
 // -- a string, not an object, because one reading of the route refuses an

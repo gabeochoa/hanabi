@@ -73,7 +73,7 @@ static void test_filing_through_the_mock_runner() {
     r = kn::file("x", ctx(), kn::Board::Backend);
     CHECK(r.ok && kn::MockRunner::calls().size() == 3);
     CHECK(kn::MockRunner::calls()[1][1] == "join");
-    CHECK(arg_after(kn::MockRunner::calls()[2], "--namespace") == "agentcloud/client");
+    CHECK(arg_after(kn::MockRunner::calls()[2], "--namespace") == "example/client");
 
     // A join that does not help says so; a failure says Knots refused it.
     kn::MockRunner::calls().clear();

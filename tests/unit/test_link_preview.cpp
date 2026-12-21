@@ -24,14 +24,14 @@ static std::vector<std::string> ids(const std::string& text) {
 static void test_refs() {
     CHECK(ids("Landed D117423523; see T275363905 and D117423523 again.") ==
           (std::vector<std::string>{"D117423523", "T275363905"}));
-    CHECK(ids("Filed kt-lgsh in agentcloud/puffin; it supersedes kt-7kzn.") ==
+    CHECK(ids("Filed kt-lgsh in example/client; it supersedes kt-7kzn.") ==
           (std::vector<std::string>{"kt-lgsh", "kt-7kzn"}));
     CHECK(ids("plain prose with a D and a T").empty());
     CHECK(ids("D123 is too short, T12 too").empty());
     CHECK(ids("D12345678901 is too long").empty());
     CHECK(ids("[D1234567](https://x) and /diff/D1234567").empty());
     CHECK(ids("AD1234567 or D1234567x").empty());
-    CHECK(ids("https://knots.internalmeta.com/agentcloud/puffin/issues/kt-lgsh").empty());
+    CHECK(ids("https://knots.internalmeta.com/example/client/issues/kt-lgsh").empty());
     CHECK(ids("markt-abcd kt-abcde kt-ABCD kt-ab kt-ab-c").empty());
     CHECK(ids("(kt-ab12).") == (std::vector<std::string>{"kt-ab12"}));
     CHECK(lp::refs_in("D1234567")[0].kind == lp::Kind::Diff);
@@ -79,19 +79,19 @@ static void test_decode() {
 static void test_knot() {
     const lp::Ref k{lp::Kind::Knot, "kt-lgsh"};
     const std::string locate =
-        R"({"id":"kt-lgsh","namespace":"agentcloud/puffin","url":"https://knots.internalmeta.com/agentcloud/puffin/issues/kt-lgsh"})";
+        R"({"id":"kt-lgsh","namespace":"example/client","url":"https://knots.internalmeta.com/example/client/issues/kt-lgsh"})";
     const std::string issue =
         R"({"id":"kt-lgsh","title":"Render knots as cards in the transcript","status":"in_progress","priority":"1","type":"feature"})";
     const auto c = lp::decode_knot(locate, issue, k);
     CHECK(c && c->title == "Render knots as cards in the transcript");
-    CHECK(c && c->url == "https://knots.internalmeta.com/agentcloud/puffin/issues/kt-lgsh");
-    CHECK(c && c->ns == "agentcloud/puffin" && c->issue_type == "feature");
+    CHECK(c && c->url == "https://knots.internalmeta.com/example/client/issues/kt-lgsh");
+    CHECK(c && c->ns == "example/client" && c->issue_type == "feature");
     CHECK(c && lp::status_label(*c) == "In Progress" && lp::status_tone(*c) == lp::Tone::Active);
     CHECK(c && lp::priority_label(*c) == "P1" && lp::priority_tone(*c) == lp::Tone::Wrong);
-    CHECK(lp::knot_namespace(locate) == "agentcloud/puffin");
+    CHECK(lp::knot_namespace(locate) == "example/client");
     CHECK(!lp::decode_knot(locate, R"({"id":"kt-zzzz","title":"x"})", k));
     CHECK(!lp::decode_knot("{}", R"({"id":"kt-lgsh"})", k));
-    CHECK(lp::knot_get_args(k, "agentcloud/puffin")[2] == "--namespace=agentcloud/puffin");
+    CHECK(lp::knot_get_args(k, "example/client")[2] == "--namespace=example/client");
 }
 
 static void test_words() {
@@ -102,9 +102,9 @@ static void test_words() {
     CHECK(lp::age(1000, 1000 + 3 * 86400 + 5) == "3d ago" && lp::age(0, 5).empty());
     lp::Card c;
     c.kind = lp::Kind::Knot;
-    c.ns = "agentcloud/puffin";
+    c.ns = "example/client";
     c.issue_type = "feature";
-    CHECK(lp::footer(c, 0) == "agentcloud/puffin \xc2\xb7 feature");
+    CHECK(lp::footer(c, 0) == "example/client \xc2\xb7 feature");
     lp::Card t = c;
     t.kind = lp::Kind::Task;
     CHECK(lp::count_label({c, c}) == "2 knots" && lp::count_label({c, t}) == "2 references" &&

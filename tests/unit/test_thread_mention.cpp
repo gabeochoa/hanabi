@@ -78,7 +78,7 @@ static void test_an_untitled_thread_is_named_from_what_it_carries() {
     api::SessionSummary s = thread("u", "", 5);
     s.preview = "profile the disk\nand more";
     CHECK(mn::row_title(s) == "profile the disk");
-    s.title = "(untitled)";  // the agentcloud parse's placeholder
+    s.title = "(untitled)";  // the journal parse's placeholder
     CHECK(mn::row_title(s) == "profile the disk");
     s.preview.clear();
     CHECK(mn::row_title(s) == "Untitled thread");
@@ -146,27 +146,23 @@ static void test_references_are_drawn_by_their_current_title() {
     CHECK(none.text == "plain words" && none.labels.empty() && none.signature.empty());
 }
 
-static void test_the_second_web_host_reads_but_is_never_written() {
-    const std::string base = "https://agentcloud.internalmeta.com";
+static void test_only_the_configured_web_host_reads() {
+    const std::string base = "https://web.example.test";
     const std::string text =
-        "a https://metamate.internalmeta.com/ACS1042 b "
-        "https://agentcloud.internalmeta.com/r5 c "
-        "https://metamate.internalmeta.com/r7/files d "
-        "https://metamate.internalmeta.com/r8?dock=artifact:x e "
-        "https://metamate.internalmeta.com.evil.example/r9 f "
-        "http://metamate.internalmeta.com/r10";
+        "a https://other.example.test/s1042 b "
+        "https://web.example.test/r5 c "
+        "https://web.example.test/r7/files d "
+        "https://web.example.test/r8?dock=artifact:x e "
+        "https://web.example.test.evil.example/r9 f "
+        "http://web.example.test/r10";
     const auto links = mn::find_threads(text, base);
-    CHECK(links.size() == 2);
-    if (links.size() == 2) CHECK(links[0].id == "ACS1042" && links[1].id == "r5");
-    // Either known origin as the configured one reads both; a custom base
-    // gains no second host, because nothing says it names the same threads.
-    CHECK(mn::readable_prefixes("https://metamate.internalmeta.com/").size() == 2);
-    CHECK(mn::readable_prefixes("https://web.test/chat").size() == 1);
-    CHECK(mn::find_threads(text, "https://web.test/chat").empty());
-    // Writing did not move.
-    CHECK(mn::link_for(base, "r5") == "https://agentcloud.internalmeta.com/r5");
+    CHECK(links.size() == 1);
+    if (links.size() == 1) CHECK(links[0].id == "r5");
+    CHECK(mn::readable_prefixes(base).size() == 1);
+    CHECK(mn::find_threads(text, "https://other.example.test").size() == 1);
+    CHECK(mn::link_for(base, "r5") == "https://web.example.test/r5");
     const auto titled = mn::titled(
-        "see https://metamate.internalmeta.com/r5", base,
+        "see https://web.example.test/r5", base,
         [](const std::string& id) { return id == "r5" ? std::string("the disk") : std::string(); });
     CHECK(titled.text == "see @the disk");
 }
@@ -176,7 +172,7 @@ int main() {
     test_automation_born_threads_are_not_offered();
     test_spaces_follow_threads_and_write_space_ids();
     test_a_thread_url_in_text_is_a_thread_link();
-    test_the_second_web_host_reads_but_is_never_written();
+    test_only_the_configured_web_host_reads();
     test_the_at_must_open_a_word();
     test_ranking_is_starts_then_word_then_contains_freshest_first();
     test_a_pick_writes_the_web_url_and_marks_the_row();

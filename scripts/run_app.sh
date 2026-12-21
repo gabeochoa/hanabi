@@ -16,11 +16,11 @@ if [ -n "$SETTINGS_FILE" ]; then
     exec "${HANABI_EXE:-./output/dev/hanabi.exe}" "$@"
 fi
 set -a; [ -f .env ] && . ./.env; set +a
-export HANABI_BACKEND="${HANABI_BACKEND:-agentcloud}"
-if [ "$HANABI_BACKEND" = "agentcloud" ] && [ -z "${HANABI_AC_HOST:-}" ]; then
-    echo "==> HANABI_BACKEND=agentcloud, but HANABI_AC_HOST is unset."
+export HANABI_BACKEND="${HANABI_BACKEND:-journal}"
+if [ "$HANABI_BACKEND" = "journal" ] && [ -z "${HANABI_JOURNAL_HOST:-}" ]; then
+    echo "==> HANABI_BACKEND=journal, but HANABI_JOURNAL_HOST is unset."
     echo "    Running the OFFLINE MOCK. Write .settings.json (see"
-    echo "    .settings.example.json), or set the HANABI_AC_* values in .env."
+    echo "    .settings.example.json), or set the HANABI_JOURNAL_* values in .env."
 else
     echo "==> backend: $HANABI_BACKEND"
 fi

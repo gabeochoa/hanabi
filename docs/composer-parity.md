@@ -24,7 +24,7 @@ Nothing below was inferred from an icon.
 | disclosure chips (Tools / Thinking / Deliveries) | drawn only when `DisclosureChipVisibility.isShown` | the tool-fold chip stays (no preference yet; five scripts drive it), in the chip face | deviation, documented |
 | attach control | none -- drop and paste | drop and paste (AttachmentIntakeSystem) AND a bare paperclip glyph at the strip's right (the one pointer path to the picker) | deviation, documented |
 | field | one 25% hairline, radius 6, same focused or not; caret says focus | same; the accent focus edge is gone | done |
-| placeholder "Message Agentcloud… (⏎)" | | "Message hanabi…" -- the key glyph is not in the face (gap #48) | as before |
+| placeholder "Message the assistant… (⏎)" | | "Message hanabi…" -- the key glyph is not in the face (gap #48) | as before |
 | microphone | `ComposerDictationControl`, only when dictation is available | no dictation in hanabi | not drawn (no fake mic) |
 | send / stop / wait | `sendButton`: arrow (highlight when canSend) / `stop.circle.fill` when running with nothing staged / spinner while creating | arrow (primary when sendable), steer mark with text while running, STOP when running and empty (new `Client::interrupt_session`, `{"cmd":"interrupt"}` bare), ring while the stop is on the wire | done |
 
@@ -41,10 +41,10 @@ boundaries. The user's panes (~690 wide) sit at counts-only: "137", "2",
 
 ## Stop, on the wire
 
-The reference's `AgentcloudSocket.interrupt()` transmits `{"cmd":"interrupt"}`
+The reference's `JournalSocket.interrupt()` transmits `{"cmd":"interrupt"}`
 (optional `text`) on the attached session socket and returns; there is no
 ack -- the run's end arrives as frames. hanabi's `interrupt_session` does the
-same over a fresh attach (`agentcloud_client.cpp`); steer is the same verb
+same over a fresh attach (`journal_client.cpp`); steer is the same verb
 with text (`input` + `apply: interrupt`). Failure modes: no token / no hello
 / attach refused / socket closed before send → `Result::failure`, shown in
 the notice row's command slot; success is "sent", and the thread's state is

@@ -4,11 +4,11 @@
 // The models this client offers, and the one place that decides what a model
 // id is called on screen.
 //
-// WHERE THE LIST COMES FROM. agentcloud serves its curated native menu two
+// WHERE THE LIST COMES FROM. The journal backend serves its curated native menu two
 // ways: `NATIVE_MODEL_MENU` in
-// fbcode/agentcloud/shared/inference/src/router.rs, and the pre-attach
+// the journal server's inference router, and the pre-attach
 // `models` control command on the chat socket
-// (orchestrator/webserver/src/chat_control.rs -> model_menu::models_reply),
+// (the journal control handler),
 // which answers per-harness rows with the deployment's default marked and the
 // caller's entitlements applied. hanabi does not speak that command yet, so
 // this is the curated list copied verbatim from the server's own source —
@@ -23,7 +23,7 @@
 // the create command as `options.llm.model` ("default" = no pin, omitted).
 // An existing session's model is changed through the composer's model panel
 // (`patch_session_options`, spec 115), never by this default. The default is
-// not pushed as a user preference: agentcloud's preferences are a WWW GraphQL
+// not pushed as a user preference: the journal backend's preferences are a WWW GraphQL
 // mutation (snake_case `default_model`); the legacy camelCase
 // `update_settings` body is another backend's contract.
 // ---------------------------------------------------------------------------

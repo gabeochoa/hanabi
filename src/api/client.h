@@ -64,6 +64,10 @@ struct Config {
     // stays plain prose rather than becoming a link that opens nothing. Set
     // via config tracker_base_url / env HANABI_TRACKER_BASE_URL.
     std::string tracker_base_url;
+    // Where a bare repository path in a markdown image opens. Empty means
+    // the chip says it has no address, rather than inventing a code host.
+    // Set via config code_base_url / env HANABI_CODE_BASE_URL.
+    std::string code_base_url;
     std::string sessions_path = "/sessions";
     std::string messages_path = "/sessions/{id}/messages";
     // Chat/send endpoint. Defaults to "/chat" under the base_url's /api/v1
@@ -292,7 +296,7 @@ struct Config {
 
     // --- Context meter denominator ----------------------------------------
     // The compaction budget, in tokens, for a backend that does not report one
-    // per session. agentcloud sends it on every attach (hello.state.tokens) and
+    // per session. The journal backend sends it on every attach (hello.state.tokens) and
     // that always wins; this is the declared fallback for everything else.
     //
     // ZERO by default and there is no built-in number, which is the point: the
@@ -778,7 +782,7 @@ class Client {
 
     // When a session was created, in unix seconds, for the sidebar's
     // Oldest-first order. Its own call because the catalog row does not carry
-    // it (agentcloud's `list` reply has no creation time; the reference reads
+    // it (the journal backend's `list` reply has no creation time; the reference reads
     // one off a separate catalog walk). The answer never changes, so a caller
     // asks once per session and keeps it.
     virtual bool supports_created_at() const { return false; }
@@ -847,7 +851,7 @@ class Client {
     // a backend without the verb never offers an action that cannot work.
     virtual bool supports_rename() const { return false; }
 
-    // Change the SESSION's model / effort mid-session (agentcloud spec 115,
+    // Change the SESSION's model / effort mid-session (the journal backend spec 115,
     // `patch_session_options`). The returned value is what the server echoed
     // (`options_changed`, the merged tuning), which callers display -- never
     // the requested value. A failure carries the server's typed refusal:
@@ -855,14 +859,14 @@ class Client {
     // not serve, or a concurrent change that won (retry against the new
     // state). Accepted regardless of run state; applies at the session's
     // next boundary.
-    // The deployment's model menu (agentcloud's pre-attach `models` control
+    // The deployment's model menu (the journal backend's pre-attach `models` control
     // command): the authoritative advertisement of what each harness serves
     // this caller. A blocking round trip -- callers issue it off the frame
     // loop and cache the snapshot; the reference refreshes a menu older than
     // two hours on the next open. A backend without the command fails, and
     // the caller shows the catalog it knows with the fact that the server was
     // not asked -- never an empty list as an authoritative answer.
-    // Compact the session's context (agentcloud ClientCmd `compact` on the
+    // Compact the session's context (the journal backend ClientCmd `compact` on the
     // session sub, spec 155/314): QUEUED at the boundary `apply` names even
     // while the run is busy; no direct acknowledgement -- the receipt is the
     // attach subscription's `compact_requested` (queued), the compacting

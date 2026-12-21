@@ -1,7 +1,7 @@
 # /goal and /plan are on the composer's slash menu (the reference's
 # D123649564, worded as the web's registry words them). Choosing /goal
 # completes the verb; Return sends what was typed, untouched, as an ordinary
-# message: the orchestrator consumes the verb before the harness sees it.
+# message: the journal server consumes the verb before the harness sees it.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 

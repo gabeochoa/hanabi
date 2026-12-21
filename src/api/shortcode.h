@@ -5,7 +5,7 @@
 // SessionShortcode, kt-qvid / kt-8a2f). A link to `<web app>/ACS1042` used to
 // open the browser even for a thread this Mac holds: the socket has no resolve
 // verb, but the web app resolves a code over the intern graph --
-// `xfb_agentcloud_catalog_session_from_reference` -- as the viewer, which is the
+// `session_from_reference` -- as the viewer, which is the
 // same GraphQL route the Companion already reads. Pure.
 
 #include <cctype>
@@ -40,7 +40,7 @@ inline std::optional<std::string> normalized(std::string_view t) {
 // The web's query, field for field.
 inline constexpr const char* kDoc =
     "query HanabiSessionFromShortcode($reference: String!) { "
-    "xfb_agentcloud_catalog_session_from_reference(reference: $reference) { session_id } }";
+    "session_from_reference(reference: $reference) { session_id } }";
 
 inline std::string body(const std::string& code) {
     return nlohmann::json{{"query_text", kDoc},
@@ -52,7 +52,7 @@ inline std::string body(const std::string& code) {
 // answer for both "does not exist" and "not yours", and stays so.
 inline std::string session_id(const nlohmann::json& data) {
     if (!data.is_object()) return {};
-    const auto it = data.find("xfb_agentcloud_catalog_session_from_reference");
+    const auto it = data.find("session_from_reference");
     if (it == data.end() || !it->is_object()) return {};
     const auto id = it->find("session_id");
     if (id == it->end() || !id->is_string()) return {};

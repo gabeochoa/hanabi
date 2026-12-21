@@ -78,17 +78,17 @@ clang did.
 By zig's step times, which include hashing what each compile
 produced, the slowest objects were `src/main.cpp` at about 60 s for
 the e2e variant (the app's own variant dominates the 87 s app build
-the same way), `test_perf.cpp` at 14 s, `agentcloud_client.cpp` at
+the same way), `test_perf.cpp` at 14 s, `journal_client.cpp` at
 13 s in its heaviest flag set, `config.cpp` at 10 s and
 `test_e2e.cpp` at 9 s. The same source appears under several flag
 sets — unit `-O0`, perf `-O2`, app, with and without ARC, with and
-without the e2e define — so `agentcloud_client.cpp`,
-`agentcloud_auth.cpp`, `disk_cache.cpp` and `ws_socket.mm` each
+without the e2e define — so `journal_client.cpp`,
+`journal_auth.cpp`, `disk_cache.cpp` and `ws_socket.mm` each
 compile four times. Links were cheap individually (the slowest was
 453 ms) and there are just a lot of them.
 
 One file didn't compile at all, and it still doesn't on this tree:
-`tests/e2e/test_agentcloud_real.cpp` has a `switch` that doesn't
+`tests/e2e/test_journal_real.cpp` has a `switch` that doesn't
 handle a new `Ask` enumerator, so `tests-build` exits non-zero even
 though the 206 other executables link. Nothing in `run_by_default`
 needs it, which is presumably why it's been allowed to rot, but it
@@ -184,7 +184,7 @@ measures 29.
 
 | Gate | Wall (s) | Exit codes |
 |---|---:|---|
-| test-agentcloud-local | 41.24 | [0] |
+| test-journal-local | 41.24 | [0] |
 | harness-gate | 2.16 | [0] |
 | tab-persistence-gate | 1.08 | [0] |
 | saved-view-restart-gate | 0.56 | [1] |
@@ -224,7 +224,7 @@ measures 29.
 
 Three of these deserve a note before anyone optimizes them. The
 memory-scaling gate was killed after 112 s under the load spike, so
-its row says nothing about its real cost. `test-agentcloud-local`
+its row says nothing about its real cost. `test-journal-local`
 passed in 41 s, most of it apparently waiting on a socket callback
 that the log says was still running after 5 s, more than once. And
 source checks took 58 s partly because two checkers invoke

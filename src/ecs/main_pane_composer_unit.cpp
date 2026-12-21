@@ -1724,7 +1724,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // brought back for the widget that still needs it
     // (afterhours_gaps.md #261).
     //
-    // Puffin's reads "Message Agentcloud… (↵)". The key hint is dropped:
+    // Puffin's reads "Message the assistant… (↵)". The key hint is dropped:
     // Roboto has no U+21B5, and a missing codepoint draws nothing at all
     // (gap #48) — a placeholder cannot carry a drawn glyph, because the
     // widget owns the string and its layout. The key that sends is named
@@ -1777,7 +1777,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     //
     // Worth 68 of the hint row's 962 differing pixels -- small, and the
     // reason it is small is that the two strings differ ("Message
-    // Agentcloud... (^)" against "Message hanabi..."), so brighter ink
+    // The journal backend... (^)" against "Message hanabi..."), so brighter ink
     // lands on the reference's glyphs for the shared prefix and on bare
     // background after it. It is kept because it is the colour Puffin's
     // source names, not because of the 68px.

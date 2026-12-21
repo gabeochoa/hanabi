@@ -14,11 +14,10 @@
 namespace api::inbox_state {
 
 inline constexpr const char* kRoutePath = "/api/inbox/state";
-inline constexpr const char* kCsrfHeader = "x-agentcloud-csrf";
+// The cookie and CSRF header names live on journal::AuthConfig, because a
+// deployment can spell them differently and local configuration is where
+// that vocabulary belongs. The value is part of Hanabi's own contract.
 inline constexpr const char* kCsrfHeaderValue = "1";
-inline constexpr const char* kAuthCookieName = "intern_cat_token";
-inline constexpr const char* kCatVerifier =
-    "INTERN_CONTROLLER:XInternNestGraphQLThriftController";
 inline constexpr std::size_t kMaxSessionIdLength = 255;
 
 using Seconds = std::int64_t;

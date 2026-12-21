@@ -127,7 +127,7 @@ quietly narrowing the corpus here.
 
 ## What wasn't verified live
 
-This clone had no `.env` and no `HANABI_AC_*` configuration, and the test app
+This clone had no `.env` and no `HANABI_JOURNAL_*` configuration, and the test app
 ID isn't allowlisted. I didn't borrow an identity or fetch the real catalog.
 The local harness verifies paged fleet walks, head catch-up, feed deltas,
 planned-move reconnect, and paginated non-activating reads, but it can't verify

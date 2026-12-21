@@ -42,13 +42,13 @@ int main() {
     // The display ladder (the reference's ThreadTitle.named): human title
     // first -- even one that reads as the placeholder -- then a stored
     // title that is not the placeholder, then subject, then headline.
-    CHECK(ct::named_title("agentcloud session", true, "subj", "head") ==
-          "agentcloud session");
-    CHECK(ct::named_title("agentcloud session", false, "subj", "head") == "subj");
+    CHECK(ct::named_title("New session", true, "subj", "head") ==
+          "New session");
+    CHECK(ct::named_title("New session", false, "subj", "head") == "subj");
     CHECK(ct::named_title("Server name", false, "subj", "head") == "Server name");
     CHECK(ct::named_title("", false, "", "head") == "head");
     CHECK(ct::named_title("", false, "", "").empty());
-    CHECK(ct::is_placeholder("  agentcloud session "));
+    CHECK(ct::is_placeholder("  New session "));
     CHECK(!ct::is_placeholder("Server name"));
     // The generated-title wait: only a locally created untitled thread,
     // only inside the budget, and a name settles it at once.

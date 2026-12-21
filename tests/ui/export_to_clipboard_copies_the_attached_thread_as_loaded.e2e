@@ -37,7 +37,7 @@ expect_text "Export to Clipboard"
 expect_a11y "Export to Clipboard" says="Export to Clipboard, menuitem"
 click_ui row_menu_export_clipboard
 wait_frames 8
-expect_clipboard_escaped "# kicker-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Agentcloud**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
+expect_clipboard_escaped "# kicker-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Assistant**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
 expect_panes t2 t9 0
 expect_focused composer_reply_input
 
@@ -46,7 +46,7 @@ right_click_ui tab_t9
 wait_frames 8
 click_ui tab_menu_export_clipboard
 wait_frames 8
-expect_clipboard_escaped "# kicker-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Agentcloud**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
+expect_clipboard_escaped "# kicker-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Assistant**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
 expect_panes t2 t9 0
 expect_focused composer_reply_input
 

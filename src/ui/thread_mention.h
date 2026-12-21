@@ -34,7 +34,6 @@
 #include <utility>
 #include <vector>
 
-#include "../api/agentcloud_hosts.h"
 #include "../api/spaces_wire.h"
 #include "../api/types.h"
 #include "../ecs/plain_preview.h"
@@ -96,7 +95,7 @@ inline int rank(std::string_view title, std::string_view needleLower) {
 // first line of what it carries, so an untitled thread is still a row you can
 // pick (the reference's 0.8.5).
 inline std::string row_title(const api::SessionSummary& s) {
-    // "(untitled)" is the agentcloud parse's own placeholder for a row with no
+    // "(untitled)" is the journal parse's own placeholder for a row with no
     // title and no status subject (summary_from_row), so it counts as none.
     std::string t = fmtutil::display_title(s.title);
     if (!t.empty() && t != "(untitled)") return t;
@@ -233,28 +232,13 @@ struct Found {
 inline bool id_char(char c) {
     return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '_';
 }
-// Every prefix a thread reference may be read under. The configured base
-// always counts; when it is one of the web app's two known origins, the
-// other counts too, because the server writes links under both. A custom
-// base gains nothing -- this client has no reason to believe another host
-// names the same threads. Reading only: link_for above is still the one
-// spelling a pick writes, and no credential ever goes to the second host.
+// The one prefix a thread reference may be read under: the configured web
+// base. A generic client has no reason to believe another host names the
+// same threads, so it doesn't carry a list of deployment aliases.
 inline std::vector<std::string> readable_prefixes(const std::string& webBase) {
     const std::string configured = link_for(webBase, "");
-    if (configured.empty()) return {};
-    std::vector<std::string> out{configured};
-    for (const char* host : {api::agentcloud_hosts::kWebOrigin,
-                             api::agentcloud_hosts::kAlternateWebOrigin}) {
-        const std::string known = std::string("https://") + host + "/";
-        if (configured == known) {
-            for (const char* other : {api::agentcloud_hosts::kWebOrigin,
-                                      api::agentcloud_hosts::kAlternateWebOrigin}) {
-                const std::string prefix = std::string("https://") + other + "/";
-                if (prefix != configured) out.push_back(prefix);
-            }
-        }
-    }
-    return out;
+    return configured.empty() ? std::vector<std::string>{}
+                              : std::vector<std::string>{configured};
 }
 
 inline std::vector<Found> find_threads(const std::string& text, const std::string& webBase) {
@@ -266,9 +250,7 @@ inline std::vector<Found> find_threads(const std::string& text, const std::strin
             std::size_t j = at + base.size();
             while (j < text.size() && id_char(text[j])) ++j;
             if (j == at + base.size()) continue;
-            // More path, a query, or a fragment is not a bare reference on
-            // either host. The second host serves other products too, so
-            // widening the shape here would claim their links as threads.
+            // More path, a query, or a fragment is not a bare reference.
             if (j < text.size() && (text[j] == '/' || text[j] == '?' || text[j] == '#')) continue;
             out.push_back({at, j - at, text.substr(at + base.size(), j - at - base.size())});
             at = j - 1;

@@ -1,4 +1,4 @@
-# A new thread asks for the compaction boundary the person set in agentcloud
+# A new thread asks for the compaction boundary the person set on the web
 # (the web's Session Defaults > Compaction boundary, synced `autocompactPct`),
 # so it compacts where their threads do on the web -- the reference's kt-ltvd
 # ("it should respect your setting"). Before, Hanabi sent nothing and the

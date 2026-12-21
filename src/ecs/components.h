@@ -451,6 +451,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // tracker_base_url / env HANABI_TRACKER_BASE_URL). Empty => ids in the
     // transcript are prose, not links.
     std::string trackerBaseUrl;
+    std::string codeBaseUrl;
 
     // Session list.
     std::vector<api::SessionSummary> sessions;
@@ -1536,7 +1537,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // was already asked for. A caller that already chose launch values on the
     // message (a non-empty knob) keeps them: the default fills only what is
     // empty. The reference reads its stored launch choice at the same point
-    // (AgentcloudSessionList.createSession -> socket.create(model:effort:)).
+    // (SessionList.createSession -> socket.create(model:effort:)).
     std::optional<api::OutgoingMessage> requestKickoff;
     void request_kickoff(api::OutgoingMessage message, bool spendStaged = true) {
         const Settings& s = Settings::get();
@@ -1545,7 +1546,7 @@ struct AppComponent : public afterhours::BaseComponent {
             if (m != "default") message.launch.model = m;
         }
         if (message.launch.effort.empty()) message.launch.effort = s.get_default_effort();
-        // The compaction boundary the person set in agentcloud, so this thread
+        // The compaction boundary the person set on the web, so this thread
         // compacts where theirs do on the web (the reference's kt-ltvd).
         if (message.launch.autocompactPct == 0) message.launch.autocompactPct = s.get_account_autocompact();
         // The New Thread's Sensitive choice rides this create only, and only
@@ -2711,7 +2712,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // order, replayed) leaves a newer queued request in place; a slot whose
     // request is unknown (0, pre-seq) is cleared only by an applied 0.
     // A snapshot is at least as new as what a pane holds when its compact_keys
-    // knows every key the pane knows. Contract (agentcloud shared/session/src/
+    // knows every key the pane knows. Contract (the journal server's session code
     // projection.rs, `compact_keys`): folds from durables, "an entry here is
     // never removed" (the input_keys discipline it mirrors); the one reset is
     // ForkBoundary at a forked journal's genesis, which precedes any attach

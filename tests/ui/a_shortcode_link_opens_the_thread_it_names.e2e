@@ -1,7 +1,7 @@
 # A link to a session SHORTCODE (`<web app>/ACS1042`, the alias a person
 # shares) opens the thread it names, here, when this Mac holds it -- the
 # reference's kt-qvid / kt-8a2f. The code is resolved over the intern graph as
-# the viewer (the web app's own `xfb_agentcloud_catalog_session_from_reference`);
+# the viewer (the web app's own `session_from_reference`);
 # a code that names nothing this viewer can open goes to the web page, which
 # resolves it and says why.
 #

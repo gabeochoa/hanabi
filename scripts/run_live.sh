@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `zig build agc` / `make agc`: run against the live socket backend, or
+# `zig build live` / `make live`: run against the live socket backend, or
 # refuse. This is the one launch path that never degrades to sample data.
 #
 # WHY IT EXISTS BESIDE `run`. `scripts/run_app.sh` treats a missing
@@ -13,7 +13,7 @@
 #
 # A local `.settings.json` is the ordinary input now: its default socket
 # endpoint (or the first socket endpoint, when the default is Mock or
-# HTTP) is what runs, with no exports to remember. The HANABI_AC_*
+# HTTP) is what runs, with no exports to remember. The HANABI_JOURNAL_*
 # environment still works when there's no file. Unlike `run`, this script
 # does not read `.env`: that file is sourced over the exported
 # environment, so a stale copy would quietly outrank the values somebody
@@ -21,10 +21,10 @@
 # down here -- no host, no identity, no key. The contract is
 # docs/SERVER_API.md, section 5.1.
 #
-#   scripts/run_agc.sh --check   validate the environment, launch nothing
-#   scripts/run_agc.sh [args]    validate, then exec the app with args
+#   scripts/run_live.sh --check   validate the environment, launch nothing
+#   scripts/run_live.sh [args]    validate, then exec the app with args
 #
-# `--check` is what lets `make agc` refuse before it builds anything. The
+# `--check` is what lets `make live` refuse before it builds anything. The
 # build graph cannot do that on its own: the compiles are shared with
 # every other step, so gating them on this script would make a plain
 # `zig build` demand a live configuration too.
@@ -38,8 +38,8 @@ cd "$(dirname "$0")/.."
 # root this script just moved to.
 SETTINGS_FILE="$(/usr/bin/python3 scripts/backend_settings.py --find "$ORIGINAL_CWD")"
 if [ -n "$SETTINGS_FILE" ]; then
-    if ! ENDPOINT="$(/usr/bin/python3 scripts/backend_settings.py --agc "$ORIGINAL_CWD")"; then
-        echo "agc: fix .settings.json first; this target never falls back to the offline mock." >&2
+    if ! ENDPOINT="$(/usr/bin/python3 scripts/backend_settings.py --live "$ORIGINAL_CWD")"; then
+        echo "live: fix .settings.json first; this target never falls back to the offline mock." >&2
         exit 2
     fi
     if [ "${1:-}" = "--check" ]; then
@@ -56,7 +56,7 @@ missing=""
 invalid=""
 
 # A name, its value. Empty reads as unset, which is what the client does
-# with it too (env_or in src/api/agentcloud_auth.cpp).
+# with it too (env_or in src/api/journal_auth.cpp).
 value_of() {
     local v="${!1:-}"
     printf '%s' "$v"
@@ -123,49 +123,58 @@ check_positive_int() {
 }
 
 # The three the client requires. This list mirrors configured() in
-# src/api/agentcloud_auth.h; if that grows a field, this script is where
+# src/api/journal_auth.h; if that grows a field, this script is where
 # the refusal picks it up.
-for name in HANABI_AC_HOST HANABI_AC_MINT_HOST HANABI_AC_VERIFIER; do
+for name in HANABI_JOURNAL_HOST HANABI_JOURNAL_MINT_HOST HANABI_JOURNAL_VERIFIER; do
     if [ -z "$(value_of "$name")" ]; then
         note_missing "$name"
     fi
 done
 
-[ -n "${HANABI_AC_HOST:-}" ] && check_host HANABI_AC_HOST "$HANABI_AC_HOST"
-[ -n "${HANABI_AC_MINT_HOST:-}" ] && check_host HANABI_AC_MINT_HOST "$HANABI_AC_MINT_HOST"
-case "${HANABI_AC_VERIFIER:-}" in
-    *[[:space:]]*) note_invalid HANABI_AC_VERIFIER "the service identity carries no spaces" ;;
+[ -n "${HANABI_JOURNAL_HOST:-}" ] && check_host HANABI_JOURNAL_HOST "$HANABI_JOURNAL_HOST"
+[ -n "${HANABI_JOURNAL_MINT_HOST:-}" ] && check_host HANABI_JOURNAL_MINT_HOST "$HANABI_JOURNAL_MINT_HOST"
+case "${HANABI_JOURNAL_VERIFIER:-}" in
+    *[[:space:]]*) note_invalid HANABI_JOURNAL_VERIFIER "the service identity carries no spaces" ;;
 esac
 
 # The optional ones, checked only when set. Unset and empty both mean the
 # client's default, so neither is something to refuse over.
 # The proxy's port is its own variable, so a colon here is a typo the
 # host check alone would wave through.
-case "${HANABI_AC_PROXY_HOST:-}" in
+case "${HANABI_JOURNAL_PROXY_HOST:-}" in
     *:*)
-        note_invalid HANABI_AC_PROXY_HOST "host only; its port is HANABI_AC_PROXY_PORT"
+        note_invalid HANABI_JOURNAL_PROXY_HOST "host only; its port is HANABI_JOURNAL_PROXY_PORT"
         ;;
-    ?*) check_host HANABI_AC_PROXY_HOST "$HANABI_AC_PROXY_HOST" ;;
+    ?*) check_host HANABI_JOURNAL_PROXY_HOST "$HANABI_JOURNAL_PROXY_HOST" ;;
 esac
-[ -n "${HANABI_AC_PROXY_PORT:-}" ] && check_port HANABI_AC_PROXY_PORT "$HANABI_AC_PROXY_PORT"
-[ -n "${HANABI_AC_VALIDITY_SECS:-}" ] &&
-    check_positive_int HANABI_AC_VALIDITY_SECS "$HANABI_AC_VALIDITY_SECS"
-[ -n "${HANABI_AC_WEB_ORIGIN:-}" ] && check_host HANABI_AC_WEB_ORIGIN "$HANABI_AC_WEB_ORIGIN"
-case "${HANABI_AC_APP_ID:-}" in
+[ -n "${HANABI_JOURNAL_PROXY_PORT:-}" ] && check_port HANABI_JOURNAL_PROXY_PORT "$HANABI_JOURNAL_PROXY_PORT"
+[ -n "${HANABI_JOURNAL_VALIDITY_SECS:-}" ] &&
+    check_positive_int HANABI_JOURNAL_VALIDITY_SECS "$HANABI_JOURNAL_VALIDITY_SECS"
+[ -n "${HANABI_JOURNAL_WEB_ORIGIN:-}" ] && check_host HANABI_JOURNAL_WEB_ORIGIN "$HANABI_JOURNAL_WEB_ORIGIN"
+if [ -n "${HANABI_JOURNAL_WEB_ORIGIN:-}" ] && [ -z "${HANABI_JOURNAL_WEB_VERIFIER:-}" ]; then
+    note_invalid HANABI_JOURNAL_WEB_VERIFIER "required with HANABI_JOURNAL_WEB_ORIGIN; the companion isn't inferred"
+fi
+if [ -z "${HANABI_JOURNAL_WEB_ORIGIN:-}" ] && [ -n "${HANABI_JOURNAL_WEB_VERIFIER:-}" ]; then
+    note_invalid HANABI_JOURNAL_WEB_ORIGIN "required with HANABI_JOURNAL_WEB_VERIFIER"
+fi
+case "${HANABI_JOURNAL_WEB_VERIFIER:-}" in
+    *[[:space:]]*) note_invalid HANABI_JOURNAL_WEB_VERIFIER "the service identity carries no spaces" ;;
+esac
+case "${HANABI_JOURNAL_APP_ID:-}" in
     "") ;;
     *[!0-9]*)
-        note_invalid HANABI_AC_APP_ID "digits only, at most 20; the client would drop this one silently"
+        note_invalid HANABI_JOURNAL_APP_ID "digits only, at most 20; the client would drop this one silently"
         ;;
     *)
-        if [ "${#HANABI_AC_APP_ID}" -gt 20 ]; then
-            note_invalid HANABI_AC_APP_ID "digits only, at most 20; the client would drop this one silently"
+        if [ "${#HANABI_JOURNAL_APP_ID}" -gt 20 ]; then
+            note_invalid HANABI_JOURNAL_APP_ID "digits only, at most 20; the client would drop this one silently"
         fi
         ;;
 esac
 
 if [ -n "$missing" ] || [ -n "$invalid" ]; then
     {
-        echo "agc: the live socket backend isn't configured, so there's nothing to run."
+        echo "live: the live socket backend isn't configured, so there's nothing to run."
         echo "     This target never falls back to the offline mock."
         echo
         if [ -n "$missing" ]; then
@@ -183,26 +192,28 @@ No .settings.json was found. Either write one (see
 .settings.example.json), or export these in your shell (this target
 doesn't read .env):
 
-  HANABI_AC_HOST        host serving the session socket, bare host[:port]
-  HANABI_AC_MINT_HOST   where the local provider mints a credential,
+  HANABI_JOURNAL_HOST        host serving the session socket, bare host[:port]
+  HANABI_JOURNAL_MINT_HOST   where the local provider mints a credential,
                         bare host[:port]
-  HANABI_AC_VERIFIER    service identity the credential is minted against
+  HANABI_JOURNAL_VERIFIER    service identity the credential is minted against
 
 Optional, with the client's defaults:
 
-  HANABI_AC_PROXY_HOST  127.0.0.1   local forward proxy
-  HANABI_AC_PROXY_PORT  10054       its port
-  HANABI_AC_VALIDITY_SECS 10800     requested credential lifetime
-  HANABI_AC_APP_ID      empty       app identity your deployment issued
+  HANABI_JOURNAL_PROXY_HOST  127.0.0.1   local forward proxy
+  HANABI_JOURNAL_PROXY_PORT  10054       its port
+  HANABI_JOURNAL_VALIDITY_SECS 10800     requested credential lifetime
+  HANABI_JOURNAL_APP_ID      empty       app identity your deployment issued
                                     this client; digits only
-  HANABI_AC_WEB_ORIGIN  empty       overrides the web companion's origin,
+  HANABI_JOURNAL_WEB_ORIGIN  empty       the web companion's origin,
                                     bare host[:port]
+  HANABI_JOURNAL_WEB_VERIFIER empty      its service identity; required
+                                    whenever the origin is set
 
 docs/SERVER_API.md section 5.1 is the contract, including why the local
 proxy isn't optional decoration. The values themselves belong to your
 deployment and aren't in this repository. Export them, then:
 
-  make agc
+  make live
 EOF
     } >&2
     exit 2
@@ -215,7 +226,7 @@ fi
 # Select the socket backend outright, whatever the shell or the config
 # file asked for. The environment outranks the config file in Config::
 # from_env, so this one line settles both.
-export HANABI_BACKEND=agentcloud
+export HANABI_BACKEND=journal
 export HANABI_BACKEND_ENDPOINT=environment
 
 # A stored device-code token would otherwise take the run back: main()
@@ -228,5 +239,5 @@ export HANABI_TOKEN_FILE=/dev/null
 
 # No value is printed. The host is somebody's deployment, and a terminal
 # is where screenshots come from.
-echo "==> backend: live socket (HANABI_AC_* configured; no mock fallback)"
+echo "==> backend: live socket (HANABI_JOURNAL_* configured; no mock fallback)"
 exec "${HANABI_EXE:-./output/dev/hanabi.exe}" "$@"

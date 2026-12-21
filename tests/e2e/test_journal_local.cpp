@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "../../src/api/agentcloud_client.h"
+#include "../../src/api/journal_client.h"
 #include "../../src/api/attachments.h"
 #include "../../src/api/backend_endpoints.h"
 #include "../../src/ws_socket.h"
@@ -262,7 +262,7 @@ int close_waits_for_a_running_callback(const std::string& host,
 }  // namespace
 
 int main() {
-    const char* port = std::getenv("HANABI_AC_LOCAL_PORT");
+    const char* port = std::getenv("HANABI_JOURNAL_LOCAL_PORT");
     if (port == nullptr || *port == '\0') return 2;
     // The client comes from a .settings.json endpoint, exactly as a real
     // launch builds it: the file is written, loaded through the app's own
@@ -273,18 +273,18 @@ int main() {
     // environment-shaped values would prove a path nobody runs.
     const std::string host = std::string("127.0.0.1:") + port;
     const auto settings_dir =
-        std::filesystem::temp_directory_path() / "hanabi-agentcloud-settings";
+        std::filesystem::temp_directory_path() / "hanabi-journal-settings";
     std::filesystem::remove_all(settings_dir);
     std::filesystem::create_directories(settings_dir);
     {
         std::ofstream(settings_dir / ".settings.json")
             << "{\"default_endpoint\":\"live\",\"endpoints\":[{"
-               "\"id\":\"live\",\"name\":\"Live\",\"type\":\"agentcloud\","
+               "\"id\":\"live\",\"name\":\"Live\",\"type\":\"journal\","
                "\"host\":\"socket.example\",\"mint_host\":\"mint.example\","
-               "\"verifier\":\"SERVICE_IDENTITY:example.prod\","
+               "\"verifier\":\"service:example.prod\","
                "\"app_id\":\"424242\",\"proxy_host\":\"127.0.0.1\","
                "\"proxy_port\":" << port << ","
-               "\"web_origin\":\"web.example\"}]}";
+               "\"web_origin\":\"web.example\",\"web_verifier\":\"service:example.web\"}]}";
     }
     const api::BackendSettings settings = api::load_backend_settings(
         settings_dir, {}, (settings_dir / ".settings.json").string());
@@ -296,15 +296,15 @@ int main() {
                      settings.error.c_str(), choice.error.c_str());
         return 1;
     }
-    api::agentcloud::AuthConfig cfg = endpoint->auth_config();
-    api::agentcloud::Token token;
+    api::journal::AuthConfig cfg = endpoint->auth_config();
+    api::journal::Token token;
     token.value = "local-test-token";
     token.expires_at = static_cast<int64_t>(std::time(nullptr)) + 3600;
-    api::AgentcloudClient client(std::move(cfg), token);
+    api::JournalClient client(std::move(cfg), token);
     client.seed_web_token(token);
 
     const auto fixture_dir =
-        std::filesystem::temp_directory_path() / "hanabi-agentcloud-attachment";
+        std::filesystem::temp_directory_path() / "hanabi-journal-attachment";
     std::filesystem::remove_all(fixture_dir);
     std::filesystem::create_directories(fixture_dir);
     {
@@ -861,7 +861,7 @@ int main() {
     }
 
     {
-        api::agentcloud::LiveTurn install;
+        api::journal::LiveTurn install;
         api::StreamSink sink;
         std::vector<std::string> seen;
         sink.on_event = [&seen](const api::StreamEvent& e) {

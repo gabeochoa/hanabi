@@ -5,10 +5,10 @@
 //
 // WHY THE CLI. `meta knots.issue create` resolves the caller's identity
 // server-side, so the issue is created BY the reader -- no token to mint, no
-// service identity to borrow. The app's own agentcloud credential is an
+// service identity to borrow. The app's own journal credential is an
 // endpoint credential and cannot stand in for a person.
 //
-// THE SHAPE is the agentcloud web capture's (`/api/knots/capture`): line 1 is
+// THE SHAPE is the backend web capture's (`/api/knots/capture`): line 1 is
 // the title (capped at 500, overflow carried into the body), lines 2+ the body
 // (capped at 10,000), type `task`, description in the order detail, context,
 // provenance; a thread-linked knot carries `sessionId` in its metadata and a
@@ -37,12 +37,12 @@ using json = nlohmann::json;
 
 // Which board a report lands on. The app's own board is the owner's
 // (Hanabi is his private client), labelled `hanabi`; the backend board is the
-// agentcloud team's, the one the web capture files to. Either can be replaced
+// The journal backend team's, the one the web capture files to. Either can be replaced
 // with HANABI_KNOTS_NAMESPACE (app) / HANABI_KNOTS_BACKEND_NAMESPACE.
 enum class Board { App, Backend };
 
 inline constexpr const char* kDefaultAppNamespace = "gabeochoa/manager";
-inline constexpr const char* kDefaultBackendNamespace = "agentcloud/client";
+inline constexpr const char* kDefaultBackendNamespace = "example/client";
 inline constexpr std::size_t kMaxTitle = 500;
 inline constexpr std::size_t kMaxBody = 10000;
 inline constexpr const char* kSourceTag = "hanabi";

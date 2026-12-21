@@ -6,9 +6,8 @@
 
 #include <httplib.h>
 
-#include "../../src/api/agentcloud_auth.h"
-#include "../../src/api/agentcloud_client.h"
-#include "../../src/api/agentcloud_hosts.h"
+#include "../../src/api/journal_auth.h"
+#include "../../src/api/journal_client.h"
 #include "../../src/api/inbox_state_wire.h"
 
 static int failures = 0;
@@ -20,15 +19,15 @@ static int failures = 0;
         }                                                         \
     } while (0)
 
-static api::agentcloud::Token tok(const char* v) {
-    api::agentcloud::Token t;
+static api::journal::Token tok(const char* v) {
+    api::journal::Token t;
     t.value = v;
     t.expires_at = static_cast<int64_t>(std::time(nullptr)) + 3600;
     return t;
 }
 
 static constexpr const char* kMintHost = "mint.test";
-static constexpr const char* kOrchHost = "orch.test:1";
+static constexpr const char* kJournalHost = "orch.test:1";
 
 struct Fixture {
     httplib::Server svr;
@@ -40,8 +39,8 @@ struct Fixture {
     std::atomic<int> mint_mode{0};
     std::atomic<int> mint_serial{0};
     std::atomic<int> reads{0}, writes{0}, mints{0}, unrouted{0};
-    std::string seen_cookie, seen_csrf, seen_ct, seen_body, seen_orch_header;
-    std::string mint_target, mint_verifier, mint_lowbox, mint_validity, last_minted;
+    std::string seen_cookie, seen_csrf, seen_ct, seen_body, seen_journal_header;
+    std::string mint_target, mint_verifier, mint_validity, last_minted;
 
     static bool is_absolute_for(const httplib::Request& req, const std::string& host_port) {
         return req.target.rfind("http://" + host_port + "/", 0) == 0;
@@ -52,7 +51,6 @@ struct Fixture {
             ++mints;
             mint_target = req.target;
             mint_verifier = req.get_param_value("verifiers");
-            mint_lowbox = req.get_param_value("lowbox");
             mint_validity = req.get_param_value("validity_period");
             switch (mint_mode.load()) {
                 case 0:
@@ -68,7 +66,7 @@ struct Fixture {
                     ++reads;
                     if (!is_absolute_for(req, web_origin)) ++unrouted;
                     seen_cookie = req.get_header_value("Cookie");
-                    seen_orch_header = req.get_header_value("crypto_auth_tokens");
+                    seen_journal_header = req.get_header_value("x-hanabi-credential");
                     switch (web_mode.load()) {
                         case 0:
                             res.set_content(R"({"read":[],"snoozes":{"t6":{"snoozedAt":1,"snoozedUntil":5}}})",
@@ -91,7 +89,7 @@ struct Fixture {
                      ++writes;
                      if (!is_absolute_for(req, web_origin)) ++unrouted;
                      seen_cookie = req.get_header_value("Cookie");
-                     seen_csrf = req.get_header_value(api::inbox_state::kCsrfHeader);
+                     seen_csrf = req.get_header_value("x-hanabi-csrf");
                      seen_ct = req.get_header_value("Content-Type");
                      seen_body = req.body;
                      switch (web_mode.load()) {
@@ -119,7 +117,7 @@ struct Fixture {
         th.join();
     }
     std::string cookie_for(const std::string& token) const {
-        return std::string(api::inbox_state::kAuthCookieName) + "=" + token;
+        return std::string("hanabi_credential") + "=" + token;
     }
 };
 
@@ -128,49 +126,43 @@ int main() {
     namespace is = api::inbox_state;
 
     {
-        api::agentcloud::AuthConfig c;
-        c.mint_host = "m";
-        c.verifier = "orch-verifier";
-        c.host = api::agentcloud_hosts::kStandardOrchestratorHost;
-        api::agentcloud::resolve_web_origin(c, "");
-        CHECK(c.web_configured() && c.web_origin == api::agentcloud_hosts::kWebApiHost &&
-              c.web_verifier == is::kCatVerifier);
-        CHECK(c.web_auth().host == c.web_origin && c.web_auth().verifier == is::kCatVerifier &&
-              c.web_auth().mint_host == "m");
-        api::agentcloud::AuthConfig d = c;
-        d.host = "devvm48270.atn0.facebook.com:8080";
-        api::agentcloud::resolve_web_origin(d, "");
+        api::journal::AuthConfig d;
+        d.mint_host = "m";
+        d.verifier = "journal-verifier";
+        d.host = "journal.example.test:8080";
+        // No journal host implies a companion; only local configuration does.
+        api::journal::resolve_web_origin(d, "", "");
         CHECK(!d.web_configured() && d.web_origin.empty());
-        api::AgentcloudClient off(d, tok("t"));
+        api::JournalClient off(d, tok("t"));
         CHECK(!off.supports_inbox_state());
         auto r = off.read_inbox_state();
         CHECK(!r.ok && r.error.find("not addressable") != std::string::npos);
         auto w = off.write_snooze("s1", 9000);
         CHECK(!w.ok);
-        api::agentcloud::resolve_web_origin(d, "127.0.0.1:1");
-        CHECK(d.web_configured() && d.web_origin == "127.0.0.1:1" && d.web_verifier == is::kCatVerifier);
+        api::journal::resolve_web_origin(d, "127.0.0.1:1", "web-verifier");
+        CHECK(d.web_configured() && d.web_origin == "127.0.0.1:1" && d.web_verifier == "web-verifier");
     }
 
     Fixture fx;
     fx.start();
     CHECK(fx.port > 0);
 
-    api::agentcloud::AuthConfig cfg;
+    api::journal::AuthConfig cfg;
     cfg.proxy_host = "127.0.0.1";
     cfg.proxy_port = fx.port;
     cfg.mint_host = kMintHost;
-    cfg.verifier = "orch-verifier";
-    cfg.host = kOrchHost;
-    api::agentcloud::resolve_web_origin(cfg, fx.web_origin);
-    api::AgentcloudClient client(cfg, tok("ORCH"));
-    client.seed_web_token(tok("WEBCAT"));
+    cfg.verifier = "journal-verifier";
+    cfg.host = kJournalHost;
+    api::journal::resolve_web_origin(cfg, fx.web_origin, "web-verifier");
+    api::JournalClient client(cfg, tok("JOURNAL"));
+    client.seed_web_token(tok("WEBTOKEN"));
     CHECK(client.supports_inbox_state());
 
     {
         auto r = client.read_inbox_state();
         CHECK(r.ok && r.value.http_status == 200 && !r.value.signed_out);
-        CHECK(fx.seen_cookie == fx.cookie_for("WEBCAT"));
-        CHECK(fx.seen_orch_header.empty());
+        CHECK(fx.seen_cookie == fx.cookie_for("WEBTOKEN"));
+        CHECK(fx.seen_journal_header.empty());
         auto snap = is::parse_snapshot(r.value.body);
         CHECK(snap && snap->snoozed_until.count("t6") == 1);
         CHECK(fx.reads == 1 && fx.writes == 0 && fx.mints == 0 && fx.unrouted == 0);
@@ -198,7 +190,7 @@ int main() {
         CHECK(r.ok && r.value.signed_out);
         CHECK(!is::parse_snapshot(r.value.body));
         CHECK(fx.reads == 3 && fx.mints == 0);
-        CHECK(fx.seen_cookie == fx.cookie_for("WEBCAT"));
+        CHECK(fx.seen_cookie == fx.cookie_for("WEBTOKEN"));
     }
     {
         fx.web_mode = 3;
@@ -211,10 +203,8 @@ int main() {
         CHECK(!r.ok && r.value.http_status == 0);
         CHECK(r.error == "mint returned HTTP 503");
         CHECK(fx.mints == 1 && fx.reads == 4);
-        CHECK(fx.mint_target == std::string("http://") + kMintHost + "/create?lowbox=false&verifiers=" +
-                                    is::kCatVerifier + "&validity_period=" + std::to_string(cfg.validity_secs));
-        CHECK(fx.mint_verifier == is::kCatVerifier);
-        CHECK(fx.mint_lowbox == "false");  // the person, never an agent identity
+        CHECK(fx.mint_target == std::string("http://") + kMintHost + "/create?verifiers=web-verifier" + "&validity_period=" + std::to_string(cfg.validity_secs));
+        CHECK(fx.mint_verifier == "web-verifier");
         CHECK(fx.mint_validity == std::to_string(cfg.validity_secs));
 
         fx.mint_mode = 2;
@@ -229,7 +219,7 @@ int main() {
         CHECK(fx.mints == 3 && fx.reads == 5);
         CHECK(fx.last_minted == "MINTED-1");
         CHECK(fx.seen_cookie == fx.cookie_for(fx.last_minted));
-        CHECK(fx.seen_orch_header.empty());
+        CHECK(fx.seen_journal_header.empty());
 
         r = client.read_inbox_state();
         CHECK(r.ok && fx.mints == 3 && fx.reads == 6);

@@ -39,7 +39,7 @@ VARIANTS = {
                               "src/ecs/shell_chrome.h",
                               "tests/vendor_probes/sokol_backend_smoke.mm"},
     "HANABI_GPU_ACCOUNTING": {"src/build_config.h", "src/util/gpu_mem.h", "src/util/soak.h"},
-    "HANABI_ENABLE_TLS": {"src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp",
+    "HANABI_ENABLE_TLS": {"src/api/journal_auth.cpp", "src/api/journal_client.cpp",
                           "src/api/http_client.cpp", "tests/e2e/test_real.cpp",
                           # The prelude precompiles httplib for those three,
                           # and httplib's types change shape with the define,

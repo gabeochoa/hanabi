@@ -1246,7 +1246,7 @@ inline void close_others(TabStripComponent& strip, AppComponent& app,
     return n;
 }
 
-// The tab menu's Pin, as the reference defines it (AgentcloudTabModel
+// The tab menu's Pin, as the reference defines it (TabModel
 // setThreadPinned + keepOpen): ONE act that writes the THREAD's pin -- the
 // sidebar's starred/PINNED membership, persisted through Settings -- and
 // the tab's kept-open flag together, moves the tab to the strip's pinned

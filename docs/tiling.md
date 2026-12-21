@@ -1,6 +1,6 @@
 # N-pane tiling
 
-Reference model: Puffin's `AgentcloudTabModel` — every tab carries a group, groups are
+Reference model: Puffin's `TabModel` — every tab carries a group, groups are
 contiguous and numbered 0..n, each group has its own selection, a split inserts a group
 (`splitOff`, `reserveGroup`), an emptied group collapses (`normalizeGroups`), pane identity is a
 key that outlives renumbering, widths are equal shares with a 480 px floor and the window grows.

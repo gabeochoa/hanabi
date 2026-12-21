@@ -18,7 +18,7 @@ int main() {
     // Credential failures are signed out; transport failures are not.
     CHECK(lf::is_signed_out("the server refused this client's credential (401)"));
     CHECK(lf::is_signed_out("mint returned HTTP 403"));
-    CHECK(lf::is_signed_out("agentcloud not configured (HANABI_AC_* unset)"));
+    CHECK(lf::is_signed_out("the journal backend not configured (HANABI_JOURNAL_* unset)"));
     CHECK(lf::is_signed_out("CAT mint rejected: HTTP 401. No valid OIDC login; sign in again"));
     CHECK(!lf::is_signed_out("the list timed out after 20 s"));
     CHECK(!lf::is_signed_out("mint unreachable via proxy localhost:8082"));

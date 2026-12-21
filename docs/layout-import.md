@@ -114,7 +114,7 @@ The same `.settings.json` is where the look goes, in this client's own words:
 
 | Key | What it takes |
 |---|---|
-| `theme` | `system`, or any of the 33 filed presets: `dark`, `light`, `midnight`, `daylight`, `navi`, `hyrule`, `gerudo`, `zora`, `light-world`, `sheikah`, `fisher-price`, `agentcloud-day`, `agentcloud-night`, `fairyfloss`, `dracula`, `nord`, `solarized-dark`, `solarized-light`, `gruvbox-dark`, `gruvbox-light`, `monokai`, `one-dark`, `tokyo-night`, `catppuccin-mocha`, `catppuccin-latte`, `github-dark`, `classic`, `win95`, `aim`, `icq`, `slack`, `google-chat`, `geocities`; `night` and `day` still mean `dark` and `light` |
+| `theme` | `system`, or any of the 33 filed presets: `dark`, `light`, `midnight`, `daylight`, `navi`, `hyrule`, `gerudo`, `zora`, `light-world`, `sheikah`, `fisher-price`, `paper-day`, `paper-night`, `fairyfloss`, `dracula`, `nord`, `solarized-dark`, `solarized-light`, `gruvbox-dark`, `gruvbox-light`, `monokai`, `one-dark`, `tokyo-night`, `catppuccin-mocha`, `catppuccin-latte`, `github-dark`, `classic`, `win95`, `aim`, `icq`, `slack`, `google-chat`, `geocities`; `night` and `day` still mean `dark` and `light` |
 | `background_kind` | `shader`, `solid`, `photo`, `off` |
 | `shader_preset` | `smoke`, `flock`, `beach`, `orbit`, `gradient`, `glow`, `aurora`, `lava`, `embers`, `northlight`, `deep-current`, `fogline`, `tidal-reef`, `silk-loom`, `test-card`, `off`; the reference spells some `lavaLamp`, `beachDay`, `starChart`, `lightsInSmoke`, `deepCurrent`, `tidalReef`, `silkLoom` and `testCard`, and those work too |
 | `text_scale` | A number from 0.7 to 2.0, where 1 is the stock size and 0.9 is ninety percent |

@@ -39,8 +39,8 @@ int main(){
  CHECK(pie.text=="States (pie)\nStates: Landed=51 Open=2");
  CHECK(pie.chart_source.find("\"type\":\"bar\"")!=std::string::npos);
  CHECK(el::native_from_tree("std/Chart", json{{"p",{{"title","S"},{"kind","scatter"},{"points",json::array({json{{"x",1},{"y",2}}})}}}}).chart_source.empty());
- auto q=el::native_from_tree("std/Query", json{{"p",{{"data",json{{"engine","scuba"},{"scuba",json{{"dataset","agentcloud_metrics"}}}}},{"each","rows"},{"key","route"}}}});
- CHECK(q.text.rfind("Live query \xe2\x80\x94 scuba: agentcloud_metrics",0)==0);
+ auto q=el::native_from_tree("std/Query", json{{"p",{{"data",json{{"engine","scuba"},{"scuba",json{{"dataset","session_metrics"}}}}},{"each","rows"},{"key","route"}}}});
+ CHECK(q.text.rfind("Live query \xe2\x80\x94 scuba: session_metrics",0)==0);
  std::printf("test_blitz_emptystate_quote_kbd_facts\n");
  CHECK(el::native_from_tree("std/EmptyState", json{{"p",{{"title","No results"},{"description","Try again"}}}}).text=="No results\nTry again");
  CHECK(el::native_from_tree("std/EmptyState", json{{"p",json::object()}}).text.empty());

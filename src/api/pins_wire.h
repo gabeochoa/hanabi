@@ -178,7 +178,7 @@ inline std::optional<std::vector<std::string>> parse_order(const std::string& bo
     return std::nullopt;
 }
 
-// The compaction boundary the person set in agentcloud (Session Defaults >
+// The compaction boundary the person set on the web (Session Defaults >
 // Compaction boundary): `synced.autocompactPct`, read from `synced` and never
 // `preferences` (which fills in Auto for a person who never chose). The web's
 // Auto (0), an absent key, and anything the wire would refuse (outside

@@ -1,4 +1,4 @@
-# Pin on the tab menu is the reference's one act (AgentcloudTabModel
+# Pin on the tab menu is the reference's one act (TabModel
 # setThreadPinned): the THREAD is pinned -- it joins the sidebar's PINNED
 # section, the same flag the row's star writes -- the tab is kept open and
 # moves to the strip's pinned prefix, and the tab is selected. Unpin reverses

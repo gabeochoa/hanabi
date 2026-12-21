@@ -46,10 +46,10 @@ kt-y7w7, kt-acwr, kt-3vkn, kt-pb52, kt-ai4w, kt-38gg (in order).
 | 2 | An archived thread that is pinged and starts working unarchives itself | kt-vzgj | DONE (02ccc4e) |
 | 3 | Signed out, in words: the list says this Mac is not signed in and offers Try again, never an HTTP code; a failed list is no longer "all caught up" | kt-qu8m | DONE (cdc7bde) |
 | 4 | The first keystroke after a thread switch lands in the NEW thread's composer (guard + test) | kt-zueu | VERIFIED (already right: keystrokes before the caret ride typedSeed to the pane they were typed at; pinned by `typing_right_after_a_thread_switch_lands_in_the_new_thread.e2e`) |
-| 5 | A redeploy close redials at once instead of waiting out the reconnect backoff (the rest of kt-0wjy) | kt-0wjy | GATED (the agentcloud client holds no live connection to redial -- it polls; the knot parks the rest on the owner's call on a live subscription) |
+| 5 | A redeploy close redials at once instead of waiting out the reconnect backoff (the rest of kt-0wjy) | kt-0wjy | GATED (the journal backend client holds no live connection to redial -- it polls; the knot parks the rest on the owner's call on a live subscription) |
 | 6 | Select text in the transcript and add it to the chat: fenced when it is code, quoted when it is prose | kt-tlnb | DONE (f1ad7c8) |
 | 7 | The Companion's task panel shows who and what a task is connected to: owner and creator with handles, tags, subscribers, and a Related page (linked diffs, depends on, blocks, subtasks, parent) | kt-pv24 | DONE (0821e65) |
-| 8 | Inline HTML widgets in the transcript: decide the safe subset Hanabi can draw, then draw it | kt-h6g6 | DONE to the reference's line (it answered this with agentcloud Elements, not HTML, and draws a std/Table's cells and every other element's text projection; Hanabi now does the same, item 10) |
+| 8 | Inline HTML widgets in the transcript: decide the safe subset Hanabi can draw, then draw it | kt-h6g6 | DONE to the reference's line (it answered this with the journal backend Elements, not HTML, and draws a std/Table's cells and every other element's text projection; Hanabi now does the same, item 10) |
 | 9 | The rows under the cursor hold still while the list updates: the main list already did (faac24f); the sub-agent list now does too | kt-mdk3 | DONE (61bcb4b) |
 | 10 | A std/Table element shows its rows, not the server's one-line summary | kt-nooi | DONE (5b20058) |
 
@@ -67,7 +67,7 @@ kt-y7w7, kt-acwr, kt-3vkn, kt-pb52, kt-ai4w, kt-38gg (in order).
 | A paragraph under a list gets a paragraph's gap | D122984730 | VERIFIED (`ui/md_list_gap.h`) |
 | A markdown image draws as a picture (a file on this Mac) or a chip that says where to see it (the web app, CodeHub) -- never the raw `![alt](...)` text; list items too | kt-g07i / D122946722 | DONE (fetching web-app bytes behind intern auth stays out: the reference's own fetch mostly fails there and draws the same chip) |
 | Run details (usage, cache, calls, cost) behind a Debug setting, off by default | D122961363 | VERIFIED (Hanabi draws no run-detail block) |
-| A new thread compacts at the boundary the person set in agentcloud (synced `autocompactPct`), kept for the next launch | D122911567 (kt-ltvd) | DONE (Hanabi has no app-level boundary setting of its own, so with none set in agentcloud the harness's rule still applies, as before) |
+| A new thread compacts at the boundary the person set on the web (synced `autocompactPct`), kept for the next launch | D122911567 (kt-ltvd) | DONE (Hanabi has no app-level boundary setting of its own, so with none set on the web the harness's rule still applies, as before) |
 | A session shortcode link (`<web app>/ACS<n>`) opens the thread it names, not the browser | kt-8a2f | DONE |
 | Find never counts text inside a markdown image line (it is drawn as a picture or chip); the lines after it keep their band | follow-up to 338914d | DONE |
 | New Conversation as a card over the whole window, with a scrim (Walker) | D123070383 | NEEDS A CALL (large: Hanabi deliberately replaced its modal sheet with the in-pane New Thread surface, `ecs/new_thread.h`; the reference has now gone the other way) |
@@ -597,7 +597,7 @@ Then: restore the bar, keep the token figure beside it, and add a config key so
 the mock and any backend without a max degrade to the plain figure rather than
 a fake fill. Do NOT reintroduce a constant.
 
-## COME BACK TO: evaluate the agentcloud backend (2026-08-22)
+## COME BACK TO: evaluate the journal backend backend (2026-08-22)
 
 Gabe asked whether hanabi should move to the backend the reference client uses.
 Investigated 2026-08-22. **Verdict: it is a rewrite of `src/api/`, not a config
@@ -785,10 +785,10 @@ to 1.9M renders as `1M`.
 
 ---
 
-## AGENTCLOUD — next up (2026-08-22)
+## JOURNAL — next up (2026-08-22)
 
 Landed: transport + auth, `list_sessions`, transcripts via attach/page/fold,
-and **sending**. `make run` defaults to agentcloud. The composer is live — the
+and **sending**. `make run` defaults to the journal backend. The composer is live — the
 read-only caption is gone for this backend.
 
 ### [x] Sending (`input`) — done (`6e19b24`, streaming fixed in `5680962`)
@@ -815,12 +815,12 @@ Chosen as the replacement for folder grouping. Then measured, and it cannot
 work yet:
 
 - The viewer's Spaces read WORKS. GraphQL POST to the web app host (NOT the
-  orchestrator — different service, different deployment, and a different
+  journal server — different service, different deployment, and a different
   credential verifier), the token as a cookie, body `{"query_text": …}`.
   Verified: HTTP 200, **8 real Spaces** returned. Response nests under
   `result.data`, not the usual top-level `data`. `emoji` is null on 7 of the 8.
 - **Every one of those 8 Spaces returns ZERO sessions.** Queried each with
-  `xfb_agentcloud_session_list_for_viewer`; all 8 came back `0 sessions,
+  `session_list_for_viewer`; all 8 came back `0 sessions,
   next_cursor=null`.
 - And the roster cannot supply the link either: the fleet/list row carries no
   space and no container at all — confirmed against 2066 live rows, the field
@@ -831,7 +831,7 @@ work yet:
 So wiring it today buys 8 empty headings and files none of the 2066 sessions.
 **Revisit when sessions actually carry a Space.** Worth having anyway when it
 lands: the catalog row carries `created_at` / `latest_activity_at`, the real
-timestamps the orchestrator's session list does not have.
+timestamps the journal server's session list does not have.
 
 Meanwhile the sidebar still groups by `workspace` minus the per-session scratch
 dirs — 4 real groups, everything else ungrouped.
@@ -853,12 +853,12 @@ to retract a wrong note of mine that was already public.)
 ### [x] Cache the chat — DONE (`9f6996d`)
 
 The machinery was all there; `disk_cache_enabled` was gated on
-`backend_label == "http"`, so on agentcloud it was simply never reached. Now
+`backend_label == "http"`, so on the journal backend it was simply never reached. Now
 "any backend that is not the mock".
 
 Turning it on exposed a latent bug worth more than the speedup: `has_more_older`
 was not serialized, so a cached transcript round-tripped as "this is the whole
-thread". Agentcloud transcripts are windowed almost by definition — 11 cached
+thread". The journal backend transcripts are windowed almost by definition — 11 cached
 of 2200 in the one I measured — so every cached thread would have quietly lost
 its "load older" and looked like it just ended.
 
@@ -982,7 +982,7 @@ backend serves live production data.
 
 - [x] Session rename (~80) `[APP]` — shipped, with the row context menu the
       rest of this section hangs off
-- [x] Session fork, `/btw` (~70) `[APP]` — the Agentcloud adapter uses the
+- [x] Session fork, `/btw` (~70) `[APP]` — the The journal backend adapter uses the
       real `fork` and atomic `fork_with_prompt` control commands; the mock and
       UI flow preserve the source and open the durable destination
 - [x] Session archive (~60) `[APP]` — `feat/session-archive-ui`, with an undo toast

@@ -300,7 +300,7 @@ HISTORICAL = re.compile(
 # Literal fixture text that merely LOOKS like a citation.
 FIXTURE_LITERALS = (
     "is the follow-up",          # mock_client.h's "#42 is the follow-up ticket"
-    "kid-local",                 # test_agentcloud_local.cpp
+    "kid-local",                 # test_journal_local.cpp
     'plus a "#42" line',         # the markdown fixture's own description
 )
 

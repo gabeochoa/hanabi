@@ -72,7 +72,7 @@ struct ReconnectGovernor {
         std::erase_if(recent, [&](double at) { return now - at >= kWindowSecs; });
         if (static_cast<int>(recent.size()) >= kBudget)
             return Verdict{true, 0, true,
-                           "the orchestrator dropped this conversation " +
+                           "the journal server dropped this conversation " +
                                std::to_string(recent.size()) + " times in " +
                                std::to_string(static_cast<int>(kWindowSecs)) +
                                "s; not redialling again"};
@@ -124,7 +124,7 @@ inline bool planned_move_code(const std::string& code) {
 }
 inline bool terminal_refusal(const std::string& code, const std::string& message) {
     if (code == "access_revoked" || code == "insufficient_access" ||
-        code == "app_id_not_grandfathered" || code == "app_id_required" ||
+        code == "app_id_not_allowed" || code == "app_id_required" ||
         code == "app_id_ill_formed")
         return true;
     std::string lower = message;

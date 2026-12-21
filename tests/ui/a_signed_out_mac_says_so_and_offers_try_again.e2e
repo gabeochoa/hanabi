@@ -8,7 +8,7 @@
 # env: HANABI_MOCK_LIST_FAIL_FROM=1
 
 wait_frames 30
-expect_text "This Mac isn’t signed in to Agentcloud"
+expect_text "This Mac isn’t signed in to the backend"
 expect_no_text "You're all caught up."
 expect_no_text "(401)"
 assert_ui list_failure_retry text="Try again"

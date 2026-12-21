@@ -8,23 +8,18 @@ repository; wherever the current client gets a base URL, a credential, or an
 app identity from its environment, this document describes the shape it
 expects and leaves the values to your deployment.
 
-Two gaps are worth knowing about before you start, and this document flags
-both where they bite rather than papering over them:
+One gap is worth knowing about before you start, and this document flags it
+where it bites rather than papering over it: a handful of companion surfaces
+(groups, agent memory, link previews, people) ride a GraphQL route.
+Section 12.6 gives the generic documents Hanabi sends and what each surface
+needs back. The client treats those surfaces as optional and keeps working
+when they answer nothing useful.
 
-1. The full socket backend (section 5 onward) currently obtains its
-   credential from a deployment-specific local credential provider, and the
-   key that names the credential kind inside the `auth` object is part of
-   that deployment, not part of this contract. The shape is documented with
-   a placeholder. A from-scratch server that wants the unmodified client to
-   dial it needs either that provider in front of it or a small client change
-   at the credential seam; everything after the credential is plain JSON.
-2. A handful of companion surfaces (groups, agent memory, link previews,
-   people) ride a GraphQL route whose documents name a deployment's schema.
-   Section 12.6 describes the envelope and what each surface needs, but not
-   the documents. The client treats those surfaces as optional and keeps
-   working when they answer nothing useful.
-
-Everything else here is implementable as written.
+The credential seam isn't a gap any more. Hanabi's public defaults name the
+credential kind, headers, cookie, and mint path, and local configuration can
+replace any of them for a deployment that spells one differently. A
+from-scratch server can implement the defaults as written; everything after
+the credential is plain JSON.
 
 ## Contents
 
@@ -56,7 +51,7 @@ interface in `src/api/client.h`. Three implementations sit behind that seam:
 |---|---|---|---|
 | `mock` | default; also the fallback when anything else is unconfigured | Nearly everything, in process | You want the reference behaviour with no server at all |
 | `http` | a named endpoint in `.settings.json`, or `backend: "http"` plus a base URL | List, transcript, send, steer, SSE stream, SSE live events, settings read/write, device-code login | You are building a new backend from scratch. This is the one with no deployment baked in |
-| the socket backend | a named endpoint in `.settings.json`, or the `HANABI_AC_*` environment when there's no file (section 5.1) | The full journal protocol plus an optional web companion | You are serving a durable, sequence-numbered session journal and want asks, elements, compaction, halt, folders, and the rest |
+| `journal` | a named endpoint in `.settings.json`, or the `HANABI_JOURNAL_*` environment when there's no file (section 5.1) | The full journal protocol plus an optional web companion | You are serving a durable, sequence-numbered session journal and want asks, elements, compaction, halt, folders, and the rest |
 
 The honest summary is that the two network transports are not two spellings
 of one API. The HTTP adapter is a small, configurable REST client that maps
@@ -173,6 +168,7 @@ which isn't quite the same list.
 | `token` | `HANABI_TOKEN` | — | Opaque bearer token |
 | `web_base_url` | `HANABI_WEB_BASE_URL` | — | Base for copied thread links |
 | `tracker_base_url` | `HANABI_TRACKER_BASE_URL` | — | Where a work-tracker id in a message points; unset leaves ids as prose |
+| `code_base_url` | `HANABI_CODE_BASE_URL` | — | Where a bare repository path in a markdown image opens; unset gives the chip no address |
 | `sessions_path` | `HANABI_SESSIONS_PATH` | `/sessions` | Catalog |
 | `messages_path` | `HANABI_MESSAGES_PATH` | `/sessions/{id}/messages` | Transcript; `{id}` is substituted once |
 | `chat_path` | `HANABI_CHAT_PATH` | `/chat` | Create and reply. Set it to `""` in the file to disable sending |
@@ -508,8 +504,8 @@ places in order and uses the first regular file it finds:
 The top level has `default_endpoint` and a non-empty `endpoints` array.
 Omitting `default_endpoint` (or leaving it empty) chooses the first endpoint;
 `"mock"` is also a legal default. Every endpoint has a unique `id`, a display
-`name`, and a `type` of `"agentcloud"` or `"http"`. Type defaults to
-`"agentcloud"`. Ids may use letters, digits, dot, dash, and underscore, up to
+`name`, and a `type` of `"journal"` or `"http"`. Type defaults to
+`"journal"`. Ids may use letters, digits, dot, dash, and underscore, up to
 64 characters; `mock`, `environment`, and `default` are reserved. An optional
 `web_base_url` gives copied thread links their base for that endpoint alone.
 Leave it empty and Hanabi won't borrow another endpoint's links.
@@ -532,7 +528,12 @@ which of the file and a later in-app change wins.
 | `app_id` | no | App identity issued to this client: digits only, at most 20, as a JSON string so a parser can't round it |
 | `proxy_host`, `proxy_port` | no | Local forward proxy; defaults are `127.0.0.1` and `10054` |
 | `validity_secs` | no | Requested credential lifetime; default `10800` |
-| `web_origin` | no | Bare `host[:port]` overriding the web companion's origin |
+| `web_origin`, `web_verifier` | no | The web companion's bare `host[:port]` and service identity. Both or neither; Hanabi never infers a companion from the journal host |
+| `credential_kind` | no | Key inside the socket `auth` object; default `token` |
+| `credential_header` | no | Credential header on journal HTTP routes; default `x-hanabi-credential` |
+| `auth_cookie`, `csrf_header` | no | Companion cookie and cross-site-request header; defaults `hanabi_credential` and `x-hanabi-csrf` |
+| `app_id_header`, `app_id_state_header`, `error_code_header` | no | App identity and refusal headers; defaults `x-hanabi-app-id`, `x-hanabi-app-id-state`, and `x-hanabi-error-code` |
+| `mint_path` | no | Credential provider path carrying `{verifier}` and `{validity}`; default `/create?verifiers={verifier}&validity_period={validity}` |
 
 An HTTP endpoint instead requires `base_url`, an `http://` or `https://` URL,
 and may carry a string `token`. Its route paths and field mappings still come
@@ -556,7 +557,7 @@ catalog and session sockets, retires in-flight answers, closes conversation
 tabs, keeps Settings open, and loads the new catalog. Disk state is namespaced
 by endpoint id, type, and address, so catalogs, transcripts, drafts, and held
 sends can't cross backends, and an old flat cache isn't adopted by a named
-endpoint. `make agc` reads the same file without exports: it runs the default
+endpoint. `make live` reads the same file without exports: it runs the default
 socket endpoint, or the first socket endpoint when the default is Mock or HTTP,
 and refuses a malformed file before building.
 
@@ -566,12 +567,15 @@ endpoint beside Mock, so the picker can return to it after a trip to Mock.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HANABI_AC_HOST` | — | Host serving `/ws/chat` and the socket's HTTP routes |
-| `HANABI_AC_PROXY_HOST`, `HANABI_AC_PROXY_PORT` | `127.0.0.1`, `10054` | Local forward proxy |
-| `HANABI_AC_MINT_HOST`, `HANABI_AC_VERIFIER` | — | Where the local provider mints a credential, and the service identity it mints against |
-| `HANABI_AC_VALIDITY_SECS` | `10800` | Requested credential lifetime |
-| `HANABI_AC_APP_ID` | empty | App identity the deployment issued this client; digits only, at most 20 |
-| `HANABI_AC_WEB_ORIGIN` | empty | Overrides the web companion's origin |
+| `HANABI_JOURNAL_HOST` | — | Host serving `/ws/chat` and the socket's HTTP routes |
+| `HANABI_JOURNAL_PROXY_HOST`, `HANABI_JOURNAL_PROXY_PORT` | `127.0.0.1`, `10054` | Local forward proxy |
+| `HANABI_JOURNAL_MINT_HOST`, `HANABI_JOURNAL_VERIFIER` | — | Where the local provider mints a credential, and the service identity it mints against |
+| `HANABI_JOURNAL_VALIDITY_SECS` | `10800` | Requested credential lifetime |
+| `HANABI_JOURNAL_APP_ID` | empty | App identity the deployment issued this client; digits only, at most 20 |
+| `HANABI_JOURNAL_WEB_ORIGIN`, `HANABI_JOURNAL_WEB_VERIFIER` | empty | The web companion's host and service identity, together |
+| `HANABI_JOURNAL_CREDENTIAL_KIND`, `HANABI_JOURNAL_CREDENTIAL_HEADER`, `HANABI_JOURNAL_AUTH_COOKIE`, `HANABI_JOURNAL_CSRF_HEADER` | public defaults | Credential wire names |
+| `HANABI_JOURNAL_APP_ID_HEADER`, `HANABI_JOURNAL_APP_ID_STATE_HEADER`, `HANABI_JOURNAL_ERROR_CODE_HEADER` | public defaults | App identity and refusal headers |
+| `HANABI_JOURNAL_MINT_PATH` | public default | Credential provider path template |
 
 With no file, missing host, mint host, or verifier means "not configured", and
 the app runs Mock instead of failing at startup.
@@ -602,7 +606,7 @@ token with an optional version coordinate, capped at 64 characters and
 escaped so a `+` can't arrive as a space. The app identity rides along only
 when one is configured and it's all digits; the key itself never goes on the
 wire. The same configured string rides every HTTP call to the socket host or
-its web companion as `x-agentcloud-app-id`, exactly once — the dial's query
+its web companion in the configured app-id header (`x-hanabi-app-id` by default), exactly once — the dial's query
 and the header can't drift apart, because both read one helper. Allowlisting
 is per operation on the deployment this was built against, so an entry that
 admits the socket doesn't admit the file route or the history read; send the
@@ -621,8 +625,8 @@ frames and non-UTF-8 text are dropped rather than guessed at.
 Client to server, every message is a subscription number and a payload:
 
 ```json
-{"sub":0,"payload":{"cmd":"list","auth":{"<credential-kind>":{"payload":"…"}}}}
-{"sub":1,"payload":{"cmd":"attach","session_id":"s_1","auth":{"<credential-kind>":{"payload":"…"}}}}
+{"sub":0,"payload":{"cmd":"list","auth":{"token":{"payload":"…"}}}}
+{"sub":1,"payload":{"cmd":"attach","session_id":"s_1","auth":{"token":{"payload":"…"}}}}
 {"sub":1,"payload":{"cmd":"page","before":18446744073709551615,"limit":40}}
 ```
 
@@ -1159,8 +1163,8 @@ that's also carrying a turn.
 
 ```http
 POST /sessions/s_9/messages
-<credential header>: …
-x-agentcloud-app-id: <the same digits the dial carried>
+x-hanabi-credential: …
+x-hanabi-app-id: <the same digits the dial carried>
 Content-Type: application/json
 
 {"messages":[{"text":"see attached","apply":"after_tool_round","attachments":[
@@ -1168,7 +1172,7 @@ Content-Type: application/json
 → 202 {"input_ids":[4711]}
 ```
 
-The credential rides in a deployment-specific header here rather than in the
+The credential rides in the configured credential header here rather than in the
 body. The client sends exactly one message in the array and expects exactly
 one unsigned, non-zero input id back; anything else is an unknown outcome,
 not a success. Status 202 is the only success. A 401 drops the credential and
@@ -1516,7 +1520,7 @@ Bytes come over HTTP from the socket host:
 
 ```http
 GET /artifacts/a_1/content?session=s_1&version=v2&path=chart.png
-<credential header>: …
+x-hanabi-credential: …
 → 200, Content-Type: image/png, Content-Disposition: attachment; filename="chart.png"
 ```
 
@@ -1665,7 +1669,8 @@ string shown on the card.
 These routes live on the web origin, and they share an arrangement: the web
 credential in a cookie, a cross-site-request header on writes, `Accept:
 application/json`, and the app identity header when one is configured. The
-cookie and header names belong to the deployment. Redirects aren't followed,
+cookie and header names default to `hanabi_credential` and
+`x-hanabi-csrf`, and local configuration can replace either. Redirects aren't followed,
 because a redirect here means a sign-in page and the client would rather say
 so than parse HTML as JSON. Connect 5 seconds, read 20.
 

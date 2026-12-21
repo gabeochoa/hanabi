@@ -280,7 +280,7 @@ inline std::optional<json> follow_up_body(const json& doc, std::string_view mode
 
 // ── Read-only account facts ──────────────────────────────────────────────
 
-// The compaction boundary set in agentcloud: a value the wire admits, else
+// The compaction boundary set on the web: a value the wire admits, else
 // null. Auto (0) and absent both read as "never set", which sends nothing.
 inline std::optional<int> autocompact_pct(const json& doc) {
     if (!doc.is_object() || !doc.contains(kAutocompactKey) ||
@@ -290,7 +290,7 @@ inline std::optional<int> autocompact_pct(const json& doc) {
     return value >= 25 && value <= 90 ? std::optional<int>(value) : std::nullopt;
 }
 
-// What the person pinned for new conversations in agentcloud. Read-only
+// What the person pinned for new conversations on the web. Read-only
 // here: a pick made on this Mac is a different choice, and copying the
 // account's into it would make the two indistinguishable.
 struct LaunchDefault {

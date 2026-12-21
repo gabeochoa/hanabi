@@ -1619,7 +1619,7 @@ bool native_take_open_thread(char* out, int cap) {
 
 #include <dlfcn.h>
 
-// The file types the orchestrator's message route accepts today. Only the
+// The file types the journal server's message route accepts today. Only the
 // hover and the pasteboard paste ask any more -- a drop arrives whatever it
 // is, so intake can name what it refused.
 static bool hanabi_is_attachment_path(NSString* path) {

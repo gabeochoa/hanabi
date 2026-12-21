@@ -90,7 +90,7 @@ inline std::optional<std::string> thread_theme(std::string_view value) {
 
 // A theme name as a layout document stores it, matched against the filed
 // labels first. Only then may a two-word name ending in Night or Day mean
-// a default, because Tokyo Night and the Agentcloud pair have already had
+// a default, because Tokyo Night and the Paper pair have already had
 // their exact say; what's left is the reference's own name for its pair.
 inline std::optional<std::string> stored_thread_theme(std::string_view value) {
     if (value == "Classic Mac") return stored_choice("classic");

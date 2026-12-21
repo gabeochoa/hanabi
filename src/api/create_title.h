@@ -1,7 +1,7 @@
 #pragma once
 
 // The title a NEW thread is created with (Knots kt-2guz, kt-jko9; the
-// reference's ThreadTitle in AgentcloudSessionSummary.swift at e8395d87eff5:
+// reference's ThreadTitle in SessionSummary.swift at e8395d87eff5:
 // explicitCreateTitle, createTitle, isPlaceholder and named). Pure.
 //
 // The reference's rule, rung for rung: the server writes a model-generated
@@ -21,7 +21,7 @@ inline constexpr std::size_t kMaxTitle = 120;
 // What the reference's createSession stamps when the caller named nothing
 // (its DEFAULT_SESSION_TITLE). A stored title with this text is a
 // placeholder, not a name -- unless a person typed it (title_is_human).
-inline constexpr const char* kCreatePlaceholder = "agentcloud session";
+inline constexpr const char* kCreatePlaceholder = "New session";
 
 inline std::string trimmed(const std::string& raw) {
     const auto first = raw.find_first_not_of(" \t\r\n");

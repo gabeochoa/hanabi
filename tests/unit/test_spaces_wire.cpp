@@ -45,7 +45,7 @@ static void test_parse_orders_and_drops_named_agents() {
 }
 
 static void test_index_pages_and_positive_evidence_only() {
-    const json data{{"xfb_agentcloud_session_list_for_viewer",
+    const json data{{"session_list_for_viewer",
                      {{"sessions", json::array({{{"session_id", "a"}, {"space", {{"id", "15"}}}},
                                                 {{"session_id", "b"}, {"space", nullptr}},
                                                 {{"session_id", "c"}},

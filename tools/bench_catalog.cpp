@@ -12,7 +12,7 @@
 #include <sys/resource.h>
 #include <mach/mach.h>
 
-#include "../src/api/agentcloud_client.h"
+#include "../src/api/journal_client.h"
 #include "../src/ws_socket.h"
 
 namespace {
@@ -50,7 +50,7 @@ void mutate(const std::string& host) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     ws_close(conn);
 }
-void report(const char* name, double ms, const api::AgentcloudClient::CatalogCost& c,
+void report(const char* name, double ms, const api::JournalClient::CatalogCost& c,
             std::size_t roots) {
     std::printf("%-18s %8.1f ms  pages=%zu wire_rows=%zu decoded=%zu held=%zu roots=%zu coverage=%s rss=%ld MiB peak_rss=%ld MiB\n",
                 name, ms, c.pages, c.wire_rows, c.decoded, c.held, roots,
@@ -61,19 +61,19 @@ void report(const char* name, double ms, const api::AgentcloudClient::CatalogCos
 }  // namespace
 
 int main() {
-    const char* port = std::getenv("HANABI_AC_LOCAL_PORT");
+    const char* port = std::getenv("HANABI_JOURNAL_LOCAL_PORT");
     if (port == nullptr || *port == '\0') return 2;
-    api::agentcloud::AuthConfig cfg;
+    api::journal::AuthConfig cfg;
     cfg.proxy_host.clear();
     cfg.proxy_port = 0;
     cfg.mint_host = "local";
     cfg.verifier = "local";
     cfg.host = std::string("127.0.0.1:") + port;
     const std::string host = cfg.host;
-    api::agentcloud::Token token;
+    api::journal::Token token;
     token.value = "local-test-token";
     token.expires_at = static_cast<int64_t>(std::time(nullptr)) + 3600;
-    api::AgentcloudClient client(std::move(cfg), std::move(token));
+    api::JournalClient client(std::move(cfg), std::move(token));
     client.note_app_active(true);
     std::printf("sizeof(SessionSummary)=%zu bytes; rows=5407 (499 active roots, 2900 archived roots, 2008 children); page cap=500\n",
                 sizeof(api::SessionSummary));

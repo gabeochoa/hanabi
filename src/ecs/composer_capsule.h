@@ -1,7 +1,7 @@
 #pragma once
 // Floating composer capsule (kt-xuit) — parity with the reference.
 //
-// Reference behaviour (9948bc337d64, Sources/Views/{AgentcloudChatView,
+// Reference behaviour (9948bc337d64, Sources/Views/{ChatView,
 // ComposerPane}.swift): the conversation composer floats as a styled
 // capsule detached from the pane edges; the queue line, the question
 // dock and the notice row all live INSIDE the capsule; the capsule

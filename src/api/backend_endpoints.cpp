@@ -26,7 +26,7 @@ bool has_space(const std::string& s) {
 }
 
 // A bare host, optionally host:port, matching what the socket client and
-// scripts/run_agc.sh already require. A pasted URL is the likely typo, and
+// scripts/run_live.sh already require. A pasted URL is the likely typo, and
 // catching it here names the field instead of leaving a socket that never
 // opens.
 bool bare_host(const std::string& s, bool port_allowed = true) {
@@ -99,24 +99,34 @@ fs::path executable_parent() {
 
 }  // namespace
 
-agentcloud::AuthConfig BackendEndpoint::auth_config() const {
-    agentcloud::AuthConfig cfg;
+journal::AuthConfig BackendEndpoint::auth_config() const {
+    journal::AuthConfig cfg;
     cfg.proxy_host = proxy_host;
     cfg.proxy_port = proxy_port;
     cfg.mint_host = mint_host;
     cfg.verifier = verifier;
     cfg.host = host;
     cfg.validity_secs = validity_secs;
-    cfg.app_id = agentcloud::is_app_id(app_id) ? app_id : std::string{};
+    cfg.app_id = journal::is_app_id(app_id) ? app_id : std::string{};
     // An endpoint that omits the id still gets the environment's, when one
-    // is configured there. The file outranks the old HANABI_AC_* launch
+    // is configured there. The file outranks the old HANABI_JOURNAL_* launch
     // whole, so without this a settings file written before the id existed
     // quietly sends no identity at all -- the socket and the file route
     // alike -- while the export that used to work sits right there. The
     // endpoint's own id always wins; this only fills an omission.
     if (cfg.app_id.empty())
-        cfg.app_id = agentcloud::auth_config_from_env().app_id;
-    agentcloud::resolve_web_origin(cfg, web_origin);
+        cfg.app_id = journal::auth_config_from_env().app_id;
+    for (const auto& [value, field] :
+         {std::pair{&credential_kind, &cfg.credential_kind},
+          std::pair{&credential_header, &cfg.credential_header},
+          std::pair{&auth_cookie, &cfg.auth_cookie},
+          std::pair{&csrf_header, &cfg.csrf_header},
+          std::pair{&app_id_header, &cfg.app_id_header},
+          std::pair{&app_id_state_header, &cfg.app_id_state_header},
+          std::pair{&error_code_header, &cfg.error_code_header},
+          std::pair{&mint_path, &cfg.mint_path}})
+        if (!value->empty()) *field = *value;
+    journal::resolve_web_origin(cfg, web_origin, web_verifier);
     return cfg;
 }
 
@@ -263,7 +273,10 @@ BackendSettings parse_backend_settings(const std::string& text,
         "id", "name", "type", "web_base_url"};
     static const std::set<std::string> kSocket = {
         "host", "mint_host", "verifier", "app_id", "proxy_host",
-        "proxy_port", "validity_secs", "web_origin"};
+        "proxy_port", "validity_secs", "web_origin", "web_verifier",
+        "credential_kind", "credential_header", "auth_cookie",
+        "csrf_header", "app_id_header", "app_id_state_header",
+        "error_code_header", "mint_path"};
     static const std::set<std::string> kHttp = {"base_url", "token"};
 
     std::set<std::string> seen;
@@ -313,12 +326,12 @@ BackendSettings parse_backend_settings(const std::string& text,
             return fail(bad);
         if (e.name.size() > 80)
             return fail(at + ".\"name\" is longer than 80 characters");
-        e.type = "agentcloud";
+        e.type = "journal";
         if (const std::string bad = string_field("type", e.type, false);
             !bad.empty())
             return fail(bad);
-        if (e.type != "agentcloud" && e.type != "http")
-            return fail(at + ".\"type\" must be \"agentcloud\" or \"http\"");
+        if (e.type != "journal" && e.type != "http")
+            return fail(at + ".\"type\" must be \"journal\" or \"http\"");
         if (const std::string bad =
                 string_field("web_base_url", e.web_base_url, false);
             !bad.empty())
@@ -353,7 +366,16 @@ BackendSettings parse_backend_settings(const std::string& text,
                   std::tuple{"verifier", &e.verifier, true},
                   std::tuple{"app_id", &e.app_id, false},
                   std::tuple{"proxy_host", &e.proxy_host, false},
-                  std::tuple{"web_origin", &e.web_origin, false}}) {
+                  std::tuple{"web_origin", &e.web_origin, false},
+                  std::tuple{"web_verifier", &e.web_verifier, false},
+                  std::tuple{"credential_kind", &e.credential_kind, false},
+                  std::tuple{"credential_header", &e.credential_header, false},
+                  std::tuple{"auth_cookie", &e.auth_cookie, false},
+                  std::tuple{"csrf_header", &e.csrf_header, false},
+                  std::tuple{"app_id_header", &e.app_id_header, false},
+                  std::tuple{"app_id_state_header", &e.app_id_state_header, false},
+                  std::tuple{"error_code_header", &e.error_code_header, false},
+                  std::tuple{"mint_path", &e.mint_path, false}}) {
                 if (const std::string bad = string_field(key, *dst, required);
                     !bad.empty())
                     return fail(bad);
@@ -380,9 +402,30 @@ BackendSettings parse_backend_settings(const std::string& text,
                                  "or empty");
             if (has_space(e.verifier))
                 return fail(at + ".\"verifier\" must not contain spaces");
-            if (!e.app_id.empty() && !agentcloud::is_app_id(e.app_id))
+            if (!e.app_id.empty() && !journal::is_app_id(e.app_id))
                 return fail(at + ".\"app_id\" must be digits only, at most 20, "
                                  "as a string");
+            if (e.web_origin.empty() != e.web_verifier.empty())
+                return fail(at + " needs \"web_origin\" and \"web_verifier\" "
+                                 "together, or neither");
+            if (has_space(e.web_verifier))
+                return fail(at + ".\"web_verifier\" must not contain spaces");
+            for (const auto& [key, value] :
+                 {std::pair{"credential_kind", &e.credential_kind},
+                  std::pair{"credential_header", &e.credential_header},
+                  std::pair{"auth_cookie", &e.auth_cookie},
+                  std::pair{"csrf_header", &e.csrf_header},
+                  std::pair{"app_id_header", &e.app_id_header},
+                  std::pair{"app_id_state_header", &e.app_id_state_header},
+                  std::pair{"error_code_header", &e.error_code_header}})
+                if (!value->empty() && !journal::is_wire_name(*value))
+                    return fail(at + ".\"" + key +
+                                "\" may use letters, digits, dot, dash and "
+                                "underscore, or be empty for the default");
+            if (!e.mint_path.empty() && !journal::is_mint_path(e.mint_path))
+                return fail(at + ".\"mint_path\" must be an absolute path "
+                                 "carrying {verifier} and {validity}, or empty "
+                                 "for the default");
         }
         out.endpoints.push_back(std::move(e));
     }
@@ -447,7 +490,7 @@ EndpointSelection select_backend_endpoint(const BackendSettings& settings,
 }
 
 std::optional<BackendEndpoint> environment_endpoint(const Config& cfg) {
-    const agentcloud::AuthConfig auth = agentcloud::auth_config_from_env();
+    const journal::AuthConfig auth = journal::auth_config_from_env();
     // The backend the environment actually asked for wins when both are
     // described; otherwise a configured socket is worth offering even in a
     // launch that started on Mock.
@@ -455,7 +498,7 @@ std::optional<BackendEndpoint> environment_endpoint(const Config& cfg) {
         BackendEndpoint e;
         e.id = kEnvironmentEndpointId;
         e.name = "Environment";
-        e.type = "agentcloud";
+        e.type = "journal";
         e.host = auth.host;
         e.mint_host = auth.mint_host;
         e.verifier = auth.verifier;
@@ -464,6 +507,15 @@ std::optional<BackendEndpoint> environment_endpoint(const Config& cfg) {
         e.proxy_port = auth.proxy_port;
         e.validity_secs = auth.validity_secs;
         e.web_origin = auth.web_origin;
+        e.web_verifier = auth.web_verifier;
+        e.credential_kind = auth.credential_kind;
+        e.credential_header = auth.credential_header;
+        e.auth_cookie = auth.auth_cookie;
+        e.csrf_header = auth.csrf_header;
+        e.app_id_header = auth.app_id_header;
+        e.app_id_state_header = auth.app_id_state_header;
+        e.error_code_header = auth.error_code_header;
+        e.mint_path = auth.mint_path;
         e.web_base_url = cfg.web_base_url;
         return e;
     }

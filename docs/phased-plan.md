@@ -330,12 +330,12 @@ EXIT GATES (all must hold — this is what proves it stayed a pure refactor):
       padding vs margin) — merging would need a 6-arg helper or shift pixels, so left
       as-is. The codebase was already reasonably DRY; no copy-paste blocks remained.
 
-## Phase API — Real-Backend Parity (Navi + AgentCloud)
+## Phase API — Real-Backend Parity (Navi + The journal backend)
 Purpose: VERIFY (mostly a paper + fixture exercise, minimal code) that hanabi's HTTP
 adapter — the one behind the mock+adapter seam, env-configured via
 HANABI_BACKEND / HANABI_API_BASE_URL / HANABI_TOKEN (NEVER hardcoded) — maps cleanly
 onto two real backends: the Navi API (proven in the wild by a Rust TUI client) and
-AgentCloud (the successor orchestration service). The mock stays the zero-config
+The journal backend (the successor orchestration service). The mock stays the zero-config
 default; the real API is never hardcoded and never named with any internal URL.
 Detail that doesn't fit here lives in docs/api-parity.md.
 
@@ -365,14 +365,14 @@ Scope — VERIFY the adapter maps onto the Navi API with no backend work:
 - EXTRAS (note as available, not required for MVP): export / share / fork / skills /
   schedules / nodes / preferences / workspaces.
 
-Scope — note the AgentCloud (successor) adaptation:
-- AgentCloud shares the same session / message / stream / event concept-shape, but is
+Scope — note the The journal backend (successor) adaptation:
+- The journal backend shares the same session / message / stream / event concept-shape, but is
   OpenAPI-spec-driven: its openapi.json is the capability source of truth (including
   default-model and harness enums the client should READ from the spec, not hardcode).
 - It adds a structured `sessionOptions` object plus a "session-options patch" model for
   per-session config, and a durable typed-event journal (e.g. a recap/journal event
   wire-shape) for streaming.
-- So targeting AgentCloud = generate/consume the client from openapi.json + adopt the
+- So targeting The journal backend = generate/consume the client from openapi.json + adopt the
   sessionOptions-patch model + consume the journal events. Keep it behind the SAME
   adapter seam; no second bespoke client.
 
@@ -405,7 +405,7 @@ EXIT GATES:
       with the local uncommitted fixtures — NO backend work required.
 - [ ] Derived thread-state plan documented; adapter reads an optional `state` field when
       the backend supplies one, derives client-side otherwise.
-- [ ] AgentCloud adaptation noted: consume openapi.json (models + default-model/harness
+- [ ] The journal backend adaptation noted: consume openapi.json (models + default-model/harness
       enums), adopt the sessionOptions-patch model, consume the journal events — all
       behind the same seam.
 - [ ] Streaming (SSE) and cancel/abort are OPTIONAL adapter capabilities (present in the

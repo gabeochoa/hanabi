@@ -176,7 +176,7 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
         };
         if (choice(1, "Hanabi (this app)", !app->bugReportBackend, "bug_report_board_app"))
             app->bugReportBackend = false;
-        if (choice(2, "Agentcloud (the backend)", app->bugReportBackend,
+        if (choice(2, "Backend", app->bugReportBackend,
                    "bug_report_board_backend"))
             app->bugReportBackend = true;
         const std::string ns = api::knots::namespace_for(

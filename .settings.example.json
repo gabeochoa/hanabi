@@ -5,16 +5,17 @@
     {
       "id": "live",
       "name": "Live",
-      "type": "agentcloud",
+      "type": "journal",
       "host": "socket.example.com",
       "mint_host": "mint.example.local",
-      "verifier": "SERVICE_IDENTITY:example.orchestrator.prod",
+      "verifier": "service:example.journal",
       "app_id": "1234567890123456",
       "proxy_host": "127.0.0.1",
       "proxy_port": 10054,
       "validity_secs": 10800,
       "web_origin": "",
-      "web_base_url": ""
+      "web_base_url": "",
+      "web_verifier": ""
     },
     {
       "id": "local-http",

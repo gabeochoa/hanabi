@@ -52,7 +52,7 @@ class Tracker {
     bool is_pending(const std::string& id, const std::string& name,
                     int64_t nowMs) const {
         const bool blank = name.empty() || name == "(untitled)" ||
-                           name == "agentcloud session";
+                           name == "New session";
         return blank && is_awaiting(id, nowMs);
     }
 

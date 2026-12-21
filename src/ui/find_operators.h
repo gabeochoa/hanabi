@@ -78,7 +78,7 @@ inline char lower(char c) {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c;
 }
 
-// The adapters disagree about vocabulary (the agentcloud one says "success",
+// The adapters disagree about vocabulary (the journal one says "success",
 // the generic http one passes the backend's word through), and the tool-row
 // renderer already treats "error" as a failure — so normalize to the three
 // states a person would type. A blank status means the backend said nothing,

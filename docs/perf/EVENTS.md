@@ -220,7 +220,7 @@ session has, behind a knob. **Off by default, and the default is the point:**
 the four-row turn, and changing the shape under them would move every one of
 those numbers in the same commit that claims to measure a regression.
 
-The mix is observed, not invented. One real agentcloud session read **32 Text ·
+The mix is observed, not invented. One real New session read **32 Text ·
 13 Thinking · 68 ToolCall · 6 SubAgent · 2 Delivery** over 121 rows. Taking the
 two Text rows a turn as the unit, that is sixteen turns: 0.8 thinking, 4.25
 tool, 0.4 sub-agent and 0.125 delivery per turn. The fixture emits a thinking

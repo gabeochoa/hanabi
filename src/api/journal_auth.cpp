@@ -1,6 +1,4 @@
-#include "agentcloud_auth.h"
-#include "agentcloud_hosts.h"
-#include "inbox_state_wire.h"
+#include "journal_auth.h"
 
 #include <cctype>
 #include <cstdlib>
@@ -15,7 +13,7 @@
 #include "../util/no_sigpipe.h"
 #include <httplib.h>
 
-namespace api::agentcloud {
+namespace api::journal {
 namespace {
 
 // Reads an env var, or returns the fallback when unset or empty. Empty is
@@ -40,50 +38,34 @@ int env_int_or(const char* key, int fallback) {
 
 }  // namespace
 
-std::string percent_encode(const std::string& s) {
-    static const char* hex = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(s.size());
-    for (const unsigned char c : s) {
-        // RFC 3986 unreserved set. Everything else is escaped, which for the
-        // verifier means the colon in SERVICE_IDENTITY:<name> becomes %3A.
-        if (std::isalnum(c) != 0 || c == '-' || c == '_' || c == '.' ||
-            c == '~') {
-            out.push_back(static_cast<char>(c));
-        } else {
-            out.push_back('%');
-            out.push_back(hex[(c >> 4) & 0xF]);
-            out.push_back(hex[c & 0xF]);
-        }
-    }
-    return out;
-}
 
 AuthConfig auth_config_from_env() {
     AuthConfig cfg;
-    cfg.proxy_host = env_or("HANABI_AC_PROXY_HOST", cfg.proxy_host);
-    cfg.proxy_port = env_int_or("HANABI_AC_PROXY_PORT", cfg.proxy_port);
-    cfg.mint_host = env_or("HANABI_AC_MINT_HOST", "");
-    cfg.verifier = env_or("HANABI_AC_VERIFIER", "");
-    cfg.host = env_or("HANABI_AC_HOST", "");
-    cfg.validity_secs = env_int_or("HANABI_AC_VALIDITY_SECS", cfg.validity_secs);
-    cfg.app_id = env_or("HANABI_AC_APP_ID", "");
+    cfg.proxy_host = env_or("HANABI_JOURNAL_PROXY_HOST", cfg.proxy_host);
+    cfg.proxy_port = env_int_or("HANABI_JOURNAL_PROXY_PORT", cfg.proxy_port);
+    cfg.mint_host = env_or("HANABI_JOURNAL_MINT_HOST", "");
+    cfg.verifier = env_or("HANABI_JOURNAL_VERIFIER", "");
+    cfg.host = env_or("HANABI_JOURNAL_HOST", "");
+    cfg.validity_secs = env_int_or("HANABI_JOURNAL_VALIDITY_SECS", cfg.validity_secs);
+    cfg.app_id = env_or("HANABI_JOURNAL_APP_ID", "");
     if (!is_app_id(cfg.app_id)) cfg.app_id.clear();
-    resolve_web_origin(cfg, env_or("HANABI_AC_WEB_ORIGIN", ""));
+    const auto wire_name = [](const char* key, std::string& field) {
+        const std::string value = env_or(key, "");
+        if (is_wire_name(value)) field = value;
+    };
+    wire_name("HANABI_JOURNAL_CREDENTIAL_KIND", cfg.credential_kind);
+    wire_name("HANABI_JOURNAL_CREDENTIAL_HEADER", cfg.credential_header);
+    wire_name("HANABI_JOURNAL_AUTH_COOKIE", cfg.auth_cookie);
+    wire_name("HANABI_JOURNAL_CSRF_HEADER", cfg.csrf_header);
+    wire_name("HANABI_JOURNAL_APP_ID_HEADER", cfg.app_id_header);
+    wire_name("HANABI_JOURNAL_APP_ID_STATE_HEADER", cfg.app_id_state_header);
+    wire_name("HANABI_JOURNAL_ERROR_CODE_HEADER", cfg.error_code_header);
+    if (const std::string path = env_or("HANABI_JOURNAL_MINT_PATH", "");
+        is_mint_path(path))
+        cfg.mint_path = path;
+    resolve_web_origin(cfg, env_or("HANABI_JOURNAL_WEB_ORIGIN", ""),
+                       env_or("HANABI_JOURNAL_WEB_VERIFIER", ""));
     return cfg;
-}
-
-void resolve_web_origin(AuthConfig& cfg, const std::string& override_origin) {
-    cfg.web_origin.clear();
-    cfg.web_verifier.clear();
-    if (!override_origin.empty()) {
-        cfg.web_origin = override_origin;
-    } else if (agentcloud_hosts::is_standard_orchestrator(cfg.host)) {
-        cfg.web_origin = agentcloud_hosts::kWebApiHost;
-    } else {
-        return;
-    }
-    cfg.web_verifier = inbox_state::kCatVerifier;
 }
 
 Token mint_token(const AuthConfig& cfg, std::string* error) {
@@ -93,7 +75,7 @@ Token mint_token(const AuthConfig& cfg, std::string* error) {
     };
 
     if (!cfg.configured())
-        return fail("agentcloud not configured (HANABI_AC_* unset)");
+        return fail("journal backend not configured (HANABI_JOURNAL_* unset)");
 
     // Plain http:// to the pseudo-host, forwarded by the local proxy. Not
     // https: a CONNECT tunnel would hide the request from the proxy, and the
@@ -152,4 +134,4 @@ void TokenCache::invalidate() {
     token_ = Token{};
 }
 
-}  // namespace api::agentcloud
+}  // namespace api::journal

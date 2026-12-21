@@ -14,8 +14,8 @@
 //   DELETE /api/session-folders/{id}
 //   POST   /api/session-overlay        <- { sessionId, folderId | null }
 //
-// All on the web app's origin with the intern_cat_token cookie and the
-// `x-agentcloud-csrf: 1` header (the inbox route's lane). A refusal answers
+// All on the web app's origin with the hanabi_credential cookie and the
+// `x-hanabi-csrf: 1` header (the inbox route's lane). A refusal answers
 // `{ "error": "..." }`, which is the sentence worth showing. Pure.
 
 #include <algorithm>

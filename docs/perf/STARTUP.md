@@ -246,7 +246,7 @@ anything**, and refuses to print a number if it does not.
 each frame into a `json` object, and then calls:
 
 ```cpp
-const agentcloud::LiveFrame lf = agentcloud::classify_live_frame(msg.dump());
+const journal::LiveFrame lf = journal::classify_live_frame(msg.dump());
 ```
 
 `classify_live_frame` takes a `std::string` and immediately does
@@ -261,7 +261,7 @@ that text, to reach fields the caller was already holding.
 
 **89–121× the cost of the direct read**, and it is entirely avoidable — the
 fix is an overload taking `const json&`, with the existing string overload kept
-as a thin wrapper so `tests/unit/test_agentcloud.cpp` (19 call sites) does not
+as a thin wrapper so `tests/unit/test_journal.cpp` (19 call sites) does not
 change at all.
 
 Honest scale: at a human token rate this is ~0.1 ms/sec, which nobody would

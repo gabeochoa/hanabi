@@ -1,7 +1,7 @@
 # Reasoning arrives folded, and opens when you ask for it.
 #
 # The adapter already marks a thinking block ("it is not the answer" —
-# agentcloud_client.cpp), and the transcript rendered it as an ordinary
+# journal_client.cpp), and the transcript rendered it as an ordinary
 # assistant bubble: the model's private reasoning read as something it said to
 # you, at full length, above the actual reply.
 #

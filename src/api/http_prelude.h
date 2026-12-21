@@ -3,7 +3,7 @@
 // The API prelude plus cpp-httplib, for the three units that open sockets.
 //
 // httplib.h is another 693 KB, and with TLS on it pulls OpenSSL's headers in
-// behind it, so http_client, agentcloud_auth and agentcloud_client each
+// behind it, so http_client, journal_auth and journal_client each
 // parsed well over a megabyte of vendored code before reaching a line of
 // hanabi's. It's a second prelude rather than a line in api_prelude.h
 // because the other six JSON units don't read it, and a prelude shouldn't

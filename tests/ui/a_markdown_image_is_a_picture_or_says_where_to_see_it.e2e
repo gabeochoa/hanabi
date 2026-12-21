@@ -1,22 +1,21 @@
 # A markdown image is a picture, or says where it can be seen -- never the raw
 # `![alt](...)` text (the reference's MarkdownImageView, kt-g07i: "an image
 # that cannot load must SAY so"). A file on this Mac draws; an app-relative
-# web address is a chip whose button opens it in the web app (its intern auth
-# is a wall this app has no cookie for); a repo path opens in CodeHub. A
+# web address is a chip whose button opens it in the web app (a repo path opens under the configured code base. A
 # click on the drawn picture opens it full size in the app's own viewer.
 #
 # settings: {"window_width":1100,"window_height":900,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MD_IMAGE_DEMO=1 HANABI_OPEN=rmdimage HANABI_LINK_AUDIT=1
+# env: HANABI_MD_IMAGE_DEMO=1 HANABI_OPEN=rmdimage HANABI_LINK_AUDIT=1 HANABI_WEB_BASE_URL=https://web.example.test HANABI_CODE_BASE_URL=https://code.example.test/repo
 
 require_thread rmdimage
 wait_frames 20
 assert_ui md_image hidden=false
 expect_no_text "![Fixture chart]"
 expect_text "Zoom test chart · can't be shown here · open it in the web app"
-expect_text "app logo · can't be shown here · open it in CodeHub"
+expect_text "app logo · can't be shown here · open it in the code browser"
 click_text "Zoom test chart · can't be shown here · open it in the web app"
 wait_frames 6
-expect_link_opened https://agentcloud.internalmeta.com/api/attachments/view?file_id=123
+expect_link_opened https://web.example.test/api/attachments/view?file_id=123
 
 # A click on the picture opens it in the app's own viewer, not the browser
 # (the reference's D123319957); Escape puts it away.

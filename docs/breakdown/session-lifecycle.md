@@ -16,18 +16,18 @@ Total gaps to address: **4 real, 2 partial.** See below for details.
 ### 1. Session rename ✓ Missing
 - **Gap source claim**: Right-click a session → "Rename…" modal → send to server → durable echo updates display
 - **Hanabi verify**: Grep for "rename" found only `disk_cache.h` comments and `auto_archive_days` setting. No rename UI, no wire call.
-- **Backend support**: ✓ Available. The reference client's agentcloud-asks.md (§6) confirms `rename_v1` is announced on every attach. Wire shape: `{"cmd":"rename","title":"…"}` on the session subscription.
+- **Backend support**: ✓ Available. The reference client's backend-asks.md (§6) confirms `rename_v1` is announced on every attach. Wire shape: `{"cmd":"rename","title":"…"}` on the session subscription.
 - **Status**: **SHIPPED** (branch `feat/session-rename`). Two corrections to the
   verification above, found by grepping before building: the live-frame
   classifier ALREADY recognised `session_renamed` (it maps to a
-  `TitleUpdate` stream event during a turn — `agentcloud_client.cpp`), and the
+  `TitleUpdate` stream event during a turn — `journal_client.cpp`), and the
   tab strip ALREADY had a right-click context menu (`TabStripComponent::menuOpen`
   and `render_tab_menu`), so 1a was an addition to an existing menu on the tab
   side and new only on the sidebar side.
 
 ### 2. Session fork (/btw) ✓ Shipped
 - **Gap source claim**: `/btw Why did X fail?` creates new session with title "BTW: Why did X fail?" and opens in new tab
-- **Hanabi verify**: `Client` exposes bare fork and atomic fork-with-prompt; Agentcloud encodes the documented control commands, and the mock preserves the source transcript.
+- **Hanabi verify**: `Client` exposes bare fork and atomic fork-with-prompt; The journal backend encodes the documented control commands, and the mock preserves the source transcript.
 - **Backend support**: ✓ `fork` and `fork_with_prompt`; `/btw` checks `fork_with_prompt_v1` before sending.
 - **Status**: **SHIPPED** — see `docs/session-lifecycle-next.md`.
 
@@ -38,13 +38,13 @@ Total gaps to address: **4 real, 2 partial.** See below for details.
   - Archive UI: sidebar_system.h renders "Archived" view (Smart View with count badge) and the archive icon exists in the atlas.
   - Archive STATE handling: thread_model.h has `in_archived_view()` that filters ThreadState::Archived rows.
   - Archive TOGGLE: No code found for right-click → archive toggle, no undo toast.
-- **Backend support**: agentcloud-asks.md (§5, correction 2026-08-10 and later) says archive is a per-viewer overlay persisted in `/api/inbox/state` (InboxState API) but Puffin cannot reach that route (gated on intern_oauth_token cookie). Puffin keeps a LOCAL archive in defaults (`ArchivedSessions`). Hanabi would need the same local-only approach OR need to wire the backend call if available.
+- **Backend support**: backend-asks.md (§5, correction 2026-08-10 and later) says archive is a per-viewer overlay persisted in `/api/inbox/state` (InboxState API) but Puffin cannot reach that route (gated on intern_oauth_token cookie). Puffin keeps a LOCAL archive in defaults (`ArchivedSessions`). Hanabi would need the same local-only approach OR need to wire the backend call if available.
 - **Status**: **PARTIAL — view exists, toggle+undo not built, backend support unclear**
 
 ### 4. Session pin (star icon) ✓ Missing
 - **Gap source claim**: Click star on sidebar row → pin/unpin. Pinned sessions sort to top. Icon is filled (★) when pinned, hollow (☆) when not. Per-viewer state, durable.
 - **Hanabi verify**: Grep for "starred\|pin\|star" found only sidebar_system.h comments referencing starred in Smart Views (Starred view exists as a filter), but no per-session star toggle UI, no storage.
-- **Backend support**: ? Unknown. The reference client's agentcloud-asks.md (§5) groups "archive and star and pin" as three separate machine-local sets that should become server state, but says this is lowest priority and archive/star/pin all need the same backend route (session overlay API). The route exists for archive but may not exist for star.
+- **Backend support**: ? Unknown. The reference client's backend-asks.md (§5) groups "archive and star and pin" as three separate machine-local sets that should become server state, but says this is lowest priority and archive/star/pin all need the same backend route (session overlay API). The route exists for archive but may not exist for star.
 - **Status**: **REAL GAP** (backend support uncertain; treated as needing per-viewer sync)
 
 ### 5. Session mute (bell icon) ✓ Missing
@@ -59,14 +59,14 @@ Total gaps to address: **4 real, 2 partial.** See below for details.
   - Sub-agents ARE shown in the sidebar (sidebar_system.h renders sub-agent rows; components.h has SessionSummary which carries children).
   - Sub-agents in MAIN PANE: no code found for a dedicated panel below the composer.
   - Status DOT: thread_model.h has glyph mapping for session states (active/idle/archived/parked) but applies to top-level sessions, not sub-agents.
-- **Backend support**: ✓ Partially. hello.state.children is on the wire (agentcloud-asks.md §12 table), but per-child status requires looking up the child's own catalog row (workaround mentioned in §3 of asks).
+- **Backend support**: ✓ Partially. hello.state.children is on the wire (backend-asks.md §12 table), but per-child status requires looking up the child's own catalog row (workaround mentioned in §3 of asks).
 - **Status**: **SHIPPED** — the transcript rollup remains, and the persisted
   sidebar panel loads the bounded real child catalog only while open.
 
 ### 7. Delete session ✗ Blocked
 - **Gap source claim**: Right-click → "Delete" removes session server-side. No undo.
 - **Hanabi verify**: No delete UI, no delete wire call.
-- **Backend support**: ✗ BLOCKED. agentcloud-asks.md explicitly says "Delete. Verified absent across the tree, and still absent. Puffin's session menu deliberately omits it." No server verb exists.
+- **Backend support**: ✗ BLOCKED. backend-asks.md explicitly says "Delete. Verified absent across the tree, and still absent. Puffin's session menu deliberately omits it." No server verb exists.
 - **Status**: **BLOCKED — no backend support**
 
 ---
@@ -80,14 +80,14 @@ The following sections describe the 4 real gaps + 2 partial gaps that can be bui
 ## Gap 1: Session Rename
 
 **Status: shipped.** `Client::rename_session` returns the title the SERVER
-settled on (agentcloud reads it off the durable `session_renamed` frame; the
+settled on (the journal backend reads it off the durable `session_renamed` frame; the
 mock echoes a trimmed copy and refuses an empty or over-long one), the loader
 applies only that echo, and the modal stays up with the refusal when there is
 one. Sidebar row: right-click → "Rename…" (offered only when
 `supports_rename()`); tab: the same item on the existing tab menu. Proven by
 `tests/ui/session_rename.e2e` (rename + refusal) and the
-`fold_session_renamed` unit tests in `tests/unit/test_agentcloud.cpp`. Not
-verified against the real orchestrator — no credentials here, and a rename is
+`fold_session_renamed` unit tests in `tests/unit/test_journal.cpp`. Not
+verified against the real journal server — no credentials here, and a rename is
 a mutation.
 
 **What ships**: Right-click a session in the sidebar or tab to get a context menu with "Rename…". A modal dialog appears with the current title. User edits and presses Return. Title is sent to server via `{"cmd":"rename","title":"…"}`. Durable echo (`session_renamed` frame type) updates the sidebar row and tab title. Server validation refusal shows an error message in the modal (no local optimism — must wait for echo).
@@ -105,12 +105,12 @@ a mutation.
 - InputAction enum extension (add `SessionRenameMenu`, `SessionRenameConfirm`)
 - Context menu system in sidebar_system.h and tab_bar_system.h (may already exist)
 - Modal UI component (text input, confirm/cancel buttons)
-- Wire call routing to agentcloud client's `run_turn()` with the rename command
-- Frame parsing in agentcloud client to detect `session_renamed` durable event and dispatch to UI
+- Wire call routing to the journal backend client's `run_turn()` with the rename command
+- Frame parsing on the web client to detect `session_renamed` durable event and dispatch to UI
 
 **Where it goes**:
 - **UI**: sidebar_system.h (context menu and durable title update on sidebar row), tab_bar_system.h (title update on tab), components.h (add rename-in-flight state)
-- **Wire**: agentcloud_client.cpp (already handles commands on the subscription; route the rename frame)
+- **Wire**: journal_client.cpp (already handles commands on the subscription; route the rename frame)
 - **Modal**: new or existing modal component in afterhours ui layer
 
 **Proven by**:
@@ -147,11 +147,11 @@ Send rename command on the session subscription and handle the durable `session_
 **UX**: After confirm button is pressed, spinner shows until server replies. On success, modal closes and sidebar/tabs update automatically.
 
 **Where**: 
-- agentcloud_client.cpp: handle `session_renamed` durable event (similar to how other durable events are folded)
+- journal_client.cpp: handle `session_renamed` durable event (similar to how other durable events are folded)
 - components.h: add a rename-in-flight flag on the session to gate the spinner
-- agentcloud_client.h: document that `session_renamed` is now handled (update the comment about "THIS SLICE IMPLEMENTS list_sessions() AND NOTHING ELSE")
+- journal_client.h: document that `session_renamed` is now handled (update the comment about "THIS SLICE IMPLEMENTS list_sessions() AND NOTHING ELSE")
 
-**Depends on**: agentcloud client's existing frame-folding infrastructure; agentcloud_auth.h already handles attach.
+**Depends on**: the journal backend client's existing frame-folding infrastructure; journal_auth.h already handles attach.
 
 **Blocked on**: Backend; if rename_v1 is not announced in hello.capabilities, the UI should not offer the menu item (gate on capability check in sidebar render).
 
@@ -176,14 +176,14 @@ Send rename command on the session subscription and handle the durable `session_
 
 **Depends on**:
 - Slash command parser in composer_system.h (if not already present)
-- Fork wire verb on agentcloud client (may be a separate command or part of create_session)
+- Fork wire verb on the journal backend client (may be a separate command or part of create_session)
 - Tab or split-pane opening logic (already exists for other operations)
 - Fork boundary marker rendering in main_pane_system.h (shows between messages)
 - Child-session tracking in the session model (parent_id field, children list)
 
 **Where it goes**:
 - **Composer**: composer_system.h (slash command parsing, `/btw` prefix detection)
-- **Wire**: agentcloud_client.cpp (fork command, likely `{"cmd":"fork_session","prompt":"…"}` or similar)
+- **Wire**: journal_client.cpp (fork command, likely `{"cmd":"fork_session","prompt":"…"}` or similar)
 - **Tabs**: tab_model.h, tab_bar_system.h (open new tab for the forked session)
 - **Transcript**: main_pane_system.h (render fork boundary marker)
 - **Data model**: components.h, thread_model.h (add parent_id, track child relationship)
@@ -212,13 +212,13 @@ Send fork command to the server and open a new tab when the new session is creat
 **UX**: After Return is pressed, spinner shows in composer. On success, a new tab opens and the session switches to it (or a notification appears saying "Fork created in new tab"). On error, error message appears in the composer.
 
 **Where**:
-- agentcloud_client.cpp: add fork command sending (route to run_turn with the fork command payload)
+- journal_client.cpp: add fork command sending (route to run_turn with the fork command payload)
 - loader_system.h or tab model: handle the new session creation and open a tab
 - components.h: add a fork-in-flight state on the session
 
-**Depends on**: Backend support for the fork verb (assumed available based on agentcloud-asks.md); tab opening logic (likely exists).
+**Depends on**: Backend support for the fork verb (assumed available based on backend-asks.md); tab opening logic (likely exists).
 
-**Blocked on**: Confirmation that the fork verb exists on the server and its exact shape. Reference: agentcloud-asks.md (§6) says rename and fork are both "answered" and on the wire, but the exact fork payload is not documented. May need to ask the agentcloud oncall or read the Rust proto.
+**Blocked on**: Confirmation that the fork verb exists on the server and its exact shape. Reference: backend-asks.md (§6) says rename and fork are both "answered" and on the wire, but the exact fork payload is not documented. May need to ask the journal backend oncall or read the Rust proto.
 
 **Proven by**: E2E: send `/btw` command, assert new tab opens and contains the forked session. Mock client: return a new session with forked_from set.
 
@@ -243,7 +243,7 @@ Render a visual marker at the point in the original session's transcript where t
 - Archive view exists (smart view renders, shows only ThreadState::Archived sessions)
 - Archive toggle UI: NOT BUILT
 - Undo toast: NOT BUILT
-- Backend: unclear; may be local-only or may have server sync (agentcloud-asks.md suggests both local and server options exist)
+- Backend: unclear; may be local-only or may have server sync (backend-asks.md suggests both local and server options exist)
 
 **UX flow**:
 1. Right-click sidebar row or tab
@@ -264,7 +264,7 @@ Render a visual marker at the point in the original session's transcript where t
 - **UI**: sidebar_system.h (menu item, update row visibility on toggle), components.h (add archive state)
 - **State**: Settings.h or new ArchivedSessions store (similar to Settings pattern)
 - **Toast**: new toast component, or extend existing notification system
-- **Wire** (optional): agentcloud_client if backend sync is available
+- **Wire** (optional): journal_client if backend sync is available
 
 **Proven by**:
 - E2E test: archive a session, assert it disappears from recent, appears in Archived. Click Undo, assert it reappears.
@@ -342,7 +342,7 @@ Connect the toast's action button to reverse the archive toggle.
 - **UI**: sidebar_system.h (render star icon, toggle on click, visual feedback)
 - **State**: Settings.h or new StarredSessions store (similar to archive)
 - **Sort**: sidebar_system.h (sort pinned to top within each view)
-- **Wire** (optional): agentcloud_client if backend sync is available
+- **Wire** (optional): journal_client if backend sync is available
 
 **Proven by**:
 - E2E test: click star on a session, assert icon fills and session moves to top. Click again, assert icon becomes hollow and session returns to normal order.
@@ -499,9 +499,9 @@ Ensure SessionChild in components.h has all fields needed (id, title, status fro
 
 **Where**: components.h (define SessionChild if not complete), loader_system.h (join child sessions against catalog to get status, if needed).
 
-**Depends on**: agentcloud client's session list and catalog fetch logic.
+**Depends on**: the journal backend client's session list and catalog fetch logic.
 
-**Blocked on**: Confirmation whether status is on the projection or requires catalog join. agentcloud-asks.md (§3) says status requires a workaround via catalog join. This chunk covers that workaround.
+**Blocked on**: Confirmation whether status is on the projection or requires catalog join. backend-asks.md (§3) says status requires a workaround via catalog join. This chunk covers that workaround.
 
 **Proven by**: Unit test: load a session with children, assert each child has status (or mock the catalog join).
 
@@ -596,12 +596,12 @@ Click a child in the list to open it in a new tab.
 
 | Gap | Wire Verb | Status | Action |
 |-----|-----------|--------|--------|
-| Rename | `{"cmd":"rename","title":"…"}` | ✓ Confirmed in reference client docs (agentcloud-asks.md §6) | Proceed |
-| Fork | `/btw` or similar | ? Assumed available; shape unknown | Confirm exact payload shape with agentcloud oncall or read Rust proto |
+| Rename | `{"cmd":"rename","title":"…"}` | ✓ Confirmed in reference client docs (backend-asks.md §6) | Proceed |
+| Fork | `/btw` or similar | ? Assumed available; shape unknown | Confirm exact payload shape with the journal backend oncall or read Rust proto |
 | Archive | Per-viewer overlay via inbox_state API | ⚠ Route is gated on intern_oauth_token (not available to Puffin locally). Puffin uses local storage. | Start with local-only storage; backend sync is optional follow-up |
 | Pin | Same as Archive | ⚠ Same status | Start with local-only storage |
 | Mute | N/A (local-only) | — | — |
-| Sub-agent status | Status on projection or catalog join | ⚠ agentcloud-asks.md (§3) says requires catalog join | Implement catalog join workaround (fetch child catalog rows) |
+| Sub-agent status | Status on projection or catalog join | ⚠ backend-asks.md (§3) says requires catalog join | Implement catalog join workaround (fetch child catalog rows) |
 | Delete | (no verb) | ✗ Verified absent | Skip this gap entirely |
 
 ---
@@ -633,7 +633,7 @@ Click a child in the list to open it in a new tab.
 **Unknowns**:
 - Exact payload shape for fork (`/btw`) command — need to confirm with backend team or read Rust proto.
 - Whether archive/pin/mute have server-side equivalents or are machine-local only. Start local; backend sync is optional.
-- Whether sub-agent status is on the projection or requires catalog join. agentcloud-asks.md suggests join; implement that.
+- Whether sub-agent status is on the projection or requires catalog join. backend-asks.md suggests join; implement that.
 - Whether afterhours UI already has toast/modal/collapsible components, or if they need to be built.
 
 **Blockers**:
@@ -654,8 +654,8 @@ Click a child in the list to open it in a new tab.
 - `src/ecs/composer_system.h` — add slash command parser
 - `src/ecs/components.h` — add rename-in-flight, fork-in-flight, sub-agent data
 - `src/ecs/layout_system.h` — add toast positioning (if building toast)
-- `src/api/agentcloud_client.cpp` — handle rename/fork frames, route commands
-- `src/api/agentcloud_client.h` — document rename/fork support
+- `src/api/journal_client.cpp` — handle rename/fork frames, route commands
+- `src/api/journal_client.h` — document rename/fork support
 - `src/settings.h` — add get/set for archive, mute, pin, expand/collapse state
 - `tests/ui/*.e2e` — new E2E tests for each feature
 - `tests/unit/*.cc` — unit tests for state persistence and parsing

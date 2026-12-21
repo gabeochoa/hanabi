@@ -805,7 +805,7 @@ class MockClient : public Client {
         for (auto& s : hear)
             s.emit_refusal("attach refused: this backend does not accept "
                            "Hanabi's app id for its internal socket "
-                           "(app_id_not_grandfathered)");
+                           "(app_id_not_allowed)");
     }
     static std::uint64_t live_newest(const std::string& sid) {
         std::lock_guard<std::mutex> lk(live_mu());
@@ -2138,7 +2138,7 @@ class MockClient : public Client {
                 r));
         if (r.id == "kt-lgsh")
             return R::success(lp::decode_knot(
-                R"({"id":"kt-lgsh","namespace":"agentcloud/puffin","url":"https://knots.internalmeta.com/agentcloud/puffin/issues/kt-lgsh"})",
+                R"({"id":"kt-lgsh","namespace":"example/client","url":"https://knots.internalmeta.com/example/client/issues/kt-lgsh"})",
                 R"({"id":"kt-lgsh","title":"Render knots as cards in the transcript","status":"in_progress","priority":"1","type":"feature"})",
                 r));
         return R::success(std::nullopt);
@@ -2151,7 +2151,7 @@ class MockClient : public Client {
                               ? json::parse(b["variables"].get<std::string>(), nullptr, false)
                               : json::object();
         const auto has = [&](const char* op) { return doc.find(op) != std::string::npos; };
-        if (has("xfb_agentcloud_catalog_session_from_reference(")) {
+        if (has("session_from_reference(")) {
             // HANABI_MOCK_SHORTCODES=ACS1042:t6,...: the codes this mock
             // resolves; any other is the server's null.
             const std::string ref = vars.is_object() ? vars.value("reference", std::string()) : "";
@@ -2169,7 +2169,7 @@ class MockClient : public Client {
                 }
             }
             json node = sid.empty() ? json(nullptr) : json{{"session_id", sid}};
-            return Result<json>::success(json{{"xfb_agentcloud_catalog_session_from_reference", node}});
+            return Result<json>::success(json{{"session_from_reference", node}});
         }
         if (has("query HanabiSessionSpaceIndex(")) {
             // HANABI_MOCK_SPACE_FILING=<sid>:<spaceId>,...: those threads are
@@ -2196,7 +2196,7 @@ class MockClient : public Client {
                 sessions.push_back({{"session_id", filed[page].first}, {"space", {{"id", filed[page].second}}}});
             json next = page + 1 < filed.size() ? json("p" + std::to_string(page + 1)) : json();
             return Result<json>::success(
-                {{"xfb_agentcloud_session_list_for_viewer", {{"sessions", sessions}, {"next_cursor", next}}}});
+                {{"session_list_for_viewer", {{"sessions", sessions}, {"next_cursor", next}}}});
         }
         if (has("query HanabiSensitiveModeGate")) {
             // HANABI_MOCK_SENSITIVE=1 admits the viewer; otherwise the gate
@@ -5005,7 +5005,7 @@ class MockClient : public Client {
         }
 
         // THINKING FIXTURE: a reply whose reasoning arrives as its own block,
-        // marked the way the agentcloud adapter marks it (subtitle
+        // marked the way the journal adapter marks it (subtitle
         // "thinking"). Seeded only under HANABI_THINKING_DEMO so the ordinary
         // mock list is unchanged.
         if (const char* tk = std::getenv("HANABI_THINKING_DEMO");
@@ -5451,7 +5451,7 @@ class MockClient : public Client {
                 elements::fold_element(s.messages, f, seq, hrs_ago(1));
             };
             if (which == "card") {
-                add("rollout", "std/Card", R"JSON({"t":"std/Card","i":"rollout","o":"Rollout","p":{"title":"Rollout","subtitle":"orchestrator 2026-10-16","info":"Phase 3 waits on CI."},"c":[
+                add("rollout", "std/Card", R"JSON({"t":"std/Card","i":"rollout","o":"Rollout","p":{"title":"Rollout","subtitle":"journal server 2026-10-16","info":"Phase 3 waits on CI."},"c":[
                   {"t":"std/Progress","o":"Phase 3 of 3: 80%","p":{"label":"Phase 3 of 3","value":80}},
                   {"t":"std/KeyValue","o":"Region atn","p":{"pairs":[["Region","atn"],["Owner","paul"],["Started","2026-10-16"]]}},
                   {"t":"std/Callout","o":"Heads up","p":{"tone":"warning","title":"Heads up"},"c":["Two diffs have waited on CI for more than an hour."]},
@@ -5596,7 +5596,7 @@ class MockClient : public Client {
                 {"mi2", Role::Assistant,
                  "Here it is.\n\n![Fixture chart](" + png + ")\n\n"
                  "And the one on the web:\n\n![Zoom test chart](/api/attachments/view?file_id=123)\n\n"
-                 "- ![app logo](fbobjc/Apps/Internal/Hanabi/logo.png)",
+                 "- ![app logo](apps/hanabi/logo.png)",
                  hrs_ago(1), ""},
             };
             v.push_back(std::move(s));
@@ -6194,7 +6194,7 @@ class MockClient : public Client {
             // catalog rendered the cheapest path this app has" -- arriving a
             // second time, at a different fixture, for a different reason.
             //
-            // THE MIX IS OBSERVED, NOT INVENTED. One real agentcloud session
+            // THE MIX IS OBSERVED, NOT INVENTED. One real New session
             // read 32 Text, 13 Thinking, 68 ToolCall, 6 SubAgent, 2 Delivery
             // over 121 rows. Taking the two Text rows a turn as the unit,
             // that is 16 turns' worth: 0.8 thinking, 4.25 tool, 0.4

@@ -107,7 +107,7 @@ zig build dev          # the app unoptimised in output/dev/, for editing and loo
 zig build dev-uitest   # the scripted harness unoptimised, in output/dev/ too
 zig build run          # build the dev app + launch it (.settings.json, then .env; mock without either)
 zig build run-mock     # build the dev app + launch it against the offline mock
-make agc               # build the dev app + launch it against the live socket backend
+make live               # build the dev app + launch it against the live socket backend
 zig build app          # a self-contained TLS-enabled output/Hanabi.app
 zig build verify-app   # validate identity, signature, resources, runtime libraries
 zig build install-app  # install/update ~/Applications/Hanabi.app + register it
@@ -123,16 +123,16 @@ scripts/interactive_soak_gate.py  # the pre-push ASan+UBSan soak at real scale
 
 The optimised outputs land under `output/` at the paths the gate scripts
 read (`output/hanabi.exe`, `output/hanabi_uitest.exe`, `output/tests/<name>`).
-Interactive builds -- `run`, `run-mock`, `agc`, `dev` -- are unoptimised and
+Interactive builds -- `run`, `run-mock`, `live`, `dev` -- are unoptimised and
 land in `output/dev/` instead, so a gate script run by hand can't measure the
 dev binary by accident; gates reached through zig also check the mode stamped
 into the binary and refuse anything that isn't `-O2` (or sanitized, when the
-whole build is). `make agc OPT=2` is there for when speed itself is the thing
+whole build is). `make live OPT=2` is there for when speed itself is the thing
 being looked at.
 
-`make agc` is `run` for a real review, where sample data would waste the
+`make live` is `run` for a real review, where sample data would waste the
 session: it takes a socket endpoint from your gitignored `.settings.json`,
-with no exports to remember, and falls back to the `HANABI_AC_*` environment
+with no exports to remember, and falls back to the `HANABI_JOURNAL_*` environment
 only when there's no file ([`docs/SERVER_API.md`](docs/SERVER_API.md) section
 5.1 is the contract). It doesn't read `.env`, and it selects that endpoint
 outright so a stored token, a remembered Mock choice, or a config file can't

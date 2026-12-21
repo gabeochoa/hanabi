@@ -7,7 +7,7 @@
 # adapter folds a thinking block into the assistant text run so nothing
 # distinguishes it once stored. That has not been true since reasoning became
 # its own folded row — http_client.cpp sets `subtitle` from the block type and
-# agentcloud_client.cpp sets "thinking" outright. See docs/SEARCH.md S11.)
+# journal_client.cpp sets "thinking" outright. See docs/SEARCH.md S11.)
 # Treating an unknown operator as plain text would search for the literal
 # "is:thinking" and report a tally for a question nobody asked. The bar names
 # the operators that do exist instead, and finds nothing until the query is

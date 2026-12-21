@@ -10,7 +10,7 @@ Status key: `DONE` · `OPEN`
 
 ### A1. His messages to me are visible — DONE (`201b663`, `2ae06eb`)
 
-Agentcloud transcript folding now keeps the authored reply separate from
+The journal backend transcript folding now keeps the authored reply separate from
 reasoning and tool JSON, and the event model no longer assumes every frame is a
 four-role chat message. Covered by `tests/ui/every_event_class_has_a_row.e2e`.
 

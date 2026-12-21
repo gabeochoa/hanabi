@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "../appearance_overrides.h"
-#include "agentcloud_auth.h"
+#include "journal_auth.h"
 #include "client.h"
 
 namespace api {
@@ -26,7 +26,7 @@ inline constexpr const char* kEnvironmentEndpointId = "environment";
 struct BackendEndpoint {
     std::string id;
     std::string name;
-    std::string type;  // the client's existing names: "agentcloud" or "http"
+    std::string type;  // the client's existing names: "journal" or "http"
 
     // Socket fields, in AuthConfig's own vocabulary.
     std::string host;
@@ -37,6 +37,17 @@ struct BackendEndpoint {
     int proxy_port = 10054;
     int validity_secs = 10800;
     std::string web_origin;
+    std::string web_verifier;
+    // Optional deployment wire names; empty keeps AuthConfig's generic
+    // default. See journal_auth.h.
+    std::string credential_kind;
+    std::string credential_header;
+    std::string auth_cookie;
+    std::string csrf_header;
+    std::string app_id_header;
+    std::string app_id_state_header;
+    std::string error_code_header;
+    std::string mint_path;
 
     // HTTP fields, in Config's own vocabulary.
     std::string base_url;
@@ -46,7 +57,7 @@ struct BackendEndpoint {
     // for this endpoint; another endpoint's base is never borrowed.
     std::string web_base_url;
 
-    [[nodiscard]] agentcloud::AuthConfig auth_config() const;
+    [[nodiscard]] journal::AuthConfig auth_config() const;
     // The disk-cache identity. The id alone is not enough: repointing an
     // endpoint at another host must not inherit the old host's catalog.
     [[nodiscard]] std::string cache_key() const;
@@ -113,7 +124,7 @@ EndpointSelection select_backend_endpoint(const BackendSettings& settings,
                                           const std::string& override_id = {});
 
 // The endpoint the old environment describes, when it describes one. This
-// keeps HANABI_AC_* and the HTTP config working with no file, and gives the
+// keeps HANABI_JOURNAL_* and the HTTP config working with no file, and gives the
 // picker a way back after a trip to Mock.
 std::optional<BackendEndpoint> environment_endpoint(const Config& cfg);
 

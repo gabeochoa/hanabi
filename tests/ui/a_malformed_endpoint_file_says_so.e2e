@@ -3,7 +3,7 @@
 # still there as a deliberate way out.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"connection"}
-# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/broken.settings.json HANABI_BACKEND=agentcloud
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/broken.settings.json HANABI_BACKEND=journal
 
 wait_frames 40
 expect_no_text "profiling the disk"

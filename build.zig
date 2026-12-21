@@ -35,11 +35,11 @@ const TestSpec = struct {
 // dropped in the move (75 rules, 75 rows). `unit` compiles at -O0 -g, `perf`
 // at -O2, `app` with the app's own flags (TLS included).
 const tests = [_]TestSpec{
-    .{ .name = "test_api", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_api.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_auth", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_auth.cpp", "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_send", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_send.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_stream", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_stream.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_tools", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_tools.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_api", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_api.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_auth", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_auth.cpp", "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_send", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_send.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_stream", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_stream.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_tools", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_tools.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_textinput", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_textinput.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_notify_events", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_notify_events.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_elicitation", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_elicitation.cpp" }, .frameworks = &.{  } },
@@ -105,8 +105,8 @@ const tests = [_]TestSpec{
     .{ .name = "test_transcript_preview", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_transcript_preview.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_md_image", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_md_image.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_shortcode", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_shortcode.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_memory_page", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_memory_page.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_open_fetch", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_open_fetch.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_memory_page", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_memory_page.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_open_fetch", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_open_fetch.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_folder_state", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_folder_state.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_home_buckets", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_home_buckets.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_contains_lower", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_contains_lower.cpp" }, .frameworks = &.{  } },
@@ -174,7 +174,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_element_rows", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_element_rows.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_thinking_tags", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_thinking_tags.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_snooze", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_snooze.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_agentcloud_hosts", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_agentcloud_hosts.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_journal_auth", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_journal_auth.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_inbox_sync_store", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_inbox_sync_store.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_wire_clock", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_wire_clock.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_session_cache_clocks", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_session_cache_clocks.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
@@ -202,7 +202,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_snooze_parse", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_snooze_parse.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_snooze_custom_flow", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_snooze_custom_flow.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_snooze_menu", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_snooze_menu.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_inbox_state_client", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_inbox_state_client.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_inbox_state_client", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_inbox_state_client.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_artifact_policy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_artifact_policy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_pane_memory", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_pane_memory.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_transcript_ledger", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_transcript_ledger.cpp" }, .frameworks = &.{  } },
@@ -240,28 +240,28 @@ const tests = [_]TestSpec{
     .{ .name = "test_workspace_switcher", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_workspace_switcher.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_pane_geometry", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_pane_geometry.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_draft_key", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_draft_key.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_data", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_data.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/api/disk_cache.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_settings", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_settings.cpp", "src/settings.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/afterhours_files.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_e2e", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_e2e.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_data", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_data.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm", "src/api/disk_cache.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_settings", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_settings.cpp", "src/settings.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm", "src/afterhours_files.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_e2e", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_e2e.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_perf", .kind = .perf, .arc = false, .srcs = &.{ "tests/e2e/test_perf.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_background_budget", .kind = .perf, .arc = false, .srcs = &.{ "tests/perf/test_background_budget.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_real", .kind = .app, .arc = true, .srcs = &.{ "tests/e2e/test_real.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_agentcloud", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_agentcloud.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_real", .kind = .app, .arc = true, .srcs = &.{ "tests/e2e/test_real.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_journal", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_journal.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_menubar", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_menubar.mm", "src/menubar.mm", "src/settings.cpp", "src/afterhours_files.cpp" }, .frameworks = &.{ "AppKit", "Carbon" } },
-    .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_agentcloud_local", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_agentcloud_local.cpp", "src/api/backend_endpoints.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_journal_local", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_journal_local.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_native_extras", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_extras.mm", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents" } },
     .{ .name = "test_file_drop_bridge", .kind = .app, .arc = false, .srcs = &.{ "tests/unit/test_file_drop_bridge.mm", "src/native_extras.mm", "src/sokol_impl.mm" }, .frameworks = &.{  } },
     .{ .name = "test_session_privacy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_session_privacy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_spotlight_catalog", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_spotlight_catalog.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_div_move", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_div_move.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_backend_endpoints", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_backend_endpoints.cpp", "src/api/backend_endpoints.cpp", "src/api/agentcloud_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_agentcloud_real", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_agentcloud_real.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_backend_endpoints", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_backend_endpoints.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_journal_real", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_journal_real.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
 };
 
 // The 72 the default `test` step runs, in the makefile's order: UNIT_TEST_EXES
-// then test_e2e and test_perf. test_real, test_agentcloud_real and
-// test_agentcloud_local are reached by their own steps.
+// then test_e2e and test_perf. test_real, test_journal_real and
+// test_journal_local are reached by their own steps.
 const run_by_default = [_][]const u8{
     "test_native_extras",
     "test_file_drop_bridge",
@@ -278,7 +278,7 @@ const run_by_default = [_][]const u8{
     "test_input_pipeline",
     "test_data",
     "test_settings",
-    "test_agentcloud",
+    "test_journal",
     "test_backend_endpoints",
     "test_elicitation",
     "test_ask_card",
@@ -356,7 +356,7 @@ const run_by_default = [_][]const u8{
     "test_element_rows",
     "test_thinking_tags",
     "test_snooze",
-    "test_agentcloud_hosts",
+    "test_journal_auth",
     "test_inbox_sync_store",
     "test_wire_clock",
     "test_session_cache_clocks",
@@ -481,7 +481,7 @@ const run_by_default = [_][]const u8{
 };
 
 const app_sources = [_][]const u8{
-    "src/api/agentcloud_auth.cpp",  "src/api/agentcloud_client.cpp", "src/api/auth.cpp",
+    "src/api/journal_auth.cpp",  "src/api/journal_client.cpp", "src/api/auth.cpp",
     "src/api/backend_endpoints.cpp", "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
     "src/api/mock_client.cpp",
     "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
@@ -548,7 +548,7 @@ const test_warnings = [_][]const u8{
 // new include cannot make this list stale in the dangerous direction: a
 // source that starts reaching an e2e branch fails there until it is listed.
 const e2e_sources = [_][]const u8{
-    "src/api/agentcloud_client.cpp", "src/main.cpp",           "src/preload.cpp",
+    "src/api/journal_client.cpp", "src/main.cpp",           "src/preload.cpp",
     "src/ui/font_system.cpp",        "src/native_extras.mm",   "src/pointer_probe.mm",
     "src/pinch_bridge.mm", "src/return_keys.mm",
     "src/ui_context.cpp",            "src/ecs/main_pane_unit.cpp", "src/ecs/sidebar_unit.cpp",
@@ -579,9 +579,9 @@ pub fn build(b: *std.Build) void {
     // asking what the shipped optimisation does.
     const opt_option = b.option(u8, "opt", "App optimisation level (0-3). With none given the installed app is -O2 and the interactive dev app is -O0; under -Dsanitize=true both are -O1. An explicit level applies to both, and the gates then refuse anything that isn't their -O2 (or sanitized) binary");
     const opt = opt_option orelse (if (sanitize) @as(u8, 1) else @as(u8, 2));
-    // What `run`, `run-mock` and `agc` build. Nobody launching the app to
+    // What `run`, `run-mock` and `live` build. Nobody launching the app to
     // look at an edit is measuring it, so they don't pay the optimizer
-    // unless they say so (`make agc OPT=2`). Sanitized stays -O1 for the
+    // unless they say so (`make live OPT=2`). Sanitized stays -O1 for the
     // reason above: -O0 under ASan is too slow to fuzz or soak with.
     const dev_opt = opt_option orelse (if (sanitize) @as(u8, 1) else @as(u8, 0));
     const openssl_prefix = detectOpenSsl(b);
@@ -710,7 +710,7 @@ pub fn build(b: *std.Build) void {
 
     // ---- the development build ----------------------------------------------
     // `zig build dev` is the app at -O0, `zig build dev-uitest` the harness
-    // the same way, and `run` / `run-mock` / `agc` below launch the dev app.
+    // the same way, and `run` / `run-mock` / `live` below launch the dev app.
     // They land under output/dev/, NOT at the paths every gate script reads.
     //
     // That separation is the whole safety story, so it's worth being precise
@@ -781,7 +781,7 @@ pub fn build(b: *std.Build) void {
 
     // ---- run -----------------------------------------------------------------
     // Interactive launches build the dev app, never the install step.
-    // `make run OPT=2` / `make agc OPT=2` is the escape hatch when the thing
+    // `make run OPT=2` / `make live OPT=2` is the escape hatch when the thing
     // being looked at is speed itself.
     const run = b.step("run", "Build the dev app, then run it (.settings.json, then .env; the mock without either)");
     run.dependOn(&command(b, &.{ "bash", "scripts/run_app.sh" }, dev_step).step);
@@ -794,19 +794,19 @@ pub fn build(b: *std.Build) void {
     // isn't configured, which keeps the zero-config default working and
     // makes a review against sample data look exactly like a review
     // against the real thing. This step checks the local .settings.json
-    // (or the old HANABI_AC_* environment), names whatever is unusable, and
+    // (or the old HANABI_JOURNAL_* environment), names whatever is unusable, and
     // only then launches -- with the socket backend selected outright, so
     // neither the shell nor a stored token can quietly pick another one.
     // No deployment value lives in the graph or the script; the contract is
     // docs/SERVER_API.md section 5.1. The check is its own node so this
     // graph fails on it as early as a graph can, but the compiles are
-    // shared with every other step, so `make agc` runs the same check
+    // shared with every other step, so `make live` runs the same check
     // before it hands over to zig at all.
-    const agc = b.step("agc", "Build the dev app, then run it against the live socket backend from .settings.json or the HANABI_AC_* environment (refuses rather than falling back to the mock)");
-    const agc_check = command(b, &.{ "bash", "scripts/run_agc.sh", "--check" }, null);
-    const agc_run = command(b, &.{ "bash", "scripts/run_agc.sh" }, dev_step);
-    agc_run.step.dependOn(&agc_check.step);
-    agc.dependOn(&agc_run.step);
+    const live = b.step("live", "Build the dev app, then run it against the live socket backend from .settings.json or the HANABI_JOURNAL_* environment (refuses rather than falling back to the mock)");
+    const live_check = command(b, &.{ "bash", "scripts/run_live.sh", "--check" }, null);
+    const live_run = command(b, &.{ "bash", "scripts/run_live.sh" }, dev_step);
+    live_run.step.dependOn(&live_check.step);
+    live.dependOn(&live_run.step);
 
     // ---- tests: one executable each, installed under output/tests/ ----------
     var installed = std.StringHashMap(*std.Build.Step).init(b.allocator);
@@ -946,8 +946,8 @@ pub fn build(b: *std.Build) void {
     // The local round-trip, test_real and friends want a test executable.
     const catalog_bench = b.step("bench-catalog", "Measured-shape catalog walk, head walk, and changed row");
     catalog_bench.dependOn(&command(b, &.{ "bash", "scripts/bench_catalog.sh" }, installed.get("bench_catalog").?).step);
-    const ac_local_recipe = R{ .name = "test-agentcloud-local", .desc = "Round-trip against the local mock orchestrator (test_agentcloud_local)", .cmds = &.{&.{ "bash", "scripts/test_agentcloud_local.sh" }}, .after = installed.get("test_agentcloud_local").? };
-    _ = gateStep(b, ac_local_recipe);
+    const journal_local_recipe = R{ .name = "test-journal-local", .desc = "Round-trip against the local mock journal server (test_journal_local)", .cmds = &.{&.{ "bash", "scripts/test_journal_local.sh" }}, .after = installed.get("test_journal_local").? };
+    _ = gateStep(b, journal_local_recipe);
     // The latency sweep drives output/hanabi_uitest.exe through the UI
     // runner, but this step used to depend only on test_latency -- so it
     // measured whatever harness happened to be sitting in output/, stale or
@@ -957,7 +957,7 @@ pub fn build(b: *std.Build) void {
     latency_ready.step.dependOn(installed.get("test_latency").?);
     _ = gateStep(b, .{ .name = "latency-gate", .desc = "test_latency, then the latency sweep against the checked harness", .cmds = &.{ &.{"output/tests/test_latency"}, &.{ "bash", "scripts/latency_delay_sweep.sh" } }, .after = &latency_ready.step, .in_test = false });
     _ = gateStep(b, .{ .name = "test-real", .desc = "Read-only smoke against the real backend (needs -Dtls=true and .env)", .cmds = &.{&.{"output/tests/test_real"}}, .after = installed.get("test_real").?, .in_test = false });
-    _ = gateStep(b, .{ .name = "test-agentcloud-real", .desc = "Live agentcloud round-trip (needs .env)", .cmds = &.{&.{ "bash", "scripts/run_with_env.sh", "output/tests/test_agentcloud_real" }}, .after = installed.get("test_agentcloud_real").?, .in_test = false });
+    _ = gateStep(b, .{ .name = "test-journal-real", .desc = "Live journal round-trip (needs .env)", .cmds = &.{&.{ "bash", "scripts/run_with_env.sh", "output/tests/test_journal_real" }}, .after = installed.get("test_journal_real").?, .in_test = false });
 
     // The branding checker compares against the generated directory, so the
     // runner is handed it as an argument (which also makes it depend on the
@@ -974,7 +974,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Everything `make test` ran: unit+e2e+perf, the local round-trip, the UI suite, every gate, the fast screenshots, source checks -- in order");
     {
         var prev: *std.Build.Step = unit;
-        prev = chainRecipe(b, ac_local_recipe, prev);
+        prev = chainRecipe(b, journal_local_recipe, prev);
         for (gates) |g| {
             if (!g.in_test) continue;
             prev = chainRecipe(b, g, prev);
@@ -1118,7 +1118,7 @@ const Lang = enum { by_extension, objcpp_arc };
 var pin_check: ?*std.Build.Step = null;
 
 // Objects already asked for, by the exact command that makes them. The 196
-// tests share their API sources heavily -- agentcloud_client.cpp is in 14 of
+// tests share their API sources heavily -- journal_client.cpp is in 14 of
 // them -- and asking zig for each one separately gave it 60 duplicate nodes
 // that could only ever be cache hits. Zig still had to prove each hit, by
 // opening every header in that node's depfile, and the duplicates contended
@@ -1215,7 +1215,7 @@ const api_prelude_sources = [_][]const u8{
     "src/api/disk_cache.cpp", "src/api/token_store.cpp", "src/settings.cpp",
     "src/api/mock_client.cpp",
 };
-const http_prelude_sources = [_][]const u8{ "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/api/http_client.cpp" };
+const http_prelude_sources = [_][]const u8{ "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/api/http_client.cpp" };
 
 fn preludeFor(src: []const u8, e2e: bool) ?[]const u8 {
     if (std.mem.eql(u8, src, "src/main.cpp")) return "src/ecs/system_prelude.h";
@@ -1365,7 +1365,7 @@ fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
             if (opts.werror) f.append(b.allocator, "-Werror") catch @panic("oom");
         },
         .app => {
-            // test_real / test_agentcloud_local: the app's own flags, TLS too.
+            // test_real / test_journal_local: the app's own flags, TLS too.
             f.appendSlice(b.allocator, appFlags(b, .{
                 .name = spec.name,
                 .opt_flag = opts.opt_flag,

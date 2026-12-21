@@ -2,7 +2,7 @@
 """Preflight for .settings.json, before a build is worth starting.
 
 The app's parser (src/api/backend_endpoints.cpp) is the authority. This
-mirrors its search order and refusals closely enough that `make agc` can
+mirrors its search order and refusals closely enough that `make live` can
 say no in a second, and it prints only an endpoint id -- never a host, an
 app id or a token.
 """
@@ -85,12 +85,15 @@ def validate(path):
         at = f"endpoints[{i}]"
         if not isinstance(row, dict):
             return None, f"{at} must be an object"
-        kind = row.get("type", "agentcloud")
-        if kind not in ("agentcloud", "http"):
-            return None, f'{at}."type" must be "agentcloud" or "http"'
+        kind = row.get("type", "journal")
+        if kind not in ("journal", "http"):
+            return None, f'{at}."type" must be "journal" or "http"'
         own = ({"base_url", "token"} if kind == "http" else
                {"host", "mint_host", "verifier", "app_id", "proxy_host",
-                "proxy_port", "validity_secs", "web_origin"})
+                "proxy_port", "validity_secs", "web_origin", "web_verifier",
+                "credential_kind", "credential_header", "auth_cookie",
+                "csrf_header", "app_id_header", "app_id_state_header",
+                "error_code_header", "mint_path"})
         if set(row) - {"id", "name", "type", "web_base_url"} - own:
             return None, f"{at} has an unknown or wrong-type key"
         ident, name = row.get("id"), row.get("name")
@@ -125,6 +128,20 @@ def validate(path):
         origin = row.get("web_origin", "")
         if origin and not bare_host(origin):
             return None, f'{at}."web_origin" must be a bare host[:port] or empty'
+        web_verifier = row.get("web_verifier", "")
+        if bool(origin) != bool(web_verifier) or not isinstance(web_verifier, str) or any(c.isspace() for c in web_verifier):
+            return None, f'{at} needs "web_origin" and "web_verifier" together, or neither'
+        for key in ("credential_kind", "credential_header", "auth_cookie",
+                    "csrf_header", "app_id_header", "app_id_state_header",
+                    "error_code_header"):
+            value = row.get(key, "")
+            if value and not (isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,128}", value)):
+                return None, f'{at}."{key}" is not a usable wire name'
+        mint_path = row.get("mint_path", "")
+        if mint_path and not (isinstance(mint_path, str) and mint_path.startswith("/")
+                              and len(mint_path) <= 512 and not any(c.isspace() or c == "#" for c in mint_path)
+                              and "{verifier}" in mint_path and "{validity}" in mint_path):
+            return None, f'{at}."mint_path" must carry {{verifier}} and {{validity}}'
         for key, lo, hi in (("proxy_port", 1, 65535), ("validity_secs", 1, 2147483647)):
             value = row.get(key)
             if value is not None and (not isinstance(value, int) or isinstance(value, bool)
@@ -154,7 +171,7 @@ def main(argv):
     if error:
         print(f".settings.json: {error} ({path})", file=sys.stderr)
         return 2
-    if mode != "--agc":
+    if mode != "--live":
         return 0
     rows = {row["id"]: row for row in settings["endpoints"]}
     wanted = os.environ.get("HANABI_BACKEND_ENDPOINT", "")
@@ -163,13 +180,13 @@ def main(argv):
     if wanted:
         chosen = wanted
     elif settings["default_endpoint"] in rows and \
-            rows[settings["default_endpoint"]].get("type", "agentcloud") == "agentcloud":
+            rows[settings["default_endpoint"]].get("type", "journal") == "journal":
         chosen = settings["default_endpoint"]
     else:
         chosen = next((row["id"] for row in settings["endpoints"]
-                       if row.get("type", "agentcloud") == "agentcloud"), "")
-    if chosen not in rows or rows[chosen].get("type", "agentcloud") != "agentcloud":
-        print(".settings.json: agc needs a socket (agentcloud) endpoint; "
+                       if row.get("type", "journal") == "journal"), "")
+    if chosen not in rows or rows[chosen].get("type", "journal") != "journal":
+        print(".settings.json: live needs a journal socket endpoint; "
               "the chosen endpoint is not one", file=sys.stderr)
         return 2
     print(chosen)

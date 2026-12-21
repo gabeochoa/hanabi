@@ -91,7 +91,7 @@ struct AuthSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("auth_header"));
         div(ctx, mk(header.ent(), 1),
             ComponentConfig{}
-                .with_label("Sign in to Agentcloud")
+                .with_label("Sign in to your backend")
                 .with_size(ComponentSize{percent(1.0f),
                                          pixels(hanabi::surface::kTitleH)})
                 .with_transparent_bg()

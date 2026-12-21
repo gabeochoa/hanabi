@@ -5,7 +5,6 @@
 #include "../api/artifact_policy.h"
 #include "../api/shortcode.h"
 #include "../ui/md_image.h"
-#include "../api/agentcloud_hosts.h"
 #include "../ui/reading_column.h"
 #include "../ui/code_wrap.h"
 #include "../ui/link_globe.h"
@@ -2171,7 +2170,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // A run ending is the one thing in a transcript that is not somebody
     // speaking, and Puffin draws it as such: a hairline across the column with
     // the server's own word for how the run ended centred in it
-    // (`AgentcloudTranscriptView.runSeparator`, an `HStack(spacing: 8)` of
+    // (`TranscriptView.runSeparator`, an `HStack(spacing: 8)` of
     // rule / 9pt text / rule with 2pt of vertical padding). Without it a run
     // that DIED and a run that is merely quiet look identical — the thread
     // just stops, and the reader has to infer from the sidebar's tag that
@@ -3609,7 +3608,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // opens its own attach (rename, options, compact alike) -- so the
         // fact it CAN know is whether the last attach to this session was
         // refused (an attach refusal on record); `liveSubs` is the http
-        // backend's SSE fan-in, absent on agentcloud and the mock alike,
+        // backend's SSE fan-in, absent on the journal transport and the mock alike,
         // and read as "offline" it disabled the button everywhere (measured
         // in the debug slot: "Not connected" on the mock).
         if (app.attachRefusals.count(pane.selectedId) != 0) return CompactState::Offline;
@@ -4144,7 +4143,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The air around a turn. Puffin's transcript spends 24pt between two
     // messages and says so twice: `bubbleBreathing = 9` padded above and below
     // every row, plus the `LazyVStack`'s `itemSpacing = 6` between them
-    // (`AgentcloudTranscriptView`), and its own comment — "the air belongs to
+    // (`TranscriptView`), and its own comment — "the air belongs to
     // the conversation, not to the stack: two messages sit 24pt apart while
     // the machinery between them stays tight". hanabi has no stack spacing, so
     // the 24 is carried by the two margins alone: 10 below a turn and 14 above
@@ -4374,17 +4373,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // this Mac, else a chip. One height function for measure and draw.
     static constexpr float kMdImageMaxH = 320.0f;  // the reference's maxHeight
     static constexpr float kMdImageChipH = 30.0f;
-    // The web app's origin: the configured base, else the agentcloud web
-    // origin the app-relative addresses an agent writes belong to.
+    // The web app's origin, only when local configuration names one.
     static std::string md_web_base() {
         const AppComponent* app = app_singleton();
-        return (app && !app->webBaseUrl.empty())
-                   ? app->webBaseUrl
-                   : std::string("https://") + api::agentcloud_hosts::kWebOrigin;
+        return app ? app->webBaseUrl : std::string();
     }
     static hanabi::md_image::Target md_image_target(const hanabi::md_image::Image& im) {
         const std::string base = md_web_base();
+        const AppComponent* app = app_singleton();
         auto t = hanabi::md_image::resolve(im.source, base,
+                                         app ? app->codeBaseUrl : std::string(),
                                          [](const std::string& p) {
                                              std::error_code ec;
                                              return std::filesystem::is_regular_file(p, ec);
@@ -5246,7 +5244,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // so there is only one copy.
     //
     // These were read off the 1x reference PNG. They are now read off Puffin's
-    // own source instead (`Sources/Views/AgentcloudTranscriptView.swift`,
+    // own source instead (`Sources/Views/TranscriptView.swift`,
     // `BubbleRowView` / `BubbleAvatar`), because a downsample cannot tell a
     // 20pt circle from a 22pt one and cannot tell a corner radius at all. Each
     // constant below names the Swift it came from; where the PNG and the
@@ -6836,7 +6834,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // for when a thing is spawned"), instead of a generic tool row.
     // ---------------- Thinking disclosure ----------------------------------
     //
-    // The adapter marks a reasoning block by subtitle (agentcloud_client.cpp:
+    // The adapter marks a reasoning block by subtitle (journal_client.cpp:
     // "it is not the answer"), and until now the transcript rendered it as an
     // ordinary assistant bubble — so the model's private reasoning read as
     // something it said to you, at full length, above the actual reply.
@@ -7146,10 +7144,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 h.session_id = pane->openSession->summary.id;
                 h.session_page = model::web_url_for(app->webBaseUrl, h.session_id);
                 h.origin = model::web_base_for(app->webBaseUrl);
-                if (h.origin.empty()) {
-                    h.origin = std::string("https://") + api::agentcloud_hosts::kWebOrigin;
-                    h.session_page = h.origin + "/" + h.session_id;
-                }
                 h.advertised = pane->openSession->elements_advertised;
                 h.owner = api::access_is_owner(pane->openSession->access);
                 h.sends = pane->openSession->element_sends;

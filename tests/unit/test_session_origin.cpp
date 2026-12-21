@@ -72,9 +72,9 @@ static void test_automation_precedence_is_the_references() {
 static void test_origin_terms_are_total() {
     std::printf("test_origin_terms_are_total\n");
     CHECK(o::term_of("") == "web");
-    CHECK(o::term_of("agentcloud_web") == "web");
+    CHECK(o::term_of("web") == "web");
     CHECK(o::term_of("gchat") == "chat");
-    CHECK(o::term_of("agentcloud_cli") == "cli");
+    CHECK(o::term_of("cli") == "cli");
     CHECK(o::term_of("zoom") == "vc" && o::term_of("google_meet") == "vc");
     CHECK(o::term_of("metamate_automation") == "metamate");
     CHECK(o::term_of("tasks") == "tasks");
@@ -105,7 +105,7 @@ static std::vector<const SessionSummary*> all_rows(const ecs::model::SidebarBuck
 static void test_the_sidebar_keeps_automations_off_unless_pinned_or_shown() {
     std::printf("test_the_sidebar_keeps_automations_off_unless_pinned_or_shown\n");
     std::vector<SessionSummary> cat = {
-        row("mine", "Fix the build", "agentcloud_web"),
+        row("mine", "Fix the build", "web"),
         row("cron", "Nightly digest", "metamate"),
         row("medi", "medi_mission_0123456789abcdef0123456789abcdef"),
         row("pinned", "Automation TaskAttempt 3", "", false, true),
@@ -136,7 +136,7 @@ static void test_group_by_origin_sections_every_thread() {
     std::vector<SessionSummary> cat = {
         row("w", "Web thread", ""),
         row("c", "Chat thread", "gchat"),
-        row("l", "CLI thread", "agentcloud_cli"),
+        row("l", "CLI thread", "cli"),
         row("u", "New surface", "brand_new_surface"),
         row("m", "Space chat", "metamate", true),
     };

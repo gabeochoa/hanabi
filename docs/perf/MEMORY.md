@@ -469,7 +469,7 @@ Checked, and no change made. A bounded cache is not a bug.
 | `AppComponent::liveSubs` | one per OPEN TAB, reaped off the UI thread when the tab closes (`loader_system.h:988`) | correct |
 | `AppComponent::expandedPiles` | grows only on a click, cleared on thread change | user-intent, correctly unbounded |
 | `Settings` `starred`/`muted`/`archived`/`tool_fold`/`row_order` | one entry per deliberate act on one thread | user-intent, correctly unbounded |
-| `AppComponent::composerAttachments` | 5, the cap the orchestrator's own message route enforces | correct — the *texture cache behind it* was the bug (entry 4) |
+| `AppComponent::composerAttachments` | 5, the cap the journal server's own message route enforces | correct — the *texture cache behind it* was the bug (entry 4) |
 
 ### 7. What measured as noise
 

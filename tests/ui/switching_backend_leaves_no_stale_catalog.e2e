@@ -19,10 +19,10 @@ expect_no_text "Dummy"
 click_ui settings_endpoint_picker
 wait_frames 6
 assert_ui settings_endpoint_label_0 text="Mock · offline sample data"
-assert_ui settings_endpoint_label_1 text="Dummy · agentcloud · default"
+assert_ui settings_endpoint_label_1 text="Dummy · journal · default"
 click_ui settings_endpoint_1
 wait_frames 240
-assert_ui settings_endpoint_value text="Dummy · agentcloud · default"
+assert_ui settings_endpoint_value text="Dummy · journal · default"
 expect_no_text "profiling the disk"
 
 click_ui tab_close

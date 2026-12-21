@@ -127,7 +127,7 @@ inline std::string body_of(const api::Message& m) {
                 } else if (is_thinking_text(m)) {
                     return "";
                 } else {
-                    out = "### **Agentcloud**\n\n" + m.text + "\n\n";
+                    out = "### **Assistant**\n\n" + m.text + "\n\n";
                 }
                 break;
         }

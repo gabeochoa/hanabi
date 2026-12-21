@@ -21,7 +21,7 @@ Switches alias already-loaded stable font IDs into `__default` and its weighted 
 
 ## Measurements
 
-Native CoreText at 13 pt, sample `Agentcloud Wg 0123456789`:
+Native CoreText at 13 pt, sample `Hanabi Wg 0123456789`:
 
 | Face | Advance | Typographic line | Point→fontstash scale |
 |---|---:|---:|---:|

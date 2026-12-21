@@ -194,7 +194,7 @@ static void test_attention_state_field() {
     CHECK(parked.state == api::ThreadState::Attention);
     CHECK(parked.tag == api::ThreadTag::Waiting);
 
-    // The title heuristic tells the two asks apart the same way the agentcloud
+    // The title heuristic tells the two asks apart the same way the journal backend
     // adapter does: a run that STOPPED is Blocked, an answer awaited is
     // Waiting; the two land in different panels.
     auto stopped = derive(R"({})", "blocked on the migration");

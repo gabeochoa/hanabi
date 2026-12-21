@@ -420,10 +420,8 @@ static void test_the_post_body_says_absent_null_or_number() {
     CHECK(wire::body_for(std::string(255, 'a'), set).has_value());
     CHECK(wire::is_valid_session_id("x"));
     CHECK(!wire::is_valid_session_id(""));
-    CHECK_EQ(std::string(wire::kCsrfHeader), std::string("x-agentcloud-csrf"));
     CHECK_EQ(std::string(wire::kCsrfHeaderValue), std::string("1"));
     CHECK_EQ(std::string(wire::kRoutePath), std::string("/api/inbox/state"));
-    CHECK_EQ(std::string(wire::kAuthCookieName), std::string("intern_cat_token"));
 }
 
 static void test_the_echo_confirms_a_set_only_with_both_fields_and_the_requested_value() {

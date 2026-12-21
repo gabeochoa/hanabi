@@ -4,7 +4,7 @@ whose sanitizer runtime actually runs on this Mac.
 
     scripts/build_sanitized.py                 # the app and the harness
     scripts/build_sanitized.py uitest-build
-    scripts/build_sanitized.py test_agentcloud -Dtls=false
+    scripts/build_sanitized.py test_journal -Dtls=false
 
 `-Dsanitize=true` is the build option (build.zig); this script exists
 because the active Xcode is not always a toolchain you can use it with.

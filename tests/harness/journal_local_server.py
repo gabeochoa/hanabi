@@ -329,11 +329,11 @@ def _serve(conn):
 
         def presented(family):
             require(proxied, f"{family} bypassed the settings endpoint's proxy")
-            note_app_id(family, headers.get("x-agentcloud-app-id"),
-                        header_counts.get("x-agentcloud-app-id", 0))
+            note_app_id(family, headers.get("x-hanabi-app-id"),
+                        header_counts.get("x-hanabi-app-id", 0))
 
         if method == "GET" and target.startswith("/sessions/"):
-            require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+            require(headers.get("x-hanabi-credential") == "local-test-token", headers)
             presented("events")
             from urllib.parse import urlparse, parse_qs
             parsed = urlparse(target)
@@ -385,7 +385,7 @@ def _serve(conn):
                           else "web-call")
             presented(family)
             if family == "artifacts":
-                require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+                require(headers.get("x-hanabi-credential") == "local-test-token", headers)
                 payload, kind = b"artifact-bytes", "text/plain"
             elif family == "web-image":
                 payload, kind = b"png-bytes", "image/png"
@@ -418,7 +418,7 @@ def _serve(conn):
                           "/sessions/close-local/messages",
                           "/sessions/big-local/messages"):
                 require(headers.get("expect") == "100-continue", headers)
-                require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+                require(headers.get("x-hanabi-credential") == "local-test-token", headers)
                 require(length > 1000000, length)
                 if target == "/sessions/early-reject-local/messages":
                     time.sleep(1.6)
@@ -454,7 +454,7 @@ def _serve(conn):
                 return
             while len(body) < length:
                 body += conn.recv(length - len(body))
-            require(headers.get("crypto_auth_tokens") == "local-test-token", headers)
+            require(headers.get("x-hanabi-credential") == "local-test-token", headers)
             attachment_payload = json.loads(body[:length].decode())
             messages = attachment_payload.get("messages", [])
             require(len(messages) == 1, attachment_payload)
@@ -476,8 +476,8 @@ def _serve(conn):
                 conn.sendall(
                     b"HTTP/1.1 403 Forbidden\r\n"
                     b"Content-Type: application/json\r\n"
-                    b"x-agentcloud-error-code: app_id_not_grandfathered\r\n"
-                    b"x-agentcloud-app-id-state: " + state.encode() + b"\r\n"
+                    b"x-hanabi-error-code: app_id_not_allowed\r\n"
+                    b"x-hanabi-app-id-state: " + state.encode() + b"\r\n"
                     + f"Content-Length: {len(response)}\r\n".encode()
                     + b"Connection: close\r\n\r\n" + response)
                 return

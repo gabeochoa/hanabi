@@ -4,7 +4,7 @@
 resize 800 360
 wait_frames 6
 assert_ui auth_panel y=24 h=312
-expect_text "Sign in to Agentcloud"
+expect_text "Sign in to your backend"
 expect_text "Sign-in failed."
 expect_text "The approval server rejected this request."
 assert_ui auth_retry hidden=false
@@ -13,4 +13,4 @@ wait_frames 6
 assert_ui auth_panel y=24 h=312
 key ESCAPE
 wait_frames 6
-expect_text "Sign in to Agentcloud"
+expect_text "Sign in to your backend"

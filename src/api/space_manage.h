@@ -1,7 +1,7 @@
 #pragma once
 
-// Space settings (the reference's SpaceSettingsSheet + AgentcloudSpaceMembers
-// + AgentcloudSpaceManage + AgentcloudPeopleSearch, kt-h76c / kt-fvjo;
+// Space settings (the reference's SpaceSettingsSheet + SpaceMembers
+// + SpaceManage + PeopleSearch, kt-h76c / kt-fvjo;
 // puffin_gaps.md D10): one Space's roster, the viewer's own fbid, the people
 // search the member picker runs, and Metamate's seven Space writes -- rename,
 // icon, visibility, add member, remove member (and leave: the same mutation
@@ -31,7 +31,7 @@ namespace api::space_manage {
 
 using json = nlohmann::json;
 
-inline constexpr const char* kSurface = "agentcloud";
+inline constexpr const char* kSurface = "journal";
 inline constexpr int kRosterPage = 100;
 
 // ---- The roster ------------------------------------------------------------

@@ -125,7 +125,7 @@ inline Envelope read(const std::string& text) {
 // reader hunting for an export that was there all along.
 inline json explain_error(json msg, const std::string& app_id_state) {
     if (string_at(msg, "type") != "error" ||
-        string_at(msg, "code") != "app_id_not_grandfathered")
+        string_at(msg, "code") != "app_id_not_allowed")
         return msg;
     const bool sent = app_id_state == "present" ||
                       app_id_state == "registered" ||
@@ -133,11 +133,11 @@ inline json explain_error(json msg, const std::string& app_id_state) {
                       app_id_state == "unverified";
     msg["message"] =
         sent ? "this backend does not accept Hanabi's app id for its "
-               "internal socket (app_id_not_grandfathered). The server "
+               "internal socket (app_id_not_allowed). The server "
                "saw the id on the dial, so its registration or allowlist "
                "is the blocker, not your sign-in or a missing export"
              : "this backend does not accept this call to its internal "
-               "socket (app_id_not_grandfathered). No well-formed app id "
+               "socket (app_id_not_allowed). No well-formed app id "
                "reached it on the dial, or the deployment did not say";
     return msg;
 }

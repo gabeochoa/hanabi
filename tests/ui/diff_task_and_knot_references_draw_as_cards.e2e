@@ -20,13 +20,13 @@ expect_no_ui link_card_D948120
 click_ui link_strip_more
 wait_frames 10
 expect_text "Render knots as cards in the transcript"
-expect_text "agentcloud/puffin · feature"
+expect_text "example/client · feature"
 expect_text "P1"
 expect_text "Show fewer"
 reset_link_opened
 click_ui link_card_kt-lgsh
 wait_frames 4
-expect_link_opened https://knots.internalmeta.com/agentcloud/puffin/issues/kt-lgsh
+expect_link_opened https://knots.internalmeta.com/example/client/issues/kt-lgsh
 
 # Every card says what kind of thing it is, and its badges carry shapes
 # rather than colour alone.

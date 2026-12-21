@@ -12,7 +12,7 @@
 //
 // The list is the server's capability constants as the reference's
 // generated contract carried them on 2026-12-19, in the same refresh as
-// tests/fixtures/agentcloud/session_event_types.txt. This repo cannot
+// tests/fixtures/journal/session_event_types.txt. This repo cannot
 // regenerate from the server crate, so the pair rots together and wants
 // re-reading on a cadence rather than trusting. automatic_model_routing_v1
 // arrived after that contract and showed up as drift on a live connect the

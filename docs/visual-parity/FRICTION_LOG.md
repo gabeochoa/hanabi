@@ -1108,7 +1108,7 @@ a semibold because it is the correct render, never because of a parity number.
    screenshot alone would have produced a plausible, wrong feature.
 
 2. **The reference client does not have this field at all, which is the whole
-   design.** `AgentcloudSessionSummary` carries `parent` — one id — and Puffin
+   design.** `SessionSummary` carries `parent` — one id — and Puffin
    derives counts by indexing the catalog (`indexChildren`, `childCounts`).
    Nothing is denormalized onto a row. Worth knowing before designing ours:
    hanabi's list type could not take that shape without changing which rows
@@ -1325,7 +1325,7 @@ a semibold because it is the correct render, never because of a parity number.
 
 3. **Reading Puffin's source was worth it, and it was worth 0.01 points.**
    Four constants were corrected against
-   `Sources/Views/AgentcloudTranscriptView.swift` rather than the 1x PNG:
+   `Sources/Views/TranscriptView.swift` rather than the 1x PNG:
    avatar diameter 22→20 (`BubbleAvatar.diameter`), avatar gap 5→6 (the
    `HStack` spacing), corner radius 8→10 (`RoundedRectangle(cornerRadius: 10)`),
    bubble cap 620→644 (736 − 60 − 6 − 20 − 6, which is the `Spacer(minLength:
@@ -1470,7 +1470,7 @@ a semibold because it is the correct render, never because of a parity number.
 
 13. **02 answers the geometry questions 01 could only be argued about — and it
     confirms Puffin's source to the pixel.** The three constants this theme
-    took from `AgentcloudTranscriptView.swift` are all directly measurable in
+    took from `TranscriptView.swift` are all directly measurable in
     02: the avatar disc is x 791..811 (**20px**, `BubbleAvatar.diameter = 20`),
     it sits **6px** left of the bubble (the row's `HStack(spacing: 6)`) and
     **6px** below its top (`.padding(.top, 6)`). Three source constants, three
@@ -3217,8 +3217,8 @@ reference:
 
 | what | px | share | closeable? |
 |---|---|---|---|
-| the pill row, x 892..1098 | 1,861 | 48% | **NO** — Puffin's three disclosure pills (Tools / Thinking / Deliveries, `AgentcloudChatView.swift:197`) against hanabi's one fold-mode pill. A real feature difference. |
-| the placeholder, x 366..517 | 894 | 23% | **mostly NO** — "Message Agentcloud… (↵)" against "Message hanabi…". The app's own name, and the ↵ hint cannot be drawn at all: Roboto has no U+21B5 and a missing codepoint paints nothing (gap #48), and a placeholder cannot carry a drawn glyph because the widget owns the string. |
+| the pill row, x 892..1098 | 1,861 | 48% | **NO** — Puffin's three disclosure pills (Tools / Thinking / Deliveries, `ChatView.swift:197`) against hanabi's one fold-mode pill. A real feature difference. |
+| the placeholder, x 366..517 | 894 | 23% | **mostly NO** — "Message the assistant… (↵)" against "Message hanabi…". The app's own name, and the ↵ hint cannot be drawn at all: Roboto has no U+21B5 and a missing codepoint paints nothing (gap #48), and a placeholder cannot carry a drawn glyph because the widget owns the string. |
 | the model + meter, x 360..512 | 774 | 20% | **NO** — "Opus 5 (high)" and a 48x5 track at 0% against "Server default (High) ~61 tokens". The mock reports no denominator, so the meter cannot draw; `context_bar_needs_a_denominator.e2e` exists to stop anyone inventing one. |
 | the send disc, x 1082..1101 | 247 | 6% | **partly** — see below. |
 
@@ -4976,7 +4976,7 @@ gcc 11 on the devserver compiles neither the ECS headers nor
 `settings.cpp` (no `<format>`, afterhours core). What ran: every std-only
 unit (`tests/unit/test_*.cpp` that includes only `src/ui` or `src/api`
 headers; eighteen at the tip, `test_settings_catalog` at 429 checks),
-`-fsyntax-only` of `agentcloud_client.cpp`, `disk_cache.cpp`,
+`-fsyntax-only` of `journal_client.cpp`, `disk_cache.cpp`,
 `config.cpp` and a mock-client translation unit against a one-file
 `mach-o/dyld.h` stub, and the scripts: `check_build_graph`
 (169 test rows), `check_settings_readers` (79 settings, every one read),

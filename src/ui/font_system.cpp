@@ -753,7 +753,7 @@ void apply(afterhours::ui::FontManager& manager, std::string_view family,
     state.applied_emphasis = selected_emphasis;
     invalidate_text();
     if (audit_enabled()) {
-        const char* sample = "Agentcloud Wg 0123456789";
+        const char* sample = "Hanabi Wg 0123456789";
         const float sampleSize = 13.0f * faces_of->point_scale;
         const auto regularBox =
             afterhours::measure_text(regular, sample, sampleSize, 1.0f);

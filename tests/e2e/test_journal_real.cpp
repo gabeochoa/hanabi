@@ -1,4 +1,4 @@
-// A REAL agentcloud session, end to end. Not the mock, not a fixture.
+// A REAL New session, end to end. Not the mock, not a fixture.
 //
 // WHY THIS EXISTS. "i cant see your messages to me you need to test and
 // validate that works". The defect it is named for — a live reply arriving as
@@ -10,13 +10,13 @@
 //
 // It is OPT-IN and self-skipping, so `make test` stays offline and green on a
 // machine with no proxy and no credential:
-//   * HANABI_AC_* must name a reachable orchestrator (see the makefile's `run`
+//   * HANABI_JOURNAL_* must name a reachable journal server (see the makefile's `run`
 //     recipe; the values live in .env, which is gitignored on purpose);
-//   * HANABI_AC_PROBE_SESSION must name a session to read;
-//   * HANABI_AC_PROBE_SEND=1 additionally sends ONE turn to that session.
+//   * HANABI_JOURNAL_PROBE_SESSION must name a session to read;
+//   * HANABI_JOURNAL_PROBE_SEND=1 additionally sends ONE turn to that session.
 // Missing any of those prints SKIP and exits 0.
 //
-//   make test-agentcloud-real
+//   make test-journal-real
 //
 // THE READ HALF is safe on any session: attach, page, fold, and assert that
 // the transcript contains what a session of that kind emits.
@@ -29,7 +29,7 @@
 #include <ctime>
 #include <string>
 
-#include "../../src/api/agentcloud_client.h"
+#include "../../src/api/journal_client.h"
 
 static int g_failures = 0;
 #define CHECK(cond)                                                     \
@@ -69,20 +69,20 @@ static std::string env_or_empty(const char* k) {
 }
 
 int main() {
-    std::printf("test_agentcloud_real (a live session, read + one turn)\n");
+    std::printf("test_journal_real (a live session, read + one turn)\n");
 
-    api::agentcloud::AuthConfig cfg = api::agentcloud::auth_config_from_env();
-    const std::string session = env_or_empty("HANABI_AC_PROBE_SESSION");
+    api::journal::AuthConfig cfg = api::journal::auth_config_from_env();
+    const std::string session = env_or_empty("HANABI_JOURNAL_PROBE_SESSION");
     if (!cfg.configured() || session.empty()) {
-        std::printf("  SKIP: needs HANABI_AC_* configured (%d) and "
-                    "HANABI_AC_PROBE_SESSION set (%d)\n",
+        std::printf("  SKIP: needs HANABI_JOURNAL_* configured (%d) and "
+                    "HANABI_JOURNAL_PROBE_SESSION set (%d)\n",
                     (int)cfg.configured(), (int)!session.empty());
         return 0;
     }
-    std::printf("  orchestrator=%s session=%.8s\n", cfg.host.c_str(),
+    std::printf("  journal=%s session=%.8s\n", cfg.host.c_str(),
                 session.c_str());
 
-    api::AgentcloudClient client(cfg);
+    api::JournalClient client(cfg);
 
     // ---- 1. The catalog is reachable and the credential is good -----------
     auto list = client.list_sessions();
@@ -128,8 +128,8 @@ int main() {
             CHECK(m.role == api::Role::System);
 
     // ---- 3. A live turn is the agent's answer and nothing else ------------
-    if (env_or_empty("HANABI_AC_PROBE_SEND") != "1") {
-        std::printf("  (send half skipped: set HANABI_AC_PROBE_SEND=1)\n");
+    if (env_or_empty("HANABI_JOURNAL_PROBE_SEND") != "1") {
+        std::printf("  (send half skipped: set HANABI_JOURNAL_PROBE_SEND=1)\n");
         std::printf("%s\n", g_failures ? "  FAILED" : "OK");
         return g_failures ? 1 : 0;
     }

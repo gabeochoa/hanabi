@@ -4,7 +4,7 @@
 # The sidebar also arrives folded, as the file stated it.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/dummy.settings.json HANABI_BACKEND=agentcloud HANABI_LAYOUT_FILE=tests/fixtures/layout/collapsed-layout.json
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/dummy.settings.json HANABI_BACKEND=journal HANABI_LAYOUT_FILE=tests/fixtures/layout/collapsed-layout.json
 
 wait_frames 240
 expect_layout "row(tabs(t1),tabs(t2))" 0

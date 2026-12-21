@@ -1093,7 +1093,7 @@ static void test_tab_close_others() {
     app.panes[1].requestOpenId = "t5";
 
     // The reference's rule (TabStrip.swift closeAll(except:) over
-    // AgentcloudTabModel.close): one close per eligible tab, kept-open tabs
+    // TabModel.close): one close per eligible tab, kept-open tabs
     // spared, and the selection moves ONLY when the selected tab was among
     // the closed. Here t6 is pinned and active, so it stays active; only t5
     // goes. The pane that showed t5 falls back to t5's neighbour (t6), the

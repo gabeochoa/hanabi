@@ -29,33 +29,29 @@ int main() {
     // Resolution.
     const auto none = [](const std::string&) { return false; };
     const auto yes = [](const std::string&) { return true; };
-    const std::string web = "https://agentcloud.example.com/";
-    auto t = mi::resolve("/api/attachments/view?file_id=7", web, yes);
-    CHECK(t.kind == mi::Kind::Web && t.where == "https://agentcloud.example.com/api/attachments/view?file_id=7");
-    CHECK(mi::resolve("/tmp/shot.png", web, yes).kind == mi::Kind::Local);
-    CHECK(mi::resolve("/tmp/shot.png", web, none).kind == mi::Kind::Web);
-    CHECK(mi::resolve("file:///tmp/a.png", web, none).where == "/tmp/a.png");
-    CHECK(mi::resolve("https://x.example/p.png", web, none).kind == mi::Kind::Web);
-    auto r = mi::resolve("fbobjc/Apps/x/Icon.png", web, none);
-    CHECK(r.kind == mi::Kind::Repo && r.where == "https://www.internalfb.com/code/fbsource/fbobjc/Apps/x/Icon.png");
-    CHECK(mi::resolve("", web, none).kind == mi::Kind::None);
-    CHECK(mi::resolve("data:image/png;base64,AAAA", web, none).kind == mi::Kind::None);
+    const std::string web = "https://web.example.test/";
+    auto t = mi::resolve("/api/attachments/view?file_id=7", web, "https://code.example.test/repo", yes);
+    CHECK(t.kind == mi::Kind::Web && t.where == "https://web.example.test/api/attachments/view?file_id=7");
+    CHECK(mi::resolve("/tmp/shot.png", web, "https://code.example.test/repo", yes).kind == mi::Kind::Local);
+    CHECK(mi::resolve("/tmp/shot.png", web, "https://code.example.test/repo", none).kind == mi::Kind::Web);
+    CHECK(mi::resolve("file:///tmp/a.png", web, "https://code.example.test/repo", none).where == "/tmp/a.png");
+    CHECK(mi::resolve("https://x.example/p.png", web, "https://code.example.test/repo", none).kind == mi::Kind::Web);
+    auto r = mi::resolve("apps/x/Icon.png", web, "https://code.example.test/repo", none);
+    CHECK(r.kind == mi::Kind::Repo && r.where == "https://code.example.test/repo/apps/x/Icon.png");
+    CHECK(mi::resolve("", web, "https://code.example.test/repo", none).kind == mi::Kind::None);
+    CHECK(mi::resolve("data:image/png;base64,AAAA", web, "", none).kind == mi::Kind::None);
     CHECK(mi::name(mi::Image{"  ", "u"}) == "Image");
-    // Where a web chip says it opens (D123327745: a Pixelcloud post says so).
-    CHECK(mi::host_of("https://Pxl.CL:443/abc?x") == "pxl.cl");
-    CHECK(mi::web_place("https://pxl.cl/7Hq2", web) == "Pixelcloud");
-    CHECK(mi::web_place("https://agentcloud.example.com/api/x", web) == "the web app");
+    // No deployment aliases: only the configured web base is the web app,
+    // and a repo path without a code base has no address at all.
+    CHECK(mi::resolve("apps/x/Icon.png", web, "", none).kind == mi::Kind::None);
+    CHECK(mi::host_of("https://Images.Example.Test:443/abc?x") == "images.example.test");
+    CHECK(mi::web_place("https://web.example.test/api/x", web) == "the web app");
     CHECK(mi::web_place("https://x.example/p.png", web) == "the browser");
-    CHECK(mi::web_place("https://x.example/p.png", "") == "the web app");
-    // The second web host, in the attachment shape only.
-    const std::string known = "https://agentcloud.internalmeta.com";
-    CHECK(mi::web_place("https://metamate.internalmeta.com/api/attachments/view?file_id=7", known) == "the web app");
-    CHECK(mi::web_place("https://metamate.internalmeta.com/some/other/product", known) == "the browser");
-    CHECK(mi::web_place("https://metamate.internalmeta.com/api/x", web) == "the browser");
-    CHECK(mi::chip_label(mi::Image{"shot", "u"}, mi::Kind::Web, "https://pxl.cl/7Hq2", web) ==
-          "shot \xc2\xb7 can't be shown here \xc2\xb7 open it in Pixelcloud");
+    CHECK(mi::web_place("https://x.example/p.png", "") == "the browser");
+    CHECK(mi::chip_label(mi::Image{"shot", "u"}, mi::Kind::Web, "https://images.example.test/7", web) ==
+          "shot \xc2\xb7 can't be shown here \xc2\xb7 open it in the browser");
     CHECK(mi::chip_label(mi::Image{"logo", "u"}, mi::Kind::Repo) ==
-          "logo \xc2\xb7 can't be shown here \xc2\xb7 open it in CodeHub");
+          "logo \xc2\xb7 can't be shown here \xc2\xb7 open it in the code browser");
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

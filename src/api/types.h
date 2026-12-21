@@ -32,7 +32,7 @@ enum class Role : std::uint8_t {
 // WHAT a transcript row is, as distinct from WHO authored it (Role).
 //
 // A session emits far more than four authors' worth of things. The wire's own
-// vocabulary is ~90 event types (agentcloud's `SessionEvent`), and the ones a
+// vocabulary is ~90 event types (the journal backend's `SessionEvent`), and the ones a
 // reader needs are not all speech: a skill being loaded, a node being
 // attached, a child session being spawned and settling, a delivery the
 // platform made into this session. With Role as the only axis, every one of
@@ -296,7 +296,7 @@ struct OutgoingTarget {
     bool operator==(const OutgoingTarget&) const = default;
 };
 
-// The launch tuning a NEW session is created with (agentcloud `create`'s
+// The launch tuning a NEW session is created with (the journal backend `create`'s
 // `options.llm`): the person's stored defaults for new conversations, read
 // ONCE at the moment the kickoff is requested and carried on the request --
 // the worker never reads mutable Settings. "" = no pin for that knob; a
@@ -316,7 +316,7 @@ struct LaunchTuning {
     // reserve above -- a thread born Sensitive has nothing left to add.
     bool bornSensitive = false;
     // The compaction boundary to ask for (`options.llm.autocompact_pct`):
-    // the one the person set in agentcloud (synced `autocompactPct`), so a new
+    // the one the person set on the web (synced `autocompactPct`), so a new
     // thread compacts where theirs do on the web (the reference's kt-ltvd).
     // 0 = omitted: the harness's own rule applies.
     int autocompactPct = 0;
@@ -482,7 +482,7 @@ struct Message {
     // draws a rule with that word centred in it below the message.
     //
     // A run ending is an EVENT, not a message: the backend reports it as its
-    // own row (Puffin's `runFinished`, which `AgentcloudTranscriptView`
+    // own row (Puffin's `runFinished`, which `TranscriptView`
     // renders through `runSeparator`). Modelling it as a fifth Role would have
     // forced every switch over Role — author label, bubble colour, tool
     // piling, the find index — to grow a case for something that is not an
@@ -570,7 +570,7 @@ struct SessionSummary {
     int64_t updated_at = 0;
     int64_t last_seq = 0;
     // Unix epoch seconds the session was CREATED. 0 means "unknown", which is
-    // the usual answer: the agentcloud `list` row carries no creation time,
+    // the usual answer: the journal backend `list` row carries no creation time,
     // so this is learned per session (Client::session_created_at) and kept in
     // a client-side store. Read by the sidebar's Oldest-first order only.
     int64_t created_at = 0;
@@ -626,9 +626,9 @@ struct SessionSummary {
     // the colour encodes. A single "count" could not say either.
     //
     // BOTH backends fill these. The mock counts Session::sub_agents. The
-    // agentcloud adapter folds them out of the session list itself: every
+    // journal adapter folds them out of the session list itself: every
     // child session is its own row in the `list` reply carrying a `parent`
-    // session id (the durable parent link — agentcloud spec 024, projected
+    // session id (the durable parent link — the journal backend spec 024, projected
     // into the catalog by spec 036 DEC-9), so the adapter tallies children
     // onto their parent and drops the child rows. The generic http adapter
     // reports no parentage and leaves both at 0, which renders as no column.
@@ -765,7 +765,7 @@ struct ContextUsage {
     bool stale = false;
 
     // The wider accounting the server serves on the attach
-    // (hello.state.tokens, agentcloud WireTokens, spec 081): lifetime
+    // (hello.state.tokens, the journal backend WireTokens, spec 081): lifetime
     // durable totals and their cache split, the latest settled call, the
     // latest compaction's telemetry, and the sub-agent rollup. -1 = the
     // server did not say; nothing here is estimated.
@@ -982,12 +982,12 @@ struct AskAnswer {
 };
 
 // A full session: summary + ordered transcript.
-// A mid-session tuning change (agentcloud spec 115, `patch_session_options`):
+// A mid-session tuning change (the journal backend spec 115, `patch_session_options`):
 // RFC 7386 per knob -- an unset outer optional leaves the knob untouched, an
 // inner nullopt sends `null` (unset the session's pin, the outer layers apply
 // again), a value sets it. v1 carries the `llm` concern: model and effort.
-// The deployment's model menu (agentcloud `models` control command): one row
-// per harness this orchestrator hosts, each with the models it serves the
+// The deployment's model menu (the journal backend `models` control command): one row
+// per harness this journal server hosts, each with the models it serves the
 // caller -- key, display name, the deployment default marker, the model's
 // own effort menu (supported values weakest first, and the default). Advisory
 // advertisement for pickers; the create/spawn gates and the gateway remain
@@ -1019,11 +1019,11 @@ struct ModelMenu {
     bool operator==(const ModelMenu&) const = default;
 };
 
-// The compaction a session OWES (agentcloud WireState.pending_compaction,
+// The compaction a session OWES (the journal backend WireState.pending_compaction,
 // spec 314): the request no boundary has taken up yet. At most one -- a fresh
 // request replaces it -- so this is a slot, not a queue. Present on the
 // attach so a late-attaching client renders it without journal replay.
-// This subscription's access to the session (agentcloud `hello.access`,
+// This subscription's access to the session (the journal backend `hello.access`,
 // SessionAccessLevel none|read|write|owner; additive and optional -- an old
 // server omits it). Unknown is NOT read-only: the reference's
 // `isReadOnly` is `access != nil && !allowsWrite`, fail-open, and the server

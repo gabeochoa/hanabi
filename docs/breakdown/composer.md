@@ -5,7 +5,7 @@
 **Already built:** 5 of 13 fully, 1 partially. (Originally reported as 7; two
 were corrected on review — see items 4 and 7.)
 1. Draft persistence (per-session auto-save on keystroke) — `src/ecs/main_pane_system.h` lines 2844–2849, `src/ecs/composer_system.h` lines 42–56
-2. Sending (reply via HTTP or streaming) — `src/api/agentcloud_client.cpp` line 812 (`send_message_streaming`), routed in `main_pane_system.h` lines 2913–2917
+2. Sending (reply via HTTP or streaming) — `src/api/journal_client.cpp` line 812 (`send_message_streaming`), routed in `main_pane_system.h` lines 2913–2917
 3. Enter-to-send — `main_pane_system.h` lines 3104–3151 (HasTextInputListener)
 4. Token context meter — DONE. `main_pane_system.h` draws the figure and, when
    a denominator exists, a proportion bar. The numerator is
@@ -211,8 +211,8 @@ The whole of what this repo knows about skills:
 - That is the entire list. `grep -rni skill src/` returns that field, its config
   key, and nothing else.
 
-What the agentcloud adapter is told about a session, in full
-(`src/api/agentcloud_client.cpp`):
+What the journal adapter is told about a session, in full
+(`src/api/journal_client.cpp`):
 
 - `hello.state` — title, running, `status{state, subject, headline, attention,
   updated_seq}`, `tokens{occupancy, budget}`. No skills.
@@ -332,7 +332,7 @@ None of these gaps are blocked on the UI library. The text input widget is after
 **Data-layer dependencies:**
 - Model picker: requires backend to emit model list + effort levels.
 - Skills chip: **BLOCKED** — requires backend to emit skill names in tool
-  metadata, and it does not. Verified against `src/api/` and the agentcloud
+  metadata, and it does not. Verified against `src/api/` and the journal backend
   adapter, not inferred; the evidence is in Gap 6.
 
 The line that used to sit here — "both are likely already available (puffin has

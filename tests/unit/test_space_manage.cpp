@@ -64,7 +64,7 @@ int main() {
 
     // Writes: variables, the role mutation's own argument names, a cleared icon is null.
     CHECK(vars_of(sm::rename("1", "New").body)["data"]["name"] == "New");
-    CHECK(vars_of(sm::rename("1", "New").body)["data"]["surface"] == "agentcloud");
+    CHECK(vars_of(sm::rename("1", "New").body)["data"]["surface"] == "journal");
     CHECK(vars_of(sm::set_emoji("1", "").body)["data"]["emoji"].is_null());
     const json role = vars_of(sm::set_role("1", "2", true).body)["data"];
     CHECK(role["project_id"] == "1" && role["member_id"] == "2" && role["role"] == "ADMIN" &&
