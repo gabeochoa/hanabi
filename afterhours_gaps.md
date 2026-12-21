@@ -274,7 +274,7 @@ exact knob needed here (e.g. configurable font-atlas dimensions, a texture-cache
 eviction hook) and work around in app code (e.g. our own image-cache eviction for
 textures we own). Placeholder until measured.
 
-**Hanabi reference.** Hanabi-owned performance finding: `src/util/texture_budget.h` (`kDefaultMaxEntries <= hanabi::gpu::kMaxLiveTextures`) — hanabi now has an app-owned texture-cache policy bounded by bytes and sampler-pool capacity. `src/gpu_mem.mm::hanabi_metal_allocated_bytes` — GPU memory is measured through the Metal device rather than inferred from malloc. Tests: `tests/unit/test_texture_budget.cpp::test_the_budget_bounds_what_the_device_holds` — unit coverage for the texture byte budget and entry cap. Measurement/gate: `docs/perf/MEMORY.md` (`The GPU half is no longer blind`) — current memory audit and GPU/RSS attribution.
+**Hanabi reference.** Hanabi-owned performance finding: `src/util/texture_budget.h` (`kMaxInlineTextures`) — hanabi now has an app-owned texture-cache policy bounded by bytes and sampler-pool capacity. `src/gpu_mem.mm::hanabi_metal_allocated_bytes` — GPU memory is measured through the Metal device rather than inferred from malloc. Tests: `tests/unit/test_texture_budget.cpp::test_the_budget_bounds_what_the_device_holds` — unit coverage for the texture byte budget and entry cap. Measurement/gate: `docs/perf/MEMORY.md` (`The GPU half is no longer blind`) — current memory audit and GPU/RSS attribution.
 
 
 
@@ -15641,3 +15641,21 @@ CLASS: PLATFORM / FOOTGUN
 **Cost of the workaround.** A probe in the app that finds widgets by debug name, so a rename upstream returns silence rather than a build failure. #644 is why it exists.
 
 CLASS: TESTING / MISSING
+
+<a id="gap-672"></a>
+
+### #672 — a blurred label is two GPU images, and neither text cache bounds what one frame holds
+
+**Priority: P0.** This exhausted Sokol's pools in a real window, with images a few dozen pixels wide, and the consumer's only safe answer today is to stop using the feature.
+
+**Class:** GRAPHICS / WRONG (cc889090. `plugins/ui/text_effects.h:558` trims its cache to 64 lines or 32 MB, but an entry carries up to four layers -- a blurred shadow alone is a mask and a blur -- and `retire` at :548 only parks an evicted handle in a list that `begin_frame` at :832 releases at the next render pass. Nothing bounds that list, and nothing asks how many image, view or sampler slots exist: the backend sets images and samplers to 256 at `backends/sokol/backend.h:450` and :456 and leaves views at Sokol's 256. The stroke cache is worse in the plain sense. `text_stroke.h:349` retires past 32 entries and :255 defines the `begin_frame` that would clear them, but no caller exists in the tree -- both renderers call `text_effect::begin_frame()` (`rendering.h:2523`, `render_primitives.h:1048`) and neither calls the stroke's, so every stroked line a process ever evicts keeps its handles for the life of the process.)
+
+**What happens.** Hanabi put a 0.75 sigma canvas halo under bare metadata -- stamps, run sentences, node and delivery rows -- and a Multiplex over lava ran the pools dry, `sg_make_image` failing on small label-sized images while scrolling minted new labels. The reproduction is six cells of distinct one-line metadata: 124 distinct blurred lines in a drawn frame, 567 `VIEW_POOL_EXHAUSTED` reports over a short scrolling run, every failed texture between 61 and 109 pixels wide. A view simply happens to run out first in that process, because a render target carries more views than images; in the real window the image pool said it first. The cache cap doesn't save anyone either way. Sixty-four lines of mask plus blur is 128 slots before the app's own textures, and a frame showing more distinct lines than the cache holds keeps every evicted pair alive until the next pass, so what bounds a frame is the content, not the cache. Raising the pool sizes only moves the pane count at which a window breaks.
+
+**What was wanted.** Handles in the budget, not just lines and bytes. The rasterizer should know the pool sizes it was set up with, reserve room for the app, and fall back to plain copies for a line when a frame has spent its allowance -- a label losing its blur is a picture; a label losing its image is a failure the app can't see coming. Eviction also needs to be able to free what the current pass hasn't queued, or the allowance has to count retired handles as spent, which is the honest version of the same rule. `text_effect::begin_frame` should release the stroke cache's retired list beside its own, since both renderers already call it. Stroke, effects and any later raster want one shared allowance rather than three caches that can't see each other, and a stats call for live and retired handles would let a consumer gate this without reading Sokol's log.
+
+**Hanabi reference.** `src/ecs/text_halo.h` draws the halo as a hard canvas copy from the shared font atlas, `scripts/check_text_raster.py` keeps blurred shadows, strokes and text effects out of the app, and `src/util/gpu_mem.h` adds up every image the app can still hold and asserts the sum fits the pools. `scripts/windowed_smoke_gate.sh` fails on any pool exhaustion or failed `sg_make_*` across its scrolling and folds.
+
+**Cost of the workaround.** The reference's soft halo is gone. The ink still reads, because Hanabi already moved it until it cleared a contrast bar over the backdrop's extremes, but a consumer whose design actually needs blurred or outlined type has no version of this workaround -- they'd be rationing decoration by pane count and hoping the retired list stays small.
+
+CLASS: GRAPHICS / WRONG

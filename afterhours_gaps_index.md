@@ -4,8 +4,8 @@
 
 Hanabi mirrors an existing client, called the reference throughout these
 files. The shell is built — cards, tabs, backdrop, settings — so what's left
-isn't layout. Two of the items below blanked or aborted a real window on
-2026-12-20, which is why they now come before the things the library can't
+isn't layout. Three of the items below blanked, aborted or exhausted a real window on
+2026-12-20 and 2026-12-21, which is why they now come before the things the library can't
 draw, each one visible in a side-by-side capture. This section is the whole ask; you
 shouldn't need the rest of the index to work from it. Every claim here was
 re-read in `vendor/afterhours` at `cc889090`, and the linked entry carries
@@ -35,7 +35,18 @@ the file and line evidence plus what Hanabi does instead.
    `sokol_frame_cb`, with a count, since every consumer who draws in a live
    resize has this crash waiting.
 
-3. **Colour emoji — [#627](afterhours_gaps.md#gap-627).** *Needs:* an emoji
+3. **A blurred label can spend Sokol's whole image pool —
+   [#672](afterhours_gaps.md#gap-672). P0.** *Needs:* bare metadata over a
+   backdrop in a Multiplex, scrolling. *Why not:* every distinct line with a
+   blurred shadow becomes a mask and a blur, the cache holds 64 lines beside
+   an unbounded retired list that only drains next pass, and the stroke
+   cache's retired textures have no caller to drain them at all. *Today:* the
+   halo is a hard canvas copy from the shared atlas, and a checker keeps
+   rasterised text out of the app. *Ask:* one handle allowance shared by the
+   text caches, retired handles counted as spent, a plain-copy fallback when
+   a frame runs out, and the stroke retirement actually called.
+
+4. **Colour emoji — [#627](afterhours_gaps.md#gap-627).** *Needs:* an emoji
    a person typed, drawn in colour, in messages, names and icons. *Why
    not:* outline fallback and the replacement glyph both work now, but
    loading goes through stb_truetype and a single R8 atlas, so there's no
@@ -47,7 +58,7 @@ the file and line evidence plus what Hanabi does instead.
    rasterises what the loaded faces lack. This is first because it's the
    only item where the screen shows different information.
 
-4. **User fragment shaders and their uniforms —
+5. **User fragment shaders and their uniforms —
    [#616](afterhours_gaps.md#gap-616),
    [#617](afterhours_gaps.md#gap-617).** *Needs:* the window backdrop as a
    fragment program, plus an in-app editor where a person writes one.
@@ -62,7 +73,7 @@ the file and line evidence plus what Hanabi does instead.
    vertex stage, the compiler's message on failure, and a uniform block as
    bytes.
 
-5. **Backdrop blur behind translucent cards —
+6. **Backdrop blur behind translucent cards —
    [#628](afterhours_gaps.md#gap-628).** *Needs:* glass — the backdrop
    blurred where a card, popover or composer capsule covers it, radius 1 to
    40. *Why not:* `BlurPass` exists and its kernel is fine, but a windowed
@@ -73,7 +84,7 @@ the file and line evidence plus what Hanabi does instead.
    which is the only party that knows the layer order and the clip; failing
    that, a readable windowed frame and the radius clamp lifted.
 
-6. **Corners: clip, curve and radius per corner —
+7. **Corners: clip, curve and radius per corner —
    [#630](afterhours_gaps.md#gap-630),
    [#631](afterhours_gaps.md#gap-631).** *Needs:* content clipped to a
    card's 13pt continuous corner, and a flush tab that's 13 on the outside
@@ -86,7 +97,7 @@ the file and line evidence plus what Hanabi does instead.
    `CornerRadii{tl, tr, br, bl}`, and a continuous-curve option in the
    geometry fills, borders and shadows already share.
 
-7. **A second window — [#620](afterhours_gaps.md#gap-620).** *Needs:* a tab
+8. **A second window — [#620](afterhours_gaps.md#gap-620).** *Needs:* a tab
    torn off into its own window, and tabs dragged between windows. *Why
    not:* one `sapp` window, process-global size, DPI, fontstash context and
    frame callbacks, and one entity collection and `UIContext` above it.
@@ -101,7 +112,7 @@ the file and line evidence plus what Hanabi does instead.
    landed while the drag destination didn't — bare paths, no point, no
    hover, no types, so the app still writes AppKit's half itself.
 
-8. **Gaussian shadows — [#629](afterhours_gaps.md#gap-629).** *Needs:* the
+9. **Gaussian shadows — [#629](afterhours_gaps.md#gap-629).** *Needs:* the
    reference's shadow tokens passed through as numbers: blur 11 at 32% for
    a card, out to blur 70 for a hover plate. *Why not:* `with_soft_shadow`
    draws three to eight flat rectangles whose total spread is the number
@@ -111,7 +122,7 @@ the file and line evidence plus what Hanabi does instead.
    *Ask:* `Shadow{offset, blur_sigma, spread, color}`, cached as an alpha
    texture the way text effects already are.
 
-9. **Controls and shapes the presets can't reach —
+10. **Controls and shapes the presets can't reach —
    [#632](afterhours_gaps.md#gap-632),
    [#633](afterhours_gaps.md#gap-633),
    [#634](afterhours_gaps.md#gap-634), [#664](afterhours_gaps.md#gap-664).** *Needs:* a 38x24 switch, segmented rows that wrap, a concave
@@ -125,7 +136,7 @@ the file and line evidence plus what Hanabi does instead.
    config, `Path` with filled and stroked (dashed) verbs plus render
    commands, and `with_hit_expand`.
 
-10. **Per-frame allocations — [#622](afterhours_gaps.md#gap-622), with [#613](afterhours_gaps.md#gap-613)
+11. **Per-frame allocations — [#622](afterhours_gaps.md#gap-622), with [#613](afterhours_gaps.md#gap-613)
    still live under it.** *Needs:* an idle frame that doesn't allocate for
    every label. *Why not:* `contains_arabic` heap-decodes a label to learn
    it isn't Arabic, `build_tab_order` builds a `std::set` of the whole tree
@@ -135,7 +146,7 @@ the file and line evidence plus what Hanabi does instead.
    ceilings. *Ask:* an in-place byte scan, a frame stamp instead of a set,
    and an early return when the pseudo-locale mode is `None`.
 
-11. **Small correctness items, most of them a condition — [#619](afterhours_gaps.md#gap-619),
+12. **Small correctness items, most of them a condition — [#619](afterhours_gaps.md#gap-619),
    [#626](afterhours_gaps.md#gap-626).** A styled label's self-clip drops a
    whole line whose bottom falls half a pixel past its box, where clipping
    would have shaved a pixel; Hanabi's prose sites are safe now and every
@@ -151,7 +162,7 @@ the file and line evidence plus what Hanabi does instead.
    belongs, and [#668](afterhours_gaps.md#gap-668) rebuilds mips for a
    texture that only magnifies, sixty times a second.
 
-12. **Input and the harness can't see the real window —
+13. **Input and the harness can't see the real window —
     [#655](afterhours_gaps.md#gap-655),
     [#656](afterhours_gaps.md#gap-656),
     [#666](afterhours_gaps.md#gap-666),
@@ -204,10 +215,10 @@ that do not exist, and `make source-checks` runs it.
 
 | | |
 |---|---|
-| Numbered headings parsed by the reference checker | **344** (288 through #615, then #616–#671; the number 604 is unused) |
-| Distinct numeric gap numbers | **339** (283 through #615, then #616–#671; several numbers are used twice, #31 three times - §5) |
+| Numbered headings parsed by the reference checker | **345** (288 through #615, then #616–#672; the number 604 is unused) |
+| Distinct numeric gap numbers | **340** (283 through #615, then #616–#672; several numbers are used twice, #31 three times - §5) |
 | Plus the `AN-8`…`AN-12` animation sub-series | **5** |
-| **Rows in the triage table (§6)** | **342** rows, **342** unique identifiers - includes index-only ids with no detailed entry |
+| **Rows in the triage table (§6)** | **343** rows, **343** unique identifiers - includes index-only ids with no detailed entry |
 | Standalone live asks | not recounted; see §6 verdicts |
 | **Live with NO app-side workaround** (status pass 2026-10-02) | **6** — #36 #54 #92 #155 #212 #336, each judged not app-fixable (migration risk / library seam / vendor renderer / library-level); every other live row's status now names what Hanabi does instead (app workaround, proof patch, negative result, or perf finding) |
 | Live but subsumed into a family canonical | **56** (§3) |
@@ -1139,6 +1150,7 @@ correction narrows them rather than closing them.
 | 669 | `draw_rectangle_rounded` takes a fraction where a radius belongs, so a capsule is 1 and a 6pt corner is inline arithmetic | GRAPHICS / FOOTGUN | LOW | XS | live - comments explaining constants |
 | 670 | The canvas doesn't take the first press, so returning from another app spends a click on activation | PLATFORM / FOOTGUN | MED | XS | live - one method in a category on sokol's view |
 | 671 | A script can't name the caret, the end of a selection it's on, or a byte to click in a field | TESTING / MISSING | MED | S | live - app caret probe reading draw calls |
+| 672 | A blurred label is two GPU images and neither text cache bounds one frame: retired effect handles wait for the next pass, stroke handles wait forever | GRAPHICS / WRONG | CRIT | S | live - P0; app halo is a hard canvas copy and a checker bans rasterised text |
 | 550–559 | Session-lifecycle audit: no new framework gaps; existing #112/#458 and #326/#420 apply | NOT A GAP | — | — | unassigned |
 ---
 

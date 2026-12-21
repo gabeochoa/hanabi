@@ -5226,9 +5226,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return metadata_ink(theme::roles().stamp, glyph);
     }
     static ComponentConfig haloed(ComponentConfig cfg) {
-        if (backdrop_drawing())
-            cfg = cfg.with_text_shadow(afterhours::ui::TextShadow::blurred(
-                theme::canvas(), hanabi::transcript::kHaloRadius, 0.0f, 0.0f));
+        if (backdrop_drawing()) cfg = with_metadata_halo(cfg);
         return cfg;
     }
     static void numeric_row(UIContext<InputAction>& ctx, Entity& parent,

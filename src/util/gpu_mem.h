@@ -68,44 +68,58 @@ namespace hanabi::gpu {
 // THE OTHER GPU LIMIT, and it is not bytes.
 //
 // sokol allocates every GPU object out of FIXED-SIZE pools, sized in sg_desc
-// at sg_setup. afterhours calls sg_setup with a default-constructed sg_desc
-// (backends/sokol/backend.h) and exposes no hook, so a consumer gets the
-// library defaults and cannot raise them: afterhours_gaps.md #210.
+// at sg_setup. The pin sizes images and samplers at 256 apiece
+// (backends/sokol/backend.h, apply_pool_sizes) and leaves views at sokol's
+// own 256, so no pool is the small one any more -- which only means a leak
+// takes longer to say so. The counts this file carried before (128/64, a
+// sampler nobody checked) described a pin that no longer exists;
+// afterhours_gaps.md #210 records that one.
 //
-//     images 128 | samplers 64 | views 256 | pipelines 64 | shaders 32
+// WHAT BOUNDS HANABI, counted rather than hoped for. Every path in the app
+// that can make a Sokol image is in this table, and the sum is the point:
+// each cache below once looked bounded beside its own comment while nothing
+// anywhere added them up.
 //
-// afterhours' load_texture makes ONE OF EACH of image, view and sampler per
-// texture, so the SAMPLER pool is the binding constraint at 64 -- half the
-// image pool.
+//   inline images    32, plus the one being loaded before its eviction runs
+//                    (util/texture_budget.h; photos, artifacts, markdown
+//                    images and attachment thumbs all share this cache)
+//   backdrop fields  12 palettes, each with a retired texture beside the
+//                    live one for a frame (ecs/shell_chrome.h)
+//   singletons       3: the icon atlas, the link globe, the zoom snapshot
+//   text             0. A halo is a canvas copy out of the shared font
+//                    atlas, never a raster (ecs/text_halo.h, #672)
+//   the library      the font atlas, the headless render target and its
+//                    replacement during a resize, a white 1x1 and the
+//                    sampler cache -- well inside the reserve below
 //
-// MEASURED, on this machine, in a process that has done exactly what hanabi's
-// launch does (graphics::init at 1180x949 plus Preload's four font faces):
-// loading textures in a loop, the sampler pool ran out after 61 and the image
-// pool after 124. So three sampler slots are already spoken for before the app
-// draws anything, and 61 is the real ceiling on textures hanabi may hold at
-// once.
-//
-// WHAT EXHAUSTION LOOKS LIKE, which is the part that makes this dangerous:
-// load_texture_from_pixels checks the image and the view and NOT the sampler.
-// Past the 61st texture it returns a TextureType with a valid image, a valid
-// view, sampler_id == 0 and the file's real width and height -- so every
-// "did this load?" test in the app says yes and the thing cannot be sampled.
-// Past the 124th the image fails too and the load reports itself honestly.
-// Sixty-odd textures of silent wrongness sit between those two points.
-inline constexpr std::size_t kSokolSamplerPool = 64;
-inline constexpr std::size_t kSokolImagePool = 128;
+// Native Metal captures (resize_drive.mm) aren't Sokol objects and don't
+// belong here. Neither does anything the app never calls: BlurPass, render
+// textures of its own, framebuffers. scripts/check_text_raster.py keeps the
+// text row at zero, because that's the row that exhausted the pool in a
+// real window -- 567 exhaustions in the reproduction, every one of them a
+// label between 61 and 109 pixels wide.
+inline constexpr std::size_t kSokolSamplerPool = 256;
+inline constexpr std::size_t kSokolImagePool = 256;
+inline constexpr std::size_t kSokolViewPool = 256;
 
-// Sampler slots NOT available to a texture cache: the three sokol/fontstash
-// take before the app starts, plus headroom for the icon atlas, any font
-// atlas page fontstash adds as glyphs are rasterised, and an offscreen render
-// target's own sampler. Deliberately generous -- the cost of reserving too
-// many is a smaller image cache, and the cost of reserving too few is an
-// image that silently does not draw.
-inline constexpr std::size_t kReservedSamplers = 16;
+inline constexpr std::size_t kMaxInlineTextures = 32;
+inline constexpr std::size_t kMaxBackdropFields = 12;
+inline constexpr std::size_t kSingletonTextures = 3;
+inline constexpr std::size_t kLibraryPoolReserve = 16;
 
-// The most textures anything in hanabi may hold at once.
-inline constexpr std::size_t kMaxLiveTextures =
-    kSokolSamplerPool - kReservedSamplers;
+// One texture is one image, one view and one sampler, so one total answers
+// for all three pools. The reserve is deliberately larger than the library
+// objects anyone can name: a render target carries more views than images,
+// and the point of the number is that nobody has to recount it exactly.
+inline constexpr std::size_t kWorstCasePoolSlots =
+    (kMaxInlineTextures + 1) + 2 * kMaxBackdropFields + kSingletonTextures +
+    kLibraryPoolReserve;
+
+static_assert(kWorstCasePoolSlots < kSokolImagePool &&
+                  kWorstCasePoolSlots < kSokolViewPool &&
+                  kWorstCasePoolSlots < kSokolSamplerPool,
+              "hanabi's texture caches don't fit Sokol's pools together -- "
+              "see the table in util/gpu_mem.h and afterhours_gaps.md #672");
 
 // Resident bytes for one RGBA8 texture as afterhours actually uploads it:
 // the base level plus every mip level down to 1x1. Each level halves both

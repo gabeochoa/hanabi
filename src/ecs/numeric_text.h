@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../ui/transcript_metrics.h"
+#include "text_halo.h"
 #include "ui_imports.h"
 
 namespace ecs::numeric_text {
@@ -138,9 +139,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
         else
             cfg.with_font_size(run_px(false, pt, zoomed));
         if (layer >= 0) cfg.with_render_layer(layer);
-        if (halo)
-            cfg.with_text_shadow(afterhours::ui::TextShadow::blurred(
-                theme::canvas(), hanabi::transcript::kHaloRadius, 0.0f, 0.0f));
+        if (halo) cfg = with_metadata_halo(cfg);
         div(ctx, mk(parent, static_cast<afterhours::EntityID>(i + 1)), cfg);
     }
 }
