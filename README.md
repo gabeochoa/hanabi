@@ -115,6 +115,7 @@ zig build test         # unit + e2e + perf, the scripted-UI suite, every gate,
 zig build --help       # every step, with what it does
 scripts/build_sanitized.py  # ASan+UBSan app and harness (docs/SANITIZERS.md)
 scripts/tab_fuzz.py    # randomized tab moves against the harness, by seed
+scripts/interactive_soak_gate.py  # the pre-push ASan+UBSan soak at real scale
 ```
 
 Every step's outputs land under `output/` at the paths the scripts read

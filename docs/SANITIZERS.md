@@ -93,3 +93,36 @@ same starting layout makes the same choices.
   of the panes.
 - The composer's per-pane memory was fixed at 32 panes, and nothing caps
   the document there.
+
+## The interactive soak
+
+```bash
+scripts/interactive_soak_gate.py
+scripts/interactive_soak_gate.py --threads 40 --arms-only   # while developing
+```
+
+This is the gate a push goes through, after `zig build gate`. Two arms start
+from the reference's measured layout shape at the measured catalog's scale,
+with its cached search digests beside them, one with the sidebar collapsed
+and one expanded. Each arm cycles Settings, drags the window and every
+divider continuously, folds the sidebar, drags and scrolls tabs, types in
+the inputs it can reach, drops files, walks every theme and backdrop, then
+opens every thread and special tab, switches through all of them rendering
+real frames, and closes everything down to zero. The click sweep's scenes
+run beside them under the same sanitizers, so every reachable button and
+filter is clicked in the same run.
+
+Quarantine is off on purpose. It kept a stale transcript readable long
+enough to hide the Settings-close crash in most runs; with it off, freed
+memory gets reused the way the shipping allocator reuses it, and the gate's
+memory comparison means something again. Resident memory at zero tabs has
+to come back near the baseline taken after the index finished reading, and
+a single absurd allocation stops the run with its size and caller
+(`HANABI_ALLOC_TRAP_BYTES`, in `src/util/prof.h`) instead of leaving a
+`bad_alloc` nobody can tell from exhaustion.
+
+The harness commands live in `src/ecs/soak_commands.h`, because only the
+harness knows where a tab or an input is this frame. `zig build
+interactive-soak-gate` is the same gate as a step; run it through
+`scripts/build_sanitized.py`, since the script refuses a harness that is
+not sanitized.

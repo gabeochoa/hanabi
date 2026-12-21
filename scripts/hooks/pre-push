@@ -2,9 +2,10 @@
 # Pre-push gate. Installed by `zig build install-hooks` (never active just by being
 # in the repo — a hook has to be copied into the hooks dir to run).
 #
-# Runs `zig build gate`: the test suites and the screenshot baselines. It takes
-# several minutes, because it captures and compares 30 screens. To push without
-# it once:
+# Runs `zig build gate`, then the interactive soak under ASan+UBSan at the
+# measured layout and catalog scale. The soak is separate because it needs
+# a sanitized harness, and it is not optional: a used app is where the
+# crashes live. To push without either once:
 #
 #     git push --no-verify
 #
@@ -12,8 +13,8 @@
 set -u
 
 ROOT="$(git rev-parse --show-toplevel)"
-echo "pre-push: running 'zig build gate' in $ROOT (this takes a few minutes)"
-if (cd "$ROOT" && zig build gate); then
+echo "pre-push: running 'zig build gate' and the interactive soak in $ROOT"
+if (cd "$ROOT" && zig build gate && python3 scripts/interactive_soak_gate.py); then
     exit 0
 fi
 echo "pre-push: the gate failed, so the push is stopped." >&2
