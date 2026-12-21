@@ -51,6 +51,10 @@ struct LineDrawState : public afterhours::BaseComponent {
     // The runs and face the label drew, where it drew styled text: an
     // underline re-derived from plain text can't price bold or a globe.
     std::vector<afterhours::ui::TextSpan> spans;
+    // The same runs with a face and size each, where the line host drew
+    // them. Find, selection and links read this layout rather than
+    // re-deriving a plainer one that breaks in different places.
+    std::vector<hanabi::run_text::Run> runs;
     std::string face;
     float line_h = 0.0f;
     // The size at build time: a message side's scale is gone by the time

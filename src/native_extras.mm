@@ -14,6 +14,7 @@
 #import <Carbon/Carbon.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include "ui/screen_capture.h"
+#include "ui/font_plan.h"
 #include "global_hotkeys.h"   // RegisterEventHotKey, kVK_ANSI_N, event handler
 #import <CoreText/CoreText.h>
 #import <CoreSpotlight/CoreSpotlight.h>          // CSSearchableIndex/Item (bundled Spotlight)
@@ -23,6 +24,7 @@
 #include <branding.h>
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <atomic>
 #include <cstdint>
 #include <ctime>
@@ -2415,68 +2417,391 @@ void native_open_url(const char* url) {
     [[NSWorkspace sharedWorkspace] openURL:u];
 }
 
-static NSString* native_font_path(NSString* postscript_name,
-                                  float* point_scale) {
-    NSFont* font = [NSFont fontWithName:postscript_name size:13.0];
-    if (font == nil) return nil;
-    if (point_scale != nullptr)
-        *point_scale = static_cast<float>(
-            (font.ascender - font.descender + font.leading) / font.pointSize);
-    CTFontRef ct = (__bridge CTFontRef)font;
-    CFURLRef value = (CFURLRef)CTFontCopyAttribute(ct, kCTFontURLAttribute);
-    if (value == nullptr) return nil;
-    NSString* path = [(__bridge NSURL*)value path];
-    NSString* result = path.length > 0 &&
-            [[NSFileManager defaultManager] isReadableFileAtPath:path]
-        ? [path copy]
-        : nil;
-    CFRelease(value);
-    return result;
+// ===========================================================================
+// 9. The faces this Mac has
+// ===========================================================================
+// CoreText is asked, rather than the filesystem guessed at, because a face
+// it can't name is a face a reader doesn't have. Three kinds of ask cover
+// the catalog. The chrome and platform families go by PostScript name, the
+// way the reference names its weights. The code families come from the
+// font manager's own member list, because their style names differ in
+// spelling between vendors and a guessed name that misses reads as a
+// family nobody installed. The system designs come from descriptors, since
+// the serif, rounded and monospaced faces have no public names at all.
+//
+// Every face is asked for at 13pt. That isn't arbitrary for the variable
+// ones: CoreText resolves optical size and tracking against the size it
+// was given, and 13 is the prose size those faces mostly draw. The
+// rasteriser holds one set of outlines per face, so it holds the ones the
+// common case wears rather than a display cut.
+
+namespace {
+
+struct NativeFontEntry {
+    NativeFontFace face{};
+    NSFont* font = nil;  // retained for the process; the registry is static
+    int weight_class = 0;
+};
+
+int native_font_weight_class(const char* weight) {
+    const std::string_view w(weight);
+    if (w.starts_with("light")) return 300;
+    if (w.starts_with("medium")) return 500;
+    if (w.starts_with("semibold")) return 600;
+    if (w.starts_with("bold")) return 700;
+    return 400;
 }
 
-static void native_font_add(std::vector<NativeFontFace>& out,
-                            const char* family, const char* label,
-                            const char* weight, NSString* postscript_name) {
-    float point_scale = 1.0f;
-    NSString* path = native_font_path(postscript_name, &point_scale);
-    if (path == nil) return;
-    NativeFontFace face{};
-    std::snprintf(face.family, sizeof(face.family), "%s", family);
-    std::snprintf(face.label, sizeof(face.label), "%s", label);
-    std::snprintf(face.weight, sizeof(face.weight), "%s", weight);
-    std::snprintf(face.path, sizeof(face.path), "%s", path.UTF8String);
-    face.point_scale = point_scale;
-    out.push_back(face);
+bool native_font_has_table(NSFont* font, std::uint32_t tag) {
+    CFDataRef data = CTFontCopyTable((__bridge CTFontRef)font, tag,
+                                     kCTFontTableOptionNoOptions);
+    if (data == nullptr) return false;
+    CFRelease(data);
+    return true;
 }
+
+std::uint32_t native_font_tag(const char* tag) {
+    std::uint32_t value = 0;
+    for (int i = 0; i < 4; ++i)
+        value = (value << 8) | static_cast<unsigned char>(tag[i]);
+    return value;
+}
+
+// Add one face, unless the family already carries that weight or CoreText
+// answered with a face the family already has under another weight. The
+// second check is what keeps the serif honest: it has no light, and asking
+// for one returns its regular, which would otherwise register as a real
+// light face that draws regular.
+void native_font_add_font(std::vector<NativeFontEntry>& out, const char* family,
+                          const char* label, const char* weight, NSFont* font) {
+    if (font == nil) return;
+    CTFontRef ct = (__bridge CTFontRef)font;
+    if (CTFontGetGlyphCount(ct) <= 0) return;
+    NSString* postscript = font.fontName;
+    for (const NativeFontEntry& entry : out) {
+        if (std::strcmp(entry.face.family, family) != 0) continue;
+        if (std::strcmp(entry.face.weight, weight) == 0) return;
+        if (postscript.length > 0 &&
+            std::strcmp(entry.face.postscript, postscript.UTF8String) == 0)
+            return;
+    }
+    NSString* path = nil;
+    if (CFURLRef value = (CFURLRef)CTFontCopyAttribute(ct, kCTFontURLAttribute)) {
+        NSString* named = [(__bridge NSURL*)value path];
+        if (named.length > 0 &&
+            [[NSFileManager defaultManager] isReadableFileAtPath:named])
+            path = [named copy];
+        CFRelease(value);
+    }
+    const bool variable = native_font_has_table(font, native_font_tag("fvar"));
+    // A variable CFF face outlines in cubics, which the glyf table built
+    // below can't hold. Nothing in the catalog is one today; if a machine
+    // has one, it isn't offered rather than offered broken.
+    if (variable && (native_font_has_table(font, native_font_tag("CFF ")) ||
+                     native_font_has_table(font, native_font_tag("CFF2")))) {
+        [path release];
+        return;
+    }
+    // A collection is the case a Mac actually ships, but any container the
+    // rasteriser can't open at offset zero belongs on the same path.
+    NSString* lower = path.lowercaseString;
+    const bool standalone =
+        path != nil && path.length < 1024 &&
+        ([lower hasSuffix:@".ttf"] || [lower hasSuffix:@".otf"]);
+    NativeFontEntry entry;
+    std::snprintf(entry.face.family, sizeof(entry.face.family), "%s", family);
+    std::snprintf(entry.face.label, sizeof(entry.face.label), "%s", label);
+    std::snprintf(entry.face.weight, sizeof(entry.face.weight), "%s", weight);
+    if (path != nil)
+        std::snprintf(entry.face.path, sizeof(entry.face.path), "%s", path.UTF8String);
+    if (postscript != nil)
+        std::snprintf(entry.face.postscript, sizeof(entry.face.postscript), "%s",
+                      postscript.UTF8String);
+    // Leading stays out. Fontstash sizes by the hhea ascender and
+    // descender, so counting Monaco's leading here would draw it larger
+    // than the size anyone asked for.
+    entry.face.point_scale =
+        static_cast<float>((font.ascender - font.descender) / font.pointSize);
+    entry.face.from_data = (!standalone || variable) ? 1 : 0;
+    entry.font = [font retain];
+    entry.weight_class = native_font_weight_class(weight);
+    out.push_back(entry);
+    [path release];
+}
+
+void native_font_add(std::vector<NativeFontEntry>& out, const char* family,
+                     const char* label, const char* weight,
+                     NSString* postscript_name) {
+    native_font_add_font(out, family, label, weight,
+                         [NSFont fontWithName:postscript_name size:13.0]);
+}
+
+// The weight hanabi calls a style, or nullptr for a style it doesn't offer
+// (thin, black, condensed cuts, ligature-only oddities). Spelling varies
+// -- "SemiBold", "Semibold", "Bold Italic" -- so the comparison drops
+// case and punctuation instead of listing every vendor's habits.
+const char* native_font_weight_for_style(NSString* style, NSFontTraitMask traits) {
+    if (style == nil) return nullptr;
+    if ((traits & (NSFontCondensedTrait | NSFontExpandedTrait)) != 0) return nullptr;
+    std::string squashed;
+    for (unsigned char c : std::string(style.UTF8String ? style.UTF8String : ""))
+        if (std::isalnum(c)) squashed.push_back(static_cast<char>(std::tolower(c)));
+    static constexpr std::pair<std::string_view, const char*> kStyles[] = {
+        {"light", "light"},           {"regular", "regular"},
+        {"normal", "regular"},        {"book", "regular"},
+        {"medium", "medium"},         {"semibold", "semibold"},
+        {"demibold", "semibold"},     {"bold", "bold"},
+        {"lightitalic", "light_italic"}, {"lightoblique", "light_italic"},
+        {"italic", "italic"},         {"oblique", "italic"},
+        {"regularitalic", "italic"},  {"mediumitalic", "medium_italic"},
+        {"semibolditalic", "semibold_italic"},
+        {"demibolditalic", "semibold_italic"},
+        {"bolditalic", "bold_italic"}, {"boldoblique", "bold_italic"},
+    };
+    for (const auto& [name, weight] : kStyles)
+        if (squashed == name) return weight;
+    return nullptr;
+}
+
+void native_font_add_family(std::vector<NativeFontEntry>& out, const char* family,
+                            const char* label, NSString* installed_name) {
+    NSArray* members =
+        [[NSFontManager sharedFontManager] availableMembersOfFontFamily:installed_name];
+    for (NSArray* member in members) {
+        if (member.count < 4) continue;
+        const char* weight = native_font_weight_for_style(
+            member[1], static_cast<NSFontTraitMask>([member[3] unsignedIntegerValue]));
+        if (weight == nullptr) continue;
+        native_font_add(out, family, label, weight, member[0]);
+    }
+}
+
+// A system design across the weights. Regular goes first so a weight
+// CoreText answers with the regular face loses to it, and the italic ask
+// only counts where the answer really leans: the rounded design has no
+// italic and returns its upright face.
+void native_font_add_design(std::vector<NativeFontEntry>& out, const char* family,
+                            const char* label, NSString* design) {
+    struct Ask {
+        const char* weight;
+        const char* italic;
+        NSFontWeight value;
+    };
+    static const Ask kAsks[] = {
+        {"regular", "italic", NSFontWeightRegular},
+        {"light", "light_italic", NSFontWeightLight},
+        {"medium", "medium_italic", NSFontWeightMedium},
+        {"semibold", "semibold_italic", NSFontWeightSemibold},
+        {"bold", "bold_italic", NSFontWeightBold},
+    };
+    for (const Ask& ask : kAsks) {
+        NSFontDescriptor* descriptor =
+            [[NSFont systemFontOfSize:13.0 weight:ask.value].fontDescriptor
+                fontDescriptorWithDesign:design];
+        native_font_add_font(out, family, label, ask.weight,
+                             [NSFont fontWithDescriptor:descriptor size:13.0]);
+        NSFont* italic = [NSFont
+            fontWithDescriptor:[descriptor
+                                   fontDescriptorWithSymbolicTraits:NSFontItalicTrait]
+                          size:13.0];
+        if (italic != nil &&
+            (italic.fontDescriptor.symbolicTraits & NSFontItalicTrait) != 0)
+            native_font_add_font(out, family, label, ask.italic, italic);
+    }
+}
+
+const std::vector<NativeFontEntry>& native_font_entries() {
+    static const std::vector<NativeFontEntry> entries = [] {
+        std::vector<NativeFontEntry> value;
+        native_font_add(value, "system", "System", "light", @"SFProText-Light");
+        native_font_add(value, "system", "System", "regular", @"SFProText-Regular");
+        native_font_add(value, "system", "System", "medium", @"SFProText-Medium");
+        native_font_add(value, "system", "System", "semibold", @"SFProText-Semibold");
+        native_font_add(value, "system", "System", "bold", @"SFProText-Bold");
+        native_font_add(value, "system", "System", "light_italic", @"SFProText-LightItalic");
+        native_font_add(value, "system", "System", "italic", @"SFProText-Italic");
+        native_font_add(value, "system", "System", "semibold_italic", @"SFProText-SemiboldItalic");
+        native_font_add(value, "system", "System", "bold_italic", @"SFProText-BoldItalic");
+        native_font_add(value, "optimistic", "Optimistic", "light", @"Optimistic-Light");
+        native_font_add(value, "optimistic", "Optimistic", "regular", @"Optimistic-Regular");
+        native_font_add(value, "optimistic", "Optimistic", "medium", @"Optimistic-Medium");
+        native_font_add(value, "optimistic", "Optimistic", "semibold", @"Optimistic-SemiBold");
+        native_font_add(value, "optimistic", "Optimistic", "bold", @"Optimistic-Bold");
+        native_font_add(value, "optimistic", "Optimistic", "light_italic", @"Optimistic-LightIt");
+        native_font_add(value, "optimistic", "Optimistic", "italic", @"Optimistic-RegularIt");
+        native_font_add(value, "optimistic", "Optimistic", "semibold_italic", @"Optimistic-SemiBoldIt");
+        native_font_add(value, "optimistic", "Optimistic", "bold_italic", @"Optimistic-BoldIt");
+        native_font_add(value, "default", "Standard", "light", @"Roboto-Light");
+        native_font_add(value, "default", "Standard", "medium", @"Roboto-Medium");
+        native_font_add(value, "default", "Standard", "bold", @"Roboto-Bold");
+        native_font_add(value, "hyperlegible", "Hyperlegible", "bold",
+                        @"AtkinsonHyperlegible-Bold");
+        // The designs a side can wear. The monospaced design doubles as the
+        // code list's Mac monospace, so it carries that key and the side
+        // row names it for what it is there.
+        native_font_add_design(value, "serif", "Serif", NSFontDescriptorSystemDesignSerif);
+        native_font_add_design(value, "rounded", "Rounded",
+                               NSFontDescriptorSystemDesignRounded);
+        native_font_add_design(value, "mac_mono", "Mac monospace",
+                               NSFontDescriptorSystemDesignMonospaced);
+        // Code, in the reference's order. Hanabi bundles JetBrains Mono's
+        // regular and adds it in the loader; an installed copy found here
+        // wins, weights and all. Source Code Pro isn't bundled, so a
+        // machine without it simply doesn't list it.
+        native_font_add_family(value, "source_code_pro", "Source Code Pro",
+                               @"Source Code Pro");
+        native_font_add_family(value, "fira_code", "Fira Code", @"Fira Code");
+        native_font_add_family(value, "jetbrains_mono", "JetBrains Mono",
+                               @"JetBrains Mono");
+        native_font_add_family(value, "menlo", "Menlo", @"Menlo");
+        native_font_add_family(value, "monaco", "Monaco", @"Monaco");
+        return value;
+    }();
+    return entries;
+}
+
+std::vector<hanabi::fonts::sfnt::Table> native_font_tables(NSFont* font) {
+    using hanabi::fonts::sfnt::Bytes;
+    using hanabi::fonts::sfnt::Table;
+    std::vector<Table> out;
+    CTFontRef ct = (__bridge CTFontRef)font;
+    CFArrayRef tags = CTFontCopyAvailableTables(ct, kCTFontTableOptionNoOptions);
+    if (tags == nullptr) return out;
+    for (CFIndex i = 0; i < CFArrayGetCount(tags); ++i) {
+        const std::uint32_t tag =
+            static_cast<std::uint32_t>(reinterpret_cast<uintptr_t>(
+                CFArrayGetValueAtIndex(tags, i)));
+        CFDataRef data = CTFontCopyTable(ct, tag, kCTFontTableOptionNoOptions);
+        if (data == nullptr) continue;
+        std::string name;
+        for (int shift = 24; shift >= 0; shift -= 8)
+            name.push_back(static_cast<char>(tag >> shift));
+        const unsigned char* bytes = CFDataGetBytePtr(data);
+        out.push_back(Table{name, Bytes(bytes, bytes + CFDataGetLength(data))});
+        CFRelease(data);
+    }
+    CFRelease(tags);
+    return out;
+}
+
+struct NativeFontOutline {
+    std::vector<hanabi::fonts::sfnt::Contour> contours;
+    hanabi::fonts::sfnt::Contour current;
+    double scale = 1.0;
+    bool ok = true;
+};
+
+void native_font_outline_element(void* context, const CGPathElement* element) {
+    auto* outline = static_cast<NativeFontOutline*>(context);
+    const auto point = [&](CGPoint at, bool on_curve) {
+        return hanabi::fonts::sfnt::Point{
+            static_cast<int>(std::lround(at.x * outline->scale)),
+            static_cast<int>(std::lround(at.y * outline->scale)), on_curve};
+    };
+    switch (element->type) {
+        case kCGPathElementMoveToPoint:
+            if (!outline->current.empty()) {
+                outline->contours.push_back(std::move(outline->current));
+                outline->current.clear();
+            }
+            outline->current.push_back(point(element->points[0], true));
+            break;
+        case kCGPathElementAddLineToPoint:
+            outline->current.push_back(point(element->points[0], true));
+            break;
+        case kCGPathElementAddQuadCurveToPoint:
+            outline->current.push_back(point(element->points[0], false));
+            outline->current.push_back(point(element->points[1], true));
+            break;
+        case kCGPathElementCloseSubpath:
+            if (!outline->current.empty()) {
+                outline->contours.push_back(std::move(outline->current));
+                outline->current.clear();
+            }
+            break;
+        case kCGPathElementAddCurveToPoint:
+            // A cubic can't live in a glyf table, and approximating one
+            // would draw a face nobody designed.
+            outline->ok = false;
+            break;
+    }
+}
+
+hanabi::fonts::sfnt::Bytes native_font_build(const NativeFontEntry& entry) {
+    namespace sfnt = hanabi::fonts::sfnt;
+    std::vector<sfnt::Table> tables = native_font_tables(entry.font);
+    const bool variable = std::any_of(tables.begin(), tables.end(), [](const sfnt::Table& t) {
+        return t.tag == "fvar";
+    });
+    if (variable) {
+        CTFontRef ct = (__bridge CTFontRef)entry.font;
+        const double scale =
+            static_cast<double>(CTFontGetUnitsPerEm(ct)) / entry.font.pointSize;
+        const CFIndex count = CTFontGetGlyphCount(ct);
+        if (count <= 0) return {};
+        std::vector<CGGlyph> ids(static_cast<std::size_t>(count));
+        std::vector<CGSize> advances(static_cast<std::size_t>(count));
+        for (CFIndex i = 0; i < count; ++i) ids[static_cast<std::size_t>(i)] = (CGGlyph)i;
+        CTFontGetAdvancesForGlyphs(ct, kCTFontOrientationDefault, ids.data(),
+                                   advances.data(), count);
+        std::vector<sfnt::Glyph> glyphs(static_cast<std::size_t>(count));
+        for (CFIndex i = 0; i < count; ++i) {
+            sfnt::Glyph& glyph = glyphs[static_cast<std::size_t>(i)];
+            glyph.advance = static_cast<int>(
+                std::lround(advances[static_cast<std::size_t>(i)].width * scale));
+            CGPathRef path = CTFontCreatePathForGlyph(ct, (CGGlyph)i, nullptr);
+            if (path == nullptr) continue;
+            NativeFontOutline outline;
+            outline.scale = scale;
+            CGPathApply(path, &outline, native_font_outline_element);
+            CGPathRelease(path);
+            if (!outline.ok) return {};
+            if (!outline.current.empty())
+                outline.contours.push_back(std::move(outline.current));
+            glyph.contours = std::move(outline.contours);
+        }
+        if (!sfnt::instantiate(tables, glyphs, entry.weight_class)) return {};
+    }
+    return sfnt::assemble(std::move(tables));
+}
+
+}  // namespace
 
 int native_font_faces(NativeFontFace* out, int cap) {
     @autoreleasepool {
-        static const std::vector<NativeFontFace> faces = [] {
-            std::vector<NativeFontFace> value;
-            native_font_add(value, "system", "System", "regular", @"SFProText-Regular");
-            native_font_add(value, "system", "System", "medium", @"SFProText-Medium");
-            native_font_add(value, "system", "System", "semibold", @"SFProText-Semibold");
-            native_font_add(value, "system", "System", "bold", @"SFProText-Bold");
-            native_font_add(value, "system", "System", "italic", @"SFProText-Italic");
-            native_font_add(value, "system", "System", "semibold_italic", @"SFProText-SemiboldItalic");
-            native_font_add(value, "system", "System", "bold_italic", @"SFProText-BoldItalic");
-            native_font_add(value, "optimistic", "Optimistic", "regular", @"Optimistic-Regular");
-            native_font_add(value, "optimistic", "Optimistic", "medium", @"Optimistic-Medium");
-            native_font_add(value, "optimistic", "Optimistic", "semibold", @"Optimistic-SemiBold");
-            native_font_add(value, "optimistic", "Optimistic", "bold", @"Optimistic-Bold");
-            native_font_add(value, "optimistic", "Optimistic", "italic", @"Optimistic-RegularIt");
-            native_font_add(value, "optimistic", "Optimistic", "semibold_italic", @"Optimistic-SemiBoldIt");
-            native_font_add(value, "optimistic", "Optimistic", "bold_italic", @"Optimistic-BoldIt");
-            native_font_add(value, "default", "Standard", "medium", @"Roboto-Medium");
-            native_font_add(value, "default", "Standard", "bold", @"Roboto-Bold");
-            native_font_add(value, "hyperlegible", "Hyperlegible", "bold", @"AtkinsonHyperlegible-Bold");
-            return value;
-        }();
+        const std::vector<NativeFontEntry>& entries = native_font_entries();
         if (out != nullptr && cap > 0) {
-            const int n = std::min(cap, static_cast<int>(faces.size()));
+            const int n = std::min(cap, static_cast<int>(entries.size()));
             for (int i = 0; i < n; ++i)
-                out[i] = faces[static_cast<std::size_t>(i)];
+                out[i] = entries[static_cast<std::size_t>(i)].face;
         }
-        return static_cast<int>(faces.size());
+        return static_cast<int>(entries.size());
     }
 }
+
+int native_font_data(const char* family, const char* weight,
+                     unsigned char** out, int* length) {
+    if (family == nullptr || weight == nullptr || out == nullptr || length == nullptr)
+        return 0;
+    *out = nullptr;
+    *length = 0;
+    @autoreleasepool {
+        for (const NativeFontEntry& entry : native_font_entries()) {
+            if (std::strcmp(entry.face.family, family) != 0 ||
+                std::strcmp(entry.face.weight, weight) != 0 || entry.face.from_data == 0)
+                continue;
+            const hanabi::fonts::sfnt::Bytes bytes = native_font_build(entry);
+            if (bytes.empty()) return 0;
+            auto* copy =
+                static_cast<unsigned char*>(std::malloc(bytes.size()));
+            if (copy == nullptr) return 0;
+            std::memcpy(copy, bytes.data(), bytes.size());
+            *out = copy;
+            *length = static_cast<int>(bytes.size());
+            return 1;
+        }
+        return 0;
+    }
+}
+
+void native_font_data_free(unsigned char* data) { std::free(data); }

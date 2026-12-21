@@ -384,15 +384,42 @@ bool macos_low_power(void);
 
 void macos_set_app_appearance(bool dark);
 
+// One face this Mac really has. `weight` is hanabi's name for it ("light",
+// "regular", ..., "italic", "bold_italic"), `path` is the file CoreText
+// named where it named one, and `point_scale` is the face's own
+// (ascender - descender) / point size -- without leading, because the
+// rasteriser's pixel height doesn't include it and Monaco would otherwise
+// draw about seven percent large.
+//
+// `from_data` marks a face no path can open on its own: a member of a .ttc
+// collection, a variable face whose file holds a different instance than
+// the one named, or a system design CoreText won't give a URL for. Those
+// come back from native_font_data as a standalone sfnt instead.
 typedef struct NativeFontFace {
     char family[32];
     char label[64];
     char weight[16];
     char path[1024];
+    char postscript[64];
     float point_scale;
+    int from_data;
 } NativeFontFace;
 
+// Every face in the catalog hanabi knows how to offer, discovered once:
+// the chrome and platform families by PostScript name, the code families
+// from the members the font manager actually lists, and the system
+// designs (serif, rounded, monospaced) from CoreText. A family the
+// machine doesn't have contributes nothing, and so does a weight CoreText
+// answers with another weight's face.
 int native_font_faces(NativeFontFace* out, int cap);
+
+// A `from_data` face as standalone sfnt bytes, built on each call (the
+// caller caches the loaded face, so this runs once per face a reader
+// uses). Returns 1 and hands back a malloc'd buffer to free with
+// native_font_data_free, or 0 when the face isn't one this can build.
+int native_font_data(const char* family, const char* weight,
+                     unsigned char** out, int* length);
+void native_font_data_free(unsigned char* data);
 
 #ifdef __cplusplus
 }

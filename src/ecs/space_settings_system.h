@@ -361,7 +361,7 @@ struct SpaceSettingsSheet {
                                                   .with_corner_radius(hanabi::surface::kControlCorner)
                                                   .with_disabled(!enabled)
                                                   .with_render_layer(kLayer),
-                                              name, hanabi::surface::kFieldH * hanabi::surface::kFieldFontRatio);
+                                              name, theme::type::chrome_points(theme::type::INPUT_PT));
         return f;
     }
 };

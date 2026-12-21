@@ -35,7 +35,7 @@ inline afterhours::ui::imm::ElementResult edged_text_input(
     Ctx& ctx, afterhours::ui::imm::EntityParent ep, std::string& value,
     afterhours::ui::imm::ComponentConfig chrome, const std::string& name,
     float fontPx, const std::string& placeholder = {},
-    bool focusEdge = true) {
+    bool focusEdge = true, const std::string& fontName = {}) {
     using namespace afterhours::ui;
     using afterhours::ui::imm::ComponentConfig;
 
@@ -62,6 +62,7 @@ inline afterhours::ui::imm::ElementResult edged_text_input(
             .with_alignment(TextAlignment::Left)
             .with_disabled(disabled)
             .with_debug_name(name);
+    if (!fontName.empty()) fieldCfg = fieldCfg.with_font(fontName, pixels(fontPx));
     if (!placeholder.empty()) fieldCfg.with_placeholder(placeholder);
     auto field = afterhours::ui::imm::text_input(ctx, fieldEp, value, std::move(fieldCfg));
     // The caret the widget placed sits the text inset left of the glyphs

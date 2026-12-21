@@ -85,7 +85,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
     hanabi::ui::edged_text_input(
         ctx, mk(head.ent(), 2), st.draft,
         hanabi::surface::field(std::max(160.0f, colW - 390.0f), 3),
-        "search_panel_input", theme::type::BODY, "Search");
+        "search_panel_input", theme::type::INPUT, "Search");
     if (st.draft != draftWas) {
         st.frozenFor.clear();
         st.showAllSessions = st.showAllMessages = false;
@@ -405,7 +405,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                     .with_size(ComponentSize{pixels(colW - 16.0f), pixels(20)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_primary())
-                    .with_font_size(theme::type::BODY)
+                    .with_font_size(theme::type::CHROME_BODY)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_debug_name("search_panel_title"));
@@ -500,7 +500,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                 .with_margin(Margin{.top = pixels(16)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::BODY)
+                .with_font_size(theme::type::CHROME_BODY)
                 .with_alignment(TextAlignment::Left)
                 .with_debug_name("search_panel_no_results"));
     }

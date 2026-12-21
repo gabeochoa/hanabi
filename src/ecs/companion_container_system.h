@@ -81,7 +81,9 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
     static void label(UIContext<InputAction>& ctx, Entity& parent, int id,
                       const std::string& text, float w, float h, theme::Color ink, float size,
                       const std::string& dbg,
-                      TextAlignment align = TextAlignment::Left, int layer = kLayer) {
+                      TextAlignment align = TextAlignment::Left, int layer = kLayer,
+                      afterhours::colors::FontWeight weight =
+                          afterhours::colors::FontWeight::Regular) {
         div(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_label(text.empty() ? std::string(" ") : text)
@@ -89,6 +91,7 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_custom_text_color(ink)
                 .with_font_size(size)
+                .with_font_weight(weight)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_alignment(align)
                 .with_roundness(0.0f)
@@ -98,7 +101,10 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
 
     static bool small_button(UIContext<InputAction>& ctx, Entity& parent, int id,
                              const std::string& text, bool on, const std::string& dbg) {
-        const float w = theme::text_px(text, theme::type::DESIGN_BUTTON) + 18.0f;
+        // Measured in the weight the design action draws.
+        const float w = theme::text_px(text, theme::type::DESIGN_BUTTON,
+                                       afterhours::colors::FontWeight::Medium) +
+                        18.0f;
         return button(ctx, mk(parent, id),
                       hanabi::design::action(
                           w, on ? hanabi::design::Tone::Primary
@@ -167,8 +173,11 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                            .with_debug_name("companion_title_bar"));
         const bool roomy = w >= 430.0f;
         const float controlsW = roomy ? 270.0f : 230.0f;
+        // The reference's 12 semibold. A raw 12 drew it at 9.3pt.
         label(ctx, bar.ent(), 1, "  " + title, std::max(60.0f, w - controlsW), kTitleH,
-              theme::text_primary(), 12.0f, "companion_container_title");
+              theme::text_primary(), theme::type::chrome_points(12.0f),
+              "companion_container_title", TextAlignment::Left, kLayer,
+              afterhours::colors::FontWeight::SemiBold);
         const auto posture = [&](int id, const char* text, cc::Posture wanted,
                                  const char* dbg) {
             if (small_button(ctx, bar.ent(), id, text, record.posture == wanted, dbg)) {
@@ -280,8 +289,14 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
         for (int i = 0; i < static_cast<int>(record.tabs.size()); ++i) {
             const auto& tab = record.tabs[static_cast<std::size_t>(i)];
             const bool active = i == record.active;
+            // Label 10, close 8, both chrome: the strip sits outside the
+            // transcript column, so zoom doesn't reach it. Raw, the pair
+            // were drawing 7.8pt apiece. The chip still caps at 132 and
+            // the label ellipsizes inside it, which is the reference's own
+            // answer to a long name.
+            const float tab_px = theme::type::chrome_points(10.0f);
             const float chipW =
-                std::clamp(theme::text_px(tab.label(), 10.0f) + 34.0f, 54.0f, 132.0f);
+                std::clamp(theme::text_px(tab.label(), tab_px) + 34.0f, 54.0f, 132.0f);
             auto chip = div(ctx, mk(strip.ent(), 10 + i),
                             ComponentConfig{}
                                 .with_size(ComponentSize{pixels(chipW), pixels(20.0f)})
@@ -297,7 +312,7 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                                 .with_render_layer(kLayer)
                                 .with_debug_name("companion_tab_" + std::to_string(i)));
             label(ctx, chip.ent(), 1, " " + tab.label(), chipW - 20.0f, 20.0f,
-                  active ? theme::text_primary() : theme::text_faint(), 10.0f,
+                  active ? theme::text_primary() : theme::text_faint(), tab_px,
                   "companion_tab_label_" + std::to_string(i));
             auto x = button(ctx, mk(chip.ent(), 2),
                             ComponentConfig{}
@@ -306,7 +321,7 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                                 .with_transparent_bg()
                                 .with_custom_hover_bg(theme::hover_over(theme::header()))
                                 .with_custom_text_color(theme::text_faint())
-                                .with_font_size(10.0f)
+                                .with_font_size(theme::type::chrome_points(8.0f))
                                 .with_alignment(TextAlignment::Center)
                                 .with_corner_radius(4.0f)
                                 .with_click_activation(ClickActivationMode::Press)

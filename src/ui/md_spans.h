@@ -1,14 +1,16 @@
 #pragma once
 
 // Inline markdown as styled runs: real weight for bold, a link's label
-// instead of its address, and code in the prose ink.
+// instead of its address, and a face and a slant beside every run.
 //
-// The library's TextSpan carries a weight, so bold doesn't have to be a
-// colour -- and here it wasn't even that, because both sides of the palette
-// were the primary ink and the runs merged back into one. What a span still
-// can't carry is a face or a slant, so inline code can't take the mono face
-// and italics can't lean; those stay in the prose face rather than borrowing
-// the accent, which made every identifier read as a link.
+// The library's TextSpan carries text, colour, weight and an inline object,
+// and nothing beside those names a font or an oblique (afterhours_gaps.md
+// #659). Hanabi used to accept that ceiling, which meant every identifier in
+// every reply drew in the prose face and italics didn't lean. The runs here
+// therefore carry one fact the library can't: RunStyle, parallel to the
+// spans, saying whether a run is code or slanted. ui/run_text.h resolves
+// that to a real face and size and the transcript's own line host draws it,
+// because a label names one base face however many spans it holds.
 
 #include <cctype>
 #include <cstddef>
@@ -64,10 +66,28 @@ struct InlineLink {
     std::string url;
 };
 
+// What a run is, beyond its colour and weight. Code wins over slant: an
+// identifier inside emphasis is still an identifier, and the code faces
+// this app can load don't all have an italic to lean it with.
+struct RunStyle {
+    bool code = false;
+    bool italic = false;
+    bool operator==(const RunStyle&) const = default;
+};
+
 struct Spans {
     std::string visible;
     std::vector<afterhours::ui::TextSpan> spans;
+    // Parallel to spans, always the same length. Anything that splits or
+    // re-orders the spans has to carry this with them, or a code run that a
+    // link happened to cross would come back as prose.
+    std::vector<RunStyle> styles;
     std::vector<InlineLink> links;
+    [[nodiscard]] bool needs_line_host() const {
+        for (const RunStyle style : styles)
+            if (style.code || style.italic) return true;
+        return false;
+    }
 };
 
 namespace detail {
@@ -79,16 +99,19 @@ inline bool same_color(const afterhours::Color& a, const afterhours::Color& b) {
 inline void push_run(Spans& out, std::string_view run,
                      const afterhours::Color& color,
                      afterhours::colors::FontWeight weight =
-                         afterhours::colors::FontWeight::Regular) {
+                         afterhours::colors::FontWeight::Regular,
+                     RunStyle style = {}) {
     if (run.empty()) return;
     out.visible.append(run);
     if (!out.spans.empty() && same_color(out.spans.back().color, color) &&
-        out.spans.back().weight == weight && !out.spans.back().object)
+        out.spans.back().weight == weight && !out.spans.back().object &&
+        out.styles.back() == style)
         out.spans.back().text.append(run);
     else {
         afterhours::ui::TextSpan span{.text = std::string(run), .color = color};
         span.weight = weight;
         out.spans.push_back(std::move(span));
+        out.styles.push_back(style);
     }
 }
 
@@ -142,6 +165,8 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
         palette.link.a == 0 ? palette.code : palette.link;
     Spans out;
     out.visible.reserve(line.size());
+    out.spans.reserve(12);
+    out.styles.reserve(12);
     const std::size_t n = line.size();
     std::size_t i = 0;
     const auto push_link = [&](std::string_view label, std::string_view url) {
@@ -158,6 +183,7 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
             span.object = afterhours::ui::InlineObject{
                 kLinkGlobeKey, kLinkGlobeWidthEm, ""};
             out.spans.push_back(std::move(span));
+            out.styles.push_back(RunStyle{});
         }
         const std::size_t off = out.visible.size();
         detail::push_run(out, label, linkInk);
@@ -216,7 +242,9 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
             const std::size_t close = line.find('`', i + 1);
             if (close != std::string_view::npos && close > i + 1) {
                 detail::push_run(out, line.substr(i + 1, close - i - 1),
-                                 palette.code);
+                                 palette.code,
+                                 afterhours::colors::FontWeight::Regular,
+                                 RunStyle{.code = true});
                 i = close + 1;
                 continue;
             }
@@ -232,18 +260,32 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
             if (close != std::string_view::npos && close > i + 2 &&
                 !(d[0] == '_' && detail::word_char(line, close + 2))) {
                 // Bold can hold code and links of its own; its runs keep
-                // the weight unless they ask for more.
+                // the weight unless they ask for more. Most bold is just
+                // words, though, and recursing for those would allocate a
+                // whole second parse to throw away.
+                const std::string_view content =
+                    line.substr(i + 2, close - i - 2);
+                if (content.find_first_of("`*_[") == std::string_view::npos &&
+                    content.find("http") == std::string_view::npos) {
+                    detail::push_run(out, content, palette.strong, Weight::Bold);
+                    i = close + 2;
+                    paired = true;
+                    break;
+                }
                 const Spans inner = inline_spans(
                     line.substr(i + 2, close - i - 2),
                     Palette{palette.strong, palette.code, palette.strong,
                             palette.link});
                 const std::size_t base = out.visible.size();
-                for (const auto& sp : inner.spans) {
+                for (std::size_t k = 0; k < inner.spans.size(); ++k) {
+                    const auto& sp = inner.spans[k];
                     if (sp.object) {
                         out.visible += sp.text;
                         out.spans.push_back(sp);
+                        out.styles.push_back(inner.styles[k]);
                     } else {
-                        detail::push_run(out, sp.text, sp.color, Weight::Bold);
+                        detail::push_run(out, sp.text, sp.color, Weight::Bold,
+                                         inner.styles[k]);
                     }
                 }
                 for (auto l : inner.links) {
@@ -265,8 +307,40 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
                    detail::word_char(line, close + 1))
                 close = line.find(d, close + 1);
             if (close != std::string_view::npos && close > i + 1) {
-                detail::push_run(out, line.substr(i + 1, close - i - 1),
-                                 palette.strong);
+                // Emphasis can hold code and links of its own, exactly as
+                // bold can. Plain words stay one run for the same reason.
+                const std::string_view content =
+                    line.substr(i + 1, close - i - 1);
+                if (content.find_first_of("`*_[") == std::string_view::npos &&
+                    content.find("http") == std::string_view::npos) {
+                    detail::push_run(out, content, palette.strong,
+                                     Weight::Regular, RunStyle{.italic = true});
+                    i = close + 1;
+                    paired = true;
+                    break;
+                }
+                const Spans inner = inline_spans(
+                    line.substr(i + 1, close - i - 1),
+                    Palette{palette.strong, palette.code, palette.strong,
+                            palette.link});
+                const std::size_t base = out.visible.size();
+                for (std::size_t k = 0; k < inner.spans.size(); ++k) {
+                    const auto& sp = inner.spans[k];
+                    if (sp.object) {
+                        out.visible += sp.text;
+                        out.spans.push_back(sp);
+                        out.styles.push_back(inner.styles[k]);
+                    } else {
+                        RunStyle style = inner.styles[k];
+                        if (!style.code) style.italic = true;
+                        detail::push_run(out, sp.text, sp.color, sp.weight,
+                                         style);
+                    }
+                }
+                for (auto l : inner.links) {
+                    l.off += base;
+                    out.links.push_back(std::move(l));
+                }
                 i = close + 1;
                 paired = true;
             }

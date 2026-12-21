@@ -169,7 +169,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
     // it survives this panel closing.
     static void selectable_line(UIContext<InputAction>& ctx, Entity& el,
                                 const std::string& text, float fontPx,
-                                AppComponent* app) {
+                                AppComponent* app, bool mono = false) {
         el.addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
         el.addComponentIfMissing<afterhours::ui::SkipWhenTabbing>();
@@ -181,7 +181,8 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
         const RectangleType r = el.get<afterhours::ui::UIComponent>().rect();
         hanabi::text_select::update(el.id, r, text, fontPx, ctx.mouse.pos.x,
                                     ctx.mouse.pos.y, ctx.mouse.left_down,
-                                    ctx.mouse.just_pressed);
+                                    ctx.mouse.just_pressed, {}, {}, 0.0f,
+                                    mono ? "mono" : "");
         // Test/screenshot only: adopt a pre-selected run, as
         // MainPaneSystem::selectable_text does for transcript lines.
         if (app && !app->selectDemo.empty()) {
@@ -326,7 +327,8 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                              .with_debug_name("companion_panel_body"));
         const auto line = [&](Entity& at, int id, const std::string& words, float h,
                               theme::Color ink, float size, const std::string& dbg,
-                              float width = -1.0f, bool selectable = false) {
+                              float width = -1.0f, bool selectable = false,
+                              bool mono = false) {
             // A title wraps in a 340pt pane. Ellipsizing it was fine on an
             // 860pt sheet and would cut most task titles in half here.
             const bool wraps = dbg == "companion_title" || dbg.rfind("companion_desc_", 0) == 0 ||
@@ -339,17 +341,20 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                         .height + 6.0f;
             // A fresh config per div: div moves the one it is handed.
             const auto make_cfg = [&]() {
-                return ComponentConfig{}
-                    .with_label(words.empty() ? std::string(" ") : words)
-                    .with_size(ComponentSize{pixels(width < 0 ? w : width), pixels(h)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(ink)
-                    .with_font_size(size)
-                    .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(wraps ? TextOverflow::Wrap : TextOverflow::Ellipsis)
-                    .with_roundness(0.0f)
-                    .with_render_layer(13)
-                    .with_debug_name(dbg);
+                auto cfg = ComponentConfig{}
+                               .with_label(words.empty() ? std::string(" ") : words)
+                               .with_size(ComponentSize{pixels(width < 0 ? w : width), pixels(h)})
+                               .with_transparent_bg()
+                               .with_custom_text_color(ink)
+                               .with_font_size(size)
+                               .with_alignment(TextAlignment::Left)
+                               .with_text_overflow(wraps ? TextOverflow::Wrap
+                                                         : TextOverflow::Ellipsis)
+                               .with_roundness(0.0f)
+                               .with_render_layer(13)
+                               .with_debug_name(dbg);
+                if (mono) cfg = cfg.with_font("mono", size);
+                return cfg;
             };
             if (!selectable) {
                 div(ctx, mk(at, id), make_cfg());
@@ -368,11 +373,12 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             ld.links.clear();
             ld.id = lineEnt.id;
             ecs::LineDrawState* ldp = &ld;
-            cfg = cfg.with_on_draw_bg([ldp, size](RectangleType r) {
-                hanabi::text_select::draw(ldp->id, r, ldp->text, size);
+            cfg = cfg.with_on_draw_bg([ldp, size, mono](RectangleType r) {
+                hanabi::text_select::draw(ldp->id, r, ldp->text, size, {}, {},
+                                          0.0f, mono ? "mono" : "");
             });
             auto el = div(ctx, ep, cfg);
-            selectable_line(ctx, el.ent(), words, size, app);
+            selectable_line(ctx, el.ent(), words, size, app, mono);
         };
         const auto chip = [&](Entity& at, int id, const std::string& label, bool on, float bw,
                               const std::string& dbg) {
@@ -470,7 +476,13 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 return;
             }
             // EVERY hunk, one unified diff: a range header, then context,
-            // removals and additions interleaved.
+            // removals and additions interleaved. Code at 12 in the code
+            // face's own metrics -- this drew proportionally, so columns
+            // didn't line up down a hunk -- and chrome, because the
+            // Companion sits outside the transcript column. The 17 pitch
+            // still holds the code face's 16 line.
+            const float code_px =
+                theme::type::code_chrome_points(theme::type::CODE_PT);
             int drawn = 0, id = 100, total = 0;
             for (const auto& h : *c.hunks) {
                 const auto lines = api::changes::diff_lines(h.oldText, h.newText);
@@ -480,8 +492,8 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 line(panel.ent(), hunkId,
                      "@@ lines " + std::to_string(h.newOffset) + "\xe2\x80\x93" +
                          std::to_string(h.newOffset + std::max(0, h.newLength - 1)) + " @@",
-                     17.0f, theme::text_faint(), theme::type::SM,
-                     "companion_hunk_" + std::to_string(hunkId));
+                     17.0f, theme::text_faint(), code_px,
+                     "companion_hunk_" + std::to_string(hunkId), -1.0f, false, true);
                 ++drawn;
                 for (const auto& l : lines) {
                     if (drawn >= kMaxLines) break;
@@ -493,8 +505,8 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                                                  : (l.side == api::changes::Side::Removed
                                                         ? theme::status_blocked()
                                                         : theme::text_primary());
-                    line(panel.ent(), id++, sign + l.text, 17.0f, ink, theme::type::SM,
-                         "companion_line_" + std::to_string(drawn), -1.0f, true);
+                    line(panel.ent(), id++, sign + l.text, 17.0f, ink, code_px,
+                         "companion_line_" + std::to_string(drawn), -1.0f, true, true);
                     ++drawn;
                 }
             }

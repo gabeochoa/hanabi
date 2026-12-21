@@ -9,13 +9,17 @@
 # env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1 HANABI_MESSAGE_LIVE_DEMO=reply HANABI_OPEN=rmessagelive HANABI_MOCK_NOW=0 HANABI_WIN_W=1024 HANABI_WIN_H=947
 require_thread rmessagelive
 wait_frames 20
-# The bash command and the capsule close behind it.
-assert_any_ui tool_cmd w=232 h=15
-assert_any_ui tool_node_chip x=642 w=76 h=15
+# The bash command and the capsule close behind it. The relation is
+# the invariant; an exact command width only records which face the
+# machine loaded, and regular chrome finally loads the real one.
+assert_any_ui tool_cmd h=15
+assert_any_ui tool_node_chip w=76 h=15
+expect_ui_rel tool_cmd left_of_by:6 tool_node_chip 0
 # The Open chip centred, 6pt in from a row that ends at 983.
 assert_ui tool_open_chip x=929 y=281 w=48 h=15
 assert_any_ui tool_status_cluster x=839 w=138 h=15
 # Thinking starts where its slot ends, and the tail gets the room left.
-assert_ui thinking_summary x=354 w=43 h=13
-assert_ui thinking_tail x=403 w=364 h=13
+assert_ui thinking_summary x=354 w=41 h=13
+assert_ui thinking_tail x=401 h=13
+expect_ui_rel thinking_summary left_of_by:6 thinking_tail 0
 assert_ui thinking_head x=332 y=245 w=483 h=27

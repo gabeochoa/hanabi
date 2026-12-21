@@ -37,6 +37,7 @@
 #include "../util/prof.h"
 #include "../util/textscan.h"
 #include "md_spans.h"
+#include "run_text.h"
 #include "theme.h"
 
 namespace hanabi::find_highlight {
@@ -147,7 +148,9 @@ inline void paint_bands(RectangleType rect, const std::string& text,
                         const std::string& query, float fontPx,
                         theme::Color band, int& tally,
                         const std::vector<size_t>* cached = nullptr,
-                        const Leading& lead = {}) {
+                        const Leading& lead = {},
+                        const std::vector<run_text::Run>& runs = {},
+                        float pinnedLineH = 0.0f) {
     if (query.empty() || text.empty() || rect.width <= 0.0f) return;
     std::vector<size_t> scanned;
     if (cached == nullptr) scanned = occurrences(text, query);
@@ -166,10 +169,22 @@ inline void paint_bands(RectangleType rect, const std::string& text,
 
     const float maxW = rect.width - kWrapInset;
     if (maxW <= 0.0f) return;
-    const std::vector<std::string> lines =
-        afterhours::ui::detail::wrap_text_to_width(text, maxW, measure);
-    const float lineH =
-        afterhours::measure_text(font, "Ag", fontPx, kSpacing).y;
+    // Runs when the caller has them: a paragraph with code in it breaks
+    // where the mono identifiers put the break, and plain text in the active
+    // face is a different paragraph.
+    std::vector<std::string> lines;
+    std::vector<size_t> runLineAt;
+    if (!runs.empty()) {
+        for (const auto line : run_text::wrap(text, runs, maxW, fontPx)) {
+            lines.push_back(text.substr(line.begin, line.end - line.begin));
+            runLineAt.push_back(line.begin);
+        }
+    } else {
+        lines = afterhours::ui::detail::wrap_text_to_width(text, maxW, measure);
+    }
+    const float lineH = pinnedLineH > 0.0f
+                            ? pinnedLineH
+                            : afterhours::measure_text(font, "Ag", fontPx, kSpacing).y;
 
     // Match over the WHOLE line, then place the hit on the wrapped ones.
     //
@@ -189,8 +204,9 @@ inline void paint_bands(RectangleType rect, const std::string& text,
     // wrapped line is a contiguous substring of the original, in order, and
     // find() from the previous line's end locates it. See afterhours_gaps.md
     // #366 for the API that would make this stop being a reconstruction.
-    std::vector<size_t> lineAt(lines.size(), 0);
-    for (size_t i = 0, from = 0; i < lines.size(); ++i) {
+    std::vector<size_t> lineAt = runLineAt;
+    lineAt.resize(lines.size(), 0);
+    for (size_t i = 0, from = 0; runs.empty() && i < lines.size(); ++i) {
         if (lines[i].empty()) {
             lineAt[i] = from;
             continue;
@@ -215,9 +231,13 @@ inline void paint_bands(RectangleType rect, const std::string& text,
             const size_t a = off > lo ? off - lo : 0;
             const size_t b = (end < hi ? end : hi) - lo;
             if (b <= a) continue;
-            const float x0 =
-                rect.x + kTextMarginX + measure(lines[i].substr(0, a));
-            const float w = measure(lines[i].substr(a, b - a));
+            const float before =
+                runs.empty() ? measure(lines[i].substr(0, a))
+                             : run_text::measure_range(runs, lo, lo + a, fontPx);
+            const float x0 = rect.x + kTextMarginX + before;
+            const float w = runs.empty()
+                                ? measure(lines[i].substr(a, b - a))
+                                : run_text::measure_range(runs, lo + a, lo + b, fontPx);
             if (w <= 0.0f) continue;
             // A one-line ellipsized label (a search snippet) shows only
             // its first wrapped line; bands for the rest floated below it
@@ -244,10 +264,12 @@ inline void paint_bands(RectangleType rect, const std::string& text,
 inline void draw(RectangleType rect, const std::string& text,
                  const std::string& query, float fontPx,
                  const std::vector<size_t>* cached = nullptr,
-                 const Leading& lead = {}) {
+                 const Leading& lead = {},
+                 const std::vector<run_text::Run>& runs = {},
+                 float pinnedLineH = 0.0f) {
     paint_bands(rect, text, query, fontPx,
                 theme::over(theme::find_match(), theme::panel_bg()),
-                band_count(), cached, lead);
+                band_count(), cached, lead, runs, pinnedLineH);
 }
 
 }  // namespace hanabi::find_highlight

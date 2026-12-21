@@ -38,7 +38,7 @@ expect_text "Usage: /fast <on | off>"
 assert_ui composer_notice_dismiss_other hidden=false
 
 # A three-line draft in the RIGHT pane grows the right field only:
-# 3*21 + 12 = 75 there, the 56 floor on the left.
+# 3*15 + 12 = 57 there, the 56 floor on the left.
 key SHIFT+ENTER
 wait_frames 24
 type "second line"
@@ -46,7 +46,7 @@ key SHIFT+ENTER
 wait_frames 24
 type "third line"
 wait_frames 24
-assert_ui composer_input_wrap h=75
+assert_ui composer_input_wrap h=57
 assert_ui composer_input_wrap_other h=56
 
 # The plan chip is the left pane's (t2 has the plan), and it opens from there

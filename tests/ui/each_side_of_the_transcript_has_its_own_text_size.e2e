@@ -10,7 +10,9 @@ wait_frames 8
 expect_text "Replies size"
 click_ui settings_result_0
 wait_frames 8
-click_ui settings_assistant_text_size_2
+click_ui settings_assistant_text_size_up
+wait_frames 6
+click_ui settings_assistant_text_size_up
 wait_frames 10
 key CMD+W
 wait_frames 20
@@ -22,7 +24,9 @@ type "your messages size"
 wait_frames 8
 click_ui settings_result_0
 wait_frames 8
-click_ui settings_user_text_size_0
+click_ui settings_user_text_size_down
+wait_frames 6
+click_ui settings_user_text_size_down
 wait_frames 10
 key CMD+W
 wait_frames 20

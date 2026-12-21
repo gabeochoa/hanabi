@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -92,6 +93,9 @@ namespace detail {
 // top-left. Shared by the hit test and the paint so they cannot disagree.
 struct Layout {
     std::vector<std::string> lines;
+    std::vector<size_t> begins;
+    std::vector<run_text::Run> runs;
+    std::string face;
     float lineH = 0.0f;
     float x0 = 0.0f;  // where a line's glyphs start
     float y0 = 0.0f;  // top of the first line's box
@@ -106,21 +110,42 @@ struct Layout {
 
 inline Layout layout_of(RectangleType rect, const std::string& text,
                         float fontPx,
-                        const find_highlight::Leading& lead = {}) {
+                        const find_highlight::Leading& lead = {},
+                        const std::vector<run_text::Run>& runs = {},
+                        float pinnedLineH = 0.0f,
+                        const std::string& face = {}) {
     Layout out;
+    out.face = face;
     if (text.empty() || rect.width <= 0.0f) return out;
     auto* fm = afterhours::EntityHelper::get_singleton_cmp<
         afterhours::ui::FontManager>();
     if (fm == nullptr) return out;
-    const afterhours::Font font = fm->get_active_font();
+    const afterhours::Font font =
+        face.empty() ? fm->get_active_font() : fm->get_font(face);
     constexpr float kSpacing = 1.0f;
     const auto measure = [&](const std::string& s) {
         return hanabi::md::advance_with_globes(s, fontPx, [&](std::string_view v) { return hanabi::atlas::check(std::string(v), fontPx, afterhours::measure_text(font, std::string(v).c_str(), fontPx, kSpacing).x); });
     };
     const float maxW = rect.width - find_highlight::kWrapInset;
     if (maxW <= 0.0f) return out;
-    out.lines = afterhours::ui::detail::wrap_text_to_width(text, maxW, measure);
-    out.lineH = afterhours::measure_text(font, "Ag", fontPx, kSpacing).y;
+    if (!runs.empty()) {
+        out.runs = runs;
+        for (const auto line : run_text::wrap(text, runs, maxW, fontPx)) {
+            out.lines.push_back(text.substr(line.begin, line.end - line.begin));
+            out.begins.push_back(line.begin);
+        }
+    } else {
+        out.lines = afterhours::ui::detail::wrap_text_to_width(text, maxW, measure);
+        size_t from = 0;
+        for (const std::string& ln : out.lines) {
+            const size_t at = ln.empty() ? from : text.find(ln, from);
+            out.begins.push_back(at == std::string::npos ? from : at);
+            from = out.begins.back() + ln.size();
+        }
+    }
+    out.lineH = pinnedLineH > 0.0f
+                    ? pinnedLineH
+                    : afterhours::measure_text(font, "Ag", fontPx, kSpacing).y;
     const float blockH = out.lineH * static_cast<float>(out.lines.size());
     out.y0 = rect.y + std::max(0.0f, (rect.height - blockH) * 0.5f);
     out.rect = rect;
@@ -131,14 +156,24 @@ inline Layout layout_of(RectangleType rect, const std::string& text,
     return out;
 }
 
+inline float line_advance(const Layout& lay, size_t row, size_t begin,
+                          size_t end, float fontPx,
+                          const std::function<float(const std::string&)>& plain) {
+    if (!lay.runs.empty())
+        return run_text::measure_range(lay.runs, lay.begins[row] + begin,
+                                       lay.begins[row] + end, fontPx);
+    return plain(lay.lines[row].substr(begin, end - begin));
+}
+
 // Byte offset into `text` (as the joined wrapped lines) nearest a point.
-inline size_t offset_at(const Layout& lay, const std::string& text,
+inline size_t offset_at(const Layout& lay, const std::string&,
                         float px, float py, float fontPx) {
     if (!lay.ok || lay.lines.empty()) return 0;
     auto* fm = afterhours::EntityHelper::get_singleton_cmp<
         afterhours::ui::FontManager>();
     if (fm == nullptr) return 0;
-    const afterhours::Font font = fm->get_active_font();
+    const afterhours::Font font =
+        lay.face.empty() ? fm->get_active_font() : fm->get_font(lay.face);
     const auto measure = [&](const std::string& s) {
         return hanabi::md::advance_with_globes(s, fontPx, [&](std::string_view v) { return hanabi::atlas::check(std::string(v), fontPx, afterhours::measure_text(font, std::string(v).c_str(), fontPx, 1.0f).x); });
     };
@@ -150,20 +185,7 @@ inline size_t offset_at(const Layout& lay, const std::string& text,
     // space it broke at, so the joined lines are one byte shorter per soft
     // break — walk the source instead of summing line lengths, so an offset
     // always indexes the ORIGINAL string and the copied substring is exact.
-    size_t base = 0;
-    {
-        size_t pos = 0;
-        for (int i = 0; i < row; ++i) {
-            const std::string& ln = lay.lines[static_cast<size_t>(i)];
-            const size_t at = text.find(ln, pos);
-            if (at == std::string::npos) break;
-            pos = at + ln.size();
-            base = pos;
-            while (base < text.size() &&
-                   (text[base] == ' ' || text[base] == '\n'))
-                ++base;
-        }
-    }
+    const size_t base = lay.begins[static_cast<size_t>(row)];
 
     const std::string& line = lay.lines[static_cast<size_t>(row)];
     const float local = px - lay.x0;
@@ -173,7 +195,7 @@ inline size_t offset_at(const Layout& lay, const std::string& text,
         const size_t len =
             afterhours::ui::utf8_char_length(line, i);
         const size_t next = i + (len > 0 ? len : 1);
-        const float w = measure(line.substr(0, next));
+        const float w = line_advance(lay, static_cast<size_t>(row), 0, next, fontPx, measure);
         const float d = std::abs(local - w);
         if (d < bestDist) {
             bestDist = d;
@@ -216,15 +238,18 @@ inline std::pair<size_t, size_t> word_at(const std::string& text, size_t off) {
 // on_draw_bg — the band goes behind the glyphs.
 inline void draw(afterhours::EntityID id, RectangleType rect,
                  const std::string& text, float fontPx,
-                 const find_highlight::Leading& lead = {}) {
+                 const find_highlight::Leading& lead = {},
+                 const std::vector<run_text::Run>& runs = {},
+                 float pinnedLineH = 0.0f, const std::string& face = {}) {
     const State& s = state();
     if (s.owner != id || !s.has_range()) return;
-    const auto lay = detail::layout_of(rect, text, fontPx, lead);
+    const auto lay = detail::layout_of(rect, text, fontPx, lead, runs, pinnedLineH, face);
     if (!lay.ok) return;
     auto* fm = afterhours::EntityHelper::get_singleton_cmp<
         afterhours::ui::FontManager>();
     if (fm == nullptr) return;
-    const afterhours::Font font = fm->get_active_font();
+    const afterhours::Font font =
+        lay.face.empty() ? fm->get_active_font() : fm->get_font(lay.face);
     const auto measure = [&](const std::string& str) {
         return hanabi::md::advance_with_globes(str, fontPx, [&](std::string_view v) { return hanabi::atlas::check(std::string(v), fontPx, afterhours::measure_text(font, std::string(v).c_str(), fontPx, 1.0f).x); });
     };
@@ -247,8 +272,8 @@ inline void draw(afterhours::EntityID id, RectangleType rect,
         if (s.end() <= lineBegin || s.begin() >= lineEnd) continue;
         if (to <= from) continue;
 
-        const float xa = lay.x0 + measure(ln.substr(0, from));
-        const float xb = lay.x0 + measure(ln.substr(0, to));
+        const float xa = lay.x0 + detail::line_advance(lay, i, 0, from, fontPx, measure);
+        const float xb = lay.x0 + detail::line_advance(lay, i, 0, to, fontPx, measure);
         if (find_highlight::on_window(lay.line_y(i), lay.lineH))
             afterhours::draw_rectangle_rounded(
                 RectangleType{xa, lay.line_y(i) + 1.0f, xb - xa,
@@ -292,7 +317,9 @@ inline void audit_press(RectangleType rect, const std::string& text, float mx,
 inline void update(afterhours::EntityID id, RectangleType rect,
                    const std::string& text, float fontPx,
                    float mx, float my, bool leftDown, bool justPressed,
-                   const find_highlight::Leading& lead = {}) {
+                   const find_highlight::Leading& lead = {},
+                   const std::vector<run_text::Run>& runs = {},
+                   float pinnedLineH = 0.0f, const std::string& face = {}) {
     // Hit-tested here rather than read off the context's hot element. The
     // transcript builds its widgets during the update phase, and the hit
     // resolver has not seen THIS frame's tree yet — so on the very frame the
@@ -326,7 +353,7 @@ inline void update(afterhours::EntityID id, RectangleType rect,
         // selection has an owner as of this frame"; this is the same fact
         // used one step earlier.
         if (claimed_this_frame()) return;
-        const auto lay = detail::layout_of(rect, text, fontPx, lead);
+        const auto lay = detail::layout_of(rect, text, fontPx, lead, runs, pinnedLineH, face);
         if (!lay.ok) return;
         const size_t off = detail::offset_at(lay, text, mx, my, fontPx);
 
@@ -378,7 +405,7 @@ inline void update(afterhours::EntityID id, RectangleType rect,
             s.dragging = false;
             return;
         }
-        const auto lay = detail::layout_of(rect, text, fontPx, lead);
+        const auto lay = detail::layout_of(rect, text, fontPx, lead, runs, pinnedLineH, face);
         if (!lay.ok) return;
         s.cursor = detail::offset_at(lay, text, mx, my, fontPx);
     }

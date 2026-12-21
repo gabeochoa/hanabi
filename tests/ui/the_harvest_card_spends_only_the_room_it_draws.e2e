@@ -13,6 +13,6 @@ assert_ui element_table x=324 w=647 h=120
 assert_ui element_table_wrap_label x=332
 assert_ui element_table_wrap x=929 w=38 h=24
 assert_ui element_own_text h=15
-assert_ui element_door w=74 h=20
+assert_ui element_door w=71 h=20
 # The outcome word at chrome body, not a caption.
-assert_any_ui run_outcome_label w=77 h=17
+assert_any_ui run_outcome_label w=81 h=17

@@ -1878,7 +1878,14 @@ struct HandleDoubleClickWordCommand
             const auto& cmp = line->get<afterhours::ui::UIComponent>();
             const RectangleType r = cmp.rect();
             const float fontPx = cmp.font_size.value;
-            const auto lay = hanabi::text_select::detail::layout_of(r, text, fontPx);
+            // The line's own face, not the active one: a message side can
+            // wear another family or weight, and measuring its words in
+            // chrome lands the click a word away near a line's end.
+            auto* fm0 = afterhours::EntityHelper::get_singleton_cmp<afterhours::ui::FontManager>();
+            const std::string face = fm0 == nullptr ? cmp.resolved_font_name()
+                : fm0->resolve_weighted(cmp.resolved_font_name(), cmp.font_weight);
+            const auto lay = hanabi::text_select::detail::layout_of(
+                r, text, fontPx, {}, {}, 0.0f, face);
             if (!lay.ok) {
                 cmd.fail("double_click_word: the line has no layout this frame");
                 return;
@@ -1899,7 +1906,7 @@ struct HandleDoubleClickWordCommand
                 while (consumed < text.size() && std::isspace(static_cast<unsigned char>(text[consumed]))) ++consumed;
             }
             auto* fm = afterhours::EntityHelper::get_singleton_cmp<afterhours::ui::FontManager>();
-            const afterhours::Font font = fm->get_active_font();
+            const afterhours::Font font = fm->get_font(face);
             const std::string& ln = lay.lines[static_cast<size_t>(row)];
             const float xa = lay.x0 + afterhours::measure_text(font, ln.substr(0, col).c_str(), fontPx, 1.0f).x;
             const float xb = lay.x0 + afterhours::measure_text(font, ln.substr(0, col + word.size()).c_str(), fontPx, 1.0f).x;

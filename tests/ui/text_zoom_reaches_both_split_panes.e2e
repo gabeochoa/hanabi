@@ -4,16 +4,16 @@ require_thread t2
 # must reach both composers without moving that shell geometry.
 wait_frames 16
 expect_text "Reconcile this cycle's Stars payouts"
-assert_ui composer_reply_input h=29
-assert_ui composer_reply_input_other h=29
+assert_ui composer_reply_input h=23
+assert_ui composer_reply_input_other h=23
 assert_ui sidebar w=200
 key CMD+=
 wait_frames 12
-assert_ui composer_reply_input h=31
-assert_ui composer_reply_input_other h=31
+assert_ui composer_reply_input h=25
+assert_ui composer_reply_input_other h=25
 assert_ui sidebar w=200
 assert_ui tab_active h=36
 key CMD+0
 wait_frames 12
-assert_ui composer_reply_input h=29
-assert_ui composer_reply_input_other h=29
+assert_ui composer_reply_input h=23
+assert_ui composer_reply_input_other h=23

@@ -123,7 +123,7 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
                 .with_corner_radius(hanabi::surface::kControlCorner)
                 .with_render_layer(13),
             "rename_input",
-            hanabi::surface::kFieldH * hanabi::surface::kFieldFontRatio);
+            theme::type::chrome_points(theme::type::INPUT_PT));
 
         // Focusing the field without a mouse press is also what selects the
         // whole title, so the first keystroke replaces it (text_input.h).

@@ -1324,6 +1324,53 @@ constexpr auto REGULAR = afterhours::colors::FontWeight::Regular;
 constexpr auto EMPHASIS = afterhours::colors::FontWeight::SemiBold;
 inline float g_point_scale = 1.0f;
 inline float point_scale() { return g_point_scale; }
+// The chrome face's own conversion, before any scope moved the ramp, and
+// the text factor of the pane being built (window zoom, times a mini
+// window's 90% where one applies). They are separate facts on purpose:
+// inside a bubble the ramp carries the message face's ratio times the zoom
+// times that side's size, so no arithmetic on point_scale() alone can get
+// back to "12pt chrome" or "12pt code at this zoom". A scope that zooms
+// text sets the factor; everything else reads it.
+inline float g_chrome_point_scale = 1.0f;
+inline float g_text_factor = 1.0f;
+inline float chrome_point_scale() { return g_chrome_point_scale; }
+inline float text_factor() { return g_text_factor; }
+inline void set_chrome_point_scale(float scale) { g_chrome_point_scale = scale; }
+inline void set_text_factor(float factor) { g_text_factor = factor; }
+// Points to the pixel height fontstash wants. A bare number here is not a
+// size anyone chose -- raw 11 draws 8.5pt in the chrome face -- so every
+// call site that isn't reading a ramp token goes through one of these.
+//   points        the ramp as it stands (zoomed inside the column)
+//   chrome_points chrome, whatever scope the caller happens to sit in
+//   text_points   chrome face at the pane's text factor: the queue, the
+//                 question dock and the composer, which live outside the
+//                 column's scope but scale with its prose
+//   mono_points   the code face at the pane's text factor, in its own
+//                 metrics; code never takes a side's size
+//   mono_chrome_points  the code face where zoom must not reach it
+inline float points(float pt) { return pt * g_point_scale; }
+inline float chrome_points(float pt) { return pt * g_chrome_point_scale; }
+inline float text_points(float pt) { return pt * g_chrome_point_scale * g_text_factor; }
+inline float mono_points(float pt) {
+    return pt * hanabi::fonts::mono_point_scale() * g_text_factor;
+}
+inline float mono_chrome_points(float pt) {
+    return pt * hanabi::fonts::mono_point_scale();
+}
+// A code request, as opposed to monospaced digits. The reader's code size
+// is a ratio over 13, so every code surface rounds through it; a timestamp
+// or badge doesn't grow because somebody picked larger code.
+inline float code_points(float requested) {
+    return std::round(requested * g_text_factor *
+                      hanabi::fonts::code_resolved_points() /
+                      type_scale::kCodeReferenceSize) *
+           hanabi::fonts::mono_point_scale();
+}
+inline float code_chrome_points(float requested) {
+    return type_scale::code_size(requested,
+                                 hanabi::fonts::code_resolved_points()) *
+           hanabi::fonts::mono_point_scale();
+}
 inline void set_point_scale(float scale) {
     g_point_scale = scale;
     CAPTION = CAPTION_PT * scale;
@@ -1514,20 +1561,32 @@ inline float text_px(
 // The advance of `s` in the MONO face at `px` -- for a fence chip that draws
 // its glyphs in "mono" and must hug them, not the UI face's version of them.
 // Memoised like text_px, keyed apart from it.
-inline float text_px_mono(const char* s, float px) {
+inline float text_px_mono(
+    const char* s, float px,
+    afterhours::colors::FontWeight weight =
+        afterhours::colors::FontWeight::Regular) {
     if (!s || !*s) return 0.0f;
     constexpr std::size_t kEntries = 256;
     static hanabi::text::TextKeyCache<float> memo(kEntries);
-    constexpr float kMonoKey = 1000.0f;  // apart from every FontWeight key
+    // Apart from every FontWeight key, and carrying the face's scale so a
+    // code-face change can't be served the old face's advances.
+    const float kMonoKey = 1000.0f + hanabi::fonts::mono_point_scale() +
+                           10.0f * static_cast<float>(static_cast<int>(weight));
     if (const float* hit = memo.find(s, px, kMonoKey)) return *hit;
-    const float w = hanabi::atlas::check(s, px, hanabi::fonts::measure_advance_in("mono", s, px));
+    const float w = hanabi::atlas::check(
+        s, px, hanabi::fonts::measure_advance_in("mono", s, px, weight));
     if (w > 0.0f) {
         memo.put(s, px, kMonoKey, w);
         return w;
     }
     return static_cast<float>(std::char_traits<char>::length(s)) * px * 0.6f;
 }
-inline float text_px_mono(const std::string& s, float px) { return text_px_mono(s.c_str(), px); }
+inline float text_px_mono(
+    const std::string& s, float px,
+    afterhours::colors::FontWeight weight =
+        afterhours::colors::FontWeight::Regular) {
+    return text_px_mono(s.c_str(), px, weight);
+}
 
 // The one shared corner radius for chat surfaces (user prompt bubble + tool
 // card) so they always match -- Gabe: "corners of my prompt must match the tool
