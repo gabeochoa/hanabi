@@ -355,9 +355,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // here and drawn in render_composer, so both have to open the
             // same scopes or a mini's dock is priced full size.
             const PaneTextScope paneText(pane_factor(leafMini));
+            const bool capsule =
+                chat && app->composer_target_for(i).session_id.empty();
+            if (capsule) leafW = new_chat_form(leafW, leafContentH, 144.0f).w;
             const ComposerTypeScope composerType(
-                app->composer_target_for(i).session_id.empty());
-            const float own = kComposerBaseH + dockExtra_[static_cast<std::size_t>(i)] +
+                app->composer_target_for(i).session_id.empty(), capsule);
+            const float own = composer_base_h() + dockExtra_[static_cast<std::size_t>(i)] +
                               attachments_h(*app, app->composer_target_for(i), leafW) +
                               composer_extra_h(composerRows_[static_cast<std::size_t>(i)]) +
                               queue_h(*app, i);
@@ -385,9 +388,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 if (leaf.pane == focused && !leaf.group_selected) focusedMini = leaf.mini;
             const PaneTextScope paneText(pane_factor(focusedMini));
             const ComposerTypeScope composerType(
-                app->composer_target_for(focused).session_id.empty());
+                app->composer_target_for(focused).session_id.empty(),
+                chat && app->composer_target_for(focused).session_id.empty());
             app->lastComposerChromeH =
-                kComposerBaseH + dockExtra_[static_cast<std::size_t>(focused)] +
+                composer_base_h() + dockExtra_[static_cast<std::size_t>(focused)] +
                 attachments_h(*app) +
                 composer_extra_h(composerRows_[static_cast<std::size_t>(focused)]);
         }
@@ -523,8 +527,21 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             ? app->companionHost.y - ownH
                             : lr.y + lr.height - ownH;
                     const PaneTextScope paneText(pane_factor(leaf.mini));
-                    render_composer(ctx, uiRoot, *app, i, composerW, ownH,
-                                    composerKickoff, lr.x, composerY);
+                    float drawW = composerW;
+                    float drawX = lr.x;
+                    float drawY = composerY;
+                    if (app->composer_target_for(i).session_id.empty()) {
+                        const float stripH = leaf.mini
+                            ? shell::strip_height(true)
+                            : layout->tabStripHeight;
+                        const NewChatForm form = new_chat_form(
+                            lr.width, lr.height - stripH, ownH);
+                        drawW = form.w;
+                        drawX = lr.x + form.x;
+                        drawY = lr.y + stripH + form.composer_y;
+                    }
+                    render_composer(ctx, uiRoot, *app, i, drawW, ownH,
+                                    composerKickoff, drawX, drawY);
                 }
             } else if (!reservedTab) {
                 const PaneTextScope paneText(pane_factor(false));
@@ -1273,18 +1290,64 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         static bool value = false;
         return value;
     }
+    static bool& new_chat_capsule_ref() {
+        static bool value = false;
+        return value;
+    }
     struct ComposerTypeScope {
         bool prev;
-        explicit ComposerTypeScope(bool kickoff) : prev(composer_kickoff_ref()) {
+        bool prevCapsule;
+        explicit ComposerTypeScope(bool kickoff, bool capsule = false)
+            : prev(composer_kickoff_ref()), prevCapsule(new_chat_capsule_ref()) {
             composer_kickoff_ref() = kickoff;
+            new_chat_capsule_ref() = capsule;
         }
-        ~ComposerTypeScope() { composer_kickoff_ref() = prev; }
+        ~ComposerTypeScope() {
+            composer_kickoff_ref() = prev;
+            new_chat_capsule_ref() = prevCapsule;
+        }
         ComposerTypeScope(const ComposerTypeScope&) = delete;
         ComposerTypeScope& operator=(const ComposerTypeScope&) = delete;
     };
     static float composer_points() {
         return composer_kickoff_ref() ? theme::type::HEADING_PT
                                       : theme::type::INPUT_PT;
+    }
+    // The New Chat form's one geometry (reference sheet 07): the welcome
+    // page and the composer caller both read it, so the pill, the name
+    // card, the capsule and the hints can't disagree about the column or
+    // where the stack starts. The harness card isn't here yet, so the
+    // hints take their 330 gate; when it lands, its height and the 780
+    // gate belong in this function rather than at either call site.
+    struct NewChatForm {
+        float x = 0.0f;
+        float w = 0.0f;
+        float top = 0.0f;
+        float name_y = 0.0f;
+        float composer_y = 0.0f;
+        float hints_y = 0.0f;
+        bool sharing = false;
+        bool hints = false;
+    };
+    static constexpr float kNewChatNameH = 60.0f;
+    static NewChatForm new_chat_form(float paneW, float paneH, float composerH) {
+        NewChatForm f;
+        const float inset = paneW < 600.0f ? 16.0f : 40.0f;
+        const float available = std::max(0.0f, paneW - 2.0f * inset);
+        f.w = std::max(std::min(available, 720.0f), 0.65f * available);
+        f.x = std::max(0.0f, (paneW - f.w) * 0.5f);
+        f.sharing = paneH >= 280.0f;
+        f.hints = paneH >= 330.0f;
+        const float headerH = 38.0f + (f.sharing ? 28.0f : 0.0f);
+        const float headerGap = f.hints ? 18.0f : 4.0f;
+        const float hintsH = f.hints ? 38.0f : 0.0f;
+        const float total = headerH + headerGap + kNewChatNameH + 12.0f +
+                            composerH + hintsH;
+        f.top = std::max(0.0f, (paneH - total) * 0.5f);
+        f.name_y = f.top + headerH + headerGap;
+        f.composer_y = f.name_y + kNewChatNameH + 12.0f;
+        f.hints_y = f.composer_y + composerH + 18.0f;
+        return f;
     }
     // The face's own line at `pt`, from the measured table. The reference
     // adds nothing at 100%, so a pinned pitch is only ever right for one
@@ -1434,20 +1497,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // than derived through the field.
     static constexpr float kComposerBoxH1 = 56.0f;
 
-    static constexpr size_t composer_rows_clamped(size_t rows) {
-        return rows < 1 ? 1 : rows > kComposerMaxRows ? kComposerMaxRows : rows;
+    static size_t composer_max_rows() {
+        return new_chat_capsule_ref() ? 12 : kComposerMaxRows;
+    }
+    static size_t composer_rows_clamped(size_t rows) {
+        const size_t most = composer_max_rows();
+        return rows < 1 ? 1 : rows > most ? most : rows;
+    }
+    static float composer_base_h() {
+        return new_chat_capsule_ref() ? 144.0f : kComposerBaseH;
     }
     static float composer_box_h(size_t rows) {
         // The floor follows text zoom, (56 * entryScale).rounded(), while
         // the 120 ceiling doesn't move. composer_extra_h still measures
         // against the unscaled 56 in the 98 base, so a zoomed field grows
         // the dock and a shrunk one gives the transcript its points back.
+        if (new_chat_capsule_ref())
+            return std::clamp(static_cast<float>(composer_rows_clamped(rows)) *
+                                      composer_line_h() + 12.0f,
+                              zoomed(83.0f),
+                              12.0f * composer_line_h() + 12.0f);
         return std::clamp(static_cast<float>(composer_rows_clamped(rows)) *
                                   composer_line_h() + 12.0f,
                           zoomed(kComposerBoxH1), 120.0f);
     }
     static float composer_extra_h(size_t rows) {
-        return composer_box_h(rows) - kComposerBoxH1;
+        return composer_box_h(rows) -
+               (new_chat_capsule_ref() ? 83.0f : kComposerBoxH1);
     }
 
     // The FIELD's height, which is not the box's and is not a round number.
@@ -3375,118 +3451,316 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return c;
     }
 
-    // Chat welcome / empty state (no thread open): a centered hero — brand mark,
-    // a greeting, and a few suggestion chips — instead of a bare "open a thread"
-    // note in a tall void. Modern-chat "What can I help with?" landing.
+    // A New Conversation is a form, not a greeting (reference sheet 07):
+    // a Space pill and its sharing line, the optional thread name in its
+    // own card, the composer capsule the caller places from this same
+    // geometry, then the key hints. The hero and its suggestion chips are
+    // gone because the reference never had them. The harness card, owner
+    // chip, and folder choice still aren't here; the geometry function is
+    // where their height belongs when they land.
     void render_chat_welcome(UIContext<InputAction>& ctx, Entity& parent,
-                             AppComponent& app, float paneW, float paneH) {
-        const float chipW = std::max(180.0f, std::min(360.0f, paneW - 48.0f));
-        float colH = paneH - 20.0f;
-        if (colH < 120.0f) colH = 120.0f;
-        auto col = div(ctx, mk(parent, 90),
+                             AppComponent& app, float paneW, float paneH,
+                             int paneIndex) {
+        const float composerH =
+            paneIndex >= 0 && paneIndex < static_cast<int>(composerHeights_.size())
+                ? composerHeights_[static_cast<std::size_t>(paneIndex)]
+                : 144.0f;
+        const NewChatForm form = new_chat_form(paneW, paneH, composerH);
+        auto page = div(ctx, mk(parent, 90),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(colH)})
-                .with_flex_direction(FlexDirection::Column)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_justify_content(JustifyContent::Center)
+                .with_size(ComponentSize{pixels(paneW), pixels(paneH)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("chat_welcome"));
-        // Brand mark (the sparkle), muted.
-        div(ctx, mk(col.ent(), 1),
+        const api::spaces::Space* chosen = nullptr;
+        for (const auto& sp : app.spaces)
+            if (sp.id == app.newThreadSpaceId) chosen = &sp;
+        const std::string spaceName = chosen ? chosen->name : "Personal";
+        const float nameW = std::min(
+            form.w - 90.0f,
+            theme::text_px(spaceName, theme::type::chrome_points(16.0f),
+                           theme::type::EMPHASIS) + 24.0f);
+        const float pillW = 14.0f + 22.0f + 8.0f + std::max(30.0f, nameW) +
+                            6.0f + 10.0f + 12.0f;
+        const float pillX = (paneW - pillW) * 0.5f;
+        const theme::Color pillGround = theme::header();
+        auto pill = button(ctx, mk(page.ent(), 1),
             ComponentConfig{}
                 .with_label(" ")
-                .with_size(ComponentSize{pixels(40), pixels(40)})
-                .with_custom_background(theme::over(theme::accent_soft(),
-                                                    theme::panel_bg_2()))
-                .with_border(theme::border(), pixels(1.0f))
-                .with_corner_radius(12.0f)
-                .with_on_draw_fg([](RectangleType r) {
-                    hanabi::icons::draw_at("brand", r.x + r.width * 0.5f,
-                                           r.y + r.height * 0.5f, 30.0f,
-                                           theme::text_secondary());
-                })
-                .with_debug_name("welcome_mark"));
-        div(ctx, mk(col.ent(), 2),
-            ComponentConfig{}
-                .with_label("What can I help with?")
-                .with_size(ComponentSize{pixels(chipW), pixels(28)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::H1)
-                .with_alignment(TextAlignment::Center)
-                .with_margin(Margin{.top = pixels(14), .bottom = pixels(4)})
-                .with_roundness(0.0f)
-                .with_debug_name("welcome_greeting"));
-        div(ctx, mk(col.ent(), 3),
-            ComponentConfig{}
-                .with_label("Start with a prompt or write your own below")
-                .with_size(ComponentSize{pixels(chipW), pixels(22)})
-                .with_margin(Margin{.bottom = pixels(12)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Center)
-                .with_debug_name("welcome_subtitle"));
-        // An optional name for the thread this page will create (Knots
-        // kt-2guz; the reference's "Thread name (optional)"). Empty keeps the
-        // usual naming from the first line of the prompt. Styled as the
-        // app's other fields, at the composer's width of the column.
-        if (app.view == SmartView::Chat) {
-            hanabi::ui::edged_text_input(
-                ctx, mk(col.ent(), 5), app.newThreadName,
-                ComponentConfig{}
-                    .with_size(ComponentSize{pixels(chipW), pixels(hanabi::surface::kFieldH)})
-                    .with_margin(Margin{.bottom = pixels(14)})
-                    .with_custom_background(theme::panel_bg_2())
-                    .with_border(theme::border(), pixels(1.0f))
-                    .with_corner_radius(hanabi::surface::kControlCorner),
-                // The composer's family at the composer's own size, which
-                // on this page is the title step. Half the field's height
-                // was raw 19 and drew 14.7pt.
-                "new_thread_name",
-                theme::type::chrome_points(theme::type::HEADING_PT) *
-                    static_cast<float>(text_zoom()),
-                "Thread name (optional)");
-        }
-        static const char* kChips[] = {
-            "Summarize what's waiting on me",
-            "What changed since I last looked?",
-            "Draft a status update",
-        };
-        auto chips = div(ctx, mk(col.ent(), 4),
-            ComponentConfig{}
-                .with_size(ComponentSize{children(), children()})
-                .with_flex_direction(FlexDirection::Column)
+                .with_size(ComponentSize{pixels(pillW), pixels(38)})
+                .with_absolute_position()
+                .with_translate(pillX, form.top)
+                .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.left = pixels(14), .right = pixels(12)})
+                .with_custom_background(pillGround)
+                .with_custom_hover_bg(theme::hover_over(pillGround))
+                .with_border(theme::over_opacity(theme::roles().tab_ink,
+                                                 pillGround, 0.12),
+                             pixels(1.0f))
+                .with_corner_radius(19.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_debug_name("new_chat_space_pill"));
+        hanabi::a11y::set_name(pill.ent(), "Space: " + spaceName);
+        const std::string emblem =
+            chosen && !chosen->emoji.empty()
+                ? chosen->emoji
+                : spaceName.substr(0, 1);
+        div(ctx, mk(pill.ent(), 1),
+            ComponentConfig{}
+                .with_label(emblem)
+                .with_size(ComponentSize{pixels(22), pixels(22)})
+                .with_custom_background(
+                    chosen && chosen->emoji.empty() ? theme::accent()
+                    : chosen                        ? theme::Color{0, 0, 0, 0}
+                                                    : theme::text_secondary())
+                .with_custom_text_color(theme::Color{255, 255, 255, 255})
+                .with_font_size(theme::type::chrome_points(
+                    chosen && !chosen->emoji.empty() ? 15.0f : 12.0f))
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_corner_radius(6.0f)
+                .with_debug_name("new_chat_space_emblem"));
+        div(ctx, mk(pill.ent(), 2),
+            ComponentConfig{}
+                .with_label(spaceName)
+                .with_size(ComponentSize{pixels(std::max(30.0f, nameW)), pixels(22)})
+                .with_margin(Margin{.left = pixels(8)})
                 .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::chrome_points(16.0f))
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name("welcome_chips"));
-        for (int i = 0; i < 3; ++i) {
-            auto chip = button(ctx, mk(chips.ent(), 10 + i),
-                hanabi::surface::option_row(chipW, 38.0f, false, 2,
-                                            theme::panel_bg_2())
-                    .with_label(kChips[i])
-                    .with_padding(Padding{.top = pixels(6), .left = pixels(14),
-                                          .bottom = pixels(6),
-                                          .right = pixels(14)})
-                    .with_font_size(theme::type::MD)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
+                .with_debug_name("new_chat_space_name"));
+        const bool pickerOpen = app.newChatSpacePickerOpen &&
+                                app.newChatSpacePickerPane == paneIndex;
+        div(ctx, mk(pill.ent(), 3),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(16), pixels(22)})
+                .with_margin(Margin{.left = pixels(6)})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_on_draw_fg([pickerOpen](RectangleType r) {
+                    const float cx = r.x + r.width * 0.5f;
+                    const float cy = r.y + r.height * 0.5f;
+                    const float d = pickerOpen ? -3.0f : 3.0f;
+                    afterhours::draw_line_ex({cx - 5.0f, cy - d}, {cx, cy + d},
+                                             1.6f, theme::text_secondary());
+                    afterhours::draw_line_ex({cx, cy + d}, {cx + 5.0f, cy - d},
+                                             1.6f, theme::text_secondary());
+                })
+                .with_debug_name("new_chat_space_chevron"));
+        if (pill) {
+            app.newChatSpacePickerOpen = !pickerOpen;
+            app.newChatSpacePickerPane = paneIndex;
+            if (app.newChatSpacePickerOpen) app.newChatSpaceQuery.clear();
+        }
+        if (form.sharing) {
+            const std::string sharing =
+                chosen ? "Shared with members" : "Only you";
+            const float sharingW =
+                theme::text_px(sharing, theme::type::chrome_points(12.0f),
+                               theme::type::EMPHASIS) + 30.0f;
+            auto line = div(ctx, mk(page.ent(), 2),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(sharingW), pixels(16)})
+                    .with_absolute_position()
+                    .with_translate((paneW - sharingW) * 0.5f, form.top + 50.0f)
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
-                    .with_margin(Margin{.bottom = pixels(8)})
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_debug_name("welcome_chip_" + std::to_string(i)));
-            if (chip) {
-                // Seed the LANDING composer's kickoff draft (below) instead of
-                // opening the modal overlay — the composer picks up welcomeSeed
-                // in kickoff mode, so the chip pre-fills the visible input and
-                // the user hits Send/Enter to start the new session.
-                app.welcomeSeed = kChips[i];
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("new_chat_sharing"));
+            div(ctx, mk(line.ent(), 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(12), pixels(12)})
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_on_draw_fg([chosen](RectangleType r) {
+                        const theme::Color ink = theme::text_secondary();
+                        if (chosen) {
+                            afterhours::draw_circle_v({r.x + 4.0f, r.y + 4.0f}, 2.4f, ink);
+                            afterhours::draw_circle_v({r.x + 9.0f, r.y + 4.0f}, 2.4f, ink);
+                            afterhours::draw_rectangle({r.x + 1.0f, r.y + 8.0f, 11.0f, 3.0f}, ink);
+                        } else {
+                            afterhours::draw_rectangle_lines_ex(
+                                {r.x + 3.0f, r.y + 1.0f, 6.0f, 6.0f}, 1.2f, ink);
+                            afterhours::draw_rectangle({r.x + 2.0f, r.y + 6.0f, 8.0f, 6.0f}, ink);
+                        }
+                    })
+                    .with_debug_name("new_chat_sharing_icon"));
+            div(ctx, mk(line.ent(), 2),
+                ComponentConfig{}
+                    .with_label(sharing)
+                    .with_size(ComponentSize{pixels(sharingW - 18.0f), pixels(16)})
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::chrome_points(12.0f))
+                    .with_font_weight(theme::type::EMPHASIS)
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_debug_name("new_chat_sharing_text"));
+        }
+        // The name card: a radius-10 header card holding the field well,
+        // at exactly the column's width. Empty keeps automatic naming.
+        auto nameCard = div(ctx, mk(page.ent(), 5),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(form.w), pixels(kNewChatNameH)})
+                .with_absolute_position()
+                .with_translate(form.x, form.name_y)
+                .with_padding(Padding{.top = pixels(10), .right = pixels(12),
+                                      .bottom = pixels(18), .left = pixels(12)})
+                .with_custom_background(theme::header())
+                .with_border(theme::over_opacity(theme::resolved().text_secondary,
+                                                 theme::header(), 0.25),
+                             pixels(1.0f))
+                .with_corner_radius(10.0f)
+                .with_debug_name("new_chat_name_card"));
+        hanabi::ui::edged_text_input(
+            ctx, mk(nameCard.ent(), 1), app.newThreadName,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(std::max(0.0f, form.w - 24.0f)),
+                                         pixels(32)})
+                .with_padding(Padding{.top = pixels(6), .right = pixels(8),
+                                      .bottom = pixels(6), .left = pixels(8)})
+                .with_custom_background(theme::canvas())
+                .with_border(theme::over_opacity(theme::resolved().text_secondary,
+                                                 theme::canvas(), 0.25),
+                             pixels(1.0f))
+                .with_corner_radius(6.0f),
+            "new_thread_name",
+            theme::type::chrome_points(theme::type::HEADING_PT) *
+                static_cast<float>(text_zoom()),
+            "Thread name (optional)");
+        if (form.hints) {
+            const std::string sendCap =
+                Settings::get().get_send_key() == hanabi::kSendKeyCmdReturn
+                    ? "\xe2\x8c\x98\xe2\x86\xa9"
+                    : "\xe2\x86\xa9";
+            const std::vector<std::pair<std::string, std::string>> hints{
+                {"/", "commands"}, {"@", "people and agents"}, {sendCap, "send"}};
+            float hintsW = 0.0f;
+            for (const auto& [cap, word] : hints)
+                hintsW += std::max(22.0f, theme::text_px_mono(
+                                              cap, theme::type::code_chrome_points(12.0f)) + 10.0f) +
+                          5.0f + theme::text_px(word, theme::type::CHROME_BODY) + 22.0f;
+            hintsW -= 14.0f;
+            auto row = div(ctx, mk(page.ent(), 6),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(hintsW), pixels(20)})
+                    .with_absolute_position()
+                    .with_translate((paneW - hintsW) * 0.5f, form.hints_y)
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("new_chat_hints"));
+            int id = 1;
+            for (const auto& [cap, word] : hints) {
+                const float capW = std::max(
+                    22.0f, theme::text_px_mono(cap, theme::type::code_chrome_points(12.0f)) + 10.0f);
+                div(ctx, mk(row.ent(), id),
+                    ComponentConfig{}
+                        .with_label(cap)
+                        .with_size(ComponentSize{pixels(capW), pixels(20)})
+                        .with_margin(Margin{.left = pixels(id == 1 ? 0.0f : 14.0f)})
+                        .with_custom_background(theme::keycap_fill_on(
+                            theme::canvas(), theme::resolved().text_secondary))
+                        .with_border(theme::keycap_border_on(
+                                         theme::canvas(), theme::resolved().text_secondary),
+                                     pixels(1.0f))
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font("mono", theme::type::code_chrome_points(12.0f))
+                        .with_alignment(TextAlignment::Center)
+                        .with_justify_content(JustifyContent::Center)
+                        .with_align_items(AlignItems::Center)
+                        .with_corner_radius(4.0f)
+                        .with_debug_name("new_chat_hint_cap"));
+                div(ctx, mk(row.ent(), id + 10),
+                    ComponentConfig{}
+                        .with_label(word)
+                        .with_size(ComponentSize{
+                            pixels(theme::text_px(word, theme::type::CHROME_BODY) + 8.0f),
+                            pixels(20)})
+                        .with_margin(Margin{.left = pixels(5)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font_size(theme::type::CHROME_BODY)
+                        .with_alignment(TextAlignment::Left)
+                        .with_roundness(0.0f)
+                        .with_debug_name("new_chat_hint"));
+                ++id;
             }
         }
+        if (!pickerOpen) return;
+        // The searchable Space panel, over everything below the pill.
+        std::string query = app.newChatSpaceQuery;
+        std::transform(query.begin(), query.end(), query.begin(),
+                       [](unsigned char c) { return std::tolower(c); });
+        std::vector<const api::spaces::Space*> shown;
+        for (const auto& sp : app.spaces) {
+            std::string name = sp.name;
+            std::transform(name.begin(), name.end(), name.begin(),
+                           [](unsigned char c) { return std::tolower(c); });
+            if (query.empty() || name.find(query) != std::string::npos)
+                shown.push_back(&sp);
+            if (shown.size() >= 8) break;
+        }
+        const float panelW = std::min(form.w, 360.0f);
+        const float panelH = 46.0f + 34.0f * (shown.size() + 1) + 8.0f;
+        auto panel = div(ctx, mk(page.ent(), 20),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(panelW), pixels(panelH)})
+                .with_absolute_position()
+                .with_translate((paneW - panelW) * 0.5f, form.top + 44.0f)
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_padding(Padding{.top = pixels(6), .right = pixels(6),
+                                      .bottom = pixels(6), .left = pixels(6)})
+                .with_custom_background(theme::surface())
+                .with_border(theme::hairline_on(theme::surface()), pixels(1.0f))
+                .with_corner_radius(12.0f)
+                .with_render_layer(12)
+                .with_debug_name("new_chat_space_picker"));
+        hanabi::ui::edged_text_input(
+            ctx, mk(panel.ent(), 1), app.newChatSpaceQuery,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(panelW - 12.0f), pixels(34)})
+                .with_margin(Margin{.bottom = pixels(6)})
+                .with_custom_background(theme::canvas())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(8.0f)
+                .with_render_layer(13),
+            "new_chat_space_search", theme::type::CHROME_BODY, "Search Spaces");
+        const auto pick = [&](int id, const std::string& label,
+                              const std::string& spaceId, const std::string& dbg) {
+            const bool selected = (spaceId.empty() && !chosen) ||
+                                  (chosen && chosen->id == spaceId);
+            auto row = button(ctx, mk(panel.ent(), id),
+                hanabi::surface::option_row(panelW - 12.0f, 34.0f, selected, 13,
+                                            theme::surface())
+                    .with_label((selected ? "\xe2\x9c\x93  " : "    ") + label)
+                    .with_padding(Padding{.left = pixels(10), .right = pixels(10)})
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_alignment(TextAlignment::Left)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_debug_name(dbg));
+            if (row) {
+                app.newThreadSpaceId = spaceId;
+                app.newChatSpacePickerOpen = false;
+                app.refocusComposer = true;
+            }
+        };
+        pick(2, "Personal", "", "new_chat_space_personal");
+        int id = 3;
+        for (const auto* sp : shown)
+            pick(id++, sp->name, sp->id, "new_chat_space_" + sp->id);
     }
 
     // ---- SPLIT VIEW: two transcripts side by side ---------------------------
@@ -3646,7 +3920,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const float ownH = i < static_cast<int>(composerHeights_.size())
                                    ? composerHeights_[static_cast<std::size_t>(i)]
                                    : 0.0f;
-            const float bodyH = std::max(0.0f, card.height - stripH - ownH);
+            const bool newChat = ownH > 0.0f &&
+                                 app.composer_target_for(i).session_id.empty();
+            const float bodyH = std::max(
+                0.0f, card.height - stripH - (newChat ? 0.0f : ownH));
             // The focused conversation's Companion carves its own card: a
             // side pane takes width, the stage takes height above the
             // composer, and Full Focus leaves the conversation its 380.
@@ -5513,7 +5790,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 loading_spinner(ctx, parent, "Loading conversation\xe2\x80\xa6");
                 return;
             }
-            render_chat_welcome(ctx, parent, app, paneW, paneH);
+            render_chat_welcome(ctx, parent, app, paneW, paneH, pane_index(app, pane));
             return;
         }
         // A copy of the thread being asked for stays on screen under a
@@ -6704,9 +6981,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // /effort, the capture overlay, a keyboard opener): ask the
         // deployment for its menu when the snapshot is missing or old --
         // off the frame loop, at most once per open, not inside the failure
-        // backoff -- and only for a conversation that exists: the kickoff
-        // composer has no session to serve, so it asks nothing.
-        if (!modelPopoverWasOpen_ && ownPane.openSession &&
+        // backoff. A compose surface asks too, because its choices have to
+        // come from what this deployment actually offers.
+        if (!modelPopoverWasOpen_ &&
             app.modelMenu.request_if_stale(app.client, std::chrono::steady_clock::now())) {
             std::shared_ptr<api::Client> c = app.client;
             app.modelMenu.launched(
@@ -6716,7 +6993,29 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
         const api::Session* session = ownPane.openSession ? &*ownPane.openSession : nullptr;
         const std::string sessionId = session ? session->summary.id : std::string();
-        const api::Session::ServingModel* tuning = session ? &session->model : nullptr;
+        // A compose surface has no session, but it has exactly the choices
+        // this panel edits. A local tuning record lets one drilled menu
+        // serve both: picks here write the standing model/effort and the
+        // staged harness, and the create carries them.
+        api::Session::ServingModel kickoffTuning;
+        if (!session) {
+            kickoffTuning.harness = app.newThreadHarness;
+            if (kickoffTuning.harness.empty()) {
+                for (const auto& h : app.modelMenu.menu.harnesses)
+                    if (h.offered && h.harness == "native") kickoffTuning.harness = "native";
+                if (kickoffTuning.harness.empty())
+                    for (const auto& h : app.modelMenu.menu.harnesses)
+                        if (h.offered) { kickoffTuning.harness = h.harness; break; }
+            }
+            const std::string model = Settings::get().get_default_model();
+            kickoffTuning.model_pinned = model != "default" && !model.empty();
+            kickoffTuning.requested = kickoffTuning.model_pinned ? model : std::string();
+            kickoffTuning.requested_effort = Settings::get().get_default_effort();
+            kickoffTuning.selection = app.newThreadSelection;
+            kickoffTuning.fast = app.newThreadFast;
+        }
+        const api::Session::ServingModel* tuning =
+            session ? &session->model : &kickoffTuning;
         const bool backendCan = app.client && app.client->supports_session_options();
         const bool inFlight = app.tuningInFlight.has_value() &&
                               app.tuningInFlight->sessionId == sessionId;
@@ -6726,11 +7025,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             outcomeHere && app.tuningOutcome == AppComponent::TuningOutcome::Unconfirmed;
         const bool refused =
             outcomeHere && app.tuningOutcome == AppComponent::TuningOutcome::Refused;
-        const bool canChange = session != nullptr && backendCan && !inFlight && !unconfirmed;
+        const bool canChange = session == nullptr ||
+                               (backendCan && !inFlight && !unconfirmed);
         std::string restriction;
-        if (session == nullptr)
-            restriction = "Start the conversation to change its model.";
-        else if (!backendCan)
+        if (session != nullptr && !backendCan)
             restriction = "This backend does not support changing a session's options.";
         else if (unconfirmed)
             restriction = "Last change unconfirmed; reopen the thread to see what the server holds.";
@@ -6822,7 +7120,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // token itself (never guessed at); an attach that did not carry one
         // -- "Not yet known" (ModelPopover.swift :483). No default to Native.
         const std::string harnessName =
-            tuning && !tuning->harness.empty()
+            !session && app.newThreadHarness.empty()
+                ? std::string("Server default")
+            : tuning && !tuning->harness.empty()
                 ? hanabi::harness::display_name(tuning->harness)
                 : std::string("Not yet known");
         const bool harnessKnown = tuning && !tuning->harness.empty();
@@ -6852,7 +7152,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         } else if (page=="Effort") {
             contentH = kHeadH + kRuleH + row_h(false)*static_cast<float>(effortTokens.size()+1);
         } else if (page=="Harness") {
-            int n=0; for(auto&h:app.modelMenu.menu.harnesses) if(h.offered)++n; if(n==0)n=1;
+            int n=session?0:1; for(auto&h:app.modelMenu.menu.harnesses) if(h.offered)++n; if(n==0)n=1;
             contentH = kHeadH + kRuleH + row_h(false)*static_cast<float>(n) + kNoteGap + kNoteLineH*2.0f;
         } else {
             int n=0; bool def=false;
@@ -7126,7 +7426,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const int paneAt = pane_index(app, ownPane);
             hanabi::ui::act_on_press(
                 row, [&app, current, sessionId, paneAt, patch] {
-                    if (current || sessionId.empty()) return;
+                    if (current) return;
+                    if (sessionId.empty()) {
+                        if (patch.model.has_value())
+                            Settings::get().set_default_model(
+                                patch.model->has_value() ? **patch.model : "default");
+                        if (patch.effort.has_value())
+                            Settings::get().set_default_effort(
+                                patch.effort->has_value() ? **patch.effort : "");
+                        app.newThreadSelection = patch.selection;
+                        if (patch.fast) app.newThreadFast = *patch.fast;
+                        app.modelPopoverOpen = false;
+                        return;
+                    }
                     app.requestSessionOptions =
                         AppComponent::SessionOptionsAsk{sessionId, paneAt, patch};
                     app.modelPopoverOpen = false;
@@ -7181,7 +7493,38 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 choice("Default", tuning&&effortPin.empty(), tuning?effortResolved:"", "effort_row_default", api::SessionOptionsPatch::unset_effort());
             } else if (page=="Harness") {
                 bool any=false;
-                for(auto&h:app.modelMenu.menu.harnesses) if(h.offered){
+                if (!session) {
+                    any = true;
+                    const auto harness_choice = [&](const std::string& label,
+                                                    const std::string& token,
+                                                    const std::string& name) {
+                        const bool cur = app.newThreadHarness == token;
+                        auto row=button(ctx,mk(col,key++),ComponentConfig{}
+                            .with_label(label)
+                            .with_size(ComponentSize{pixels(innerW),pixels(23)})
+                            .with_transparent_bg().with_custom_hover_bg(theme::hover_over(ground))
+                            .with_custom_text_color(cur?theme::text_primary():theme::text_secondary())
+                            .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                            .with_click_activation(ClickActivationMode::Press)
+                            .with_on_draw_fg([cur](RectangleType r){
+                                if(!cur)return; float x=r.x+10,cy=r.y+r.height*.5f;
+                                afterhours::draw_line_ex({x,cy},{x+3,cy+3},1.5f,theme::accent());
+                                afterhours::draw_line_ex({x+3,cy+3},{x+8,cy-4},1.5f,theme::accent());
+                            }).with_debug_name(name));
+                        row.ent().get<afterhours::ui::HasLabel>().set_text_inset(Vector2Type{kLabelX,0});
+                        row.ent().get<afterhours::ui::HasLabel>().text_x_offset=kLabelX-5.0f;
+                        hanabi::ui::act_on_press(row,[&app,token]{
+                            app.newThreadHarness=token;
+                            app.modelMenuPage.clear();
+                            app.modelMenuStayOpen=true;
+                        });
+                    };
+                    harness_choice("Server default", "", "harness_row_default");
+                    for(auto&h:app.modelMenu.menu.harnesses) if(h.offered)
+                        harness_choice(hanabi::harness::display_name(h.harness) +
+                                           (h.harness.rfind("codex",0)==0 ? "  ·  Experimental" : ""),
+                                       h.harness, "harness_row_"+h.harness);
+                } else for(auto&h:app.modelMenu.menu.harnesses) if(h.offered){
                     any=true;
                     // The session's harness is locked; offered kinds are the
                     // deployment's list, never a guessed pick list.
@@ -10253,6 +10596,153 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
+
+    void render_folder_popover(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app, Entity& anchorEnt) {
+        constexpr float kRowH = 30.0f;
+        const float popH = kRowH * static_cast<float>(app.webFolders.folders.size() + 1) + 8.0f;
+        const RectangleType anchor = anchorEnt.get<afterhours::ui::UIComponent>().rect();
+        auto pop = afterhours::ui::imm::popover(
+            ctx, mk(parent, 3650), anchor, app.folderPopoverOpen,
+            afterhours::ui::overlay::Placement::Above,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(260), pixels(popH)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_padding(Padding{.top = pixels(4), .bottom = pixels(4)})
+                .with_corner_radius(12.0f).with_render_layer(7)
+                .with_debug_name("folder_popover"));
+        if (!pop) return;
+        publish_popover_occluder(pop.ent());
+        int slot = 0;
+        const auto row = [&](const std::string& label, const std::string& id,
+                             const std::string& dbg) {
+            const bool selected = app.newThreadFolderId == id;
+            auto hit = button(ctx, mk(pop.ent(), slot++),
+                ComponentConfig{}
+                    .with_label(label)
+                    .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                    .with_custom_background(selected ? theme::selected_bg() : theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_text_color(selected ? theme::text_primary() : theme::text_secondary())
+                    .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_roundness(0.0f).with_render_layer(8)
+                    .with_on_draw_fg([selected](RectangleType r) {
+                        hanabi::glyph::radio(RectangleType{r.x + 8.0f, r.y, 12.0f, r.height},
+                                             selected, selected ? theme::accent() : theme::text_faint());
+                    })
+                    .with_debug_name(dbg));
+            hit.ent().get<afterhours::ui::HasLabel>().text_x_offset = 21.0f;
+            if (hit) { app.newThreadFolderId = id; app.folderPopoverOpen = false; }
+        };
+        row("None", "", "folder_row_none");
+        for (const auto& f : app.webFolders.folders) row(f.name, f.id, "folder_row_" + f.id);
+    }
+
+    void render_options_popover(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app, Entity& anchorEnt) {
+        constexpr float kRowH = 34.0f;
+        const auto setups = Settings::get().get_launch_setups();
+        const float popH = 42.0f + kRowH * static_cast<float>(setups.size() + 1) + 8.0f;
+        const RectangleType anchor = anchorEnt.get<afterhours::ui::UIComponent>().rect();
+        auto pop = afterhours::ui::imm::popover(
+            ctx, mk(parent, 3700), anchor, app.optionsPopoverOpen,
+            afterhours::ui::overlay::Placement::Above,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(320), pixels(popH)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_padding(Padding{.top = pixels(8), .bottom = pixels(8),
+                                      .left = pixels(8), .right = pixels(8)})
+                .with_corner_radius(12.0f).with_render_layer(7)
+                .with_debug_name("options_popover"));
+        if (!pop) return;
+        publish_popover_occluder(pop.ent());
+        div(ctx, mk(pop.ent(), 900),
+            ComponentConfig{}.with_label("Saved setups")
+                .with_size(ComponentSize{percent(1.0f), pixels(26)})
+                .with_transparent_bg().with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left).with_render_layer(8)
+                .with_debug_name("options_title"));
+        int slot = 0;
+        for (const auto& setup : setups) {
+            auto row = button(ctx, mk(pop.ent(), slot),
+                ComponentConfig{}
+                    .with_label(setup.name)
+                    .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_custom_background(theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(6.0f).with_render_layer(8)
+                    .with_debug_name("options_setup_" + std::to_string(slot)));
+            auto remove = button(ctx, mk(row.ent(), 1),
+                ComponentConfig{}.with_label("Remove")
+                    .with_size(ComponentSize{pixels(64), pixels(24)})
+                    .with_margin(Margin{.left = pixels(220)})
+                    .with_transparent_bg().with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::SM)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_render_layer(9)
+                    .with_debug_name("options_remove_" + std::to_string(slot)));
+            ++slot;
+            if (remove) { Settings::get().remove_launch_setup(setup.name); return; }
+            if (row) {
+                Settings::get().set_default_model(setup.model.empty() ? "default" : setup.model);
+                Settings::get().set_default_effort(setup.effort);
+                app.newThreadHarness = setup.harness;
+                app.newThreadSelection = setup.selection;
+                app.newThreadFast = setup.fast;
+                app.newThreadSpaceId.clear();
+                for (const auto& sp : app.spaces) if (sp.id == setup.space) app.newThreadSpaceId = sp.id;
+                app.newThreadFolderId.clear();
+                for (const auto& f : app.webFolders.folders) if (f.id == setup.folder) app.newThreadFolderId = f.id;
+                app.pendingNodeIds = setup.nodes;
+                app.pendingNodeId = setup.nodes.empty() ? std::string() : setup.nodes.front();
+                app.newThreadSensitiveAsk = setup.sensitive == 1;
+                app.newThreadBornSensitive = setup.sensitive == 2;
+                app.optionsPopoverOpen = false;
+            }
+        }
+        auto save = button(ctx, mk(pop.ent(), 901),
+            ComponentConfig{}.with_label("Save current setup")
+                .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f).with_render_layer(8)
+                .with_debug_name("options_save_setup"));
+        if (save) {
+            Settings::LaunchSetup x;
+            int n = 1;
+            const auto taken = [&](const std::string& name) {
+                for (const auto& y : setups) if (y.name == name) return true;
+                return false;
+            };
+            while (taken("Setup " + std::to_string(n))) ++n;
+            x.name = "Setup " + std::to_string(n);
+            x.model = Settings::get().get_default_model();
+            x.effort = Settings::get().get_default_effort();
+            x.harness = app.newThreadHarness;
+            x.selection = app.newThreadSelection;
+            x.space = app.newThreadSpaceId;
+            x.folder = app.newThreadFolderId;
+            x.nodes = app.pendingNodeIds;
+            x.fast = app.newThreadFast;
+            x.sensitive = app.newThreadBornSensitive ? 2 : app.newThreadSensitiveAsk ? 1 : 0;
+            Settings::get().add_launch_setup(std::move(x));
+        }
+    }
+
     void render_node_popover(UIContext<InputAction>& ctx, Entity& parent,
                              AppComponent& app, Entity& anchorEnt,
                              const api::Session* session) {
@@ -10268,7 +10758,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // node -- announcing, or held by a thread in the catalog.
         const bool boardDoor = nodes_hold_data(app);
         const size_t rows = roster.size() + (note.empty() ? 0 : 1) +
-                            (boardDoor ? 1 : 0);
+                            (boardDoor ? 1 : 0) + (session ? 0 : 1);
         const float popH = kRowH * static_cast<float>(rows) + 8.0f;
         const RectangleType anchor =
             anchorEnt.get<afterhours::ui::UIComponent>().rect();
@@ -10300,6 +10790,26 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             noteRow.ent().get<afterhours::ui::HasLabel>().text_x_offset = 7.0f;
         }
         const bool attaching = app.nodeAttachFuture.valid();
+        if (!session) {
+            const bool automatic = app.pendingNodeIds.empty() && app.pendingNodeId.empty();
+            auto row = button(ctx, mk(pop.ent(), 902),
+                ComponentConfig{}
+                    .with_label("Automatic")
+                    .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                    .with_custom_background(automatic ? theme::selected_bg() : theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_text_color(automatic ? theme::text_primary() : theme::text_secondary())
+                    .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_roundness(0.0f).with_render_layer(8)
+                    .with_on_draw_fg([automatic](RectangleType r) {
+                        hanabi::glyph::radio(RectangleType{r.x + 8.0f, r.y, 12.0f, r.height},
+                                             automatic, automatic ? theme::accent() : theme::text_faint());
+                    })
+                    .with_debug_name("node_row_automatic"));
+            row.ent().get<afterhours::ui::HasLabel>().text_x_offset = 21.0f;
+            if (row) { app.pendingNodeIds.clear(); app.pendingNodeId.clear(); }
+        }
         for (size_t i = 0; i < roster.size(); ++i) {
             const api::NodeInfo& n = roster[i];
             bool selected = false;
@@ -10308,7 +10818,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                      session->attached_nodes.end(),
                                      n.id) != session->attached_nodes.end();
             } else {
-                selected = n.id == app.pendingNodeId;
+                selected = n.id == app.pendingNodeId ||
+                           std::find(app.pendingNodeIds.begin(), app.pendingNodeIds.end(), n.id) !=
+                               app.pendingNodeIds.end();
             }
             std::string label = n.id;
             if (Settings::get().get_node_picker_kinds()) {
@@ -10358,8 +10870,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             [c, sid, nid] { return c->attach_node(sid, nid); });
                         app.nodePopoverOpen = false;
                     } else {
-                        app.pendingNodeId = selected ? std::string() : nid;
-                        app.nodePopoverOpen = false;
+                        // Several nodes can stage. The panel stays open so
+                        // the next one is one press away, not a reopen.
+                        if (selected) {
+                            app.pendingNodeIds.erase(
+                                std::remove(app.pendingNodeIds.begin(), app.pendingNodeIds.end(), nid),
+                                app.pendingNodeIds.end());
+                            if (app.pendingNodeId == nid) app.pendingNodeId.clear();
+                        } else {
+                            app.pendingNodeIds.push_back(nid);
+                        }
+                        app.pendingNodeId = app.pendingNodeIds.empty()
+                                                ? std::string()
+                                                : app.pendingNodeIds.front();
                     }
                 });
         }
@@ -10475,6 +10998,66 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_debug_name(debugName);
     }
     static constexpr float kStripChipTextX = 4.0f + 12.0f + 4.0f;
+    // New Chat's chips are real 26pt pills, unlike the dock's bare strip
+    // faces. Icon-only keeps the same 26pt side as Send.
+    static float launch_chip_w(const std::string& label, bool effortBars = false) {
+        return label.empty() ? 26.0f
+                             : 34.0f + numeric_text::width(label, theme::type::CHROME_BODY_PT, false,
+                                                        theme::type::EMPHASIS) +
+                                   (effortBars ? 38.0f : 18.0f);
+    }
+    static ComponentConfig launch_chip_cfg(const std::string& label, const char* icon,
+                                           theme::Color tint,
+                                           const std::string& debugName,
+                                           int effortFilled = 0, int effortTotal = 0) {
+        const std::string iconName = icon;
+        const bool glyphOnly = label.empty();
+        const theme::Color ground = theme::over_opacity(
+            theme::roles().tab_ink, theme::header(), 0.07);
+        return ComponentConfig{}
+            .with_size(ComponentSize{pixels(launch_chip_w(label, effortTotal > 0)), pixels(26)})
+            .with_padding(Padding{})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_margin(Margin{.right = pixels(6)})
+            .with_custom_background(ground)
+            .with_custom_hover_bg(theme::hover_over(ground))
+            .with_border(theme::over_opacity(theme::roles().tab_ink, ground, 0.14),
+                         pixels(1.0f))
+            .with_custom_text_color(tint)
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_font_weight(theme::type::EMPHASIS)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_alignment(TextAlignment::Left)
+            .with_click_activation(ClickActivationMode::Press)
+            .with_corner_radius(13.0f)
+            .with_on_draw_fg([iconName, tint, glyphOnly, effortFilled, effortTotal](RectangleType rr) {
+                hanabi::icons::draw_at(iconName,
+                                       glyphOnly ? rr.x + rr.width * 0.5f : rr.x + 15.0f,
+                                       rr.y + rr.height * 0.5f, 12.0f, tint);
+                if (glyphOnly) return;
+                const float cy = rr.y + rr.height * 0.5f;
+                if (effortTotal > 0) {
+                    theme::Color dim = tint;
+                    dim.a = static_cast<unsigned char>(dim.a * 0.28f);
+                    const float x = rr.x + rr.width - 10.0f -
+                                    static_cast<float>(effortTotal) * 5.0f + 2.0f;
+                    for (int i = 0; i < effortTotal; ++i)
+                        afterhours::draw_rectangle_rounded(
+                            RectangleType{x + static_cast<float>(i) * 5.0f, cy - 4.0f,
+                                          3.0f, 8.0f},
+                            0.3f, 4, i < effortFilled ? theme::accent() : dim);
+                    return;
+                }
+                const float cx = rr.x + rr.width - 10.0f;
+                afterhours::draw_line_ex({cx - 3.0f, cy - 1.0f}, {cx, cy - 4.0f}, 1.2f, tint);
+                afterhours::draw_line_ex({cx, cy - 4.0f}, {cx + 3.0f, cy - 1.0f}, 1.2f, tint);
+                afterhours::draw_line_ex({cx - 3.0f, cy + 1.0f}, {cx, cy + 4.0f}, 1.2f, tint);
+                afterhours::draw_line_ex({cx, cy + 4.0f}, {cx + 3.0f, cy + 1.0f}, 1.2f, tint);
+            })
+            .with_debug_name(debugName);
+    }
 
 
     // Opening a queued message for editing takes it off the server queue
@@ -10764,7 +11347,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // A new conversation types at 16 and a reply at 12. The parameter
         // this function takes describes the focused pane, which in a split
         // isn't necessarily this one, so the target decides.
-        const ComposerTypeScope composerType(targetKickoff);
+        const bool capsule = targetKickoff && app.view == SmartView::Chat;
+        const ComposerTypeScope composerType(targetKickoff, capsule);
         const std::string& draftKey = composerTarget.draft_key;
         const std::string composerStateKey = model::pane_key(
             composerTarget.pane_index, composerTarget.draft_key);
@@ -11148,12 +11732,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
         const AskPaneScope askScope(
             ownPane, paneW, askContentH,
-            kComposerBaseH + shelfCaptionH +
+            composer_base_h() + shelfCaptionH +
                 attachH + composer_extra_h(composerRows_[static_cast<std::size_t>(paneIndex)]) +
                 queueH,
             paneIndex == focused);
         const float askH = ask_card_h(app);
-        const float fieldH = 3.0f + composer_box_h(composerRows_[static_cast<std::size_t>(paneIndex)]);
+        const float fieldH = (capsule ? 15.0f : 3.0f) + composer_box_h(composerRows_[static_cast<std::size_t>(paneIndex)]);
         // The bands this frame will actually draw, over the height the
         // caller priced. Those disagree for exactly one frame whenever
         // a chip is staged outside the chat path -- the layout rect still
@@ -11162,10 +11746,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // and the toolbar all stood below the pane. Growing the bar
         // upward keeps its bottom where the pane's bottom is.
         {
-            const float bandsH = queueH + askH + shelfCaptionH + attachH +
-                                 fieldH + 1.0f + 38.0f;
+            const float bandsH = queueH + askH + shelfCaptionH + attachH + fieldH +
+                                 (capsule ? 0.0f : 1.0f) +
+                                 (capsule ? 46.0f : 38.0f);
             if (bandsH > composerH) {
-                if (absY >= 0.0f) absY -= bandsH - composerH;
+                if (absY >= 0.0f && !capsule) absY -= bandsH - composerH;
                 composerH = bandsH;
             }
         }
@@ -11215,6 +11800,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                          .with_translate(absX, absY)
                          .with_render_layer(6);  // above pane content
         }
+        if (capsule) {
+            // Afterhours has no Liquid Glass, so this is the reference's
+            // own fallback: the header fill at full opacity, a 1pt primary
+            // 12% stroke, and the 26pt continuous corner.
+            const theme::Color ground = theme::header();
+            barCfg = barCfg.with_custom_background(ground)
+                         .with_border(theme::over_opacity(
+                                          theme::roles().tab_ink, ground, 0.12),
+                                      pixels(1.0f))
+                         .with_corner_radius(26.0f)
+                         .with_overflow(Overflow::Hidden);
+        }
         // IN FLIGHT: dim and lock. Send was already disabled, but the field
         // stayed live, so a reader could keep typing into a composer whose
         // create was already running -- and Enter reached the router (see the
@@ -11252,7 +11849,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const theme::Color fieldGround = wasFocused
             ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
             : theme::color::to_color(theme::roles().field);
-        auto shelfBand = band(11, askH + shelfCaptionH + attachH, dockGround, "composer_shelf");
+        const theme::Color clear{0, 0, 0, 0};
+        auto shelfBand = band(11, askH + shelfCaptionH + attachH,
+                              capsule ? clear : dockGround, "composer_shelf");
         // No askH gate: render_ask_card is the only writer of askOnScreen
         // and askFocused, so skipping the call once a card leaves left the
         // composer yielding its caret to a card that wasn't there.
@@ -11275,11 +11874,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_transparent_bg().with_roundness(0.0f)
                 .with_debug_name(cname("composer_attach_band")));
-        auto fieldBand = band(12, fieldH, fieldGround,
+        auto fieldBand = band(12, fieldH, capsule ? clear : fieldGround,
                               "composer_field");
         div(ctx, mk(bar.ent(), 1),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(1)})
+                .with_size(ComponentSize{percent(1.0f), pixels(capsule ? 0.0f : 1.0f)})
                 .with_custom_background(theme::hairline_on(
                     theme::color::to_color(theme::roles().dock)))
                 .with_roundness(0.0f)
@@ -11309,7 +11908,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const api::Session::ServingModel* tbServing =
             tbSession ? &tbSession->model : nullptr;
         const bool tbServingKnown = tbServing && !tbServing->serving.empty();
-        const std::string tbModelName = hanabi::models::display_name(
+        std::string tbModelName = hanabi::models::display_name(
             tbServingKnown ? tbServing->serving
                            : (tbServing && !tbServing->requested.empty()
                                   ? tbServing->requested
@@ -11358,6 +11957,53 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                tbSession->goal->phase != api::GoalPhase::Cleared;
         const bool tbShowPlan =
             tbSettings.get_chip_plan() && (tbHasPlan || tbHasGoal);
+        if (capsule && app.modelMenu.request_if_stale(
+                           app.client, std::chrono::steady_clock::now())) {
+            std::shared_ptr<api::Client> c = app.client;
+            app.modelMenu.launched(c, std::async(std::launch::async,
+                                                 [c] { return c->model_menu(); }));
+        }
+        const std::string launchFolderLabel = [&] {
+            for (const auto& f : app.webFolders.folders)
+                if (f.id == app.newThreadFolderId) return f.name;
+            return std::string("None");
+        }();
+        const std::string launchNodesLabel =
+            app.pendingNodeIds.empty() ? std::string("Nodes\xe2\x80\xa6")
+            : app.pendingNodeIds.size() == 1 ? std::string("1 node")
+                                             : std::to_string(app.pendingNodeIds.size()) + " nodes";
+        const std::string launchModeLabel = app.newThreadBornSensitive ? "Sensitive"
+            : app.newThreadSensitiveAsk ? "Ask to switch" : "Standard";
+        const bool tbShowFolder = capsule && !app.webFolders.folders.empty();
+        const bool tbShowMode = capsule && app.sensitiveGate == AppComponent::Gate::Admitted;
+        if (capsule && Settings::get().get_default_model() == "default") {
+            std::string harness = app.newThreadHarness;
+            if (harness.empty()) harness = "native";
+            const std::string resolved = app.modelMenu.resolved_model(harness, "");
+            if (!resolved.empty()) tbModelName = hanabi::models::display_name(resolved);
+        }
+        const std::string launchModelLabel = tbModelName;
+        int launchEffortFilled = 0;
+        int launchEffortTotal = 0;
+        if (capsule) {
+            std::string harness = app.newThreadHarness.empty() ? "native" : app.newThreadHarness;
+            std::string key = Settings::get().get_default_model();
+            if (key == "default") key = app.modelMenu.resolved_model(harness, "");
+            std::vector<std::string> efforts;
+            std::string effort = Settings::get().get_default_effort();
+            if (const auto* row = app.modelMenu.row_for(harness))
+                for (const auto& m : row->models)
+                    if (m.key == key) {
+                        efforts = m.efforts;
+                        if (effort.empty()) effort = m.effort_default;
+                    }
+            if (efforts.empty())
+                for (const auto& l : hanabi::effort::all()) efforts.emplace_back(l.id);
+            if (effort.empty()) effort = hanabi::effort::default_id();
+            launchEffortTotal = static_cast<int>(efforts.size());
+            for (int i = 0; i < launchEffortTotal; ++i)
+                if (efforts[static_cast<std::size_t>(i)] == effort) launchEffortFilled = i + 1;
+        }
         int64_t tbContextTok = 0;
         int64_t tbContextBudget = 0;
         bool tbContextCounted = false;
@@ -11420,6 +12066,22 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 return strip_chip_w(labelAt(rung)) + 10.0f;
             });
         };
+        if (capsule) {
+            const auto launchItem = [&](model::StripChip chip, const std::string& label,
+                                        bool keepWords = false,
+                                        bool effortBars = false) {
+                tbItem(chip, [&, label, keepWords, effortBars](int rung) {
+                    const bool words = rung == 0 ||
+                        (keepWords && rung < static_cast<int>(model::StripRung::Squeezed));
+                    return launch_chip_w(words ? label : std::string(), effortBars) + 6.0f;
+                });
+            };
+            if (tbShowModel) launchItem(model::StripChip::Model, launchModelLabel, true, true);
+            if (tbShowFolder) launchItem(model::StripChip::Folder, launchFolderLabel);
+            if (tbShowNodes) launchItem(model::StripChip::Nodes, launchNodesLabel);
+            if (tbShowMode) launchItem(model::StripChip::Sensitive, launchModeLabel);
+            launchItem(model::StripChip::Options, "Options");
+        }
         if (tbShowSubagents)
             tbChip(model::StripChip::Subagents, [&](int rung) {
                 return sub_agents_chip_label(
@@ -11427,14 +12089,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     tbSession->summary.sub_agent_running_count,
                     model::strip_fit_for_rung(rung));
             });
-        if (tbShowNodes) {
+        if (!capsule && tbShowNodes) {
             const std::size_t n = tbSession ? tbSession->attached_nodes.size()
                                             : (app.pendingNodeId.empty() ? 0 : 1);
             tbChip(model::StripChip::Nodes, [&](int rung) {
                 return nodes_chip_label(n, model::strip_fit_for_rung(rung));
             });
         }
-        if (tbShowModel)
+        if (!capsule && tbShowModel)
             tbItem(model::StripChip::Model, [&](int rung) {
                 if (rung == static_cast<int>(model::StripRung::Squeezed))
                     return 24.0f;
@@ -11490,7 +12152,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 return skills_chip_label(skills, model::strip_fit_for_rung(rung));
             });
         }
-        if (targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted)
+        if (!capsule && targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted)
             tbChip(model::StripChip::Sensitive, [&](int rung) {
                 if (rung >= static_cast<int>(model::StripRung::PlainModel))
                     return std::string();
@@ -11519,17 +12181,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                            : planText;
             });
         }
-        std::vector<float> tbActions = {24.0f};  // attach
-        if (uploadCancelable) tbActions.push_back(24.0f);
-        if (toolbarStop) tbActions.push_back(24.0f);
-        tbActions.push_back(24.0f);  // Send, always
+        const float tbActionSide = capsule ? 26.0f : 24.0f;
+        std::vector<float> tbActions = {tbActionSide};  // attach
+        if (uploadCancelable) tbActions.push_back(tbActionSide);
+        if (toolbarStop) tbActions.push_back(tbActionSide);
+        tbActions.push_back(tbActionSide);  // Send, always
         const model::StripPlan stripPlan = model::settle_strip(
-            paneW, tbChips, tbActions,
+            capsule ? std::max(0.0f, paneW - 4.0f) : paneW, tbChips, tbActions,
             toolbarRung_[static_cast<std::size_t>(paneIndex)]);
         toolbarRung_[static_cast<std::size_t>(paneIndex)] = stripPlan.rung;
         dockExtra_[static_cast<std::size_t>(paneIndex)] = shelfCaptionH;
-        auto toolbarBand = band(13, 38.0f, dockGround,
-                                "composer_toolbar");
+        auto toolbarBand = band(13, capsule ? 46.0f : 38.0f,
+                                capsule ? clear : dockGround, "composer_toolbar");
 
         // One row, 14 in on both sides where the pane can afford it, 6
         // below the hairline and 8 above the bottom: chips at the left in
@@ -11548,10 +12211,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const float tbCaptionW = (tbCaption || tbHintFits) ? tbLeftover : 0.0f;
         auto meta = div(ctx, mk(toolbarBand.ent(), 3),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(24.0f)})
-                .with_margin(Margin{.top = pixels(6)})
-                .with_padding(Padding{.right = pixels(stripPlan.gutter),
-                                      .left = pixels(stripPlan.gutter)})
+                .with_size(ComponentSize{percent(1.0f), pixels(capsule ? 26.0f : 24.0f)})
+                .with_margin(Margin{.top = pixels(capsule ? 10.0f : 6.0f)})
+                .with_padding(Padding{.right = pixels(capsule ? 12.0f : stripPlan.gutter),
+                                      .left = pixels(capsule ? 20.0f : stripPlan.gutter)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -11562,7 +12225,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(cname("composer_meta")));
         auto leftMeta = div(ctx, mk(meta.ent(), 1),
             ComponentConfig{}
-                .with_size(ComponentSize{children(), pixels(24)})
+                .with_size(ComponentSize{children(), pixels(capsule ? 26.0f : 24.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -11582,7 +12245,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(cname("composer_captionmeta")));
         auto rightMeta = div(ctx, mk(meta.ent(), 2),
             ComponentConfig{}
-                .with_size(ComponentSize{children(), pixels(24)})
+                .with_size(ComponentSize{children(), pixels(capsule ? 26.0f : 24.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -11637,6 +12300,101 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const api::Session* stripSession =
             ownPane.openSession ? &*ownPane.openSession : nullptr;
 
+        if (capsule) {
+            if (app.escape == EscapeIntent::CloseLaunchPicker) {
+                app.folderPopoverOpen = false;
+                app.optionsPopoverOpen = false;
+                app.newChatSpacePickerOpen = false;
+            }
+            const bool words = stripPlan.rung == 0;
+            const bool modelWords = !tbSqueezed;
+            const auto launch_chip = [&](int id, const std::string& label,
+                                         const char* icon, const std::string& dbg,
+                                         const std::string& spoken, bool keepWords = false,
+                                         int filled = 0, int total = 0) {
+                const std::string shown = (keepWords && modelWords) || words ? label : std::string();
+                auto chip = button(ctx, mk(leftMeta.ent(), id),
+                    launch_chip_cfg(shown, icon, theme::text_primary(), cname(dbg.c_str()),
+                                    filled, total));
+                if (!shown.empty()) {
+                    auto text = div(ctx, mk(chip.ent(), 91),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{
+                                pixels(std::ceil(numeric_text::width(shown, theme::type::CHROME_BODY_PT, false, theme::type::EMPHASIS))),
+                                pixels(26)})
+                            .with_margin(Margin{.left = pixels(26)})
+                            .with_flex_direction(FlexDirection::Row)
+                            .with_flex_wrap(FlexWrap::NoWrap)
+                            .with_align_items(AlignItems::Center)
+                            .with_transparent_bg().with_roundness(0.0f)
+                            .with_debug_name("launch_chip_label"));
+                    numeric_text::render(ctx, text.ent(), shown, 26.0f,
+                                         theme::text_primary(), theme::type::CHROME_BODY_PT,
+                                         false, theme::type::EMPHASIS);
+                }
+                hanabi::a11y::set_name(chip.ent(), spoken);
+                return chip;
+            };
+            if (tbShowModel && stripPlan.draws(model::StripChip::Model)) {
+                auto chip = launch_chip(1, launchModelLabel, "cpu", "composer_model",
+                                        "Model: " + launchModelLabel, true,
+                                        launchEffortFilled, launchEffortTotal);
+                if (chip) {
+                    app.modelPopoverOpen = !app.modelPopoverOpen;
+                    app.composerPopoverPane = paneIndex;
+                }
+                if (app.escape == EscapeIntent::CloseModelPicker) app.modelPopoverOpen = false;
+                if (ownsPopovers) render_model_popover(ctx, parent, app, chip.ent(), ownPane);
+            }
+            if (tbShowFolder && stripPlan.draws(model::StripChip::Folder)) {
+                auto chip = launch_chip(26, launchFolderLabel, "folder_grid", "composer_folder",
+                                        "Folder: " + launchFolderLabel);
+                if (chip) {
+                    app.folderPopoverOpen = !app.folderPopoverOpen;
+                    app.composerPopoverPane = paneIndex;
+                }
+                if (ownsPopovers) render_folder_popover(ctx, parent, app, chip.ent());
+            }
+            if (tbShowNodes && stripPlan.draws(model::StripChip::Nodes)) {
+                auto chip = launch_chip(22, launchNodesLabel, "node", "composer_nodes",
+                                        "Nodes: " + launchNodesLabel);
+                if (chip) {
+                    app.nodePopoverOpen = !app.nodePopoverOpen;
+                    app.composerPopoverPane = paneIndex;
+                    if (app.nodePopoverOpen && !app.nodeRosterFuture.valid()) {
+                        app.nodeRosterLoaded = false;
+                        std::shared_ptr<api::Client> c = app.client;
+                        app.nodeRosterFuture = std::async(
+                            std::launch::async, [c] { return c->list_nodes(); });
+                    }
+                }
+                if (app.escape == EscapeIntent::CloseNodePicker) app.nodePopoverOpen = false;
+                if (ownsPopovers) render_node_popover(ctx, parent, app, chip.ent(), nullptr);
+            }
+            if (tbShowMode && stripPlan.draws(model::StripChip::Sensitive)) {
+                auto chip = launch_chip(24, launchModeLabel, "hand", "composer_sensitive",
+                                        "Mode: " + launchModeLabel);
+                if (chip) {
+                    if (app.newThreadBornSensitive) {
+                        app.newThreadBornSensitive = false;
+                        app.newThreadSensitiveAsk = false;
+                    } else if (app.newThreadSensitiveAsk) {
+                        app.newThreadBornSensitive = true;
+                        app.newThreadSensitiveAsk = false;
+                    } else {
+                        app.newThreadSensitiveAsk = true;
+                    }
+                }
+            }
+            if (stripPlan.draws(model::StripChip::Options)) {
+                auto chip = launch_chip(27, "Options", "sliders", "composer_options", "Options");
+                if (chip) {
+                    app.optionsPopoverOpen = !app.optionsPopoverOpen;
+                    app.composerPopoverPane = paneIndex;
+                }
+                if (ownsPopovers) render_options_popover(ctx, parent, app, chip.ent());
+            }
+        }
         if (tbShowSubagents && stripPlan.draws(model::StripChip::Subagents)) {
             const int total = stripSession->summary.sub_agent_count;
             const int running = stripSession->summary.sub_agent_running_count;
@@ -11657,7 +12415,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.view = SmartView::Chat;
             }
         }
-        if (tbShowNodes && stripPlan.draws(model::StripChip::Nodes)) {
+        if (!capsule && tbShowNodes && stripPlan.draws(model::StripChip::Nodes)) {
             std::size_t n = 0;
             if (stripSession) n = stripSession->attached_nodes.size();
             else if (!app.pendingNodeId.empty()) n = 1;
@@ -11681,13 +12439,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (ownsPopovers)
                 render_node_popover(ctx, parent, app, nodeChip.ent(), stripSession);
         }
-        if (tbShowModel && stripPlan.draws(model::StripChip::Model)) {
+        if (!capsule && tbShowModel && stripPlan.draws(model::StripChip::Model)) {
             // ONE chip, the reference's: the session's model, with its effort
             // pin in parentheses when it has one (ChipSegments: name + effort).
             // No session yet (kickoff): the Settings default for new tasks is
             // what the next conversation will start with, so that is the name
-            // shown -- the panel then says the rows cannot act until the
-            // conversation exists.
+            // shown, and the panel writes the standing choice.
             // The chip names what RUNS (priced above, so the budget and
             // the paint read one spelling). The ladder sheds its detail,
             // then shortens it, and the squeezed rung sheds the name for
@@ -11739,7 +12496,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label("")
                     .with_size(ComponentSize{
-                        pixels(24), pixels(24)})
+                        pixels(capsule ? 26.0f : 24.0f), pixels(capsule ? 26.0f : 24.0f)})
                     .with_transparent_bg()
                     .with_custom_hover_bg(theme::hover_over(dockGround))
                     .with_cursor(afterhours::ui::CursorType::Pointer)
@@ -12110,7 +12867,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto& attachmentState = staged_state(composerTarget);
         if (attachmentState.attachments.empty() ||
             composerH + 0.5f >=
-                kComposerBaseH + attachmentState.attachmentLayoutHeight)
+                composer_base_h() + attachmentState.attachmentLayoutHeight)
             render_attachments(ctx, attachBand.ent(), app, composerGutter,
                                composerTarget, cname("composer_attachments"),
                                paneW);
@@ -12130,7 +12887,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // override at all — at 45px that is a 15.75px left inset the caller
         // cannot change. So the field is given an explicit font size, and the
         // padding is what the widget decides.
-        constexpr float kSendDia = 24.0f;
+        const float kSendDia = capsule ? 26.0f : 24.0f;
         const float sendW = kSendDia;
         const float sendH = kSendDia;
         // 46, not 45: a 1px border draws ON the box edge, so a 45px box paints
@@ -12162,7 +12919,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // "start" is born Sensitive -- the first message already runs under
         // the policy, permanently (the reference's bornSensitiveLabel).
         // The chip cycles off -> may ask -> start -> off.
-        if (targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted &&
+        if (!capsule && targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted &&
             stripPlan.draws(model::StripChip::Sensitive)) {
             const bool born = app.newThreadBornSensitive;
             const bool ask = !born && app.newThreadSensitiveAsk;
@@ -12249,9 +13006,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         auto row = div(ctx, mk(fieldBand.ent(), 2),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(kInputH)})
-                .with_margin(Margin{.top = pixels(3)})
-                .with_padding(Padding{.right = pixels(2),
-                                      .left = pixels(2)})
+                .with_margin(Margin{.top = pixels(capsule ? 15.0f : 3.0f)})
+                .with_padding(Padding{.right = pixels(capsule ? 16.0f : 2.0f),
+                                      .left = pixels(capsule ? 16.0f : 2.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -12260,7 +13017,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(cname("composer_row")));
 
         const bool stopBeside = toolbarStop;
-        const float inputRoom = paneW - 4.0f; (void)stopBeside;
+        const float inputRoom = paneW - (capsule ? 32.0f : 4.0f); (void)stopBeside;
         float inputW = inputRoom < 1.0f ? 1.0f : inputRoom;
 
         auto inputWrap = div(ctx, mk(row.ent(), 1),
@@ -12328,7 +13085,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // otherwise draw.
         const char* placeholder =
             brake.refuses_input  ? "This thread is frozen"
-            : targetKickoff       ? "Start a new conversation\xe2\x80\xa6"
+            : targetKickoff       ? capsule ? "What are we working on?" : "Start a new conversation\xe2\x80\xa6"
             : phSteer            ? "Steer the running agent\xe2\x80\xa6"
                                  : "Message hanabi\xe2\x80\xa6";
         // The FIELD inside the box is 29px, not the box's 45. Not a style
@@ -12453,7 +13210,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ctx, composerEp, replyDraft,
             ComponentConfig{}
                 .with_line_height(pixels(composer_line_h()))
-                .with_max_lines(kComposerMaxRows)
+                .with_max_lines(composer_max_rows())
                 // Enter stays ARMED while a create runs, deliberately. The
                 // router refuses it and SAYS SO (the reference's own sentence
                 // for this state), which is better than a key that silently does
@@ -12506,7 +13263,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                     .get<afterhours::text_input::HasTextAreaState>()
                                     .layout_cache.line_count();
             composerRows_[paneIndex] = rows < 1 ? 1
-                                       : rows > kComposerMaxRows ? kComposerMaxRows
+                                       : rows > composer_max_rows() ? composer_max_rows()
                                                                  : rows;
         }
 
@@ -12552,6 +13309,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const theme::Color field = focused
                 ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
                 : theme::color::to_color(theme::roles().field);
+            if (capsule) return;
             for (auto [entity, colour] : {std::pair{&shelfBand.ent(), dock},
                                           {&toolbarBand.ent(), dock},
                                           {&fieldBand.ent(), field}})
@@ -21447,7 +22205,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return colW - kEventInset - kThinkingInset;
     }
     static std::string element_body(const api::Message& m) {
-        return m.text.empty() ? api::elements::heading(m.element()) : m.text;
+        // An artifact card can arrive with a title and no words. The head
+        // already says the title, so repeating it as the body made every
+        // such card read its name twice.
+        return m.element().projection.empty() &&
+                       m.element().table_text.empty()
+                   ? std::string()
+                   : m.text;
     }
     // The fence chart entry for an element Chart's plot, when its data
     // parsed (api/element_chart.h carried it as fence JSON).

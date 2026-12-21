@@ -45,7 +45,7 @@ static nm::Request req(const char* scope, std::size_t rows) {
     r.debug_name = "t";
     for (std::size_t i = 0; i < rows; ++i)
         r.items.push_back({"row " + std::to_string(i), "t_" + std::to_string(i), false,
-                           false, false, {}});
+                           false, false, false, false, {}});
     r.content_x = 10;
     r.content_y = 20;
     return r;

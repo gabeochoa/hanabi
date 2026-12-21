@@ -8,4 +8,5 @@ key ENTER
 wait_frames 10
 expect_text "No command or skill named /nosuch here. Pick from the / menu, or add your message after it."
 expect_input_text composer_reply_input "/nosuch"
-expect_mock_outbound_calls 0
+# One call is New Chat asking for the deployment model menu; a send would be the second.
+expect_mock_outbound_calls 1

@@ -26,4 +26,4 @@ wait_frames 30
 # library rasterizes a box a pixel bigger than asked, anchored a pixel
 # up-left, so 36 is what paints 37 (tab_colors.h, kRasterGrow).
 assert_ui tab_active h=36
-expect_no_text "What can I help with?"
+expect_no_text "Only you"

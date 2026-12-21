@@ -14,8 +14,8 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=composer
 
-expect_text "What can I help with?"
-expect_text "0 nodes"
+expect_text "Only you"
+expect_text "Nodes…"
 
 click_ui composer_nodes
 wait_frames 12
@@ -32,7 +32,10 @@ expect_text "linux"
 
 click_ui node_row_0
 wait_frames 8
-expect_no_text "0 nodes"
+# Several nodes can stage, so the picker stays open until Escape.
+expect_text "od-7f3a"
+key ESCAPE
+wait_frames 8
 expect_text "1 node"
 expect_no_text "od-7f3a"
 
@@ -42,7 +45,7 @@ wait_frames 6
 click_ui composer_send
 wait_frames 60
 expect_text "start on the laptop"
-expect_no_text "What can I help with?"
+expect_no_text "Only you"
 
 # The new thread was born with the node, and its chip counts it; the picker
 # names it.

@@ -66,6 +66,8 @@ struct Item {
     bool disabled = false;
     bool destructive = false;
     bool separator = false;
+    bool checked = false;
+    bool header = false;
     std::vector<Item> children;
 };
 inline constexpr std::size_t kNoRow = static_cast<std::size_t>(-1);

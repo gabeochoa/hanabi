@@ -41,7 +41,7 @@ perf_begin tab_new
 click_ui tab_new
 wait_frames 12
 perf_end
-expect_text "What can I help with?"
+expect_text "Only you"
 key ESCAPE
 wait_frames 8
 key ESCAPE

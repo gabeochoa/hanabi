@@ -84,6 +84,8 @@ enum class StripChip : int {
     Sensitive,
     Changes,
     Plan,
+    Folder,
+    Options,
     Other,
 };
 
@@ -166,7 +168,8 @@ inline StripPlan settle_strip(float paneW,
         StripChip::Selected,   StripChip::ContextLabel,
         StripChip::Skills,     StripChip::Subagents,
         StripChip::ContextBar, StripChip::Changes,
-        StripChip::Other,      StripChip::Nodes,
+        StripChip::Other,      StripChip::Options,
+        StripChip::Folder,     StripChip::Nodes,
         StripChip::Plan,       StripChip::AddSelection,
         StripChip::Sensitive,  StripChip::Model,
         StripChip::Layers,

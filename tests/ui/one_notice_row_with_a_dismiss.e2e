@@ -10,7 +10,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=composer HANABI_DROP_TEST='tests/fixtures/attachments/sample.zip' HANABI_MOCK_CREATE_FAIL=rejected
 
-expect_text "What can I help with?"
+expect_text "Only you"
 wait_frames 16
 
 # ATTACHMENT slot, the lowest of the four. The .zip is refused by the type

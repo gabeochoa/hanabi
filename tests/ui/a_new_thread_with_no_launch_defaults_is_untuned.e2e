@@ -7,7 +7,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","default_model":"default","default_effort":""}
 # env: HANABI_TEST_OVERLAY=composer
 wait_frames 16
-expect_text "What can I help with?"
+expect_text "Only you"
 click_ui composer_reply_input
 type "untuned start"
 wait_frames 6

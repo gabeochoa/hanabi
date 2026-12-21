@@ -3,7 +3,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=composer HANABI_DROP_TEST=tests/fixtures/attachments/sample.pdf HANABI_PICK_FILE_TEST=tests/fixtures/attachments/sample.md
 
-expect_text "What can I help with?"
+expect_text "Only you"
 wait_frames 8
 expect_text "sample.pdf"
 

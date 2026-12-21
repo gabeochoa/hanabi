@@ -21,7 +21,7 @@ focus_ui sb_new_chat
 expect_focused sb_new_chat
 enter
 wait_frames 24
-expect_text "What can I help with?"
+expect_text "Only you"
 
 # The caret is already in the composer: an entry point that needs a click
 # afterwards is only half keyboard-reachable.

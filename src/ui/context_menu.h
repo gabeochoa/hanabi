@@ -18,6 +18,7 @@
 #include "overlay_lifecycle.h"
 #include "secondary_surface.h"
 #include "theme.h"
+#include "../util/scroll_prefs.h"
 
 namespace hanabi::surface {
 
@@ -33,6 +34,7 @@ struct MenuLeaf {
     bool disabled = false;
     std::string action_id;
     bool separator = false;
+    bool checked = false;
 
     static MenuLeaf divider(std::string debug_name) {
         MenuLeaf l;
@@ -63,6 +65,8 @@ struct MenuItem {
     // with one; its height there is the platform's, and hanabi's is a full
     // row slot until a capture says what it should be.
     bool separator = false;
+    bool checked = false;
+    bool header = false;
 
     static MenuItem divider(std::string debug_name) {
         MenuItem m;
@@ -164,10 +168,43 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
 
     std::vector<bool> seps(items.size());
     for (std::size_t i = 0; i < items.size(); ++i) seps[i] = items[i].separator;
-    const float menuH = metrics.height_for(items.size(), seps);
+    const float contentH = metrics.height_for(items.size(), seps);
+    const float menuH = std::min(contentH, ctx.screen_height - 2.0f * kEdgeInset);
     const Placed at = place_at(wantX, wantY, metrics.width, menuH,
                                ctx.screen_width, ctx.screen_height);
     out.rect = Rect{at.x, at.y, metrics.width, menuH};
+    // AppKit scrolls a menu taller than the screen; the drawn fallback
+    // has to do the same work itself, or inlining Filter's sections
+    // would put Last active where nobody can reach it. The wheel moves
+    // it under the pointer, and the keyboard cursor pulls its row into
+    // view. Rows outside the viewport aren't built at all.
+    const float maxScroll = std::max(0.0f, contentH - menuH);
+    if (maxScroll > 0.0f &&
+        hanabi::overlay::inside(out.rect, ctx.mouse.pos.x, ctx.mouse.pos.y)) {
+        const float delta = afterhours::input::get_mouse_wheel_move_v().y;
+        if (delta != 0.0f) {
+            const float direction = hanabi::should_invert_scroll() ? 1.0f : -1.0f;
+            const float speed =
+                afterhours::input::get_mouse_wheel_kind() ==
+                        afterhours::WheelDeltaKind::Precise
+                    ? 10.0f
+                    : metrics.row_h;
+            cursor.scroll_y += direction * delta * speed;
+        }
+    }
+    if (cursor.row < items.size()) {
+        const float rowTop = metrics.row_y(0.0f, cursor.row, seps);
+        const float rowBottom = rowTop + metrics.row_height(cursor.row, seps);
+        const float viewTop = metrics.pad + metrics.header_h;
+        if (rowTop - cursor.scroll_y < viewTop)
+            cursor.scroll_y = rowTop - viewTop;
+        if (rowBottom - cursor.scroll_y > menuH - metrics.pad)
+            cursor.scroll_y = rowBottom - (menuH - metrics.pad);
+    }
+    cursor.scroll_y = std::clamp(cursor.scroll_y, 0.0f, maxScroll);
+    const auto rowScreenY = [&](std::size_t k) {
+        return metrics.row_y(at.y, k, seps) - cursor.scroll_y;
+    };
     hanabi::overlay::publish_occluder(out.rect);
 
     auto eater = button(
@@ -218,8 +255,16 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
             .with_render_layer(layer + 1)
             .with_debug_name(std::string(debugName) + "_title"));
 
+    int submenuKey = baseKey + 3 + static_cast<int>(items.size());
     for (std::size_t k = 0; k < items.size(); ++k) {
         const MenuItem& item = items[k];
+        const int thisSubmenuKey = submenuKey;
+        submenuKey += 1 + static_cast<int>(item.children.size());
+        const float thisRowY = rowScreenY(k);
+        const float thisRowH = metrics.row_height(k, seps);
+        if (thisRowY + thisRowH <= at.y + metrics.pad + metrics.header_h ||
+            thisRowY >= at.y + menuH - metrics.pad)
+            continue;
         if (item.separator) {
             hanabi::ui::div(
                 ctx, mk(root, baseKey + 3 + static_cast<int>(k)),
@@ -227,7 +272,7 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
                     .with_size(ComponentSize{pixels(metrics.row_width()),
                                              pixels(metrics.separator_h)})
                     .with_absolute_position()
-                    .with_translate(metrics.row_x(at.x), metrics.row_y(at.y, k, seps))
+                    .with_translate(metrics.row_x(at.x), thisRowY)
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(layer + 1)
@@ -250,14 +295,15 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
         state.pressed = cursor.row_pressed(k);
         auto row = option_row(metrics.row_width(), metrics.row_h, state,
                               layer + 1, base);
-        row.with_label(item.label)
+        row.with_label(item.checked ? "\xe2\x9c\x93  " + item.label : item.label)
             .with_absolute_position()
-            .with_translate(metrics.row_x(at.x), metrics.row_y(at.y, k, seps))
-            .with_font_size(theme::type::ROW)
+            .with_translate(metrics.row_x(at.x), thisRowY)
+            .with_font_size(item.header ? theme::type::SM : theme::type::ROW)
             .with_alignment(TextAlignment::Left)
             .with_padding(Padding{.left = pixels(10)})
             .with_custom_text_color(
-                item.destructive && !item.disabled
+                item.header ? theme::text_secondary()
+                : item.destructive && !item.disabled
                     ? theme::destructive()
                     : hanabi::control::ink_emphasized(state))
             .with_debug_name(item.debug_name);
@@ -291,11 +337,11 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
         std::vector<bool> leafSeps(item.children.size());
         for (std::size_t c = 0; c < item.children.size(); ++c) leafSeps[c] = item.children[c].separator;
         const float subH = sub.height_for(item.children.size(), leafSeps);
-        const Placed subAt = place_submenu(out.rect, metrics.row_y(at.y, k, seps),
+        const Placed subAt = place_submenu(out.rect, thisRowY,
                                            sub.width, subH, ctx.screen_width,
                                            ctx.screen_height);
         const Rect subRect{subAt.x, subAt.y, sub.width, subH};
-        const Rect parentRow{metrics.row_x(at.x), metrics.row_y(at.y, k, seps),
+        const Rect parentRow{metrics.row_x(at.x), thisRowY,
                              metrics.row_width(), metrics.row_h};
         const bool keyboardOpen = cursor.row == k && cursor.submenu_open;
         // Over its own submenu keeps it open -- but only while no OTHER row
@@ -322,12 +368,12 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
             .with_translate(subAt.x, subAt.y)
             .with_debug_name(item.debug_name + "_submenu");
         hanabi::ui::div(
-            ctx, mk(root, baseKey + 40 + static_cast<int>(k) * 8), subPanel);
+            ctx, mk(root, thisSubmenuKey), subPanel);
         for (std::size_t c = 0; c < item.children.size(); ++c) {
             const MenuLeaf& leaf = item.children[c];
             if (leaf.separator) {
                 hanabi::ui::div(
-                    ctx, mk(root, baseKey + 41 + static_cast<int>(k) * 8 + static_cast<int>(c)),
+                    ctx, mk(root, thisSubmenuKey + 1 + static_cast<int>(c)),
                     ComponentConfig{}
                         .with_size(ComponentSize{pixels(sub.row_width()), pixels(sub.separator_h)})
                         .with_absolute_position()
@@ -355,7 +401,7 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
                                               : theme::panel_bg();
             auto leafRow = option_row(sub.row_width(), sub.row_h, leafState,
                                       layer + 3, leafBase);
-            leafRow.with_label(leaf.label)
+            leafRow.with_label(leaf.checked ? "\xe2\x9c\x93  " + leaf.label : leaf.label)
                 .with_absolute_position()
                 .with_translate(sub.row_x(subAt.x), sub.row_y(subAt.y, c, leafSeps))
                 .with_font_size(theme::type::ROW)
@@ -367,8 +413,7 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
                         : hanabi::control::ink_emphasized(leafState))
                 .with_debug_name(leaf.debug_name);
             auto leafHit =
-                button(ctx, mk(root, baseKey + 41 + static_cast<int>(k) * 8 +
-                                         static_cast<int>(c)),
+                button(ctx, mk(root, thisSubmenuKey + 1 + static_cast<int>(c)),
                        leafRow);
             if (leafState.pressed)
                 hanabi::control::keyboard_pressed_id() = leafHit.ent().id;
@@ -515,9 +560,9 @@ inline bool native_menu_open(NativeMenuOpen& open, std::string scope, const char
     req.items.reserve(items.size());
     for (const MenuItem& m : items) {  // copied, flattened to the adapter's type
         hanabi::native_menu::Item it{m.label, m.debug_name, m.disabled, m.destructive,
-                                     m.separator, {}};
+                                     m.separator, m.checked, m.header, {}};
         for (const MenuLeaf& c : m.children)
-            it.children.push_back({c.label, c.debug_name, c.disabled, c.destructive, c.separator, {}});
+            it.children.push_back({c.label, c.debug_name, c.disabled, c.destructive, c.separator, c.checked, false, {}});
         req.items.push_back(std::move(it));
     }
     req.content_x = contentX;

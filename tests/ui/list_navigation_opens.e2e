@@ -75,4 +75,4 @@ key ENTER
 wait_frames 60
 expect_open r11
 expect_text "Assembled and posted."
-expect_no_text "What can I help with?"
+expect_no_text "Only you"

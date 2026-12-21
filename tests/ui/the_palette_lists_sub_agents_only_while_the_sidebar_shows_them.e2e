@@ -3,6 +3,7 @@
 # for a sub-agent's title finds nothing, then finds it.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","subagent_sidebar_open":false}
+# env: HANABI_INVERT_SCROLL=1
 
 require_thread t2
 wait_frames 30
@@ -20,6 +21,9 @@ wait_frames 8
 
 click_ui sb_search_filter
 wait_frames 10
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_subagents
 wait_frames 30
 expect_text "SUB-AGENTS"

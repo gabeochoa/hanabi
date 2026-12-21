@@ -1356,8 +1356,16 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         if (app.requestKickoff && !app.kickoffPending) {
             api::OutgoingMessage message = std::move(*app.requestKickoff);
             app.requestKickoff.reset();
-            if (message.node_id.empty()) message.node_id = app.pendingNodeId;
-            app.pendingNodeId.clear();
+            // Only the nodes this create actually took leave staging. A
+            // launcher create carries none and must not clear New Chat's.
+            if (!message.node_ids.empty() && message.node_ids == app.pendingNodeIds) {
+                app.pendingNodeId.clear();
+                app.pendingNodeIds.clear();
+            } else if (message.node_ids.size() == 1 &&
+                       message.node_ids.front() == app.pendingNodeId &&
+                       app.pendingNodeIds.empty()) {
+                app.pendingNodeId.clear();
+            }
             app.kickoffPending = true;
             app.kickoffMessage = message;
             app.kickoffPaneIndex = app.clamp_pane(message.target.pane_index);
@@ -1420,6 +1428,20 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             std::chrono::duration_cast<std::chrono::milliseconds>(
                                 std::chrono::system_clock::now().time_since_epoch())
                                 .count());
+                    if (!message.space_id.empty()) {
+                        app.requestRefileId = verdict.session_id;
+                        app.requestRefileSpace = message.space_id;
+                    }
+                    if (!message.folder_id.empty()) {
+                        AppComponent::WebFolderOp op;
+                        op.kind = AppComponent::WebFolderOp::Kind::File;
+                        op.session = verdict.session_id;
+                        op.id = message.folder_id;
+                        app.webFolderQueue.push_back(op);
+                    }
+                    for (std::size_t i = 1; i < message.node_ids.size(); ++i)
+                        app.nodeAttachQueue.emplace_back(verdict.session_id,
+                                                         message.node_ids[i]);
                     app.requestListRefresh = true;
                     app.requestOpenTab = verdict.session_id;
                     app.requestOpenTabPane = app.kickoffPaneIndex;
@@ -1433,8 +1455,10 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     app.outboxRetry.adopt(verdict.session_id, message);
                 }
                 if (verdict.restore_draft && !sessionExists &&
-                    app.pendingNodeId.empty())
+                    app.pendingNodeIds.empty()) {
+                    app.pendingNodeIds = message.node_ids;
                     app.pendingNodeId = message.node_id;
+                }
                 if (verdict.restore_draft) {
                     restore_to_composer(app.kickoffPaneIndex,
                                         message.target.draft_key, message,
@@ -1511,6 +1535,14 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 app.nodeRosterError = r.error;
             }
             ++app.nodeRosterRevision;
+        }
+        if (!app.nodeAttachFuture.valid() && !app.nodeAttachQueue.empty() && app.client) {
+            const auto [sid, nid] = app.nodeAttachQueue.front();
+            app.nodeAttachQueue.erase(app.nodeAttachQueue.begin());
+            std::shared_ptr<api::Client> c = app.client;
+            app.nodeAttachSession = sid;
+            app.nodeAttachFuture = std::async(
+                std::launch::async, [c, sid, nid] { return c->attach_node(sid, nid); });
         }
         if (app.nodeAttachFuture.valid() &&
             app.nodeAttachFuture.wait_for(std::chrono::seconds(0)) ==

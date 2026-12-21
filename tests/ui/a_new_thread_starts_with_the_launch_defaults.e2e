@@ -8,7 +8,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","default_model":"claude-opus-5","default_effort":"low"}
 # env: HANABI_TEST_OVERLAY=composer
 wait_frames 16
-expect_text "What can I help with?"
+expect_text "Only you"
 expect_backend_tuning t2 - -
 click_ui composer_reply_input
 type "start with my defaults"

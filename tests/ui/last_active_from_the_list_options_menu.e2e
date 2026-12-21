@@ -6,19 +6,27 @@
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 
+# env: HANABI_INVERT_SCROLL=1
+
 wait_frames 20
 click_ui sb_search_text
 type "shard"
 wait_frames 4
 click_ui sb_search_filter
 wait_frames 6
-expect_text "Any time  ✓"
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
+expect_text "✓  Any time"
 click_ui list_menu_today
 wait_frames 6
 expect_text "shard last_active:today"
 click_ui sb_search_filter
 wait_frames 6
-expect_text "Today  ✓"
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
+expect_text "✓  Today"
 click_ui list_menu_choose_date
 wait_frames 6
 expect_text "Last active on"
@@ -33,7 +41,10 @@ wait_frames 6
 expect_text "shard last_active:2026-09-30"
 click_ui sb_search_filter
 wait_frames 6
-expect_text "On 2026-09-30…  ✓"
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
+expect_text "✓  On 2026-09-30…"
 click_ui list_menu_any_time
 wait_frames 6
 expect_no_text "last_active:"

@@ -3,7 +3,7 @@
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","experiments":{"nodePickerKinds":false}}
 # env: HANABI_TEST_OVERLAY=composer
-expect_text "What can I help with?"
+expect_text "Only you"
 click_ui composer_nodes
 wait_frames 12
 assert_ui node_row_0 hidden=false

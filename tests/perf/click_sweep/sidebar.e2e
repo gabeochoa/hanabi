@@ -27,20 +27,15 @@ wait_frames 4
 perf_end
 expect_text "Group by"
 
-# The popover's submenus and what picking from them costs. Grouping
-# recarves the whole list, so the pick is the expensive half.
-perf_begin filter_group_submenu
-click_ui list_menu_group
-wait_frames 4
-perf_end
+# Grouping, sorting and Show only are inline sections now, the way the
+# reference draws them. Grouping recarves the whole list, so the pick is
+# the expensive half.
 expect_text "Folder (web app)"
 perf_begin filter_group_folder
 click_ui list_menu_group_group:folder
 wait_frames 6
 perf_end
 click_ui sb_search_filter
-wait_frames 4
-click_ui list_menu_group
 wait_frames 4
 perf_begin filter_group_status
 click_ui list_menu_group_group:status
@@ -49,22 +44,16 @@ perf_end
 
 click_ui sb_search_filter
 wait_frames 4
-click_ui list_menu_sort
-wait_frames 4
 perf_begin filter_sort_oldest
 click_ui list_menu_sort_sort:oldest
 wait_frames 8
 perf_end
 click_ui sb_search_filter
 wait_frames 4
-click_ui list_menu_sort
-wait_frames 4
 click_ui list_menu_sort_sort:activity
 wait_frames 6
 
 click_ui sb_search_filter
-wait_frames 4
-click_ui list_menu_show_only
 wait_frames 4
 perf_begin filter_show_only_unread
 click_ui list_menu_show_only_token:is:unread
@@ -78,6 +67,9 @@ perf_end
 click_ui sb_search_filter
 wait_frames 4
 perf_begin filter_last_active_today
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_today
 wait_frames 8
 perf_end
@@ -98,33 +90,51 @@ wait_frames 6
 click_ui sb_search_filter
 wait_frames 4
 perf_begin filter_automations_on
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_automations
 wait_frames 8
 perf_end
 click_ui sb_search_filter
 wait_frames 4
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_automations
 wait_frames 8
 
 click_ui sb_search_filter
 wait_frames 4
 perf_begin filter_include_archived_off
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_include_archived
 wait_frames 6
 perf_end
 click_ui sb_search_filter
 wait_frames 4
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_include_archived
 wait_frames 6
 
 click_ui sb_search_filter
 wait_frames 4
 perf_begin filter_show_hidden
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_hidden
 wait_frames 8
 perf_end
 click_ui sb_search_filter
 wait_frames 4
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_hidden
 wait_frames 8
 
@@ -249,12 +259,18 @@ wait_frames 6
 click_ui sb_search_filter
 wait_frames 4
 perf_begin subagent_sidebar_on
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_subagents
 wait_frames 12
 perf_end
 click_ui sb_search_filter
 wait_frames 4
 perf_begin subagent_sidebar_off
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_subagents
 wait_frames 12
 perf_end

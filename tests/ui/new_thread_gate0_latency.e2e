@@ -19,13 +19,13 @@ wait_frames 24
 expect_latency new_thread_first_focus 8
 
 # CLOSE. An empty box goes back to the thread the surface was opened over.
-watch_ink new_thread_close text_gone "What can I help with?"
+watch_ink new_thread_close text_gone "Only you"
 key ESCAPE
 wait_frames 24
 expect_latency new_thread_close 8
 
 # OPEN. The tab strip's + is one of six entry points and they all arrive here.
-watch_ink new_thread_open text "What can I help with?"
+watch_ink new_thread_open text "Only you"
 click_ui tab_new
 wait_frames 24
 expect_latency new_thread_open 8
@@ -66,7 +66,7 @@ expect_latency escape_step_two 8
 click_ui composer_reply_input
 type "kick off the parity work"
 wait_frames 10
-watch_ink new_thread_submit text_gone "What can I help with?"
+watch_ink new_thread_submit text_gone "Only you"
 key ENTER
 wait_frames 90
 expect_latency new_thread_submit 15

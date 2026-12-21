@@ -209,6 +209,7 @@ NSMenuItem* make_item(const Item& leaf, std::size_t row, std::size_t child,
     NSMenuItem* it = [[NSMenuItem alloc] initWithTitle:title action:@selector(pick:) keyEquivalent:@""];
     it.target = bridge;
     it.enabled = leaf.disabled ? NO : YES;
+    it.state = leaf.checked ? NSControlStateValueOn : NSControlStateValueOff;
     it.representedObject = @[ @(row), @(child) ];
     if (leaf.destructive) {
         // The reference's destructive rows are red in the system's own
@@ -230,6 +231,19 @@ NSMenu* build_menu(const Request& req, HanabiNativeMenuBridge* bridge) {
         const Item& m = req.items[i];
         if (m.separator) {
             [menu addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
+        if (m.header) {
+            if (@available(macOS 14.0, *))
+                [menu addItem:[NSMenuItem sectionHeaderWithTitle:
+                    [NSString stringWithUTF8String:m.label.c_str()]]];
+            else {
+                NSMenuItem* h = [[NSMenuItem alloc]
+                    initWithTitle:[NSString stringWithUTF8String:m.label.c_str()]
+                           action:nil keyEquivalent:@""];
+                h.enabled = NO;
+                [menu addItem:h];
+            }
             continue;
         }
         NSMenuItem* it = make_item(m, i, static_cast<std::size_t>(NSNotFound), bridge);

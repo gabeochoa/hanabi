@@ -11,7 +11,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=composer HANABI_MOCK_CREATE_DELAY_FRAMES=200
 
-expect_text "What can I help with?"
+expect_text "Only you"
 click_ui composer_reply_input
 type "the first conversation"
 wait_frames 8

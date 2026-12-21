@@ -772,7 +772,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             message.target.session_id.clear();
             message.target.draft_key = "__kickoff__";
             app.welcomeSeed = query;  // the durable draft, if create fails
-            app.request_kickoff(std::move(message));
+            app.request_kickoff(std::move(message), false);
         } else if (const auto v = after("cmd:"); !v.empty()) {
             ecs::commands::dispatch(
                 static_cast<hanabi::shortcuts::Command>(std::stoi(v)), app, layout);
