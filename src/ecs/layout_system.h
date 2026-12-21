@@ -35,6 +35,17 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
                           kMinimumExpandedSidebarWidth, wanted);
     }
 
+    // Which sidebar a width can hold. The fold state flips the moment the
+    // reader presses, but the full column is built for 200 and up: brand
+    // row, search, shelf and list all price children that don't fit under
+    // it, so laying them out through the tween gave a warning per child
+    // per fold and a column of clipped rows besides. Under the minimum the
+    // rail draws, whichever way the animation is travelling, and the card
+    // moves below the lights on the same frame the content changes.
+    static bool sidebar_shows_rail(float width) {
+        return width < kMinimumExpandedSidebarWidth;
+    }
+
     // smoothstep(0..1): ease-in-out, matches the mock's `.18s ease` feel.
     static float smoothstep(float x) {
         x = std::clamp(x, 0.0f, 1.0f);
@@ -107,7 +118,7 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
         layout.tabStripHeight = stripH;
         layout.dragBandH = 20.0f;
 
-        const bool folded = layout.sidebarCollapsed && layout.sidebarShown;
+        const bool folded = layout.sidebarShown && sidebar_shows_rail(sidebarW);
         // The collapsed rail stands below the lights: its card starts at 40
         // (the inset plus the 32 brand row), so its controls keep the
         // absolute y they had while no card runs behind the lights.

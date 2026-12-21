@@ -429,6 +429,23 @@ inline float compute_max_scroll(float stripW, size_t count, float tabW,
     return std::max(0.0f, content - stripW);
 }
 
+// The padding a tab of this width can actually carry. A strip clips the
+// tab at its edge to whatever sliver is left, and both strips kept asking
+// for their whole-tab padding inside that sliver: a 2pt mini tab with 24pt
+// of padding, warned about once per cell per fold. The left inset keeps
+// what it can and the close reserve sheds first, because a tab that narrow
+// already gave up its close mark. A tab with room gets exactly what it
+// asked for, so no settled geometry moves.
+struct TabPadding {
+    float left = 0.0f;
+    float right = 0.0f;
+};
+inline TabPadding tab_padding(float width, float left, float right) {
+    const float room = std::max(0.0f, width);
+    const float keptLeft = std::clamp(left, 0.0f, room);
+    return {keptLeft, std::clamp(right, 0.0f, room - keptLeft)};
+}
+
 // Clamp a proposed scroll offset into [0, maxScroll].
 inline float clamp_scroll(float offset, float maxScroll) {
     if (maxScroll <= 0.0f) return 0.0f;

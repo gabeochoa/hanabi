@@ -177,20 +177,17 @@ static void test_thrashing_reads_as_flat_bytes_and_climbing_inserts() {
 static void test_the_entry_cap_fits_inside_sokols_sampler_pool() {
     std::printf("test_the_entry_cap_fits_inside_sokols_sampler_pool\n");
 
-    // afterhours makes one image, one view AND one sampler per texture, and
-    // sokol's sampler pool is 64 against the image pool's 128 -- so samplers
-    // are the binding constraint. Measured in a process that had done exactly
-    // what hanabi's launch does: the sampler pool ran out after 61 loads.
-    //
-    // Past that point load_texture_from_pixels returns a texture with a valid
-    // image, a valid view, sampler_id == 0 and the file's real dimensions,
-    // which every "did it load?" test in this app reads as success. So the
-    // entry cap is not a nicety, it is the only thing between the cache and
-    // textures that silently do not draw.
-    CHECK(hanabi::gpu::kMaxLiveTextures < hanabi::gpu::kSokolSamplerPool);
-    CHECK(hanabi::gpu::kMaxLiveTextures < hanabi::gpu::kSokolImagePool);
-    CHECK(hanabi::texbudget::kDefaultMaxEntries <=
-          hanabi::gpu::kMaxLiveTextures);
+    // One texture is one image, one view and one sampler, and the pin sizes
+    // all three pools at 256. The number that has to fit isn't this cache on
+    // its own -- it always did -- it's this cache beside the backdrop fields,
+    // the singletons and the library's own objects. util/gpu_mem.h carries
+    // that table; a blurred halo used to be the row nobody had written down,
+    // and a Multiplex exhausted the pools with it (#672).
+    CHECK(hanabi::gpu::kWorstCasePoolSlots < hanabi::gpu::kSokolSamplerPool);
+    CHECK(hanabi::gpu::kWorstCasePoolSlots < hanabi::gpu::kSokolImagePool);
+    CHECK(hanabi::gpu::kWorstCasePoolSlots < hanabi::gpu::kSokolViewPool);
+    CHECK(hanabi::texbudget::kDefaultMaxEntries ==
+          hanabi::gpu::kMaxInlineTextures);
     // And it still holds more than a frame can draw at once, or the protection
     // window would be evicting inside a frame.
     CHECK(hanabi::texbudget::kDefaultMaxEntries >
@@ -201,8 +198,7 @@ static void test_many_small_images_stop_at_the_entry_cap() {
     std::printf("test_many_small_images_stop_at_the_entry_cap\n");
 
     // A 96x96 avatar is 49 KB resident, so a 32 MB byte budget is SIX HUNDRED
-    // of them and never fires. Eighty distinct ones -- one board's worth of
-    // per-thread avatars -- is already past the sampler pool.
+    // of them and never fires. Small is exactly how a pool gets exhausted.
     const std::size_t tiny = hanabi::gpu::texture_bytes(96, 96);
     CHECK(tiny * 600 < hanabi::texbudget::kDefaultMaxBytes);
 
@@ -215,7 +211,7 @@ static void test_many_small_images_stop_at_the_entry_cap() {
     // The byte budget did nothing here -- it never came near firing.
     CHECK(b.bytes() < hanabi::texbudget::kDefaultMaxBytes);
     CHECK(b.size() == hanabi::texbudget::kDefaultMaxEntries);
-    CHECK(b.size() <= hanabi::gpu::kMaxLiveTextures);
+    CHECK(b.size() <= hanabi::gpu::kMaxInlineTextures);
     CHECK(b.evictions() == 80u - hanabi::texbudget::kDefaultMaxEntries);
 }
 

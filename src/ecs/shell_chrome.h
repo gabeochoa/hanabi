@@ -28,6 +28,7 @@
 #include "../backdrop_activity.h"
 #include "../ui/background_render.h"
 #include "../ui/decode_to_fit.h"
+#include "../util/gpu_mem.h"
 #include "../ui/smoke.h"
 #include "../ui/theme.h"
 #include "../util/prof.h"
@@ -257,9 +258,16 @@ inline FieldEntry* field_entry(float winW, float winH,
         if (e.palette == palette) entry = &e;
     if (entry == nullptr) {
         // Bounded, the way the theme memo is: a reader cycling themes
-        // shouldn't keep every field they ever looked at. Entries this
-        // frame already drew stay, because their textures are queued.
-        if (cache.entries.size() >= 12) {
+        // shouldn't keep every field they ever looked at, and
+        // util/gpu_mem.h counts these against Sokol's pools. Entries this
+        // frame already drew stay, because their textures are queued --
+        // which used to be where the bound stopped being one. A window
+        // showing more palettes than the cap in a single frame erased
+        // nothing and then added anyway, one field per palette, each with
+        // a retired texture beside it. Past the cap a surface draws its
+        // flat canvas instead, the way it already does when no field has
+        // arrived yet.
+        if (cache.entries.size() >= hanabi::gpu::kMaxBackdropFields) {
             const hanabi::AutoreleaseFrame pool;
             std::erase_if(cache.entries, [&](FieldEntry& e) {
                 if (e.frame_decided && e.frame == frame) return false;
@@ -267,6 +275,8 @@ inline FieldEntry* field_entry(float winW, float winH,
                 if (e.retired.img_id != 0) afterhours::unload_texture(e.retired);
                 return true;
             });
+            if (cache.entries.size() >= hanabi::gpu::kMaxBackdropFields)
+                return nullptr;
         }
         cache.entries.push_back(FieldEntry{});
         entry = &cache.entries.back();

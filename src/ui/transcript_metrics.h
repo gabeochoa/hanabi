@@ -79,10 +79,9 @@ inline constexpr double kFoldRailOpacity = 0.20;  // stamp ink over the canvas
 inline constexpr float kRowCardSpacing = 2.0f;
 inline constexpr double kToolHeaderFill = 0.60;
 inline constexpr double kThinkingHeaderFill = 0.50;
-// The reference names a 1.5pt shadow radius; this library's text
-// shadow takes a Gaussian sigma, and passing the same number through
-// doubled the spread. Status and node rows were the visible cost.
-inline constexpr float kHaloRadius = 0.75f;
+// The reference names a 1.5pt shadow radius for the halo under this ink.
+// Hanabi doesn't blur it: a blurred label is two GPU images in this library,
+// and a Multiplex ran Sokol's pool dry that way (ecs/text_halo.h, #672).
 
 // The band a reading column is solved in: the pane less the scroller's lane
 // and, while it shows, the minimap rail's. The insets then live inside the

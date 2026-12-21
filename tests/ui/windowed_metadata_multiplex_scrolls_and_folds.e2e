@@ -1,0 +1,69 @@
+# Six Multiplex cells of distinct metadata over lava, scrolled and folded
+# in the real window -- the shape that exhausted Sokol's image pool.
+#
+# Every distinct blurred halo was two GPU images, the library cache held 64
+# lines beside an unbounded retired list, and this fixture puts 124 distinct
+# metadata lines in one drawn frame (afterhours_gaps.md #672). Against the
+# old build a short run of it reported 567 pool exhaustions, every failed
+# texture a label between 61 and 109 pixels wide. No ordinary fixture could
+# see it: their timestamps cluster and their phrases repeat, so six panes of
+# them still hold only a few dozen distinct labels.
+#
+# The folds and the clipped mini tabs ride along on purpose. The same real
+# run warned once per sidebar child per fold, because the full column kept
+# laying out under the width it was built for, and once per cell for a 2pt
+# mini tab carrying 24pt of padding. scripts/windowed_smoke_gate.sh reads
+# this log for all three, since a script can't assert what its own log
+# didn't say.
+#
+# settings: {"window_width":1400,"window_height":900,"open_tabs":[],"active_tab":"","theme":"dark","background":"lava","visual_migration":1}
+# timeout: 120s
+# env: HANABI_E2E_WINDOWED=1 HANABI_BIG_METADATA=1 HANABI_LAYOUT_FILE=tests/fixtures/layout/metadata-multiplex.json
+
+require_thread rmeta0
+require_thread rmeta10
+wait_frames 40
+expect_background lava balanced painted
+assert_ui sidebar w=280
+assert_ui mini_tab_rmeta0 hidden=false
+assert_ui mini_tab_rmeta3 hidden=false
+assert_ui mini_tab_rmeta10 hidden=false
+
+# Scroll three cells to different stretches, so the frame keeps meeting
+# metadata it hasn't drawn before rather than settling into one set.
+mouse_move 400 500
+scroll_wheel 0 100
+wait_frames 20
+scroll_wheel 0 100
+wait_frames 20
+mouse_move 760 500
+scroll_wheel 0 200
+wait_frames 20
+mouse_move 1120 500
+scroll_wheel 0 300
+wait_frames 30
+assert_ui mini_tab_rmeta0 hidden=false
+
+# Fold and unfold twice, through AppKit, with the cells still full.
+native_mode on
+native_raise_window
+native_key 11 b cmd
+wait_wall 0.7
+assert_ui sidebar w=34
+native_key 11 b cmd
+wait_wall 0.7
+assert_ui sidebar w=280
+native_key 11 b cmd
+wait_wall 0.7
+assert_ui sidebar w=34
+native_key 11 b cmd
+wait_wall 0.7
+assert_ui sidebar w=280
+
+# And scroll again at the width the reader came back to.
+native_mode off
+mouse_move 400 500
+scroll_wheel 0 150
+wait_frames 30
+expect_background lava balanced painted
+assert_ui mini_tab_rmeta10 hidden=false

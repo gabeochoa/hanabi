@@ -3427,7 +3427,8 @@ class MockClient : public Client {
         "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
-        "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_FOLDER_DEMO",
+        "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_BIG_TALL_TURN",
+        "HANABI_BIG_METADATA",    "HANABI_FOLDER_DEMO",
         "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_STRESS_ARCHIVED_COUNT", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
         "HANABI_BRAKES_DEMO",      "HANABI_PLAN_DEMO",
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
@@ -6081,6 +6082,54 @@ class MockClient : public Client {
                 {"bs3", "Shadow rollout", SubAgentState::Blocked, "needs flag"},
             };
             v.push_back(std::move(s));
+        }
+
+        // HANABI_BIG_METADATA=1 seeds twelve threads whose rows are
+        // nearly all distinct one-line metadata. A real Multiplex gets
+        // there on its own -- stamps, run sentences, nodes and deliveries
+        // in six cells at once -- but the fixtures above cluster their
+        // timestamps and repeat their phrases, so a frame of them holds
+        // only a few dozen distinct metadata labels however many panes
+        // draw them. That clustering is why no gate saw the blurred-halo
+        // rasterizer spend Sokol's image pool (afterhours_gaps.md #672):
+        // every distinct label was two GPU images, and the mock never
+        // offered enough distinct labels in one frame to matter. The
+        // session and row numbers lead each line, so ellipsizing a narrow
+        // cell can't collapse two rows into one label either.
+        if (const char* meta = std::getenv("HANABI_BIG_METADATA");
+            meta && *meta && std::string(meta) != "0") {
+            for (int k = 0; k < 12; ++k) {
+                Session s;
+                const std::string id = "rmeta" + std::to_string(k);
+                s.summary = calm(id, "checkpoint sweep " + std::to_string(k),
+                                 hrs_ago(1), "active", ThreadState::Unknown,
+                                 "distinct metadata fixture");
+                const int64_t base = days_ago(2) + k * 3600;
+                for (int i = 0; i < 400; ++i) {
+                    const std::string at =
+                        std::to_string(k) + "-" + std::to_string(i);
+                    Message m;
+                    if (i % 8 == 7) {
+                        m = event_row(EventKind::Delivery,
+                                      "child " + at,
+                                      "settled with checkpoint " + at +
+                                          " verified",
+                                      base + i * 300);
+                        m.tool_status = "completed";
+                    } else if (i % 4 == 3) {
+                        m = event_row(EventKind::Node,
+                                      "attached", "od-" + at,
+                                      base + i * 300);
+                    } else {
+                        m = event_row(EventKind::Status, at,
+                                      "checkpoint reconciled and handed on",
+                                      base + i * 300);
+                    }
+                    m.id = id + "m" + std::to_string(i);
+                    s.messages.push_back(std::move(m));
+                }
+                v.push_back(std::move(s));
+            }
         }
 
         // STRESS FIXTURE: a catalog the size of a real one.
