@@ -40,7 +40,9 @@ struct FieldJob {
     float scrim = 0.0f;
     float win_w = 1.0f, win_h = 1.0f;
     double time = 0.0;
-    std::uint32_t hash = 0;
+    // Backing pixels per point, for the scenes the reference sizes in
+    // backing pixels. The lava lamp works in points and ignores it.
+    float scale = 1.0f;
     // Opaque to the renderer; the shell files its identity for the
     // request here so a field that arrives after the preset or theme
     // moved can be recognised and dropped.
@@ -90,7 +92,7 @@ inline void render_field_rows(const PreparedField& field, unsigned char* pixels,
             unsigned char r, g, b;
             if (job.preset == Preset::Smoke) {
                 const auto px = theme::color::to_color(smoke::field(
-                    field.xs[x], wy, job.win_h, job.palette, job.time, job.hash));
+                    field.xs[x], wy, job.scale, job.palette, job.time));
                 r = px.r;
                 g = px.g;
                 b = px.b;
@@ -135,7 +137,7 @@ class FieldWorker {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stopping_ = true;
-            pending_.reset();
+            pending_.clear();
         }
         wake_.notify_all();
         for (std::thread& t : threads_) t.join();
@@ -143,14 +145,21 @@ class FieldWorker {
     FieldWorker(const FieldWorker&) = delete;
     FieldWorker& operator=(const FieldWorker&) = delete;
 
-    // Ask for a field. A request that arrives while one is rendering
-    // replaces whatever was waiting, so the pool is never more than one
-    // field behind the clock however slow the machine gets.
+    // Ask for a field. A themed window holds one field per palette in
+    // use, so the waiting slot is per identity: a request replaces the
+    // waiting field of its own palette and no palette starves behind
+    // another, while the pool stays one field per palette behind the
+    // clock however slow the machine gets.
     void request(FieldJob job) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (current_) {
-                pending_ = std::move(job);
+                for (FieldJob& waiting : pending_)
+                    if (waiting.identity == job.identity) {
+                        waiting = std::move(job);
+                        return;
+                    }
+                pending_.push_back(std::move(job));
                 return;
             }
             start_locked(std::move(job));
@@ -158,11 +167,14 @@ class FieldWorker {
         wake_.notify_all();
     }
 
-    // The newest finished field, if one has landed since the last ask.
+    // The oldest finished field not yet collected, if one has landed.
+    // A frame drains this until it's empty, so every palette that
+    // finished reaches its texture in the same frame.
     std::optional<FieldPixels> take() {
         std::lock_guard<std::mutex> lock(mutex_);
-        std::optional<FieldPixels> out = std::move(done_);
-        done_.reset();
+        if (done_.empty()) return std::nullopt;
+        std::optional<FieldPixels> out = std::move(done_.front());
+        done_.erase(done_.begin());
         return out;
     }
 
@@ -170,12 +182,12 @@ class FieldWorker {
     // allocation a frame.
     void recycle(std::vector<unsigned char> buffer) {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (free_.size() < 3) free_.push_back(std::move(buffer));
+        if (free_.size() < 8) free_.push_back(std::move(buffer));
     }
 
     bool busy() {
         std::lock_guard<std::mutex> lock(mutex_);
-        return current_.has_value() || pending_.has_value();
+        return current_.has_value() || !pending_.empty();
     }
 
   private:
@@ -220,12 +232,12 @@ class FieldWorker {
             }
             std::lock_guard<std::mutex> lock(mutex_);
             if (++finished_ < static_cast<int>(threads_.size())) continue;
-            done_ = std::move(pixels_);
+            done_.push_back(std::move(pixels_));
             pixels_ = FieldPixels{};
             current_.reset();
-            if (pending_ && !stopping_) {
-                start_locked(std::move(*pending_));
-                pending_.reset();
+            if (!pending_.empty() && !stopping_) {
+                start_locked(std::move(pending_.front()));
+                pending_.erase(pending_.begin());
                 wake_.notify_all();
             }
         }
@@ -235,8 +247,8 @@ class FieldWorker {
     std::mutex mutex_;
     std::condition_variable wake_;
     std::optional<PreparedField> current_;
-    std::optional<FieldJob> pending_;
-    std::optional<FieldPixels> done_;
+    std::vector<FieldJob> pending_;
+    std::vector<FieldPixels> done_;
     std::vector<std::vector<unsigned char>> free_;
     FieldPixels pixels_;
     std::atomic<int> next_row_{0};

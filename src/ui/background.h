@@ -76,9 +76,22 @@ inline float scrim_alpha(Dim d) {
         case Dim::Vivid: return 0.12f;
         case Dim::Balanced: break;
     }
-    // Bubbles and the dock are opaque now, so the scrim doesn't have to
-    // carry legibility by itself; at the old 0.58 lava read as flat dark.
     return 0.32f;
+}
+
+// How much of a lava pixel the lamp keeps. Balanced is the reference's
+// own 0.40, with the pane's ground keeping the rest and the composited
+// pixel capped for body text; the other two strengths are this client's
+// setting moving that one share, rather than a scrim over a finished
+// lamp. A scrim was how lava went wrong before: six additive blobs under
+// a 32% canvas wash is neither the share nor the cap.
+inline float lava_intensity(Dim d) {
+    switch (d) {
+        case Dim::Subtle: return 0.25f;
+        case Dim::Vivid: return 0.55f;
+        case Dim::Balanced: break;
+    }
+    return 0.40f;
 }
 
 struct Rgba {
@@ -95,7 +108,8 @@ inline bool animated(Preset p) {
 // How many window points one field texel covers, per scene. The field is
 // bilinear-upscaled by the GPU, so this is a question about the smallest
 // thing a scene draws, not about the window: lava's blobs are hundreds of
-// points across and a 12-point texel changes nothing a person can see,
+// points across, though their rims aren't, so the lamp takes 6 like the
+// smoke; a gradient still changes nothing a person can see at 12,
 // while the flock's birds, the beach's palm, orbit's stars and the deep
 // current's dots are a few points wide and turn into smudges past the
 // 3-point texel they always had. Smoke sits between -- its tendrils are
@@ -105,10 +119,10 @@ inline float texel_points(Preset p) {
     switch (p) {
         case Preset::Gradient:
         case Preset::Glow:
-        case Preset::Aurora:
-        case Preset::Lava: return 12.0f;
+        case Preset::Aurora: return 12.0f;
         case Preset::TidalReef:
         case Preset::SilkLoom: return 8.0f;
+        case Preset::Lava:
         case Preset::Smoke:
         case Preset::Northlight:
         case Preset::Fogline: return 6.0f;
@@ -199,7 +213,8 @@ struct Uniforms {
     Rgba background;
     Rgba foreground;
     Rgba accent;
-    Rgba highlight, success, bubble;
+    Rgba highlight, attention, success, bubble;
+    float lava_intensity_value = 0.40f;
     bool light = false;
     std::uint32_t thread_hash = 0;
     float glow = 0.0f;              // 0..1, the pane's attention pulse
@@ -322,22 +337,6 @@ inline void aurora(const Uniforms& u, Scene& out) {
     out.additive = !u.light;
 }
 
-inline void lava(const Uniforms& u, Scene& out) {
-    using namespace detail;
-    const float w = u.resolution[0], h = u.resolution[1];
-    const float t = clock(u);
-    const float r = std::min(w, h) * 0.24f;
-    for (int k = 0; k < 6; ++k) {
-        const float p = lane(u.thread_hash, 20 + k) * kTau;
-        const float q = lane(u.thread_hash, 30 + k);
-        const float x = w * (0.5f + 0.38f * std::sin(t * (0.05f + 0.02f * q) + p));
-        const float y = h * (0.5f + 0.36f * std::cos(t * (0.04f + 0.015f * q) + p * 0.7f));
-        const Rgba c = (k % 3 == 0) ? warm(u) : (k % 3 == 1) ? u.accent : cool(u);
-        const float a = u.light ? 0.30f : 0.68f;
-        out.blobs.push_back(Blob{x, y, r * (0.8f + 0.4f * q), with_alpha(c, a), with_alpha(c, 0.0f)});
-    }
-    out.additive = !u.light;
-}
 
 inline void embers(const Uniforms& u, Scene& out) {
     using namespace detail;
@@ -369,7 +368,6 @@ inline Scene scene_for(Preset p, const Uniforms& u) {
         case Preset::Gradient: gradient(u, out); break;
         case Preset::Glow: glow(u, out); break;
         case Preset::Aurora: aurora(u, out); break;
-        case Preset::Lava: lava(u, out); break;
         case Preset::Embers: embers(u, out); break;
         case Preset::Solid:
             out.quads.push_back(Quad{0.0f, 0.0f, u.resolution[0], u.resolution[1], u.solid,
@@ -377,6 +375,7 @@ inline Scene scene_for(Preset p, const Uniforms& u) {
             break;
         case Preset::Photo: out.photo = u.photo; break;
         case Preset::Smoke: break;  // the shell draws it (shell_chrome.h)
+        case Preset::Lava:
         case Preset::Flock:
         case Preset::Beach:
         case Preset::Orbit:
@@ -422,9 +421,12 @@ inline fields::Inputs field_inputs(const Scene& scene,
     in.stream_rate = u.stream_rate;
     in.reduced_motion = u.reduced_motion;
     in.light = u.light;
+    in.background = u.background;
     in.foreground = u.foreground;
     in.accent = u.accent;
     in.highlight = u.highlight;
+    in.attention = u.attention;
+    in.lava_intensity = u.lava_intensity_value;
     in.success = u.success;
     in.bubble = u.bubble;
     fields::prepare(scene.field, in, xs);
@@ -483,6 +485,9 @@ inline Rgba sample_scene(const Scene& scene, const fields::Inputs& in,
             case Preset::Beach: c = fields::mix(base, fields::beach(in, x, y, column), 0.88f); break;
             case Preset::Orbit: c = fields::orbit(in, x, y, column, base); break;
             case Preset::TestCard: return fields::test_card(in, x, y, column);
+            // The lamp's share and contrast cap are its whole legibility
+            // rule, so the scrim below never touches it.
+            case Preset::Lava: return fields::lava(in, x, y);
             default: break;
         }
     }

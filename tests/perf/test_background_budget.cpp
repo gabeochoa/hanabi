@@ -69,6 +69,8 @@ static bg::FieldJob job(bg::Preset preset, double time) {
     u.bubble = {0.15f, 0.25f, 0.35f, 1.0f};
     u.foreground = {0.9f, 0.9f, 0.92f, 1.0f};
     u.thread_hash = bg::hash_id("t2");
+    u.background = {0.08f, 0.08f, 0.10f, 1.0f};
+    u.attention = {0.95f, 0.45f, 0.10f, 1.0f};
     bg::FieldJob out;
     out.preset = preset;
     out.palette = {{0.08, 0.08, 0.10}, {0.42, 0.55, 1.0},
@@ -79,7 +81,7 @@ static bg::FieldJob job(bg::Preset preset, double time) {
     out.win_w = 1709.0f;
     out.win_h = 1050.0f;
     out.time = time;
-    out.hash = bg::hash_id("t2");
+    out.scale = 2.0f;
     return out;
 }
 
