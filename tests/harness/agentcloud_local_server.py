@@ -308,6 +308,17 @@ def _serve(conn):
         head, body = request.split(b"\r\n\r\n", 1)
         lines = head.decode().split("\r\n")
         method, target, _ = lines[0].split(" ", 2)
+        # This server is also the settings endpoint's forward proxy, so the
+        # client's requests arrive in absolute form for a host that isn't
+        # here. The harness's own probes still dial it directly.
+        proxied = target.startswith("http://")
+        if proxied:
+            from urllib.parse import urlparse
+            parsed_target = urlparse(target)
+            require(parsed_target.hostname in ("socket.example", "web.example"),
+                    target)
+            target = parsed_target.path + (
+                "?" + parsed_target.query if parsed_target.query else "")
         headers = {}
         header_counts = {}
         for line in lines[1:]:
@@ -317,6 +328,7 @@ def _serve(conn):
                 header_counts[key.lower()] = header_counts.get(key.lower(), 0) + 1
 
         def presented(family):
+            require(proxied, f"{family} bypassed the settings endpoint's proxy")
             note_app_id(family, headers.get("x-agentcloud-app-id"),
                         header_counts.get("x-agentcloud-app-id", 0))
 
@@ -524,6 +536,11 @@ def _serve(conn):
         if "mux=1" in target:
             from urllib.parse import urlparse, parse_qs
             dial_ids = parse_qs(urlparse(target).query).get("app_id", [])
+            # The OS websocket connects to the proxy but asks in origin
+            # form, naming the real host in Host; the HTTP callers use
+            # absolute form. Either proves the settings proxy was used.
+            require(proxied or headers.get("host", "").split(":")[0]
+                    in ("socket.example", "web.example"), lines[0])
             note_app_id("dial", dial_ids[0] if dial_ids else None,
                         len(dial_ids))
             require(headers.get("user-agent", "").startswith("Hanabi/"), headers)
