@@ -1526,6 +1526,12 @@ struct AppComponent : public afterhours::BaseComponent {
         SendChord chord = SendChord::None;
     };
     std::optional<ComposerSubmission> composerSubmit;
+    // Each pane's composer field entity, filed by the build that made
+    // it, so the send router can find the caret before anything builds.
+    std::vector<long long> composerFieldEntities;
+    // Return already spent by the early router this frame; the field's
+    // listener clears it rather than submitting the empty box.
+    bool enterConsumedBySend = false;
 
     // The composer of a GIVEN pane: what a send from it targets. Each split
     // pane draws its own composer (the reference draws one per pane), so the
@@ -2023,6 +2029,7 @@ struct AppComponent : public afterhours::BaseComponent {
         // It leaves this list when the server confirms it, because from
         // then on the snapshot is the one place that knows it exists.
         bool outgoing = false;
+        bool closesEdit = false;
     };
     std::vector<PendingSend> pendingSendQueue;
     std::uint64_t nextQueuedId = 1;
@@ -2094,7 +2101,7 @@ struct AppComponent : public afterhours::BaseComponent {
                                                          const api::Session* session) const {
         std::vector<hanabi::composer_queue::Outgoing> outgoing;
         for (const auto& q : pendingSendQueue)
-            if (q.sessionId == id) outgoing.push_back({q.qid, q.message});
+            if (q.sessionId == id) outgoing.push_back({q.qid, q.message, q.closesEdit});
         static const std::vector<api::QueuedInput> kNone;
         return hanabi::composer_queue::rows(
             session != nullptr && session->summary.id == id ? session->queue : kNone,
@@ -2165,10 +2172,10 @@ struct AppComponent : public afterhours::BaseComponent {
     // server confirms it, then the snapshot owns it.
     void send_to_queue(api::OutgoingMessage message, bool closesEdit = false) {
         const std::string id = message.target.session_id;
-        api::disk_cache::outbox_add(id, message);
+        api::disk_cache::outbox_add_async(id, message);
         const std::uint64_t local = nextQueuedId++;
         pendingSendQueue.push_back(
-            PendingSend{id, message.text, message, local, true});
+            PendingSend{id, message.text, message, local, true, closesEdit});
         QueueJob job;
         job.kind = QueueJob::Kind::SendInput;
         job.sessionId = id;

@@ -722,6 +722,7 @@ static void build_systems(afterhours::SystemManager& sm) {
 
     // Data + layout must run before UI-creating systems.
     sm.register_update_system(ecs::make_tab_flow_system());
+    sm.register_update_system(ecs::make_send_routing_system());
     sm.register_update_system(ecs::make_loader_system());
     sm.register_update_system(ecs::make_artifact_fetch_system());
     sm.register_update_system(ecs::make_memory_system());

@@ -268,6 +268,21 @@ Result<Attachment> retain_attachment(const Attachment& attachment);
 void remove_retained_attachment(const Attachment& attachment);
 
 void save_draft_state(const std::string& key, const Draft& draft);
+// The same writes on a writer thread, in the order they were asked
+// for, with a draft's own saves coalesced to its newest. Every one of
+// these rewrites the whole drafts.json, and the composer asked for one
+// on every text change and two more on a send -- all of it on the frame
+// thread, where a reader can feel it. Reads flush the queue first, so
+// nothing can read a file older than a write it already made, and a
+// network worker flushes it before a message goes out: the outbox is
+// still on disk before the wire, just not on the UI thread's clock.
+void save_draft_state_async(const std::string& key, const Draft& draft);
+void outbox_add_async(const std::string& id, const OutgoingMessage& message);
+void outbox_begin_delivery_async(const std::string& id,
+                                 OutgoingMessage& message);
+void outbox_remove_message_async(const std::string& id,
+                                 const std::string& local_id);
+void flush_draft_writes();
 Draft load_draft_state(const std::string& key);
 
 // Persist / restore the composer draft TEXT for `key`. Saving an empty string

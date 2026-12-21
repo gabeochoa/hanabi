@@ -16,4 +16,8 @@ std::unique_ptr<afterhours::SystemBase> make_main_pane_system() {
     return std::make_unique<MainPaneSystem>();
 }
 
+std::unique_ptr<afterhours::SystemBase> make_send_routing_system() {
+    return std::make_unique<SendRoutingSystem>();
+}
+
 }  // namespace ecs

@@ -14,6 +14,7 @@
 #include <future>
 
 #include "../settings.h"
+#include "../util/send_diag.h"
 #include "../util/prof.h"
 #include "../api/attachments.h"
 #include "../api/compaction.h"
@@ -1008,7 +1009,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 // recoverable on disk and where the refusal above keeps it
                 // from ever being sent, and the notice says exactly that
                 // rather than claiming it is "back in the composer".
-                api::disk_cache::outbox_add(request->target.session_id, *request);
+                api::disk_cache::outbox_add_async(request->target.session_id, *request);
                 // And the words come BACK to the person, from the surface
                 // they are already looking at: bytes on disk they cannot
                 // reach are not recovery. Copy takes the text and the names
@@ -1049,7 +1050,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             if (app.client && app.client->supports_server_queue()) {
                 app.send_to_queue(std::move(*request));
             } else {
-                api::disk_cache::outbox_add(id, *request);
+                api::disk_cache::outbox_add_async(id, *request);
                 app.enqueue_send(id, std::move(*request));
             }
             request.reset();
@@ -1429,7 +1430,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 }
                 if (verdict.park_in_outbox) {
                     message.auto_retry = false;
-                    api::disk_cache::outbox_add(verdict.session_id, message);
+                    api::disk_cache::outbox_add_async(verdict.session_id, message);
                     app.outboxRetry.adopt(verdict.session_id, message);
                 }
                 if (verdict.restore_draft && !sessionExists &&
@@ -1961,7 +1962,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     if (r.value.input_failure.kind ==
                         api::SendFailureKind::Unknown) {
                         message.auto_retry = false;
-                        api::disk_cache::outbox_add(r.value.session_id, message);
+                        api::disk_cache::outbox_add_async(r.value.session_id, message);
                         app.outboxRetry.adopt(r.value.session_id, message);
                     } else {
                         restore_to_composer(forkPane, r.value.session_id, message,
@@ -1997,7 +1998,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             app.sendPending = true;
             app.sendSessionId = id;
             const bool fromOutbox = claim_outbox_dispatch(app, id, message);
-            api::disk_cache::outbox_begin_delivery(id, message);
+            api::disk_cache::outbox_begin_delivery_async(id, message);
             app.sendingMessage = message;
             app.optimisticSendId.clear();
             Pane* pane = target_transcript(app, message);
@@ -2024,6 +2025,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             }
             std::shared_ptr<api::Client> c = app.client;
             app.sendFuture = std::async(std::launch::async, [c, id, message] {
+                api::disk_cache::flush_draft_writes();
                 return c->send_message(id, message);
             });
         }
@@ -2060,7 +2062,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             first, pane->openSession->messages.size() - first);
                         app.transcriptCache.put(*pane->openSession);
                     }
-                    api::disk_cache::outbox_remove_message(app.sendSessionId,
+                    api::disk_cache::outbox_remove_message_async(app.sendSessionId,
                                                            sent.local_id);
                     app.outboxRetry.confirmed(app.sendSessionId, sent);
                     release_sent_attachments(sent, pane);
@@ -2128,7 +2130,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         state.replyDraftLoaded = true;
         state.persistedReplyDraft = state.replyDraft;
         state.persistedAttachments = state.attachments;
-        api::disk_cache::save_draft_state(
+        api::disk_cache::save_draft_state_async(
             model::persisted_reply_key(paneIndex, id),
             api::disk_cache::Draft{state.replyDraft, state.attachments});
     }
@@ -2295,8 +2297,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                                     api::SendFailureKind kind) {
         const int64_t now = static_cast<int64_t>(std::time(nullptr));
         message.auto_retry = kind == api::SendFailureKind::Retryable;
-        api::disk_cache::outbox_remove_message(id, message.local_id);
-        api::disk_cache::outbox_add(id, message);
+        api::disk_cache::outbox_remove_message_async(id, message.local_id);
+        api::disk_cache::outbox_add_async(id, message);
         app.outboxRetry.adopt(id, message);
         app.outboxRetry.failed(id, message, now);
         fprintf(stderr,
@@ -2451,7 +2453,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 message.target.draft_key = id;
                 message.target.pane_index = 0;
             }
-            api::disk_cache::outbox_add(id, message);
+            api::disk_cache::outbox_add_async(id, message);
             if (!app.outboxRetry.holds(id, message))
                 app.outboxRetry.adopt(id, message, 0);
             app.outboxRetry.retry_now(id, message);
@@ -2516,6 +2518,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             const auto job = *app.queueJobInFlight;
             std::shared_ptr<api::Client> c = app.client;
             app.queueJobFuture = std::async(std::launch::async, [c, job] {
+                api::disk_cache::flush_draft_writes();
                 using Kind = AppComponent::QueueJob::Kind;
                 if (job.kind == Kind::SendInput) {
                     auto r = c->send_input(job.sessionId, job.message);
@@ -2541,7 +2544,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                               [&](const AppComponent::PendingSend& q) {
                                   return q.qid == job.local;
                               });
-                api::disk_cache::outbox_remove_message(job.sessionId,
+                api::disk_cache::outbox_remove_message_async(job.sessionId,
                                                        job.message.local_id);
                 app.outboxRetry.confirmed(job.sessionId, job.message);
             }
@@ -3760,7 +3763,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             const std::string id = message.target.session_id;
             app.requestStream.reset();
             const bool fromOutbox = claim_outbox_dispatch(app, id, message);
-            api::disk_cache::outbox_begin_delivery(id, message);
+            api::disk_cache::outbox_begin_delivery_async(id, message);
             const int ownerIndex = app.clamp_pane(message.target.pane_index);
             Pane& streamPane = app.panes[static_cast<std::size_t>(ownerIndex)];
             const bool here = streamPane.openSession &&
@@ -3800,6 +3803,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             hanabi::test_hooks::rearm_stream_demo();
             if (here) {
                 ensure_stream_rows(app, streamPane);
+                hanabi::send_diag::mark("bubble");
                 streamPane.scrollBottomPending = id;
                 sync_stream_transcript(app, ownerIndex);
             }
@@ -3937,6 +3941,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                                     : 0);
                         }
                     };
+                    api::disk_cache::flush_draft_writes();
+                    hanabi::send_diag::mark("worker");
                     c->send_message_streaming(id, message, sink);
                     return out;
                 });
@@ -4117,11 +4123,11 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             got.failureKind == api::SendFailureKind::Cancelled ||
             got.failureKind == api::SendFailureKind::Rejected;
         if (accepted) {
-            api::disk_cache::outbox_remove_message(id, message.local_id);
+            api::disk_cache::outbox_remove_message_async(id, message.local_id);
             app.outboxRetry.confirmed(id, message);
             release_sent_attachments(message, here ? &streamPane : nullptr);
         } else if (restoreDraft) {
-            api::disk_cache::outbox_remove_message(id, message.local_id);
+            api::disk_cache::outbox_remove_message_async(id, message.local_id);
             app.outboxRetry.confirmed(id, message);
             const std::string notice =
                 got.failureKind == api::SendFailureKind::Cancelled
