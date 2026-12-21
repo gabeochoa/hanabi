@@ -32,6 +32,7 @@
 #include "../util/gfx_resize.h"
 #include "pane_geometry.h"
 #include "tab_colors.h"
+#include "tab_shape.h"
 #include "backend_switch.h"
 #include "tab_model.h"
 #include "tab_keep_flash.h"
@@ -147,20 +148,71 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                 look.accent, look.palette);
     }
 
-    // A themed chip's diagonals, in that thread's own accent. The ink
-    // arrives resolved because the closure that draws it runs after every
-    // pane scope has ended.
-    static std::optional<theme::Color> stripe_ink(const std::string& id) {
+    // A themed chip's diagonals, in that thread's own stripe held to the
+    // surface actually underneath them. SessionThemeMark.bar takes the
+    // chip's ground for exactly this: a filed stripe clears 3.4:1 on its
+    // own tab and rail, and a foreign rail is the one place it can vanish.
+    // Both colours arrive resolved because the closure that draws them
+    // runs after every pane scope has ended.
+    static std::optional<theme::Color> stripe_ink(const std::string& id,
+                                                  theme::Color ground) {
         if (Settings::get().get_session_theme(id).empty()) return std::nullopt;
         const theme::PaneScope own = thread_scope(id);
-        return theme::accent();
+        return tab_colors::stripe_on(theme::roles().stripe, ground);
     }
-    static void draw_theme_stripe(RectangleType box, theme::Color ink) {
-        for (float x = box.x - 5.0f; x < box.x + box.width; x += 10.0f)
-            afterhours::draw_line_ex(
-                afterhours::vec2{std::max(box.x, x), box.y + 5.0f},
-                afterhours::vec2{std::min(box.x + box.width, x + 5.0f), box.y},
-                3.5f, ink);
+    // What a tab is standing on, for the ink above: its own fill when it
+    // has one, the hover plate composited over the rail, and the rail
+    // itself at rest. The gaps between stripes show this surface and
+    // nothing else, so it's also the only honest ground to hold them to.
+    static theme::Color tab_ground(bool shown, bool hovered,
+                                   theme::Color bg) {
+        if (shown) return bg;
+        return hovered ? tab_colors::tab_hover() : tab_colors::strip_bg();
+    }
+    // One tab's silhouette in whatever coordinates its box is in. `unit`
+    // is one logical point there: 1 while the strip is building, and the
+    // capture scale inside a draw closure, whose box arrived scaled.
+    static tab_shape::Shape shape_for(RectangleType box, bool shown,
+                                      bool flush, float radius,
+                                      float flush_radius, float foot,
+                                      float unit = 1.0f) {
+        return tab_shape::Shape{box.x,
+                                box.y,
+                                box.width,
+                                box.height,
+                                (flush ? flush_radius : radius) * unit,
+                                radius * unit,
+                                shown ? foot * unit : 0.0f,
+                                flush,
+                                shown};
+    }
+    // Fill and stripe in one closure, off one shape. The component itself
+    // stays transparent: afterhours offers one circular radius for a whole
+    // rectangle, and a flush tab needs the frame radius on one corner and
+    // the tab radius on the other, with feet the rectangle never had.
+    static void paint_tab(RectangleType box, theme::Color bg,
+                          std::optional<theme::Color> stripe, bool shown,
+                          bool flush, float radius, float flush_radius,
+                          float foot) {
+        const float unit = hanabi::viewport::px(1.0f);
+        const tab_shape::Shape shape = shape_for(
+            box, shown, flush, radius, flush_radius, foot, unit);
+        tab_shape::draw_fill(shape, bg, shell::device_pixel());
+        if (stripe)
+            tab_shape::draw_stripe(shape, *stripe, shell::device_pixel(),
+                                   unit);
+    }
+    // Tell the pane below where this tab joins it, unless it's the tab
+    // being dragged: a lifted tab isn't standing on the seam, so the ring
+    // closes under the slot it left.
+    static void note_join(int pane, RectangleType box, bool shown,
+                          bool dragged, bool flush, float radius,
+                          float flush_radius, float foot) {
+        if (!shown || dragged) return;
+        const tab_shape::Interval seam = tab_shape::seam(
+            shape_for(box, shown, flush, radius, flush_radius, foot));
+        shell::note_tab_join(
+            shell::TabJoin{pane, box.y + box.height, seam.first, seam.second});
     }
 
     // How far a wheel delta moves a tab rail, in the direction every
@@ -1398,7 +1450,16 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 // The stripe wears this thread's accent, not the selected
                 // pane's and not the app's, and it's resolved here for the
                 // same reason the rail is: the closure draws later.
-                const auto stripeInk = stripe_ink(tab.sessionId);
+                const auto stripeInk = stripe_ink(
+                    tab.sessionId, tab_ground(shownInPane, hovered, bg));
+                note_join(run.group,
+                          RectangleType{tabX + tab_colors::kRasterGrow,
+                                        ownY + tab_colors::kRasterGrow,
+                                        tabW - tab_colors::kRasterGrow,
+                                        ownH - tab_colors::kRasterGrow},
+                          shownInPane, isDragged, flushFirst,
+                          tab_colors::kTabCorner, theme::radius::kWindowFrame,
+                          tab_colors::kTabFootReach);
                 auto tabBtn = button(
                     ctx, mk(uiRoot, 910 + static_cast<int>(i) + idBase),
                     ComponentConfig{}
@@ -1409,7 +1470,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_absolute_position()
                         .with_translate(tabX + tab_colors::kRasterGrow,
                                         ownY + tab_colors::kRasterGrow)
-                        .with_custom_background(bg)
+                        .with_transparent_bg()
+                        .with_skip_hover_override()
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
                         .with_align_items(AlignItems::Center)
@@ -1422,31 +1484,11 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                             tab_colors::tab_corners_top_round_bottom_square())
                         .with_border(afterhours::Color{0, 0, 0, 0}, pixels(0.0f))
                         .with_render_layer(baseLayer)
-                        .with_on_draw_fg([shownInPane, bg, flushFirst, stripeInk](RectangleType box) {
-                            if (stripeInk) draw_theme_stripe(box, *stripeInk);
-                            if (!shownInPane) return;
-                            // Concave feet into the pane below, and the one
-                            // top hairline a selected tab gets. A quadratic
-                            // fillet, drawn as a fan because there is no path
-                            // primitive to ask for one.
-                            const float reach = tab_colors::kTabFootReach;
-                            const float bottom = box.y + box.height;
-                            for (int side = flushFirst ? 1 : 0; side < 2; ++side) {
-                                const float edge = side == 0 ? box.x : box.x + box.width;
-                                const float dir = side == 0 ? -1.0f : 1.0f;
-                                afterhours::vec2 previous{edge + dir * reach, bottom};
-                                for (int step = 1; step <= 8; ++step) {
-                                    const float t = static_cast<float>(step) / 8.0f;
-                                    const float u = 1.0f - t;
-                                    const afterhours::vec2 point{
-                                        u * u * (edge + dir * reach) + 2 * u * t * edge + t * t * edge,
-                                        u * u * bottom + 2 * u * t * bottom +
-                                            t * t * (bottom - reach)};
-                                    afterhours::draw_triangle(afterhours::vec2{edge, bottom},
-                                                              previous, point, bg);
-                                    previous = point;
-                                }
-                            }
+                        .with_on_draw_bg([shownInPane, bg, flushFirst, stripeInk](RectangleType box) {
+                            paint_tab(box, bg, stripeInk, shownInPane,
+                                      flushFirst, tab_colors::kTabCorner,
+                                      theme::radius::kWindowFrame,
+                                      tab_colors::kTabFootReach);
                         })
                         // The ACTIVE tab carries a fixed name: "which tab is
                         // current" is a thing tests need to assert, and the accent
@@ -1957,12 +1999,19 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 const float drawY =
                     y + (isDragged ? strip.dragCurY - strip.dragStartY : 0.0f);
                 const std::string title = model::tab_label_for(app, id);
+                const auto stripeInk =
+                    stripe_ink(id, tab_ground(shown, hovered, bg));
+                note_join(leaf.pane, RectangleType{drawX, drawY, tw, h},
+                          shown, isDragged, flush,
+                          theme::radius::kTabMini, theme::radius::kTile,
+                          mini::kFootReach);
                 auto btn = button(ctx, mk(uiRoot, 32000 + leaf.pane * 100 + static_cast<int>(i)),
                     ComponentConfig{}
                         .with_label(" ")
                         .with_size(ComponentSize{pixels(tw), pixels(h)})
                         .with_absolute_position().with_translate(drawX, drawY)
-                        .with_custom_background(bg)
+                        .with_transparent_bg()
+                        .with_skip_hover_override()
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
                         .with_align_items(AlignItems::Center)
@@ -1971,26 +2020,11 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_corner_radius(flush ? theme::radius::kTile : 8.0f)
                         .with_rounded_corners(tab_colors::tab_corners_top_round_bottom_square())
                         .with_render_layer(isDragged ? 9 : 6)
-                        .with_on_draw_fg([shown, bg, flush, stripeInk = stripe_ink(id)](RectangleType box) {
-                            if (stripeInk) draw_theme_stripe(box, *stripeInk);
-                            if (!shown) return;
-                            const float reach = mini::kFootReach;
-                            const float bottom = box.y + box.height;
-                            for (int side = flush ? 1 : 0; side < 2; ++side) {
-                                const float edge = side == 0 ? box.x : box.x + box.width;
-                                const float dir = side == 0 ? -1.0f : 1.0f;
-                                afterhours::vec2 prev{edge + dir * reach, bottom};
-                                for (int step = 1; step <= 8; ++step) {
-                                    const float t = static_cast<float>(step) / 8.0f;
-                                    const float u = 1.0f - t;
-                                    const afterhours::vec2 pt{
-                                        u * u * (edge + dir * reach) + 2 * u * t * edge + t * t * edge,
-                                        u * u * bottom + 2 * u * t * bottom + t * t * (bottom - reach)};
-                                    afterhours::draw_triangle(
-                                        afterhours::vec2{edge, bottom}, prev, pt, bg);
-                                    prev = pt;
-                                }
-                            }
+                        .with_on_draw_bg([shown, bg, flush, stripeInk](RectangleType box) {
+                            paint_tab(box, bg, stripeInk, shown, flush,
+                                      theme::radius::kTabMini,
+                                      theme::radius::kTile,
+                                      theme::geometry::tabs::mini::kFootReach);
                         })
                         .with_debug_name("mini_tab_" + id));
                 // The mini ladder's own title size, not the outer strip's

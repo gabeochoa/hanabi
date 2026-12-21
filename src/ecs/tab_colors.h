@@ -59,7 +59,9 @@ inline afterhours::Color tab_hover_translucent() {
     return theme::color::to_color(shell().inactive_hover);
 }
 // A 1pt text-8% silhouette around an inactive tab, and a text-14% hairline
-// along the selected tab's top only. No tab carries a theme stripe.
+// along the selected tab's top only. Neither draws in the current strip --
+// inactive tabs are words alone and the selected top hairline is deleted --
+// but both tokens stay priced here for the surfaces that still ask.
 inline afterhours::Color inactive_border() {
     return theme::over_opacity(theme::roles().tab_ink, tab_inactive(),
                                theme::opacity::kTabBorder);
@@ -94,6 +96,15 @@ inline afterhours::Color close_hover(afterhours::Color backdrop) {
 inline afterhours::Color border() { return theme::hairline_on(strip_bg()); }
 inline afterhours::Color tab_outline() { return inactive_border(); }
 inline afterhours::Color accent() { return theme::accent(); }
+// A thread's own stripe role held to the surface its diagonals actually
+// stand on, at the reference's 3.4:1 (SessionThemeMark.bar). A filed stripe
+// already clears its own tab and rail, so the hold only bites on a foreign
+// rail or a custom theme, and a stripe that clears comes back untouched.
+inline afterhours::Color stripe_on(theme::Rgb stripe,
+                                   afterhours::Color ground) {
+    return theme::color::to_color(theme::color::readable_ink(
+        stripe, theme::color::from_color(ground), 3.4));
+}
 // An unselected tab keeps its alpha: the derived silhouette at 78%, rising
 // to 90% on hover, so a backdrop can show through it. The selected tab has
 // no full stroke, only a top hairline in text at 14%; an inactive one gets
