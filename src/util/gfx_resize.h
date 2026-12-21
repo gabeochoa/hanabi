@@ -39,6 +39,18 @@ inline unsigned& applied_resize_count() {
 // graphics, never echoed from the request. Echoing the request would make the
 // "the target really moved" check pass even if set_window_size became a no-op,
 // which is the one thing that check exists to catch.
+// Work that has to happen with no pass open, ahead of the frame: the
+// lava lamp's offscreen pass (ecs/shell_chrome.h). A hook rather than
+// an include, because the shell includes half the UI and this file is
+// included by things that must not. main.cpp files it once.
+inline void (*&pre_frame_hook())() {
+    static void (*hook)() = nullptr;
+    return hook;
+}
+inline void run_pre_frame() {
+    if (auto* hook = pre_frame_hook()) hook();
+}
+
 inline PendingResize& applied_resize_size() {
     static PendingResize observed;
     return observed;
@@ -98,6 +110,7 @@ inline void begin_frame() {
         if (afterhours::graphics::is_headless()) readAfterOpen = true;
         else observePending = true;
     }
+    run_pre_frame();
     afterhours::graphics::begin_frame();
     if (readAfterOpen) observe();
 }

@@ -687,6 +687,7 @@ static void setup_app_state() {
 // windowed and headless (screenshot) paths so both render identically.
 static void build_systems(afterhours::SystemManager& sm) {
     using namespace afterhours;
+    hanabi::gfx::pre_frame_hook() = &ecs::render_backdrop_gpu_pass;
 
     // CRITICAL: populate the InputCollector each frame. add_singleton_components
     // (preload) only ADDS the collector component; the InputSystem that FILLS it
@@ -1848,6 +1849,7 @@ static void app_frame_body() {
     metal_live_resize_frame_begin();
     hanabi::resize_drive::frame_begin();
     const unsigned long long frameCpu0 = hanabi::prof::cpu_nanos();
+    hanabi::gfx::run_pre_frame();
     afterhours::graphics::begin_drawing();
     hanabi::resize_drive::phase(0);
     afterhours::graphics::clear_background(theme::window_bg());

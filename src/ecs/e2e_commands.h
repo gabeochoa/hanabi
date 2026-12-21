@@ -73,6 +73,7 @@
 
 #include <afterhours/src/plugins/clipboard.h>
 #include "e2e_coord_args.h"
+#include "../lava_gpu.h"
 #include "../api/attachments.h"
 #include "../api/disk_cache.h"
 #include "../api/mock_client.h"
@@ -98,6 +99,7 @@
 #include "../api/mock_journal.h"
 #include <afterhours/src/plugins/e2e_testing/platform_test_input.h>
 #include "../ui/background.h"
+#include "../ui/viewport.h"
 #include "background_pane.h"
 #include "../ui/font_system.h"
 #include "../ui/link_detect.h"
@@ -4242,6 +4244,30 @@ struct HandleExpectBackgroundCommand
                 }
                 cmd.fail(std::format("expect_background painted: {} paints, last scene {} primitives",
                                      st.paints, st.lastPrimitives));
+                return;
+            }
+        }
+        if (cmd.has_args(4) && cmd.arg(3) == "gpu") {
+            const auto st = hanabi::lava_gpu::stats();
+            const int wantW = static_cast<int>(std::lround(
+                hanabi::viewport::width() *
+                afterhours::graphics::metal_detail::dpi_scale() *
+                hanabi::viewport::scale()));
+            const int wantH = static_cast<int>(std::lround(
+                hanabi::viewport::height() *
+                afterhours::graphics::metal_detail::dpi_scale() *
+                hanabi::viewport::scale()));
+            if (!st.compiled || st.renders == 0 || st.failures != 0 ||
+                st.last_width != wantW || st.last_height != wantH) {
+                if (cmd.frames_alive < kGiveUpFrame) {
+                    cmd.retry();
+                    return;
+                }
+                cmd.fail(std::format(
+                    "expect_background gpu: compiled={} renders={} failures={} "
+                    "target={}x{}, wanted the window's backing size {}x{}",
+                    st.compiled, st.renders, st.failures, st.last_width,
+                    st.last_height, wantW, wantH));
                 return;
             }
         }

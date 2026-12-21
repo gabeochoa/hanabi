@@ -43,6 +43,8 @@ namespace ecs {
 std::unique_ptr<afterhours::SystemBase> make_main_pane_system();
 // sidebar_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_sidebar_system();
+// The lava lamp's pass, run before a frame opens (ecs/shell_chrome.h).
+void render_backdrop_gpu_pass();
 // settings_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_settings_system();
 std::unique_ptr<afterhours::SystemBase> make_shortcuts_system();

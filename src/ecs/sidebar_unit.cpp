@@ -14,4 +14,6 @@ std::unique_ptr<afterhours::SystemBase> make_sidebar_system() {
     return std::make_unique<SidebarSystem>();
 }
 
+void render_backdrop_gpu_pass() { shell::render_gpu_fields(); }
+
 }  // namespace ecs
