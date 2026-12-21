@@ -93,6 +93,10 @@ inline model::SearchHooks search_hooks(AppComponent& app) {
 inline void open_search_hit(AppComponent& app, const std::string& id,
                             const hanabi::sidebar_query::Query& q) {
     app.requestOpenTab = id;
+    // Searching for a thread by name is a commitment, not a glance down a
+    // list: the reference accumulates a tab per search hit, while a preview
+    // here threw the previous thread (and its draft's tab) away.
+    app.requestOpenTabKeep = true;
     app.view = SmartView::Chat;
     const auto snippet = app.searchIndex.index.snippet(id, q);
     if (!q.text.empty() && snippet && snippet->paintable_line()) {

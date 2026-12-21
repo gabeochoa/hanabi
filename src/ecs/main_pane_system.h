@@ -18625,7 +18625,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static float tool_status_width(const std::string& dur,
                                    const std::string& status) {
         float width = 0.0f;
-        if (!dur.empty()) width += std::min(220.0f, theme::text_px(dur, 10.0f) + 10.0f);
+        if (!dur.empty()) width += std::min(240.0f, theme::text_px(dur, theme::type::MICRO) + 16.0f);
         if (!status.empty()) width += std::min(78.0f, 12.0f + 6.0f * status.size());
         if (!status.empty()) width += 14.0f;
         return width;
@@ -18652,7 +18652,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(cluster.ent(), 1),
                 ComponentConfig{}
                     .with_label(dur)
-                    .with_size(ComponentSize{pixels(std::min(210.0f, theme::text_px(dur,10.0f)+6.0f)), pixels(15)})
+                    .with_size(ComponentSize{pixels(std::min(230.0f, theme::text_px(dur,theme::type::MICRO)+12.0f)), pixels(15)})
                     .with_margin(Margin{.right = pixels(4)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_faint())
