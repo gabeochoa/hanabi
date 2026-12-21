@@ -36,6 +36,7 @@
 #include "settings.h"
 #include "test_hooks.h"
 #include "util/capture_clock.h"
+#include "util/draw_budget.h"
 #include "util/autorelease.h"
 #define HANABI_PROF_DEFINE_ALLOC_COUNTERS
 #include "util/prof.h"
@@ -1852,6 +1853,24 @@ static void app_frame_body() {
                 panelR, panelB, layout->sidebarAnimWidth);
     }
     hanabi::resize_drive::phase(1);
+    {
+        // Sokol drops the rest of an overrun frame without a word, so
+        // this is the only place that knows it happened.
+        const auto e = sgl_error();
+        hanabi::draw_budget::record(sgl_num_vertices(), sgl_num_commands(),
+                                    e.any);
+        static bool said = false;
+        if (e.any && !said) {
+            said = true;
+            std::fprintf(stderr,
+                         "[draw-budget] frame overran Sokol: vertices=%d "
+                         "commands=%d vertices_full=%d commands_full=%d "
+                         "uniforms_full=%d; the rest of that frame didn't "
+                         "draw\n",
+                         sgl_num_vertices(), sgl_num_commands(),
+                         e.vertices_full, e.commands_full, e.uniforms_full);
+        }
+    }
     metal_live_resize_frame_capture();
     afterhours::graphics::end_drawing();
     metal_live_resize_frame_end();

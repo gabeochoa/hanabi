@@ -249,10 +249,11 @@ inline void draw(afterhours::EntityID id, RectangleType rect,
 
         const float xa = lay.x0 + measure(ln.substr(0, from));
         const float xb = lay.x0 + measure(ln.substr(0, to));
-        afterhours::draw_rectangle_rounded(
-            RectangleType{xa, lay.line_y(i) + 1.0f,
-                          xb - xa, lay.lineH - 2.0f},
-            0.2f, 6, band);
+        if (find_highlight::on_window(lay.line_y(i), lay.lineH))
+            afterhours::draw_rectangle_rounded(
+                RectangleType{xa, lay.line_y(i) + 1.0f, xb - xa,
+                              lay.lineH - 2.0f},
+                0.2f, 6, band);
     }
 }
 
