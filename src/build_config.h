@@ -14,5 +14,9 @@
 // dropped: Theme::min_font_size_warn_720p reports a request under the floor
 // instead of silently resizing it.
 #define AFTERHOURS_MIN_FONT_SIZE 10.0f
+// The glyph atlas starts at 1024 and the backend doubles it when a glyph
+// doesn't fit, up to 4096. Starting at 2048 paid 4 MB of GPU memory on
+// every launch for headroom most windows never use.
+#define AFTERHOURS_FONT_ATLAS_SIZE 1024
 #define HANABI_GPU_ACCOUNTING
 #define FMT_HEADER_ONLY

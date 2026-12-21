@@ -1464,6 +1464,23 @@ std::optional<std::string> load_search_digest(const std::string& id) {
                        std::istreambuf_iterator<char>());
 }
 
+bool scan_search_digest(const std::string& id,
+                        const std::function<bool(const std::string&)>& visit) {
+    if (known_sensitive(id)) return false;
+    {
+        DigestStore& store = digest_store();
+        std::lock_guard<std::mutex> lk(store.mu);
+        load_digests_locked(store);
+        if (store.marks.count(id) == 0) return false;
+    }
+    std::ifstream in(digest_file(id));
+    if (!in.good()) return false;
+    std::string line;
+    while (std::getline(in, line))
+        if (!line.empty() && !visit(line)) break;
+    return true;
+}
+
 std::unordered_set<std::string> transcripts_present(
     const std::vector<std::string>& ids) {
     std::unordered_set<std::string> out;

@@ -166,7 +166,7 @@ class TranscriptRenderCache {
             ++absent_;
             return nullptr;
         }
-        if (it->second.source != source) {
+        if (!it->second.same_source(source)) {
             ++changed_;
             return nullptr;
         }
@@ -194,7 +194,7 @@ class TranscriptRenderCache {
         auto slot = threads_.find(active_);
         if (slot == threads_.end()) return -1.0f;
         auto it = slot->second.map.find(key);
-        if (it == slot->second.map.end() || it->second.source != source)
+        if (it == slot->second.map.end() || !it->second.same_source(source))
             return -1.0f;
         return it->second.naturalAdvance;
     }
@@ -223,7 +223,7 @@ class TranscriptRenderCache {
         auto slot = threads_.find(active_);
         if (slot == threads_.end()) return std::nullopt;
         auto it = slot->second.map.find(key);
-        if (it == slot->second.map.end() || it->second.source != source)
+        if (it == slot->second.map.end() || !it->second.same_source(source))
             return std::nullopt;
         const WidthPair& p = it->second;
         if (p.hugPaneW == paneW) return Hug{p.hugTextW};
@@ -298,7 +298,21 @@ class TranscriptRenderCache {
     struct WidthPair {
         MsgRender a;  // most recent
         MsgRender b;  // previous
-        std::string source;
+        // A hash and a size, not the text: the pane already holds the
+        // message, this cache holds its display body, and a third copy
+        // only existed to notice edits.
+        std::uint64_t source_hash = 0;
+        std::size_t source_size = 0;
+        bool source_known = false;
+        static std::uint64_t hash_of(const std::string& s) {
+            std::uint64_t h = 1469598103934665603ull;
+            for (const unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+            return h;
+        }
+        bool same_source(const std::string& s) const {
+            return source_known && source_size == s.size() &&
+                   source_hash == hash_of(s);
+        }
         float hugPaneW = -1.0f;  // pane width the hug below was measured at
         float hugTextW = 0.0f;   // widest wrapped line + label inset
         bool hugUnwrapped = false;
@@ -307,8 +321,10 @@ class TranscriptRenderCache {
         float naturalAdvance = -1.0f;   // of the body, once per source
 
         void reset_for_source(const std::string& next) {
-            if (source == next) return;
-            source = next;
+            if (same_source(next)) return;
+            source_hash = hash_of(next);
+            source_size = next.size();
+            source_known = true;
             a = {};
             b = {};
             hugPaneW = -1.0f;

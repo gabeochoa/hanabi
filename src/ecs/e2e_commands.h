@@ -76,6 +76,10 @@
 #include "../api/attachments.h"
 #include "../api/disk_cache.h"
 #include "../api/mock_client.h"
+#include "../api/mock_hooks.h"
+#include "../util/gpu_mem.h"
+#include <mach/mach.h>
+#include <malloc/malloc.h>
 #include "../api/knots_runner.h"
 #include "bug_report_open.h"
 #include "../build_stamp.h"

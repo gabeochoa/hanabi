@@ -168,6 +168,49 @@ int main() {
         CHECK(!huge.matches("huge", sq::parse("toolword0", now)));
     }
 
+    // Spilled lines: the postings match without the text, and ranking
+    // and quoting bring the lines back through the provider. The same
+    // word in many conversations is one dictionary entry, not one string
+    // a conversation.
+    {
+        hs::MessageIndex spilled;
+        int reads = 0;
+        spilled.set_line_provider([&](const std::string& id) {
+            ++reads;
+            return std::vector<hs::IndexLine>{
+                {hs::LineKind::Agent, "the harbor lights in " + id, "m1"},
+                {hs::LineKind::Tool, "grep zanzibar", "m2"}};
+        });
+        for (int i = 0; i < 200; ++i) {
+            const std::string id = "d" + std::to_string(i);
+            CHECK(spilled.put_prepared(hs::MessageIndex::prepare(
+                id,
+                {{hs::LineKind::Agent, "the harbor lights in " + id, "m1"},
+                 {hs::LineKind::Tool, "grep zanzibar", "m2"}},
+                true)));
+        }
+        CHECK(spilled.doc("d7")->lines.empty());
+        CHECK(spilled.doc("d7")->line_count == 2);
+        CHECK(spilled.vocabulary() < 220);
+        CHECK(spilled.matches("d7", sq::parse("harbor zanz", now)));
+        CHECK(reads == 0);
+        CHECK(spilled.tier("d7", "something", sq::parse("harbor lights", now)) == 1);
+        const auto quote = spilled.snippet("d7", sq::parse("zanzibar", now));
+        CHECK(quote && quote->kind == hs::LineKind::Tool);
+        CHECK(reads == 1);  // ranking and quoting share the small cache
+        // A one-word query ranks from the postings alone, and an
+        // underscore is not a word start.
+        const int before = reads;
+        CHECK(spilled.tier("d8", "x", sq::parse("harb", now)) == 1);
+        CHECK(reads == before);
+        hs::MessageIndex glued;
+        glued.put_prepared(hs::MessageIndex::prepare(
+            "g", {{hs::LineKind::Tool, "foo_harbor bar_harborx", ""}}, true));
+        CHECK(glued.tier("g", "x", sq::parse("harbor", now)) == 3);
+        spilled.erase("d7");
+        CHECK(!spilled.matches("d7", sq::parse("harbor", now)));
+    }
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

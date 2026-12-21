@@ -670,6 +670,7 @@ class MockClient : public Client {
         for (const auto& s : *seedRef) {
             if (s.summary.id == id) {
                 Session copy = s;
+                materialize_stress(copy);
                 drop_resolved_asks(copy);
                 append_live_tail(copy);
                 decorate_attach(copy);
@@ -3246,6 +3247,29 @@ class MockClient : public Client {
     // touch so the appended turn persists for the rest of this run (the seed
     // catalog is shared and const — see seed_ptr() — so it cannot hold per-run
     // state itself).
+    // A synthetic catalog row carries no transcript until somebody opens
+    // it. The turns are deterministic from the row's index, so the seed
+    // was paying about 120 MiB at 3,606 sessions to remember what it could
+    // recompute -- and, worse, making every RAM measurement of the app a
+    // measurement of its fixture. A real backend never sends inactive
+    // transcripts; now the mock doesn't hold them either. The scale
+    // fixture still builds them, because its clones are made of messages.
+    static void materialize_stress(Session& s) {
+        if (!s.messages.empty() || s.summary.id.size() < 2 ||
+            s.summary.id[0] != 's')
+            return;
+        int k = 0;
+        for (std::size_t i = 1; i < s.summary.id.size(); ++i) {
+            if (s.summary.id[i] < '0' || s.summary.id[i] > '9') return;
+            k = k * 10 + (s.summary.id[i] - '0');
+        }
+        if (std::getenv("HANABI_STRESS_SESSIONS") == nullptr) return;
+        const int turns = (k % 17 == 0) ? 60 : (k % 5 == 0 ? 12 : 3);
+        for (int t = 0; t < turns; ++t)
+            for (Message& m : stress_turn(k, t))
+                s.messages.push_back(std::move(m));
+    }
+
     Session* find_mutable(const std::string& id) {
         for (auto& s : created_)
             if (s.summary.id == id) return &s;
@@ -3253,6 +3277,7 @@ class MockClient : public Client {
         for (const auto& s : *seedRef) {
             if (s.summary.id == id) {
                 created_.push_back(s);
+                materialize_stress(created_.back());
                 return &created_.back();
             }
         }
@@ -6233,13 +6258,10 @@ class MockClient : public Client {
                         {"ss2", "shard 2", SubAgentState::Running, "in flight"},
                     };
                 }
-                // Transcript length cycles: most threads are short, a few are
-                // the long ones that actually cost something to lay out.
-                const int turns = (k % 17 == 0) ? 60 : (k % 5 == 0 ? 12 : 3);
-                for (int t = 0; t < turns; ++t) {
-                    for (Message& m : stress_turn(k, t))
-                        s.messages.push_back(std::move(m));
-                }
+                // Transcript length cycles in materialize_stress, which
+                // builds the turns when a row is opened. The scale fixture
+                // clones messages, so it alone still needs them here.
+                if (mock_scale::from_env() > 1) materialize_stress(s);
                 v.push_back(std::move(s));
             }
         }

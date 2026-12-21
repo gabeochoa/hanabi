@@ -22,7 +22,7 @@
 namespace api {
 
 // Role of a single message in a conversation transcript.
-enum class Role {
+enum class Role : std::uint8_t {
     User,
     Assistant,
     System,
@@ -49,7 +49,7 @@ enum class Role {
 //
 // APPEND-ONLY, same reason as ThreadState: these are persisted to the on-disk
 // transcript cache as their integer values.
-enum class EventKind {
+enum class EventKind : std::uint8_t {
     // Somebody said something: the row's text is the message. Role says who.
     Text,
     // The model's reasoning. Not the answer, and never presented as one.
@@ -210,7 +210,7 @@ struct ArtifactContent {
 // inserting a member in the middle silently reinterprets every cached row —
 // yesterday's Running reads back as today's Working. New members go at the
 // end, whatever the reading order would prefer.
-enum class ThreadState {
+enum class ThreadState : std::uint8_t {
     Unknown,
     Attention,
     Ready,
@@ -241,7 +241,7 @@ enum class ThreadState {
 // which kind of wanting it is.
 //
 // APPEND-ONLY, for the same reason ThreadState is.
-enum class ThreadTag {
+enum class ThreadTag : std::uint8_t {
     None,
     Blocked,
     Review,
@@ -260,7 +260,7 @@ enum class ThreadTag {
 //   Persisting  — send in flight to the server.
 //   Synced      — confirmed accepted by the server.
 //   Failed      — send failed; held locally, will retry.
-enum class SyncState {
+enum class SyncState : std::uint8_t {
     None,
     LocalOnly,
     Persisting,
@@ -398,6 +398,11 @@ struct Message {
 
     std::string id;
     Role role = Role::Assistant;
+    // Small facts together, as in SessionSummary; comments stay below.
+    EventKind kind = EventKind::Text;
+    SyncState sync = SyncState::None;
+    bool thinking_streaming = false;
+    bool tool_background = false;
     std::string text;
     // Unix epoch seconds. 0 means "unknown".
     int64_t created_at = 0;
@@ -429,8 +434,6 @@ struct Message {
     // the model made while the block was still arriving -- so "nothing
     // came after it" was never the fact, and inferring it from a running
     // call would animate settled reasoning in an ordinary run.
-    bool thinking_streaming = false;
-    bool tool_background = false;
     int64_t tool_timeout_ms = 0;
     int64_t tool_check_ms = 0;
     // The server's own stamps for this call (ui/tool_clock.h). Zero means
@@ -458,7 +461,6 @@ struct Message {
     // no badge. A locally-authored message (optimistic send / outbox) sets this
     // to LocalOnly → Persisting → Synced/Failed so the transcript shows a
     // WhatsApp-style check reflecting whether the work has reached the server.
-    SyncState sync = SyncState::None;
 
     // The RUN this message closed, as the backend's own word for how it ended
     // ("completed", "failed", "interrupted", ...) — empty on every message
@@ -484,7 +486,6 @@ struct Message {
     // What this row IS (see EventKind). LAST, and defaulted, because the mock
     // builds Messages by aggregate initialization — a member inserted above
     // this line silently reinterprets every one of those literals.
-    EventKind kind = EventKind::Text;
     std::string local_id;
     // Who wrote a user row, when the journal names someone. Empty is the
     // ordinary case and means the reader; a name without an id still gets
@@ -570,20 +571,34 @@ struct SessionSummary {
     // their defaults so it degrades to a plain, calm list.
     ThreadState state = ThreadState::Unknown;
     ThreadTag tag = ThreadTag::None;
+    // The small facts sit together. Scattered between the strings they
+    // cost their own padding a row -- 528 bytes became 488 -- and a catalog
+    // is thousands of rows the sidebar walks every rebuild. Their comments
+    // stay with the groups below that explain them.
+    bool starred = false;
+    bool muted = false;
+    bool title_is_human = false;
+    bool frozen = false;
+    bool replies_paused = false;
+    bool control_modes_unreadable = false;
+    bool hidden = false;
+    bool asking = false;
+    std::optional<bool> archive_override;
+    int sub_agent_count = 0;
+    int sub_agent_running_count = 0;
+    std::optional<int> working_descendants;
+    std::optional<int> parked_descendants;
     // Optional user-defined folder this thread is filed under ("" = none).
     std::string folder;
     // User-pinned to the top / Starred view.
-    bool starred = false;
     // Machine-local archive overlay; unset means "whatever `state` says".
     // The per-viewer route that would carry archive to the server is not
     // reachable from this client, so the local answer is the only one there
     // is — and it has to be able to say NOT archived about a thread the
     // backend reports archived, or Unarchive could never mean anything.
-    std::optional<bool> archive_override;
     // Silenced on THIS machine: the thread still changes state and still shows
     // it in the list, it just never raises a notification. Deliberately not
     // synced — which machine you want quiet on is a property of the machine.
-    bool muted = false;
 
     // --- Sub-agents, as a COUNT the list row can draw --------------------
     // How many child sessions this thread spawned, and how many of those are
@@ -603,8 +618,6 @@ struct SessionSummary {
     // into the catalog by spec 036 DEC-9), so the adapter tallies children
     // onto their parent and drops the child rows. The generic http adapter
     // reports no parentage and leaves both at 0, which renders as no column.
-    int sub_agent_count = 0;
-    int sub_agent_running_count = 0;
 
     std::string parent_id;
     std::string forked_from;
@@ -614,7 +627,6 @@ struct SessionSummary {
     // (`title_is_human`, skip-if-false on list rows). Together they say
     // whether a session is automation-born -- see is_automation_born below.
     std::string origin_application;
-    bool title_is_human = false;
     std::vector<std::string> attached_nodes;
 
     // "space:<fbid>" when the thread is filed in a Metamate Space this viewer
@@ -646,17 +658,14 @@ struct SessionSummary {
     //             (AppComponent::apply_attach_brakes) so the mark survives the
     //             pane it was learned in -- everything that decides what the
     //             UI does reads the catalog row, not the pane's own copy.
-    bool frozen = false;
     std::string frozen_by;
     std::string frozen_reason;
-    bool replies_paused = false;
 
     // `archived_at_unix_ms` on the list row, the server's own archive stamp
     // (0 = unarchived). Held apart from `archive_override` — that one is this
     // Mac's answer and must still be able to say NOT archived about a thread
     // the server has archived — and REPLACED, never merged, on every refresh:
     // a row that lost its stamp was unarchived somewhere else.
-    int64_t server_archived_at_ms = 0;
 
     // The company-policy modes this session runs under (`control_modes`),
     // from a catalog row or an attach greeting. The optional is the point:
@@ -667,28 +676,25 @@ struct SessionSummary {
     // arrived in a shape this build cannot read; storage refuses it, because
     // guessing Standard there is the same mistake with better manners.
     std::optional<std::vector<std::string>> control_modes;
-    bool control_modes_unreadable = false;
     // `hidden: true` on the catalog row: the session asked not to be listed.
     // Absence and false read the same, since only an explicit true hides.
-    bool hidden = false;
-    std::optional<int64_t> last_event_unix_ms;
-    std::optional<int64_t> last_run_complete_unix_ms;
     // The server's own tree facts (`tree` on a fleet row), when it sent a
     // readable set: how many descendants are working, how many of those
     // are parked (`tree.descendants.parked` -- one level down, where a
     // reader of the top level never finds it), and what the newest parked
     // one is waiting on. Absent is unknown, never zero.
-    std::optional<int> working_descendants;
-    std::optional<int> parked_descendants;
     std::string parked_wait;
-    std::optional<int64_t> parked_since_unix_ms;
     // A question is really parked here: pending asks on the attach, or on
     // a row that carried them. It is its own fact rather than a seventh
     // ThreadTag, because testimony still says what the run thinks it's
     // doing -- a thread can be working and asking at once, and folding
     // that into one tag is how asking disappeared into Waiting.
-    bool asking = false;
+    int64_t server_archived_at_ms = 0;
+    std::optional<int64_t> last_event_unix_ms;
+    std::optional<int64_t> last_run_complete_unix_ms;
+    std::optional<int64_t> parked_since_unix_ms;
 };
+
 
 // Whether a row's own modes name the sensitive policy. The latch in
 // disk_cache answers the wider question -- whether this Mac has EVER been

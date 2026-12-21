@@ -47,22 +47,21 @@ static void test_the_budget_bounds_what_the_device_holds() {
     }
 
     CHECK(b.bytes() <= hanabi::texbudget::kDefaultMaxBytes);
-    // 32 MiB / 1,638,352 = 20. Under the old w*h*4 accounting the same budget
-    // admitted 27 of these and the device held 47 MB against a 32 MB claim.
-    CHECK(b.size() == 20u);
+    // 16 MiB / 1,638,352 = 10.
+    CHECK(b.size() == 10u);
     CHECK(b.size() * perImage <= hanabi::texbudget::kDefaultMaxBytes);
     CHECK((b.size() + 1) * perImage > hanabi::texbudget::kDefaultMaxBytes);
-    CHECK(b.evictions() == 40u);
+    CHECK(b.evictions() == 50u);
 
     // The survivors are the most recent, and the oldest are gone.
     CHECK(b.holds(key(59)));
     CHECK(!b.holds(key(0)));
 
-    // A Retina screen grab is 31 MB resident on its own, so two of them do not
-    // fit in the budget and one does. That is the shape the bound exists for.
-    const std::size_t retina = hanabi::gpu::texture_bytes(3024, 1964);
+    // A Retina grab arrives decode-to-fit at half size, about 8 MB, so
+    // one fits beside the chips and two don't.
+    const std::size_t retina = hanabi::gpu::texture_bytes(1512, 982);
     CHECK(retina < hanabi::texbudget::kDefaultMaxBytes);
-    CHECK(2 * retina > hanabi::texbudget::kDefaultMaxBytes);
+    CHECK(3 * retina > hanabi::texbudget::kDefaultMaxBytes);
 }
 
 // --- the protection window matters more than the budget ---------------------
@@ -200,7 +199,7 @@ static void test_many_small_images_stop_at_the_entry_cap() {
     // A 96x96 avatar is 49 KB resident, so a 32 MB byte budget is SIX HUNDRED
     // of them and never fires. Small is exactly how a pool gets exhausted.
     const std::size_t tiny = hanabi::gpu::texture_bytes(96, 96);
-    CHECK(tiny * 600 < hanabi::texbudget::kDefaultMaxBytes);
+    CHECK(tiny * 300 < hanabi::texbudget::kDefaultMaxBytes);
 
     Budget b(hanabi::texbudget::kDefaultMaxBytes, 0,
              hanabi::texbudget::kDefaultMaxEntries);

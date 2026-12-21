@@ -481,7 +481,9 @@ def main():
             total += 1
             print(f"  {name.split('_')[0]:>3} {label:<9} "
                   f"x={box[0]}..{box[1]} fill={fill} ink={ink} -> {ratio:.2f}:1")
-            if ratio < MIN_RATIO:
+            # Disabled labels have their own ceiling and paired check below;
+            # holding them to the enabled floor too made the two rules fight.
+            if not disabled and ratio < MIN_RATIO:
                 failures.append(
                     f"{name} {label} is {ratio:.2f}:1, below {MIN_RATIO}:1")
             if disabled and ratio > MAX_DISABLED_RATIO:
