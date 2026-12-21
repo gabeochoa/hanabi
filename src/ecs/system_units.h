@@ -76,6 +76,7 @@ std::unique_ptr<afterhours::SystemBase> make_new_thread_system();
 std::unique_ptr<afterhours::SystemBase> make_toast_system();
 // input_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_escape_system();
+std::unique_ptr<afterhours::SystemBase> make_pane_zoom_system();
 std::unique_ptr<afterhours::SystemBase> make_arrow_system();
 std::unique_ptr<afterhours::SystemBase> make_activate_system();
 std::unique_ptr<afterhours::SystemBase> make_focus_visible_system();

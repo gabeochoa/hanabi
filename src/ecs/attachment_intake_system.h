@@ -124,7 +124,7 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         const model::ShellFrame frame = model::shell_frame(
             app.layoutDocument, *window,
             model::LayoutRect{ws.x, ws.y, ws.width, ws.height},
-            layout->tabStripHeight);
+            layout->tabStripHeight, 36.0, model::effective_pane_zoom(app));
         const model::ShellLeaf* best = nullptr;
         for (const model::ShellLeaf& leaf : frame.leaves) {
             if (leaf.group_selected || !leaf.rect.contains(x, y)) continue;

@@ -43,6 +43,7 @@
 #include "../keys.h"
 #include "shell_chrome.h"
 #include "shell_layout.h"
+#include "pane_zoom_views.h"
 #include "ui_imports.h"
 
 #include "../ui/accessibility.h"
@@ -148,8 +149,22 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 app.layoutDocument, *window,
                 model::LayoutRect{layout.workspace.x, layout.workspace.y,
                                   layout.workspace.width, layout.workspace.height},
-                layout.tabStripHeight);
+                layout.tabStripHeight, 36.0, model::effective_pane_zoom(app));
         return {};
+    }
+
+    // A press on a tab handle. The second one inside the double-click
+    // window zooms, when that switch is on, and takes the press with it so
+    // no drag candidate is left holding a tab the reader just entered.
+    bool handle_double_click(AppComponent& app, TabStripComponent& strip,
+                             const LayoutComponent& layout, const std::string& id) {
+        const double now = hanabi::ui_clock::now_seconds();
+        const bool second = strip.lastHandlePressId == id &&
+                            strip.lastHandlePressAt >= 0.0 &&
+                            now - strip.lastHandlePressAt < 0.4;
+        strip.lastHandlePressId = second ? std::string() : id;
+        strip.lastHandlePressAt = second ? -1.0 : now;
+        return second && pane_zoom_double_click(app, layout, &strip, id);
     }
 
     std::vector<StripRun> strip_runs(const AppComponent& app, const TabStripComponent& strip,
@@ -270,6 +285,35 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         return run;
     }
 
+    // The focused strip's tab ids when that strip is a Multiplex cell's.
+    // Cells have no tab entities, so the chords that walk a strip used to
+    // find an empty run and do nothing -- plainly wrong while zoomed into
+    // a cell, where that strip is the only one on screen.
+    static std::vector<std::string> focused_cell_tabs(const AppComponent& app) {
+        std::vector<std::string> out;
+        if (app.focusedPane < app.groupCount) return out;
+        const auto* window = app.layoutDocument.live_window();
+        const model::LayoutNode* tabs =
+            window != nullptr
+                ? model::layout_find(window->root, app.pane().layoutTabs)
+                : nullptr;
+        if (tabs == nullptr) return out;
+        for (const model::LayoutNode& child : tabs->children)
+            out.push_back(model::layout_tab_id(child));
+        return out;
+    }
+
+    static void switch_cell_tab(AppComponent& app, TabStripComponent& strip,
+                                const std::string& id) {
+        const int pane = app.focusedPane;
+        model::sync_layout_from_ui(strip, app);
+        model::layout_select(app.layoutDocument, id);
+        model::materialize_layout(strip, app);
+        app.focusedPane = pane;
+        app.paneFocusPending = pane;
+        app.view = SmartView::Chat;
+    }
+
     static constexpr float kSplitDropMargin = 24.0f;
 
     // Has this gesture travelled far enough to be a drag? Asked on the way
@@ -293,15 +337,23 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         auto& app = *appP;
         auto& strip = *stripP;
 
+        // The focused pane's tab, not the active marker's: a cell has no tab
+        // entity for the marker to sit on, so the marker still names an
+        // outer tab while the keyboard is inside a Multiplex.
+        const auto focused_tab = [&]() -> std::string {
+            if (!app.pane().selectedId.empty()) return app.pane().selectedId;
+            const Tab* active = model::active_tab(strip);
+            return active != nullptr ? active->sessionId : std::string();
+        };
         if (app.requestCloseActiveTab) {
             app.requestCloseActiveTab = false;
-            if (const Tab* active = model::active_tab(strip))
-                model::request_close(strip, app, active->sessionId, model::CloseIntent::Aimed);
+            if (const std::string id = focused_tab(); !id.empty())
+                model::request_close(strip, app, id, model::CloseIntent::Aimed);
         }
         if (app.requestCloseKeptTab) {
             app.requestCloseKeptTab = false;
-            if (const Tab* active = model::active_tab(strip); active != nullptr && model::tab_host_is_key())
-                model::request_close(strip, app, active->sessionId, model::CloseIntent::Forced);
+            if (const std::string id = focused_tab(); !id.empty() && model::tab_host_is_key())
+                model::request_close(strip, app, id, model::CloseIntent::Forced);
         }
         {
             const Tab* active = model::active_tab(strip);
@@ -400,6 +452,12 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         if (app.requestSelectTabSlot != 0) {
             const int slot = app.requestSelectTabSlot;
             app.requestSelectTabSlot = 0;
+            if (const std::vector<std::string> cell = focused_cell_tabs(app);
+                !cell.empty()) {
+                const int at = hanabi::shortcuts::tab_index_for_slot(
+                    slot, static_cast<int>(cell.size()));
+                if (at >= 0) switch_cell_tab(app, strip, cell[static_cast<size_t>(at)]);
+            } else {
             const std::vector<afterhours::EntityID> slotRun = focused_run(strip, app);
             const int at = hanabi::shortcuts::tab_index_for_slot(
                 slot, static_cast<int>(slotRun.size()));
@@ -418,6 +476,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     }
                 }
             }
+            }
         }
 
         // Relative moves (Cmd [ / Cmd ], Cmd Opt arrows, Ctrl Tab), against
@@ -429,6 +488,15 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                                   app.requestTabStepWraps};
             app.requestTabStep = 0;
             app.requestTabStepWraps = false;
+            if (const std::vector<std::string> cell = focused_cell_tabs(app);
+                !cell.empty()) {
+                int here = -1;
+                for (std::size_t i = 0; i < cell.size(); ++i)
+                    if (cell[i] == app.pane().selectedId) here = static_cast<int>(i);
+                const int at = hanabi::shortcuts::tab_index_after_step(
+                    here, static_cast<int>(cell.size()), step);
+                if (at >= 0) switch_cell_tab(app, strip, cell[static_cast<size_t>(at)]);
+            } else {
             const std::vector<afterhours::EntityID> stepRun = focused_run(strip, app);
             const int count = static_cast<int>(stepRun.size());
             int here = -1;
@@ -446,6 +514,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 auto opt = EntityHelper::getEntityForID(
                     stepRun[static_cast<size_t>(at)]);
                 if (opt.valid() && opt->has<Tab>()) switch_to_tab(app, opt.asE());
+            }
             }
         }
 
@@ -832,6 +901,11 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         ctx.mouse.pos,
                         RectangleType{hitX, tabY, hitR - hitX, tabH});
                     if (inside && !over_close(px, w, tab_is_pinned(ids[i]))) {
+                        if (auto o = EntityHelper::getEntityForID(ids[i]);
+                            o.valid() && o->has<Tab>() &&
+                            handle_double_click(app, strip, layout,
+                                                o->get<Tab>().sessionId))
+                            break;
                         strip.dragCandidate = ids[i];
                         strip.dragMini = false;
                         if (auto o = EntityHelper::getEntityForID(ids[i]);
@@ -1628,7 +1702,15 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         }
 
         resolve_mini_drag(ctx, strip, app, layout, runs);
-        render_mini_strips(ctx, uiRoot, strip, app);
+        render_mini_strips(ctx, uiRoot, strip, app, layout);
+        // The zoom's own chrome, over the strips it covers and under every
+        // menu: the portal first, then the highlight and the map, which a
+        // transition shouldn't hide.
+        if (app.view == SmartView::Chat) {
+            pane_zoom_views::render_transition(ctx, uiRoot, app);
+            pane_zoom_views::render_preview(ctx, uiRoot, app, shellFrame_);
+            pane_zoom_views::render_minimap(ctx, uiRoot, app, layout, &strip);
+        }
 
         // ---- Right-click context menu (render + act) ----------------------
         // A small overlay anchored at the right-click cursor with per-tab
@@ -1697,7 +1779,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
     // A mini window's strips, straight from the document: 36 high, tabs
     // 30/28 at radius 8, the grid chip on the first strip and a + on each.
     void render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoot,
-                            TabStripComponent& strip, AppComponent& app) {
+                            TabStripComponent& strip, AppComponent& app,
+                            const LayoutComponent& layout) {
         const auto* window = app.layoutDocument.live_window();
         if (window == nullptr || app.view != SmartView::Chat) return;
         namespace mini = theme::geometry::tabs::mini;
@@ -1805,7 +1888,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         ctx.mouse.pos, RectangleType{tx + tw - 20.0f,
                                                      y + (h - 14.0f) * 0.5f, 14.0f, 14.0f});
                 if (ctx.mouse.just_pressed && !strip.has_drag_candidate() && hovered &&
-                    !overClose && !model::is_empty_cell(id)) {
+                    !overClose && !model::is_empty_cell(id) &&
+                    !handle_double_click(app, strip, layout, id)) {
                     strip.dragMini = true;
                     strip.dragTabId = id;
                     strip.dragSourcePane = leaf.pane;

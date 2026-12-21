@@ -11,6 +11,7 @@
 #include "ecs/keyboard_focus.h"
 #include "ecs/pointer_state.h"
 #include "ecs/tooltip_state.h"
+#include "ecs/ui_clock.h"
 #include "settings.h"
 #include "backdrop_activity.h"
 #include "frame_activity.h"
@@ -186,6 +187,18 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
     s.timer = s.timer ||
               hanabi::element_clock::fast_due(ecs::pointer_state().frame);
     s.tooltip_dwell = ecs::pending_reveal();
+    // The portal is 240ms of motion nothing else pays for, and a step
+    // waiting on its snapshot needs the frame that applies it. The minimap
+    // only needs a periodic frame to notice its moment is over.
+    {
+        const double now = ui_clock::now_seconds();
+        s.animation = s.animation || app.paneZoom.pending.live ||
+                      app.paneZoom.transition.running(now);
+        s.timer = s.timer ||
+                  (!app.paneZoom.path.nodes.empty() &&
+                   now - app.paneZoom.changedAt <
+                       theme::motion::kPaneZoomMinimapShowSeconds + 0.5);
+    }
     s.backdrop = backdrop_moving();
     return s;
 }

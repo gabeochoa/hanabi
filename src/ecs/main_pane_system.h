@@ -219,7 +219,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             shellFrame_ = model::shell_frame(
                 app->layoutDocument, *window,
                 model::LayoutRect{ws.x, ws.y, ws.width, ws.height},
-                layout->tabStripHeight);
+                layout->tabStripHeight, 36.0, model::effective_pane_zoom(*app));
         } else {
             shellFrame_ = {};
         }
@@ -11467,6 +11467,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         for (const api::Attachment& staged : composerState.attachments)
             escapeIn.attachments.push_back(staged.name);
         escapeIn.now_ms = model::escape_now_ms();
+        if (paneIndex == app.focusedPane)
+            app.composerHasContent = escapeIn.has_content();
         const bool escapeArmed = app.composerEscape.armed_for_now(
             composerStateKey, escapeIn.identity(), escapeIn.now_ms);
         // A create that came back refused hands its reason to the composer it

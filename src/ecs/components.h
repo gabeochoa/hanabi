@@ -52,6 +52,7 @@
 #include "pane_layout.h"
 #include "tab_groups.h"
 #include "layout_tree.h"
+#include "pane_zoom.h"
 #include "inbox_sync_driver.h"
 #include "../ui/snooze_custom_flow.h"
 #include "../ui/catalog_boards.h"
@@ -119,6 +120,7 @@ enum class EscapeIntent {
     CloseDraftsPicker,
     DeclineAsk,
     StopTurn,
+    ZoomOut,
     ClearTranscript,
 };
 
@@ -469,6 +471,18 @@ struct AppComponent : public afterhours::BaseComponent {
     bool layoutDocumentPending = false;
     int groupCount = 1;
     int visiblePaneCount = 1;  // top leaves plus selected Multiplex cells
+    // Where the reader is standing in the layout (pane_zoom.h). The document
+    // doesn't move when this does: the shell roots its frame at the semantic
+    // node instead, so every pane, transcript and draft keeps its place.
+    model::PaneZoomState paneZoom;
+    // Either zoom switch, as the zoom system last read it. The tab model
+    // stays free of the settings store -- headless tests link it alone --
+    // so the answer lives here rather than being asked for where it's used.
+    bool paneZoomEnabled = false;
+    // The focused composer's draft, as Escape's ladder needs it. Written by
+    // the composer that drew last frame, because the draft itself lives in
+    // the pane-state store under a key only that composer knows.
+    bool composerHasContent = false;
     int groupCountGrown = 1;
     model::SplitAxis splitAxis = model::SplitAxis::Horizontal;
     int focusedPane = 0;
@@ -3219,6 +3233,11 @@ struct TabStripComponent : public afterhours::BaseComponent {
     bool dragMini = false;
     int dragSourcePane = -1;
     bool dragWasShown = false;
+    // The last tab handle press, for the double-click that zooms. AppKit's
+    // click count doesn't reach the immediate-mode pointer, so the strip
+    // keeps the press it saw, the way the empty strip and the drag band do.
+    std::string lastHandlePressId;
+    double lastHandlePressAt = -1.0;
 
     bool has_drag_candidate() const {
         return dragMini ||

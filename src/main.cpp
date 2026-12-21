@@ -2,6 +2,7 @@
 #include <branding.h>
 #include "build_stamp.h"
 #include "resize_drive.h"
+#include "pinch_bridge.h"
 #include "native_menu.h"
 #include "native_snooze_prompt.h"
 #include "pointer_probe.h"
@@ -589,6 +590,13 @@ static void setup_app_state() {
             app.layoutDocument.extra["backend_endpoint"] = app.backendEndpointId;
         }
         app.layoutDocumentPending = true;
+        // Where the reader was standing in that layout. Trimmed against the
+        // document on the first frame, so a path naming panes another
+        // endpoint's layout dropped lands on the nearest level that exists.
+        app.paneZoomEnabled = Settings::get().pane_zoom_enabled();
+        if (restoring)
+            app.paneZoom.path =
+                M::pane_zoom_decode(Settings::get().get_pane_zoom_path());
         // What the warm open below paints: the focused pane's conversation.
         if (const M::LayoutWindow* window = app.layoutDocument.live_window()) {
             const auto panes = M::layout_panes(*window);
@@ -719,6 +727,9 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(
         ecs::make_scrollbar_occlusion_reset_system());
     sm.register_update_system(ecs::make_escape_system());
+    // The pinch and the zoom root: after Escape's ladder and this frame's
+    // layout, before focus routing decides where the caret goes.
+    sm.register_update_system(ecs::make_pane_zoom_system());
     // Same for Up/Down, which the composer, the transcript and the lists all
     // want.
     sm.register_update_system(ecs::make_arrow_system());
@@ -1552,6 +1563,7 @@ static void app_frame_body() {
         metal_frame_activity_install();
         metal_pointer_edges_install();
         hanabi::resize_drive::install();
+        hanabi::pinch_bridge::install();
         menubarInstalled = true;
         // Ensure the window fits ON-SCREEN: a restored/dragged frame taller
         // than the display pushes the bottom (composer + status bar) below the
@@ -1693,7 +1705,8 @@ static void app_frame_body() {
     // are drained by AttachmentIntakeSystem, which runs in the scripted-UI
     // loop as well as this one.
     native_filedrop_install();
-    nativeWake = nativeWake || native_file_drop_activity() ||
+    nativeWake = nativeWake || hanabi::pinch_bridge::pending() ||
+                 native_file_drop_activity() ||
                  menubar_command_pending() ||
                  menubar_recorded_shortcut_pending();
 
