@@ -7,12 +7,12 @@
 require_thread t2
 wait_frames 16
 assert_ui user_bubble h=34
-assert_ui composer_reply_input h=29
+assert_ui composer_reply_input h=23
 key CMD+=
 wait_frames 12
 assert_ui user_bubble h=36
-assert_ui composer_reply_input h=31
+assert_ui composer_reply_input h=25
 key CMD+0
 wait_frames 12
 assert_ui user_bubble h=34
-assert_ui composer_reply_input h=29
+assert_ui composer_reply_input h=23

@@ -12,14 +12,14 @@ wait_frames 16
 expect_text "Reconcile this cycle's Stars payouts"
 assert_ui user_bubble h=34
 assert_ui user_avatar w=20 h=20
-assert_ui composer_reply_input h=29
+assert_ui composer_reply_input h=23
 assert_ui composer_input_wrap h=56
 assert_ui sidebar w=280
 assert_ui tab_active h=36
 key CMD+=
 wait_frames 12
 assert_ui user_bubble h=36
-assert_ui composer_reply_input h=31
+assert_ui composer_reply_input h=25
 assert_ui composer_input_wrap h=62
 # The avatar scales with zoom: 20 at 100%, 22 one step up.
 assert_ui user_avatar w=22 h=22
@@ -31,14 +31,14 @@ wait_frames 12
 # message keeps to the 80% message lane (D122693862), so it wraps one step
 # sooner than it did across the whole column.
 assert_ui user_bubble h=56
-assert_ui composer_reply_input h=33
+assert_ui composer_reply_input h=26
 assert_ui composer_input_wrap h=67
 key CMD+=
 wait_frames 12
 assert_ui user_bubble h=60
 expect_ui_rel user_bubble inside user_row
 expect_ui_rel user_bubble right_edge user_row
-assert_ui composer_reply_input h=35
+assert_ui composer_reply_input h=28
 assert_ui composer_input_wrap h=73
 click_ui tab_t6
 wait_frames 16
@@ -51,12 +51,12 @@ expect_ui_rel user_bubble inside user_row
 key CMD+0
 wait_frames 12
 assert_ui user_bubble h=34
-assert_ui composer_reply_input h=29
+assert_ui composer_reply_input h=23
 assert_ui composer_input_wrap h=56
 key CMD+SHIFT+=
 wait_frames 12
 assert_ui user_bubble h=36
-assert_ui composer_reply_input h=31
+assert_ui composer_reply_input h=25
 assert_ui composer_input_wrap h=62
 key CMD+0
 wait_frames 12
@@ -64,22 +64,22 @@ assert_ui user_bubble h=34
 key CMD+SHIFT+-
 wait_frames 12
 assert_ui user_bubble h=34
-assert_ui composer_reply_input h=29
+assert_ui composer_reply_input h=23
 assert_ui composer_input_wrap h=56
 key CMD+-
 wait_frames 12
 assert_ui user_bubble h=32
-assert_ui composer_reply_input h=27
+assert_ui composer_reply_input h=22
 assert_ui composer_input_wrap h=50
 assert_ui sidebar w=280
 assert_ui tab_active h=36
 reload_settings
 wait_frames 12
 assert_ui user_bubble h=32
-assert_ui composer_reply_input h=27
+assert_ui composer_reply_input h=22
 assert_ui composer_input_wrap h=50
 key CMD+0
 wait_frames 12
 assert_ui user_bubble h=34
-assert_ui composer_reply_input h=29
+assert_ui composer_reply_input h=23
 assert_ui composer_input_wrap h=56

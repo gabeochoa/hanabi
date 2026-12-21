@@ -55,15 +55,18 @@ key BACKSPACE
 wait_frames 6
 expect_ui_mark rest same
 
-# A draft that really does grow the field: three lines past the two-line
-# floor. The gap between the transcript's foot and the composer is held on
-# every frame while it grows, and the dock ends taller by about a line.
+# A draft that really does grow the field. Three lines at the face's
+# 15pt pitch barely clear the resting box, so the fourth is the one
+# that proves growth. The gap between the transcript's foot and the
+# composer is held on every frame while it grows.
 type "one"
 key SHIFT+ENTER
 type "two"
 key SHIFT+ENTER
-trace_ui_gap 20 transcript_bottom_pad#2 composer_bar
 type "three"
+key SHIFT+ENTER
+trace_ui_gap 20 transcript_bottom_pad#2 composer_bar
+type "four"
 trace_ui_gap 20 transcript_bottom_pad#2 composer_bar
 expect_ui_mark rest composer_bar h 12 30
 expect_ui_mark rest composer_bar y -30 -12
@@ -72,6 +75,11 @@ expect_ui_mark rest composer_bar y -30 -12
 # Backspaced rather than Escaped: Escape's armed sentence is a real
 # caption, and a real caption may earn the row this script says a hint
 # may not.
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
+key BACKSPACE
 key BACKSPACE
 key BACKSPACE
 key BACKSPACE

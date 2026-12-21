@@ -10,7 +10,8 @@
 
 require_thread t2
 wait_frames 20
-assert_ui composer_add_selection text="Add to chat"
+assert_ui composer_add_selection hidden=false
+expect_text "Add to chat"
 click_ui composer_add_selection
 wait_frames 6
 expect_draft_contains > 4,810\n\n

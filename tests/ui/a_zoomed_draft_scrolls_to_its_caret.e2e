@@ -63,9 +63,9 @@ assert_ui composer_input_wrap h=120
 expect_text "last café HHH"
 expect_caret_aligned composer_reply_input
 
-# And back at 100%, where six rows still don't fit.
+# And back at 100%, where the face's 15 line lets six rows fit at 102.
 key CMD+0
 wait_frames 16
-assert_ui composer_input_wrap h=120
+assert_ui composer_input_wrap h=102
 expect_text "last café HHH"
 expect_caret_aligned composer_reply_input

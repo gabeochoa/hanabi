@@ -33,6 +33,19 @@ inline constexpr float kQuestionGap = 6.0f;
 inline constexpr int kMaxMessageLines = 4;
 inline constexpr float kMinBodyH = 90.0f;
 
+// The question dock scales with the prose it belongs to, so the heights
+// that hold its words take the pane's text factor. Padding, the tab row
+// and the action buttons are the dock's furniture and hold; a text row
+// keeps its air and scales its line, and a field only grows past its
+// resting height, because shrinking a hit target at 90% would be a
+// different promise from shrinking its words.
+inline float line_h(float scale) { return kOptionLineH * scale; }
+inline float message_h(float scale) { return kMessageH * scale; }
+inline float note_h(float scale) { return kNoteH * scale; }
+inline float field_h(float scale) {
+    return scale > 1.0f ? kFieldH * scale : kFieldH;
+}
+
 struct Cursor {
     std::string question;
     std::string option;
@@ -282,8 +295,9 @@ inline std::string answer_summary(const api::AskQuestion& q,
 inline constexpr float kTabsH = 28.0f;
 inline constexpr float kReviewRowH = 2.0f * 18.0f + 6.0f;  // prompt + answer + gap
 
-inline float review_h(const api::PendingAsk& ask) {
-    return kReviewRowH * static_cast<float>(ask.questions.size());
+inline float review_row_h(float scale) { return 2.0f * note_h(scale) + 6.0f; }
+inline float review_h(const api::PendingAsk& ask, float scale = 1.0f) {
+    return review_row_h(scale) * static_cast<float>(ask.questions.size());
 }
 
 inline int clamp_message_lines(int measured) {
@@ -402,34 +416,36 @@ inline int clamp_option_lines(int measured) {
     return measured;
 }
 
-inline float option_row_h(int lines) {
+inline float option_row_h(int lines, float scale = 1.0f) {
     const int n = clamp_option_lines(lines);
-    return kOptionH + kOptionLineH * static_cast<float>(n - 1);
+    return kOptionH - kOptionLineH + line_h(scale) * static_cast<float>(n);
 }
 
-inline float prompt_row_h(int lines, bool arityStacked = false) {
-    return kPromptH +
-           kOptionLineH * static_cast<float>(clamp_prompt_lines(lines) - 1) +
-           (arityStacked ? kOptionLineH : 0.0f);
+inline float prompt_row_h(int lines, bool arityStacked = false,
+                          float scale = 1.0f) {
+    return kPromptH - kOptionLineH +
+           line_h(scale) * static_cast<float>(clamp_prompt_lines(lines)) +
+           (arityStacked ? line_h(scale) : 0.0f);
 }
 
 inline float question_h(const api::AskQuestion& q,
-                        const QuestionMetrics& metrics, bool fileAnswerable = false) {
-    float h = prompt_row_h(metrics.prompt_lines, metrics.arity_stacked);
+                        const QuestionMetrics& metrics,
+                        bool fileAnswerable = false, float scale = 1.0f) {
+    float h = prompt_row_h(metrics.prompt_lines, metrics.arity_stacked, scale);
     switch (q.control) {
         case api::AskControl::Single:
         case api::AskControl::Multi:
             for (std::size_t i = 0; i < q.options.size(); ++i)
                 h += option_row_h(i < metrics.option_lines.size()
                                       ? metrics.option_lines[i]
-                                      : 1);
-            if (!q.free_text_key.empty()) h += kFieldH + kNoteH;
+                                      : 1, scale);
+            if (!q.free_text_key.empty()) h += field_h(scale) + note_h(scale);
             break;
         case api::AskControl::Text:
-            h += kFieldH;
+            h += field_h(scale);
             break;
         case api::AskControl::File:
-            h += fileAnswerable ? kFieldH : kNoteH;
+            h += fileAnswerable ? field_h(scale) : note_h(scale);
             break;
     }
     return h + kQuestionGap;
@@ -519,49 +535,51 @@ inline int note_lines(int measured, bool fileCaveat) {
 }
 
 inline float chrome_h(const api::PendingAsk& ask, int messageLines,
-                      bool showNote, int noteLines) {
+                      bool showNote, int noteLines, float scale = 1.0f) {
     float h = kPad * 2.0f + kHeadH + kButtonsH;
     if (!ask.message.empty() && messageLines > 0)
-        h += kMessageH * static_cast<float>(clamp_message_lines(messageLines));
+        h += message_h(scale) * static_cast<float>(clamp_message_lines(messageLines));
     // Callers hand over lines note_lines already ruled on; reclamping here
     // would quietly take the caveat's extra lines back.
-    if (showNote) h += kNoteH * static_cast<float>(std::max(1, noteLines));
+    if (showNote) h += note_h(scale) * static_cast<float>(std::max(1, noteLines));
     return h;
 }
 
 inline float body_h(const api::PendingAsk& ask, int inputLines,
-                    const std::vector<QuestionMetrics>& metrics) {
+                    const std::vector<QuestionMetrics>& metrics,
+                    float scale = 1.0f) {
     if (ask.kind == api::AskKind::Approval)
         return ask.input.empty()
                    ? 0.0f
-                   : kNoteH * static_cast<float>(inputLines < 1 ? 1
+                   : note_h(scale) * static_cast<float>(inputLines < 1 ? 1
                                                                 : inputLines);
-    if (ask.schema_unreadable || ask.questions.empty()) return kNoteH;
+    if (ask.schema_unreadable || ask.questions.empty()) return note_h(scale);
     float h = 0.0f;
     static const QuestionMetrics kFallback;
     for (std::size_t i = 0; i < ask.questions.size(); ++i)
         h += question_h(ask.questions[i],
-                        i < metrics.size() ? metrics[i] : kFallback, ask.file_answerable());
+                        i < metrics.size() ? metrics[i] : kFallback, ask.file_answerable(), scale);
     return h;
 }
 
-inline bool body_too_short(float view, float natural) {
-    return natural > view && view < kOptionH;
+inline bool body_too_short(float view, float natural, float scale = 1.0f) {
+    return natural > view && view < option_row_h(1, scale);
 }
 
-inline float body_view_h(float natural, float budget) {
+inline float body_view_h(float natural, float budget, float scale = 1.0f) {
     if (budget < 0.0f) budget = 0.0f;
     const float view = natural > budget ? budget : natural;
-    if (!body_too_short(view, natural)) return view;
-    return budget < kNoteH ? 0.0f : kNoteH;
+    if (!body_too_short(view, natural, scale)) return view;
+    return budget < note_h(scale) ? 0.0f : note_h(scale);
 }
 
 inline int message_lines_for(const api::PendingAsk& ask, int messageLines,
-                             bool showNote, int noteLines, float budget) {
+                             bool showNote, int noteLines, float budget,
+                             float scale = 1.0f) {
     if (budget <= 0.0f) return messageLines;
     int lines = messageLines;
     while (lines > 0 &&
-           chrome_h(ask, lines, showNote, noteLines) + kMinBodyH > budget)
+           chrome_h(ask, lines, showNote, noteLines, scale) + kMinBodyH > budget)
         --lines;
     return lines;
 }
@@ -581,21 +599,22 @@ inline bool keys_live(const KeyOwnership& own) {
     return own.cardFocused && input_live(own);
 }
 
-inline float irreducible_h(const api::PendingAsk& ask, int noteLines) {
-    return chrome_h(ask, 0, true, noteLines);
+inline float irreducible_h(const api::PendingAsk& ask, int noteLines,
+                           float scale = 1.0f) {
+    return chrome_h(ask, 0, true, noteLines, scale);
 }
 
 inline float card_h(const api::PendingAsk& ask, int messageLines,
                     bool showNote, int noteLines, int inputLines,
                     const std::vector<QuestionMetrics>& metrics,
-                    float budget) {
-    const float body = body_h(ask, inputLines, metrics);
+                    float budget, float scale = 1.0f) {
+    const float body = body_h(ask, inputLines, metrics, scale);
     if (budget <= 0.0f)
-        return chrome_h(ask, messageLines, showNote, noteLines) + body;
+        return chrome_h(ask, messageLines, showNote, noteLines, scale) + body;
     const float chrome = chrome_h(
-        ask, message_lines_for(ask, messageLines, showNote, noteLines, budget),
-        showNote, noteLines);
-    return chrome + body_view_h(body, budget - chrome);
+        ask, message_lines_for(ask, messageLines, showNote, noteLines, budget, scale),
+        showNote, noteLines, scale);
+    return chrome + body_view_h(body, budget - chrome, scale);
 }
 
 inline const api::PendingAsk* first_pending(

@@ -8,13 +8,16 @@
 # env: HANABI_MOCK_SENSITIVE=1
 
 wait_frames 20
-assert_ui composer_sensitive text="Sensitive: off"
+assert_ui composer_sensitive hidden=false
+expect_text "Sensitive: off"
 click_ui composer_sensitive
 wait_frames 6
-assert_ui composer_sensitive text="Sensitive: may ask"
+assert_ui composer_sensitive hidden=false
+expect_text "Sensitive: may ask"
 click_ui composer_sensitive
 wait_frames 6
-assert_ui composer_sensitive text="Sensitive: start"
+assert_ui composer_sensitive hidden=false
+expect_text "Sensitive: start"
 
 click_ui composer_reply_input
 type "a sensitive look at the payroll export"

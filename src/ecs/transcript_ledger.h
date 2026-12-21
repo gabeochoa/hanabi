@@ -265,6 +265,9 @@ struct LedgerFacts {
     // references by title (ui/thread_mention.h titled), so a rename can move
     // a row's height.
     unsigned titles_epoch = 0;
+    // The pane's text factor. A pane can move into a mini window without
+    // its view key changing, and its rows were measured at the other size.
+    float text_factor = 1.0f;
     bool streaming = false;
     std::size_t live_index = 0;
     int stream_phase = 0;
@@ -1056,6 +1059,7 @@ class TranscriptLedger {
         // Width alone bumps nothing: rows carry their own validity.
         const bool epochChange =
             f.font_epoch != facts_.font_epoch || f.titles_epoch != facts_.titles_epoch ||
+            f.text_factor != facts_.text_factor ||
             f.fold_long_messages != facts_.fold_long_messages ||
             f.tool_fold_mode != facts_.tool_fold_mode ||
             f.thinking_open_by_default != facts_.thinking_open_by_default ||

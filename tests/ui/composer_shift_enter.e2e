@@ -77,10 +77,10 @@ expect_input_selection composer_reply_input 0 33
 key ESCAPE
 wait_frames 8
 expect_text "Press Escape again to clear the draft"
-# Three rows still standing: the field measures the draft (3*21 + 12 = 75,
+# Three rows still standing: the field measures the draft (3*15 + 12 = 57,
 # past the 56 floor), so a field that had been emptied would have collapsed
 # to the floor here.
-assert_ui composer_input_wrap h=75
+assert_ui composer_input_wrap h=57
 key ESCAPE
 wait_frames 8
 click_ui composer_reply_input

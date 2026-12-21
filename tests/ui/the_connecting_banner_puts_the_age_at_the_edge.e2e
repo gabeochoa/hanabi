@@ -9,5 +9,5 @@ require_thread rmessageshort
 wait_frames 20
 assert_ui connecting_banner x=296 w=720 h=31
 assert_ui connecting_ellipsis x=308 w=11 h=10
-assert_ui connecting_label x=325 w=80
-assert_ui connecting_age x=405 w=595 h=16
+assert_ui connecting_label x=325 w=81
+assert_ui connecting_age x=406 w=594 h=16

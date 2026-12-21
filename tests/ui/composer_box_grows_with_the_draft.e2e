@@ -13,9 +13,10 @@
 # WHAT THE NUMBERS ARE. The dock's field floors at 56 -- two lines tall, the
 # December resting shape that makes the dock 3 + 56 + 1 + 6 + 24 + 8 = 98 --
 # and its ceiling is 120. Between them the field is its lines plus the text
-# container's 6 above and 6 below, at a 21 line here: three lines is
-# 3*21 + 12 = 75, five is 117, and six would be 138, so the ceiling has it
-# before the row cap does. One line and two both stand at the floor, which
+# container's 6 above and 6 below, at the face's own 15 line here: three
+# lines is 3*15 + 12 = 57, five is 87, and six is 102, so the row cap has
+# it before the ceiling does at this zoom. One line and two both stand at
+# the floor, which
 # is why this script asserts the flat stretch as well as the growth: a field
 # that grew for the second line would be the old one-row box back.
 #
@@ -52,10 +53,9 @@ key SHIFT+ENTER
 wait_frames 24
 type "three"
 wait_frames 24
-assert_ui composer_input_wrap h=75
+assert_ui composer_input_wrap h=57
 
-# Five lines is the last height the lines themselves decide; six hits the
-# 120 ceiling, and the seventh must not move it.
+# Six rows is the field's cap; the seventh must not move the box.
 key SHIFT+ENTER
 wait_frames 16
 type "four"
@@ -63,25 +63,25 @@ key SHIFT+ENTER
 wait_frames 16
 type "five"
 wait_frames 24
-assert_ui composer_input_wrap h=117
+assert_ui composer_input_wrap h=87
 key SHIFT+ENTER
 wait_frames 24
 type "six"
 wait_frames 24
-assert_ui composer_input_wrap h=120
+assert_ui composer_input_wrap h=102
 
 key SHIFT+ENTER
 wait_frames 16
 type "seven"
 wait_frames 24
-assert_ui composer_input_wrap h=120
+assert_ui composer_input_wrap h=102
 
 # And it comes back down. Esc clears the draft in two presses -- the first
-# arms and leaves the draft standing at the ceiling -- and the field then
+# arms and leaves the draft standing at six rows -- and the field then
 # returns to its floor rather than staying tall around an empty draft.
 key ESCAPE
 wait_frames 16
-assert_ui composer_input_wrap h=120
+assert_ui composer_input_wrap h=102
 key ESCAPE
 wait_frames 24
 assert_ui composer_input_wrap h=56

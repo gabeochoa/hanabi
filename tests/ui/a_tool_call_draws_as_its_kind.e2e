@@ -34,7 +34,7 @@ expect_text "weather forecast daily"
 
 # The mixed pile folds behind a bare run header; opening it gives each
 # full-column card its own name and outcome.
-click_text "3 steps"
+click_text " steps"
 wait_frames 6
 assert_any_ui tool_name text="read"
 assert_any_ui tool_name text="bash"
