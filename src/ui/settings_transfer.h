@@ -13,12 +13,13 @@ inline constexpr const char* kFileName = "hanabi-settings.json";
 inline constexpr int kFormat = 1;
 inline constexpr const char* kApp = "hanabi";
 
-inline constexpr std::array<std::string_view, 65> kAllowed{
+inline constexpr std::array<std::string_view, 72> kAllowed{
     "theme", "font", "font_weight", "theme_accent", "theme_highlight", "theme_rotate_secs", "icon_set",
     "text_scale", "user_text_scale", "assistant_text_scale", "user_font", "assistant_font", "line_spacing",
     "transcript_width_choice", "show_timestamps", "show_date_dividers", "show_reasoning", "show_minimap",
     "minimap_hidden_marks", "show_finished_subagents", "fold_long_messages", "jump_to_latest",
-    "find_newest_first", "context_detail", "disclosure_chips_open", "diff_cards", "changed_file_rows",
+    "find_newest_first", "context_detail", "disclosure_chips_open", "chip_subagents", "chip_nodes", "chip_model",
+    "chip_context", "chip_skills", "chip_changes", "chip_plan", "diff_cards", "changed_file_rows",
     "send_chords", "send_key", "native_diff_companion", "yap_level", "restore_tabs", "confirm_quit",
     "escape_stops", "inbox_triage", "triage_bindings", "session_grouping", "session_sort_order",
     "only_ungrouped", "notifications_enabled", "notify_finished", "notify_blocked", "notify_waiting",

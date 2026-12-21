@@ -657,6 +657,26 @@ struct Settings {
     bool get_disclosure_chips_open() const;
     void set_disclosure_chips_open(bool on);  // auto-persists
 
+    // Composer chips, one choice for each chip the strip really draws in a
+    // conversation. Every one starts on, which is the strip a reader has
+    // today. Hiding a chip only takes it out of the strip's pricing and
+    // drawing; the model, node, plan and other state behind it stays as it
+    // was, so showing the chip again doesn't invent a fresh choice.
+    bool get_chip_subagents() const;
+    void set_chip_subagents(bool on);  // auto-persists
+    bool get_chip_nodes() const;
+    void set_chip_nodes(bool on);  // auto-persists
+    bool get_chip_model() const;
+    void set_chip_model(bool on);  // auto-persists
+    bool get_chip_context() const;
+    void set_chip_context(bool on);  // auto-persists
+    bool get_chip_skills() const;
+    void set_chip_skills(bool on);  // auto-persists
+    bool get_chip_changes() const;
+    void set_chip_changes(bool on);  // auto-persists
+    bool get_chip_plan() const;
+    void set_chip_plan(bool on);  // auto-persists
+
     // Rotate the theme automatically every N seconds; 0 (the default) is off.
     // ONE number rather than an enabled flag plus an interval, so "off" can
     // never disagree with "every 15 minutes". Seconds, though the sheet only
@@ -900,6 +920,13 @@ struct Settings {
     std::map<std::string, SlashUsage> slash_usage_;
     bool context_detail_ = false;
     bool disclosure_chips_open_ = false;
+    bool chip_subagents_ = true;
+    bool chip_nodes_ = true;
+    bool chip_model_ = true;
+    bool chip_context_ = true;
+    bool chip_skills_ = true;
+    bool chip_changes_ = true;
+    bool chip_plan_ = true;
     std::string transcript_width_ = "fit";
     bool transcript_width_chosen_ = false;  // only a chosen width is saved
     int theme_rotate_secs_ = 0;

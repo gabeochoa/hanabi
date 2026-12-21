@@ -1148,6 +1148,40 @@ static void test_an_unchanged_settings_file_cannot_undo_the_app() {
     CHECK(s.get_session_theme("t-layout").empty());
 }
 
+
+// Every composer chip starts visible, and hiding one survives a reload
+// without taking the others with it. An install whose file predates the
+// keys gets today's strip.
+static void test_composer_chip_choices_round_trip() {
+    std::printf("test_composer_chip_choices_round_trip\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(s.get_chip_subagents() && s.get_chip_nodes() && s.get_chip_model());
+    CHECK(s.get_chip_context() && s.get_chip_skills() && s.get_chip_changes());
+    CHECK(s.get_chip_plan());
+    load(R"({"chip_subagents":false,"chip_context":false,"chip_plan":false})");
+    CHECK(!s.get_chip_subagents() && s.get_chip_nodes() && s.get_chip_model());
+    CHECK(!s.get_chip_context() && s.get_chip_skills() && s.get_chip_changes());
+    CHECK(!s.get_chip_plan());
+    s.set_chip_subagents(true);
+    s.set_chip_nodes(false);
+    s.set_chip_model(false);
+    s.set_chip_skills(false);
+    s.set_chip_changes(false);
+    CHECK(s.load_save_file());
+    CHECK(s.get_chip_subagents() && !s.get_chip_nodes() && !s.get_chip_model());
+    CHECK(!s.get_chip_context() && !s.get_chip_skills() && !s.get_chip_changes());
+    CHECK(!s.get_chip_plan());
+    load(R"({})");
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1179,6 +1213,7 @@ int main() {
     test_appearance_context_and_chip_defaults_round_trip();
     test_tabs_and_pins_round_trip();
     test_tab_layout_round_trips_and_ignores_what_is_not_an_object();
+    test_composer_chip_choices_round_trip();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();

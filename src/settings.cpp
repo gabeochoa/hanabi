@@ -219,6 +219,13 @@ bool Settings::load_save_file() {
         context_detail_ = j.value("context_detail", context_detail_);
         disclosure_chips_open_ =
             j.value("disclosure_chips_open", disclosure_chips_open_);
+        chip_subagents_ = j.value("chip_subagents", true);
+        chip_nodes_ = j.value("chip_nodes", true);
+        chip_model_ = j.value("chip_model", true);
+        chip_context_ = j.value("chip_context", true);
+        chip_skills_ = j.value("chip_skills", true);
+        chip_changes_ = j.value("chip_changes", true);
+        chip_plan_ = j.value("chip_plan", true);
         {
             // Fit to pane is the default (the reference, D122632847): only a
             // width the reader CHOSE is kept. A choice made in Settings is
@@ -569,6 +576,13 @@ void Settings::write_save_file() {
     }
     j["context_detail"] = context_detail_;
     j["disclosure_chips_open"] = disclosure_chips_open_;
+    j["chip_subagents"] = chip_subagents_;
+    j["chip_nodes"] = chip_nodes_;
+    j["chip_model"] = chip_model_;
+    j["chip_context"] = chip_context_;
+    j["chip_skills"] = chip_skills_;
+    j["chip_changes"] = chip_changes_;
+    j["chip_plan"] = chip_plan_;
     if (transcript_width_chosen_) j["transcript_width_choice"] = transcript_width_;
     j["theme_rotate_secs"] = theme_rotate_secs_;
     j["show_finished_subagents"] = show_finished_subagents_;
@@ -1794,6 +1808,54 @@ bool Settings::get_disclosure_chips_open() const { return disclosure_chips_open_
 void Settings::set_disclosure_chips_open(bool on) {
     if (on == disclosure_chips_open_) return;
     disclosure_chips_open_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_chip_subagents() const { return chip_subagents_; }
+void Settings::set_chip_subagents(bool on) {
+    if (on == chip_subagents_) return;
+    chip_subagents_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_nodes() const { return chip_nodes_; }
+void Settings::set_chip_nodes(bool on) {
+    if (on == chip_nodes_) return;
+    chip_nodes_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_model() const { return chip_model_; }
+void Settings::set_chip_model(bool on) {
+    if (on == chip_model_) return;
+    chip_model_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_context() const { return chip_context_; }
+void Settings::set_chip_context(bool on) {
+    if (on == chip_context_) return;
+    chip_context_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_skills() const { return chip_skills_; }
+void Settings::set_chip_skills(bool on) {
+    if (on == chip_skills_) return;
+    chip_skills_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_changes() const { return chip_changes_; }
+void Settings::set_chip_changes(bool on) {
+    if (on == chip_changes_) return;
+    chip_changes_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_plan() const { return chip_plan_; }
+void Settings::set_chip_plan(bool on) {
+    if (on == chip_plan_) return;
+    chip_plan_ = on;
     if (auto_save_enabled) write_save_file();
 }
 
