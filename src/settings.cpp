@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "ui/experiments.h"
 #include "ui/inbox_triage.h"
 #include "ui/settings_transfer.h"
 #include "text_zoom.h"
@@ -175,6 +176,12 @@ bool Settings::load_save_file() {
         export_dir_ = j.value("export_dir", export_dir_);
         sidebar_collapsed_ = j.value("sidebar_collapsed", sidebar_collapsed_);
         cache_cap_bytes_ = j.value("cache_cap_bytes", cache_cap_bytes_);
+        transcript_cache_threads_ = hanabi::transcript_cache_limits::clamp_threads(
+            j.value("transcript_cache_threads",
+                    hanabi::transcript_cache_limits::kDefaultThreads));
+        transcript_cache_messages_ = hanabi::transcript_cache_limits::clamp_messages(
+            j.value("transcript_cache_messages",
+                    hanabi::transcript_cache_limits::kDefaultMessages));
         yap_level_ = j.value("yap_level", yap_level_);
         auto_archive_days_ = j.value("auto_archive_days", auto_archive_days_);
         notification_sound_ =
@@ -234,6 +241,16 @@ bool Settings::load_save_file() {
         context_detail_ = j.value("context_detail", context_detail_);
         disclosure_chips_open_ =
             j.value("disclosure_chips_open", disclosure_chips_open_);
+        chip_subagents_ = j.value("chip_subagents", true);
+        chip_nodes_ = j.value("chip_nodes", true);
+        chip_model_ = j.value("chip_model", true);
+        chip_context_ = j.value("chip_context", true);
+        chip_skills_ = j.value("chip_skills", true);
+        chip_changes_ = j.value("chip_changes", true);
+        chip_plan_ = j.value("chip_plan", true);
+        thinking_open_by_default_ = j.value("thinking_open_by_default", false);
+        deliveries_open_by_default_ =
+            j.value("deliveries_open_by_default", false);
         {
             // Fit to pane is the default (the reference, D122632847): only a
             // width the reader CHOSE is kept. A choice made in Settings is
@@ -558,6 +575,8 @@ void Settings::write_save_file() {
     j["export_dir"] = export_dir_;
     j["sidebar_collapsed"] = sidebar_collapsed_;
     j["cache_cap_bytes"] = cache_cap_bytes_;
+    j["transcript_cache_threads"] = transcript_cache_threads_;
+    j["transcript_cache_messages"] = transcript_cache_messages_;
     j["yap_level"] = yap_level_;
     j["auto_archive_days"] = auto_archive_days_;
     j["notification_sound"] = notification_sound_;
@@ -597,6 +616,15 @@ void Settings::write_save_file() {
     }
     j["context_detail"] = context_detail_;
     j["disclosure_chips_open"] = disclosure_chips_open_;
+    j["chip_subagents"] = chip_subagents_;
+    j["chip_nodes"] = chip_nodes_;
+    j["chip_model"] = chip_model_;
+    j["chip_context"] = chip_context_;
+    j["chip_skills"] = chip_skills_;
+    j["chip_changes"] = chip_changes_;
+    j["chip_plan"] = chip_plan_;
+    j["thinking_open_by_default"] = thinking_open_by_default_;
+    j["deliveries_open_by_default"] = deliveries_open_by_default_;
     if (transcript_width_chosen_) j["transcript_width_choice"] = transcript_width_;
     j["theme_rotate_secs"] = theme_rotate_secs_;
     j["show_finished_subagents"] = show_finished_subagents_;
@@ -990,6 +1018,22 @@ void Settings::set_experiment_choice(const std::string& key, bool on) {
     experiments_[key] = on;
     if (auto_save_enabled) write_save_file();
 }
+bool Settings::get_node_picker_kinds() const {
+    const auto* c = hanabi::experiments::find("nodePickerKinds");
+    return c != nullptr &&
+           hanabi::experiments::effective(*c, experiment_choice(c->key));
+}
+void Settings::set_node_picker_kinds(bool on) {
+    set_experiment_choice("nodePickerKinds", on);
+}
+bool Settings::get_element_table_tools() const {
+    const auto* c = hanabi::experiments::find("elementTableTools");
+    return c != nullptr &&
+           hanabi::experiments::effective(*c, experiment_choice(c->key));
+}
+void Settings::set_element_table_tools(bool on) {
+    set_experiment_choice("elementTableTools", on);
+}
 bool Settings::get_inbox_triage() const {
     for (const auto& d : hanabi::triage::kDefinitions)
         if (get_triage_enabled(std::string(d.key))) return true;
@@ -1318,6 +1362,26 @@ void Settings::set_cache_cap_bytes(std::uint64_t bytes) {
     if (bytes == cache_cap_bytes_) return;  // no change — skip the write
     cache_cap_bytes_ = bytes;
     // Persist immediately (mirrors set_theme) so the cap survives relaunch.
+    if (auto_save_enabled) write_save_file();
+}
+
+int Settings::get_transcript_cache_threads() const {
+    return transcript_cache_threads_;
+}
+void Settings::set_transcript_cache_threads(int threads) {
+    const int clamped = hanabi::transcript_cache_limits::clamp_threads(threads);
+    if (clamped == transcript_cache_threads_) return;
+    transcript_cache_threads_ = clamped;
+    if (auto_save_enabled) write_save_file();
+}
+
+int Settings::get_transcript_cache_messages() const {
+    return transcript_cache_messages_;
+}
+void Settings::set_transcript_cache_messages(int messages) {
+    const int clamped = hanabi::transcript_cache_limits::clamp_messages(messages);
+    if (clamped == transcript_cache_messages_) return;
+    transcript_cache_messages_ = clamped;
     if (auto_save_enabled) write_save_file();
 }
 
@@ -1909,6 +1973,72 @@ bool Settings::get_disclosure_chips_open() const { return disclosure_chips_open_
 void Settings::set_disclosure_chips_open(bool on) {
     if (on == disclosure_chips_open_) return;
     disclosure_chips_open_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_chip_subagents() const { return chip_subagents_; }
+void Settings::set_chip_subagents(bool on) {
+    if (on == chip_subagents_) return;
+    chip_subagents_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_nodes() const { return chip_nodes_; }
+void Settings::set_chip_nodes(bool on) {
+    if (on == chip_nodes_) return;
+    chip_nodes_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_model() const { return chip_model_; }
+void Settings::set_chip_model(bool on) {
+    if (on == chip_model_) return;
+    chip_model_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_context() const { return chip_context_; }
+void Settings::set_chip_context(bool on) {
+    if (on == chip_context_) return;
+    chip_context_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_skills() const { return chip_skills_; }
+void Settings::set_chip_skills(bool on) {
+    if (on == chip_skills_) return;
+    chip_skills_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_changes() const { return chip_changes_; }
+void Settings::set_chip_changes(bool on) {
+    if (on == chip_changes_) return;
+    chip_changes_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_chip_plan() const { return chip_plan_; }
+void Settings::set_chip_plan(bool on) {
+    if (on == chip_plan_) return;
+    chip_plan_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_thinking_open_by_default() const {
+    return thinking_open_by_default_;
+}
+void Settings::set_thinking_open_by_default(bool on) {
+    if (on == thinking_open_by_default_) return;
+    thinking_open_by_default_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_deliveries_open_by_default() const {
+    return deliveries_open_by_default_;
+}
+void Settings::set_deliveries_open_by_default(bool on) {
+    if (on == deliveries_open_by_default_) return;
+    deliveries_open_by_default_ = on;
     if (auto_save_enabled) write_save_file();
 }
 

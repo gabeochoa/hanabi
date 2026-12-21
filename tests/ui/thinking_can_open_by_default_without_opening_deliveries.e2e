@@ -1,0 +1,21 @@
+# Thinking and deliveries have separate defaults. This script opens only
+# thinking; its sibling opens only deliveries, so swapped readers can't
+# pass both. A row the reader touches still wins over either default.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","thinking_open_by_default":true,"deliveries_open_by_default":false}
+# env: HANABI_THINKING_DEMO=1 HANABI_OPEN=rthink
+require_thread rthink
+wait_frames 12
+expect_text "The backoff doubles from 200ms"
+click_ui thinking_head
+wait_frames 8
+expect_no_text "The backoff doubles from 200ms"
+
+open_thread r8
+wait_frames 24
+expect_open r8
+assert_ui delivery_summary text="child"
+expect_no_text "No divergences"
+click_ui delivery_head
+wait_frames 8
+expect_text "No divergences"

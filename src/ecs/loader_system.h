@@ -943,6 +943,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             const auto* strip = find_singleton<TabStripComponent>();
             app.menuOpenAtFrameStart = app.rowMenuOpen || (strip != nullptr && strip->menuOpen);
         }
+        app.sync_transcript_cache_limits();
         if (!app.client) return;
 
         // --- Auth: deferred device-code begin() (launch-perf) ---
@@ -3549,7 +3550,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     // Keep the live-subscription pool in sync with the existing transcript LRU.
     // Visible panes are admitted first, then recently used open tabs. Cold tabs
     // stay durable on disk and take the existing async reload path when opened.
-    // The same five-thread bound therefore owns transcript RAM and live workers;
+    // The same thread bound therefore owns transcript RAM and live workers;
     // there is no second recency policy to drift.
     void sync_subscriptions(AppComponent& app) {
         if (!app.client || !app.client->supports_events()) {

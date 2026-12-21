@@ -26,6 +26,9 @@ assert_ui node_row_0 h=30
 assert_ui node_row_2 h=30
 expect_text "boulder.local"
 expect_text "od-7f3a"
+# Kinds show until the reader turns the experiment off.
+expect_text "macos"
+expect_text "linux"
 
 click_ui node_row_0
 wait_frames 8

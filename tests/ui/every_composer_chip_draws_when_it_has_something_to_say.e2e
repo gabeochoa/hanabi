@@ -1,0 +1,29 @@
+# The chips Settings can hide are the chips the conversation strip really
+# draws, with no choice stored for any of them. No mock conversation carries
+# all seven at once, so this walks the three that do: t2 has sub-agents, a
+# node count, the model, context and a plan; r8 loaded a skill; t1 changed
+# files.
+#
+# settings: {"window_width":1420,"window_height":860,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_PLAN_DEMO=1 HANABI_CHANGES_DEMO=1 HANABI_OPEN=t2 HANABI_CONTEXT_USAGE=258937 HANABI_CONTEXT_BUDGET_TOKENS=800000
+require_thread t2
+wait_frames 16
+assert_ui composer_subagents hidden=false
+assert_ui composer_nodes hidden=false
+assert_ui composer_model hidden=false
+assert_ui composer_meter hidden=false
+assert_ui composer_size hidden=false
+assert_ui composer_plan hidden=false
+expect_children_inside composer_meta
+
+open_thread r8
+wait_frames 24
+expect_open r8
+assert_ui composer_skills hidden=false
+expect_children_inside composer_meta
+
+open_thread t1
+wait_frames 24
+expect_open t1
+assert_ui composer_changes hidden=false
+expect_children_inside composer_meta

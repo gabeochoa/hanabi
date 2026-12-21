@@ -28,12 +28,24 @@ int main() {
     CHECK(st::is_allowed("pane_focus_ring") && st::is_allowed("pane_ring_strength"));
     CHECK(st::is_allowed("tasks_in_companion"));
     CHECK(st::is_allowed("load_earlier_automatically"));
+    for (const char* chip : {"chip_subagents", "chip_nodes", "chip_model", "chip_context", "chip_skills",
+                             "chip_changes", "chip_plan", "thinking_open_by_default",
+                             "deliveries_open_by_default", "transcript_cache_threads",
+                             "transcript_cache_messages"})
+        CHECK(st::is_allowed(chip));
     for (const char* state : {"open_tabs", "active_tab", "last_session", "last_read", "read_seq", "archived", "muted",
                               "starred", "starred_turns", "window_width", "window_height", "split_open", "split_ratio",
                               "split_panes", "split_focused_pane", "sidebar_collapsed", "export_dir",
                               "pins_migrated_to_web", "acknowledged_blocked", "expanded_parents", "tool_fold",
                               "row_order", "selected_view", "settings_pane", "account_autocompact"})
         CHECK(!st::is_allowed(state));
+
+    CHECK(st::is_allowed("experiments"));
+    const json labs = st::envelope(
+        json{{"experiments", {{"nodePickerKinds", false}, {"elementTableTools", true}}}},
+        "2026-10-18T00:00:00Z");
+    CHECK(labs["settings"]["experiments"]["nodePickerKinds"] == false);
+    CHECK(labs["settings"]["experiments"]["elementTableTools"] == true);
 
     const json file = {{"theme", "dark"}, {"font", "mono"}, {"open_tabs", json::array({"t1"})},
                        {"window_width", 1100}, {"sound_override", {{"t6", -1}}}};

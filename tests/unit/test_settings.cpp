@@ -25,6 +25,7 @@
 #include "../../src/api/mock_client.h"  // pulls in client.h (Config + Client)
 #include "../../src/settings.h"
 #include "../../src/ui/effort_menu.h"
+#include "../../src/ui/fold_menu.h"
 #include "../../src/util/quiet_hours.h"
 
 static int g_failures = 0;
@@ -1285,6 +1286,140 @@ static void test_load_earlier_automatically_round_trips() {
     s.set_load_earlier_automatically(true);
     s.load_save_file();
     CHECK(s.get_load_earlier_automatically());
+
+// Every composer chip starts visible, and hiding one survives a reload
+// without taking the others with it. An install whose file predates the
+// keys gets today's strip.
+static void test_composer_chip_choices_round_trip() {
+    std::printf("test_composer_chip_choices_round_trip\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(s.get_chip_subagents() && s.get_chip_nodes() && s.get_chip_model());
+    CHECK(s.get_chip_context() && s.get_chip_skills() && s.get_chip_changes());
+    CHECK(s.get_chip_plan());
+    load(R"({"chip_subagents":false,"chip_context":false,"chip_plan":false})");
+    CHECK(!s.get_chip_subagents() && s.get_chip_nodes() && s.get_chip_model());
+    CHECK(!s.get_chip_context() && s.get_chip_skills() && s.get_chip_changes());
+    CHECK(!s.get_chip_plan());
+    s.set_chip_subagents(true);
+    s.set_chip_nodes(false);
+    s.set_chip_model(false);
+    s.set_chip_skills(false);
+    s.set_chip_changes(false);
+    CHECK(s.load_save_file());
+    CHECK(s.get_chip_subagents() && !s.get_chip_nodes() && !s.get_chip_model());
+    CHECK(!s.get_chip_context() && !s.get_chip_skills() && !s.get_chip_changes());
+    CHECK(!s.get_chip_plan());
+    load(R"({})");
+}
+
+
+// A row default isn't a seeded set. The reader's answer for a row has to
+// survive the default changing under it, in both directions.
+static void test_row_defaults_keep_the_readers_own_answers() {
+    std::printf("test_row_defaults_keep_the_readers_own_answers\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(!s.get_thinking_open_by_default());
+    CHECK(!s.get_deliveries_open_by_default());
+    load(R"({"thinking_open_by_default":true})");
+    CHECK(s.get_thinking_open_by_default());
+    CHECK(!s.get_deliveries_open_by_default());
+    s.set_thinking_open_by_default(false);
+    s.set_deliveries_open_by_default(true);
+    CHECK(s.load_save_file());
+    CHECK(!s.get_thinking_open_by_default());
+    CHECK(s.get_deliveries_open_by_default());
+
+    hanabi::fold::RowOverrides rows;
+    CHECK(!rows.is_open("untouched", false));
+    CHECK(rows.is_open("untouched", true));
+    rows.record("closed-by-hand", false);
+    rows.record("opened-by-hand", true);
+    CHECK(!rows.is_open("closed-by-hand", true));
+    CHECK(rows.is_open("opened-by-hand", false));
+    // Changing one's mind replaces the answer rather than leaving both.
+    rows.record("closed-by-hand", true);
+    CHECK(rows.is_open("closed-by-hand", false));
+    rows.clear();
+    CHECK(rows.is_open("closed-by-hand", true));
+    CHECK(!rows.is_open("opened-by-hand", false));
+    load(R"({})");
+}
+
+
+// Cache counts clamp on the way in from either door, because a hand-edited
+// file shouldn't be able to ask for a worker per tab or for no cache at all.
+static void test_transcript_cache_counts_round_trip_and_clamp() {
+    std::printf("test_transcript_cache_counts_round_trip_and_clamp\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(s.get_transcript_cache_threads() == 5);
+    CHECK(s.get_transcript_cache_messages() == 20);
+    load(R"({"transcript_cache_threads":0,"transcript_cache_messages":9999})");
+    CHECK(s.get_transcript_cache_threads() == 1);
+    CHECK(s.get_transcript_cache_messages() == 500);
+    s.set_transcript_cache_threads(999);
+    s.set_transcript_cache_messages(-2);
+    CHECK(s.load_save_file());
+    CHECK(s.get_transcript_cache_threads() == 20);
+    CHECK(s.get_transcript_cache_messages() == 1);
+    s.set_transcript_cache_threads(8);
+    s.set_transcript_cache_messages(60);
+    CHECK(s.load_save_file());
+    CHECK(s.get_transcript_cache_threads() == 8);
+    CHECK(s.get_transcript_cache_messages() == 60);
+    load(R"({})");
+}
+
+
+// Labs choices live in the experiments map, under the registry's keys.
+// Debug reads that map, so the row and the feature can't disagree.
+static void test_labs_choices_live_in_the_experiments_map() {
+    std::printf("test_labs_choices_live_in_the_experiments_map\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(s.get_node_picker_kinds());
+    CHECK(!s.get_element_table_tools());
+    CHECK(!s.experiment_choice("nodePickerKinds").has_value());
+    load(R"({"experiments":{"nodePickerKinds":false,"elementTableTools":true}})");
+    CHECK(!s.get_node_picker_kinds());
+    CHECK(s.get_element_table_tools());
+    s.set_node_picker_kinds(true);
+    s.set_element_table_tools(false);
+    CHECK(s.load_save_file());
+    CHECK(s.get_node_picker_kinds() && !s.get_element_table_tools());
+    CHECK(s.experiment_choice("nodePickerKinds") == std::optional<bool>(true));
+    CHECK(s.experiment_choice("elementTableTools") == std::optional<bool>(false));
+    load(R"({})");
 }
 
 int main() {
@@ -1324,6 +1459,10 @@ int main() {
     test_appearance_context_and_chip_defaults_round_trip();
     test_tabs_and_pins_round_trip();
     test_tab_layout_round_trips_and_ignores_what_is_not_an_object();
+    test_composer_chip_choices_round_trip();
+    test_row_defaults_keep_the_readers_own_answers();
+    test_transcript_cache_counts_round_trip_and_clamp();
+    test_labs_choices_live_in_the_experiments_map();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();
