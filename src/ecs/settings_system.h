@@ -96,6 +96,7 @@
 #include "../ui/control_state.h"
 #include "../ui/edged_field.h"
 #include "keyboard_focus.h"
+#include "view_editor_open.h"
 
 namespace ecs {
 
@@ -633,7 +634,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static bool row_is_extra(std::string_view id) {
-        return id == "global_chords" || id == "command_chords";
+        return id == "global_chords" || id == "command_chords" || id == "inbox_triage";
     }
 
     static bool row_available(std::string_view id) {
@@ -1493,65 +1494,26 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // so a row cannot quietly lose its explanation in a refactor.
         const char* help = "";
         if (id == "compress_runs")
-            help = "Unattended work folds to a single status line; open it for the "
-                   "full run. Questions, approvals and messages are never folded.";
-        else if (id == "restore_tabs")
-            help = "On, Hanabi reopens the tabs you had open. Unsent drafts come "
-                   "back with them.";
-        else if (id == "confirm_quit")
-            help = "Only Cmd+Q asks. Quitting from the menu never does.";
-        else if (id == "notify_show")
-            help = "A conversation that finishes, blocks, or starts waiting on you, "
-                   "and a waiting app update, are set under Tell me when; new "
-                   "installs start with them off. Off here means Hanabi posts none "
-                   "of them. The chime is separate, because a copy that cannot "
-                   "hold a notification grant has nothing else.";
+            help = "Questions, approvals and messages are never folded.";
+        else if (id == "restore_tabs") help = "Unsent drafts come back too.";
+        else if (id == "confirm_quit") help = "Quit from a menu never asks.";
         else if (id == "notify_sound")
-            help = "One chat can differ: right-click it and choose Sound to give it "
-                   "its own tone, or Silent to keep its banners without the sound. "
-                   "A chat with no pick follows the switches on this page. "
-                   "\"Notify me when finished\", in the same menu, pops up once "
-                   "when its current run ends -- silently, unless that chat has "
-                   "a tone -- even with the finished switch below turned off.";
+            help = "Right-click a chat to set its own sound.";
         else if (id == "spoken_alerts")
-            help = "The Mac's voice says the kind and the thread's name, never a "
-                   "reply. A Focus silences it, turning this on is what asks "
-                   "for Focus permission, and a Sensitive thread contributes "
-                   "its kind alone.";
-        else if (id == "run_music")
-            help = "A quiet synthesised loop for the conversation in front of "
-                   "you, only while this app is.";
+            help = "Silent during Focus. Sensitive threads: kind only.";
+        else if (id == "run_music") help = "Foreground only.";
         else if (id == "dock_badge")
-            help = "Attention and nothing else: blocked, waiting and failed. "
-                   "Muted, hidden, archived, snoozed and Sensitive threads "
-                   "never count.";
-        else if (id == "menu_bar_counts")
-            help = "Working and needs-you beside the menu-bar glyph. This "
-                   "client has no calendar yet, so no meeting time joins them; "
-                   "when one does it will be a time alone, never a name.";
-        else if (id == "run_chime")
-            help = "The tone your account carries, so a sound you picked on the web "
-                   "is the one this Mac plays. Quiet hours still silence it.";
-        else if (id == "sort_order")
-            help = "Recent activity and Oldest first follow your account. Newest "
-                   "first has no spelling on the web, so it stays on this Mac.";
+            help = "Counts blocked, waiting and failed threads.";
+        else if (id == "sort_order") help = "Newest first stays on this Mac.";
         else if (id == "usage_data")
-            help = "The choices the web keeps too: the chime, the finished banner "
-                   "and the sidebar sort order. Everything else in Settings stays "
-                   "here, and nothing about your usage is sent either way.";
+            help = "Chime, finished banner and sidebar sort only.";
         else if (id == "send_chords")
-            help = "Behind this switch, modifier chords queue a message or send it "
-                   "now while a turn runs. Hover Send to see them.";
-        else if (id == "yap" || id == "memory_backend" || id == "auto_archive")
-            help = "Only a backend you configured with a settings write path "
-                   "receives this. agentcloud has no key for it, so the choice "
-                   "stays on this Mac.";
-        else if (id == "timestamps")
-            help = "The time on each message, and the age a sidebar row carries.";
-        else if (id == "escape_stops")
-            help = "Off, Esc clears the composer and leaves the run alone.";
-        else if (id == "native_diffs")
-            help = "Off, a diff opens in your browser even when items open here.";
+            help = "Command-Shift-Return swaps Steer and Queue; "
+                   "Command-Option-Return sends now.";
+        else if (id == "escape_stops") help = "Off, Esc clears the composer.";
+        else if (id == "native_diffs") help = "Off, diffs open in your browser.";
+        else if (id == "jump_latest") help = "Only if you left at the bottom.";
+        else if (id == "apply_mode") help = "Interrupt ends the current run.";
         if (*help != 0)
             help_line(ctx, parent, 9200 + cardRowAt_, help,
                       std::string("settings_help_") + std::string(id));
@@ -2431,9 +2393,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        "settings_station_layout",
                        [](int idx) { Settings::get().set_station_layout(idx == 1); });
         help_line(ctx, parent, 143,
-                  "Station shows named workspaces and every open chat as chips above "
-                  "the tabs. Cmd+1-9 selects a workspace there; Alt+Cmd+1-9 still "
-                  "selects a tab. Classic keeps Cmd+1-9 on tabs.",
+                  "Station windows only. Cmd+1-9 selects workspaces; Alt+Cmd+1-9 selects tabs.",
                   "settings_station_layout_help");
     }
 
@@ -2450,12 +2410,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         real_segmented(ctx, parent, 141, {kLabels[0], kLabels[1], kLabels[2], kLabels[3]}, selected,
                        "settings_transcript_width",
                        [](int idx) { Settings::get().set_transcript_width(kIds[idx]); });
-        help_line(ctx, parent, 142,
-                  "How wide a message may get before it wraps. Fit to pane grows the "
-                  "column with the window, keeping a margin either side; Comfortable "
-                  "is a fixed line length; Full width uses the whole pane. The "
-                  "composer follows the same column.",
-                  "settings_transcript_width_help");
     }
 
     void render_context_detail_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -2465,12 +2419,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const bool on = Settings::get().get_context_detail();
         real_switch(ctx, parent, 151, on, "settings_context_detail",
                     [](bool v) { Settings::get().set_context_detail(v); });
-        help_line(ctx, parent, 152,
-                  "Off, the caption under the context meter says how full the window "
-                  "is. On, it adds the lifetime totals, the cache split, the last call, "
-                  "the last compaction and the sub-agent rollup, when the server "
-                  "reports them.",
-                  "settings_context_detail_help");
     }
 
     void render_disclosure_chips_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -2482,9 +2430,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         real_switch(ctx, parent, 156, on, "settings_disclosure_chips",
                     [](bool v) { Settings::get().set_disclosure_chips_open(v); });
         help_line(ctx, parent, 157,
-                  "On, a conversation you have not set a fold for starts with its tool, "
-                  "thinking and delivery rows open. A fold you choose in a conversation "
-                  "always wins over this default.",
+                  "A conversation's own fold wins.",
                   "settings_disclosure_chips_help");
     }
 
@@ -2634,7 +2580,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         anchor_control(row.ent());
 
         const std::uint64_t bytes = disk_usage_bytes();
-        std::string usage = human_bytes(bytes) + " on disk";
+        std::string usage = human_bytes(bytes);
         if (app.cacheWipeReported)
             usage += " · " + human_bytes(app.cacheWipeReclaimedBytes) +
                      " reclaimed";
@@ -2699,7 +2645,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
         static int s_exported = -1;  // -1 = not yet; >=0 = last export count
         const std::string dest = export_destination();
-        std::string left = "Export threads to " + tilde(dest);
+        std::string left = tilde(dest);
         if (s_exported >= 0) {
             const api::disk_cache::ExportTally tally = api::disk_cache::last_export_tally();
             left = "Exported " + std::to_string(s_exported) + " threads to " +
@@ -2707,10 +2653,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                    std::to_string(tally.structured) + ")";
             if (tally.refused_seq > 0)
                 left += "; " + std::to_string(tally.refused_seq) +
-                        " with a sequence that runs backwards, Markdown only";
+                        " Markdown only";
             if (tally.incomplete > 0)
                 left += "; " + std::to_string(tally.incomplete) +
-                        " marked incomplete";
+                        " incomplete";
         }
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
@@ -2857,8 +2803,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         static std::string s_note;
         const std::string line = s_note.empty()
-            ? "Your preferences as one file: theme, fonts, notifications, shortcuts, per-thread colours "
-              "and sounds. Not your tabs, read marks or window."
+            ? "Settings, shortcuts and templates. No tabs or drafts."
             : s_note;
         Entity& buttons = transfer_row(ctx, parent, 62, "Export settings to another Mac",
                                        "settings_export_prefs", line, "settings_export_prefs_line",
@@ -2875,7 +2820,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         std::string& note = transfer_note();
         std::string& pending = pending_import_path();
         const std::string line = note.empty()
-            ? "Choose a file this app exported; you see what it carries before anything changes."
+            ? "You'll preview changes before overwriting."
             : note;
         Entity& buttons = transfer_row(ctx, parent, 64, "Import settings from another Mac",
                                        "settings_import_prefs", line, "settings_import_prefs_line",
@@ -2924,7 +2869,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     note = "Not undone: " + why;
                 } else {
                     reapply_imported(app);
-                    note = "Back to the settings this Mac had before that import.";
+                    note = "Import undone.";
                 }
             }
         }
@@ -2938,7 +2883,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     pending = picked;
                     pending_import_changes() = p.changes;
                     note = p.changes.empty()
-                               ? "That file says what this Mac already says."
+                               ? "No changes to import."
                                : std::to_string(p.replacing) + " to replace, " +
                                      std::to_string(p.changes.size() -
                                                     static_cast<size_t>(p.replacing)) +
@@ -2952,7 +2897,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     static std::string export_settings_file(const std::string& dir) {
         const std::string path = hanabi::settings_transfer::export_path(dir);
         return Settings::get().export_to(path) ? "Exported to " + tilde(path)
-                                               : "Could not write " + tilde(path);
+                                               : "Couldn't write " + tilde(path);
     }
 
     static std::string import_settings_file(AppComponent& app, const std::string& path) {
@@ -3244,7 +3189,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         row_name(ctx, parent, 120, "Memory backend", "settings_memory_label");
         const bool hind =
             (Settings::get().get_memory_backend() == "hindsight");
-        real_segmented(ctx, parent, 121, {"Traditional", "Hindsight"},
+        real_segmented(ctx, parent, 121, {"Traditional", "Enhanced"},
                        hind ? 1 : 0, "settings_memory",
                        [](int i) {
                            Settings::get().set_memory_backend(
@@ -3271,18 +3216,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                            [static_cast<std::size_t>(i)]
                                                .id));
                    });
-        div(ctx, mk(parent, 502),
-            ComponentConfig{}
-                .with_label("Starts the next conversation; a running one keeps "
-                            "the model it began on.")
-                .with_size(ComponentSize{pixels(content_w()), pixels(18)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_default_model_note"));
     }
 
     void render_default_effort_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -3323,28 +3256,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(line)
                     .with_size(ComponentSize{
                         pixels(content_w()),
-                        pixels(hanabi::control::kComfortableHitTarget)})
+                        pixels(32)})
+                    .with_align_items(AlignItems::Center)
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(theme::type::MD)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
                     .with_debug_name("settings_slash_" + std::string(c.name)));
             if (i == 0) anchor_control(row.ent());
         }
-        div(ctx, mk(parent, 565),
-            ComponentConfig{}
-                .with_label("Type a slash at the start of the composer to see "
-                            "this list there.")
-                .with_size(ComponentSize{pixels(content_w()), pixels(18)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_slash_note"));
     }
 
     // Saved templates (ui/composer_templates.h): the list, each with Remove,
@@ -3397,7 +3319,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         };
         row_name(ctx, parent, 700, "Memory files", "settings_memory_files_label");
         if (!available) {
-            line(701, "This backend keeps no agent memory.", theme::text_faint(),
+            line(701, "No agent memory on this server.", theme::text_faint(),
                  "settings_memory_unavailable");
             return;
         }
@@ -3418,7 +3340,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             auto bar = bar_row(702, "settings_memory_file_bar");
             if (small_button(bar.ent(), 1, "\xe2\x80\xb9 Files", 70, "settings_memory_back")) {
                 if (m.dirty()) {
-                    m.error = "Save or discard this edit first.";
+                    m.error = "Save or discard changes first.";
                 } else {
                     m.doc.reset();
                     m.draft.clear();
@@ -3459,7 +3381,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             auto memoryField = afterhours::ui::imm::text_area(
                 ctx, memoryEp, m.draft,
                 ComponentConfig{}
-                    .with_line_height(pixels(18.0f))
+                    .with_line_height(pixels(15.0f))
                     .with_max_lines(400)
                     .with_submit_on_enter(false)
                     .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
@@ -3474,6 +3396,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             if (small_button(actions.ent(), 1, m.busy() ? "Saving\xe2\x80\xa6" : "Save", 90,
                              "settings_memory_save", m.can_save()))
                 m.requestSave = true;
+            div(ctx, mk(actions.ent(), 9), ComponentConfig{}
+                    .with_label("Version: " + (m.doc->version.empty() ? std::string("unknown (read-only)") : m.doc->version))
+                    .with_size(ComponentSize{pixels(std::max(80.0f, w - 220.0f)), pixels(24)})
+                    .with_transparent_bg().with_custom_text_color(theme::text_faint())
+                    .with_font_size(theme::type::XS).with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
+                    .with_debug_name("settings_memory_version"));
             if (small_button(actions.ent(), 2, "Discard", 90, "settings_memory_discard",
                              m.dirty() && !m.busy())) {
                 m.draft = m.doc->content;
@@ -3489,14 +3418,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             }
             div(ctx, mk(bar.ent(), 2),
                 ComponentConfig{}
-                    .with_label(m.path.empty() ? std::string("Memory") : "Memory / " + m.path)
-                    .with_size(ComponentSize{pixels(w - 70.0f), pixels(24)})
+                    .with_label(m.path.empty() ? std::string("My account") : "Memory / " + m.path)
+                    .with_size(ComponentSize{pixels(std::max(60.0f, w - 170.0f)), pixels(24)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_debug_name("settings_memory_path"));
+            if (small_button(bar.ent(), 3, "Refresh", 82, "settings_memory_refresh", !m.busy())) {
+                m.requestList = true; m.requestListPath = m.path; m.error.clear();
+            }
             int k = 0;
             const auto entry = [&](const std::string& label, const std::string& tail,
                                    const std::string& dbg) {
@@ -3523,16 +3455,16 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 if (entry(f.key, tail, "settings_memory_file_" + f.key)) m.requestOpenKey = f.key;
             }
             if (m.listed && m.files.empty() && m.folders.empty())
-                line(706, "No memory files here yet.", theme::text_faint(),
+                line(706, "Empty folder.", theme::text_faint(),
                      "settings_memory_empty");
-            line(711, "New file name", theme::text_secondary(), "settings_memory_new_caption", 18.0f);
+            line(711, "File name", theme::text_secondary(), "settings_memory_new_caption", 18.0f);
             auto create = bar_row(707, "settings_memory_create");
-            auto fieldChrome = hanabi::surface::field(w - 120.0f, 11);
+            auto fieldChrome = hanabi::surface::field(w - 120.0f, 11, 28.0f);
             fieldChrome.with_border(theme::border_raised(), pixels(1.0f));
             auto name = hanabi::ui::edged_text_input(
                 ctx, mk(create.ent(), 1), app.memoryNewKeyDraft, fieldChrome,
                 "settings_memory_new_name",
-                hanabi::surface::kFieldH * hanabi::surface::kFieldFontRatio);
+                theme::type::MD);
             hanabi::a11y::set_name(name.ent(), "New memory file name");
             if (small_button(create.ent(), 2, "New file", 100, "settings_memory_create_button",
                              !app.memoryNewKeyDraft.empty() && !m.busy())) {
@@ -3545,8 +3477,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
              err ? m.error
                  : (!m.notice.empty() ? m.notice
                                       : (m.busy() ? std::string("Working\xe2\x80\xa6")
-                                                  : std::string("Files the agent reads as "
-                                                                "memory, kept with your account."))),
+                                                  : std::string())),
              err ? theme::destructive() : theme::text_faint(), "settings_memory_note");
         if (err && !m.listed && !m.busy() &&
             small_button(parent, 709, "Try again", 100, "settings_memory_retry")) {
@@ -3558,7 +3489,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_templates_row(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app) {
-        row_name(ctx, parent, 610, "Saved templates", "settings_templates_label");
+        row_name(ctx, parent, 610, "Templates", "settings_templates_label");
+        if (Settings::get().get_templates().empty())
+            help_line(ctx, parent, 609, "No templates yet. Save one below.",
+                      "settings_templates_empty");
         const auto& templates = Settings::get().get_templates();
         std::string removeName;
         for (std::size_t i = 0; i < templates.size(); ++i) {
@@ -3577,7 +3511,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label("/" + t.name + "  \xc2\xb7  " +
                                 hanabi::templates::first_line(t.text))
-                    .with_size(ComponentSize{pixels(content_w() - 90.0f), pixels(22)})
+                    .with_size(ComponentSize{pixels(std::max(50.0f, content_w() - 170.0f)), pixels(22)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
                     .with_font_size(theme::type::SM)
@@ -3585,10 +3519,29 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
                     .with_debug_name("settings_template_" + t.name));
+            {
+                auto edit = button(ctx, mk(row.ent(), 3), ComponentConfig{}
+                        .with_label("Edit").with_size(ComponentSize{pixels(64), pixels(24)})
+                        .with_margin(Margin{.right = pixels(6)})
+                        .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.08))
+                        .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                        .with_custom_text_color(theme::text_primary())
+                        .with_font_size(theme::type::DESIGN_BUTTON)
+                        .with_font_weight(afterhours::colors::FontWeight::Medium)
+                        .with_corner_radius(6.0f)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_debug_name("settings_template_edit_" + t.name));
+                if (edit) {
+                    app.templateNameDraft = t.name;
+                    app.templateTextDraft = t.text;
+                    app.templateNotice.clear();
+                    editingTemplate_ = t.name;
+                }
+            }
             auto remove = button(ctx, mk(row.ent(), 2),
                 ComponentConfig{}
-                    .with_label("Remove")
-                    .with_size(ComponentSize{pixels(80), pixels(26)})
+                    .with_label("Delete")
+                    .with_size(ComponentSize{pixels(76), pixels(24)})
                     .with_transparent_bg()
                     .with_border(theme::border_raised(), pixels(1.0f))
                     .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
@@ -3618,26 +3571,26 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name(dbg));
         };
         auto fieldChrome = [&] {
-            auto c = hanabi::surface::field(fieldW, 11);
+            auto c = hanabi::surface::field(fieldW, 11, 28.0f);
             c.with_border(theme::border_raised(), pixels(1.0f));
             return c;
         };
-        caption(694, "Name (what you type after the slash)", "settings_template_name_caption");
+        caption(694, "Name", "settings_template_name_caption");
         auto name = hanabi::ui::edged_text_input(
             ctx, mk(parent, 690), app.templateNameDraft, fieldChrome(),
             "settings_template_name",
-            hanabi::surface::kFieldH * hanabi::surface::kFieldFontRatio);
+            theme::type::MD);
         hanabi::a11y::set_name(name.ent(), "Template name");
         caption(695, "Text", "settings_template_text_caption");
         auto text = hanabi::ui::edged_text_input(
             ctx, mk(parent, 691), app.templateTextDraft, fieldChrome(),
             "settings_template_text",
-            hanabi::surface::kFieldH * hanabi::surface::kFieldFontRatio);
+            theme::type::MD);
         hanabi::a11y::set_name(text.ent(), "Template text");
         auto save = button(ctx, mk(parent, 692),
             ComponentConfig{}
                 .with_label("Save template")
-                .with_size(ComponentSize{pixels(140), pixels(28)})
+                .with_size(ComponentSize{pixels(140), pixels(24)})
                 .with_custom_background(theme::accent())
                 .with_custom_text_color(theme::Color{255, 255, 255, 255})
                 .with_font_size(theme::type::SM)
@@ -3647,8 +3600,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         if (save) {
             std::vector<std::string_view> builtins;
             for (const auto& c : hanabi::slash::all()) builtins.push_back(c.name);
+            if (!editingTemplate_.empty())
+                Settings::get().remove_template(editingTemplate_);
             app.templateNotice = Settings::get().add_template(
                 app.templateNameDraft, app.templateTextDraft, builtins);
+            if (app.templateNotice.empty()) editingTemplate_.clear();
+            else if (!editingTemplate_.empty()) {
+                // The edit was refused; put the original back rather
+                // than losing it to a typo.
+                (void)Settings::get().add_template(editingTemplate_,
+                                                   app.templateTextDraft, builtins);
+            }
             if (app.templateNotice.empty()) {
                 app.templateNameDraft.clear();
                 app.templateTextDraft.clear();
@@ -3657,8 +3619,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         div(ctx, mk(parent, 693),
             ComponentConfig{}
                 .with_label(app.templateNotice.empty()
-                                ? std::string("Type /name in the composer to put "
-                                              "a template's text in the box.")
+                                ? std::string("Type /name to insert.")
                                 : app.templateNotice)
                 .with_size(ComponentSize{pixels(content_w()), pixels(18)})
                 .with_transparent_bg()
@@ -4061,7 +4022,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         row_name(ctx, parent, 740, "Icons", "settings_icon_set_label");
         const bool mm3 = Settings::get().get_icon_set() == "mm3";
-        real_segmented(ctx, parent, 741, {"Normal", "MM3"}, mm3 ? 1 : 0, "settings_icon_set",
+        real_segmented(ctx, parent, 741, {"Normal", "Faces"}, mm3 ? 1 : 0, "settings_icon_set",
                        [](int i) { Settings::get().set_icon_set(i == 1 ? "mm3" : "normal"); });
     }
 
@@ -4194,43 +4155,20 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_account_row(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app) {
-        row_name(ctx, parent, 30, "Signed in as", "settings_identity");
+        row_name(ctx, parent, 30, "Auth identity", "settings_identity");
         std::string line;
-        theme::Color col = theme::text_secondary();
-        if (app.settingsState == ecs::LoadState::Loading) {
-            line = "checking\xe2\x80\xa6";
-        } else if (app.settingsState == ecs::LoadState::Error) {
-            line = "couldn't reach the backend";
-            col = theme::tag_blocked_fg();
-        } else if (app.settings.ok) {
-            // e.g. "gabeochoa@\u2026  \u00b7  19048 sessions  \u00b7  62 schedules"
-            line = app.settings.user_id.empty() ? "(no identity)"
-                                                : app.settings.user_id;
-            if (app.settings.session_count >= 0)
-                line += "  \xc2\xb7  " +
-                        std::to_string(app.settings.session_count) + " sessions";
-            if (app.settings.schedule_count >= 0)
-                line += "  \xc2\xb7  " +
-                        std::to_string(app.settings.schedule_count) +
-                        " schedules";
-            col = theme::text_secondary();
-        } else {
-            // Idle with no data — the backend doesn't expose settings, or mock.
-            line = "not available on this backend";
-        }
-        auto readout = div(ctx, mk(parent, 31),
-            ComponentConfig{}
-                .with_label(line)
-                .with_size(ComponentSize{percent(1.0f), pixels(20)})
-                .with_margin(Margin{.top = pixels(4)})
-                .with_transparent_bg()
-                .with_custom_text_color(col)
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_account_value"));
-        anchor_control(readout.ent());
-
+        if (app.settingsState == ecs::LoadState::Loading) line = "Checking\xe2\x80\xa6";
+        else if (app.settingsState == ecs::LoadState::Error) line = "Couldn't reach the server";
+        else if (app.settings.ok)
+            line = app.settings.user_id.empty() ? "No identity" : app.settings.user_id;
+        else line = "Not available on this server";
+        readout_line(ctx, parent, 31, line, "settings_account_value");
+        if (!app.backend_label.empty())
+            readout_line(ctx, parent, 32,
+                         app.backend_label + "  \xc2\xb7  " +
+                             (app.catalogFeed && app.catalogFeed->live.load()
+                                  ? "catalog live" : "catalog not live"),
+                         "settings_connection_live", false);
     }
 
     static void apply_theme(AppComponent& app, const std::string& value) {
@@ -4439,11 +4377,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                       on ? "   \xc2\xb7   " + std::to_string(on) + " of 12 on"
                          : std::string("   \xc2\xb7   all off"),
                       "settings_inbox_triage_label");
-        help_line(ctx, parent, 777,
-                  "Each command has its own switch and recorder below. There "
-                  "is no master switch, because a plain letter doing something "
-                  "nobody asked for is why they ship off one at a time.",
-                  "settings_inbox_triage_help");
     }
 
     void render_native_diffs_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
@@ -4495,16 +4428,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_notification_blocking(UIContext<InputAction>& ctx, Entity& parent,
                                       float inner) {
         const int state = native_permission_notifications();
-        if (state == 1) return;
+        if (state == 1 || state == 3) return;
         const char* words =
-            state == 2   ? "macOS isn't allowing notifications from this app, so "
-                           "nothing below can post a banner. The chime still works."
+            state == 2   ? "Notifications are off in macOS. The chime still works."
             : state == 3 ? "macOS hasn't been asked about notifications yet. The "
                            "first banner this app tries to post is what asks."
-            : state == 4 ? "This copy runs from a checkout and can't hold a "
-                           "notification grant, so banners stay silent however "
-                           "the switches below stand. The chime is the cue it has."
-                         : "This Mac couldn't say whether notifications are allowed.";
+            : state == 4 ? "This build can't receive notifications. The chime still works."
+                         : "Couldn't check notification permission.";
         auto card = div(ctx, mk(parent, 4),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(inner), children()})
@@ -4568,7 +4498,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             anchor_control(btn.ent());
             return enabled && static_cast<bool>(btn);
         };
-        if (press("Quiet: session banners off", "settings_quiet_apply", !quiet))
+        if (press("Quiet", "settings_quiet_apply", !quiet))
             Settings::get().apply_quiet_notifications();
         if (Settings::get().can_undo_quiet() &&
             press("Undo Quiet", "settings_quiet_undo", true))
@@ -4576,12 +4506,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         if (press("Default notifications", "settings_quiet_defaults", true))
             Settings::get().apply_default_notifications();
         help_line(ctx, parent, 121,
-                  quiet ? "Applied. Session banners, the chime and spoken alerts "
-                          "are off; the Dock badge still counts. Moving any of "
-                          "those switches by hand ends Quiet, and Undo goes with it."
-                        : "One press turns the session kinds, the chime and spoken "
-                          "alerts off, and remembers the exact set it replaced. "
-                          "There is no chat here yet, so Quiet keeps nothing back.",
+                  "Turns off session banners, the chime and spoken alerts. The Dock badge still counts.",
                   "settings_quiet_help");
     }
 
@@ -5153,93 +5078,98 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_restore_views_row(UIContext<InputAction>& ctx, Entity& parent,
                                   AppComponent& app) {
-        row_name(ctx, parent, 800, "Your views", "settings_views_label");
+        row_name(ctx, parent, 800, "Saved views", "settings_views_label");
+        if (action_button(ctx, parent, 804, "Save current filter",
+                          "settings_view_save_current"))
+            open_view_editor(app);
+        help_line(ctx, parent, 805, "Hidden views stay here.",
+                  "settings_views_help");
+        struct Entry { std::string id, name; bool builtIn, hidden, present; };
+        std::vector<Entry> entries;
         const auto& store = Settings::get().saved_views();
-        int saved = 0;
-        std::string names;
-        for (const auto& view : store.all()) {
-            if (view.builtIn) continue;
-            ++saved;
-            if (!names.empty()) names += ", ";
-            names += view.name;
-        }
-        readout_line(ctx, parent, 801,
-                     saved == 0 ? "No saved views yet. Save one from the list itself."
-                                : std::to_string(saved) +
-                                      (saved == 1 ? " saved view: " : " saved views: ") +
-                                      names,
-                     "settings_views_value", false);
-        // Delete lives here, where the reference puts edit and delete for
-        // ordinary views (only a pack shelf loses them). Custom views
-        // stopped drawing as panel rows, which took the old row menu with
-        // them and left a view nobody could remove. These buttons don't go
-        // through action_button: its rowActivate_ arm would let Return on
-        // the catalog row delete every view at once.
-        {
-            std::vector<std::pair<std::string, std::string>> mine;
-            for (const auto& view : store.all())
-                if (!view.builtIn) mine.emplace_back(view.id, view.name);
-            int at = 0;
-            for (const auto& [id, name] : mine) {
-                auto row = div(ctx, mk(parent, 20000 + at++),
-                    ComponentConfig{}
-                        .with_size(ComponentSize{pixels(content_w()), pixels(30)})
-                        .with_flex_direction(FlexDirection::Row)
-                        .with_flex_wrap(FlexWrap::NoWrap)
-                        .with_align_items(AlignItems::Center)
-                        .with_transparent_bg()
-                        .with_roundness(0.0f)
-                        .with_debug_name("settings_view_row_" + id));
-                div(ctx, mk(row.ent(), 1),
-                    ComponentConfig{}
-                        .with_label(name)
-                        .with_size(ComponentSize{
-                            pixels(std::max(40.0f, content_w() - 84.0f)), pixels(20)})
-                        .with_transparent_bg()
+        for (const auto& v : store.all())
+            entries.push_back({v.id, v.name, v.builtIn, v.hidden, true});
+        for (const auto* v : store.hidden_panels())
+            entries.push_back({v->id, v->name, true, true, false});
+        int at = 0;
+        for (const Entry& e : entries) {
+            form_rule(ctx, parent, 21000 + at);
+            auto row = div(ctx, mk(parent, 20000 + at), ComponentConfig{}
+                    .with_size(ComponentSize{pixels(content_w()), pixels(44)})
+                    .with_flex_direction(FlexDirection::Row).with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("settings_view_row_" + e.id));
+            ++at;
+            const float buttonsW = e.builtIn ? 190.0f : 250.0f;
+            div(ctx, mk(row.ent(), 1), ComponentConfig{}
+                    .with_label(e.name + (e.hidden ? "  \xc2\xb7  hidden" : ""))
+                    .with_size(ComponentSize{pixels(std::max(50.0f, content_w() - buttonsW)), pixels(20)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(e.hidden ? theme::text_faint() : theme::text_primary())
+                    .with_font_size(form_body_px()).with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
+                    .with_debug_name("settings_view_name_" + e.id));
+            int bid = 2;
+            const auto small = [&](const std::string& label, const std::string& dbg) {
+                const float w = std::ceil(theme::text_px(label.c_str(), theme::type::DESIGN_BUTTON,
+                                                          afterhours::colors::FontWeight::Medium)) + 20.0f;
+                auto btn = button(ctx, mk(row.ent(), bid++), ComponentConfig{}
+                        .with_label(label).with_size(ComponentSize{pixels(w), pixels(24)})
+                        .with_margin(Margin{.left = pixels(6)})
+                        .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.08))
+                        .with_custom_hover_bg(theme::button_hover_on(card_color()))
                         .with_custom_text_color(theme::text_primary())
-                        .with_font_size(theme::type::SM)
-                        .with_alignment(TextAlignment::Left)
-                        .with_text_overflow(TextOverflow::Ellipsis)
-                        .with_roundness(0.0f)
-                        .with_debug_name("settings_view_name_" + id));
-                auto del = button(ctx, mk(row.ent(), 2),
-                    ComponentConfig{}
-                        .with_label("Delete")
-                        .with_size(ComponentSize{pixels(76), pixels(24)})
-                        .with_custom_background(theme::button_secondary())
-                        .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
-                        .with_border(theme::border(), pixels(1.0f))
-                        .with_custom_text_color(theme::danger())
-                        .with_font_size(theme::type::SM)
+                        .with_font_size(theme::type::DESIGN_BUTTON)
+                        .with_font_weight(afterhours::colors::FontWeight::Medium)
                         .with_alignment(TextAlignment::Center)
-                        .with_justify_content(JustifyContent::Center)
-                        .with_align_items(AlignItems::Center)
+                        .with_justify_content(JustifyContent::Center).with_align_items(AlignItems::Center)
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_click_activation(ClickActivationMode::Press)
-                        .with_corner_radius(6.0f)
-                        .with_debug_name("settings_view_delete_" + id));
-                if (del) {
-                    const bool wasLit = app.savedViewId == id;
-                    if (Settings::get().saved_views_mut().remove(id)) {
-                        Settings::get().save_views();
-                        if (wasLit) {
-                            app.savedViewId.clear();
-                            Settings::get().set_selected_view("");
-                            app.sidebarPanel = "home";
-                            Settings::get().set_sidebar_panel("home");
-                        }
-                    }
-                    return;
+                        .with_corner_radius(6.0f).with_debug_name(dbg));
+                return static_cast<bool>(btn);
+            };
+            if (e.present && small("Up", "settings_view_up_" + e.id)) {
+                auto& mut = Settings::get().saved_views_mut();
+                if (e.builtIn) mut.move_panel(e.id, -1);
+                else {
+                    for (size_t i = 1; i < mut.all().size(); ++i)
+                        if (mut.all()[i].id == e.id) { mut.move(i, i - 1); break; }
                 }
+                Settings::get().save_views(); return;
+            }
+            if (e.present && small("Down", "settings_view_down_" + e.id)) {
+                auto& mut = Settings::get().saved_views_mut();
+                if (e.builtIn) mut.move_panel(e.id, 1);
+                else {
+                    for (size_t i = 0; i + 1 < mut.all().size(); ++i)
+                        if (mut.all()[i].id == e.id) { mut.move(i, i + 1); break; }
+                }
+                Settings::get().save_views(); return;
+            }
+            if (!e.builtIn && small("Edit", "settings_view_edit_" + e.id)) {
+                open_view_editor(app, e.id); return;
+            }
+            if (small(e.hidden ? "Show" : "Hide",
+                      std::string(e.hidden ? "settings_view_show_" : "settings_view_hide_") + e.id)) {
+                auto& mut = Settings::get().saved_views_mut();
+                if (e.builtIn) { if (e.hidden) mut.show_panel(e.id); else mut.hide_panel(e.id); }
+                else mut.set_hidden(e.id, !e.hidden);
+                Settings::get().save_views(); return;
+            }
+            if (!e.builtIn && small("Delete", "settings_view_delete_" + e.id)) {
+                const bool wasLit = app.savedViewId == e.id;
+                if (Settings::get().saved_views_mut().remove(e.id)) {
+                    Settings::get().save_views();
+                    if (wasLit) {
+                        app.savedViewId.clear(); Settings::get().set_selected_view("");
+                        app.sidebarPanel = "home"; Settings::get().set_sidebar_panel("home");
+                    }
+                }
+                return;
             }
         }
         const bool missing = store.has_deleted_built_ins();
-        help_line(ctx, parent, 802,
-                  missing ? "An original view is missing. Restoring brings the "
-                            "missing ones back at their own rank and leaves yours alone."
-                          : "Every original view is in the list. Delete one there and "
-                            "this is where it comes back from.",
-                  "settings_views_help");
         if (action_button(ctx, parent, 803, "Restore original views",
                           "settings_restore_views", missing)) {
             if (Settings::get().saved_views_mut().restore_defaults() > 0)
@@ -5253,14 +5183,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         readout_line(ctx, parent, 811,
                      std::to_string(app.transcriptCache.size()) + " of " +
                          std::to_string(model::kCacheMaxThreads) +
-                         " transcripts  \xc2\xb7  " +
-                         std::to_string(app.sessions.size()) +
-                         " conversations in the catalog",
+                         " transcripts",
                      "settings_memory_usage_value", false);
-        help_line(ctx, parent, 812,
-                  "The last few threads you opened stay in memory so switching "
-                  "back is instant. Clearing them costs nothing but a fetch.",
-                  "settings_memory_usage_help");
         if (action_button(ctx, parent, 813, "Clear chat cache",
                           "settings_clear_chat_cache",
                           !app.transcriptCache.empty()))
@@ -5280,20 +5204,12 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const char* words = state == 1   ? "Allowed"
                             : state == 2 ? "Not allowed"
                             : state == 3 ? "Not asked yet"
-                            : state == 4 ? "This copy cannot hold a grant"
+                            : state == 4 ? "Unavailable in this build"
                                          : "Unknown";
         readout_line(ctx, parent, base + 1, words,
                      notifications ? "settings_perm_notifications_value"
                                    : "settings_perm_screen_value",
                      false);
-        help_line(ctx, parent, base + 2,
-                  notifications
-                      ? "Banners for runs that block, wait or finish. Opening this "
-                        "pane never asks macOS for anything; the button does."
-                      : "The screenshot chord photographs the window in front of "
-                        "you. Without this grant macOS hands back an empty frame.",
-                  notifications ? "settings_perm_notifications_help"
-                                : "settings_perm_screen_help");
         if (state != 1 && state != 4 &&
             action_button(ctx, parent, base + 3, "Open System Settings",
                           notifications ? "settings_perm_notifications_open"
@@ -5307,11 +5223,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                AppComponent& app) {
         row_name(ctx, parent, 840, "Report a bug", "settings_report_bug_label");
         help_line(ctx, parent, 841,
-                  "Captures this window first, then opens the report with the "
-                  "picture attached, so what gets filed is what you were "
-                  "looking at.",
+                  "Attaches a screenshot of this window.",
                   "settings_report_bug_help");
-        if (action_button(ctx, parent, 842, "Report a bug\xe2\x80\xa6",
+        if (action_button(ctx, parent, 842, "Report\xe2\x80\xa6",
                           "settings_report_bug"))
             open_bug_report(app, "settings");
     }
@@ -5327,9 +5241,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                               : std::to_string(pct) + "% of the context window",
                      "settings_autocompact_value");
         help_line(ctx, parent, 852,
-                  "The boundary you set in agentcloud, read from your account. A "
-                  "new conversation asks for it, and /autocompact moves one "
-                  "conversation without changing this.",
+                  "Set on the web; /autocompact overrides one conversation.",
                   "settings_autocompact_help");
     }
 
@@ -5347,25 +5259,21 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             line += "  \xc2\xb7  ";
             if (web.reading != hanabi::experiments::Reading::Read) {
                 line += web.reading == hanabi::experiments::Reading::Failed
-                            ? "agentcloud did not answer"
-                            : "not read yet";
+                            ? "Server didn't answer"
+                            : "Not read yet";
             } else {
-                line += web.is_on(c->webSlug) ? "On for your account in agentcloud"
-                                              : "Off for your account in agentcloud";
+                line += web.is_on(c->webSlug) ? "On"
+                                              : "Off";
                 if (const auto ok = web.supported(c->webSlug))
-                    line += *ok ? "  \xc2\xb7  Supported in agentcloud for your account"
+                    line += *ok ? ""
                                 : "  \xc2\xb7  Not offered to your account";
                 if (c->availability != hanabi::experiments::Availability::Live)
-                    line += "  \xc2\xb7  not in Hanabi yet";
+                    line += "  \xc2\xb7  Not in Hanabi yet";
             }
             readout_line(ctx, parent, id++, line,
                          std::string("settings_labs_web_") + c->key, first);
             first = false;
         }
-        help_line(ctx, parent, id++,
-                  "These follow your agentcloud switch exactly, so there is no "
-                  "second switch here to disagree with it.",
-                  "settings_labs_web_help");
         if (!app.webBaseUrl.empty() &&
             action_button(ctx, parent, id, "Change on web", "settings_labs_web_open")) {
             std::string base = app.webBaseUrl;
@@ -5378,13 +5286,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                 AppComponent& app) {
         row_name(ctx, parent, 870, "This build", "settings_debug_build_label");
         readout_line(ctx, parent, 871,
-                     std::string("hanabi ") + hanabi::kVersion + "  \xc2\xb7  " +
+                     std::string("Hanabi ") + hanabi::kVersion + "  \xc2\xb7  " +
                          hanabi::build_stamp(),
                      "settings_debug_build_value");
         readout_line(ctx, parent, 872,
                      app.backend_label.empty()
-                         ? "Run against fixtures: the offline mock, which costs no network"
-                         : "Backend: " + app.backend_label,
+                         ? "Fixtures (offline mock)"
+                         : "Endpoint: " + app.backend_label,
                      "settings_debug_backend_value", false);
         readout_line(ctx, parent, 873,
                      std::getenv("HANABI_PROF") != nullptr
@@ -5422,16 +5330,24 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                             AppComponent& app) {
         (void)app;
         row_name(ctx, parent, 890, "Version", "settings_version_label");
-        const std::string line = std::string("hanabi ") + hanabi::kVersion + " (" +
+        const std::string line = std::string("Hanabi ") + hanabi::kVersion + " (" +
                                  hanabi::build_stamp() + ")";
         readout_line(ctx, parent, 891, line, "settings_version_value", false);
-        help_line(ctx, parent, 892,
-                  "One string, because a bug report needs the version and the "
-                  "commit together and nobody should have to assemble them.",
-                  "settings_version_help");
+        if (app.updatePending) {
+            readout_line(ctx, parent, 894, "An update is ready.",
+                         "settings_update_ready", false);
+            if (action_button(ctx, parent, 895, "Restart to update",
+                              "settings_update_restart")) {
+                app.updateRestartRequested = true;
+#if !defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+                if (hanabi::update_ready::relaunch_after_exit(app.updateWatch.path))
+                    afterhours::graphics::request_quit();
+#endif
+            }
+        }
         if (action_button(ctx, parent, 893, "Copy version", "settings_version_copy")) {
             hanabi::clipboard::set_text(line);
-            app.raise_toast("Version copied", std::string(),
+            app.raise_toast("Copied", std::string(),
                             AppComponent::ToastUndo::None);
         }
     }
@@ -5469,18 +5385,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         help_line(
             ctx, parent, 173,
             app.backendSettings.present
-                ? "Switching closes conversation tabs and reloads the "
-                  "catalog from the new backend. Drafts and held messages "
-                  "stay with the endpoint they belong to, and this choice "
-                  "comes back next launch."
+                ? "Switching closes conversation tabs. Drafts stay with their endpoint."
                 : app.backendSettings.endpoints.empty()
-                      ? "No .settings.json was found, so Mock is what's on "
-                        "offer. Add the file beside the app or at the repo "
-                        "root to name an endpoint."
-                      : "No .settings.json was found, so Mock and the "
-                        "environment are what's on offer. Add the file "
-                        "beside the app or at the repo root to name more "
-                        "endpoints.",
+                      ? "No .settings.json found. Add one beside the app or at the repo root."
+                      : "No .settings.json found. Add one beside the app or at the repo root.",
             "settings_endpoint_note");
     }
 
@@ -5495,6 +5403,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     float pendingRowH_ = 44.0f;
     bool formRuled_ = false;
     std::string openPicker_;
+    std::string editingTemplate_;
     int cardRowAt_ = 0;
     bool rowFocused_ = false;
     bool rowActivate_ = false;

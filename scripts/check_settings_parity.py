@@ -121,6 +121,29 @@ CLASS = {
     "thread_colours": ("settings", "thread_colours"),
     "station_layout": ("settings", "station_layout"),
     "backend_endpoint": ("settings", "endpoint"),
+    "apply_mode": ("settings", "apply_mode"),
+    "bare_replies": ("settings", "bare_replies"),
+    "dock_badge": ("settings", "dock_badge"),
+    "hide_sessions_matching": ("settings", "hide_matching"),
+    "menu_bar_counts": ("settings", "menu_bar_counts"),
+    "needs_you_first": ("settings", "needs_you_first"),
+    "run_music": ("settings", "run_music"),
+    "search_content": ("settings", "search_content"),
+    "search_include_archived": ("settings", "search_archived"),
+    "search_include_settings": ("settings", "search_settings"),
+    "search_include_subagents": ("settings", "search_subagents"),
+    "search_panel_live": ("settings", "search_live"),
+    "show_hidden_sessions": ("settings", "show_hidden"),
+    "spoken_alerts": ("settings", "spoken_alerts"),
+    "spoken_blocked": ("settings", "spoken_blocked"),
+    "spoken_finished": ("settings", "spoken_finished"),
+    "spoken_waiting": ("settings", "spoken_waiting"),
+    "triage_enabled": ("settings", "inbox_triage"),
+    "collapsed_sections": ("ui_state", "sidebar section folds"),
+    "sidebar_panel": ("ui_state", "lit sidebar panel"),
+    "finish_watches": ("per_thread", "one-shot finish watches"),
+    "notifications_before_quiet": ("internal", "Quiet undo snapshot"),
+    "slash_usage": ("internal", "slash menu ranking"),
     "workspaces_json": ("ui_state", "workspace bar chips"),
     # --- ui_state: remembered UI state, toggled from the chrome itself ---
     "window_width": ("ui_state", "window frame"),
@@ -178,7 +201,7 @@ def catalog_rows():
 
 # Rows a pane draws as a block rather than through render_row. Named here
 # rather than inferred, so adding one is a claim somebody makes on purpose.
-EXTRAS = {"global_chords", "command_chords"}
+EXTRAS = {"global_chords", "command_chords", "inbox_triage"}
 
 
 def dispatched_rows():

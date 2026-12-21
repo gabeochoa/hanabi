@@ -64,13 +64,12 @@ struct MemoryPage {
 inline const char* memory_failure(MemoryPage::Op op, bool create) {
     switch (op) {
         case MemoryPage::Op::List:
-            return "Couldn't load your memory files right now. Try again in a moment.";
+            return "Couldn't load memory files.";
         case MemoryPage::Op::Read:
-            return "Couldn't open that file right now. Try again in a moment.";
+            return "Couldn't open that file.";
         case MemoryPage::Op::Write:
-            return create ? "Couldn't create that file right now. Try again in a moment."
-                          : "The save didn't go through. Your edits are still here \xe2\x80\x94 "
-                            "try again in a moment.";
+            return create ? "Couldn't create that file."
+                          : "Save failed. Your edits are still here.";
         case MemoryPage::Op::None:
             break;
     }
@@ -154,7 +153,7 @@ inline void service_memory(MemoryPage& m, const std::shared_ptr<api::Client>& cl
         const std::string key = m.requestCreateKey;
         m.requestCreateKey.clear();
         if (m.dirty()) {
-            m.error = "Save or discard this edit first.";
+            m.error = "Save or discard changes first.";
         } else if (!api::memory::valid_key(key)) {
             m.error = "Use a file name without '/', empty segments, '.', '..', or control characters.";
         } else {
@@ -172,7 +171,7 @@ inline void service_memory(MemoryPage& m, const std::shared_ptr<api::Client>& cl
         const std::string key = m.requestOpenKey;
         m.requestOpenKey.clear();
         if (m.dirty()) {
-            m.error = "Save or discard this edit first.";
+            m.error = "Save or discard changes first.";
         } else {
             m.inFlight = MemoryPage::Op::Read;
             m.notice.clear();
@@ -185,7 +184,7 @@ inline void service_memory(MemoryPage& m, const std::shared_ptr<api::Client>& cl
     if (m.requestList) {
         m.requestList = false;
         if (m.dirty()) {
-            m.error = "Save or discard this edit first.";
+            m.error = "Save or discard changes first.";
         } else {
             m.inFlight = MemoryPage::Op::List;
             m.notice.clear();

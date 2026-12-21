@@ -13,7 +13,7 @@ inline constexpr const char* kFileName = "hanabi-settings.json";
 inline constexpr int kFormat = 1;
 inline constexpr const char* kApp = "hanabi";
 
-inline constexpr std::array<std::string_view, 65> kAllowed{
+inline constexpr std::array<std::string_view, 90> kAllowed{
     "theme", "font", "font_weight", "theme_accent", "theme_highlight", "theme_rotate_secs", "icon_set",
     "text_scale", "user_text_scale", "assistant_text_scale", "user_font", "assistant_font", "line_spacing",
     "transcript_width_choice", "show_timestamps", "show_date_dividers", "show_reasoning", "show_minimap",
@@ -26,7 +26,8 @@ inline constexpr std::array<std::string_view, 65> kAllowed{
     "global_shortcuts_off", "shortcuts", "shortcuts_off", "capture_hotkey", "composer_templates",
     "default_model", "default_effort", "cache_cap_bytes", "thread_colours", "session_theme",
     "background", "background_dim", "compress_runs",
-    "sound_override", "send_usage_data", "experiments"};
+    "sound_override", "send_usage_data", "experiments",
+    "apply_mode", "bare_replies", "dock_badge", "hide_sessions_matching", "menu_bar_counts", "needs_you_first", "run_music", "search_content", "search_include_archived", "search_include_settings", "search_include_subagents", "search_panel_live", "show_hidden_sessions", "spoken_alerts", "spoken_blocked", "spoken_finished", "spoken_waiting", "triage_enabled", "station_layout", "background_color", "background_photo", "auto_archive_days", "memory_backend", "open_items_in", "notification_sound"};
 
 inline bool is_allowed(std::string_view key) {
     for (std::string_view k : kAllowed)
