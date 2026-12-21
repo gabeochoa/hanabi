@@ -12443,8 +12443,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // for this state), which is better than a key that silently does
                 // nothing -- and it keeps the refusal to one mechanism that a
                 // script can actually reach and assert.
+                // Read on the frame Return lands, modifiers and all. The
+                // widget already breaks the line for Shift; Option has to
+                // come from here, because the widget knows nothing about it
+                // and an Option-Return used to submit.
                 .with_submit_on_enter(hanabi::enter_sends(
-                    Settings::get().get_send_key(), hanabi::keys::cmd_down()))
+                    Settings::get().get_send_key(), hanabi::keys::cmd_down(),
+                    hanabi::keys::shift_down(), hanabi::keys::option_down()))
                 .with_size(ComponentSize{percent(1.0f), pixels(kFieldH)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())

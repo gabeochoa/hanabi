@@ -79,8 +79,13 @@ inline std::string normalize_side_font_weight(std::string_view value) {
 // synthesise a Cmd chord at all (afterhours_gaps.md #49).
 //
 // Under "return" Cmd+Return sends as well: fingers trained on other apps reach
-// for it, and refusing it would only look broken.
-inline bool enter_sends(const std::string& sendKey, bool cmdHeld) {
+// for it, and refusing it would only look broken. Shift+Return and
+// Option+Return break the line in both modes, the way the reference's own
+// return rule has it. Option only breaks it on its own: Command-Option is a
+// send chord, so taking that one too would turn "send now" into a newline.
+inline bool enter_sends(const std::string& sendKey, bool cmdHeld,
+                        bool shiftHeld = false, bool optionHeld = false) {
+    if (shiftHeld || (optionHeld && !cmdHeld)) return false;
     return sendKey == kSendKeyCmdReturn ? cmdHeld : true;
 }
 

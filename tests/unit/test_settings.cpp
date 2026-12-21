@@ -398,6 +398,16 @@ static void test_send_key_round_trips() {
     // scripted UI test can only prove half of.
     CHECK(enter_sends(hanabi::kSendKeyCmdReturn, /*cmdHeld=*/true));
     CHECK(!enter_sends(hanabi::kSendKeyCmdReturn, /*cmdHeld=*/false));
+    // Shift and Option break the line in both modes. Option was the hole:
+    // the widget only knows about Shift, so Option-Return submitted.
+    for (const char* mode : {hanabi::kSendKeyReturn, hanabi::kSendKeyCmdReturn}) {
+        CHECK(!enter_sends(mode, false, /*shiftHeld=*/true));
+        CHECK(!enter_sends(mode, false, false, /*optionHeld=*/true));
+        CHECK(!enter_sends(mode, true, /*shiftHeld=*/true));
+    }
+    // Command-Option is a send chord rather than a newline.
+    CHECK(enter_sends(hanabi::kSendKeyReturn, true, false, true));
+    CHECK(enter_sends(hanabi::kSendKeyCmdReturn, true, false, true));
 }
 
 // --- Quiet hours: the window, and the settings round-trip -----------------

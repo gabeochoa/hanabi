@@ -14,7 +14,7 @@ expect_focused settings_new_line_value
 shift_tab
 wait_frames 6
 expect_focused settings_send_key_row
-assert_ui settings_new_line_value text="Shift+Return"
+assert_ui settings_new_line_value text="Shift+Return or Option+Return"
 
 key ENTER
 wait_frames 10
@@ -23,7 +23,7 @@ assert_ui settings_new_line_value text="Return"
 
 key SPACE
 wait_frames 10
-assert_ui settings_new_line_value text="Shift+Return"
+assert_ui settings_new_line_value text="Shift+Return or Option+Return"
 
 key TAB
 wait_frames 6
@@ -33,7 +33,7 @@ key ENTER
 wait_frames 10
 key SPACE
 wait_frames 10
-assert_ui settings_new_line_value text="Shift+Return"
+assert_ui settings_new_line_value text="Shift+Return or Option+Return"
 expect_focused settings_new_line_value
 
 click_ui settings_nav_appearance

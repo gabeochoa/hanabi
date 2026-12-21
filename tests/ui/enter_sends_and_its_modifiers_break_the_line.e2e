@@ -1,0 +1,36 @@
+# Bare Enter sends by default; Shift+Enter and Option+Enter break the line.
+#
+# The default was already Return, and send_key_config proves the reference's
+# inverse setting (Cmd+Return sends, bare Return breaks the line) still works
+# when somebody chooses it. What wasn't true was Option: the text widget only
+# knows about Shift, so Option+Enter submitted the draft it was supposed to
+# be continuing. This script is red on that revert, because the draft would
+# be gone before the second line could join it.
+#
+# Byte counts, for the reason composer_shift_enter gives: the script parser
+# can't spell a newline inside an argument.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+click_ui composer_reply_input
+wait_frames 4
+type "one"
+key ALT+ENTER
+wait_frames 8
+type "two"
+key SHIFT+ENTER
+wait_frames 8
+type "three"
+wait_frames 6
+key CMD+A
+wait_frames 6
+# Three words and both breaks: 3 + 1 + 3 + 1 + 5.
+expect_input_selection composer_reply_input 0 13
+
+# Bare Enter sends the whole draft and empties the field.
+key CMD+RIGHT
+wait_frames 4
+key ENTER
+wait_frames 40
+expect_input_text composer_reply_input ""
+expect_text "three"
