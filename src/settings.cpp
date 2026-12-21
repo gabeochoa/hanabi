@@ -128,6 +128,7 @@ bool Settings::load_save_file() {
         pane_focus_ring_ = j.value("pane_focus_ring", pane_focus_ring_);
         pane_ring_strength_ = hanabi::clamp_pane_ring_strength_percent(
             j.value("pane_ring_strength", pane_ring_strength_));
+        load_earlier_automatically_ = j.value("load_earlier_automatically", load_earlier_automatically_);
         jump_to_latest_ = j.value("jump_to_latest", jump_to_latest_);
         show_minimap_ = j.value("show_minimap", show_minimap_);
         minimap_hidden_marks_ =
@@ -524,6 +525,7 @@ void Settings::write_save_file() {
     j["line_spacing"] = line_spacing_;
     j["pane_focus_ring"] = pane_focus_ring_;
     j["pane_ring_strength"] = pane_ring_strength_;
+    j["load_earlier_automatically"] = load_earlier_automatically_;
     j["jump_to_latest"] = jump_to_latest_;
     j["show_minimap"] = show_minimap_;
     j["minimap_hidden_marks"] = minimap_hidden_marks_;
@@ -1081,6 +1083,15 @@ void Settings::set_pane_ring_strength(int percent) {
     const int next = hanabi::clamp_pane_ring_strength_percent(percent);
     if (next == pane_ring_strength_) return;
     pane_ring_strength_ = next;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_load_earlier_automatically() const {
+    return load_earlier_automatically_;
+}
+void Settings::set_load_earlier_automatically(bool on) {
+    if (on == load_earlier_automatically_) return;
+    load_earlier_automatically_ = on;
     if (auto_save_enabled) write_save_file();
 }
 

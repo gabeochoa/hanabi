@@ -1,0 +1,27 @@
+# Loading earlier history automatically off, over the long fixture whose
+# window leaves most of the thread unloaded. find_says_the_thread_is_windowed
+# needs HANABI_NO_OLDER_PREFETCH to hold that state; this script sets no such
+# hook, so the settings file is the only thing keeping the history where it
+# is. The resting row is still there, and it still works.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","load_earlier_automatically":false}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig
+
+require_thread rbig
+wait_frames 25
+
+# The open didn't fetch the rest, and neither does going to the top of what
+# is loaded -- that's the second arm of the prefetch, and the one a gate on
+# the open alone would have missed.
+key HOME
+wait_frames 25
+assert_any_ui earlier_history_load hidden=false
+expect_text "Load earlier messages"
+expect_no_ui earlier_history_paging
+
+# Asking loads it, in one press, and the row goes away with nothing left
+# above it.
+click_ui earlier_history_load
+wait_frames 30
+expect_no_ui earlier_history_load
+expect_no_text "Load earlier messages"

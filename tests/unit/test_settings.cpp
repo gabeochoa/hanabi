@@ -1274,6 +1274,19 @@ static void test_tasks_in_companion_round_trips() {
     CHECK(s.get_tasks_in_companion());
 }
 
+static void test_load_earlier_automatically_round_trips() {
+    std::printf("test_load_earlier_automatically_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_load_earlier_automatically());
+    s.set_load_earlier_automatically(false);
+    s.load_save_file();
+    CHECK(!s.get_load_earlier_automatically());
+    s.set_load_earlier_automatically(true);
+    s.load_save_file();
+    CHECK(s.get_load_earlier_automatically());
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1289,6 +1302,7 @@ int main() {
     test_spotlight_indexing_round_trips();
     test_the_pane_focus_ring_round_trips_and_clamps();
     test_tasks_in_companion_round_trips();
+    test_load_earlier_automatically_round_trips();
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();

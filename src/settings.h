@@ -296,6 +296,11 @@ struct Settings {
     int get_pane_ring_strength() const;
     void set_pane_ring_strength(int percent);  // clamped; auto-persists
     void set_restore_tabs(bool on);  // auto-persists
+    // Whether earlier history loads itself, on open and again near the
+    // top. Off leaves the resting "Load earlier messages" row to do it
+    // when the reader asks. Default on.
+    bool get_load_earlier_automatically() const;
+    void set_load_earlier_automatically(bool on);  // auto-persists
     bool get_jump_to_latest() const;
     void set_jump_to_latest(bool on);  // auto-persists
     bool get_show_minimap() const;
@@ -864,6 +869,7 @@ struct Settings {
     int line_spacing_ = 100;
     bool pane_focus_ring_ = true;
     int pane_ring_strength_ = hanabi::kPaneRingStrengthDefaultPercent;
+    bool load_earlier_automatically_ = true;
     bool jump_to_latest_ = true;
     bool show_minimap_ = true;
     std::string minimap_hidden_marks_;

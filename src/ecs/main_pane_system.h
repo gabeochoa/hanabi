@@ -6036,7 +6036,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder,
                 hanabi::test_hooks::no_older_prefetch() ||
                     !pane.anchorPending.empty(),
-                pinBottom, scrollY, viewH,
+                Settings::get().get_load_earlier_automatically(), pinBottom,
+                scrollY, viewH,
                 ledgerOriginY + led.total() + led.slack_below(),
                 wantOpenBottom))
             pane.requestLoadOlder = true;

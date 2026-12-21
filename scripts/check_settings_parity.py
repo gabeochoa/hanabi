@@ -85,6 +85,7 @@ CLASS = {
     "only_ungrouped": ("settings", "only_ungrouped"),
     "compress_runs": ("settings", "compress_runs"),
     "jump_to_latest": ("settings", "jump_latest"),
+    "load_earlier_automatically": ("settings", "load_earlier_automatically"),
     "show_minimap": ("settings", "minimap"),
     "minimap_hidden_marks": ("settings", "minimap_marks"),
     "show_reasoning": ("settings", "reasoning"),

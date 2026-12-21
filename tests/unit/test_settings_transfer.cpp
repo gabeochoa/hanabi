@@ -27,6 +27,7 @@ int main() {
     CHECK(st::is_allowed("spotlight_indexing"));
     CHECK(st::is_allowed("pane_focus_ring") && st::is_allowed("pane_ring_strength"));
     CHECK(st::is_allowed("tasks_in_companion"));
+    CHECK(st::is_allowed("load_earlier_automatically"));
     for (const char* state : {"open_tabs", "active_tab", "last_session", "last_read", "read_seq", "archived", "muted",
                               "starred", "starred_turns", "window_width", "window_height", "split_open", "split_ratio",
                               "split_panes", "split_focused_pane", "sidebar_collapsed", "export_dir",
