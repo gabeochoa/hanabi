@@ -45,6 +45,7 @@
 #ifdef HANABI_ENABLE_TLS
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 #endif
+#include "../util/no_sigpipe.h"
 #include <httplib.h>
 
 #include "../../vendor/nlohmann/json.hpp"
@@ -708,6 +709,7 @@ Result<InboxStateRead> AgentcloudClient::read_inbox_state() {
     const auto token = web_auth_.get(&auth_error);
     if (token.empty()) return Result<InboxStateRead>::failure(auth_error);
     httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_follow_location(false);
@@ -764,6 +766,7 @@ Result<InboxStateWrite> AgentcloudClient::post_inbox_patch(const std::string& se
     const auto token = web_auth_.get(&auth_error);
     if (token.empty()) return Result<InboxStateWrite>::failure(auth_error);
     httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_follow_location(false);
@@ -800,6 +803,7 @@ bool AgentcloudClient::memory_post(const std::string& body, const char* field,
         return false;
     }
     httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_follow_location(false);
@@ -882,6 +886,7 @@ Result<std::string> AgentcloudClient::fetch_person_photo(const std::string& fbid
 #ifdef HANABI_ENABLE_TLS
     const auto& cfg = web_auth_.config();
     httplib::SSLClient client(host.c_str(), 443);
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0) client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_follow_location(true);  // the signed URL 302s to the origin cache
     client.set_connection_timeout(5, 0);
@@ -2122,6 +2127,7 @@ Result<agentcloud::EventsPage> read_events_page(agentcloud::TokenCache& auth,
     if (token.empty())
         return fail({"could not mint a credential: " + auth_err, 0, false, false});
     httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_connection_timeout(5, 0);
@@ -4352,6 +4358,7 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
             return out;
         }
         httplib::Client client(("http://" + cfg.host).c_str());
+        hanabi::net::no_sigpipe(client);
         if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
             client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
         client.set_connection_timeout(5, 0);
@@ -4733,6 +4740,7 @@ Result<Client::WebReply> AgentcloudClient::web_call(const std::string& method,
     const auto token = web_auth_.get(&auth_error);
     if (token.empty()) return Result<WebReply>::failure(auth_error);
     httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_follow_location(false);
@@ -4763,6 +4771,7 @@ Result<Client::WebReply> AgentcloudClient::fetch_web_image(const std::string& pa
     std::string auth_error; const auto token = web_auth_.get(&auth_error);
     if (token.empty()) return Result<WebReply>::failure(auth_error);
     httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0) client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_follow_location(false);
     client.set_payload_max_length(16ull*1024*1024);
@@ -4794,6 +4803,7 @@ Result<bool> AgentcloudClient::set_pinned(const std::string& session_id, bool pi
     const auto token = web_auth_.get(&auth_error);
     if (token.empty()) return Result<bool>::failure(auth_error);
     httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_follow_location(false);
@@ -5668,6 +5678,7 @@ bool AgentcloudClient::artifact_get(
     std::string* media_type, std::string* file_name, std::uint64_t* total_bytes) {
     const auto& cfg = auth_.config();
     httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
     if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
         client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
     client.set_connection_timeout(5, 0);

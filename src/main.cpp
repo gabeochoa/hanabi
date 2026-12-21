@@ -36,6 +36,7 @@
 #include "settings.h"
 #include "test_hooks.h"
 #include "util/capture_clock.h"
+#include "util/no_sigpipe.h"
 #include "util/draw_budget.h"
 #include "util/autorelease.h"
 #define HANABI_PROF_DEFINE_ALLOC_COUNTERS
@@ -4336,6 +4337,9 @@ static int run_e2e(const std::string& path, int w, int h) {
 #endif  // AFTER_HOURS_ENABLE_E2E_TESTING
 
 int main(int argc, char* argv[]) {
+    // Before anything can open a socket: a peer that closes mid-write
+    // must hand the caller EPIPE, not end the process (util/no_sigpipe.h).
+    hanabi::net::ignore_sigpipe();
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     // The drag source a windowed script drags files from, in its own process
     // (resize_drive.h). Before anything else: it reads no settings and opens
