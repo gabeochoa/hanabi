@@ -5857,6 +5857,17 @@ class MockClient : public Client {
                 const char* e = std::getenv("HANABI_BIG_EDITS");
                 return e != nullptr && *e != '\0' && std::string(e) != "0";
             }();
+            // HANABI_BIG_TALL_TURN=1 makes the middle user turn a paste of
+            // 1,500 lines, the shape a person drops into a thread when they
+            // hand it a log. Off by default for the reason HANABI_BIG_EVENTS
+            // is: every perf ceiling in the tree was set against ordinary
+            // turns. The windowed scroll gate is its caller -- that turn in
+            // one label spent Sokol's whole vertex buffer and the rest of
+            // the window didn't draw.
+            const bool bigTallTurn = [] {
+                const char* e = std::getenv("HANABI_BIG_TALL_TURN");
+                return e != nullptr && *e != '\0' && std::string(e) != "0";
+            }();
             for (int k = 0; k < turns; ++k) {
                 Message u;
                 u.id = "b_u" + std::to_string(k);
@@ -5865,6 +5876,12 @@ class MockClient : public Client {
                          ": can you dig into the " +
                          (k % 2 ? "latency" : "memory") +
                          " regression and report what you find?";
+                if (bigTallTurn && k == turns / 2) {
+                    u.text = "Tall pasted turn, line by line:\n";
+                    for (int i = 0; i < 1500; ++i)
+                        u.text += "pasted line " + std::to_string(i) +
+                                  " with enough ordinary words to fill a row\n";
+                }
                 u.created_at = base + k * 4000;
                 s.messages.push_back(std::move(u));
 

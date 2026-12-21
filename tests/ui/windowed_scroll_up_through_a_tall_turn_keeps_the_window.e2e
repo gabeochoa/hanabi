@@ -1,0 +1,84 @@
+# Scrolling up through a very tall turn in a split, in the real window,
+# all the way to the top -- and the whole window still on screen at the end.
+#
+# A turn of 1,500 pasted lines used to be one wrapped label. The renderer
+# culls entities rather than lines, so that label drew every glyph it held
+# the moment it touched the transcript's clip, spent Sokol's whole
+# 262,144-vertex frame inside the left pane, and Sokol dropped the rest in
+# silence. Tab bars, headers and composer docks vanished from both panes
+# and the right pane went blank, while every widget still reported itself
+# painted. Nothing here trusts geometry for that reason: the checks read
+# the presented drawable's pixels and the frame's draw counts
+# (expect_presented), before the scroll, inside the tall turn, and at the
+# top. The strip between the panes has to stay flat throughout, which is
+# what an unclipped transcript child would paint over.
+#
+# The backdrop is off on purpose. A moving field would give a rect the
+# chrome never reached enough variation to look painted.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","background":"off","visual_migration":1}
+# env: HANABI_E2E_WINDOWED=1 HANABI_BIG_TRANSCRIPT=1 HANABI_BIG_EVENTS=1 HANABI_BIG_TURNS=40 HANABI_BIG_TALL_TURN=1 HANABI_OPEN=rbig HANABI_SPLIT=t2
+
+presented_begin
+require_thread rbig
+require_thread t2
+wait_frames 40
+expect_presented start tab_strip tab_strip_2 pane_header_0 pane_header_1 composer_bar composer_bar_other transcript_scroll transcript_scroll_2
+expect_presented_flat_between transcript_scroll transcript_scroll_2
+
+# Up through the ordinary turns first, then into the tall one. Each wheel
+# step gets time to settle, the way a person's scrolling does, and the
+# ledger and load-older anchoring run for real on every frame of it.
+mouse_move 400 400
+wait_frames 5
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+
+# Inside the tall turn: this is where the window used to empty out.
+expect_presented inside-tall-turn tab_strip tab_strip_2 pane_header_0 pane_header_1 composer_bar composer_bar_other transcript_scroll transcript_scroll_2
+expect_presented_flat_between transcript_scroll transcript_scroll_2
+
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+expect_presented still-inside tab_strip tab_strip_2 pane_header_0 pane_header_1 composer_bar composer_bar_other transcript_scroll transcript_scroll_2
+expect_presented_flat_between transcript_scroll transcript_scroll_2
+
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+scroll_wheel 0 200
+wait_frames 40
+# The top, named rather than assumed.
+expect_text "Follow-up question #0:"
+expect_presented top tab_strip tab_strip_2 pane_header_0 pane_header_1 composer_bar composer_bar_other transcript_scroll transcript_scroll_2
+expect_presented_flat_between transcript_scroll transcript_scroll_2
+wait_frames 30
+expect_text "Follow-up question #0:"
+expect_presented settled tab_strip tab_strip_2 pane_header_0 pane_header_1 composer_bar composer_bar_other transcript_scroll transcript_scroll_2

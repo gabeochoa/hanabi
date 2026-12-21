@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <string>
 #include <vector>
 
 // A LIVE window resize, driven from inside the process.
@@ -83,6 +85,26 @@ bool finished();
 void presented_probe_install();
 // Milliseconds since the probe went in, one entry per drawable shown.
 std::vector<double> presented_ms();
+
+// The last drawable's pixels, for the windowed gate. External capture
+// isn't always available on the gate machine, and geometry can't say
+// whether a frame actually reached the screen -- Sokol drops the rest
+// of an overrun frame while every widget still reports itself painted.
+// This blits the real CAMetalDrawable the presented probe last saw into
+// shared memory, the same route the live-resize captures take. The
+// scripted commands gate it to the offline mock in a real window.
+void drawable_pixels_install();
+struct DrawablePixels {
+    int w = 0, h = 0;
+    std::vector<std::uint8_t> rgba;  // w*h*4, top row first
+};
+// The blit can't run inside a frame: Sokol's pass is open on the same
+// queue and waiting on our command buffer deadlocks against it. So a
+// script asks, the frame loop services the ask right after it presents,
+// and the script reads the answer on a later frame.
+void request_drawable_pixels();
+void service_drawable_pixels();
+bool take_drawable_pixels(DrawablePixels& out, std::string& why);
 
 }  // namespace hanabi::resize_drive
 

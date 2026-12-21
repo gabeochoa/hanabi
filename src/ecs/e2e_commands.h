@@ -92,6 +92,7 @@
 #include "ui_clock.h"
 #include "../resize_drive.h"
 #include "../util/prof.h"
+#include "../util/draw_budget.h"
 #include "../test_hooks.h"
 #include "../api/mock_journal.h"
 #include <afterhours/src/plugins/e2e_testing/platform_test_input.h>
@@ -2499,6 +2500,196 @@ struct HandleCaptureReceiptCommand
             std::round(sw * k), std::round(sh * k), fill.c_str(), vp.dest.x, vp.dest.y,
             vp.dest.width, vp.dest.height, vp.scale);
         std::fflush(stdout);
+        cmd.consume();
+    }
+};
+
+// presented_begin / expect_presented <label> <name>... /
+// expect_presented_flat_between <left> <right>: what the real drawable
+// holds, not what the app built.
+//
+// Sokol drops the rest of a frame that overruns its vertex buffer, and
+// every widget still reports itself painted, so a window can lose its tab
+// bars, headers, composer docks and a whole sibling pane while geometry
+// and text assertions stay green. These read the presented pixels back:
+// each named rect has to carry real ink -- pixels well away from the
+// rect's dominant colour, which a flat ground the chrome never reached
+// doesn't have -- the strip between two panes has to stay flat, which is
+// what an unclipped transcript child would paint over, and no frame
+// since presented_begin may have overrun Sokol at all. Same gate as
+// capture_receipt: the offline mock, in a real window.
+struct HandlePresentedCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    static const afterhours::Entity* painted(const std::string& name) {
+        const afterhours::Entity* found = nullptr;
+        for (const auto& e :
+             afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
+            if (!e || !e->has<afterhours::ui::UIComponent>() ||
+                !e->has<afterhours::ui::UIComponentDebug>())
+                continue;
+            if (e->get<afterhours::ui::UIComponentDebug>().name() != name) continue;
+            if (!e->get<afterhours::ui::UIComponent>().was_rendered_to_screen) continue;
+            found = e.get();
+        }
+        return found;
+    }
+    // Ink in a content-space rect: pixels whose colour sits well away
+    // from the rect's dominant one, and how many pixels there were.
+    static std::pair<std::size_t, std::size_t> ink(
+        const hanabi::resize_drive::DrawablePixels& px, double x, double y,
+        double w, double h, double scale) {
+        const int x0 = std::max(0, static_cast<int>(std::round(x * scale)));
+        const int y0 = std::max(0, static_cast<int>(std::round(y * scale)));
+        const int x1 = std::min(px.w, static_cast<int>(std::round((x + w) * scale)));
+        const int y1 = std::min(px.h, static_cast<int>(std::round((y + h) * scale)));
+        if (x1 <= x0 || y1 <= y0) return {0, 0};
+        std::unordered_map<std::uint32_t, std::size_t> seen;
+        std::uint32_t dominant = 0;
+        std::size_t best = 0, total = 0;
+        for (int yy = y0; yy < y1; ++yy)
+            for (int xx = x0; xx < x1; ++xx) {
+                const std::size_t at = (static_cast<std::size_t>(yy) * px.w + xx) * 4;
+                const std::uint32_t c = (std::uint32_t(px.rgba[at]) << 16) |
+                                        (std::uint32_t(px.rgba[at + 1]) << 8) |
+                                        px.rgba[at + 2];
+                if (++seen[c] > best) { best = seen[c]; dominant = c; }
+                ++total;
+            }
+        const int dr = int(dominant >> 16 & 255), dg = int(dominant >> 8 & 255),
+                  db = int(dominant & 255);
+        std::size_t inked = 0;
+        for (int yy = y0; yy < y1; ++yy)
+            for (int xx = x0; xx < x1; ++xx) {
+                const std::size_t at = (static_cast<std::size_t>(yy) * px.w + xx) * 4;
+                const int d = std::abs(int(px.rgba[at]) - dr) +
+                              std::abs(int(px.rgba[at + 1]) - dg) +
+                              std::abs(int(px.rgba[at + 2]) - db);
+                if (d > 60) ++inked;
+            }
+        return {inked, total};
+    }
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        const bool begin = cmd.is("presented_begin");
+        const bool expect = cmd.is("expect_presented");
+        const bool flat = cmd.is("expect_presented_flat_between");
+        if (!begin && !expect && !flat) return;
+        const ecs::AppComponent* app = app_component();
+        const std::string backend = app ? app->backend_label : std::string("none");
+        if (backend != "mock") {
+            cmd.fail(std::format("the presented commands refuse a '{}' backend: "
+                                 "drawable pixels may only be read from the offline mock",
+                                 backend));
+            return;
+        }
+        if (!hanabi_native_has_window()) {
+            cmd.fail("the presented commands need a real window: this run is headless");
+            return;
+        }
+        if (begin) {
+            hanabi::resize_drive::drawable_pixels_install();
+            hanabi::draw_budget::reset();
+            cmd.consume();
+            return;
+        }
+        hanabi::resize_drive::DrawablePixels px;
+        std::string why;
+        if (!hanabi::resize_drive::take_drawable_pixels(px, why)) {
+            if (!why.empty()) {
+                cmd.fail(std::format("expect_presented: {}", why));
+                return;
+            }
+            if (cmd.frames_alive <= 1)
+                hanabi::resize_drive::request_drawable_pixels();
+            if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+            cmd.fail("expect_presented: the frame loop never serviced the pixel read");
+            return;
+        }
+        float cw = 0, ch = 0;
+        hanabi_native_content_size(&cw, &ch);
+        if (cw <= 0 || ch <= 0) { cmd.fail("expect_presented: no content size"); return; }
+        const double scale = px.w / static_cast<double>(cw);
+        const auto& budget = hanabi::draw_budget::counts();
+        if (flat) {
+            if (!cmd.has_args(2)) {
+                cmd.fail("expect_presented_flat_between requires <left> <right>");
+                return;
+            }
+            const auto* a = painted(cmd.arg(0));
+            const auto* b = painted(cmd.arg(1));
+            if (a == nullptr || b == nullptr) {
+                if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+                cmd.fail(std::format("expect_presented_flat_between: '{}' or '{}' wasn't painted",
+                                     cmd.arg(0), cmd.arg(1)));
+                return;
+            }
+            const auto ra = a->get<afterhours::ui::UIComponent>().rect();
+            const auto rb = b->get<afterhours::ui::UIComponent>().rect();
+            const double x = ra.x + ra.width, w = rb.x - x;
+            const double y = std::max(ra.y, rb.y);
+            const double h = std::min(ra.y + ra.height, rb.y + rb.height) - y;
+            if (w <= 0 || h <= 0) {
+                cmd.fail(std::format("expect_presented_flat_between: no strip between '{}' and '{}'",
+                                     cmd.arg(0), cmd.arg(1)));
+                return;
+            }
+            const auto [inked, total] = ink(px, x, y, w, h, scale);
+            std::printf("[presented] flat_between %s %s strip=%.1f,%.1f,%.1fx%.1f ink=%zu/%zu\n",
+                        cmd.arg(0).c_str(), cmd.arg(1).c_str(), x, y, w, h, inked, total);
+            std::fflush(stdout);
+            // The divider's own grip lives here, so this isn't zero. A
+            // transcript child that escaped its clip would paint most of it.
+            if (total == 0 || inked * 10 > total) {
+                cmd.fail(std::format("expect_presented_flat_between {} {}: {}/{} pixels carry ink "
+                                     "-- something painted over the strip between the panes",
+                                     cmd.arg(0), cmd.arg(1), inked, total));
+                return;
+            }
+            cmd.consume();
+            return;
+        }
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_presented requires <label> <name>...");
+            return;
+        }
+        std::string line = std::format(
+            "[presented] {} drawable={}x{} scale={:.2f} frames={} overflow={} "
+            "max_vertices={} max_commands={}",
+            cmd.arg(0), px.w, px.h, scale, budget.frames, budget.overflow_frames,
+            budget.max_vertices, budget.max_commands);
+        std::string bad;
+        for (std::size_t i = 1; i < cmd.args.size(); ++i) {
+            const auto* e = painted(cmd.arg(i));
+            if (e == nullptr) {
+                bad = std::format("'{}' wasn't painted", cmd.arg(i));
+                break;
+            }
+            const auto r = e->get<afterhours::ui::UIComponent>().rect();
+            const auto [inked, total] = ink(px, r.x, r.y, r.width, r.height, scale);
+            line += std::format(" {}={}/{}", cmd.arg(i), inked, total);
+            if (total == 0 || inked < 150) {
+                bad = std::format("'{}' holds {}/{} ink pixels in the drawable -- "
+                                  "the frame built it and the screen never got it",
+                                  cmd.arg(i), inked, total);
+                break;
+            }
+        }
+        std::printf("%s\n", line.c_str());
+        std::fflush(stdout);
+        if (budget.overflow_frames > 0) {
+            cmd.fail(std::format("expect_presented {}: {} of {} frames overran Sokol "
+                                 "(max {} vertices, {} commands); the rest of those "
+                                 "frames didn't draw",
+                                 cmd.arg(0), budget.overflow_frames, budget.frames,
+                                 budget.max_vertices, budget.max_commands));
+            return;
+        }
+        if (!bad.empty()) {
+            cmd.fail(std::format("expect_presented {}: {}", cmd.arg(0), bad));
+            return;
+        }
         cmd.consume();
     }
 };
@@ -6732,6 +6923,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleWindowedSmokeCommand>());
     sm.register_update_system(std::make_unique<HandleCaptureReceiptCommand>());
     sm.register_update_system(std::make_unique<HandleCaptureMarkerCommand>());
+    sm.register_update_system(std::make_unique<HandlePresentedCommand>());
     sm.register_update_system(std::make_unique<HandleNativeMenuInjectCommand>());
     sm.register_update_system(std::make_unique<HandleNativeMenuWalkCommand>());
     sm.register_update_system(std::make_unique<HandleSnoozePromptInjectCommand>());

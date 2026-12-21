@@ -1874,6 +1874,7 @@ static void app_frame_body() {
     metal_live_resize_frame_capture();
     afterhours::graphics::end_drawing();
     metal_live_resize_frame_end();
+    hanabi::resize_drive::service_drawable_pixels();
     hanabi::click_sweep::frame_end();
     hanabi::resize_drive::phase(2);
     // The windowed loop is a profiled path too (HANABI_PROF=1, dumped when
