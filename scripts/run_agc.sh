@@ -49,7 +49,7 @@ if [ -n "$SETTINGS_FILE" ]; then
     export HANABI_BACKEND_ENDPOINT="$ENDPOINT"
     export HANABI_TOKEN_FILE=/dev/null
     echo "==> backend: live socket (.settings.json; no mock fallback)"
-    exec ./output/hanabi.exe "$@"
+    exec "${HANABI_EXE:-./output/dev/hanabi.exe}" "$@"
 fi
 
 missing=""
@@ -229,4 +229,4 @@ export HANABI_TOKEN_FILE=/dev/null
 # No value is printed. The host is somebody's deployment, and a terminal
 # is where screenshots come from.
 echo "==> backend: live socket (HANABI_AC_* configured; no mock fallback)"
-exec ./output/hanabi.exe "$@"
+exec "${HANABI_EXE:-./output/dev/hanabi.exe}" "$@"

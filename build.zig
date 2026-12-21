@@ -556,7 +556,13 @@ pub fn build(b: *std.Build) void {
     // of the fault, and -O0 makes the harness too slow to fuzz with. An
     // explicit -Dopt still wins, because somebody asking for -O2 reports is
     // asking what the shipped optimisation does.
-    const opt = b.option(u8, "opt", "App optimisation level (0-3; default 2, or 1 under -Dsanitize=true)") orelse (if (sanitize) @as(u8, 1) else @as(u8, 2));
+    const opt_option = b.option(u8, "opt", "App optimisation level (0-3). With none given the installed app is -O2 and the interactive dev app is -O0; under -Dsanitize=true both are -O1. An explicit level applies to both, and the gates then refuse anything that isn't their -O2 (or sanitized) binary");
+    const opt = opt_option orelse (if (sanitize) @as(u8, 1) else @as(u8, 2));
+    // What `run`, `run-mock` and `agc` build. Nobody launching the app to
+    // look at an edit is measuring it, so they don't pay the optimizer
+    // unless they say so (`make agc OPT=2`). Sanitized stays -O1 for the
+    // reason above: -O0 under ASan is too slow to fuzz or soak with.
+    const dev_opt = opt_option orelse (if (sanitize) @as(u8, 1) else @as(u8, 0));
     const openssl_prefix = detectOpenSsl(b);
     const tls = b.option(bool, "tls", "Link OpenSSL for https backends (default: on when `brew --prefix openssl@3` resolves)") orelse (openssl_prefix != null);
     // `zig build` reports a C translation unit's diagnostics only when it
@@ -682,35 +688,48 @@ pub fn build(b: *std.Build) void {
     uitest_build.dependOn(&resources.step);
 
     // ---- the development build ----------------------------------------------
-    // `zig build dev` is the same app at -O0, and `zig build dev-uitest` the
-    // same harness, both landing at the paths every script already reads.
+    // `zig build dev` is the app at -O0, `zig build dev-uitest` the harness
+    // the same way, and `run` / `run-mock` / `agc` below launch the dev app.
+    // They land under output/dev/, NOT at the paths every gate script reads.
     //
-    // The default build stays -O2 on purpose. The perf gates, the screenshot
-    // baselines and the latency sweep all measure or photograph the installed
-    // binary, and docs/SANITIZERS.md records what -O0 does to the harness: an
-    // unoptimised frame isn't the frame anybody ships, so quietly making it
-    // the default would trade a compile somebody waits for against numbers
-    // everybody trusts. But a person editing a padding constant and looking
-    // at the result isn't measuring anything, and they were paying the
-    // optimizer for it -- three quarters of a system unit's compile is the
-    // LLVM backend, and most of that is the inliner working through a
-    // header-only UI layer called from inside other inline functions.
+    // That separation is the whole safety story, so it's worth being precise
+    // about which accidents it closes and which one needs a second lock.
+    // The perf gates, the screenshot baselines and the latency sweep measure
+    // or photograph output/hanabi.exe and output/hanabi_uitest.exe, and an
+    // unoptimised frame isn't the frame anybody ships. While dev and -O2
+    // shared those paths, a gate reached through zig was still honest --
+    // measured: zig notices the installed file changed under it and
+    // reinstalls the -O2 binary from cache -- but a gate script run directly
+    // (`bash scripts/measure_launch.sh`, which is how the docs spell several
+    // of them) measured whatever the last build happened to leave there.
+    // With dev in its own directory that script either finds the -O2 binary
+    // or refuses because there isn't one yet; it can no longer find a dev
+    // binary wearing the optimised name. The basename stays hanabi.exe on
+    // purpose: resources resolve beside the executable, and the resize
+    // driver finds the app's frame by that name.
     //
-    // -Dopt=0 already existed and wasn't this. It restates the whole graph,
-    // tests included, and it implies full DWARF, because somebody asking for
-    // an unoptimised app that way usually means to sit in it with a debugger.
-    // These steps keep line tables instead: a crash still names its file and
-    // line, and the build doesn't write types and variables nobody asked for.
-    // Nothing here weakens a gate, either. The gates depend on the install
-    // and uitest-build steps, so a gate run after a dev build reinstalls the
-    // optimised binary rather than measuring the one that happened to be
-    // sitting in output/.
-    const dev_debug: []const u8 = if (sanitize) "-g" else "-gline-tables-only";
-    const dev_step = b.step("dev", "Build output/hanabi.exe unoptimised, for editing and looking (the gates still build and measure -O2)");
+    // The remaining hole is an explicit `-Dopt=0`, which really does install
+    // an unoptimised app at the optimised path because somebody asked for a
+    // debugger build. Gates therefore don't trust the path either: they
+    // depend on scripts/check_build_mode.py reading the mode stamped into
+    // the binary (build_stamp.cpp), and they refuse anything that isn't -O2,
+    // or sanitized when the whole build is. The perf test executables and
+    // bench_catalog never had the hole -- makeTest states -O2 for the perf
+    // kind outright -- but they measure alongside the app, so the app beside
+    // them is checked too.
+    //
+    // Dev keeps line tables rather than full DWARF: a crash still names its
+    // file and line, and the build doesn't write types and variables nobody
+    // asked for. `-Dfull-debug=true` (or an explicit `-Dopt=0` install) is
+    // the debugger build.
+    const dev_opt_flag = b.fmt("-O{d}", .{dev_opt});
+    const dev_debug: []const u8 = if (sanitize or full_debug) "-g" else "-gline-tables-only";
+    const dev_resources = b.addInstallDirectory(.{ .source_dir = b.path("resources"), .install_dir = .prefix, .install_subdir = "dev/resources" });
+    const dev_step = b.step("dev", "Build output/dev/hanabi.exe unoptimised, for editing and looking (the gates still build and measure -O2 in output/)");
     {
         const dev_app = makeApp(b, .{
             .name = "hanabi",
-            .opt_flag = "-O0",
+            .opt_flag = dev_opt_flag,
             .tls = if (tls) openssl_prefix else null,
             .e2e = false,
             .werror = werror,
@@ -719,14 +738,14 @@ pub fn build(b: *std.Build) void {
             .branding_dir = branding_dir,
             .stamp_define = stamp_define,
         });
-        dev_step.dependOn(&b.addInstallFileWithDir(dev_app, .prefix, "hanabi.exe").step);
-        dev_step.dependOn(&resources.step);
+        dev_step.dependOn(&b.addInstallFileWithDir(dev_app, .{ .custom = "dev" }, "hanabi.exe").step);
+        dev_step.dependOn(&dev_resources.step);
     }
-    const dev_uitest_step = b.step("dev-uitest", "Build output/hanabi_uitest.exe unoptimised, for running a few scripts while editing (the suite still builds -O2)");
+    const dev_uitest_step = b.step("dev-uitest", "Build output/dev/hanabi_uitest.exe unoptimised, for running a few scripts while editing (HANABI_UI_EXE=output/dev/hanabi_uitest.exe; the suite still builds -O2)");
     {
         const dev_uitest = makeApp(b, .{
             .name = "hanabi_uitest",
-            .opt_flag = "-O0",
+            .opt_flag = dev_opt_flag,
             .tls = if (tls) openssl_prefix else null,
             .e2e = true,
             .werror = werror,
@@ -735,15 +754,18 @@ pub fn build(b: *std.Build) void {
             .branding_dir = branding_dir,
             .stamp_define = stamp_define,
         });
-        dev_uitest_step.dependOn(&b.addInstallFileWithDir(dev_uitest, .prefix, "hanabi_uitest.exe").step);
-        dev_uitest_step.dependOn(&resources.step);
+        dev_uitest_step.dependOn(&b.addInstallFileWithDir(dev_uitest, .{ .custom = "dev" }, "hanabi_uitest.exe").step);
+        dev_uitest_step.dependOn(&dev_resources.step);
     }
 
     // ---- run -----------------------------------------------------------------
-    const run = b.step("run", "Build, then run the app (.settings.json, then .env; the mock without either)");
-    run.dependOn(&command(b, &.{ "bash", "scripts/run_app.sh" }, b.getInstallStep()).step);
-    const run_mock = b.step("run-mock", "Build, then run the app against the offline mock backend");
-    const rm = command(b, &.{"output/hanabi.exe"}, b.getInstallStep());
+    // Interactive launches build the dev app, never the install step.
+    // `make run OPT=2` / `make agc OPT=2` is the escape hatch when the thing
+    // being looked at is speed itself.
+    const run = b.step("run", "Build the dev app, then run it (.settings.json, then .env; the mock without either)");
+    run.dependOn(&command(b, &.{ "bash", "scripts/run_app.sh" }, dev_step).step);
+    const run_mock = b.step("run-mock", "Build the dev app, then run it against the offline mock backend");
+    const rm = command(b, &.{"output/dev/hanabi.exe"}, dev_step);
     rm.setEnvironmentVariable("HANABI_BACKEND", "mock");
     run_mock.dependOn(&rm.step);
     // The live review run, and the one step here that refuses rather than
@@ -759,9 +781,9 @@ pub fn build(b: *std.Build) void {
     // graph fails on it as early as a graph can, but the compiles are
     // shared with every other step, so `make agc` runs the same check
     // before it hands over to zig at all.
-    const agc = b.step("agc", "Build, then run the app against the live socket backend from .settings.json or the HANABI_AC_* environment (refuses rather than falling back to the mock)");
+    const agc = b.step("agc", "Build the dev app, then run it against the live socket backend from .settings.json or the HANABI_AC_* environment (refuses rather than falling back to the mock)");
     const agc_check = command(b, &.{ "bash", "scripts/run_agc.sh", "--check" }, null);
-    const agc_run = command(b, &.{ "bash", "scripts/run_agc.sh" }, b.getInstallStep());
+    const agc_run = command(b, &.{ "bash", "scripts/run_agc.sh" }, dev_step);
     agc_run.step.dependOn(&agc_check.step);
     agc.dependOn(&agc_run.step);
 
@@ -827,8 +849,16 @@ pub fn build(b: *std.Build) void {
     // machine, and two at once would measure each other). The two roles are
     // two Run instances of the same recipe: chaining the top-level steps
     // themselves would make `zig build uitest` run everything before it.
-    const need_app = b.getInstallStep();
-    const need_ui = uitest_build;
+    // A gate needs the checked binary, not merely an installed one. The
+    // checker reads the mode build_stamp.cpp stamps in, so `-Dopt=0` (or a
+    // dev binary copied over the optimised path by hand) stops the gate with
+    // the mode named instead of producing numbers about the wrong program.
+    // Sanitized builds are the one deliberate exception: the fuzz and the
+    // interactive soak exist to run that binary, and the checker then
+    // requires the sanitizers rather than waving through whatever is there.
+    const gate_mode: []const u8 = if (sanitize) "sanitized" else "optimized";
+    const need_app = &command(b, &.{ "/usr/bin/python3", "scripts/check_build_mode.py", gate_mode, "output/hanabi.exe" }, b.getInstallStep()).step;
+    const need_ui = &command(b, &.{ "/usr/bin/python3", "scripts/check_build_mode.py", gate_mode, "output/hanabi_uitest.exe" }, uitest_build).step;
     const R = Recipe;
     const gates = [_]R{
         .{ .name = "uitest", .desc = "Run the scripted-UI suite (tests/ui/*.e2e) against output/hanabi_uitest.exe", .cmds = &.{&.{ "bash", "scripts/run_ui_tests.sh" }}, .after = need_ui },
@@ -897,7 +927,14 @@ pub fn build(b: *std.Build) void {
     catalog_bench.dependOn(&command(b, &.{ "bash", "scripts/bench_catalog.sh" }, installed.get("bench_catalog").?).step);
     const ac_local_recipe = R{ .name = "test-agentcloud-local", .desc = "Round-trip against the local mock orchestrator (test_agentcloud_local)", .cmds = &.{&.{ "bash", "scripts/test_agentcloud_local.sh" }}, .after = installed.get("test_agentcloud_local").? };
     _ = gateStep(b, ac_local_recipe);
-    _ = gateStep(b, .{ .name = "latency-gate", .desc = "test_latency, then the latency sweep", .cmds = &.{ &.{"output/tests/test_latency"}, &.{ "bash", "scripts/latency_delay_sweep.sh" } }, .after = installed.get("test_latency").?, .in_test = false });
+    // The latency sweep drives output/hanabi_uitest.exe through the UI
+    // runner, but this step used to depend only on test_latency -- so it
+    // measured whatever harness happened to be sitting in output/, stale or
+    // unoptimised, without building one. It waits for the checked harness
+    // now, and for the test beside it.
+    const latency_ready = command(b, &.{ "/usr/bin/python3", "scripts/check_build_mode.py", gate_mode, "output/hanabi_uitest.exe" }, uitest_build);
+    latency_ready.step.dependOn(installed.get("test_latency").?);
+    _ = gateStep(b, .{ .name = "latency-gate", .desc = "test_latency, then the latency sweep against the checked harness", .cmds = &.{ &.{"output/tests/test_latency"}, &.{ "bash", "scripts/latency_delay_sweep.sh" } }, .after = &latency_ready.step, .in_test = false });
     _ = gateStep(b, .{ .name = "test-real", .desc = "Read-only smoke against the real backend (needs -Dtls=true and .env)", .cmds = &.{&.{"output/tests/test_real"}}, .after = installed.get("test_real").?, .in_test = false });
     _ = gateStep(b, .{ .name = "test-agentcloud-real", .desc = "Live agentcloud round-trip (needs .env)", .cmds = &.{&.{ "bash", "scripts/run_with_env.sh", "output/tests/test_agentcloud_real" }}, .after = installed.get("test_agentcloud_real").?, .in_test = false });
 
@@ -1232,6 +1269,11 @@ fn makeApp(b: *std.Build, opts: AppOpts) std.Build.LazyPath {
         var f = std.ArrayList([]const u8).empty;
         f.appendSlice(b.allocator, flags) catch @panic("oom");
         f.append(b.allocator, opts.stamp_define) catch @panic("oom");
+        // The mode, in the same small unit and for the same reason: a gate
+        // can read what this binary is without running it, and saying so
+        // costs one three-line recompile rather than re-keying the tree.
+        f.append(b.allocator, b.fmt("-DHANABI_BUILD_OPT_VALUE={s}", .{opts.opt_flag[2..]})) catch @panic("oom");
+        f.append(b.allocator, b.fmt("-DHANABI_BUILD_SANITIZE_VALUE={d}", .{@intFromBool(opts.sanitize)})) catch @panic("oom");
         for (app_stamp_source) |src| objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, .by_extension, null)) catch @panic("oom");
     }
     return linkExecutable(b, b.fmt("{s}.exe", .{opts.name}), objects.items, appLinkFlags(b, opts.tls, opts.sanitize));

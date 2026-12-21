@@ -5,9 +5,29 @@
 #ifndef HANABI_BUILD_STAMP_VALUE
 #define HANABI_BUILD_STAMP_VALUE "unknown"
 #endif
+#ifndef HANABI_BUILD_OPT_VALUE
+#define HANABI_BUILD_OPT_VALUE 2
+#endif
+#ifndef HANABI_BUILD_SANITIZE_VALUE
+#define HANABI_BUILD_SANITIZE_VALUE 0
+#endif
+
+#define HANABI_STRINGIFY_INNER(x) #x
+#define HANABI_STRINGIFY(x) HANABI_STRINGIFY_INNER(x)
 
 namespace hanabi {
 const char* build_stamp() { return HANABI_BUILD_STAMP_VALUE; }
+
+const char* build_mode() {
+    return "hanabi-build-mode=opt=" HANABI_STRINGIFY(HANABI_BUILD_OPT_VALUE)
+           ";sanitize=" HANABI_STRINGIFY(HANABI_BUILD_SANITIZE_VALUE) ";";
+}
+
+std::string build_mode_display() {
+    std::string out = "-O" HANABI_STRINGIFY(HANABI_BUILD_OPT_VALUE);
+    if (HANABI_BUILD_SANITIZE_VALUE) out += ", sanitized";
+    return out;
+}
 
 std::string display_version() {
     const std::string stamp = HANABI_BUILD_STAMP_VALUE;
