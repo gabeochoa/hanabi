@@ -7328,7 +7328,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static float attachment_chip_w(const api::Attachment& att, float contentW) {
         const float name = std::min(
             180.0f, std::ceil(theme::text_px(att.name, theme::type::SM)) +
-                        afterhours::ui::kTextInset);
+                        2.0f * afterhours::ui::kTextInset);
         return std::clamp(64.0f + name, 0.0f,
                           std::max(0.0f, contentW - 8.0f));
     }

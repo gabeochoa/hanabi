@@ -4266,7 +4266,11 @@ class MockClient : public Client {
             // the reference screenshots show -- nodes, a long model with
             // its effort, skills, files and a plan competing for one line.
             // The plan and the token count keep their own knobs.
-            if (std::getenv("HANABI_COMPOSER_DEMO") != nullptr) {
+            if (const char* composer = std::getenv("HANABI_COMPOSER_DEMO");
+                composer != nullptr) {
+                // "running" photographs Stop in the send slot.
+                if (std::string(composer) == "running")
+                    s.summary.state = ThreadState::Running;
                 s.attached_nodes = {"devvm-aspen", "boulder-mac"};
                 s.summary.attached_nodes = s.attached_nodes;
                 s.model.requested = "gpt-5.6-sol";
