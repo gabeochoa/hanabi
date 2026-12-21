@@ -1599,6 +1599,14 @@ std::optional<std::string> SidebarSystem::run_simple_menu(
 }
 
 void SidebarSystem::select_panel(AppComponent& app, const std::string& id) {
+    if (id == "artifacts") {
+        // A pane, not a carve: the library opens and the sidebar selection
+        // stays exactly where it was.
+        app.requestOpenTab = model::surface_tab_id(model::Surface::Artifacts);
+        app.requestOpenTabKeep = true;
+        app.view = SmartView::Chat;
+        return;
+    }
     if (id == "spaces") {
         // A board, not a carve: the pane opens and the sidebar selection
         // stays exactly where it was.

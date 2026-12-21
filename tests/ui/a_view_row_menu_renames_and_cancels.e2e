@@ -10,7 +10,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark","saved_views":[{"id":"home","name":"Home","built_in":true},{"id":"settings","name":"Settings","built_in":true},{"id":"blocked","name":"Blocked","built_in":true},{"id":"review","name":"Review","built_in":true},{"id":"pinned","name":"Pinned","built_in":true},{"id":"archived","name":"Archived","built_in":true},{"id":"v-1","name":"Backfills","glyph":"sliders","scope":"catalog","attention":"any","query":"backfill","built_in":false}]}
 require_thread t6
 wait_frames 16
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" -
 
 # Home is lit, and the view lives in the dropdown rather than the column.
 expect_no_text "Backfills"
@@ -34,7 +34,7 @@ expect_input_text view_editor_name "Backfills"
 click_ui view_editor_cancel
 wait_frames 8
 expect_no_text "Edit view"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" -
 
 # A real name is stored, trimmed, and the dropdown reads it.
 click_ui sb_saved_views
@@ -49,13 +49,13 @@ click_ui view_editor_save
 wait_frames 12
 expect_no_text "Edit view"
 expect_text "SKU work"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" -
 
 # It is on disk: read the settings back the way a restart does.
 reload_settings
 wait_frames 12
 expect_text "SKU work"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" -
 
 # A locked panel offers Hide and moves, never Rename.
 right_click_text "Blocked" under=sidebar
@@ -80,4 +80,4 @@ click_ui view_editor_save
 wait_frames 8
 expect_text "That name cannot be used."
 expect_text "Edit view"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=SKU work,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" -

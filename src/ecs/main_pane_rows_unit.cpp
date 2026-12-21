@@ -52,6 +52,8 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             render_space_pane(ctx, parent, app, pane.selectedId, paneW, paneH);
         else if (surface == model::Surface::Nodes)
             render_nodes_pane(ctx, parent, app, pane_index(app, pane), paneW, paneH);
+        else if (surface == model::Surface::Artifacts)
+            render_artifacts_pane(ctx, parent, app, paneW, paneH);
         else if (surface == model::Surface::Subagents)
             render_roster_pane(ctx, parent, app, pane.selectedId,
                                pane_index(app, pane), paneW, paneH);

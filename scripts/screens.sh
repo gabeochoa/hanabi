@@ -765,6 +765,10 @@ capture_sized 172_messages_work_light "1024 x 2417" "$MSG_WORK_LIGHT" HANABI_WIN
 capture 173_element_marks_dark "$NOTABS_DARK" HANABI_ELEMENTS_TREE=icons HANABI_OPEN=relementtree
 capture 174_durable_attachments_dark "$NOTABS_DARK" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rattach
 
+# The Artifacts library over an open conversation's spread, both themes.
+capture 175_artifacts_library_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=library HANABI_OPEN=t1 HANABI_VIEW=artifacts
+capture 176_artifacts_library_light "$ART_LIGHT" HANABI_ARTIFACT_DEMO=library HANABI_OPEN=t1 HANABI_VIEW=artifacts
+
 listing && exit 0
 
 echo

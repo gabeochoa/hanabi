@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "../api/types.h"
+#include "../ecs/surface_tabs.h"
 #include "../ecs/thread_model.h"
 #include "../util/format.h"
 
@@ -101,13 +102,15 @@ inline constexpr std::string_view kPinnedId = "pinned";
 inline constexpr std::string_view kArchivedId = "archived";
 inline constexpr std::string_view kSnoozedId = "snoozed";
 inline constexpr std::string_view kAutomationsId = "automations";
+inline constexpr std::string_view kArtifactsId = "artifacts";
 inline constexpr std::string_view kSpacesId = "spaces";
 
 // The panel registry, in the reference's declaration order, limited to the
-// surfaces this client actually has. Artifacts, Calendar, Birdwatch and
-// chat aren't rows here: there's no pane behind them yet, and a row that
-// opens a placeholder lies about what the app can do. Spaces opens its
-// board and draws only while the Spaces list holds one; Automations still
+// surfaces this client actually has. Calendar, Birdwatch and chat aren't
+// rows here: there's no pane behind them yet, and a row that opens a
+// placeholder lies about what the app can do. Artifacts opens its library
+// and Spaces its board, which draws only while the Spaces list holds one;
+// Automations still
 // carves the catalog's automation-born roots, because that board's wire
 // isn't something this client can read yet.
 inline const std::vector<SavedView>& built_ins() {
@@ -119,7 +122,8 @@ inline const std::vector<SavedView>& built_ins() {
         v.attention = attention; v.builtIn = true; v.defaultPanel = panel;
         return v;
     };
-    static const std::vector<SavedView> defs = {
+    static const std::vector<SavedView> defs = [&] {
+        std::vector<SavedView> defs = {
         make(kHomeId, "Home", "house", Scope::Catalog, Attention::Any, true),
         make(kSettingsId, "Settings", "settings", Scope::Settings, Attention::Any, false),
         make(kBlockedId, "Blocked", "hand", Scope::Catalog, Attention::Blocked, true),
@@ -128,8 +132,15 @@ inline const std::vector<SavedView>& built_ins() {
         make(kArchivedId, "Archived", "archive", Scope::Archived, Attention::Any, true),
         make(kSnoozedId, "Snoozed", "moon", Scope::Snoozed, Attention::Any, true),
         make(kAutomationsId, "Automations", "gears", Scope::Automations, Attention::Any, true),
+        make(kArtifactsId, "Artifacts", "doc", Scope::Pane, Attention::Any, true),
         make(kSpacesId, "Spaces", "people", Scope::Spaces, Attention::Any, true),
     };
+    // A Pane shelf names the reserved surface it opens, written once here
+    // so the row and its pane can't disagree about the id.
+        for (SavedView& v : defs)
+            if (v.id == kArtifactsId) v.surface = ecs::model::surface_tab_id(ecs::model::Surface::Artifacts);
+        return defs;
+    }();
     return defs;
 }
 
@@ -558,8 +569,8 @@ class Store {
     // on a filtered list with no row lit to explain it.
     [[nodiscard]] std::string restored_panel(std::string_view id) const {
         const SavedView* v = find(id);
-        return v != nullptr && v->builtIn && id != kSpacesId &&
-                       id != kSettingsId
+        return v != nullptr && v->builtIn && v->scope != Scope::Pane &&
+                       id != kSpacesId && id != kSettingsId
                    ? std::string(id)
                    : std::string(kHomeId);
     }

@@ -1039,6 +1039,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (id == "archived") return "archive";
         if (id == "snoozed") return "moon";
         if (id == "automations") return "gears";
+        if (id == "artifacts") return "doc";
         if (id == "spaces") return "people";
         return "sliders";
     }

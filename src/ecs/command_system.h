@@ -67,6 +67,14 @@ inline void select_view(AppComponent& app, LayoutComponent* layout,
             app.view = SmartView::Chat;
             return;
         }
+        if (view->scope == hanabi::views::Scope::Pane) {
+            // A pane shelf opens the surface it names and leaves the
+            // sidebar selection alone, whichever door asked.
+            app.requestOpenTab = view->surface;
+            app.requestOpenTabKeep = true;
+            app.view = SmartView::Chat;
+            return;
+        }
         if (id == "settings") {
             app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
             app.requestOpenTabKeep = true;
@@ -94,6 +102,7 @@ inline std::string current_view_id(const AppComponent& app) {
     const auto showing = model::surface_of(app.pane().selectedId);
     if (showing == model::Surface::Spaces || showing == model::Surface::Space)
         return "spaces";
+    if (showing == model::Surface::Artifacts) return "artifacts";
     return app.savedViewId.empty() ? app.sidebarPanel : app.savedViewId;
 }
 

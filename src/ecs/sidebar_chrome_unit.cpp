@@ -104,6 +104,15 @@ void SidebarSystem::draw_sidebar_glyph(const std::string& name, RectangleType re
                                       200.0f, 360.0f, 20, c);
         return;
     }
+    if (name == "doc") {
+        // A page with its corner folded and two lines on it.
+        line(-4.5f, -6.5f, 1.5f, -6.5f); line(1.5f, -6.5f, 4.5f, -3.5f);
+        line(4.5f, -3.5f, 4.5f, 6.5f); line(4.5f, 6.5f, -4.5f, 6.5f);
+        line(-4.5f, 6.5f, -4.5f, -6.5f);
+        line(1.5f, -6.5f, 1.5f, -3.5f, 1.1f); line(1.5f, -3.5f, 4.5f, -3.5f, 1.1f);
+        line(-2.2f, 0.5f, 2.2f, 0.5f, 1.1f); line(-2.2f, 3.5f, 2.2f, 3.5f, 1.1f);
+        return;
+    }
     if (name == "eye_slash") {
         afterhours::draw_ring_segment(cx, cy + 2.0f * u, 5.8f * u, 7.0f * u,
                                       195.0f, 345.0f, 24, c);
@@ -1018,7 +1027,8 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
     // places. The tab is where the board says it's showing.
     const bool active = v.id == "settings"
                             ? app.showSettings
-                            : v.id != "spaces" && !app.showSettings &&
+                            : v.id != "spaces" && v.scope != hanabi::views::Scope::Pane &&
+                                  !app.showSettings &&
                                   app.savedViewId.empty() &&
                                   app.sidebarPanel == v.id &&
                                   !app.subagentSidebarOpen;

@@ -180,6 +180,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.spacesLoaded = false;
     app.spacesError.clear();
     app.boards = {};
+    app.artifactsPane = {};
     reset(app.spacesFuture);
     app.paletteOpen = false;
     app.paletteQuery.clear();

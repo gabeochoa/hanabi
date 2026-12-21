@@ -228,6 +228,10 @@ bool Settings::load_save_file() {
         auto_name_threads_ = j.value("auto_name_threads", auto_name_threads_);
         sort_order_ = j.value("session_sort_order", std::string("activity"));
         if (sort_order_ != "oldest" && sort_order_ != "newest") sort_order_ = "activity";
+        artifacts_scope_ = j.value("artifacts_scope", std::string("open")) == "mac"
+                               ? "mac" : "open";
+        artifacts_sort_ = j.value("artifacts_sort", std::string("newest"));
+        artifacts_kinds_ = j.value("artifacts_kinds", std::string());
         pins_migrated_version_ = j.value("pins_migrated_to_web", pins_migrated_version_);
         account_autocompact_ = j.value("account_autocompact", 0);
         if (account_autocompact_ < 25 || account_autocompact_ > 90) account_autocompact_ = 0;
@@ -645,6 +649,9 @@ void Settings::write_save_file() {
     j["find_newest_first"] = find_newest_first_;
     j["auto_name_threads"] = auto_name_threads_;
     j["session_sort_order"] = sort_order_;
+    j["artifacts_scope"] = artifacts_scope_;
+    j["artifacts_sort"] = artifacts_sort_;
+    j["artifacts_kinds"] = artifacts_kinds_;
     j["pins_migrated_to_web"] = pins_migrated_version_;
     if (account_autocompact_ != 0) j["account_autocompact"] = account_autocompact_;
     j["capture_hotkey"] = capture_hotkey_enabled_;
@@ -2056,6 +2063,26 @@ void Settings::set_sort_order(const std::string& order) {
         order == "oldest" || order == "newest" ? order : std::string("activity");
     if (next == sort_order_) return;
     sort_order_ = next;
+    if (auto_save_enabled) write_save_file();
+}
+
+const std::string& Settings::get_artifacts_scope() const { return artifacts_scope_; }
+void Settings::set_artifacts_scope(const std::string& scope) {
+    const std::string next = scope == "mac" ? "mac" : "open";
+    if (next == artifacts_scope_) return;
+    artifacts_scope_ = next;
+    if (auto_save_enabled) write_save_file();
+}
+const std::string& Settings::get_artifacts_sort() const { return artifacts_sort_; }
+void Settings::set_artifacts_sort(const std::string& sort) {
+    if (sort == artifacts_sort_) return;
+    artifacts_sort_ = sort;  // the library model reads unknown words as newest
+    if (auto_save_enabled) write_save_file();
+}
+const std::string& Settings::get_artifacts_kinds() const { return artifacts_kinds_; }
+void Settings::set_artifacts_kinds(const std::string& kinds) {
+    if (kinds == artifacts_kinds_) return;
+    artifacts_kinds_ = kinds;
     if (auto_save_enabled) write_save_file();
 }
 

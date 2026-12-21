@@ -56,6 +56,7 @@
 #include "pane_zoom.h"
 #include "inbox_sync_driver.h"
 #include "../ui/snooze_custom_flow.h"
+#include "../ui/artifact_library.h"
 #include "../ui/catalog_boards.h"
 #include "../ui/scroll_memory.h"
 #include "transcript_cache.h"
@@ -1359,6 +1360,26 @@ struct AppComponent : public afterhours::BaseComponent {
         hanabi::ui::ScrollMemory rosterScroll;
     };
     CatalogBoards boards;
+    // The Artifacts pane (ecs/artifacts_pane.h). Held transcripts fold on
+    // the frame the pane draws; the cached walk runs on a worker, a bounded
+    // step at a time, and only once the reader asks for this Mac's scope.
+    // `epoch` is the disk cache's, so a walk that started under another
+    // backend can't land its rows here.
+    struct ArtifactsPane {
+        std::string query;
+        bool sortOpen = false;
+        bool walkStarted = false;
+        std::uint64_t epoch = 0;
+        std::vector<std::string> candidates;  // cached ids, newest first
+        std::size_t next = 0;                 // how many the walk has read
+        std::vector<hanabi::artifact_library::Entry> cached;
+        std::future<std::pair<std::vector<std::string>,
+                              std::vector<hanabi::artifact_library::Entry>>>
+            pending;
+        bool pendingFirst = false;
+        hanabi::ui::ScrollMemory scroll;
+    };
+    ArtifactsPane artifactsPane;
     // The custom view editor sheet. The query text is the one state: chips
     // and filter rows are a view of it, never separate state that can drift.
     struct ViewEditor {

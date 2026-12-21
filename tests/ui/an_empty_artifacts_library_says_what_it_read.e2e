@@ -1,0 +1,22 @@
+# An empty library is three different answers, and the pane gives the one it
+# actually has: nothing open, then nothing cached on this Mac once the reader
+# asks for that scope. Calendar and Birdwatch stay absent rather than
+# opening placeholders this client can't back.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 30
+expect_text "Artifacts"
+expect_no_text "Calendar"
+expect_no_text "Birdwatch"
+click_text "Artifacts" under=sidebar
+wait_frames 16
+assert_ui artifacts_pane hidden=false
+assert_ui artifacts_empty hidden=false
+expect_text "No artifacts in open conversations"
+click_ui artifacts_empty_action
+wait_frames 20
+expect_text "No artifacts on this Mac yet"
+expect_text "No conversations are cached on this Mac yet."
+click_ui artifacts_scope_open
+wait_frames 8
+expect_text "No artifacts in open conversations"

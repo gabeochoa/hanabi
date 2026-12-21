@@ -1,0 +1,66 @@
+# Artifacts is a pane, not a placeholder: the sidebar row opens the library
+# without carving the list, cards come from two real conversations, chips and
+# search narrow them, and a card opens its conversation with the file in the
+# Companion rather than a copy of the viewer.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=library HANABI_OPEN=t1
+require_thread t1
+click_ui tab_t2
+expect_open t2
+wait_frames 12
+click_text "Artifacts" under=sidebar
+wait_frames 16
+assert_ui artifacts_pane hidden=false
+expect_no_text "This pane isn't built yet"
+assert_ui artifact_card_t1_art-chart hidden=false
+assert_ui artifact_card_t1_art-table hidden=false
+assert_ui artifact_card_t1_art-video hidden=false
+assert_ui artifact_card_t2_art-notes hidden=false
+expect_text "9 artifacts"
+expect_text "From the conversations open or read recently here."
+# The board didn't carve the sidebar.
+assert_ui sb_panel_selected_home hidden=false
+
+# A chip reads the filename, so the video production coerced to
+# octet-stream is still a video.
+click_ui artifacts_chip_Video
+wait_frames 8
+assert_ui artifact_card_t1_art-video hidden=false
+expect_no_ui artifact_card_t1_art-chart
+expect_text "1 artifact of 9"
+click_ui artifacts_chip_Video
+wait_frames 8
+
+# Search covers the conversation as well as the file.
+click_ui artifacts_search
+type "csv stickers"
+wait_frames 10
+assert_ui artifact_card_t1_art-table hidden=false
+expect_no_ui artifact_card_t2_art-notes
+key CMD+A
+key BACKSPACE
+wait_frames 8
+
+# Sort by session through the sort door.
+click_ui artifacts_sort
+wait_frames 6
+assert_ui artifacts_sorts hidden=false
+click_ui artifacts_sort_session
+wait_frames 8
+expect_text "Sort: Session"
+
+# A search nothing matches says so and offers the way back.
+click_ui artifacts_search
+type "zebra nothing"
+wait_frames 10
+assert_ui artifacts_no_matches hidden=false
+click_ui artifacts_no_matches_action
+wait_frames 10
+assert_ui artifact_card_t1_art-report hidden=false
+
+# The card opens the real thing in its conversation's Companion.
+click_ui artifact_card_t1_art-report
+wait_frames 30
+expect_open t1
+expect_text_drawn "report.md" within=120

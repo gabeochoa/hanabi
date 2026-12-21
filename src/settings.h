@@ -735,6 +735,17 @@ struct Settings {
     void set_sort_order(const std::string& order);
     bool sort_uses_created_at() const;
 
+    // The Artifacts pane's scope, sort and kind chips, as
+    // ui/artifact_library.h spells them. The search text deliberately
+    // doesn't persist: a pane that reopens filtered by last week's words
+    // reads as a library that lost everything. Auto-persist.
+    const std::string& get_artifacts_scope() const;
+    void set_artifacts_scope(const std::string& scope);
+    const std::string& get_artifacts_sort() const;
+    void set_artifacts_sort(const std::string& sort);
+    const std::string& get_artifacts_kinds() const;
+    void set_artifacts_kinds(const std::string& kinds);
+
     // Which version of the one-shot carry of this Mac's pins to the web's
     // pin column has COMPLETED here (kt-if8e; the reference's
     // pinsMigratedToOverlayVersion). Written only when every pin landed.
@@ -1100,6 +1111,9 @@ struct Settings {
     bool find_newest_first_ = false;
     bool auto_name_threads_ = true;
     std::string sort_order_ = "activity";
+    std::string artifacts_scope_ = "open";
+    std::string artifacts_sort_ = "newest";
+    std::string artifacts_kinds_;
     int pins_migrated_version_ = 0;
     // One-time move to the current look (settings.cpp). A fresh object is
     // already there; only a file written before the marker reads 0.

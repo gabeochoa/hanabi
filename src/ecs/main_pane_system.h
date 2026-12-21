@@ -86,6 +86,7 @@
 #include "surface_tabs.h"
 #include "search_panel.h"
 #include "catalog_boards_pane.h"
+#include "artifacts_pane.h"
 #include "../ui/accessibility.h"
 #include "../ui/act_on_press.h"
 #include "../ui/control_state.h"

@@ -15,7 +15,7 @@ wait_frames 16
 assert_ui sb_saved_label text="Backfills"
 expect_text "SKU backfill — my name for it"
 expect_no_text "needs a decision before it can go on"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" -
 
 # Nothing is hidden yet, so there's no hidden line to manage.
 expect_no_ui sb_manage
@@ -26,7 +26,7 @@ right_click_text "Blocked" under=sidebar
 wait_frames 6
 click_ui view_menu_hide
 wait_frames 10
-expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" blocked
+expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" blocked
 assert_ui sb_saved_label text="Backfills"
 expect_text "1 hidden"
 # The way back has to be readable: the line used to give "Manage…" a fixed
@@ -36,7 +36,7 @@ expect_label_fits sb_manage
 # The store on disk says the same after a reload.
 reload_settings
 wait_frames 12
-expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" blocked
+expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" blocked
 
 # Manage brings it back in its place, saved views untouched.
 click_ui sb_manage
@@ -45,7 +45,7 @@ expect_text "Show Blocked"
 click_ui manage_show_blocked
 wait_frames 10
 expect_text "Blocked"
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" -
 
 # Deleting the view the reader made, by the route the reference gives:
 # Manage views in the dropdown opens Settings > Custom Views, where each
@@ -57,7 +57,7 @@ wait_frames 20
 expect_text "Saved views"
 click_ui settings_view_delete_v-1
 wait_frames 12
-expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" -
+expect_saved_views "home=Home,settings=Settings,blocked=Blocked,review=Review,pinned=Pinned,archived=Archived,v-2=Decisions,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces" -
 # The lit view is gone, so Home takes the list back unfiltered. The Home
 # panel is also the way out of Settings.
 click_text "Home" under=sidebar

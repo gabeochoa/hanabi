@@ -2491,7 +2491,12 @@ static void apply_test_knobs(ecs::AppComponent* app) {
                                         "archived", "snoozed", "automations"};
         bool panel = false;
         for (const char* id : kPanels) panel = panel || vs == id;
-        if (vs == "spaces" && ecs::spaces_hold_data(*app)) {
+        if (vs == "artifacts") {
+            app->requestOpenTab =
+                ecs::model::surface_tab_id(ecs::model::Surface::Artifacts);
+            app->requestOpenTabKeep = true;
+            app->view = ecs::SmartView::Chat;
+        } else if (vs == "spaces" && ecs::spaces_hold_data(*app)) {
             app->requestOpenTab =
                 ecs::model::surface_tab_id(ecs::model::Surface::Spaces);
             app->requestOpenTabKeep = true;

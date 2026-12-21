@@ -58,7 +58,7 @@ static void test_seeding() {
     Store fresh;
     CHECK((ids(fresh.shelves()) == std::vector<std::string>{
                                        "home", "blocked", "archived", "snoozed",
-                                       "automations", "spaces"}));
+                                       "automations", "artifacts", "spaces"}));
     CHECK(fresh.hidden_panels().size() == 3);
     CHECK(!fresh.has_deleted_built_ins());
 
@@ -73,7 +73,7 @@ static void test_seeding() {
     impostor.builtIn = true;
     Store s({user_view("v1", "Mine"), drifted, impostor}, {"archived"});
     CHECK((ids(s.shelves()) == std::vector<std::string>{"v1", "blocked", "home", "snoozed",
-                                                        "automations", "spaces"}));
+                                                        "automations", "artifacts", "spaces"}));
     CHECK(s.find("blocked")->name == "Blocked");
     CHECK(s.find("blocked")->query.empty());
     CHECK(s.find("ghost") == nullptr);
@@ -158,7 +158,7 @@ static void test_delete_restore() {
     CHECK(s.restore_built_in("archived"));
     CHECK((ids(s.shelves()) == std::vector<std::string>{
                                    "v1", "home", "blocked", "review", "archived",
-                                   "snoozed", "automations", "spaces"}));
+                                   "snoozed", "automations", "artifacts", "spaces"}));
     CHECK(!s.has_deleted_built_ins());
     CHECK(!s.restore_built_in("v1"));
     // Panels reorder among themselves; the custom view keeps its slot.
@@ -175,7 +175,7 @@ static void test_delete_restore() {
     CHECK(s.restore_defaults() == 0);
     CHECK((ids(s.shelves()) == std::vector<std::string>{
                                    "home", "blocked", "review", "archived", "snoozed",
-                                   "automations", "spaces"}));
+                                   "automations", "artifacts", "spaces"}));
     CHECK(s.find("v1") == nullptr);
 
     // Deleting the selected shelf: the UI falls back to resolve(nullopt) = Home,
@@ -184,7 +184,7 @@ static void test_delete_restore() {
     CHECK(s.resolve(std::string_view("nope")).id == "home");
     CHECK(s.remove("home"));
     CHECK(s.resolve(std::nullopt).id == "blocked");
-    Store empty({}, {"home", "blocked", "archived", "snoozed", "automations", "spaces"});
+    Store empty({}, {"home", "blocked", "archived", "snoozed", "automations", "artifacts", "spaces"});
     CHECK(empty.shelves().empty());
     CHECK(empty.resolve(std::nullopt).id == "home");  // the definition, so the UI has a shelf
 
@@ -198,6 +198,10 @@ static void test_delete_restore() {
     CHECK(panel.restored_panel("blocked") == "home");
     CHECK(panel.restored_panel("v1") == "home");       // a view, not a panel
     CHECK(panel.restored_panel("spaces") == "home");   // a board
+    CHECK(panel.restored_panel("artifacts") == "home");  // a pane
+    CHECK(panel.find("artifacts")->scope == Scope::Pane &&
+          panel.find("artifacts")->surface ==
+              ecs::model::surface_tab_id(ecs::model::Surface::Artifacts));
     CHECK(panel.show_panel("settings"));
     CHECK(panel.restored_panel("settings") == "home"); // a pane
     CHECK(panel.restored_panel("nope") == "home");

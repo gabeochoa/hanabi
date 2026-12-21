@@ -31,7 +31,7 @@ wait_frames 16
 expect_input_text sb_search_text ""
 expect_text "SKU backfill — my name for it"
 expect_no_text "needs a decision before it can go on"
-expect_saved_views "home=Home,blocked=Blocked,archived=Archived,snoozed=Snoozed,automations=Automations,spaces=Spaces,*=Backfills" -
+expect_saved_views "home=Home,blocked=Blocked,archived=Archived,snoozed=Snoozed,automations=Automations,artifacts=Artifacts,spaces=Spaces,*=Backfills" -
 
 # Home lifts the filter; the view stays in the Saved views dropdown,
 # because custom views don't draw as panel rows.

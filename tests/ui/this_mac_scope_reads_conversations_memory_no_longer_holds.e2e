@@ -1,0 +1,21 @@
+# The cached walk, proven on a conversation memory no longer holds: the
+# library reads it off this Mac's disk cache, newest first, and says how far
+# the walk got. Nothing dials a backend for a list nobody verified.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t6"],"active_tab":"t1","theme":"dark","transcript_cache_threads":1}
+# env: HANABI_ARTIFACT_DEMO=library HANABI_OPEN=t1 HANABI_MOCK_DISK_CACHE=1
+require_thread t1
+wait 2
+click_ui tab_t6
+expect_open t6
+wait_frames 20
+click_text "Artifacts" under=sidebar
+wait_frames 16
+assert_ui artifacts_pane hidden=false
+expect_no_ui artifact_card_t1_art-chart
+click_ui artifacts_scope_mac
+wait_frames 30
+expect_text_drawn "price-tiers.png" within=180
+assert_ui artifact_card_t1_art-chart hidden=false
+assert_ui artifact_card_t1_art-report hidden=false
+expect_text "Every cached conversation on this Mac. One nobody has read here isn't in this library."

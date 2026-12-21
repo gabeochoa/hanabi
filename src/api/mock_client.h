@@ -4169,6 +4169,21 @@ class MockClient : public Client {
                     add("m9", "art-video", mins_ago(7));
                     add("m10", "art-db", mins_ago(6));
                     add("m11", "art-page", mins_ago(5));
+                } else if (mode == "library") {
+                    // The library's spread in one thread, resolved so the
+                    // pane isn't photographed mid-fetch: a table and an
+                    // archive beside the chart and clip above, then a
+                    // report, code and a video whose header says nothing.
+                    s.messages.push_back(artifact_demo_row("m8", "art-table", "tiers.csv", "text/csv",
+                                                           kArtifactDemoTable, true, mins_ago(8)));
+                    s.messages.push_back(artifact_demo_row("m9", "art-bundle", "bundle.zip", "application/zip",
+                                                           kArtifactDemoArchive, true, mins_ago(7)));
+                    s.messages.push_back(artifact_demo_row("m10", "art-report", "report.md", "text/plain",
+                                                           kArtifactDemoReport, true, mins_ago(6)));
+                    s.messages.push_back(artifact_demo_row("m11", "art-code", "reconcile.py", "text/plain",
+                                                           kArtifactDemoCode, true, mins_ago(5)));
+                    s.messages.push_back(artifact_demo_row("m12", "art-video", "demo.mp4", "application/octet-stream",
+                                                           kArtifactDemoVideo, true, mins_ago(4)));
                 } else if (mode == "long" || mode == "big") {
                     add("m8", mode == "long" ? "art-long" : "art-big", mins_ago(8));
                     Message& row = s.messages.back();
@@ -4310,6 +4325,17 @@ class MockClient : public Client {
                 {"t2s2", "Duplicate-payout check", SubAgentState::Done,
                  "no duplicates found"},
             };
+            if (const char* demo = std::getenv("HANABI_ARTIFACT_DEMO");
+                demo != nullptr && std::string(demo) == "library") {
+                // A second conversation, so the library's conversation
+                // search and session sort have something to separate.
+                s.messages.push_back(artifact_demo_row(
+                    "m4", "art-notes", "notes.txt", "text/plain",
+                    kArtifactDemoNotes, true, mins_ago(18)));
+                s.messages.push_back(artifact_demo_row(
+                    "m5", "art-pdf", "paper.pdf", "application/octet-stream",
+                    kArtifactDemoPdf, true, mins_ago(16)));
+            }
             if (const char* demo = std::getenv("HANABI_PLAN_DEMO");
                 demo && *demo) {
                 const std::string_view mode(demo);
