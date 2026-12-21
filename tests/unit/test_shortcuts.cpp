@@ -326,6 +326,39 @@ static void test_the_menu_is_the_one_list() {
     CHECK(parse("cmd+home")->key == afterhours::keys::HOME);
 }
 
+static void test_quit_owns_cmd_q_alone() {
+    using namespace hanabi::menu_catalog;
+    using namespace hanabi::shortcuts;
+    const Shortcut cmdQ{afterhours::keys::Q, CommandModifier};
+    int quitRows = 0;
+    for (std::size_t m = 0; m < menus().size(); ++m)
+        for (const auto& i : menus()[m].items) {
+            if (i.kind == Item::Kind::Command) {
+                // No rebindable command ships on the chord, so the main
+                // menu can't answer Cmd+Q with anything but Quit.
+                CHECK(!(definition(i.command).shortcut == cmdQ));
+                continue;
+            }
+            if (i.selector != "onQuit:") {
+                CHECK(!(i.chord == cmdQ));
+                continue;
+            }
+            ++quitRows;
+            CHECK(m == 0);  // the application menu, where macOS puts it
+            CHECK(i.title == "Quit {app}");
+            CHECK(i.chord == cmdQ);
+            CHECK(native_key_equivalent(i.chord) == "q");
+        }
+    CHECK(quitRows == 1);
+    CHECK(system_convention("onQuit:"));
+    // And it stays that way: recording Cmd+Q onto a command is refused
+    // as reserved rather than shadowing the menu row.
+    auto bindings = defaults();
+    const auto refused = validate(Command::OpenPalette, cmdQ, bindings);
+    CHECK(!refused.ok);
+    CHECK(refused.explanation.find("Quit") != std::string::npos);
+}
+
 static void test_day_jumps_stop_at_the_ends() {
     const std::vector<std::int64_t> stamps{100, 200, 0, 90000, 91000, 300000};
     const auto day = [](std::int64_t at) { return at / 86400; };
@@ -353,6 +386,7 @@ int main() {
     test_control_tab_is_the_only_commandless_chord();
     test_archive_current_conversation_ships_without_a_key();
     test_the_menu_is_the_one_list();
+    test_quit_owns_cmd_q_alone();
     test_day_jumps_stop_at_the_ends();
     if (failures == 0) {
         std::printf("OK\n");

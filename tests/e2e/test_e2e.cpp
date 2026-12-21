@@ -941,6 +941,42 @@ static void test_tab_overflow_width() {
     CHECK(ecs::model::tab_padding(-3.0f, 4.0f, 20.0f).left == 0.0f);
 }
 
+static void test_tab_visible_span() {
+    std::printf("test_tab_visible_span\n");
+    // The 1100pt window's own run, so the cases read as the strip a
+    // reader has: tabs from 305 to the + column at 1051, 98pt each.
+    const float left = 305.0f, right = 1051.0f, w = 98.0f;
+    const auto whole = ecs::model::visible_tab_span(409.0f, w, left, right);
+    CHECK(whole.visible && !whole.clipped());
+    CHECK(whole.x == 409.0f && whole.width == w);
+    // Flush with either edge is still whole.
+    CHECK(!ecs::model::visible_tab_span(left, w, left, right).clipped());
+    CHECK(!ecs::model::visible_tab_span(right - w, w, left, right).clipped());
+    // Straddling the left: the span starts at the run, not under the
+    // sidebar, and keeps only the part past it. This is the case the
+    // strip used to flag without moving, title and all.
+    const auto partialLeft = ecs::model::visible_tab_span(253.0f, w, left, right);
+    CHECK(partialLeft.visible && partialLeft.clippedLeft && !partialLeft.clippedRight);
+    CHECK(partialLeft.x == left && partialLeft.width == 46.0f);
+    const auto partialRight = ecs::model::visible_tab_span(1033.0f, w, left, right);
+    CHECK(partialRight.visible && partialRight.clippedRight && !partialRight.clippedLeft);
+    CHECK(partialRight.x == 1033.0f && partialRight.width == 18.0f);
+    // A run narrower than one tab cuts both sides of it.
+    const auto both = ecs::model::visible_tab_span(300.0f, w, 320.0f, 360.0f);
+    CHECK(both.visible && both.clippedLeft && both.clippedRight);
+    CHECK(both.x == 320.0f && both.width == 40.0f);
+    // Off either end, and touching an edge from outside, shows nothing.
+    CHECK(!ecs::model::visible_tab_span(100.0f, w, left, right).visible);
+    CHECK(!ecs::model::visible_tab_span(1200.0f, w, left, right).visible);
+    CHECK(!ecs::model::visible_tab_span(left - w, w, left, right).visible);
+    CHECK(!ecs::model::visible_tab_span(right, w, left, right).visible);
+    // Degenerate input doesn't invent a sliver to draw or press.
+    CHECK(!ecs::model::visible_tab_span(400.0f, 0.0f, left, right).visible);
+    CHECK(!ecs::model::visible_tab_span(400.0f, -10.0f, left, right).visible);
+    CHECK(!ecs::model::visible_tab_span(400.0f, w, right, left).visible);
+    CHECK(!ecs::model::visible_tab_span(400.0f, w, left, left).visible);
+}
+
 static void test_tab_scroll_clamp_and_max() {
     std::printf("test_tab_scroll_clamp_and_max\n");
     const float gap = 3.0f;
@@ -2051,6 +2087,7 @@ int main() {
     test_tab_reorder_moves_and_preserves_active();
     test_tab_reorder_edge_cases();
     test_tab_overflow_width();
+    test_tab_visible_span();
     test_tab_scroll_clamp_and_max();
     test_tab_scroll_to_show_active();
     test_tab_wheel_semantics();

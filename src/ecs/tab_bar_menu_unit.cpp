@@ -131,9 +131,10 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
             const bool shown = id == leaf.selected;
             const float w = shown ? mini::kSelectedWidth : mini::kUnselectedWidth;
             const float x = left + starts[i] - ms.x;
-            if (x + w <= left || x >= right) continue;
-            const float clippedX = std::max(x, left);
-            const float drawW = std::min(x + w, right) - clippedX;
+            const auto span = model::visible_tab_span(x, w, left, right);
+            if (!span.visible) continue;
+            const float clippedX = span.x;
+            const float drawW = span.width;
             const float h = shown ? mini::kSelectedHeight : mini::kUnselectedHeight;
             const float y = card.y + mini::kStripHeight - h;
             const bool flush = shown && i == 0 && shell::backdrop_on() &&

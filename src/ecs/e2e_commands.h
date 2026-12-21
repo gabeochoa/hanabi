@@ -5944,6 +5944,102 @@ struct HandleExpectConfirmQuitCommand
     }
 };
 
+// quit_sheet_expect <open|closed> / quit_sheet_press <Quit|Cancel> /
+// native_modal_heartbeat <on|off>: the quit confirmation as AppKit has
+// it (resize_drive.h), never as the app remembers presenting it. `open`
+// means exactly one window carries a visible attached sheet and that
+// sheet holds the quit question -- its title, Quit, Cancel and the
+// suppression checkbox -- so a free-floating modal panel, however
+// focused, cannot pass it. Presses go to the real button by title.
+//
+// The wait is wall clock, because a sheet animates on the window server's
+// schedule while the heartbeat and the display link race each other
+// through frames. A failed expectation aborts any modal session before
+// failing: the runner's request to quit can't escape one, and a hang
+// would bury the diagnosis the assertion just made.
+struct HandleQuitSheetCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    std::chrono::steady_clock::time_point started_{};
+
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        const bool heartbeat = cmd.is("native_modal_heartbeat");
+        const bool expect = cmd.is("quit_sheet_expect");
+        const bool press = cmd.is("quit_sheet_press");
+        if (!heartbeat && !expect && !press) return;
+        const ecs::AppComponent* app = app_component();
+        const std::string backend = app ? app->backend_label : std::string("none");
+        if (!hanabi_native_has_window() || !native_mode_on() || backend != "mock") {
+            cmd.fail(std::format(
+                "{}: only under native_mode on with the mock backend in a real "
+                "window (window={}, native_mode={}, backend='{}')",
+                cmd.name, hanabi_native_has_window() ? "yes" : "no",
+                native_mode_on() ? "on" : "off", backend));
+            return;
+        }
+        if (heartbeat) {
+            if (!cmd.has_args(1) || (cmd.arg(0) != "on" && cmd.arg(0) != "off")) {
+                cmd.fail("native_modal_heartbeat requires <on|off>");
+                return;
+            }
+            hanabi_native_modal_heartbeat(cmd.arg(0) == "on" ? 1 : 0);
+            cmd.consume();
+            return;
+        }
+        if (press) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("quit_sheet_press requires <Quit|Cancel>");
+                return;
+            }
+            if (hanabi_native_sheet_press(cmd.arg(0).c_str())) {
+                cmd.consume();
+                return;
+            }
+            char state[1024] = {};
+            hanabi_native_sheet_state(state, sizeof(state));
+            hanabi_native_abort_modal();
+            within::fail_terminal(cmd, std::format("quit_sheet_press {}: no enabled button by that "
+                                 "title in an attached sheet ({})",
+                                 cmd.arg(0), state));
+            return;
+        }
+        if (!cmd.has_args(1) || (cmd.arg(0) != "open" && cmd.arg(0) != "closed")) {
+            cmd.fail("quit_sheet_expect requires <open|closed>");
+            return;
+        }
+        if (cmd.start_running(15.0f)) started_ = std::chrono::steady_clock::now();
+        char raw[1024] = {};
+        const int sheets = hanabi_native_sheet_state(raw, sizeof(raw));
+        const std::string state(raw);
+        const bool open = sheets == 1 &&
+                          state.find("sheet_visible=1") != std::string::npos &&
+                          state.find("Quit") != std::string::npos &&
+                          state.find("Cancel") != std::string::npos &&
+                          state.find("Don't ask again") != std::string::npos &&
+                          state.find("All its windows will close") != std::string::npos;
+        if (open == (cmd.arg(0) == "open") &&
+            (cmd.arg(0) == "open" || sheets == 0)) {
+            std::printf("[quit-sheet] %s: %s\n", cmd.arg(0).c_str(), raw);
+            std::fflush(stdout);
+            cmd.consume();
+            return;
+        }
+        const double elapsed = std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - started_)
+                                   .count();
+        cmd.report_progress(std::format("quit_sheet_expect {} after {:.1f}s: {}",
+                                        cmd.arg(0), elapsed, state));
+        if (elapsed < 5.0) return;
+        hanabi_native_abort_modal();
+        within::fail_terminal(cmd, std::format("quit_sheet_expect {}: AppKit has {} -- a sheet "
+                             "attached to the window is the only presentation "
+                             "the reader can't miss",
+                             cmd.arg(0), state));
+    }
+};
+
 struct HandleExpectSavedViewsCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     static std::string joined(const hanabi::views::Store& store) {
@@ -7151,6 +7247,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleNativeMenuInjectCommand>());
     sm.register_update_system(std::make_unique<HandleNativeMenuWalkCommand>());
     sm.register_update_system(std::make_unique<HandleSnoozePromptInjectCommand>());
+    sm.register_update_system(std::make_unique<HandleQuitSheetCommand>());
     sm.register_update_system(std::make_unique<HandleSnoozeStoreExpectCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUiRowsJoinCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUiRelCommand>());

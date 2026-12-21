@@ -41,7 +41,10 @@ bool menubar_edit_binding(const char* selector, unsigned short* key_code,
                            unsigned long long* modifiers);
 void menubar_simulate_command(int command);
 void menubar_set_command_enabled(int command, bool enabled);
-bool menubar_confirm_quit_if_asked(void);
+// Quit, asking first when the setting says to. The question is a sheet on
+// the window, so this returns before it's answered; the sheet's own
+// completion is what terminates, and only on Quit.
+void menubar_request_quit(void);
 void menubar_push_edit_verb(int verb);
 bool menubar_take_edit_verb(int* verb);
 bool menubar_command_enabled(int command);
