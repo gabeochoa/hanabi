@@ -1,0 +1,26 @@
+# Staged files that wrap stay inside their strip, and the toolbar stays
+# inside the dock under them.
+#
+# A wrapping row that centres its children is the trap: the library
+# centres a child against the whole container and then adds its row
+# offset, so at this width the fourth chip stood 29pt below the strip
+# priced for it and painted over the field. The toolbar's own clusters
+# wrap the same way once the dock stacks. Containment is the assertion
+# because the numbers move with every design pass and the relationship
+# doesn't.
+# settings: {"window_width":487,"window_height":700,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_DROP_TEST='tests/fixtures/attachments/sample.png;tests/fixtures/attachments/sample.md;tests/fixtures/attachments/sample.txt;tests/fixtures/attachments/sample.pdf' HANABI_WIN_W=487 HANABI_WIN_H=700
+
+require_thread t2
+wait_frames 30
+expect_text "sample.pdf"
+expect_ui_rel attach_chip_0 inside composer_attach_chips
+expect_ui_rel attach_chip_3 inside composer_attach_chips
+expect_ui_rel composer_attach_chips inside composer_attachments
+expect_ui_rel composer_attachments inside composer_bar
+expect_ui_rel composer_field inside composer_bar
+expect_ui_rel composer_toolbar inside composer_bar
+expect_ui_rel composer_meta inside composer_toolbar
+expect_ui_rel composer_leftmeta inside composer_meta
+expect_ui_rel composer_rightmeta inside composer_meta
+expect_ui_rel composer_send inside composer_bar
