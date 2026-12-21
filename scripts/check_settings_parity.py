@@ -60,6 +60,8 @@ CLASS = {
     "user_text_scale": ("settings", "user_text_size"),
     "assistant_text_scale": ("settings", "assistant_text_size"),
     "line_spacing": ("settings", "line_spacing"),
+    "pane_focus_ring": ("settings", "pane_focus_ring"),
+    "pane_ring_strength": ("settings", "pane_ring_strength"),
     "text_scale": ("settings", "text_size"),
     "transcript_width_choice": ("settings", "transcript_width"),
     "context_detail": ("settings", "context_detail"),

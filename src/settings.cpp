@@ -125,6 +125,9 @@ bool Settings::load_save_file() {
         assistant_text_scale_ =
             hanabi::text_zoom::sanitize(j.value("assistant_text_scale", assistant_text_scale_));
         line_spacing_ = hanabi::line_spacing::clamp(j.value("line_spacing", line_spacing_));
+        pane_focus_ring_ = j.value("pane_focus_ring", pane_focus_ring_);
+        pane_ring_strength_ = hanabi::clamp_pane_ring_strength_percent(
+            j.value("pane_ring_strength", pane_ring_strength_));
         jump_to_latest_ = j.value("jump_to_latest", jump_to_latest_);
         show_minimap_ = j.value("show_minimap", show_minimap_);
         minimap_hidden_marks_ =
@@ -518,6 +521,8 @@ void Settings::write_save_file() {
     j["user_text_scale"] = user_text_scale_;
     j["assistant_text_scale"] = assistant_text_scale_;
     j["line_spacing"] = line_spacing_;
+    j["pane_focus_ring"] = pane_focus_ring_;
+    j["pane_ring_strength"] = pane_ring_strength_;
     j["jump_to_latest"] = jump_to_latest_;
     j["show_minimap"] = show_minimap_;
     j["minimap_hidden_marks"] = minimap_hidden_marks_;
@@ -1059,6 +1064,21 @@ void Settings::set_line_spacing(int percent) {
     const int next = hanabi::line_spacing::clamp(percent);
     if (next == line_spacing_) return;
     line_spacing_ = next;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_pane_focus_ring() const { return pane_focus_ring_; }
+void Settings::set_pane_focus_ring(bool on) {
+    if (on == pane_focus_ring_) return;
+    pane_focus_ring_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+int Settings::get_pane_ring_strength() const { return pane_ring_strength_; }
+void Settings::set_pane_ring_strength(int percent) {
+    const int next = hanabi::clamp_pane_ring_strength_percent(percent);
+    if (next == pane_ring_strength_) return;
+    pane_ring_strength_ = next;
     if (auto_save_enabled) write_save_file();
 }
 

@@ -1229,6 +1229,38 @@ static void test_spotlight_indexing_round_trips() {
     CHECK(s.get_spotlight_indexing());
 }
 
+static void test_the_pane_focus_ring_round_trips_and_clamps() {
+    std::printf("test_the_pane_focus_ring_round_trips_and_clamps\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_pane_focus_ring());
+    CHECK(s.get_pane_ring_strength() == 100);
+    s.set_pane_focus_ring(false);
+    s.set_pane_ring_strength(125);
+    s.load_save_file();
+    CHECK(!s.get_pane_focus_ring());
+    CHECK(s.get_pane_ring_strength() == 125);
+    // The setter clamps, and so does the loader: a hand-edited file can't
+    // draw a ring the token never offered.
+    s.set_pane_ring_strength(10000);
+    CHECK(s.get_pane_ring_strength() == 150);
+    {
+        std::ifstream in(s.get_settings_path());
+        std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+        const std::string from = "\"pane_ring_strength\": 150";
+        const std::size_t at = text.find(from);
+        CHECK(at != std::string::npos);
+        text.replace(at, from.size(), "\"pane_ring_strength\": 3");
+        std::ofstream out(s.get_settings_path(), std::ios::trunc);
+        out << text;
+    }
+    s.load_save_file();
+    CHECK(s.get_pane_ring_strength() == 50);
+    s.set_pane_focus_ring(true);
+    s.set_pane_ring_strength(100);
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1242,6 +1274,7 @@ int main() {
     test_preview_tabs_round_trips();
     test_row_marks_round_trip_and_the_age_inherits_timestamps();
     test_spotlight_indexing_round_trips();
+    test_the_pane_focus_ring_round_trips_and_clamps();
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();

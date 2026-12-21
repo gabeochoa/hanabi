@@ -27,6 +27,7 @@
 #include <afterhours/src/plugins/color.h>
 
 #include "../../src/ui/focus_visible.h"
+#include "../../src/settings.h"
 #include "../../src/ui/theme.h"
 
 static int g_failures = 0;
@@ -179,6 +180,37 @@ static void test_the_rings_three_outlines_cannot_fan_apart() {
     CHECK(mid == outer);
 }
 
+// The pane ring's strength, and what the stored percent means to the token
+// that prices it. The widget a scripted test can see is the same card at
+// every strength -- the ink inside it is what moves -- so this is where the
+// number gets held.
+static void test_the_pane_ring_strength_is_the_tokens_range() {
+    std::printf("test_the_pane_ring_strength_is_the_tokens_range\n");
+    namespace stroke = theme::stroke;
+    // The default is the ring as it drew before it was a choice, exactly.
+    CHECK(hanabi::pane_ring_strength_ratio(hanabi::kPaneRingStrengthDefaultPercent) ==
+          stroke::kPaneFocusStrengthDefault);
+    CHECK(stroke::pane_focus_width(hanabi::pane_ring_strength_ratio(100)) ==
+          stroke::pane_focus_width());
+    CHECK(stroke::pane_focus_opacity(hanabi::pane_ring_strength_ratio(100)) ==
+          stroke::pane_focus_opacity());
+    // The ends are the token's ends, and they draw differently: thinner and
+    // quieter at 50, thicker at 150.
+    CHECK(hanabi::pane_ring_strength_ratio(50) == 0.5);
+    CHECK(hanabi::pane_ring_strength_ratio(150) == 1.5);
+    CHECK(stroke::pane_focus_width(hanabi::pane_ring_strength_ratio(50)) <
+          stroke::pane_focus_width());
+    CHECK(stroke::pane_focus_opacity(hanabi::pane_ring_strength_ratio(50)) <
+          stroke::pane_focus_opacity());
+    CHECK(stroke::pane_focus_width(hanabi::pane_ring_strength_ratio(150)) >
+          stroke::pane_focus_width());
+    // Past the ends clamps rather than extrapolating, on both sides.
+    CHECK(hanabi::clamp_pane_ring_strength_percent(0) == 50);
+    CHECK(hanabi::clamp_pane_ring_strength_percent(-400) == 50);
+    CHECK(hanabi::clamp_pane_ring_strength_percent(10000) == 150);
+    CHECK(hanabi::clamp_pane_ring_strength_percent(125) == 125);
+}
+
 int main() {
     std::printf("== focus ring ==\n");
     test_the_dark_theme_does_not_get_white_edges();
@@ -186,6 +218,7 @@ int main() {
     test_every_accent_swatch_lands_on_the_right_side();
     test_the_ring_is_still_visible_and_still_the_accent();
     test_the_rings_three_outlines_cannot_fan_apart();
+    test_the_pane_ring_strength_is_the_tokens_range();
     if (g_failures != 0) {
         std::printf("FAILED (%d)\n", g_failures);
         return 1;

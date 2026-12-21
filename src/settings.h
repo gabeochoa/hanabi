@@ -78,6 +78,24 @@ inline float clamp_split_ratio(float r) {
     return r;
 }
 
+// The pane focus ring's strength, as a percent. The token prices the ring
+// from 0.5 to 1.5 and defaults to 1.0 (ui/design_tokens.h
+// stroke::pane_focus_width), so the stored percent is that range with the
+// point taken out: 50 to 150, 100 by default. Both the setter and the loader
+// clamp, because a hand-edited file shouldn't be able to draw a ring the
+// token never offered.
+inline constexpr int kPaneRingStrengthMinPercent = 50;
+inline constexpr int kPaneRingStrengthMaxPercent = 150;
+inline constexpr int kPaneRingStrengthDefaultPercent = 100;
+inline int clamp_pane_ring_strength_percent(int percent) {
+    if (percent < kPaneRingStrengthMinPercent) return kPaneRingStrengthMinPercent;
+    if (percent > kPaneRingStrengthMaxPercent) return kPaneRingStrengthMaxPercent;
+    return percent;
+}
+inline double pane_ring_strength_ratio(int percent) {
+    return static_cast<double>(clamp_pane_ring_strength_percent(percent)) / 100.0;
+}
+
 }  // namespace hanabi
 
 SINGLETON_FWD(Settings)
@@ -268,6 +286,15 @@ struct Settings {
     void set_side_text_scale(bool user, double scale);
     int get_line_spacing() const;
     void set_line_spacing(int percent);
+    // The outline on the pane that has the keyboard, and how strongly it
+    // draws (50-150 percent, 100 by default, which is the token's own
+    // strength). Drag and file-drop previews borrow the painter but not
+    // this choice: they say where something would land, not where the
+    // keyboard is, and turning the ring off shouldn't take that sign away.
+    bool get_pane_focus_ring() const;
+    void set_pane_focus_ring(bool on);  // auto-persists
+    int get_pane_ring_strength() const;
+    void set_pane_ring_strength(int percent);  // clamped; auto-persists
     void set_restore_tabs(bool on);  // auto-persists
     bool get_jump_to_latest() const;
     void set_jump_to_latest(bool on);  // auto-persists
@@ -829,6 +856,8 @@ struct Settings {
     std::map<std::string, bool> triage_enabled_;
     double text_scale_ = 1.0;
     int line_spacing_ = 100;
+    bool pane_focus_ring_ = true;
+    int pane_ring_strength_ = hanabi::kPaneRingStrengthDefaultPercent;
     bool jump_to_latest_ = true;
     bool show_minimap_ = true;
     std::string minimap_hidden_marks_;
