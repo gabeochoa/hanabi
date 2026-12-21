@@ -1399,6 +1399,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 // pane's and not the app's, and it's resolved here for the
                 // same reason the rail is: the closure draws later.
                 const auto stripeInk = stripe_ink(tab.sessionId);
+                const model::TabPadding tabPad = model::tab_padding(
+                    tabW - tab_colors::kRasterGrow, padL, showClose ? 24.0f : 8.0f);
                 auto tabBtn = button(
                     ctx, mk(uiRoot, 910 + static_cast<int>(i) + idBase),
                     ComponentConfig{}
@@ -1413,8 +1415,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
                         .with_align_items(AlignItems::Center)
-                        .with_padding(Padding{.left = pixels(padL),
-                                              .right = pixels(showClose ? 24 : 8)})
+                        .with_padding(Padding{.left = pixels(tabPad.left),
+                                              .right = pixels(tabPad.right)})
                         .with_click_activation(ClickActivationMode::Press)
                         .with_corner_radius(flushFirst ? theme::radius::kWindowFrame
                                                        : tab_colors::kTabCorner)
@@ -1957,6 +1959,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 const float drawY =
                     y + (isDragged ? strip.dragCurY - strip.dragStartY : 0.0f);
                 const std::string title = model::tab_label_for(app, id);
+                // A clipped mini tab can be a 2pt sliver; it can't carry
+                // the whole tab's 24pt of padding (tab_model.h).
+                const model::TabPadding miniPad =
+                    model::tab_padding(tw, 4.0f, 20.0f);
                 auto btn = button(ctx, mk(uiRoot, 32000 + leaf.pane * 100 + static_cast<int>(i)),
                     ComponentConfig{}
                         .with_label(" ")
@@ -1966,7 +1972,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
                         .with_align_items(AlignItems::Center)
-                        .with_padding(Padding{.left = pixels(4), .right = pixels(20)})
+                        .with_padding(Padding{.left = pixels(miniPad.left),
+                                              .right = pixels(miniPad.right)})
                         .with_click_activation(ClickActivationMode::Press)
                         .with_corner_radius(flush ? theme::radius::kTile : 8.0f)
                         .with_rounded_corners(tab_colors::tab_corners_top_round_bottom_square())

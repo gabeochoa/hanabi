@@ -232,7 +232,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
         Entity& uiRoot = ui_imm::getUIRootEntity();
         const auto& r = layout->sidebar;
-        bool folded = layout->sidebarCollapsed;
+        // The width decides, not the target: see
+        // LayoutSystem::sidebar_shows_rail. A fold keeps the full column
+        // until it reaches the width that column was built for, and an
+        // unfold keeps the rail until the same point.
+        bool folded = LayoutSystem::sidebar_shows_rail(r.width);
         // The window bed, under everything. This system runs first, so it
         // owns the one drawing every card stands on.
         shell::thread_id() = app->pane().selectedId;
@@ -999,7 +1003,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{percent(1.0f), children()})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_padding(Padding{.top = pixels(0), .right = pixels(4.0f),
+                .with_padding(Padding{.top = pixels(0),
+                                      .right = pixels(kRailIconInset),
                                       .bottom = pixels(0),
                                       .left = pixels(kRailIconInset)})
                 .with_transparent_bg()
@@ -1012,7 +1017,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.top = pixels(kSvPadTop), .right = pixels(kBadgeRightPad),
+                // No badge pad: this row holds one 28pt icon slot in a
+                // 28pt row, and the shelf row's 8pt badge reserve made
+                // that slot overflow its own row on every fold.
+                .with_padding(Padding{.top = pixels(kSvPadTop), .right = pixels(0),
                                       .bottom = pixels(4.0f), .left = pixels(0)})
                 .with_margin(Margin{.top = pixels(kSvFillTop), .right = pixels(0),
                                     .bottom = pixels(1.0f), .left = pixels(0)})
@@ -1071,11 +1079,20 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         }
         const std::size_t n = railSessions_.size();
 
-        // The column runs from under the rule to the rail's foot. Its top is
-        // last frame's (everything above it is fixed-height); the dots are
-        // sized from it rather than by an expanding box, which would grow
-        // with the dots it holds.
-        const float colH = railColTop_ > 0.0f ? std::max(0.0f, r.y + r.height - railColTop_) : 0.0f;
+        // The column runs from under the rule to the rail's foot, priced
+        // from the fixed heights above it rather than an expanding box,
+        // which would grow with the dots it holds. It used to read last
+        // frame's rect instead, and last frame is exactly what's wrong
+        // during a fold: the first rail frame had no top at all, so the
+        // arrow slots overflowed a column of height zero, and the next
+        // frame's top still belonged to the card's old position.
+        // Header, shelf, the search row (30 and its margin), then the rule
+        // and its margin.
+        const float above = kSbTitlebarH + kSbViewsTopPad +
+                            static_cast<float>(panel_count(app)) * kSbViewRowH +
+                            31.0f + 5.0f;
+        const float colH = std::max(0.0f, r.height - above);
+        if (colH < 2.0f * rail::kArrowSlotH) return;
         auto col = div(ctx, mk(parent, 63),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(colH)})
@@ -1085,8 +1102,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name("rail_dots_col"));
 
-        if (col.ent().has<afterhours::ui::UIComponent>())
-            railColTop_ = col.ent().get<afterhours::ui::UIComponent>().rect().y;
         // The visible column, snapped to whole rows so no dot is ever cut by
         // an edge.
         const float viewH = std::max(0.0f, colH - 2.0f * rail::kArrowSlotH);
@@ -3034,7 +3049,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kViewLabelGap = 10.0f;
     static float views_head_px() { return theme::type::LABEL; }
     static float search_px() { return theme::type::ROW; }
-    static constexpr float kBadgeRightPad = 8.0f;
 
     static SidebarGlyph sidebar_glyph(const api::SessionSummary& s) {
         return ecs::model::status_glyph(s);
@@ -4525,7 +4539,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::uint64_t railRevision_ = 0;
     bool railShowAuto_ = false;
     rail::Scroll railScroll_;
-    float railColTop_ = 0.0f;
     RectangleType railViewRect_{};
     rail::Hover railHover_;
     double railClock_ = 0.0;
@@ -5131,11 +5144,16 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (retry) app.requestListRefresh = true;
     }
 
-    // The fixed column above the list, measured from what's really there.
-    float measure_column(const AppComponent& app, bool settingsMode) {
+    static int panel_count(const AppComponent& app) {
         int panels = 0;
         for (const auto& v : Settings::get().saved_views().shelves())
             if (v.builtIn && panel_draws(app, v.id)) ++panels;
+        return panels;
+    }
+
+    // The fixed column above the list, measured from what's really there.
+    float measure_column(const AppComponent& app, bool settingsMode) {
+        const int panels = panel_count(app);
         const bool searching =
             !settingsMode &&
             app.searchQuery.find_first_not_of(" \t") != std::string::npos;

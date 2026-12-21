@@ -928,6 +928,17 @@ static void test_tab_overflow_width() {
 
     // Zero tabs -> maxW (well-defined, unused).
     CHECK(ecs::model::compute_tab_width(500.0f, 0, minW, maxW, gap) == maxW);
+
+    // Padding fits the tab the strip actually drew. A whole mini tab keeps
+    // 4 and 20 exactly; the 2pt sliver at a cell's edge used to ask for all
+    // 24 and warn once per cell per fold.
+    const auto whole = ecs::model::tab_padding(132.0f, 4.0f, 20.0f);
+    CHECK(whole.left == 4.0f && whole.right == 20.0f);
+    const auto sliver = ecs::model::tab_padding(2.0f, 4.0f, 20.0f);
+    CHECK(sliver.left + sliver.right <= 2.0f);
+    const auto clipped = ecs::model::tab_padding(18.0f, 4.0f, 20.0f);
+    CHECK(clipped.left == 4.0f && clipped.right == 14.0f);
+    CHECK(ecs::model::tab_padding(-3.0f, 4.0f, 20.0f).left == 0.0f);
 }
 
 static void test_tab_scroll_clamp_and_max() {
