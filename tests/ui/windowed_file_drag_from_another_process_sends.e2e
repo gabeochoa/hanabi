@@ -1,0 +1,54 @@
+# Files dragged into the real window from another process, with the cursor
+# itself, and then sent. This is the drop a reader makes from the file
+# manager: the source window is in front, hanabi is inactive, AppKit builds
+# the dragging info and resolves the destination, and the frame loop runs at
+# its real cadence rather than the one the harness usually lends it.
+#
+# The bridge test can't say any of that. It builds a pasteboard, hands it to
+# the view classes and calls draggingEntered and performDragOperation
+# itself, so it stayed green while drops a person made did nothing. Here a
+# refused file has to explain itself, two good ones have to stage in the
+# composer they were let go over, and the mock's receipt has to name both.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1}
+# timeout: 90s
+# env: HANABI_E2E_WINDOWED=1 HANABI_E2E_REAL_CADENCE=1 HANABI_DRAG_LOG=1
+require_thread t2
+wait_wall 1
+native_mode on
+native_raise_window
+expect_no_ui composer_attachments
+
+# A zip first: accepted by the destination, refused by intake, and said out
+# loud where the reader is looking.
+native_file_drag 700 690 tests/fixtures/attachments/sample.zip
+wait_wall 1
+expect_text "Choose a PNG"
+
+native_file_drag 700 690 tests/fixtures/attachments/sample.png tests/fixtures/attachments/sample.txt
+wait_wall 1
+expect_text "sample.png"
+expect_text "sample.txt"
+expect_text "Ready to send"
+assert_ui composer_attachments hidden=false
+assert_ui attach_chip_0 hidden=false
+assert_ui attach_chip_1 hidden=false
+
+# The source is still the front application. This press is therefore the
+# first one on an inactive window, which AppKit spends on activation alone
+# unless the canvas asks for it.
+native_cg_press_ui composer_reply_input
+native_cg_release
+wait_wall 0.4
+native_key 0 a
+native_key 11 b
+native_key 8 c
+wait_wall 0.4
+expect_input_text composer_reply_input "abc"
+native_key 36 -
+wait_wall 2
+expect_backend_message t2 abc
+expect_backend_attachment t2 sample.png
+expect_backend_attachment t2 sample.txt
+expect_no_text "Ready to send"
+native_cg_restore_cursor

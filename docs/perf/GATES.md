@@ -1247,6 +1247,15 @@ re-entered the frame callback and opened a second Sokol pass. A headless run
 has no swapchain pass, no resize notification, and no zoom animation, so it
 couldn't have seen any part of that.
 
+Real drags live here now too, for the same reason in a quieter shape. Three
+more windows run at the real frame cadence (`HANABI_E2E_REAL_CADENCE=1`):
+files dragged in from another process and sent, outer tabs reordered, joined
+and split, and Multiplex tabs moved both ways, all with CGEvents at the HID
+tap because AppKit's drag manager follows the window server's cursor and not
+events an application posts to itself. The gate holds a machine-wide cursor
+lock while it runs, and it says so plainly when the process can't post
+CGEvents rather than dragging nothing and blaming the app.
+
 ### Anything only the windowed app does — with one instrument now, and no gate
 
 **`HANABI_GPU_WATCH=<n>`** prints the device's GPU byte total, the window size,
