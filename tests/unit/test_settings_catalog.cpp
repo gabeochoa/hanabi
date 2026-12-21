@@ -128,11 +128,12 @@ static void test_rows_in_returns_catalogue_order() {
     // General is the app itself now. The eleven rows that used to sit here
     // are filed where a reader would look for them.
     const auto general = cat::rows_in(Pane::General);
-    CHECK(general.size() == 4);
+    CHECK(general.size() == 5);
     CHECK(std::string_view(general[0]->id) == "compress_runs");
     CHECK(std::string_view(general[1]->id) == "restore_tabs");
     CHECK(std::string_view(general[2]->id) == "confirm_quit");
     CHECK(std::string_view(general[3]->id) == "preview_tabs");
+    CHECK(std::string_view(general[4]->id) == "double_click_tab_handle_zoom");
     const auto filed = [](const char* id) { return cat::find_row(id)->pane; };
     CHECK(filed("send_key") == Pane::Shortcuts);
     CHECK(filed("disclosure_chips") == Pane::Composer);
@@ -416,12 +417,14 @@ static void test_reveal_centres_a_row_and_clamps_at_the_top() {
 
 static void test_labs_hides_what_does_not_exist() {
     namespace ex = hanabi::experiments;
-    // Three live switches, each with a feature that obeys it.
+    // Four live switches, each with a feature that obeys it.
     const auto switches = ex::switches_in(ex::Place::Labs);
-    CHECK(switches.size() == 3);
+    CHECK(switches.size() == 4);
     CHECK(std::string_view(switches[0]->key) == "sendChords");
     CHECK(std::string_view(switches[1]->key) == "nodePickerKinds");
     CHECK(std::string_view(switches[2]->key) == "elementTableTools");
+    CHECK(std::string_view(switches[3]->key) == "pinchPaneZoom");
+    CHECK(!ex::effective(*ex::find("pinchPaneZoom"), std::nullopt));
     CHECK(ex::switches_in(ex::Place::Debug).empty());
     // Node kinds kept the key and the on default they were registered with,
     // because the picker was already showing them. Table tools start off.

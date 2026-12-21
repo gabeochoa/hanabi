@@ -1423,6 +1423,35 @@ static void test_labs_choices_live_in_the_experiments_map() {
     load(R"({})");
 }
 
+// Pane zoom is off on a fresh install, either switch arms it, and where the
+// reader was standing comes back with the window.
+static void test_pane_zoom_switches_and_path_round_trip() {
+    std::printf("test_pane_zoom_switches_and_path_round_trip\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(!s.get_pinch_pane_zoom() && !s.get_double_click_tab_handle_zoom());
+    CHECK(!s.pane_zoom_enabled());
+    s.set_double_click_tab_handle_zoom(true);
+    CHECK(s.pane_zoom_enabled() && !s.get_pinch_pane_zoom());
+    s.set_pane_zoom_path("w1\x1fg1\x1fp4");
+    CHECK(s.load_save_file());
+    CHECK(s.get_double_click_tab_handle_zoom());
+    CHECK(s.get_pane_zoom_path() == "w1\x1fg1\x1fp4");
+    s.set_double_click_tab_handle_zoom(false);
+    s.set_pinch_pane_zoom(true);
+    CHECK(s.load_save_file());
+    CHECK(s.pane_zoom_enabled());
+    CHECK(s.experiment_choice("pinchPaneZoom") == std::optional<bool>(true));
+    load(R"({})");
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1464,6 +1493,7 @@ int main() {
     test_row_defaults_keep_the_readers_own_answers();
     test_transcript_cache_counts_round_trip_and_clamp();
     test_labs_choices_live_in_the_experiments_map();
+    test_pane_zoom_switches_and_path_round_trip();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();

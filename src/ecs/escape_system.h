@@ -30,6 +30,7 @@
 #include "components.h"
 #include "ui_imports.h"
 #include "keyboard_focus.h"
+#include "../ui/text_select.h"
 
 namespace ecs {
 
@@ -104,6 +105,17 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::None;
         else if (app->askFocused)
             app->escape = EscapeIntent::DeclineAsk;
+        // Zoom, last but one. Everything above keeps the press -- a menu, a
+        // sheet, find, a running turn -- and so does a composer holding
+        // words or a live selection, because those are things a reader
+        // presses Escape to put away. Only an unclaimed press steps out,
+        // and it steps out one level rather than clearing the path.
+        else if (Settings::get().pane_zoom_enabled() &&
+                 !model::pane_zoom_trim(app->paneZoom.path, app->layoutDocument)
+                      .nodes.empty() &&
+                 !app->composerHasContent &&
+                 !hanabi::text_select::state().has_range())
+            app->escape = EscapeIntent::ZoomOut;
         else
             app->escape = EscapeIntent::ClearTranscript;
     }

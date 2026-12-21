@@ -42,11 +42,17 @@ expect_focused settings_confirm_quit_track
 key TAB
 wait_frames 6
 expect_focused settings_preview_tabs_track
+key TAB
+wait_frames 6
+expect_focused settings_double_click_tab_handle_zoom_track
 
 key TAB
 wait_frames 6
 expect_focused settings_search
 
+shift_tab
+wait_frames 6
+expect_focused settings_double_click_tab_handle_zoom_track
 shift_tab
 wait_frames 6
 expect_focused settings_preview_tabs_track

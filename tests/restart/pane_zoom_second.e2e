@@ -1,0 +1,14 @@
+# SECOND process: a plain startup on the same private HOME, with no imported
+# layout named anywhere. The window has to reopen inside the cell the first
+# process quit in, with its strip and the way back out -- restore that lands
+# somewhere else than where the reader closed the app isn't restore.
+wait_frames 80
+expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t4,t5),tabs(t6))),t3))"
+expect_pane_zoom g1,p4
+assert_ui mini_tab_t4 hidden=false
+assert_ui mini_tab_t5 hidden=false
+expect_no_ui tab_t1
+expect_open t4
+key ESCAPE
+wait_frames 10
+expect_pane_zoom g1

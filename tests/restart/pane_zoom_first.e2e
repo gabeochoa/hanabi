@@ -1,0 +1,18 @@
+# FIRST process of the two-process restart proof (scripts/pane_zoom_restart.sh):
+# open an imported layout with a split and a Multiplex, pinch into the
+# Multiplex and then into one of its cells, and quit standing there. The
+# layout this process saves is its own document, and the zoom path beside it
+# is what the second process has to find.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1,"experiments":{"pinchPaneZoom":true}}
+wait_frames 60
+expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t4,t5),tabs(t6))),t3))"
+pane_pinch 700 300 0.3 began
+pane_pinch 700 300 0 ended
+wait_frames 5
+zoom_clock_advance 1
+pane_pinch 450 300 0.3 began
+pane_pinch 450 300 0 ended
+wait_frames 10
+expect_pane_zoom g1,p4
+expect_open t4

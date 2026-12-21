@@ -89,6 +89,7 @@
 #include "tab_keep_flash.h"
 #include "companion_open.h"
 #include "tab_model.h"
+#include "pane_zoom_system.h"
 #include "ui_clock.h"
 #include "../resize_drive.h"
 #include "../util/prof.h"
@@ -4363,7 +4364,7 @@ struct HandleInjectedInputWhileNativeCommand
             "click", "click_ui", "click_text", "click_button", "double_click",
             "triple_click", "right_click", "right_click_ui", "right_click_text",
             "double_click_word", "middle_click", "middle_down", "middle_up", "mouse_move",
-            "mouse_down", "mouse_up", "drag", "drag_to", "pinch",
+            "mouse_down", "mouse_up", "drag", "drag_to", "pinch", "pane_pinch",
             "scroll_wheel", "type", "key", "hold", "release", "arrow", "enter",
             "escape", "tab", "shift_tab", "action", "select_all",
             "toggle_checkbox", "set_slider", "select_dropdown", "focus_ui"};
@@ -6825,6 +6826,7 @@ struct HandleExpectLiveInputTextCommand
 };
 
 #include "caret_probe_commands.h"
+#include "pane_zoom_commands.h"
 #include "tab_fuzz_commands.h"
 #include "soak_commands.h"
 
@@ -6844,6 +6846,10 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleMoveTabCommand>());
     sm.register_update_system(std::make_unique<HandleExpectGroupsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLayoutCommand>());
+    sm.register_update_system(std::make_unique<HandlePanePinchCommand>());
+    sm.register_update_system(std::make_unique<HandleZoomClockCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectPaneZoomCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectPaneZoomPortalCommand>());
     sm.register_update_system(std::make_unique<HandleTabFuzzCommand>());
     sm.register_update_system(std::make_unique<HandleSoakCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCaretAlignedCommand>());

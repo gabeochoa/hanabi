@@ -1,0 +1,56 @@
+# The things a reader does to a zoom. A split pane is one step from the top
+# and keeps its ordinary strip; resizing re-runs the same walk over a
+# smaller workspace; and closing the zoomed cell lands on its Multiplex
+# rather than on nothing, because the path trims against the document every
+# frame.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1,"experiments":{"pinchPaneZoom":true}}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
+wait_frames 60
+
+# The left split pane, straight from the top.
+pane_pinch 300 300 0.3 began
+pane_pinch 300 300 0 ended
+wait_frames 5
+expect_pane_zoom p1
+assert_ui tab_strip hidden=false
+expect_no_ui mini_tab_t4
+
+# Its tabs still switch, and a resize doesn't move the root.
+click_ui tab_t2
+wait_frames 10
+expect_pane_zoom p1
+expect_open t2
+resize 900 640
+wait_frames 10
+expect_pane_zoom p1
+expect_open t2
+key ESCAPE
+wait_frames 5
+expect_pane_zoom -
+
+# Into a cell, then close the tab that cell was zoomed to with the chord.
+# A cell has no tab entity for the active marker, and the chord used to
+# close whichever outer tab carried it instead.
+resize 1100 760
+wait_frames 10
+zoom_clock_advance 1
+pane_pinch 700 300 0.3 began
+pane_pinch 700 300 0 ended
+wait_frames 5
+zoom_clock_advance 1
+pane_pinch 450 300 0.3 began
+pane_pinch 450 300 0 ended
+wait_frames 5
+expect_pane_zoom g1,p4
+key CMD+W
+wait_frames 15
+expect_pane_zoom g1
+expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t5),tabs(t6))),t3))"
+assert_ui mini_tab_t5 hidden=false
+assert_ui mini_tab_t6 hidden=false
+
+# The minimap's plate is the way out that doesn't need a gesture.
+click_ui pane_zoom_unzoom
+wait_frames 10
+expect_pane_zoom -

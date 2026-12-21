@@ -19,10 +19,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "layout_geometry.h"
+#include "pane_zoom.h"
 
 namespace ecs::model {
 
@@ -63,6 +65,9 @@ struct ShellFrame {
     std::vector<ShellDivider> dividers;
     std::vector<ShellStage> stages;
     int top_count = 0;
+    // The semantic node this frame roots at, empty for the whole window.
+    // A trailing panel roots at its strip, so this names the strip there.
+    std::string zoom_root;
 
     [[nodiscard]] const ShellLeaf* leaf_for_pane(int pane) const {
         for (const ShellLeaf& leaf : leaves)
@@ -80,8 +85,35 @@ struct Walk {
     double min_fraction;
     double outer_strip;
     double mini_strip;
-    int top_next = 0;
-    int cell_next = 0;
+    // Pane indices come from the whole window's order, never from where
+    // this walk started. Zooming is a render root, not a second layout:
+    // the document, the tab entities and every pane's transcript stay
+    // exactly where they were, and a zoomed cell is still the pane that
+    // was already loading it.
+    const std::vector<std::string>& pane_order;
+    bool drew_outer = false;
+
+    int pane_for(const std::string& tabs) const {
+        for (std::size_t i = 0; i < pane_order.size(); ++i)
+            if (pane_order[i] == tabs) return static_cast<int>(i);
+        return 0;
+    }
+
+    void stage_for(const LayoutNode& group, LayoutRect leaf_rect,
+                   LayoutRect stage_rect, int pane) {
+        ShellStage stage;
+        stage.group_tab = layout_tab_id(group);
+        stage.leaf = leaf_rect;
+        stage.pane = pane;
+        stage.stage = stage_rect;
+        stage.mini = LayoutRect{
+            stage_rect.x + kShellMiniInset, stage_rect.y + kShellMiniInset,
+            std::max(0.0, stage_rect.width - 2 * kShellMiniInset),
+            std::max(0.0, stage_rect.height - 2 * kShellMiniInset)};
+        out.stages.push_back(stage);
+        if (!group.children.empty())
+            node(group.children.front(), stage.mini, true, stage.group_tab, true);
+    }
 
     void node(const LayoutNode& n, LayoutRect rect, bool mini,
               const std::string& group_tab, bool first_in_group) {
@@ -135,8 +167,9 @@ struct Walk {
         leaf.mini = mini;
         leaf.first_in_group = first_in_group;
         leaf.group_tab = group_tab;
-        leaf.pane = mini ? out.top_count + cell_next++ : top_next++;
-        leaf.first_top = !mini && leaf.pane == 0;
+        leaf.pane = pane_for(n.id);
+        leaf.first_top = !mini && !drew_outer;
+        if (!mini) drew_outer = true;
         const LayoutNode* shown = layout_selected_child(n);
         if (shown != nullptr) {
             leaf.selected = layout_tab_id(*shown);
@@ -146,35 +179,150 @@ struct Walk {
         if (shown != nullptr && shown->kind == LayoutNode::Kind::Group &&
             !shown->children.empty()) {
             const double strip = mini ? mini_strip : outer_strip;
-            ShellStage stage;
-            stage.group_tab = leaf.selected;
-            stage.leaf = rect;
-            stage.pane = leaf.pane;
-            stage.stage = LayoutRect{rect.x, rect.y + strip, rect.width,
-                                     std::max(0.0, rect.height - strip)};
-            stage.mini = LayoutRect{
-                stage.stage.x + kShellMiniInset,
-                stage.stage.y + kShellMiniInset,
-                std::max(0.0, stage.stage.width - 2 * kShellMiniInset),
-                std::max(0.0, stage.stage.height - 2 * kShellMiniInset)};
-            out.stages.push_back(stage);
-            node(shown->children.front(), stage.mini, true, leaf.selected, true);
+            stage_for(*shown, rect,
+                      LayoutRect{rect.x, rect.y + strip, rect.width,
+                                 std::max(0.0, rect.height - strip)},
+                      leaf.pane);
         }
     }
 };
 
 }  // namespace shell_detail
 
+// Every strip a node shows: its own leaves, then the cells of whichever
+// Multiplex each one has selected, all the way down.
+inline void shell_visible_tabs_into(const LayoutNode& node,
+                                    std::vector<std::string>& out) {
+    if (node.kind == LayoutNode::Kind::Split) {
+        for (const LayoutNode& child : node.children)
+            shell_visible_tabs_into(child, out);
+        return;
+    }
+    if (node.kind == LayoutNode::Kind::Group) {
+        if (!node.children.empty()) shell_visible_tabs_into(node.children.front(), out);
+        return;
+    }
+    if (node.kind != LayoutNode::Kind::Tabs) return;
+    if (std::find(out.begin(), out.end(), node.id) == out.end()) out.push_back(node.id);
+    if (const LayoutNode* shown = layout_selected_child(node);
+        shown != nullptr && shown->kind == LayoutNode::Kind::Group)
+        shell_visible_tabs_into(*shown, out);
+}
+
+// The contract with AppComponent::panes, stated once. The top-level leaves
+// first and the selected cells after them, exactly as before, then any
+// strip only the zoom root shows. That last part matters when something
+// outside the zoom -- a sidebar open, a chord -- moves an ancestor's
+// selection: the zoomed mini window is still on screen, so its cells still
+// need panes even though the whole window no longer selects them.
+[[nodiscard]] inline std::vector<std::string> shell_pane_order(
+    const LayoutDocument& doc, const LayoutWindow& window,
+    const PaneZoomPath& zoom = {}) {
+    std::vector<std::string> out;
+    for (const LayoutNode* leaf : layout_leaves(window.root)) out.push_back(leaf->id);
+    std::vector<std::string> visible;
+    shell_visible_tabs_into(window.root, visible);
+    for (const std::string& tabs : visible)
+        if (std::find(out.begin(), out.end(), tabs) == out.end()) out.push_back(tabs);
+    if (const LayoutNode* root = pane_zoom_root(zoom, doc)) {
+        // A zoomed Multiplex's stage belongs to the strip holding it.
+        if (const LayoutNode* parent = layout_parent_of(window.root, root->id);
+            parent != nullptr && parent->kind == LayoutNode::Kind::Tabs &&
+            std::find(out.begin(), out.end(), parent->id) == out.end())
+            out.push_back(parent->id);
+        std::vector<std::string> zoomed;
+        shell_visible_tabs_into(*root, zoomed);
+        for (const std::string& tabs : zoomed)
+            if (std::find(out.begin(), out.end(), tabs) == out.end()) out.push_back(tabs);
+    }
+    return out;
+}
+
 [[nodiscard]] inline ShellFrame shell_frame(const LayoutDocument& doc,
                                             const LayoutWindow& window,
                                             LayoutRect workspace,
                                             double outer_strip,
-                                            double mini_strip = 36.0) {
+                                            double mini_strip = 36.0,
+                                            const PaneZoomPath& zoom = {}) {
     ShellFrame out;
     out.top_count = static_cast<int>(layout_leaves(window.root).size());
-    shell_detail::Walk walk{out, doc.settings.minFraction, outer_strip, mini_strip};
-    walk.node(window.root, workspace, false, "", false);
+    const std::vector<std::string> order = shell_pane_order(doc, window, zoom);
+    shell_detail::Walk walk{out, doc.settings.minFraction, outer_strip, mini_strip,
+                            order};
+    const LayoutNode* root = pane_zoom_root(zoom, doc);
+    if (root == nullptr) {
+        walk.node(window.root, workspace, false, "", false);
+        return out;
+    }
+    out.zoom_root = root->id;
+    if (root->kind == LayoutNode::Kind::Group) {
+        // The mini window fills the workspace on its stage. There's no
+        // outer strip above it any more -- the reader is inside it -- so
+        // the stage takes the whole rect and the mini stands 4 in.
+        const LayoutNode* parent = layout_parent_of(window.root, root->id);
+        const int pane = parent != nullptr ? walk.pane_for(parent->id) : 0;
+        walk.stage_for(*root, workspace, workspace, pane);
+        return out;
+    }
+    // A strip inside a Multiplex keeps its mini chrome when it's the root:
+    // the reference hands the zoomed root its real ancestor chain, so the
+    // strip doesn't grow into an outer one just because nothing surrounds it.
+    bool mini = false;
+    std::string group_tab;
+    for (const std::string& id : layout_path(window.root, root->id)) {
+        const LayoutNode* at = layout_find(window.root, id);
+        if (at != nullptr && at->kind == LayoutNode::Kind::Group) {
+            mini = true;
+            group_tab = layout_tab_id(*at);
+        }
+    }
+    walk.node(*root, workspace, mini, group_tab, mini);
     return out;
+}
+
+// The tile a semantic node occupies in a frame, for the portal and the
+// pinch highlight. A Multiplex is its stage, a panel is the whole card its
+// strip draws -- the thing the reader pointed at, not just its body.
+[[nodiscard]] inline std::optional<LayoutRect> shell_tile_rect(
+    const ShellFrame& frame, const LayoutWindow& window, std::string_view nodeId) {
+    const LayoutNode* node = layout_find(window.root, nodeId);
+    if (node == nullptr) return std::nullopt;
+    if (node->kind == LayoutNode::Kind::Group) {
+        const std::string tab = layout_tab_id(*node);
+        for (const ShellStage& stage : frame.stages)
+            if (stage.group_tab == tab) return stage.stage;
+        return std::nullopt;
+    }
+    const LayoutNode* tabs = node->kind == LayoutNode::Kind::Tabs
+                                 ? node
+                                 : layout_parent_of(window.root, nodeId);
+    if (tabs == nullptr) return std::nullopt;
+    for (const ShellLeaf& leaf : frame.leaves)
+        if (leaf.tabs == tabs->id) return leaf.rect;
+    return std::nullopt;
+}
+
+// The deepest drawn leaf under a point, and the semantic node it shows.
+// Mini cells sit inside their outer leaf, so the smallest containing card
+// is the one under the fingers.
+[[nodiscard]] inline const ShellLeaf* shell_leaf_at(const ShellFrame& frame,
+                                                    double x, double y) {
+    const ShellLeaf* best = nullptr;
+    for (const ShellLeaf& leaf : frame.leaves) {
+        if (!leaf.rect.contains(x, y)) continue;
+        if (best == nullptr || leaf.rect.area() <= best->rect.area()) best = &leaf;
+    }
+    return best;
+}
+
+[[nodiscard]] inline std::string shell_hit_node(const ShellFrame& frame,
+                                                const LayoutWindow& window,
+                                                double x, double y) {
+    const ShellLeaf* leaf = shell_leaf_at(frame, x, y);
+    if (leaf == nullptr) return {};
+    const LayoutNode* tabs = layout_find(window.root, leaf->tabs);
+    const LayoutNode* shown = tabs != nullptr ? layout_selected_child(*tabs) : nullptr;
+    return shown != nullptr ? shown->id : std::string();
 }
 
 // The cells a selected Multiplex shows, in pane order. Materialising uses

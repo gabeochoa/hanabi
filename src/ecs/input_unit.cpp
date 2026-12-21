@@ -10,6 +10,7 @@
 #include "system_units.h"
 
 #include "escape_system.h"
+#include "pane_zoom_system.h"
 #include "arrow_system.h"
 #include "activate_system.h"
 #include "focus_visible_system.h"
@@ -26,6 +27,10 @@ namespace ecs {
 
 std::unique_ptr<afterhours::SystemBase> make_escape_system() {
     return std::make_unique<EscapeSystem>();
+}
+
+std::unique_ptr<afterhours::SystemBase> make_pane_zoom_system() {
+    return std::make_unique<PaneZoomSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_arrow_system() {

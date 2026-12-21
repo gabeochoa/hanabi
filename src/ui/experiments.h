@@ -46,7 +46,7 @@ struct Case {
     const char* callSite = "";
 };
 
-inline constexpr std::array<Case, 9> kCases{{
+inline constexpr std::array<Case, 10> kCases{{
     {"sendChords", "Send chords",
      "Modifier chords that queue or send a message now while a turn runs.",
      false, Availability::Live, Place::Labs, "", "get_send_chords()"},
@@ -55,6 +55,9 @@ inline constexpr std::array<Case, 9> kCases{{
     {"elementTableTools", "Element table tools",
      "Sort, filter and copy on every element table, whatever the card asked for.",
      false, Availability::Live, Place::Labs, "", "get_element_table_tools()"},
+    {"pinchPaneZoom", "Pinch to zoom into panes",
+     "Pinch out on a pane to zoom one level down the layout, pinch in to step out, Escape to step out too.",
+     false, Availability::Live, Place::Labs, "", "pane_zoom_enabled()"},
     // The rest of the reference's defaults-on four. None of these features
     // exists here, so none of them draws a switch; the cases are registered
     // so the lane that builds one inherits its key and its default instead

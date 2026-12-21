@@ -69,6 +69,14 @@ inline afterhours::Entity* active_tab_entity() {
 
 // Defined with the rest of the bridge below; opening and closing need them.
 inline void sync_layout_from_ui(const TabStripComponent& strip, AppComponent& app);
+
+// The zoom the shell draws: the stored path while either switch is on, the
+// whole window while neither is. The path itself stays either way, so
+// turning the switch back on returns the reader to where they were.
+inline PaneZoomPath effective_pane_zoom(const AppComponent& app) {
+    if (!app.paneZoomEnabled) return {};
+    return pane_zoom_trim(app.paneZoom.path, app.layoutDocument);
+}
 inline void materialize_layout(TabStripComponent& strip, AppComponent& app,
                                bool refresh = false, bool showChat = true);
 
@@ -731,10 +739,19 @@ inline void materialize_layout(TabStripComponent& strip, AppComponent& app, bool
             pane.requestOpenId = panes[i].selected;
     }
     // The cells of every selected Multiplex, after the top leaves and in
-    // the order shell_layout.h numbers them. A cell keeps its pane across
-    // materialisations by its strip's node id, so a tab switch elsewhere
-    // doesn't reload the mini window.
-    const std::vector<const LayoutNode*> cells = shell_cell_leaves(window->root);
+    // the order shell_layout.h numbers them, plus any strip only the zoom
+    // root shows. A cell keeps its pane across materialisations by its
+    // strip's node id, so a tab switch elsewhere doesn't reload the mini
+    // window -- and neither does zooming into it, which is the same pane
+    // standing in a bigger rect.
+    std::vector<const LayoutNode*> cells;
+    {
+        const std::vector<std::string> order =
+            shell_pane_order(doc, *window, effective_pane_zoom(app));
+        for (std::size_t i = panes.size(); i < order.size(); ++i)
+            if (const LayoutNode* node = layout_find(window->root, order[i]))
+                cells.push_back(node);
+    }
     while (app.panes.size() < panes.size() + cells.size()) app.panes.emplace_back();
     for (std::size_t i = 0; i < panes.size(); ++i) app.panes[i].layoutTabs = panes[i].tabs;
     for (std::size_t k = 0; k < cells.size(); ++k) {
@@ -805,10 +822,8 @@ inline void repair_groups(TabStripComponent& strip, AppComponent& app) {
     const LayoutWindow* window = app.layoutDocument.live_window();
     if (window == nullptr) return;
     const std::vector<LayoutPane> panes = layout_panes(*window);
-    std::vector<std::string> leaves;
-    for (const LayoutPane& pane : panes) leaves.push_back(pane.tabs);
-    for (const LayoutNode* cell : shell_cell_leaves(window->root))
-        leaves.push_back(cell->id);
+    const std::vector<std::string> leaves =
+        shell_pane_order(app.layoutDocument, *window, effective_pane_zoom(app));
     bool same = static_cast<int>(panes.size()) == app.groupCount &&
                 app.visiblePaneCount == static_cast<int>(leaves.size()) &&
                 leaves.size() <= app.panes.size();
@@ -1006,10 +1021,28 @@ inline CloseOutcome request_close(TabStripComponent& strip, AppComponent& app,
         }
     }
     if (index == strip.tabOrder.size()) {
-        if (std::getenv("HANABI_DUMP"))
-            std::fprintf(stderr, "request_close: %s absent (tabs=%zu)\n", sessionId.c_str(),
-                         strip.tabOrder.size());
-        return CloseOutcome::Absent;
+        // A Multiplex cell's tab has no entity, and Cmd+W in a cell -- or
+        // zoomed into one -- still has to close the tab the reader is in.
+        // It used to fall back to whichever outer tab carried the active
+        // marker, so the chord closed a conversation off screen.
+        sync_layout_from_ui(strip, app);
+        const LayoutItem* item = app.layoutDocument.item(sessionId);
+        if (!layout_place_of(app.layoutDocument, sessionId).found) {
+            if (std::getenv("HANABI_DUMP"))
+                std::fprintf(stderr, "request_close: %s absent (tabs=%zu)\n",
+                             sessionId.c_str(), strip.tabOrder.size());
+            return CloseOutcome::Absent;
+        }
+        if (intent == CloseIntent::Aimed &&
+            hanabi::tab_keep_flash::store().refuse_close(
+                sessionId, item != nullptr && item->pinned,
+                hanabi::ui_clock::now_seconds(), hanabi::ui_clock::reduce_motion()))
+            return CloseOutcome::Refused;
+        hanabi::tab_keep_flash::store().forget(sessionId);
+        app.findStates.forget(sessionId);
+        if (!layout_close(app.layoutDocument, sessionId)) return CloseOutcome::Absent;
+        materialize_layout(strip, app);
+        return CloseOutcome::Closed;
     }
     const Tab& tab = opt->get<Tab>();
     if (intent == CloseIntent::Aimed &&

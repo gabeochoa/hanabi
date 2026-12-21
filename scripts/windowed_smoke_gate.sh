@@ -35,7 +35,16 @@
 # That script reads the presented drawable's pixels and each frame's draw
 # counts instead.
 #
-# The work is the windowed_smoke, windowed_*_drag* and windowed_scroll*
+# A trackpad pinch joined it for the same reason again. The library's gesture
+# is a bare drained delta nobody installs, so a headless script can only state
+# what the app's own queue does with an event somebody handed it. The windowed
+# script posts a real magnification CGEvent to the process -- there's no hand
+# on a trackpad in a gate, and the script says so -- which means AppKit, the
+# local monitor, the anchor, the phase, the snapshot read back from the
+# presented drawable and the portal in the pixels are all the shipped ones.
+#
+# The work is the windowed_smoke, windowed_*_drag*, windowed_scroll* and
+# windowed_pinch*
 # scripts, run through
 # the ordinary runner under the `all` policy. They live with the other
 # native scripts and the default headless policy skips them there. Going
@@ -64,6 +73,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 SCRIPT="windowed_smoke_lava_zooms_folds_and_resizes"
 SCROLL="windowed_scroll_up_through_a_tall_turn_keeps_the_window"
+PINCH="windowed_pinch_zooms_through_appkit"
 DRAGS=(
     windowed_file_drag_from_another_process_sends
     windowed_tab_drags_reorder_join_and_split
@@ -73,7 +83,7 @@ if [ ! -x output/hanabi_uitest.exe ]; then
     echo "windowed_smoke_gate: output/hanabi_uitest.exe not found — run 'zig build windowed-smoke-gate'." >&2
     exit 2
 fi
-for script in "$SCRIPT" "$SCROLL" "${DRAGS[@]}"; do
+for script in "$SCRIPT" "$SCROLL" "$PINCH" "${DRAGS[@]}"; do
     if [ ! -f "tests/ui/$script.e2e" ]; then
         echo "windowed_smoke_gate: tests/ui/$script.e2e is missing." >&2
         exit 2
@@ -86,7 +96,7 @@ done
 WORK="$(mktemp -d /tmp/hanabi-windowed-smoke.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tests" "$WORK/logs"
-for script in "$SCRIPT" "$SCROLL" "${DRAGS[@]}"; do cp "tests/ui/$script.e2e" "$WORK/tests/"; done
+for script in "$SCRIPT" "$SCROLL" "$PINCH" "${DRAGS[@]}"; do cp "tests/ui/$script.e2e" "$WORK/tests/"; done
 
 echo "=== windowed smoke: lava, three zooms, a fold, a corner drag, real drags, a tall scroll ==="
 HANABI_UI_POLICY=all HANABI_UI_TESTS="$WORK/tests" \
@@ -163,9 +173,25 @@ else
         echo "  FAIL assertion in $SCROLL"; fail=1
     fi
 fi
+pinch_log="$WORK/logs/hanabi_uitest_$PINCH.log"
+if [ ! -f "$pinch_log" ]; then
+    echo "  FAIL no log for $PINCH: the pinch window never ran"
+    fail=1
+else
+    grep -E '^\[pinch\]' "$pinch_log" | sed 's/^/  /' || true
+    monitors=$(grep -c '^\[pinch\] monitor ' "$pinch_log" || true)
+    portals=$(grep -c '^\[pinch\] portal ' "$pinch_log" || true)
+    snaps=$(grep -cE '^\[pinch\] zoom .*snapshot=[1-9]' "$pinch_log" || true)
+    echo "  pinch          $monitors monitor events, $snaps snapshots, $portals portals in the drawable"
+    [ "$monitors" -ge 6 ] && [ "$snaps" -eq 3 ] && [ "$portals" -eq 3 ] || {
+        echo "  FAIL AppKit didn't deliver the pinch, or a portal ran without its snapshot"; fail=1; }
+    if grep -qiE 'assertion failed|sg_begin_pass|cur_pass' "$pinch_log"; then
+        echo "  FAIL assertion in $PINCH"; fail=1
+    fi
+fi
 if [ "$RC" -ne 0 ]; then
     echo "  FAIL runner exited $RC"
-    for script in "$SCRIPT" "$SCROLL" "${DRAGS[@]}"; do
+    for script in "$SCRIPT" "$SCROLL" "$PINCH" "${DRAGS[@]}"; do
         echo "        --- $script"
         tail -12 "$WORK/logs/hanabi_uitest_$script.log" 2>/dev/null | sed 's/^/        /'
     done
