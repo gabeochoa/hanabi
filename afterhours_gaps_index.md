@@ -48,15 +48,17 @@ the file and line evidence plus what Hanabi does instead.
 
 4. **Colour emoji — [#627](afterhours_gaps.md#gap-627).** *Needs:* an emoji
    a person typed, drawn in colour, in messages, names and icons. *Why
-   not:* outline fallback and the replacement glyph both work now, but
-   loading goes through stb_truetype and a single R8 atlas, so there's no
-   `sbix`/`CBDT`/`COLR` path, nowhere to put colour, and no way to pick a
-   face out of a `.ttc`. *Today:* a replacement box, and name-only headers
-   where Hanabi knows an emoji is coming. *Ask:* a colour face as a link in
-   the fallback chain, decoded into an RGBA atlas beside the R8 one and
-   measured at its own advance — or a platform fallback provider that
-   rasterises what the loaded faces lack. This is first because it's the
-   only item where the screen shows different information.
+   not:* outline fallback, the replacement glyph and system script faces
+   all work now, and the app can rebuild a collection member as bytes,
+   but loading goes through stb_truetype and a single R8 atlas, so
+   there's no `sbix`/`CBDT`/`COLR` path and nowhere to put colour.
+   Registering the emoji face anyway would be worse: its cmap covers
+   emoji and its outlines are empty, so a diamond becomes blank space.
+   *Today:* one replacement per cluster, and name-only headers where
+   Hanabi knows an emoji is coming. *Ask:* a colour face as a link in
+   the fallback chain — strikes decoded into an RGBA atlas beside the R8
+   one, measured at its own advance, one lookup per cluster — or a
+   platform provider that rasterises what the loaded faces lack.
 
 5. **User fragment shaders and their uniforms —
    [#616](afterhours_gaps.md#gap-616),
@@ -1105,7 +1107,7 @@ correction narrows them rather than closing them.
 | 624 | `under=` cannot follow quoted text, and input lookups match widgets retired in grace | TESTING / WRONG | MED | S | live - app `expect_live_input_text` |
 | 625 | Ambiguity refusal runs before property checks; kind names have no assertion form | TESTING / MISSING | MED | S | live - app `assert_all_ui`/`assert_any_ui`/topmost clicks |
 | 626 | Same-step live-resize drawing has no opt-out, so the resize gate cannot plant its negative control | PLATFORM / TESTING | MED | XS | live - windowed selftest needs redesigning |
-| 627 | Colour emoji can't be loaded: no colour-glyph table, no RGBA glyph atlas, no face selection inside a `.ttc` (outline fallback and the replacement glyph do work) | TEXT / MISSING | HIGH | M | live - name-only headers where Hanabi knows; a box in user content |
+| 627 | Colour emoji can't be loaded: no colour-glyph table and no RGBA glyph atlas, though scripts, collections and the replacement glyph all reach the app now | TEXT / MISSING | HIGH | M | live - one replacement per cluster, pinned; name-only headers where Hanabi knows |
 | 628 | No backdrop blur in a real window: `BlurPass` exists, but the windowed frame is a swapchain and `copy_screen_to_render_texture` is unimplemented on sokol | GRAPHICS / MISSING | HIGH | M | live - sharp backdrop under a translucent ground; glass draws as a card |
 | 629 | `with_soft_shadow` is 3-8 flat rectangles and `blur_radius` means total spread, so shadow tokens can't be passed through | GRAPHICS / FIDELITY | MED | M | live - two app shadow implementations that disagree |
 | 630 | Clipping is a rectangle, so a card can't clip content to its own corners | GRAPHICS / MISSING | HIGH | M | live - an overlay repaints the backdrop over the corner squares |

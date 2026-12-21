@@ -4971,6 +4971,11 @@ class MockClient : public Client {
                 "مرحبا بالعالم 42 ملفاً");
             rtl("rprevhe", "a greeting in Hebrew too", 3,
                 "Say שלום עולם aloud");
+            // Colour emoji can't draw yet (#627). The card is here so a
+            // capture shows the honest version: one replacement for the
+            // family, one for the flag, one for the hand.
+            rtl("rprevemoji", "the reactions are in", 7,
+                "Family 👨‍👩‍👧‍👦 and 🇨🇦 and 👍🏽, three reactions");
         }
 
         // THINKING FIXTURE: a reply whose reasoning arrives as its own block,
