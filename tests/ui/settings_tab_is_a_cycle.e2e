@@ -6,7 +6,7 @@ expect_focused settings_search
 
 key TAB
 wait_frames 6
-expect_focused sb_settings_nav_general
+expect_focused settings_nav_general
 key TAB
 key TAB
 key TAB
@@ -28,7 +28,7 @@ key TAB
 key TAB
 key TAB
 wait_frames 8
-expect_focused sb_settings_nav_sync
+expect_focused settings_nav_sync
 
 key TAB
 wait_frames 6
@@ -55,7 +55,7 @@ wait_frames 6
 expect_focused settings_compress_runs_track
 shift_tab
 wait_frames 6
-expect_focused sb_settings_nav_sync
+expect_focused settings_nav_sync
 shift_tab
 wait_frames 6
-expect_focused sb_settings_nav_about
+expect_focused settings_nav_about

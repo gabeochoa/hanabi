@@ -4314,26 +4314,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_new_line_row(UIContext<InputAction>& ctx, Entity& parent,
                              AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 152, "New line with", "settings_new_line");
+        row_name(ctx, parent, 152, "New line", "settings_new_line");
         const bool cmdReturn =
             Settings::get().get_send_key() == hanabi::kSendKeyCmdReturn;
-        const std::string answer =
-            cmdReturn ? "Return  \xc2\xb7  Cmd+Return sends"
-                      : "Shift+Return  \xc2\xb7  Cmd+Return also sends";
-        auto readout = div(ctx, mk(parent, 153),
-            ComponentConfig{}
-                .with_label(answer)
-                .with_size(ComponentSize{
-                    pixels(content_w()),
-                    pixels(hanabi::control::kComfortableHitTarget)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_new_line_value"));
-        anchor_control(readout.ent());
+        readout_line(ctx, parent, 153, cmdReturn ? "Return" : "Shift+Return",
+                     "settings_new_line_value");
     }
 
     void render_restore_tabs_row(UIContext<InputAction>& ctx, Entity& parent,

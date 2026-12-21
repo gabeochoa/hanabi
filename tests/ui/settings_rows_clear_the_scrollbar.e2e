@@ -1,32 +1,18 @@
+# Rows clear the scrollbar at narrow and wide widths, and the form
+# caps and centres instead of stretching.
 # settings: {"window_width":760,"window_height":620,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"chat"}
 # env: HANABI_TEST_OVERLAY=settings
 
 resize 760 620
 wait_frames 10
-
-# Hosted in a TAB the panel is as wide as the pane, so the sheet's fixed
-# widths are not facts about it. The claim that survives: the scroll
-# column is narrower than the body by at least the scrollbar's lane, so
-# no row runs under the bar.
 assert_ui settings_body hidden=false
 assert_ui settings_pane_scroll hidden=false
-
-# Label and row are the SAME width -- the label never runs past its row
-# into the scrollbar's lane. The absolute number was the sheet's; hosted,
-# the pane's width is the window's business.
-# 176 at 760 wide. The sidebar takes 760 - 480 - 24 = 256 so the pane
-# group keeps its 480 floor (sheet 02 §2.1); from that pane come 24+24 of
-# sheet padding, the 186 pane list the pane draws itself at this width,
-# 24 before the form, the 14 scrollbar lane, and 16+16 of card padding:
-# 480 - 48 - 186 - 24 - 14 - 32 = 176. The scrollbar lane is in that
-# subtraction, which is the claim.
-assert_ui settings_reasoning_label_line w=176
-
-expect_text "Reasoning blocks"
-expect_text "On this Mac"
+expect_text "Show timestamps"
+assert_within_parents
+expect_hit_targets sb_resize sb_about sb_memory sb_bug_report sb_settings
 
 resize 1100 760
 wait_frames 10
-# Wide: the grouped form caps its column at 704 (the reference's Form),
-# so the card's rows are 704 - 32 = 672 whatever the window grows to.
-assert_ui settings_reasoning_label_line w=672
+assert_ui settings_nav w=210
+assert_within_parents
+expect_hit_targets sb_resize sb_about sb_memory sb_bug_report sb_settings

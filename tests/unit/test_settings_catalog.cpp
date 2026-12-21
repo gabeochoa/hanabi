@@ -67,7 +67,7 @@ static void test_pane_slugs_are_unique_and_resolvable() {
     CHECK(cat::pane_from_slug("experiments") == Pane::Labs);
     CHECK(cat::pane_from_slug("backend") == Pane::Connection);
     CHECK(cat::pane_from_slug("connection") == Pane::Connection);
-    CHECK(std::string_view(cat::pane_info(Pane::Connection).label) == "Backend");
+    CHECK(std::string_view(cat::pane_info(Pane::Connection).label) == "Connection");
     CHECK(cat::find_row("endpoint") != nullptr &&
           !cat::find_row("endpoint")->readout);
     CHECK(cat::pane_from_slug("") == Pane::General);
@@ -184,7 +184,7 @@ static void test_every_origin_says_something() {
     CHECK(std::string_view(cat::origin_mark(cat::Origin::Device)) ==
           "On this Mac");
     CHECK(std::string_view(cat::origin_mark(cat::Origin::Account)) ==
-          "On your MM3 account");
+          "On your account");
     CHECK(std::string_view(cat::origin_mark(cat::Origin::Sent)) ==
           "Sent to the server");
     CHECK(std::string_view(cat::origin_mark(cat::Origin::FromServer)) ==

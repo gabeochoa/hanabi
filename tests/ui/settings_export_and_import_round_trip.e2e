@@ -10,11 +10,11 @@ wait_frames 6
 click_ui settings_export_prefs_btn
 wait_frames 10
 expect_text "Exported to /tmp/hanabi-settings.json"
-hover_ui sb_settings_nav
+hover_ui settings_nav
 wait_frames 2
 scroll_wheel 0 600
 wait_frames 8
-click_ui sb_settings_nav_appearance
+click_ui settings_nav_appearance
 wait_frames 10
 expect_text "Appearance"
 wait_frames 4
@@ -27,11 +27,11 @@ wait_frames 6
 click_ui settings_palette_light
 wait_frames 10
 expect_theme light
-hover_ui sb_settings_nav
+hover_ui settings_nav
 wait_frames 2
 scroll_wheel 0 -600
 wait_frames 8
-click_ui sb_settings_nav_sync
+click_ui settings_nav_sync
 wait_frames 10
 expect_text "Import settings from another Mac"
 wait_frames 6

@@ -5,15 +5,15 @@ wait_frames 8
 
 type "them"
 wait_frames 8
-assert_ui settings_result_0 w=174
-expect_text "Rotate theme"
+assert_ui settings_result_0 w=198
+expect_text "Rotate app theme"
 
 click_ui settings_result_0
 wait_frames 8
 # The pane has no subtitle now (the reference's pane opens with its content); its
 # first section title says which pane is up.
-expect_text "Reading width"
-expect_text "Rotate theme"
+expect_text "Transcript width"
+expect_text "Rotate app theme"
 expect_no_text "Send message with"
 
 click_ui settings_search
@@ -34,7 +34,7 @@ wait_frames 12
 # (the pane has no subtitle now; its first row says which pane is up)
 expect_text "Show notifications"
 expect_text "Quiet hours"
-expect_no_text "Rotate theme"
+expect_no_text "Rotate app theme"
 
 click_ui settings_search
 wait_frames 6

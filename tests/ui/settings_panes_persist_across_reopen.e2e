@@ -8,7 +8,7 @@ wait_frames 8
 # Hosted in a TAB the panel fills the pane, so a fixed sheet width is not a
 # fact about it any more; what is: the pane list is in the sidebar and the
 # search row is drawn.
-assert_ui sb_settings_nav hidden=false
+assert_ui settings_nav hidden=false
 assert_ui settings_search_row hidden=false
 
 # The list is longer than the column now, so the groups below the fold
@@ -18,53 +18,53 @@ expect_text "General"
 expect_text "Appearance"
 expect_text "Notifications"
 expect_text "Storage & Memory"
-hover_ui sb_settings_nav
+hover_ui settings_nav
 wait_frames 2
 scroll_wheel 0 -600
 wait_frames 8
-expect_text "Backend"
+expect_text "Connection"
 expect_text "Keyboard"
 expect_text "About"
 
 # (the pane has no subtitle now; its first row says which pane is up)
-expect_text "Fold unattended work into one line"
-expect_text "Fold unattended work into one line"
-expect_no_text "Rotate theme"
+expect_text "Fold unattended work"
+expect_text "Fold unattended work"
+expect_no_text "Rotate app theme"
 
-hover_ui sb_settings_nav
+hover_ui settings_nav
 wait_frames 2
 scroll_wheel 0 600
 wait_frames 8
-click_ui sb_settings_nav_appearance
+click_ui settings_nav_appearance
 wait_frames 8
 # (Appearance is up: its first section title; the Theme rows are below the fold)
-expect_text "Reading width"
+expect_text "Transcript width"
 # The pane has no subtitle now (the reference's pane opens with its content); its
 # first section title says which pane is up.
-expect_text "Reading width"
-expect_no_text "Fold unattended work into one line"
+expect_text "Transcript width"
+expect_no_text "Fold unattended work"
 
-click_ui sb_settings_nav_storage
+click_ui settings_nav_storage
 wait_frames 8
-expect_text "Keep at most on disk"
+expect_text "Maximum on disk"
 expect_text "Export conversations"
-expect_no_text "Rotate theme"
+expect_no_text "Rotate app theme"
 
 click_ui tab_close
 wait_frames 8
-expect_no_text "Keep at most on disk"
+expect_no_text "Maximum on disk"
 
 click_ui sb_settings
 wait_frames 8
-expect_text "Keep at most on disk"
-expect_no_text "Fold unattended work into one line"
+expect_text "Maximum on disk"
+expect_no_text "Fold unattended work"
 
 # A tab closes by its x, not Escape; the selected pane must survive the
 # close and come back on reopen.
 click_ui tab_close
 wait_frames 8
-expect_no_text "Keep at most on disk"
+expect_no_text "Maximum on disk"
 
 click_ui sb_settings
 wait_frames 8
-expect_text "Keep at most on disk"
+expect_text "Maximum on disk"

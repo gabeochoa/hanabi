@@ -2,7 +2,7 @@
 
 click_ui sb_settings
 wait_frames 8
-expect_text "Fold unattended work into one line"
+expect_text "Fold unattended work"
 
 type "dark"
 wait_frames 8
@@ -11,9 +11,9 @@ expect_text "Appearance"
 
 key ESCAPE
 wait_frames 8
-expect_text "Fold unattended work into one line"
+expect_text "Fold unattended work"
 # (the pane has no subtitle now; its first row says which pane is up)
-expect_text "Fold unattended work into one line"
+expect_text "Fold unattended work"
 
 key TAB
 wait_frames 6
@@ -27,7 +27,7 @@ wait_frames 4
 expect_text "Send message with"
 key DOWN
 wait_frames 4
-expect_text "Reasoning blocks"
+expect_text "Reasoning"
 key DOWN
 wait_frames 4
 key DOWN
@@ -36,15 +36,15 @@ key DOWN
 wait_frames 4
 key DOWN
 wait_frames 4
-expect_text "Keep at most on disk"
-expect_no_text "Reasoning blocks"
+expect_text "Maximum on disk"
+expect_no_text "Reasoning"
 key DOWN
 wait_frames 4
 expect_text "Show notifications"
 
 key UP
 wait_frames 4
-expect_text "Keep at most on disk"
+expect_text "Maximum on disk"
 
 # Notifications, Permissions, Bug Reporting, Companion, Backend,
 # Harness & Model, Agent Memory, then Keyboard.

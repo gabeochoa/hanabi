@@ -29,7 +29,7 @@ click_ui settings_palette_dark
 wait_frames 10
 expect_text "Theme   ·   Night"
 
-click_ui sb_settings_nav_chat
+click_ui settings_nav_chat
 wait_frames 10
 expect_text "Marks on the minimap   ·   6 of 6"
 click_ui settings_mark_machinery
@@ -42,13 +42,13 @@ click_ui settings_mark_machinery
 wait_frames 10
 expect_text "Marks on the minimap   ·   5 of 6"
 
-click_ui settings_minimap_0
+click_ui settings_minimap
 wait_frames 10
 expect_text "Marks on the minimap   ·   the minimap is off"
 click_ui settings_mark_ask
 wait_frames 10
 expect_text "Marks on the minimap   ·   the minimap is off"
-click_ui settings_minimap_1
+click_ui settings_minimap
 wait_frames 10
 expect_text "Marks on the minimap   ·   5 of 6"
 

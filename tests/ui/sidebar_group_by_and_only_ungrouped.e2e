@@ -12,7 +12,7 @@ wait_frames 20
 expect_text "LAUNCH WORK"
 click_ui sb_settings
 wait_frames 20
-click_ui sb_settings_nav_sidebar
+click_ui settings_nav_sidebar
 wait_frames 10
 
 # Status: the folder sections go; Pinned and Recents remain.

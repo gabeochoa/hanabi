@@ -33,7 +33,7 @@ wait_frames 10
 expect_text "Shift+Return  ·  Cmd+Return also sends"
 expect_focused settings_new_line_value
 
-click_ui sb_settings_nav_appearance
+click_ui settings_nav_appearance
 wait_frames 8
 click_ui settings_search
 wait_frames 8

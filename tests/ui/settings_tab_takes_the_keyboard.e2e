@@ -5,7 +5,7 @@ wait_frames 8
 
 type "them"
 wait_frames 10
-expect_text "Rotate theme"
+expect_text "Rotate app theme"
 
 key ESCAPE
 wait_frames 8
@@ -14,10 +14,10 @@ key TAB
 wait_frames 6
 type "them"
 wait_frames 10
-expect_no_text "Rotate theme"
-expect_text "Fold unattended work into one line"
+expect_no_text "Rotate app theme"
+expect_text "Fold unattended work"
 
 key DOWN
 wait_frames 6
 # (Appearance is up: its first section title; the Theme rows are below the fold)
-expect_text "Reading width"
+expect_text "Transcript width"

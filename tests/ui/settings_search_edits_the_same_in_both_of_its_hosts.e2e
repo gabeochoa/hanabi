@@ -10,8 +10,8 @@
 click_ui sb_settings
 wait_frames 12
 
-# Wide: the sidebar hosts the field and the pane list.
-assert_ui sb_settings_nav w=280
+# Wide: the pane list carries the field.
+assert_ui settings_nav w=210
 expect_no_ui settings_search_label
 click_ui settings_search
 wait_frames 6
@@ -21,7 +21,7 @@ wait_frames 8
 key BACKSPACE
 wait_frames 6
 expect_input_text settings_search "theme"
-expect_text "Rotate theme"
+expect_text "Rotate app theme"
 expect_caret_aligned settings_search
 # Enter from the field goes to nobody: the results stay up, unrevealed.
 key ENTER
@@ -39,15 +39,12 @@ key ESCAPE
 wait_frames 8
 expect_input_text settings_search ""
 
-# Narrow: no room beside the sidebar, so the sheet draws its own field,
-# with its own label and a 96-wide rail where the sidebar list was.
+# Narrow: search moves over the form, above an icon rail.
 resize 600 500
 # Past the retired wide field's 90-frame grace, or its twin makes the
 # shared name ambiguous to every lookup below.
 wait_frames 110
-assert_ui settings_nav w=96
-assert_ui settings_search_label hidden=false
-expect_no_ui sb_settings_nav
+assert_ui settings_nav w=42
 click_ui settings_search
 wait_frames 6
 expect_focused settings_search
@@ -56,7 +53,7 @@ wait_frames 8
 key BACKSPACE
 wait_frames 6
 expect_input_text settings_search "theme"
-expect_text "Rotate theme"
+expect_text "Rotate app theme"
 expect_caret_aligned settings_search
 key ENTER
 wait_frames 8
@@ -74,4 +71,4 @@ expect_text "Quiet hours"
 key ESCAPE
 wait_frames 10
 expect_input_text settings_search ""
-assert_ui settings_nav w=96
+assert_ui settings_nav w=42
