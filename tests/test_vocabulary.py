@@ -242,6 +242,35 @@ class DeltaModeVerdicts(unittest.TestCase):
             rc, out, err = run_delta(repo)
         self.assertEqual(rc, 0)
 
+    def test_a_moved_line_is_not_a_new_occurrence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp)
+            (repo / "old.md").write_text(f"    {BANNED} was here first\n", encoding="utf-8")
+            git(repo, "add", "old.md")
+            git(repo, "commit", "-q", "-m", "history")
+            git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            (repo / "old.md").write_text("nothing left\n", encoding="utf-8")
+            # Reindented, the way a method leaving its header is.
+            (repo / "new.md").write_text(f"{BANNED} was here first\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "move")
+            rc, out, err = run_delta(repo)
+        self.assertEqual(rc, 0, err)
+
+    def test_duplicating_a_moved_line_still_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp)
+            (repo / "old.md").write_text(f"{BANNED} once\n", encoding="utf-8")
+            git(repo, "add", "old.md")
+            git(repo, "commit", "-q", "-m", "history")
+            git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            (repo / "old.md").write_text("nothing left\n", encoding="utf-8")
+            (repo / "new.md").write_text(f"{BANNED} once\n{BANNED} once\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "move and copy")
+            rc, out, err = run_delta(repo)
+        self.assertEqual(rc, 1)
+
     def test_uncommitted_tracked_edits_count_as_added(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = make_repo(tmp)

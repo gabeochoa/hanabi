@@ -32,7 +32,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = "src/ecs/sidebar_system.h"
+# The class's header and the units that define its large methods. The walks
+# moved with the methods, so reading the header alone would report a clean
+# sidebar while the rows walked the catalog in another file.
+TARGETS = ("src/ecs/sidebar_system.h", "src/ecs/sidebar_unit.cpp",
+           "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp")
+TARGET = ", ".join(TARGETS)
 
 # Rule 1: these may not touch the catalog at all.
 FORBIDDEN_IN = ("render_folder", "render_group", "render_chat_row")
@@ -48,6 +53,13 @@ BASELINE = {
     "for_each_with": 3,
     "view_counts": 1,
     "render_rail_dots": 1,
+    # Both memoised on the catalog revision (and the search hooks and the
+    # shelves), so each walks once per catalog change rather than per frame.
+    # They were always here; the old signature regex couldn't attribute a
+    # walk inside a method whose body held a nested signature it matched
+    # first, and the out-of-line definitions made them visible.
+    "render_saved_menu": 1,
+    "render_view_sections": 1,
 }
 
 # A MENTION is any reference to the catalog; a WALK is a loop over it. Handing
@@ -58,8 +70,9 @@ BASELINE = {
 CATALOG = re.compile(r"\bapp\s*(?:\.|->)\s*sessions\b")
 WALK = re.compile(r"\bfor\s*\([^;)]*:\s*app\s*(?:\.|->)\s*sessions\s*\)")
 # `<indent 4><stuff> name(` — the member-function shape this file uses.
-SIGNATURE = re.compile(r"^    (?:[A-Za-z_][\w:<>,*& ]*?[ *&])?([A-Za-z_]\w*)\(",
-                       re.M)
+SIGNATURE = re.compile(
+    r"^(?:    )?(?:[A-Za-z_][\w:<>,*& ]*?[ *&])?(?:\w+::)?([A-Za-z_]\w*)\(",
+    re.M)
 
 
 def function_spans(text: str) -> list[tuple[str, int, int]]:
@@ -91,8 +104,7 @@ def function_spans(text: str) -> list[tuple[str, int, int]]:
 
 
 def main() -> int:
-    path = ROOT / TARGET
-    text = path.read_text()
+    text = "\n".join((ROOT / t).read_text() for t in TARGETS)
     spans = function_spans(text)
     line_of = lambda pos: text.count("\n", 0, pos) + 1  # noqa: E731
 

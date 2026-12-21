@@ -103,11 +103,11 @@ openssl@3`, detected automatically).
 git clone --recurse-submodules <this-repo>
 cd hanabi
 zig build              # ./output/hanabi.exe + output/resources, optimised
-zig build dev          # the same app unoptimised, for editing and looking
-zig build dev-uitest   # the scripted harness unoptimised, for a few scripts
-zig build run          # build + launch (.settings.json, then .env; mock without either)
-zig build run-mock     # build + launch against the offline mock backend
-make agc               # build + launch against the live socket backend
+zig build dev          # the app unoptimised in output/dev/, for editing and looking
+zig build dev-uitest   # the scripted harness unoptimised, in output/dev/ too
+zig build run          # build the dev app + launch it (.settings.json, then .env; mock without either)
+zig build run-mock     # build the dev app + launch it against the offline mock
+make agc               # build the dev app + launch it against the live socket backend
 zig build app          # a self-contained TLS-enabled output/Hanabi.app
 zig build verify-app   # validate identity, signature, resources, runtime libraries
 zig build install-app  # install/update ~/Applications/Hanabi.app + register it
@@ -121,8 +121,14 @@ scripts/pane_zoom_restart.sh  # two processes: a zoomed cell reopens zoomed
 scripts/interactive_soak_gate.py  # the pre-push ASan+UBSan soak at real scale
 ```
 
-Every step's outputs land under `output/` at the paths the scripts read
-(`output/hanabi.exe`, `output/hanabi_uitest.exe`, `output/tests/<name>`).
+The optimised outputs land under `output/` at the paths the gate scripts
+read (`output/hanabi.exe`, `output/hanabi_uitest.exe`, `output/tests/<name>`).
+Interactive builds -- `run`, `run-mock`, `agc`, `dev` -- are unoptimised and
+land in `output/dev/` instead, so a gate script run by hand can't measure the
+dev binary by accident; gates reached through zig also check the mode stamped
+into the binary and refuse anything that isn't `-O2` (or sanitized, when the
+whole build is). `make agc OPT=2` is there for when speed itself is the thing
+being looked at.
 
 `make agc` is `run` for a real review, where sample data would waste the
 session: it takes a socket endpoint from your gitignored `.settings.json`,

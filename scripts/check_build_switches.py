@@ -40,12 +40,20 @@ VARIANTS = {
                               "tests/vendor_probes/sokol_backend_smoke.mm"},
     "HANABI_GPU_ACCOUNTING": {"src/build_config.h", "src/util/gpu_mem.h", "src/util/soak.h"},
     "HANABI_ENABLE_TLS": {"src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp",
-                          "src/api/http_client.cpp", "tests/e2e/test_real.cpp"},
+                          "src/api/http_client.cpp", "tests/e2e/test_real.cpp",
+                          # The prelude precompiles httplib for those three,
+                          # and httplib's types change shape with the define,
+                          # so the precompiled copy has to state it too.
+                          "src/api/http_prelude.h"},
     "AFTER_HOURS_ENABLE_E2E_TESTING": {
         "src/api/knots_runner.h",
         # A live backend switch must not replace the harness's fake filer.
         "src/ecs/backend_switch.h", "src/ecs/bug_report_open.h", "src/ecs/capture_marker_system.h",
-        "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h", "src/keys.h", "src/main.cpp",
+        "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h",
+        # MainPaneSystem's frame moved out of its header; the branches came with it.
+        "src/ecs/main_pane_unit.cpp", "src/ecs/sidebar_chrome_unit.cpp",
+        # Restart-to-update must not relaunch anything under the harness.
+        "src/ecs/settings_system.h", "src/keys.h", "src/main.cpp",
         # The scripted commands in their own unit; empty without the define.
         "src/ecs/e2e_unit.cpp",
         # Only a script may post a synthetic magnification into the app.

@@ -4486,7 +4486,11 @@ int main(int argc, char* argv[]) {
 
     // --version prints and exits.
     if (cmdl["--version"] || cmdl["-V"]) {
-        printf("%s %s\n", product_branding::kAppName, hanabi::kVersion);
+        // The mode too, because "which binary am I looking at" now has a
+        // second half: output/dev/ is unoptimised and output/ is not.
+        (void)hanabi::build_mode();
+        printf("%s %s (%s)\n", product_branding::kAppName, hanabi::kVersion,
+               hanabi::build_mode_display().c_str());
         return 0;
     }
     if (cmdl["--native-diagnostics"]) {

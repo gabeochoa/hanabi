@@ -7,7 +7,7 @@
 # rule here that builds anything.
 #
 # Knobs:   make ... TLS=0            ->  zig build ... -Dtls=false
-#          make ... OPT=0            ->  zig build ... -Dopt=0
+#          make ... OPT=2            ->  zig build ... -Dopt=2   (run/agc are -O0 dev builds without it)
 #          make ... WERROR=0         ->  zig build ... -Dwerror=false
 #          make app APP_NAME=Ember   ->  zig build app -Dapp-name=Ember   (and
 #          BUNDLE_ID / EXECUTABLE_NAME / URL_SCHEME the same way)
@@ -47,7 +47,7 @@ all output:
 
 clean:
 	@echo "make clean -> rm -rf .zig-cache output/objs* output/tests output/hanabi*.exe"
-	@rm -rf .zig-cache output/objs* output/tests output/hanabi.exe output/hanabi_uitest.exe
+	@rm -rf .zig-cache output/objs* output/tests output/dev output/hanabi.exe output/hanabi_uitest.exe
 
 clean-all:
 	@echo "make clean-all -> rm -rf .zig-cache output"

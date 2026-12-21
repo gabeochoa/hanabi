@@ -35,11 +35,11 @@ const TestSpec = struct {
 // dropped in the move (75 rules, 75 rows). `unit` compiles at -O0 -g, `perf`
 // at -O2, `app` with the app's own flags (TLS included).
 const tests = [_]TestSpec{
-    .{ .name = "test_api", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_api.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_auth", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_auth.cpp", "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_send", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_send.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_stream", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_stream.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_tools", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_tools.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_api", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_api.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_auth", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_auth.cpp", "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_send", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_send.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_stream", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_stream.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_tools", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_tools.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_textinput", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_textinput.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_notify_events", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_notify_events.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_elicitation", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_elicitation.cpp" }, .frameworks = &.{  } },
@@ -105,8 +105,8 @@ const tests = [_]TestSpec{
     .{ .name = "test_transcript_preview", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_transcript_preview.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_md_image", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_md_image.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_shortcode", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_shortcode.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_memory_page", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_memory_page.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_open_fetch", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_open_fetch.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_memory_page", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_memory_page.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_open_fetch", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_open_fetch.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_folder_state", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_folder_state.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_home_buckets", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_home_buckets.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_contains_lower", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_contains_lower.cpp" }, .frameworks = &.{  } },
@@ -236,12 +236,12 @@ const tests = [_]TestSpec{
     .{ .name = "test_workspace_switcher", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_workspace_switcher.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_pane_geometry", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_pane_geometry.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_draft_key", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_draft_key.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_data", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_data.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/api/disk_cache.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_settings", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_settings.cpp", "src/settings.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/afterhours_files.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_e2e", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_e2e.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_data", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_data.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/api/disk_cache.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_settings", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_settings.cpp", "src/settings.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm", "src/afterhours_files.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_e2e", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_e2e.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_perf", .kind = .perf, .arc = false, .srcs = &.{ "tests/e2e/test_perf.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_background_budget", .kind = .perf, .arc = false, .srcs = &.{ "tests/perf/test_background_budget.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_real", .kind = .app, .arc = true, .srcs = &.{ "tests/e2e/test_real.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_real", .kind = .app, .arc = true, .srcs = &.{ "tests/e2e/test_real.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/agentcloud_client.cpp", "src/api/agentcloud_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_agentcloud", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_agentcloud.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_menubar", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_menubar.mm", "src/menubar.mm", "src/settings.cpp", "src/afterhours_files.cpp" }, .frameworks = &.{ "AppKit", "Carbon" } },
     .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
@@ -475,6 +475,7 @@ const run_by_default = [_][]const u8{
 const app_sources = [_][]const u8{
     "src/api/agentcloud_auth.cpp",  "src/api/agentcloud_client.cpp", "src/api/auth.cpp",
     "src/api/backend_endpoints.cpp", "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
+    "src/api/mock_client.cpp",
     "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
     "src/settings.cpp",             "src/ui/font_system.cpp",        "src/util/process.cpp",
     "src/afterhours_files.cpp",     "src/ui_context.cpp",
@@ -485,6 +486,11 @@ const app_sources = [_][]const u8{
     "src/ecs/main_pane_unit.cpp",   "src/ecs/sidebar_unit.cpp",      "src/ecs/settings_unit.cpp",
     "src/ecs/loader_unit.cpp",      "src/ecs/tab_bar_unit.cpp",      "src/ecs/command_unit.cpp",
     "src/ecs/companion_unit.cpp",   "src/ecs/overlay_unit.cpp",      "src/ecs/input_unit.cpp",
+    "src/ecs/artifact_unit.cpp",    "src/ecs/memory_unit.cpp",
+    "src/ecs/main_pane_popover_unit.cpp", "src/ecs/main_pane_composer_unit.cpp",
+    "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
+    "src/ecs/settings_rows_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
+    "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp",
     "src/ecs/element_unit.cpp",
     // The scripted commands. Empty without the e2e define, so a shipping
     // binary carries no test vocabulary (ecs/e2e_unit.h).
@@ -541,6 +547,11 @@ const e2e_sources = [_][]const u8{
     "src/ecs/settings_unit.cpp",     "src/ecs/loader_unit.cpp",    "src/ecs/tab_bar_unit.cpp",
     "src/ecs/command_unit.cpp",      "src/ecs/companion_unit.cpp", "src/ecs/overlay_unit.cpp",
     "src/ecs/input_unit.cpp",        "src/ecs/e2e_unit.cpp",        "src/ecs/element_unit.cpp",
+    "src/ecs/artifact_unit.cpp",     "src/ecs/memory_unit.cpp",
+    "src/ecs/main_pane_popover_unit.cpp", "src/ecs/main_pane_composer_unit.cpp",
+    "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
+    "src/ecs/settings_rows_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
+    "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp",
 };
 
 pub fn build(b: *std.Build) void {
@@ -558,7 +569,13 @@ pub fn build(b: *std.Build) void {
     // of the fault, and -O0 makes the harness too slow to fuzz with. An
     // explicit -Dopt still wins, because somebody asking for -O2 reports is
     // asking what the shipped optimisation does.
-    const opt = b.option(u8, "opt", "App optimisation level (0-3; default 2, or 1 under -Dsanitize=true)") orelse (if (sanitize) @as(u8, 1) else @as(u8, 2));
+    const opt_option = b.option(u8, "opt", "App optimisation level (0-3). With none given the installed app is -O2 and the interactive dev app is -O0; under -Dsanitize=true both are -O1. An explicit level applies to both, and the gates then refuse anything that isn't their -O2 (or sanitized) binary");
+    const opt = opt_option orelse (if (sanitize) @as(u8, 1) else @as(u8, 2));
+    // What `run`, `run-mock` and `agc` build. Nobody launching the app to
+    // look at an edit is measuring it, so they don't pay the optimizer
+    // unless they say so (`make agc OPT=2`). Sanitized stays -O1 for the
+    // reason above: -O0 under ASan is too slow to fuzz or soak with.
+    const dev_opt = opt_option orelse (if (sanitize) @as(u8, 1) else @as(u8, 0));
     const openssl_prefix = detectOpenSsl(b);
     const tls = b.option(bool, "tls", "Link OpenSSL for https backends (default: on when `brew --prefix openssl@3` resolves)") orelse (openssl_prefix != null);
     // `zig build` reports a C translation unit's diagnostics only when it
@@ -684,35 +701,48 @@ pub fn build(b: *std.Build) void {
     uitest_build.dependOn(&resources.step);
 
     // ---- the development build ----------------------------------------------
-    // `zig build dev` is the same app at -O0, and `zig build dev-uitest` the
-    // same harness, both landing at the paths every script already reads.
+    // `zig build dev` is the app at -O0, `zig build dev-uitest` the harness
+    // the same way, and `run` / `run-mock` / `agc` below launch the dev app.
+    // They land under output/dev/, NOT at the paths every gate script reads.
     //
-    // The default build stays -O2 on purpose. The perf gates, the screenshot
-    // baselines and the latency sweep all measure or photograph the installed
-    // binary, and docs/SANITIZERS.md records what -O0 does to the harness: an
-    // unoptimised frame isn't the frame anybody ships, so quietly making it
-    // the default would trade a compile somebody waits for against numbers
-    // everybody trusts. But a person editing a padding constant and looking
-    // at the result isn't measuring anything, and they were paying the
-    // optimizer for it -- three quarters of a system unit's compile is the
-    // LLVM backend, and most of that is the inliner working through a
-    // header-only UI layer called from inside other inline functions.
+    // That separation is the whole safety story, so it's worth being precise
+    // about which accidents it closes and which one needs a second lock.
+    // The perf gates, the screenshot baselines and the latency sweep measure
+    // or photograph output/hanabi.exe and output/hanabi_uitest.exe, and an
+    // unoptimised frame isn't the frame anybody ships. While dev and -O2
+    // shared those paths, a gate reached through zig was still honest --
+    // measured: zig notices the installed file changed under it and
+    // reinstalls the -O2 binary from cache -- but a gate script run directly
+    // (`bash scripts/measure_launch.sh`, which is how the docs spell several
+    // of them) measured whatever the last build happened to leave there.
+    // With dev in its own directory that script either finds the -O2 binary
+    // or refuses because there isn't one yet; it can no longer find a dev
+    // binary wearing the optimised name. The basename stays hanabi.exe on
+    // purpose: resources resolve beside the executable, and the resize
+    // driver finds the app's frame by that name.
     //
-    // -Dopt=0 already existed and wasn't this. It restates the whole graph,
-    // tests included, and it implies full DWARF, because somebody asking for
-    // an unoptimised app that way usually means to sit in it with a debugger.
-    // These steps keep line tables instead: a crash still names its file and
-    // line, and the build doesn't write types and variables nobody asked for.
-    // Nothing here weakens a gate, either. The gates depend on the install
-    // and uitest-build steps, so a gate run after a dev build reinstalls the
-    // optimised binary rather than measuring the one that happened to be
-    // sitting in output/.
-    const dev_debug: []const u8 = if (sanitize) "-g" else "-gline-tables-only";
-    const dev_step = b.step("dev", "Build output/hanabi.exe unoptimised, for editing and looking (the gates still build and measure -O2)");
+    // The remaining hole is an explicit `-Dopt=0`, which really does install
+    // an unoptimised app at the optimised path because somebody asked for a
+    // debugger build. Gates therefore don't trust the path either: they
+    // depend on scripts/check_build_mode.py reading the mode stamped into
+    // the binary (build_stamp.cpp), and they refuse anything that isn't -O2,
+    // or sanitized when the whole build is. The perf test executables and
+    // bench_catalog never had the hole -- makeTest states -O2 for the perf
+    // kind outright -- but they measure alongside the app, so the app beside
+    // them is checked too.
+    //
+    // Dev keeps line tables rather than full DWARF: a crash still names its
+    // file and line, and the build doesn't write types and variables nobody
+    // asked for. `-Dfull-debug=true` (or an explicit `-Dopt=0` install) is
+    // the debugger build.
+    const dev_opt_flag = b.fmt("-O{d}", .{dev_opt});
+    const dev_debug: []const u8 = if (sanitize or full_debug) "-g" else "-gline-tables-only";
+    const dev_resources = b.addInstallDirectory(.{ .source_dir = b.path("resources"), .install_dir = .prefix, .install_subdir = "dev/resources" });
+    const dev_step = b.step("dev", "Build output/dev/hanabi.exe unoptimised, for editing and looking (the gates still build and measure -O2 in output/)");
     {
         const dev_app = makeApp(b, .{
             .name = "hanabi",
-            .opt_flag = "-O0",
+            .opt_flag = dev_opt_flag,
             .tls = if (tls) openssl_prefix else null,
             .e2e = false,
             .werror = werror,
@@ -721,14 +751,14 @@ pub fn build(b: *std.Build) void {
             .branding_dir = branding_dir,
             .stamp_define = stamp_define,
         });
-        dev_step.dependOn(&b.addInstallFileWithDir(dev_app, .prefix, "hanabi.exe").step);
-        dev_step.dependOn(&resources.step);
+        dev_step.dependOn(&b.addInstallFileWithDir(dev_app, .{ .custom = "dev" }, "hanabi.exe").step);
+        dev_step.dependOn(&dev_resources.step);
     }
-    const dev_uitest_step = b.step("dev-uitest", "Build output/hanabi_uitest.exe unoptimised, for running a few scripts while editing (the suite still builds -O2)");
+    const dev_uitest_step = b.step("dev-uitest", "Build output/dev/hanabi_uitest.exe unoptimised, for running a few scripts while editing (HANABI_UI_EXE=output/dev/hanabi_uitest.exe; the suite still builds -O2)");
     {
         const dev_uitest = makeApp(b, .{
             .name = "hanabi_uitest",
-            .opt_flag = "-O0",
+            .opt_flag = dev_opt_flag,
             .tls = if (tls) openssl_prefix else null,
             .e2e = true,
             .werror = werror,
@@ -737,15 +767,18 @@ pub fn build(b: *std.Build) void {
             .branding_dir = branding_dir,
             .stamp_define = stamp_define,
         });
-        dev_uitest_step.dependOn(&b.addInstallFileWithDir(dev_uitest, .prefix, "hanabi_uitest.exe").step);
-        dev_uitest_step.dependOn(&resources.step);
+        dev_uitest_step.dependOn(&b.addInstallFileWithDir(dev_uitest, .{ .custom = "dev" }, "hanabi_uitest.exe").step);
+        dev_uitest_step.dependOn(&dev_resources.step);
     }
 
     // ---- run -----------------------------------------------------------------
-    const run = b.step("run", "Build, then run the app (.settings.json, then .env; the mock without either)");
-    run.dependOn(&command(b, &.{ "bash", "scripts/run_app.sh" }, b.getInstallStep()).step);
-    const run_mock = b.step("run-mock", "Build, then run the app against the offline mock backend");
-    const rm = command(b, &.{"output/hanabi.exe"}, b.getInstallStep());
+    // Interactive launches build the dev app, never the install step.
+    // `make run OPT=2` / `make agc OPT=2` is the escape hatch when the thing
+    // being looked at is speed itself.
+    const run = b.step("run", "Build the dev app, then run it (.settings.json, then .env; the mock without either)");
+    run.dependOn(&command(b, &.{ "bash", "scripts/run_app.sh" }, dev_step).step);
+    const run_mock = b.step("run-mock", "Build the dev app, then run it against the offline mock backend");
+    const rm = command(b, &.{"output/dev/hanabi.exe"}, dev_step);
     rm.setEnvironmentVariable("HANABI_BACKEND", "mock");
     run_mock.dependOn(&rm.step);
     // The live review run, and the one step here that refuses rather than
@@ -761,9 +794,9 @@ pub fn build(b: *std.Build) void {
     // graph fails on it as early as a graph can, but the compiles are
     // shared with every other step, so `make agc` runs the same check
     // before it hands over to zig at all.
-    const agc = b.step("agc", "Build, then run the app against the live socket backend from .settings.json or the HANABI_AC_* environment (refuses rather than falling back to the mock)");
+    const agc = b.step("agc", "Build the dev app, then run it against the live socket backend from .settings.json or the HANABI_AC_* environment (refuses rather than falling back to the mock)");
     const agc_check = command(b, &.{ "bash", "scripts/run_agc.sh", "--check" }, null);
-    const agc_run = command(b, &.{ "bash", "scripts/run_agc.sh" }, b.getInstallStep());
+    const agc_run = command(b, &.{ "bash", "scripts/run_agc.sh" }, dev_step);
     agc_run.step.dependOn(&agc_check.step);
     agc.dependOn(&agc_run.step);
 
@@ -829,8 +862,16 @@ pub fn build(b: *std.Build) void {
     // machine, and two at once would measure each other). The two roles are
     // two Run instances of the same recipe: chaining the top-level steps
     // themselves would make `zig build uitest` run everything before it.
-    const need_app = b.getInstallStep();
-    const need_ui = uitest_build;
+    // A gate needs the checked binary, not merely an installed one. The
+    // checker reads the mode build_stamp.cpp stamps in, so `-Dopt=0` (or a
+    // dev binary copied over the optimised path by hand) stops the gate with
+    // the mode named instead of producing numbers about the wrong program.
+    // Sanitized builds are the one deliberate exception: the fuzz and the
+    // interactive soak exist to run that binary, and the checker then
+    // requires the sanitizers rather than waving through whatever is there.
+    const gate_mode: []const u8 = if (sanitize) "sanitized" else "optimized";
+    const need_app = &command(b, &.{ "/usr/bin/python3", "scripts/check_build_mode.py", gate_mode, "output/hanabi.exe" }, b.getInstallStep()).step;
+    const need_ui = &command(b, &.{ "/usr/bin/python3", "scripts/check_build_mode.py", gate_mode, "output/hanabi_uitest.exe" }, uitest_build).step;
     const R = Recipe;
     const gates = [_]R{
         .{ .name = "uitest", .desc = "Run the scripted-UI suite (tests/ui/*.e2e) against output/hanabi_uitest.exe", .cmds = &.{&.{ "bash", "scripts/run_ui_tests.sh" }}, .after = need_ui },
@@ -899,7 +940,14 @@ pub fn build(b: *std.Build) void {
     catalog_bench.dependOn(&command(b, &.{ "bash", "scripts/bench_catalog.sh" }, installed.get("bench_catalog").?).step);
     const ac_local_recipe = R{ .name = "test-agentcloud-local", .desc = "Round-trip against the local mock orchestrator (test_agentcloud_local)", .cmds = &.{&.{ "bash", "scripts/test_agentcloud_local.sh" }}, .after = installed.get("test_agentcloud_local").? };
     _ = gateStep(b, ac_local_recipe);
-    _ = gateStep(b, .{ .name = "latency-gate", .desc = "test_latency, then the latency sweep", .cmds = &.{ &.{"output/tests/test_latency"}, &.{ "bash", "scripts/latency_delay_sweep.sh" } }, .after = installed.get("test_latency").?, .in_test = false });
+    // The latency sweep drives output/hanabi_uitest.exe through the UI
+    // runner, but this step used to depend only on test_latency -- so it
+    // measured whatever harness happened to be sitting in output/, stale or
+    // unoptimised, without building one. It waits for the checked harness
+    // now, and for the test beside it.
+    const latency_ready = command(b, &.{ "/usr/bin/python3", "scripts/check_build_mode.py", gate_mode, "output/hanabi_uitest.exe" }, uitest_build);
+    latency_ready.step.dependOn(installed.get("test_latency").?);
+    _ = gateStep(b, .{ .name = "latency-gate", .desc = "test_latency, then the latency sweep against the checked harness", .cmds = &.{ &.{"output/tests/test_latency"}, &.{ "bash", "scripts/latency_delay_sweep.sh" } }, .after = &latency_ready.step, .in_test = false });
     _ = gateStep(b, .{ .name = "test-real", .desc = "Read-only smoke against the real backend (needs -Dtls=true and .env)", .cmds = &.{&.{"output/tests/test_real"}}, .after = installed.get("test_real").?, .in_test = false });
     _ = gateStep(b, .{ .name = "test-agentcloud-real", .desc = "Live agentcloud round-trip (needs .env)", .cmds = &.{&.{ "bash", "scripts/run_with_env.sh", "output/tests/test_agentcloud_real" }}, .after = installed.get("test_agentcloud_real").?, .in_test = false });
 
@@ -1090,7 +1138,7 @@ fn commandKey(b: *std.Build, parts: []const []const u8, flags: []const []const u
     return key.items;
 }
 
-// src/ecs/system_prelude.h, precompiled once for a flag set.
+// A prelude header, precompiled once for a flag set.
 //
 // Splitting the systems up would otherwise have bought parallelism by paying
 // the shared floor ten times: the prelude alone is about seven seconds of
@@ -1136,15 +1184,44 @@ fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const 
     return pch;
 }
 
-// Whether a source starts from the system prelude: the units named for it,
-// plus main.cpp, which reads the same components and theme. The scripted
-// commands only count in the build that has them -- the shipping unit is
-// empty, and precompiling a UI layer into an empty file would be the joke
-// this whole change is trying not to tell.
-fn startsFromPrelude(src: []const u8, e2e: bool) bool {
-    if (std.mem.eql(u8, src, "src/main.cpp")) return true;
-    if (std.mem.eql(u8, src, "src/ecs/e2e_unit.cpp")) return e2e;
-    return std.mem.startsWith(u8, src, "src/ecs/") and std.mem.endsWith(u8, src, "_unit.cpp");
+// Which prelude a source starts from, if any.
+//
+// The systems and main.cpp take the system prelude. The scripted commands
+// only count in the build that has them -- the shipping unit is empty, and
+// precompiling a UI layer into an empty file would be the joke this whole
+// change is trying not to tell.
+//
+// The other three lists are the units that had no prelude at all and were
+// paying for vendored headers one at a time: preload, the UI registration
+// and the font system parsed Sokol and the UI layer each, and nine units
+// parsed nlohmann/json, three of them cpp-httplib and OpenSSL behind it as
+// well. They're separate preludes rather than one bigger one because the
+// coupling is the cost -- each header says what its users already hold in
+// common, and nothing of hanabi's that moves weekly is in any of them.
+// The Objective-C++ files get none of this: clang won't take a C++
+// precompiled header into an Objective-C++ translation, and the one that
+// would benefit (pointer_probe.mm) isn't worth a second dialect's prelude.
+const library_prelude_sources = [_][]const u8{ "src/preload.cpp", "src/ui_context.cpp", "src/ui/font_system.cpp" };
+const api_prelude_sources = [_][]const u8{
+    "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp",
+    "src/api/disk_cache.cpp", "src/api/token_store.cpp", "src/settings.cpp",
+    "src/api/mock_client.cpp",
+};
+const http_prelude_sources = [_][]const u8{ "src/api/agentcloud_auth.cpp", "src/api/agentcloud_client.cpp", "src/api/http_client.cpp" };
+
+fn preludeFor(src: []const u8, e2e: bool) ?[]const u8 {
+    if (std.mem.eql(u8, src, "src/main.cpp")) return "src/ecs/system_prelude.h";
+    if (std.mem.eql(u8, src, "src/ecs/e2e_unit.cpp"))
+        return if (e2e) "src/ecs/system_prelude.h" else null;
+    // The main pane's units share a header big enough to be their floor.
+    if (std.mem.startsWith(u8, src, "src/ecs/main_pane_") and std.mem.endsWith(u8, src, "_unit.cpp"))
+        return "src/ecs/main_pane_prelude.h";
+    if (std.mem.startsWith(u8, src, "src/ecs/") and std.mem.endsWith(u8, src, "_unit.cpp"))
+        return "src/ecs/system_prelude.h";
+    for (library_prelude_sources) |s| if (std.mem.eql(u8, s, src)) return "src/library_prelude.h";
+    for (http_prelude_sources) |s| if (std.mem.eql(u8, s, src)) return "src/api/http_prelude.h";
+    for (api_prelude_sources) |s| if (std.mem.eql(u8, s, src)) return "src/api/api_prelude.h";
+    return null;
 }
 
 // One object: `clang++ <flags> <includes> -I<branding> -c <src> -o <obj> -MD
@@ -1219,7 +1296,7 @@ fn compileAppObject(b: *std.Build, src: []const u8, flags: []const []const u8, i
             }
         }
     }
-    const prelude = if (startsFromPrelude(src, e2e)) precompiledPrelude(b, "src/ecs/system_prelude.h", own, includes, opts.branding_dir) else null;
+    const prelude = if (preludeFor(src, e2e)) |header| precompiledPrelude(b, header, own, includes, opts.branding_dir) else null;
     return compileObject(b, src, own, includes, opts.branding_dir, lang, prelude);
 }
 
@@ -1234,6 +1311,11 @@ fn makeApp(b: *std.Build, opts: AppOpts) std.Build.LazyPath {
         var f = std.ArrayList([]const u8).empty;
         f.appendSlice(b.allocator, flags) catch @panic("oom");
         f.append(b.allocator, opts.stamp_define) catch @panic("oom");
+        // The mode, in the same small unit and for the same reason: a gate
+        // can read what this binary is without running it, and saying so
+        // costs one three-line recompile rather than re-keying the tree.
+        f.append(b.allocator, b.fmt("-DHANABI_BUILD_OPT_VALUE={s}", .{opts.opt_flag[2..]})) catch @panic("oom");
+        f.append(b.allocator, b.fmt("-DHANABI_BUILD_SANITIZE_VALUE={d}", .{@intFromBool(opts.sanitize)})) catch @panic("oom");
         for (app_stamp_source) |src| objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, .by_extension, null)) catch @panic("oom");
     }
     return linkExecutable(b, b.fmt("{s}.exe", .{opts.name}), objects.items, appLinkFlags(b, opts.tls, opts.sanitize));

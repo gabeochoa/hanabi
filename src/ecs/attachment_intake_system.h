@@ -33,6 +33,7 @@
 #include "keyboard_focus.h"
 #include "pane_state.h"
 #include "shell_layout.h"
+#include "tab_model.h"  // model::effective_pane_zoom, which this file calls
 #include "ui_imports.h"
 
 namespace ecs {
