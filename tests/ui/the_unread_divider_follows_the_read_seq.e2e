@@ -8,7 +8,7 @@ wait_frames 4
 click_ui chat_row_id_rseq
 wait_frames 20
 expect_open rseq
-expect_text "2 new messages"
+expect_text "1 new message"
 expect_text "third question"
 expect_text "third answer"
 wait_frames 20

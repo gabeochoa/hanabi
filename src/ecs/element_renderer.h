@@ -2295,7 +2295,8 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
                     el::field_string(s, "status") == "cancelled")
                     horiz = false;
         auto meta = [&](const el::Json& s) -> std::string {
-            if (el::field_string(s, "status") == "in_progress" &&
+            if (h_.session_running &&
+                el::field_string(s, "status") == "in_progress" &&
                 el::time::moment_of(el::field_string(s, "startedAt"))) {
                 if (drawing()) hanabi::element_clock::hold(h_.frame, true);
                 return el::time::elapsed_text(
@@ -2312,6 +2313,8 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
             return "";
         };
         auto mark = [&](Entity* parent, std::string status, float top) {
+            if (!h_.session_running && status == "in_progress")
+                status = "pending";
             Color c = status == "completed"     ? tone_color("success")
                       : status == "failed"      ? theme::destructive()
                       : status == "in_progress" ? theme::accent()
@@ -2445,15 +2448,28 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
         float px = el::prop_string(p.node, "size") == "lg"   ? 24
                    : el::prop_string(p.node, "size") == "sm" ? 14
                                                              : 18;
-        if (drawing()) hanabi::element_clock::hold(h_.frame, true);
+        const bool live = h_.session_running;
+        if (drawing() && live) hanabi::element_clock::hold(h_.frame, true);
         float h = px + (el::prop_string(p.node, "label").empty()
                             ? 0
                             : 4 + text_block(el::prop_string(p.node, "label"),
                                              w, supporting(ground), {}, "x"));
         if (!drawing() || !at.parent) return h;
         Entity* root = box(at, w, h, FlexDirection::Column, "element_spinner");
-        box({root, 0, 0}, px, px, FlexDirection::Column, "element_spinner_mark",
-            std::nullopt, 0, std::nullopt, 1, [ground, px](RectangleType r) {
+        box({root, 0, 0}, px, px, FlexDirection::Column,
+            live ? "element_spinner_mark" : "element_spinner_settled",
+            std::nullopt, 0, std::nullopt, 1, [ground, px, live](RectangleType r) {
+                if (!live) {
+                    // The thread settled and the card never updated.
+                    // A still ring keeps the author's label without
+                    // claiming work is happening now, and it stops
+                    // asking the frame loop for a fast clock.
+                    hanabi::status_glyph::draw(
+                        hanabi::status_glyph::Shape::Ring,
+                        r.x + r.width / 2, r.y + r.height / 2, px - 2.0f,
+                        theme::text_secondary(), ground);
+                    return;
+                }
                 // The shared arc, on the continuous clock. This read the
                 // whole-seconds timer clock, so the dots jumped four
                 // radians once a second and sat still in between.

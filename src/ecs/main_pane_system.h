@@ -6072,10 +6072,23 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
     static bool session_running_now() {
         const Pane* pane = painting_pane();
-        return pane && pane->openSession &&
-               pane->openSession->summary.state == api::ThreadState::Running;
+        if (!pane || !pane->openSession) return false;
+        if (pane->openSession->summary.state == api::ThreadState::Running)
+            return true;
+        // A turn this client is streaming is live before the catalog
+        // gets around to saying so. Without this the settled rule
+        // below would still a call the reader just watched start.
+        const AppComponent* app = app_singleton();
+        return app && app->streamActive &&
+               app->streamSessionId == pane->openSession->summary.id;
+    }
+    static bool tool_live(const api::Message& m) {
+        return tool_outcome_of(m) ==
+               hanabi::status_glyph::Outcome::Running;
     }
     static std::string tool_caption(const api::Message& m) {
+        if (m.tool_status == "running" && !tool_live(m))
+            return "no finish recorded";
         // Fixtures and older caches may only have the row second. A settled
         // row needs no invented clock; a running one can still age from it.
         hanabi::tool_clock::Timing t;
@@ -6119,7 +6132,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         std::string status;
         for (int i = lo; i < hi; ++i) {
             if (tool_failed(msgs[i])) return "failed";
-            if (msgs[i].tool_status == "running") status = "running";
+            if (tool_live(msgs[i])) status = "running";
             else if (status.empty() && !msgs[i].tool_status.empty())
                 status = msgs[i].tool_status;
         }
@@ -6376,7 +6389,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return narration_text(m).empty();
     }
     static hanabi::status_glyph::Outcome tool_outcome_of(const api::Message& m) {
-        return hanabi::status_glyph::tool_outcome(m.tool_status, tool_failed(m));
+        return hanabi::status_glyph::settled_tool_outcome(
+            m.tool_status, tool_failed(m), session_running_now(),
+            m.tool_background);
     }
     static std::string tool_empty_note(const api::Message& m) {
         return tool_outcome_of(m) == hanabi::status_glyph::Outcome::Running
@@ -6665,20 +6680,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     if (tool_failed(m)) ++f.errors;
                     if (m.tool_status == "cancelled" || m.tool_status == "canceled") ++f.cancelled;
                     if (m.tool_duration_ms > 0) f.active_ms += m.tool_duration_ms;
-                    else if (m.tool_status == "running" && m.tool_intent_ms > 0)
+                    else if (tool_live(m) && m.tool_intent_ms > 0)
                         f.active_ms += std::max<std::int64_t>(0, capture_clock::now()*1000-m.tool_intent_ms);
-                    if (m.subtitle == "wait" && m.tool_status == "running") {
+                    if (m.subtitle == "wait" && tool_live(m)) {
                         const std::int64_t from = m.tool_intent_ms ? m.tool_intent_ms : m.created_at*1000;
                         if (from > 0) f.waiting_ms = capture_clock::now()*1000-from;
                     }
                 }
-                if (m.tool_status == "running") { f.streaming = true; f.has_running = true; }
+                if (tool_live(m)) { f.streaming = true; f.has_running = true; }
             } else {
                 inRun = false;
                 if (kind == K::Wake) { ++f.wakes; wakePending = true; }
                 if (kind == K::Thinking) {
                     ++f.steps;
-                    if (m.thinking_streaming) f.streaming = true;
+                    if (m.thinking_streaming && session_running_now()) f.streaming = true;
                 }
             }
             if (kind == K::Step || kind == K::Thinking || kind == K::Wake) {
@@ -7115,6 +7130,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         h.open_url = [](const std::string& url) { hanabi::links::open(url); };
         h.frame = pointer_state().frame;
         h.table_tools = Settings::get().get_element_table_tools();
+        h.session_running = session_running_now();
         return h;
     }
     std::shared_ptr<const api::elements::CardPlan> element_plan(

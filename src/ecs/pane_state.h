@@ -192,6 +192,13 @@ inline api::OutgoingMessage snapshot_outgoing(
 
 template <typename Message>
 bool is_unread(const Message& m, std::int64_t lastRead, std::int64_t readSeq) {
+    // Your own words are never news to you. The cursor can sit
+    // before a reply sent from another window, and the divider
+    // used to land on that reply and count it; the first thing
+    // you haven't seen is whatever answered it.
+    if constexpr (requires { m.role; }) {
+        if (m.role == api::Role::User) return false;
+    }
     if constexpr (requires { m.id; }) {
         if (readSeq > 0) {
             const std::int64_t seq = hanabi::read_cursor::seq_of(m.id);

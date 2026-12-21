@@ -916,12 +916,16 @@ void LoaderSystem::drive_live_events(AppComponent& app) {
         if (due) {
             ls.dirty->store(false);
             ls.lastRefetch = now;
-            // The feed carries the row by itself. Without it, a shown
-            // thread's activity still asks for the catalog, but event
-            // reads stand at least fifteen seconds apart: six walks in
-            // forty seconds is what a fleet that spawns sub-agents did
-            // to the reference before it learned this.
-            if (id == app.pane().selectedId && !app.catalogFeed->live.load() &&
+            // The feed carries the row by itself. Without it, any
+            // subscribed thread's activity asks for the catalog --
+            // the focused pane used to be the only one that could,
+            // so a split's other half and a background tab moved in
+            // the transcript while their sidebar rows stood still.
+            // Event reads still stand at least fifteen seconds
+            // apart, globally: six walks in forty seconds is what a
+            // fleet that spawns sub-agents did to the reference
+            // before it learned this.
+            if (!app.catalogFeed->live.load() &&
                 steady_now() - app.lastEventRefresh >= 15) {
                 app.lastEventRefresh = steady_now();
                 app.requestListRefresh = true;
@@ -1152,6 +1156,7 @@ void LoaderSystem::drive_stream(AppComponent& app) {
         app.streamQueue = std::make_shared<model::StreamQueue>();
         app.streamTextDrained = 0;
         app.streamHasText = false;
+        app.streamAccepted = false;
         app.streamActivity.clear();
         app.streamCollected.reset();
         app.streamBaseTailId =
@@ -1363,6 +1368,23 @@ void LoaderSystem::drive_stream(AppComponent& app) {
     if (app.streamQueue) {
         for (model::StreamItem& item : app.streamQueue->take(budget)) {
             using Kind = model::StreamItem::Kind;
+            if (!app.streamAccepted) {
+                // Any reply evidence refutes "sending". Some backends
+                // name the durable input only at the end, and the mock
+                // did, so waiting for Accepted left Sending under a
+                // reply the reader was already watching arrive.
+                app.streamAccepted = true;
+                app.requestListRefresh = true;
+                if (here) {
+                    if (const auto at =
+                            find_stream_row(streamPane, app.streamUserId)) {
+                        streamPane.openSession->messages[*at].sync =
+                            api::SyncState::Synced;
+                        streamPane.note_transcript_update(*at);
+                        structural = true;
+                    }
+                }
+            }
             switch (item.kind) {
                 case Kind::Text:
                     app.streamBuffer += item.text;
@@ -1491,6 +1513,10 @@ void LoaderSystem::finish_stream(AppComponent& app) {
         got.failureKind == api::SendFailureKind::Cancelled ||
         got.failureKind == api::SendFailureKind::Rejected;
     if (accepted) {
+        // The turn changed the thread's age, preview and state.
+        // The transcript refetch owed below doesn't carry the
+        // catalog, so without this the sidebar waited for a poll.
+        app.requestListRefresh = true;
         api::disk_cache::outbox_remove_message_async(id, message.local_id);
         app.outboxRetry.confirmed(id, message);
         release_sent_attachments(message, here ? &streamPane : nullptr);

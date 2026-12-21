@@ -903,6 +903,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
             const std::string userText = sent.text;
             Pane* pane = target_transcript(app, sent);
             if (r.ok) {
+                app.requestListRefresh = true;
                 if (pane != nullptr) {
                     api::Message um;
                     um.role = api::Role::User;
@@ -1675,6 +1676,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 app.outboxRetry.confirmed(app.sendSessionId, sent);
                 release_sent_attachments(sent, pane);
                 app.optimisticSendId.clear();
+                app.requestListRefresh = true;
             } else {
                 mark_optimistic(pane, app.optimisticSendId,
                                 api::SyncState::Failed);

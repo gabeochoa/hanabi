@@ -56,6 +56,13 @@ int main() {
     CHECK(sg::for_outcome(sg::Outcome::Completed) !=
           sg::for_outcome(sg::Outcome::Cancelled));
     CHECK(sg::for_outcome(sg::Outcome::Cancelled) == S::SlashCircle);
+    // The session gets the last word on a foreground spinner. The same
+    // row stays live while its thread runs, and a background call can
+    // honestly outlive the turn that started it.
+    CHECK(sg::settled_tool_outcome("running", false, true, false) == sg::Outcome::Running);
+    CHECK(sg::settled_tool_outcome("running", false, false, false) == sg::Outcome::Unknown);
+    CHECK(sg::settled_tool_outcome("running", false, false, true) == sg::Outcome::Running);
+    CHECK(sg::settled_tool_outcome("completed", false, false, false) == sg::Outcome::Completed);
 
     // Badges: the words win where they name a state, the tone decides the
     // rest, and an unnamed state gets the question mark.

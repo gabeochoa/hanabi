@@ -175,6 +175,19 @@ inline Outcome tool_outcome(std::string_view status, bool failed) {
     return Outcome::Unknown;
 }
 
+// A running word is a claim about now, and the session around it can
+// refute that claim. A foreground call in a settled thread never
+// reported finishing, so it gets the unknown ring instead of a dot
+// grid that pulses forever and a clock that keeps counting. A
+// background call really can outlive its turn, so its word stands.
+inline Outcome settled_tool_outcome(std::string_view status, bool failed,
+                                    bool session_running, bool background) {
+    const Outcome o = tool_outcome(status, failed);
+    return o == Outcome::Running && !session_running && !background
+               ? Outcome::Unknown
+               : o;
+}
+
 inline Shape for_outcome(Outcome o) {
     switch (o) {
         case Outcome::Running: return Shape::Clock;

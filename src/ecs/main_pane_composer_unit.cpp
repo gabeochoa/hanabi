@@ -247,11 +247,14 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             else restoreFieldAfterSubmit = routed.field->second;
         }
     }
-    // "Sending" covers BOTH the synchronous reply in flight and a live
-    // stream draining into this thread — either disables the composer. In
-    // kickoff mode it's the create_session round-trip (kickoffPending).
-    const bool sending = targetKickoff ? app.kickoffPending
-                                        : app.sending_for(openId);
+    // Sending ends when the server answers. A live stream after that
+    // is the agent working, and saying "sending" for the whole turn
+    // was the status lying in the place the reader looks for it.
+    const bool inFlight = targetKickoff ? app.kickoffPending
+                                         : app.sending_for(openId);
+    const bool working = !targetKickoff && app.streamActive &&
+                         app.streamSessionId == openId && app.streamAccepted;
+    const bool sending = inFlight && !working;
     const bool hasText = !replyDraft.empty();
     const size_t queued = targetKickoff ? 0
         : app.queue_rows(openId, ownPane.openSession ? &*ownPane.openSession : nullptr).size();
@@ -688,7 +691,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         shelfCaption.empty() &&
         ((app.transfer && app.transfer->phase.load() >= 0 &&
           (app.kickoffPending || app.streamCollecting || app.forkPending)) ||
-         sending || queued > 0);
+         inFlight || queued > 0);
     const std::string tbHint =
         std::string(Settings::get().get_send_key() == hanabi::kSendKeyCmdReturn
                         ? "Cmd+Return"
@@ -1221,9 +1224,12 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             caption = "Uploading " + std::to_string((sent * 100) / total) + "%";
         else
             caption = "Uploading…";
-    } else if (sending && queued > 0)
-        caption = "sending\xe2\x80\xa6  \xc2\xb7  " +
+    } else if ((sending || working) && queued > 0)
+        caption = std::string(working ? "working\xe2\x80\xa6  \xc2\xb7  "
+                                      : "sending\xe2\x80\xa6  \xc2\xb7  ") +
                   std::to_string(queued) + " queued";
+    else if (working)
+        caption = "working\xe2\x80\xa6";
     else if (sending)
         caption = "sending\xe2\x80\xa6";
     else if (queued > 0)

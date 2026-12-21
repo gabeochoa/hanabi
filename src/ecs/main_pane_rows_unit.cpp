@@ -2380,12 +2380,12 @@ void MainPaneSystem::tool_pile(UIContext<InputAction>& ctx, Entity& parent, int 
         if(tool_failed(m)) ++f.errors;
         if(m.tool_status=="cancelled"||m.tool_status=="canceled") ++f.cancelled;
         if(m.tool_duration_ms>0) f.active_ms+=m.tool_duration_ms;
-        else if(m.tool_status=="running"&&m.tool_intent_ms>0) f.active_ms+=std::max<std::int64_t>(0,capture_clock::now()*1000-m.tool_intent_ms);
-        if(m.tool_status=="running"){f.streaming=true;f.has_running=true;}
+        else if(tool_live(m)&&m.tool_intent_ms>0) f.active_ms+=std::max<std::int64_t>(0,capture_clock::now()*1000-m.tool_intent_ms);
+        if(tool_live(m)){f.streaming=true;f.has_running=true;}
         {const std::int64_t started=m.tool_intent_ms>0?m.tool_intent_ms:m.created_at*1000;
          if(started>0){if(!f.first_ms||started<f.first_ms)f.first_ms=started;
                         if(started>f.last_start_ms)f.last_start_ms=started;}}
-        if(m.subtitle=="wait"&&m.tool_status=="running"){auto from=m.tool_intent_ms?m.tool_intent_ms:m.created_at*1000; if(from) f.waiting_ms=capture_clock::now()*1000-from;}
+        if(m.subtitle=="wait"&&tool_live(m)){auto from=m.tool_intent_ms?m.tool_intent_ms:m.created_at*1000; if(from) f.waiting_ms=capture_clock::now()*1000-from;}
         if(m.created_at>0){ if(!f.span_ms) f.span_ms=m.created_at; }
     }
     if(hi>lo && msgs[hi-1].created_at>msgs[lo].created_at) f.span_ms=(msgs[hi-1].created_at-msgs[lo].created_at)*1000; else f.span_ms=0;

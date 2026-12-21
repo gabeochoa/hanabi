@@ -421,6 +421,23 @@ static void test_unread_follows_the_read_seq_when_ids_are_seqs() {
     ecs::model::update_unread(state, messages, 20, mutation, 4);
     CHECK(state.unreadFirst == -1);
     CHECK(state.unreadCount == 0);
+    // Your own reply after the cursor isn't news: the answer to it
+    // is the first unread row, and a thread ending on your words
+    // has no divider at all.
+    std::vector<api::Message> own{
+        {"1", api::Role::User, "q", 10, ""},
+        {"2", api::Role::Assistant, "a", 20, ""},
+        {"3", api::Role::User, "sent elsewhere", 30, ""},
+        {"4", api::Role::Assistant, "the answer", 40, ""}};
+    ecs::model::PaneState ownState;
+    ecs::model::update_unread(ownState, own, 20, mutation, 2);
+    CHECK(ownState.unreadFirst == 3);
+    CHECK(ownState.unreadCount == 1);
+    own.pop_back();
+    ecs::model::PaneState tailState;
+    ecs::model::update_unread(tailState, own, 20, mutation, 2);
+    CHECK(tailState.unreadFirst == -1);
+    CHECK(tailState.unreadCount == 0);
     std::vector<S> mixed{{"m1", 10}, {"m2", 30}};
     ecs::model::PaneState other;
     ecs::model::update_unread(other, mixed, 20, mutation, 7);

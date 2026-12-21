@@ -3,8 +3,9 @@
 # Without it a thread that gained twelve messages overnight looks exactly like
 # one that gained none: you land at the bottom with no idea where to start.
 #
-# The divider sits before the first message newer than the stamp saved when the
-# thread was last open. Marked read only once the newest message is actually on
+# The divider sits before the first unseen answer newer than the stamp saved
+# when the thread was last open; your own reply doesn't count. Marked
+# read only once the newest message is actually on
 # screen — marking on open would clear the very thing you opened it to see.
 #
 # NOTE: expect_no_text takes a BARE single word — see afterhours_gaps.md upstream 2d6f23d.
@@ -14,7 +15,7 @@
 
 require_thread rbig
 
-expect_text "4 new messages"
+expect_text "3 new messages"
 
 # Scrolling back through the thread does not un-read it or move the line.
 key HOME
@@ -24,4 +25,4 @@ wait_frames 12
 
 # Still there after a round trip to the top and back: arriving at the end
 # advances the stamp for NEXT time, it does not clear the line under you.
-expect_text "4 new messages"
+expect_text "3 new messages"

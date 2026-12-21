@@ -1,0 +1,20 @@
+# Words are arriving, so the message that asked for them has plainly
+# been sent. Neither its bubble nor the composer may still say Sending
+# for the length of the turn.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=6
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 24
+expect_text "Ledger check"
+assert_ui stream_caret hidden=false
+expect_no_text "Sending…"
+expect_no_text "sending…"
+expect_text "working…"
+mock_release_stream
+wait_frames 80
+expect_text "Nothing else needs you"
+expect_no_text "working…"

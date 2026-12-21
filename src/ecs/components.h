@@ -1954,6 +1954,10 @@ struct AppComponent : public afterhours::BaseComponent {
     std::shared_ptr<model::StreamQueue> streamQueue;
     std::size_t streamTextDrained = 0;  // text deltas taken; the demo cap's count
     bool streamHasText = false;
+    // The server has answered somehow -- an acceptance, thinking, a
+    // tool call or words -- so the reader's message is no longer
+    // sending, whatever durable id a later frame may still owe it.
+    bool streamAccepted = false;
     // What the turn is doing between text deltas: empty while it is thinking,
     // otherwise the tool label the sink last reported. The live bubble draws
     // it, so a long tool call does not look like a stalled reply.

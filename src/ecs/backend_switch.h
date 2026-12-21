@@ -254,6 +254,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.streamCollected.reset();
     app.streamTextDrained = 0;
     app.streamHasText = false;
+    app.streamAccepted = false;
     app.streamActivity.clear();
     app.streamLiveId.clear();
     app.streamUserId.clear();

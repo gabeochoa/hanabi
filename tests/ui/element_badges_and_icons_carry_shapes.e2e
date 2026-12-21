@@ -18,4 +18,6 @@ assert_any_ui element_icon_delete hidden=false
 assert_any_ui element_icon_edit hidden=false
 assert_any_ui element_icon_undo hidden=false
 assert_any_ui element_icon_reopen hidden=false
-assert_any_ui element_spinner_mark hidden=false
+# This thread isn't running, so its card spinner stands still.
+assert_any_ui element_spinner_settled hidden=false
+expect_no_ui element_spinner_mark

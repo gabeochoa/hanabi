@@ -1,0 +1,14 @@
+# A foreground call the wire still calls running can't spin in a thread
+# that settled hours ago. It never reported finishing, so the row says
+# that instead of counting up forever. The background call beside it
+# really can outlive its turn, and it stays live.
+# settings: {"window_width":1100,"window_height":900,"open_tabs":[],"active_tab":"","theme":"dark","disclosure_chips_open":true}
+# env: HANABI_TOOLS_DEMO=settled HANABI_OPEN=rtools HANABI_MOCK_NOW=0
+require_thread rtools
+wait_frames 16
+expect_text "cargo test --workspace"
+assert_any_ui tool_dur text="no finish recorded"
+assert_any_ui tool_outcome_unknown hidden=false
+expect_no_text "taking a while"
+assert_any_ui tool_dur text="in the background"
+assert_any_ui tool_outcome_running hidden=false

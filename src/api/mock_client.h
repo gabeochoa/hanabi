@@ -5187,7 +5187,26 @@ class MockClient : public Client {
                     if (m.role == Role::Tool && m.created_at == hrs_ago(1)) m.created_at = mins_ago(10);
                 s.summary.state = ThreadState::Ready;
             }
-            if (std::string(td) == "pace") {
+            if (std::string(td) == "settled") {
+                // A foreground call the wire still calls running in a
+                // thread that has plainly settled, beside a background
+                // call that really can outlive its turn.
+                Message stale{"tkstale", Role::Tool, "cargo test --workspace",
+                              hrs_ago(3), "bash"};
+                stale.tool_status = "running";
+                stale.tool_intent_ms = hrs_ago(3) * 1000;
+                Message bg{"tkbg2", Role::Tool, "zig build gate", mins_ago(2), "bash"};
+                bg.tool_status = "running";
+                bg.tool_background = true;
+                s.messages = {
+                    {"tks0", Role::User, "run the checks", hrs_ago(4), ""},
+                    stale,
+                    {"tks1", Role::Assistant, "That run ended without a finish.", hrs_ago(2), ""},
+                    bg,
+                    {"tks2", Role::Assistant, "The gate is still in the background.", mins_ago(1), ""},
+                };
+                s.summary.state = ThreadState::Ready;
+            } else if (std::string(td) == "pace") {
                 Message bg{"tkbg", Role::Tool, "zig build gate", mins_ago(2), "bash"};
                 bg.tool_status = "running";
                 bg.tool_background = true;

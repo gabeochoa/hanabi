@@ -1,0 +1,12 @@
+# A turn changes a thread's age, preview and place in the list. The
+# transcript refetch doesn't carry the catalog, so the row used to
+# stand still until the next poll; now the finished turn asks for it.
+# settings: {"window_width":1100,"window_height":900,"open_tabs":["r11"],"active_tab":"r11","theme":"dark"}
+# env: HANABI_OPEN=r11
+require_thread r11
+wait_frames 16
+click_ui composer_reply_input
+type "one more pass"
+key ENTER
+wait_frames 90
+expect_ui_rel chat_row_id_r11 above chat_row_id_r5

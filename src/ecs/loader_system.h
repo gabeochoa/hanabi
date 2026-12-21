@@ -1154,7 +1154,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             user.text = app.streamPendingMessage.text;
             user.attachments = app.streamPendingMessage.attachments;
             user.created_at = app.streamStartedAt;
-            user.sync = api::SyncState::Persisting;
+            user.sync = app.streamAccepted ? api::SyncState::Synced
+                                           : api::SyncState::Persisting;
             pane.openSession->messages.push_back(std::move(user));
         }
         if (!find_stream_row(pane, app.streamLiveId)) {
@@ -1206,6 +1207,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         app.transfer.reset();
         app.streamTextDrained = 0;
         app.streamHasText = false;
+        app.streamAccepted = false;
         app.streamActivity.clear();
         app.streamBuffer.clear();
         app.streamMsgIndex = 0;
