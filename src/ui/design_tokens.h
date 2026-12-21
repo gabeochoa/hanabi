@@ -754,13 +754,32 @@ inline constexpr double kSidebarPulseRiseSeconds = 0.140;
 inline constexpr double kSidebarPulseSettleSeconds = 0.120;
 inline constexpr double kSidebarPulsePeakScale = 1.28;
 inline constexpr double kSidebarPulseCoalesceSeconds = 2.0;
-// The constant says 0.35 and the view draws min(that, 0.25). What a reader
-// sees is 250ms.
-inline constexpr double kPaneZoomStoredSeconds = 0.350;
-inline constexpr double kPaneZoomDrawnSeconds = 0.250;
+// Pane zoom isn't one transition. A 240ms portal rect runs from the real
+// tile to the workspace over a snapshot, and a 120ms crossfade from 55%
+// opacity covers the case with no snapshot (Reduce Motion, or a capture
+// that came back blank). A stored 0.35 still sits in the reference's type;
+// it doesn't describe the drawing, and neither does the 250ms this file
+// used to claim.
+inline constexpr double kPaneZoomPortalSeconds = 0.240;
 inline constexpr double kPaneZoomCrossFadeSeconds = 0.120;
-inline constexpr double kPinchThreshold = 0.30;
-inline constexpr double kPinchHysteresis = 0.20;
+inline constexpr double kPaneZoomCrossFadeFrom = 0.55;
+inline constexpr float kPaneZoomPortalRadius = 12.0f;
+// One deliberate pinch should fire its one level without a second push, so
+// the threshold is 0.22 and a latch -- not a hysteresis band -- stops the
+// rest of the gesture. The latch releases on an idle gap, and a cooldown
+// keeps a step from being followed straight by another.
+inline constexpr double kPinchThreshold = 0.22;
+inline constexpr double kPinchCooldownSeconds = 0.7;
+inline constexpr double kPinchIdleGapSeconds = 0.15;
+// The tile a pinch is about to dive into: an accent border at radius 10
+// that firms from 2 to 4 points and 45% to 100% with the gesture, the name
+// in a capsule 6 from the top.
+inline constexpr float kPinchPreviewRadius = 10.0f;
+inline constexpr double kPinchPreviewBorderBase = 2.0;
+inline constexpr double kPinchPreviewBorderGain = 2.0;
+inline constexpr double kPinchPreviewAlphaBase = 0.45;
+inline constexpr double kPinchPreviewAlphaGain = 0.55;
+inline constexpr double kPaneZoomMinimapShowSeconds = 1.9;
 inline constexpr double kCopiedSeconds = 1.5;
 inline constexpr double kAnimatedRimLapSeconds = 4.0;
 
