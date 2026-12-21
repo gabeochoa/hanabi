@@ -6165,10 +6165,28 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             sv.scrollbar_thumb_color = thumb;
         }
 
+        float colW = std::max(kReadCol, 120.0f);
+        // The floor doesn't get to put text under the scrollbar. Cells run
+        // narrower than their 140pt floor once the floors stop fitting, and
+        // a 120pt column behind a 16pt gutter was wider than some of them.
+        colW = std::min(colW, std::max(24.0f, paneW - gutter -
+                                                  hanabi::minimap::kScrollbarW));
         static const bool emptyTranscriptDemo = [] {
             const char* v = std::getenv("HANABI_EMPTY_TRANSCRIPT_DEMO");
             return v != nullptr && *v != '\0' && std::string_view(v) != "0";
         }();
+        if (pane.openSession->messages.empty() && !emptyTranscriptDemo &&
+            !hanabi::transcript_chrome::shows_empty_transcript(
+                pane.openSession->messages.empty(), pane.hasMoreOlder,
+                pane.loadingOlder,
+                pane.requestLoadOlder)) {
+            // History exists behind an empty tail, so the row that owns
+            // fetching it is the whole transcript for now -- the dots
+            // while the page is on its way, the control if it didn't
+            // land. The loader made the ask before this frame drew.
+            earlier_history_row(ctx, scroll.ent(), pane, colW);
+            return;
+        }
         if (pane.openSession->messages.empty() || emptyTranscriptDemo) {
             float emptyH = listH - 22.0f;
             if (emptyH < 96.0f) emptyH = 96.0f;
@@ -6222,12 +6240,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The scroll's symmetric gutters (above) already center the reading
         // area to ~720px, so the message column just fills the padded content
         // width. centered_wrap here only stacks the messages (no re-centering).
-        float colW = std::max(kReadCol, 120.0f);
-        // The floor doesn't get to put text under the scrollbar. Cells run
-        // narrower than their 140pt floor once the floors stop fitting, and
-        // a 120pt column behind a 16pt gutter was wider than some of them.
-        colW = std::min(colW, std::max(24.0f, paneW - gutter -
-                                                  hanabi::minimap::kScrollbarW));
         Entity& col = centered_wrap(ctx, scroll.ent(), 7777, colW, colW);
 
         probe_drawn_turns();

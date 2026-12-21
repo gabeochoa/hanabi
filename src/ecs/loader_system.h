@@ -22,6 +22,7 @@
 #include "../api/create_outcome.h"
 #include "../api/disk_cache.h"
 #include "../ui/open_fetch.h"
+#include "../ui/transcript_chrome.h"
 #include "../util/switch_probe.h"
 #include "../ui/slash_extras.h"
 #include "load_older_model.h"
@@ -2850,12 +2851,31 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     //
     // Each visible pane owns its own request, future and completion id. Focus
     // changes therefore cannot redirect a fetch or make one pane wait behind
-    // the other. Since the backend has no working backward cursor yet,
-    // "load older" re-fetches the full transcript once (limit=0).
+    // the other. "Load older" asks for the full transcript once (limit=0);
+    // the socket client pages backward to reach it, bounded, and the
+    // loader keeps no cursor beside the pane's own hasMoreOlder.
     void drive_load_older(AppComponent& app) {
         if (!app.client) return;
         for (size_t i = 0; i < app.active_pane_count(); ++i) {
             Pane& pane = app.panes[i];
+            // The pane asks for itself when the opening window gave it
+            // metadata and no rows (ui/transcript_chrome.h). Here rather
+            // than in the render, because every road into the pane --
+            // the memory cache, a disk copy, an attach, a refetch --
+            // passes this point, and the render's prefetch sits below
+            // the empty-transcript return that used to swallow it.
+            if (pane.openSession &&
+                pane.openSession->summary.id == pane.selectedId &&
+                hanabi::transcript_chrome::empty_tail_should_page(
+                    pane.openSession->messages.empty(), pane.hasMoreOlder,
+                    pane.loadingOlder, pane.requestLoadOlder,
+                    pane.transcriptPending || pane.diskReadPending ||
+                        pane.transcriptFetchWaitsForDisk ||
+                        !pane.requestOpenId.empty(),
+                    pane.emptyTailHistoryId == pane.selectedId)) {
+                pane.emptyTailHistoryId = pane.selectedId;
+                pane.requestLoadOlder = true;
+            }
             if (pane.requestLoadOlder && !pane.loadingOlder &&
                 !pane.selectedId.empty()) {
                 pane.requestLoadOlder = false;

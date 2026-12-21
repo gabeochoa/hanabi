@@ -76,10 +76,20 @@ inline std::uint64_t newest_seq(const std::vector<api::Message>& messages) {
 // out of the window is not the server retracting it. The one case that
 // resets is a `fresh` that shares nothing with a non-empty `existing`: two
 // histories with no common row cannot be spliced, and the reader is shown
-// the server's.
+// the server's. An empty `fresh` isn't that case -- a window whose frames
+// are all bookkeeping shares no row with a drawn transcript either, and
+// treating it as a rival history wiped a conversation the pane already
+// had. Retractions arrive by id, in the loader, before this runs.
 inline ReconcileOutcome reconcile_transcript(
     std::vector<api::Message>& existing, std::vector<api::Message> fresh) {
     ReconcileOutcome out;
+    if (fresh.empty()) {
+        // Over an empty pane the fresh answer still owns what stands
+        // behind the rows, so the caller takes its has-more flag; over
+        // drawn rows it changes nothing.
+        if (existing.empty()) out.kind = ReconcileOutcome::Kind::Reset;
+        return out;
+    }
     if (existing.empty()) {
         existing = std::move(fresh);
         out.kind = ReconcileOutcome::Kind::Reset;

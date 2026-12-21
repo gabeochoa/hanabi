@@ -1,0 +1,32 @@
+# A dormant session's newest journal frames can all be bookkeeping, so
+# its attach snapshot knows the node, model and plan while the window
+# folds to no messages and says older history exists. That pane used to
+# return on "Start this conversation" before the earlier-history row or
+# the prefetch below it could run -- no scroll geometry, no control, and
+# nothing that would ever fetch the conversation. Opening it pages
+# backward instead, with the paging dots standing where the history will
+# land. The automatic-earlier choice is off on purpose: this is the open
+# itself, not a prefetch of history above a transcript somebody can read.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rdormant"],"active_tab":"rdormant","theme":"dark","load_earlier_automatically":false}
+# env: HANABI_DORMANT_HISTORY_DEMO=1 HANABI_OPEN=rdormant
+
+wait_frames 20
+# The attach really landed: its snapshot is in the dock below the empty
+# transcript, so a spinner for a thread that never answered can't pass.
+assert_ui composer_nodes hidden=false
+assert_ui composer_model hidden=false
+assert_ui composer_plan hidden=false
+assert_any_ui earlier_history_paging hidden=false
+assert_any_ui earlier_history_ellipsis hidden=false
+expect_no_ui transcript_empty_anchor
+expect_no_text "Start this conversation"
+
+release_dormant_history
+require_thread rdormant
+wait_frames 12
+expect_text "Can you close the orchard ledger for October?"
+expect_text "Closed. Every crate and invoice matches"
+expect_no_ui earlier_history_paging
+expect_no_ui transcript_empty_anchor
+expect_no_text "Start this conversation"

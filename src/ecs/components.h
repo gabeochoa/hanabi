@@ -328,6 +328,7 @@ struct Pane {
         requestLoadOlder = false;
         loadingOlder = false;
         loadOlderPendingId.clear();
+        emptyTailHistoryId.clear();
         anchorPending.clear();
         anchorPrevMsgCount = 0;
     }
@@ -361,11 +362,18 @@ struct Pane {
     // affordance at the top of the transcript. requestLoadOlder is a one-shot
     // flag the render side sets when the user scrolls to the top: the loader
     // services it by re-fetching the FULL transcript (no limit) and replacing
-    // openSession->messages, preserving the open session. INTERIM: since the
-    // backend has no working backward cursor yet, "load older" = fetch the full
-    // transcript once (documented in loader_system.h).
+    // openSession->messages, preserving the open session. The socket
+    // client reaches that transcript by paging backward; the loader
+    // doesn't keep a cursor of its own (documented in loader_system.h).
     bool hasMoreOlder = false;
     bool requestLoadOlder = false;
+    // The session this pane already paged backward for on its own,
+    // because the opening window folded to no rows. One automatic ask
+    // per open: the read is bounded, so a failure or a history with
+    // nothing drawable leaves the reader's control on screen instead of
+    // asking the same question every frame. Switching the pane clears
+    // it through supersede_transcript_loads, so a reopen asks again.
+    std::string emptyTailHistoryId;
     // True while a full-transcript ("load older") fetch is in flight, so the
     // render side can show a spinner and the loader doesn't double-fire.
     bool loadingOlder = false;

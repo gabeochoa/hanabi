@@ -4181,6 +4181,20 @@ struct HandleReleaseCompactionCommand
     }
 };
 
+// `release_dormant_history`: let the mock's latched backward read
+// finish, so a script sees the loading row and then the history it was
+// fetching without a clock in the loop.
+struct HandleReleaseDormantHistoryCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("release_dormant_history")) return;
+        api::MockClient::release_dormant_history();
+        cmd.consume();
+    }
+};
+
 struct HandleReleaseHaltObserveCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -7022,6 +7036,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleSubmitThenFocusCommand>());
     sm.register_update_system(std::make_unique<HandleSubmitThenRetargetCommand>());
     sm.register_update_system(std::make_unique<HandleReleaseCompactionCommand>());
+    sm.register_update_system(std::make_unique<HandleReleaseDormantHistoryCommand>());
     sm.register_update_system(std::make_unique<HandleKickoffThenFocusCommand>());
     sm.register_update_system(std::make_unique<HandleExpectBackendMessageCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUploadCancelledCommand>());

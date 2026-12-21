@@ -33,6 +33,7 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_COMPACT_DEMO` | `src/api/mock_client.h:3418` | 1 |  |
 | `HANABI_DATES_DEMO` | `src/api/mock_client.h:3411` | 2 |  |
 | `HANABI_DIFF_DEMO` | `src/api/mock_client.h:3412` | 3 |  |
+| `HANABI_DORMANT_HISTORY_DEMO` | `src/api/mock_client.h:860` | 1 | 1: rdormant, a weeks-old session whose windowed attach carries its node, model and plan but folds to no messages and says older history exists; the full backward read holds on a latch until the e2e verb release_dormant_history, then returns the conversation |
 | `HANABI_DRAFTS_DEMO` | `src/api/mock_client.h:344` | 0 |  |
 | `HANABI_ELEMENTS_CARD_TABLE` | `src/api/mock_client.h:3408` | 1 |  |
 | `HANABI_ELEMENTS_CHART` | `src/api/mock_client.h:3421` | 1 |  |

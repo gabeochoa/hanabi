@@ -141,6 +141,25 @@ int main(){
  CHECK(!ch::should_prefetch(true,false,false,false,false,false,0,600,2000));
  CHECK(!ch::should_prefetch(true,false,false,false,false,true,1400,600,2000,true));
  CHECK(ch::earlier_state(true,false,false)==ch::Earlier::Load);
+ // An empty tail with history behind it pages on its own, once: no
+ // scroll geometry exists for the prefetch to read, and the reader's
+ // automatic-earlier choice isn't an argument to this function at all.
+ // A read in flight goes first, and a pane that already asked leaves
+ // the control for the reader instead of asking every frame.
+ CHECK(ch::empty_tail_should_page(true,true,false,false,false,false));
+ CHECK(!ch::empty_tail_should_page(false,true,false,false,false,false));
+ CHECK(!ch::empty_tail_should_page(true,false,false,false,false,false));
+ CHECK(!ch::empty_tail_should_page(true,true,true,false,false,false));
+ CHECK(!ch::empty_tail_should_page(true,true,false,true,false,false));
+ CHECK(!ch::empty_tail_should_page(true,true,false,false,true,false));
+ CHECK(!ch::empty_tail_should_page(true,true,false,false,false,true));
+ // Only a session with nothing behind its empty rows earns the empty
+ // state; the rest keep the paging dots or the control.
+ CHECK(ch::shows_empty_transcript(true,false,false,false));
+ CHECK(!ch::shows_empty_transcript(true,true,false,false));
+ CHECK(!ch::shows_empty_transcript(true,false,true,false));
+ CHECK(!ch::shows_empty_transcript(true,false,false,true));
+ CHECK(!ch::shows_empty_transcript(false,false,false,false));
  // The header mark: idle nothing, working the dot, the rest shared.
  using G=ecs::model::StatusGlyph;
  CHECK(ch::header_mark(G::Idle)==ch::HeaderMark::None);

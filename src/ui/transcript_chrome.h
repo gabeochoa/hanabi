@@ -84,6 +84,40 @@ inline bool should_prefetch(bool has_more, bool loading, bool requested,
     return !pinned_to_bottom && scroll_y <= view_h * 2.0f;
 }
 
+// An empty tail is not an empty conversation. The opening window counts
+// journal frames, and a dormant session's newest frames can all be the
+// platform's bookkeeping, so the attach carries a node, a model and a
+// plan while the fold produces no rows at all. Neither trigger above can
+// rescue that pane: there's no content taller than the view to prefetch
+// for, and no scroll for the reader to approach the top with. The
+// reference pages at the door the panel opened, until rows land or the
+// history runs out, and this is the same decision in hanabi's terms --
+// its one backward read already walks the bounded history, so a pane
+// asks once per open rather than in a loop. `automatically` doesn't
+// appear here, because that choice is about history above a transcript
+// somebody can read; this is the transcript.
+//
+// A read still in flight owns the pane first. The disk copy may be the
+// empty one and the network answer behind it may carry the rows, and
+// racing the two would let whichever landed last decide the pane.
+inline bool empty_tail_should_page(bool messages_empty, bool has_more,
+                                   bool loading, bool requested,
+                                   bool fetch_pending, bool already_asked) {
+    return messages_empty && has_more && !loading && !requested &&
+           !fetch_pending && !already_asked;
+}
+
+// "Start this conversation" is a claim about the session, so only a
+// session with no rows and nothing older behind them gets to make it.
+// While history exists the earlier-history row stands instead: dots
+// while the page is on its way, and the reader's control if that page
+// failed or came back with nothing drawable.
+inline bool shows_empty_transcript(bool messages_empty, bool has_more,
+                                   bool loading, bool requested) {
+    return messages_empty &&
+           earlier_state(has_more, loading, requested) == Earlier::None;
+}
+
 // The mark beside the pane title. Idle draws nothing, so the title
 // starts at the band's own 16pt edge; a working run takes the small
 // orange dot in either icon set, and the states that want the reader

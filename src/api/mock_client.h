@@ -849,6 +849,39 @@ class MockClient : public Client {
         if (it == live_tail().end()) return;
         s.messages.insert(s.messages.end(), it->second.begin(), it->second.end());
     }
+    // HANABI_DORMANT_HISTORY_DEMO=1 seeds rdormant, an older session
+    // whose newest journal frames are bookkeeping: a windowed attach
+    // carries its node, model and plan, folds to no messages, and says
+    // older history exists. Only the backward, full read returns the
+    // conversation. That read holds on a latch so a script can look at
+    // the loading row first, bounded like the compaction latch so a
+    // broken script fails on its assertions rather than on a hang.
+    static bool dormant_history(const std::string& id) {
+        const char* v = std::getenv("HANABI_DORMANT_HISTORY_DEMO");
+        return id == "rdormant" && v != nullptr && *v != '\0' &&
+               std::string_view(v) != "0";
+    }
+    static std::atomic<bool>& dormant_history_release() {
+        static std::atomic<bool> flag{false};
+        return flag;
+    }
+    static void release_dormant_history() {
+        dormant_history_release().store(true);
+    }
+    static bool empty_dormant_tail(Session& s) {
+        if (!dormant_history(s.summary.id)) return false;
+        s.messages.clear();
+        s.has_more_older = true;
+        return true;
+    }
+    static void hold_dormant_history(const std::string& id) {
+        if (!dormant_history(id)) return;
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(30);
+        while (!dormant_history_release().load() &&
+               std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
     Result<Session> get_session_since(const std::string& id, std::uint64_t since_seq, int window) override {
         if (since_seq > 0) journal_attach(id, since_seq);
         auto r = get_session(id);
@@ -856,7 +889,8 @@ class MockClient : public Client {
         auto& msgs = r.value.messages;
         if (since_seq == 0) {
             live_stats().full.fetch_add(1);
-            if (window > 0 && static_cast<int>(msgs.size()) > window) {
+            const bool dormant = window > 0 && empty_dormant_tail(r.value);
+            if (!dormant && window > 0 && static_cast<int>(msgs.size()) > window) {
                 msgs.erase(msgs.begin(), msgs.end() - static_cast<std::ptrdiff_t>(window));
                 r.value.has_more_older = true;
             }
@@ -914,6 +948,7 @@ class MockClient : public Client {
         auto r = get_session(id);
         if (!r.ok || limit <= 0) {
             if (r.ok) {
+                if (limit <= 0) hold_dormant_history(id);
                 live_stats().full.fetch_add(1);
                 live_stats().rows.fetch_add(static_cast<long>(r.value.messages.size()));
                 open_cost_sleep(r.value.messages.size());
@@ -922,6 +957,7 @@ class MockClient : public Client {
         }
         live_stats().full.fetch_add(1);
         auto& msgs = r.value.messages;
+        if (empty_dormant_tail(r.value)) return r;
         if (static_cast<int>(msgs.size()) > limit) {
             // Keep the LAST `limit` (newest), preserving order; flag older
             // messages exist beyond the window.
@@ -3467,7 +3503,7 @@ class MockClient : public Client {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
         "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO",   "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
-        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO",
+        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_BIG_TALL_TURN",
@@ -5805,6 +5841,48 @@ class MockClient : public Client {
                                           fix::kLiveReply, now - 4, ""});
                 v.push_back(std::move(s));
             }
+        }
+
+        // DORMANT HISTORY: the conversation is weeks old, while the
+        // journal frames after it are the platform's own bookkeeping.
+        // get_session above models that tail; this seed is the whole
+        // conversation the backward read has to find, with the node,
+        // model and plan an attach snapshot carries either way.
+        if (const char* dd = std::getenv("HANABI_DORMANT_HISTORY_DEMO");
+            dd && *dd && std::string(dd) != "0") {
+            Session s;
+            s.summary = calm("rdormant", "the orchard ledger", days_ago(21),
+                             "active", ThreadState::Unknown,
+                             "dormant history fixture");
+            s.summary.last_seq = 260;
+            s.attached_nodes = {"cli:orchard"};
+            s.summary.attached_nodes = s.attached_nodes;
+            s.model.requested = "gpt-5.5";
+            s.model.serving = "gpt-5.5";
+            s.model.requested_effort = "high";
+            s.model.model_pinned = true;
+            SessionPlan plan;
+            plan.title = "Close the orchard ledger";
+            plan.revision = 3;
+            plan.steps = {
+                {"dormant-0", "Count the crates", "",
+                 SessionPlanStep::Status::Completed},
+                {"dormant-1", "Match the invoices", "",
+                 SessionPlanStep::Status::Completed},
+                {"dormant-2", "Send the summary", "",
+                 SessionPlanStep::Status::InProgress},
+            };
+            s.plan = std::move(plan);
+            s.messages = {
+                {"101", Role::User,
+                 "Can you close the orchard ledger for October?",
+                 days_ago(21) - 3600, ""},
+                {"140", Role::Assistant,
+                 "Closed. Every crate and invoice matches, and the "
+                 "summary is ready when you are.",
+                 days_ago(21), ""},
+            };
+            v.push_back(std::move(s));
         }
 
         // DATE FIXTURE: a thread worked across three calendar days, seeded
