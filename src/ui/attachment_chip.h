@@ -128,8 +128,8 @@ inline float picture_slice_inset(float y, float h, float radius) {
     if (d <= 0.0f) return 0.0f;
     return r - std::sqrt(std::max(0.0f, r * r - d * d));
 }
-inline constexpr float kIconW = 14.0f;
-inline constexpr float kGap = 6.0f;
+inline constexpr float kIconW = 11.0f;
+inline constexpr float kGap = 5.0f;
 inline constexpr float kPadL = 7.0f;
 inline constexpr float kPadR = 10.0f;
 inline constexpr float kStackGap = 4.0f;

@@ -32,13 +32,13 @@ inline void ensure_registered() {
             static bool tried = false;
             if (!tried) {
                 tried = true;
-                // Sixty-four pixels for a disc that draws near thirteen:
+                // Sixty-four pixels for a disc that draws near fifteen:
                 // the bilinear sample does the antialiasing, and a retina
                 // window still has more than it needs. The disc sits left
                 // in its box, because the box also holds the gap before
                 // the link's words.
                 constexpr int kSide = 64;
-                constexpr double kCx = 27.0, kCy = 32.0, kR = 26.0;
+                constexpr double kCx = 29.0, kCy = 32.0, kR = 29.5;
                 std::vector<unsigned char> px(
                     static_cast<std::size_t>(kSide) * kSide * 4, 0);
                 const auto lerp = [](double a, double b, double t) {
@@ -75,11 +75,11 @@ inline void ensure_registered() {
                         const std::size_t at =
                             (static_cast<std::size_t>(y) * kSide + x) * 4;
                         // Pale sea to white wire.
-                        px[at] = static_cast<unsigned char>(lerp(92, 232, t));
+                        px[at] = static_cast<unsigned char>(lerp(128, 238, t));
                         px[at + 1] =
-                            static_cast<unsigned char>(lerp(168, 244, t));
+                            static_cast<unsigned char>(lerp(190, 247, t));
                         px[at + 2] =
-                            static_cast<unsigned char>(lerp(214, 250, t));
+                            static_cast<unsigned char>(lerp(226, 252, t));
                         px[at + 3] = static_cast<unsigned char>(
                             std::lround(cover / 16.0 * 255.0));
                     }

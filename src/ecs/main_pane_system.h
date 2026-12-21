@@ -13652,7 +13652,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             afterhours::draw_circle_v({cx, cy + 6.0f}, 4.0f, theme::Color{255,255,255,255});
             return;
         }
-        const float fp = hanabi::transcript::initials_size(letters, rc.width);
+        // Points, like every other size here. Drawing the raw 11 made
+        // the letter a quarter smaller than the disc was priced for.
+        const float fp =
+            caption_px(hanabi::transcript::initials_size(letters, rc.width));
         afterhours::draw_text(letters.c_str(), cx - theme::text_px(letters, fp) * 0.5f,
                               cy - fp * 0.6f, fp, theme::Color{255,255,255,255});
     }
@@ -14366,7 +14369,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 continue;
             }
             const float w = chip::chip_w(
-                theme::text_px(a.name, caption_px(11.0f)), room, false);
+                theme::text_px(a.name, caption_px(10.0f)), room, false);
             const float h = chip::kChipH;
             auto cfg = ComponentConfig{}
                 .with_size(ComponentSize{pixels(w), pixels(h)})
@@ -14415,7 +14418,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_text_inset(0.0f, 0.0f)
                     .with_transparent_bg()
                     .with_custom_text_color(ink)
-                    .with_font_size(caption_px(11.0f))
+                    .with_font_size(caption_px(10.0f))
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
@@ -15915,7 +15918,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float need = 190.0f;
         for (const auto& a : m.attachments)
             need = std::max(need, hanabi::attachment_chip::chip_w(
-                                      theme::text_px(a.name, caption_px(11.0f)),
+                                      theme::text_px(a.name, caption_px(10.0f)),
                                       attachment_room(maxTextW), false) +
                                       2.0f * kLabelInsetX);
         return std::min(maxTextW, need);
@@ -16873,7 +16876,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const float auditW =
                 hanabi::test_hooks::syntax_audit() ? 160.0f : 0.0f;
             const float barContent = (blockW > 0.0f ? blockW : 698.0f) - 10.0f - 20.0f;
-            float spacerW = barContent - (diffCard ? 260.0f : 120.0f) - wrapW - copyW - auditW;
+            float spacerW = barContent - (diffCard ? 260.0f : 120.0f) - wrapW -
+                            (wrapW > 0.0f ? 4.0f : 0.0f) - copyW - auditW;
             if (spacerW < 0.0f) spacerW = 0.0f;
             div(ctx, mk(bar.ent(), 2),
                 ComponentConfig{}
