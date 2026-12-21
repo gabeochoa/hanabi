@@ -14242,6 +14242,35 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // tells their layout where the lines went (find_highlight::Leading). The
     // host is the box prose_h() measured, so measure and ink agree.
     static bool spaced_block(int lines) { return lines > 1 && line_gap() > 0.0f; }
+    // A tall block gets the same host however the spacing is set. One label
+    // that merely TOUCHES its clip draws every glyph it holds -- the renderer
+    // culls entities, not lines -- so a few thousand lines in one turn spent
+    // Sokol's whole 262,144-vertex frame in the transcript, and Sokol then
+    // dropped everything drawn after it in silence: tab bars, headers,
+    // composer docks and the sibling pane all gone, only the early layers
+    // left standing. One label per line lets that same cull do its job, and
+    // the frame's text cost follows the window instead of the message.
+    // Thirty-two lines is well past an ordinary paragraph and well under
+    // what a few panes could stack up off screen between them.
+    static constexpr int kTallBlockLines = 32;
+    static bool line_host_block(int lines) {
+        return spaced_block(lines) || lines > kTallBlockLines;
+    }
+    static bool line_host_block(std::size_t lines) {
+        return line_host_block(static_cast<int>(lines));
+    }
+    // The plain-text version of the host below, for the blocks that carry no
+    // styled runs (a compaction summary, raw source, a heading that ran
+    // long). `make` builds one line's config, so each site keeps its own
+    // face and ink.
+    template <typename Make>
+    static void render_plain_lines(UIContext<InputAction>& ctx, Entity& host,
+                                   const std::vector<std::string>& lines,
+                                   Make&& make) {
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            div(ctx, mk(host, static_cast<afterhours::EntityID>(i)),
+                make(lines[i].empty() ? std::string(" ") : lines[i]));
+    }
     // A reply's paragraph can span several source lines (hard breaks); the
     // room goes between those too, as it does between wrapped lines -- but
     // not above a list item, which the reference spaces as a list
@@ -14276,6 +14305,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool cut = spans != nullptr && !spans->empty() && total == text.size();
         const float gap = line_gap();
         std::size_t from = 0;
+        // The styled runs walk with the lines. Restarting them per line is
+        // nothing on a paragraph and millions of steps a frame on a paste.
+        std::size_t spanAt = 0, spanOff = 0;
         for (std::size_t i = 0; i < lines.size(); ++i) {
             const std::string& ln = lines[i];
             std::size_t at = ln.empty() ? from : text.find(ln, from);
@@ -14300,12 +14332,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (!face.empty()) cfg = cfg.with_font(face, theme::type::BODY);
             if (cut && !ln.empty()) {
                 std::vector<afterhours::ui::TextSpan> part;
-                std::size_t off = 0;
-                for (const auto& sp : *spans) {
+                while (spanAt < spans->size() &&
+                       spanOff + (*spans)[spanAt].text.size() <= lo) {
+                    spanOff += (*spans)[spanAt].text.size();
+                    ++spanAt;
+                }
+                std::size_t off = spanOff;
+                for (std::size_t k = spanAt; k < spans->size() && off < hi; ++k) {
+                    const auto& sp = (*spans)[k];
                     const std::size_t a = off;
                     const std::size_t b = off + sp.text.size();
                     off = b;
-                    if (b <= lo || a >= hi) continue;
                     const std::size_t s0 = lo > a ? lo - a : 0;
                     const std::size_t s1 = (hi < b ? hi : b) - a;
                     if (s1 <= s0) continue;
@@ -17471,20 +17508,30 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("md_heading_gap"));
         const float fontPx = heading_font(level);
         const float rowH = blockH - heading_gap_top(level);
-        auto cfg = ComponentConfig{}
-                       .with_label(text)
-                       .with_size(ComponentSize{percent(1.0f), pixels(rowH)})
-                       .with_transparent_bg()
-                       .with_custom_text_color(theme::text_primary())
-                       .with_font_size(fontPx)
-                       .with_font_weight(level <= 2
-                                             ? afterhours::colors::FontWeight::Bold
-                                             : theme::type::EMPHASIS)
-                       .with_text_overflow(TextOverflow::Wrap)
-                       .with_alignment(TextAlignment::Left)
-                       .with_roundness(0.0f)
-                       .with_debug_name("md_h" + std::to_string(level));
-        cfg = in_message_face(cfg, fontPx);
+        const auto heading_cfg = [&](const std::string& words, float h) {
+            return in_message_face(
+                ComponentConfig{}
+                    .with_label(words)
+                    .with_size(ComponentSize{percent(1.0f), pixels(h)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(fontPx)
+                    .with_font_weight(level <= 2
+                                          ? afterhours::colors::FontWeight::Bold
+                                          : theme::type::EMPHASIS)
+                    .with_text_overflow(TextOverflow::Wrap)
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_debug_name("md_h" + std::to_string(level)),
+                fontPx);
+        };
+        const auto headingLines = textW > 0.0f
+                                      ? wrapped_lines(text, textW, fontPx)
+                                      : std::vector<std::string>{text};
+        const bool tallHeading = line_host_block(headingLines.size());
+        auto cfg = tallHeading
+                       ? spaced_host_cfg(rowH, "md_heading_host")
+                       : heading_cfg(text, rowH);
         const auto ep = mk(parent, 100 + seg);
         Entity& headingEnt = ep.first.get();
         auto& ld = headingEnt.addComponentIfMissing<ecs::LineDrawState>();
@@ -17504,6 +17551,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                              ldp->findCached ? &ldp->findOffsets : nullptr);
         });
         auto el = div(ctx, ep, cfg);
+        if (tallHeading)
+            render_plain_lines(ctx, el.ent(), headingLines,
+                               [&](const std::string& ln) {
+                                   return heading_cfg(ln, heading_line_h(level));
+                               });
         selectable_text(ctx, el.ent(), text, fontPx);
         if (streamCaret && textW > 0.0f) {
             const auto lines = wrapped_lines(text, textW, fontPx);
@@ -17930,7 +17982,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 // extra room goes BETWEEN its lines, which a label cannot
                 // say (afterhours_gaps.md #606), so the paragraph becomes a
                 // host -- selection, find, links -- over one label per line.
-                const bool spacedSeg = spaced_block(segLines);
+                const bool spacedSeg = line_host_block(segLines);
                 const std::string face = side_face(false);
                 auto cfg = spacedSeg
                         ? spaced_host_cfg(segH, "asst_line")
@@ -18641,7 +18693,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     while(at<len){
                         float phase=std::fmod(carry+at,6.0f);
                         float take=std::min(len-at, phase<3?3-phase:6-phase);
-                        if(phase<3) afterhours::draw_line_ex(
+                        // A queued turn can stand thousands of lines
+                        // tall, and its dashed edge runs the whole way:
+                        // only the dashes the window can show get drawn.
+                        const float dy0=pts[i-1].y+dy*at/len, dy1=pts[i-1].y+dy*(at+take)/len;
+                        if(phase<3 && std::max(dy0,dy1)>=-8.0f && std::min(dy0,dy1)<=hanabi::find_highlight::window_h()+8.0f) afterhours::draw_line_ex(
                             {pts[i-1].x+dx*at/len,pts[i-1].y+dy*at/len},
                             {pts[i-1].x+dx*(at+take)/len,pts[i-1].y+dy*(at+take)/len},1.0f,ink);
                         at+=take;
@@ -18661,7 +18717,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // one label per line with the room between them (see the
             // assistant path in render_rich_body).
             const bool spacedUser =
-                spaced_block(count_lines(userBody, box.textW));
+                line_host_block(count_lines(userBody, box.textW));
             const std::string uface = side_face(true);
             auto ucfg = spacedUser
                     ? spaced_host_cfg(bodyH, "user_text")
@@ -18915,16 +18971,39 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (liveThinking) {
             render_thinking_indicator(ctx, asstBubble.ent(), app, activity);
         } else if (raw) {
-            div(ctx, mk(asstBubble.ent(), 6), ComponentConfig{}
-                .with_label(mr.body)
-                .with_size(ComponentSize{percent(1.0f), pixels(mr.height)})
-                .with_line_height(pixels(line_pitch()))
-                .with_transparent_bg()
-                .with_custom_text_color(theme::color::to_color(theme::roles().bot_ink))
-                .with_font("mono", 12.0f)
-                .with_text_overflow(TextOverflow::Wrap)
-                .with_alignment(TextAlignment::Left).with_roundness(0.0f)
-                .with_debug_name("asst_raw"));
+            const auto raw_cfg = [](const std::string& words, float h) {
+                return ComponentConfig{}
+                    .with_label(words)
+                    .with_size(ComponentSize{percent(1.0f), pixels(h)})
+                    .with_line_height(pixels(line_pitch()))
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::color::to_color(theme::roles().bot_ink))
+                    .with_font("mono", 12.0f)
+                    .with_text_overflow(TextOverflow::Wrap)
+                    .with_alignment(TextAlignment::Left).with_roundness(0.0f)
+                    .with_debug_name("asst_raw");
+            };
+            const float rawW = bare ? asst_bubble_w(paneWidth) : textW;
+            const auto rawLines = afterhours::ui::wrap_text(
+                mr.body, text_wrap_width(rawW), "mono", 12.0f);
+            if (!line_host_block(rawLines.size())) {
+                div(ctx, mk(asstBubble.ent(), 6), raw_cfg(mr.body, mr.height));
+            } else {
+                // The label dropped lines past its box rather than painting
+                // over the footer; the host keeps that ceiling.
+                const std::size_t fits = static_cast<std::size_t>(
+                    std::max(0.0f, mr.height) / line_pitch());
+                const std::vector<std::string> shownLines(
+                    rawLines.begin(),
+                    rawLines.begin() + static_cast<std::ptrdiff_t>(
+                        std::min(rawLines.size(), fits)));
+                auto host = div(ctx, mk(asstBubble.ent(), 60),
+                                spaced_host_cfg(mr.height, "asst_raw"));
+                render_plain_lines(ctx, host.ent(), shownLines,
+                                   [&](const std::string& ln) {
+                                       return raw_cfg(ln, line_pitch());
+                                   });
+            }
         } else {
             // The drawn thread names in this reply, for its lines' links.
             richTitleLabels_ = titled_refs_of(m).labels;
@@ -21465,22 +21544,40 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (!open) return;
 
         const float bodyW = compaction_summary_width(colW);
-        div(ctx, mk(wrap.ent(), 2),
-            ComponentConfig{}
-                .with_label(m.text)
-                .with_size(ComponentSize{
-                    pixels(bodyW),
-                    pixels(compaction_summary_height(m.text, colW) -
-                           kCompactionSummaryPadBot)})
-                .with_margin(Margin{.left = pixels(kCompactionSummaryInset),
-                                    .bottom = pixels(kCompactionSummaryPadBot)})
+        const float bodyH = compaction_summary_height(m.text, colW) -
+                            kCompactionSummaryPadBot;
+        const auto lines = afterhours::ui::wrap_text(
+            m.text, text_wrap_width(bodyW),
+            afterhours::ui::UIComponent::DEFAULT_FONT, theme::type::XS);
+        const auto summary_cfg = [&](const std::string& words, float h) {
+            return ComponentConfig{}
+                .with_label(words)
+                .with_size(ComponentSize{pixels(bodyW), pixels(h)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::XS)
                 .with_text_overflow(TextOverflow::Wrap)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
-                .with_debug_name("compaction_summary"));
+                .with_debug_name("compaction_summary");
+        };
+        if (!line_host_block(lines.size())) {
+            div(ctx, mk(wrap.ent(), 2),
+                summary_cfg(m.text, bodyH)
+                    .with_margin(Margin{.left = pixels(kCompactionSummaryInset),
+                                        .bottom = pixels(kCompactionSummaryPadBot)}));
+            return;
+        }
+        auto host = div(ctx, mk(wrap.ent(), 20),
+                        spaced_host_cfg(bodyH, "compaction_summary")
+                            .with_size(ComponentSize{pixels(bodyW), pixels(bodyH)})
+                            .with_margin(Margin{.left = pixels(kCompactionSummaryInset),
+                                                .bottom = pixels(kCompactionSummaryPadBot)}));
+        const float pitch = lines.empty() ? bodyH
+                                          : bodyH / static_cast<float>(lines.size());
+        render_plain_lines(ctx, host.ent(), lines, [&](const std::string& ln) {
+            return summary_cfg(ln, pitch);
+        });
     }
 
     // RUNNING: the ephemeral, read off the worker's atomics this frame. The

@@ -251,6 +251,7 @@ inline void draw_underlines(
             record_painted(l.id, r);
 #endif
             const float y = r.y + r.height - 2.0f;
+            if (!find_highlight::on_window(y, 1.0f)) continue;
             afterhours::draw_line_ex(afterhours::vec2{r.x, y},
                                      afterhours::vec2{r.x + r.width, y}, 1.0f,
                                      c);

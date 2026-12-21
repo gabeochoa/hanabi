@@ -904,6 +904,88 @@ std::vector<double> presented_ms() {
     return s.presented_t;
 }
 
+void drawable_pixels_install() {
+    presented_probe_install();
+    // The probe may already have been in: say it here too, or the
+    // drawables it hands out stay unreadable.
+    NSWindow* win = the_window();
+    if (win && [[win contentView] layer] != nil &&
+        [[[win contentView] layer] isKindOfClass:[CAMetalLayer class]])
+        ((CAMetalLayer*)[[win contentView] layer]).framebufferOnly = NO;
+}
+
+namespace {
+bool& capture_wanted() { static bool v = false; return v; }
+bool& capture_ready() { static bool v = false; return v; }
+DrawablePixels& capture_pixels() { static DrawablePixels v; return v; }
+std::string& capture_why() { static std::string v; return v; }
+}  // namespace
+
+void request_drawable_pixels() {
+    capture_ready() = false;
+    capture_wanted() = true;
+}
+bool take_drawable_pixels(DrawablePixels& out, std::string& why) {
+    if (!capture_ready()) return false;
+    capture_ready() = false;
+    out = std::move(capture_pixels());
+    why = capture_why();
+    return why.empty();
+}
+void service_drawable_pixels() {
+    if (!capture_wanted()) return;
+    capture_wanted() = false;
+    DrawablePixels& out = capture_pixels();
+    std::string& why = capture_why();
+    why.clear();
+    // Every early exit below still answers the script, with the reason.
+    struct Answer { ~Answer() { capture_ready() = true; } } answer;
+    State& s = st();
+    if (s.last_drawable == nil) {
+        why = "the presented probe hasn't seen a drawable yet";
+        return;
+    }
+    id<MTLTexture> src = [(id<CAMetalDrawable>)s.last_drawable texture];
+    if (src == nil || [src width] == 0 || [src height] == 0) {
+        why = "the last drawable has no texture";
+        return;
+    }
+    MTLTextureDescriptor* desc = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:[src pixelFormat]
+                                     width:[src width] height:[src height] mipmapped:NO];
+    desc.usage = MTLTextureUsageShaderRead;
+    desc.storageMode = MTLStorageModeShared;
+    id<MTLTexture> shared = [[src device] newTextureWithDescriptor:desc];
+    id<MTLCommandQueue> queue = (__bridge id<MTLCommandQueue>)sg_mtl_command_queue();
+    if (shared == nil || queue == nil) {
+        why = "couldn't make the shared texture or find Sokol's queue";
+        return;
+    }
+    id<MTLCommandBuffer> cmd = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
+    [blit copyFromTexture:src sourceSlice:0 sourceLevel:0
+             sourceOrigin:MTLOriginMake(0,0,0)
+               sourceSize:MTLSizeMake([src width],[src height],1)
+                toTexture:shared destinationSlice:0 destinationLevel:0
+        destinationOrigin:MTLOriginMake(0,0,0)];
+    [blit endEncoding]; [cmd commit]; [cmd waitUntilCompleted];
+    if ([cmd error] != nil) {
+        const char* msg = [[[cmd error] localizedDescription] UTF8String];
+        why = msg ? msg : "the blit failed";
+        return;
+    }
+    out.w = (int)[src width];
+    out.h = (int)[src height];
+    out.rgba.assign((std::size_t)out.w * out.h * 4, 0);
+    [shared getBytes:out.rgba.data() bytesPerRow:(NSUInteger)out.w * 4
+          fromRegion:MTLRegionMake2D(0,0,(NSUInteger)out.w,(NSUInteger)out.h)
+         mipmapLevel:0];
+    // The drawable is BGRA; callers shouldn't have to know.
+    for (std::size_t i = 0; i + 2 < out.rgba.size(); i += 4)
+        std::swap(out.rgba[i], out.rgba[i + 2]);
+    return;
+}
+
 }  // namespace hanabi::resize_drive
 
 // ---------------------------------------------------------------------------

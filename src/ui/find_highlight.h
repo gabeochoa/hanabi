@@ -33,6 +33,7 @@
 #include <vector>
 
 #include <afterhours/src/plugins/ui/text_selection.h>
+#include <afterhours/src/plugins/window_manager.h>
 #include "../util/prof.h"
 #include "../util/textscan.h"
 #include "md_spans.h"
@@ -46,6 +47,21 @@ inline constexpr float kTextMarginX = 5.0f;
 inline constexpr float kVPad = 1.0f;  // trims the band off the line box
 
 using textscan::occurrences;
+
+// The window's height in the space drawn rects live in. Custom draws hang
+// off a host that can stand thousands of lines tall -- a find band per
+// match, an underline per link, a dash every few points -- and the
+// renderer's entity cull can't help inside one. Anything wholly outside
+// the window is skipped, so a tall block costs what its visible part does.
+inline float window_h() {
+    if (auto* pcr = afterhours::EntityHelper::get_singleton_cmp<
+            afterhours::window_manager::ProvidesCurrentResolution>())
+        return static_cast<float>(pcr->current_resolution.height);
+    return 10000.0f;
+}
+inline bool on_window(float y, float h) {
+    return y + h >= -8.0f && y <= window_h() + 8.0f;
+}
 
 // Where wrapped line `i` of `n` sits inside `rect`.
 //
@@ -207,10 +223,11 @@ inline void paint_bands(RectangleType rect, const std::string& text,
                 ++tally;
                 counted = true;
             }
-            afterhours::draw_rectangle_rounded(
-                RectangleType{x0, line_y(rect, lineH, lines.size(), i, lead) + kVPad,
-                              w, lineH - kVPad * 2.0f},
-                0.25f, 6, band);
+            const float by = line_y(rect, lineH, lines.size(), i, lead) + kVPad;
+            if (on_window(by, lineH))
+                afterhours::draw_rectangle_rounded(
+                    RectangleType{x0, by, w, lineH - kVPad * 2.0f}, 0.25f, 6,
+                    band);
         }
     }
 }

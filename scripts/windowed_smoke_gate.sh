@@ -2,7 +2,8 @@
 # scripts/windowed_smoke_gate.sh — the real window runs for several seconds
 # with lava moving, zooms and unzooms on a double-click, folds the sidebar,
 # takes a live corner drag, receives files dragged in from another process,
-# and moves tabs around splits and a Multiplex with the cursor itself,
+# moves tabs around splits and a Multiplex with the cursor itself, and
+# scrolls up through a very tall turn in a split to the top,
 # without an assertion and with drawables actually reaching the screen.
 #
 #   zig build windowed-smoke-gate      # builds the harness, then runs this
@@ -26,14 +27,24 @@
 # scripts run at the real frame cadence, because the cadence the harness
 # lends a script is itself one of the things that hid them.
 #
-# The work is the windowed_smoke and windowed_*_drag* scripts, run through
+# The scroll joined it the same way again. A turn of 1,500 pasted lines
+# was one label, that label spent Sokol's whole vertex buffer the moment it
+# touched the clip, and Sokol dropped the tab bars, headers, composer docks
+# and the sibling pane that draw after it -- with every widget still
+# reporting itself painted, so no geometry or text assertion could see it.
+# That script reads the presented drawable's pixels and each frame's draw
+# counts instead.
+#
+# The work is the windowed_smoke, windowed_*_drag* and windowed_scroll*
+# scripts, run through
 # the ordinary runner under the `all` policy. They live with the other
 # native scripts and the default headless policy skips them there. Going
 # through the runner is the point: an isolated HOME, the offline mock, the
 # supervisor, and a manifest record all come for free, and this file adds only
 # what a script can't say about itself -- that the logs carry no assertion,
 # that every resize the script asked for really moved the window, that the
-# presented summary exists, and that AppKit really delivered the file drags.
+# presented summary exists, that AppKit really delivered the file drags, and
+# that the scroll really read pixels back with no overrun frame.
 #
 # The cursor is one machine-wide resource, so the gate holds a lock on it.
 # Two checkouts dragging at once isn't a flake to retry through: each one's
@@ -52,6 +63,7 @@ fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 SCRIPT="windowed_smoke_lava_zooms_folds_and_resizes"
+SCROLL="windowed_scroll_up_through_a_tall_turn_keeps_the_window"
 DRAGS=(
     windowed_file_drag_from_another_process_sends
     windowed_tab_drags_reorder_join_and_split
@@ -61,7 +73,7 @@ if [ ! -x output/hanabi_uitest.exe ]; then
     echo "windowed_smoke_gate: output/hanabi_uitest.exe not found — run 'zig build windowed-smoke-gate'." >&2
     exit 2
 fi
-for script in "$SCRIPT" "${DRAGS[@]}"; do
+for script in "$SCRIPT" "$SCROLL" "${DRAGS[@]}"; do
     if [ ! -f "tests/ui/$script.e2e" ]; then
         echo "windowed_smoke_gate: tests/ui/$script.e2e is missing." >&2
         exit 2
@@ -74,9 +86,9 @@ done
 WORK="$(mktemp -d /tmp/hanabi-windowed-smoke.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tests" "$WORK/logs"
-for script in "$SCRIPT" "${DRAGS[@]}"; do cp "tests/ui/$script.e2e" "$WORK/tests/"; done
+for script in "$SCRIPT" "$SCROLL" "${DRAGS[@]}"; do cp "tests/ui/$script.e2e" "$WORK/tests/"; done
 
-echo "=== windowed smoke: lava, three zooms, a fold, a corner drag, real drags ==="
+echo "=== windowed smoke: lava, three zooms, a fold, a corner drag, real drags, a tall scroll ==="
 HANABI_UI_POLICY=all HANABI_UI_TESTS="$WORK/tests" \
     HANABI_UI_LOG_DIR="$WORK/logs" HANABI_UI_MANIFEST="$WORK/manifest.jsonl" \
     HANABI_UI_TIMEOUT="${HANABI_WINDOWED_SMOKE_TIMEOUT:-300}" \
@@ -133,9 +145,27 @@ echo "  file drags     $drops of 2 ended in copy, $performed performDragOperatio
 grep -q 'content=_sapp_macos_view' "$file_log" &&
     grep -q 'window_registered= ' "$file_log" || {
     echo "  FAIL the destination wasn't sokol's view with its window unregistered"; fail=1; }
+scroll_log="$WORK/logs/hanabi_uitest_$SCROLL.log"
+if [ ! -f "$scroll_log" ]; then
+    echo "  FAIL no log for $SCROLL: that window never ran"
+    fail=1
+else
+    grep -E '^\[presented\]' "$scroll_log" | sed 's/^/  /' || true
+    reads=$(grep -c '^\[presented\] \(start\|inside-tall-turn\|still-inside\|top\|settled\) ' "$scroll_log" || true)
+    strips=$(grep -c '^\[presented\] flat_between ' "$scroll_log" || true)
+    echo "  tall scroll    $reads of 5 drawable reads, $strips flat strips"
+    [ "$reads" -eq 5 ] && [ "$strips" -eq 4 ] || {
+        echo "  FAIL the scroll didn't read the drawable at every checkpoint"; fail=1; }
+    if grep -E '^\[presented\].*overflow=[1-9]' "$scroll_log" >/dev/null; then
+        echo "  FAIL a frame overran Sokol during the scroll"; fail=1
+    fi
+    if grep -qiE 'assertion failed|sg_begin_pass|cur_pass' "$scroll_log"; then
+        echo "  FAIL assertion in $SCROLL"; fail=1
+    fi
+fi
 if [ "$RC" -ne 0 ]; then
     echo "  FAIL runner exited $RC"
-    for script in "$SCRIPT" "${DRAGS[@]}"; do
+    for script in "$SCRIPT" "$SCROLL" "${DRAGS[@]}"; do
         echo "        --- $script"
         tail -12 "$WORK/logs/hanabi_uitest_$script.log" 2>/dev/null | sed 's/^/        /'
     done

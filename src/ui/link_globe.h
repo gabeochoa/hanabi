@@ -6,9 +6,13 @@
 // (afterhours_gaps.md #627): no colour-glyph table, no RGBA atlas. An
 // inline object doesn't need either. It's a priced box the wrapper keeps
 // with the words after it, and the provider hands back this texture, so
-// the disc is painted here instead -- pale blue, white meridians and
-// parallels, antialiased by supersampling because the primitive layer
-// won't do it for a shape this small.
+// the disc is painted here instead, the way the emoji reads: a pale
+// face with the meridians and parallels in a strong blue over it. The
+// first version had that backwards, a pale blue sea under a white wire,
+// and at fifteen points the bilinear sample averaged the two into a
+// solid white circle. Fewer lines, thicker, and far enough from the
+// face to survive being shrunk. Antialiased by supersampling because
+// the primitive layer won't do it for a shape this small.
 
 #include <algorithm>
 #include <cmath>
@@ -59,27 +63,24 @@ inline void ensure_registered() {
                                 // chords they are, and the rim itself.
                                 const double rim =
                                     std::abs(std::sqrt(dx * dx + dy * dy) - 1.0);
-                                bool wire = rim < 0.045 || std::abs(dx) < 0.035 ||
-                                            std::abs(dy) < 0.035;
-                                for (const double a : {0.45, 0.82}) {
-                                    wire = wire ||
-                                           std::abs(dx * dx / (a * a) +
-                                                    dy * dy - 1.0) < 0.09 ||
-                                           std::abs(std::abs(dy) - a * 0.62) <
-                                               0.035;
-                                }
+                                bool wire = rim < 0.07 || std::abs(dx) < 0.055 ||
+                                            std::abs(dy) < 0.055;
+                                wire = wire ||
+                                       std::abs(dx * dx / (0.55 * 0.55) +
+                                                dy * dy - 1.0) < 0.13 ||
+                                       std::abs(std::abs(dy) - 0.55) < 0.055;
                                 if (wire) line += 1.0;
                             }
                         if (cover == 0.0) continue;
                         const double t = line / cover;
                         const std::size_t at =
                             (static_cast<std::size_t>(y) * kSide + x) * 4;
-                        // Pale sea to white wire.
-                        px[at] = static_cast<unsigned char>(lerp(128, 238, t));
+                        // Pale face to blue wire.
+                        px[at] = static_cast<unsigned char>(lerp(222, 24, t));
                         px[at + 1] =
-                            static_cast<unsigned char>(lerp(190, 247, t));
+                            static_cast<unsigned char>(lerp(238, 104, t));
                         px[at + 2] =
-                            static_cast<unsigned char>(lerp(226, 252, t));
+                            static_cast<unsigned char>(lerp(250, 196, t));
                         px[at + 3] = static_cast<unsigned char>(
                             std::lround(cover / 16.0 * 255.0));
                     }
