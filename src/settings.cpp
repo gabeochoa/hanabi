@@ -166,6 +166,7 @@ bool Settings::load_save_file() {
             for (const auto& v : j["finish_watches"])
                 if (v.is_string() && !v.get<std::string>().empty())
                     finish_watches_.insert(v.get<std::string>());
+        spotlight_indexing_ = j.value("spotlight_indexing", spotlight_indexing_);
         send_usage_data_ = j.value("send_usage_data", send_usage_data_);
         export_dir_ = j.value("export_dir", export_dir_);
         sidebar_collapsed_ = j.value("sidebar_collapsed", sidebar_collapsed_);
@@ -544,6 +545,7 @@ void Settings::write_save_file() {
             {"updates", before_quiet_->updates}, {"chime", before_quiet_->chime},
             {"spoken", before_quiet_->spoken}};
     j["finish_watches"] = finish_watches_;
+    j["spotlight_indexing"] = spotlight_indexing_;
     j["send_usage_data"] = send_usage_data_;
     j["export_dir"] = export_dir_;
     j["sidebar_collapsed"] = sidebar_collapsed_;
@@ -1214,6 +1216,13 @@ void Settings::set_finish_watch(const std::string& id, bool on) {
     if (auto_save_enabled) write_save_file();
 }
 std::set<std::string> Settings::finish_watches() const { return finish_watches_; }
+
+bool Settings::get_spotlight_indexing() const { return spotlight_indexing_; }
+void Settings::set_spotlight_indexing(bool on) {
+    if (on == spotlight_indexing_) return;
+    spotlight_indexing_ = on;
+    if (auto_save_enabled) write_save_file();
+}
 
 bool Settings::get_send_usage_data() const { return send_usage_data_; }
 void Settings::set_send_usage_data(bool on) {

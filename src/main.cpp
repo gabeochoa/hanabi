@@ -1252,13 +1252,18 @@ static void post_frame_work() {
                                  app.listState == ecs::LoadState::Error || app.showAuth);
             menubar_set_mm3(Settings::get().get_icon_set() == "mm3");
 
-            if (app.listState == ecs::LoadState::Loaded &&
-                app.backend_label != "mock" && app.backend_label != "none") {
+            if (app.backend_label != "mock" && app.backend_label != "none") {
                 // The catalog itself is cached by revision and sensitive set;
                 // the gate still runs every frame, because a refused sync
                 // becomes due again on its own clock while the catalog sits
                 // still, and a retraction that waits for the next catalog
-                // change is a retraction that may never happen.
+                // change is a retraction that may never happen. The switch
+                // sits around that gate (util/spotlight_catalog.h): off
+                // builds no catalog at all and clears the index instead, and
+                // clearing doesn't wait for a list to load, because the
+                // titles already indexed aren't waiting either. The mock is
+                // still excluded both ways, so a test run can't wipe the real
+                // index on this Mac.
                 struct SpotlightCatalog {
                     std::uint64_t revision = 0;
                     std::unordered_set<std::string> sensitive;
@@ -1266,26 +1271,32 @@ static void post_frame_work() {
                     std::size_t sig = 0;
                 };
                 static SpotlightCatalog spotlight;
-                auto sensitive = api::disk_cache::known_sensitive_ids();
-                if (spotlight.revision != app.sessionCatalogRevision ||
-                    spotlight.sensitive != sensitive) {
-                    hanabi::prof::tick("catalog.spotlight_rebuild");
-                    spotlight.revision = app.sessionCatalogRevision;
-                    spotlight.sensitive = std::move(sensitive);
-                    spotlight.items = hanabi::spotlight::make_catalog(
-                        app.sessions, spotlight.sensitive);
-                    spotlight.sig = hanabi::spotlight::signature(spotlight.items);
+                static hanabi::spotlight::Indexing indexing;
+                const bool enabled = Settings::get().get_spotlight_indexing();
+                std::optional<std::size_t> sig;
+                if (enabled && app.listState == ecs::LoadState::Loaded) {
+                    auto sensitive = api::disk_cache::known_sensitive_ids();
+                    if (spotlight.revision != app.sessionCatalogRevision ||
+                        spotlight.sensitive != sensitive) {
+                        hanabi::prof::tick("catalog.spotlight_rebuild");
+                        spotlight.revision = app.sessionCatalogRevision;
+                        spotlight.sensitive = std::move(sensitive);
+                        spotlight.items = hanabi::spotlight::make_catalog(
+                            app.sessions, spotlight.sensitive);
+                        spotlight.sig = hanabi::spotlight::signature(spotlight.items);
+                    }
+                    sig = spotlight.sig;
                 }
-                const auto& catalog = spotlight.items;
-                const size_t sig = spotlight.sig;
-                static hanabi::spotlight::SyncGate gate;
-                if (gate.should_sync(
-                        sig, now_epoch_seconds(),
-                        static_cast<hanabi::spotlight::SyncOutcome>(
-                            native_spotlight_state()))) {
+                const auto action = indexing.step(
+                    enabled, sig, now_epoch_seconds(),
+                    static_cast<hanabi::spotlight::SyncOutcome>(
+                        native_spotlight_state()));
+                if (action == hanabi::spotlight::Indexing::Action::Clear) {
+                    native_spotlight_clear();
+                } else if (action == hanabi::spotlight::Indexing::Action::Sync) {
                     std::vector<NativeSpotlightItem> native_items;
-                    native_items.reserve(catalog.size());
-                    for (const auto& item : catalog) {
+                    native_items.reserve(spotlight.items.size());
+                    for (const auto& item : spotlight.items) {
                         native_items.push_back({item.id.c_str(), item.title.c_str(),
                                                 static_cast<long long>(item.updated_at),
                                                 item.url.c_str()});

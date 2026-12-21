@@ -103,6 +103,7 @@ CLASS = {
     "quiet_start_minutes": ("settings", "quiet_hours"),
     "quiet_end_minutes": ("settings", "quiet_hours"),
     "send_usage_data": ("settings", "usage_data"),
+    "spotlight_indexing": ("settings", "spotlight_indexing"),
     "export_dir": ("settings", "export"),
     "cache_cap_bytes": ("settings", "disk_cap"),
     "auto_archive_days": ("settings", "auto_archive"),

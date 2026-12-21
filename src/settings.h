@@ -318,6 +318,11 @@ struct Settings {
     bool finish_watch(const std::string& id) const;
     void set_finish_watch(const std::string& id, bool on);
     std::set<std::string> finish_watches() const;
+    // Whether thread titles go into the system-wide Spotlight index.
+    // Off stops the sync and clears what this app already put there, the
+    // standing new-conversation result included. Default on.
+    bool get_spotlight_indexing() const;
+    void set_spotlight_indexing(bool on);  // auto-persists
     bool get_send_usage_data() const;
     void set_send_usage_data(bool on);  // auto-persists
     // ── Export destination (Settings -> Data -> Export) ─────────────────
@@ -852,6 +857,7 @@ struct Settings {
     hanabi::notification_prefs::Prefs notification_prefs() const;
     void store_notification_prefs(const hanabi::notification_prefs::Prefs& p);
     void forget_quiet_snapshot() { before_quiet_.reset(); }
+    bool spotlight_indexing_ = true;
     bool send_usage_data_ = true;
     std::string export_dir_;  // empty = the built-in default
     bool sidebar_collapsed_ = false;

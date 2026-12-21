@@ -1216,6 +1216,19 @@ static void test_row_marks_round_trip_and_the_age_inherits_timestamps() {
     s.set_show_timestamps(true);
 }
 
+static void test_spotlight_indexing_round_trips() {
+    std::printf("test_spotlight_indexing_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_spotlight_indexing());
+    s.set_spotlight_indexing(false);
+    s.load_save_file();
+    CHECK(!s.get_spotlight_indexing());
+    s.set_spotlight_indexing(true);
+    s.load_save_file();
+    CHECK(s.get_spotlight_indexing());
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1228,6 +1241,7 @@ int main() {
     test_confirm_quit_round_trips();
     test_preview_tabs_round_trips();
     test_row_marks_round_trip_and_the_age_inherits_timestamps();
+    test_spotlight_indexing_round_trips();
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();

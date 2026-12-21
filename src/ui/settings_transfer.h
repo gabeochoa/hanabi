@@ -13,7 +13,7 @@ inline constexpr const char* kFileName = "hanabi-settings.json";
 inline constexpr int kFormat = 1;
 inline constexpr const char* kApp = "hanabi";
 
-inline constexpr std::array<std::string_view, 73> kAllowed{
+inline constexpr std::array<std::string_view, 74> kAllowed{
     "theme", "font", "font_weight", "theme_accent", "theme_highlight", "theme_rotate_secs", "icon_set",
     "text_scale", "user_text_scale", "assistant_text_scale", "user_font", "assistant_font", "line_spacing",
     "transcript_width_choice", "show_timestamps", "mark_status", "mark_pin", "mark_muted_bell",
@@ -28,7 +28,7 @@ inline constexpr std::array<std::string_view, 73> kAllowed{
     "global_shortcuts_off", "shortcuts", "shortcuts_off", "capture_hotkey", "composer_templates",
     "default_model", "default_effort", "cache_cap_bytes", "thread_colours", "session_theme",
     "background", "background_dim", "compress_runs",
-    "sound_override", "send_usage_data", "experiments"};
+    "sound_override", "send_usage_data", "spotlight_indexing", "experiments"};
 
 inline bool is_allowed(std::string_view key) {
     for (std::string_view k : kAllowed)
