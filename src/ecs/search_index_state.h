@@ -69,7 +69,44 @@ inline std::vector<hanabi::search::IndexLine> index_lines_of(
     return out;
 }
 
+// Whichever disk copy reaches further, in the tagged form the index
+// quotes. Indexing reads it once on a worker and keeps only postings; a
+// hit that needs ranking or a snippet reads it again through here.
+inline std::vector<hanabi::search::IndexLine> disk_index_lines(const std::string& id) {
+    std::vector<hanabi::search::IndexLine> lines;
+    bool whole = false;
+    if (auto disk = api::disk_cache::load_transcript(id)) {
+        lines = index_lines_of(*disk);
+        whole = !disk->has_more_older;
+    }
+    if (!whole)
+        if (auto digest = api::disk_cache::load_search_digest(id)) {
+            auto decoded = hanabi::search::decode_digest(*digest);
+            if (decoded.size() > lines.size()) lines = std::move(decoded);
+        }
+    return lines;
+}
+
 struct SearchIndexState {
+    // Set on first drive rather than in a constructor: AppComponent is
+    // linked into tests that don't carry the disk cache.
+    void ensure_provider() {
+        if (provider_set_) return;
+        provider_set_ = true;
+        index.set_line_provider(disk_index_lines);
+        // Digests stream; a cached transcript is JSON and doesn't, so a
+        // conversation that has one falls back to reading it whole.
+        index.set_line_scanner([](const std::string& id,
+                                  const std::function<bool(
+                                      const hanabi::search::IndexLine&)>& visit) {
+            if (api::disk_cache::load_transcript(id)) return false;
+            return api::disk_cache::scan_search_digest(
+                id, [&](const std::string& raw) {
+                    const auto lines = hanabi::search::decode_digest(raw);
+                    return lines.empty() || visit(lines.front());
+                });
+        });
+    }
     hanabi::search::MessageIndex index;
     static constexpr std::size_t kReadPerFrame = 8;
 
@@ -104,6 +141,7 @@ struct SearchIndexState {
                std::uint64_t revision, std::uint64_t child_revision,
                const std::unordered_set<std::string>& open,
                const std::vector<const api::Session*>& held) {
+        ensure_provider();
         const std::uint64_t generation = api::disk_cache::content_generation();
         if (revision != revision_ || child_revision != child_revision_ ||
             (!reading() && generation != generation_ && synced_)) {
@@ -153,7 +191,7 @@ struct SearchIndexState {
                 const auto* doc = index.doc(s->summary.id);
                 // A tail never replaces a fuller digest.
                 if (doc != nullptr && doc->content && s->has_more_older &&
-                    doc->lines.size() > lines.size())
+                    doc->line_count > lines.size())
                     continue;
                 if (lines.empty()) continue;
                 const std::string id = s->summary.id;
@@ -178,19 +216,10 @@ struct SearchIndexState {
         pending_ = std::async(std::launch::async, [batch = std::move(batch)] {
             std::vector<hanabi::search::MessageIndex::Prepared> out;
             for (const std::string& id : batch) {
-                std::vector<hanabi::search::IndexLine> lines;
-                bool whole = false;
-                if (auto disk = api::disk_cache::load_transcript(id)) {
-                    lines = index_lines_of(*disk);
-                    whole = !disk->has_more_older;
-                }
-                if (!whole)
-                    if (auto digest = api::disk_cache::load_search_digest(id)) {
-                        auto decoded = hanabi::search::decode_digest(*digest);
-                        if (decoded.size() > lines.size()) lines = std::move(decoded);
-                    }
+                auto lines = disk_index_lines(id);
                 if (!lines.empty())
-                    out.push_back(hanabi::search::MessageIndex::prepare(id, std::move(lines)));
+                    out.push_back(hanabi::search::MessageIndex::prepare(
+                        id, std::move(lines), /*spilled=*/true));
             }
             return out;
         });
@@ -271,6 +300,7 @@ struct SearchIndexState {
     std::uint64_t child_revision_ = 0;
     std::uint64_t generation_ = 0;
     bool synced_ = false;
+    bool provider_set_ = false;
     std::unordered_set<std::string> refused_;
     std::unordered_map<std::string, std::int64_t> loaded_;
     std::unordered_map<std::string, std::uint64_t> preview_;

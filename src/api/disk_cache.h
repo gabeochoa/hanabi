@@ -20,6 +20,7 @@
 // protected transcript does not reach this directory at all.
 
 #include <cstdint>
+#include <functional>
 #include <chrono>
 #include <optional>
 #include <string>
@@ -208,6 +209,12 @@ std::uint64_t search_digest_cursor(const std::string& id);
 bool record_search_digest(const SessionSummary& session, const std::string& text,
                           std::uint64_t cursor, std::int64_t head_seq);
 std::optional<std::string> load_search_digest(const std::string& id);
+// Visit a digest's raw lines until the visitor says stop. Ranking a broad
+// query asks thousands of conversations whether one phrase occurs, and
+// the answer is usually in the first line; reading every digest whole to
+// learn that is how a keystroke stalls. False when there's no digest.
+bool scan_search_digest(const std::string& id,
+                        const std::function<bool(const std::string&)>& visit);
 // Which of these ids have a cached transcript, from ONE directory walk.
 // The search index asks on every catalog change, and a stat a row at a
 // 20,000-row catalog is 20,000 syscalls to learn what one readdir says.

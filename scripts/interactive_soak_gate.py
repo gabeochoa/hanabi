@@ -382,7 +382,7 @@ def judge(result, threads):
                         f"(room {room} KB)")
     if end["cache"] > 5 or end["live"] > 5:
         problems.append(f"holders stayed open: cache={end['cache']} live={end['live']}")
-    if end["index_accounted"] > 256 * 1024 * 1024:
+    if end["index_accounted"] > 96 * 1024 * 1024:
         problems.append("the search index passed its byte ceiling")
     result.update({"marks": found, "growth_kb": growth, "kept_kb": kept})
     return problems

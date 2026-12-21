@@ -30,25 +30,35 @@
 // the service that feeds this refuses them before a line exists, and
 // `erase` is how a later refusal removes one.
 //
-// The conversation ceiling alone did not bound memory. This index keeps
-// every retained line beside a hash set of its distinct tokens, and a
-// cached catalog feeds it even when the backend refuses the list, so
-// 3,592 ordinary-looking digests retained 245,887,606 bytes of text and
-// drove the sanitized app to 2,913,222,656 bytes resident; the index on
-// its own turned 244,094,250 text bytes into 1,289,125,888 resident
-// bytes. Disk use defaults to 1 GiB and may be set far higher, so no
-// count of sessions could make that safe. Bytes are therefore the real
-// ceiling: one session keeps at most 1 MiB of lines, prose and the
-// newest lines first, and admission stops at an accounted 256 MiB that
-// charges for lines, hash nodes and buckets as well as text. The feeder
-// queues open and recent conversations first, so what fits is what a
-// reader is likeliest to search.
+// The lines themselves mostly aren't here any more. A digest already
+// sits on disk in exactly the tagged form a snippet needs, so keeping a
+// second copy in RAM beside a hash set of token strings was the app's
+// largest holder by far: 3,592 digests retained 245,887,606 bytes of
+// text, and an accounted 256 MiB ceiling still admitted only about
+// 1,380 of 3,584 queued conversations at the measured shape
+// (docs/perf/RAM.md). What stays resident is the part a query walks for
+// every row -- one shared token dictionary and a sorted run of 32-bit
+// token ids a conversation -- while a spilled conversation's lines come
+// back through the feeder's provider only when a hit needs ranking or
+// quoting, into a cache of a few conversations. Previews and transcripts
+// a pane already holds stay resident: they're small, and the mock has no
+// disk copy to spill to.
 //
-// Pure: no I/O, no app state. ecs/search_index_state.h owns the reading.
+// Bytes are still the real ceiling, because a vocabulary and its
+// postings grow with the cache even though the text doesn't. One session
+// indexes at most 1 MiB of lines, prose and the newest lines first, and
+// admission stops at an accounted ceiling that charges for the
+// dictionary, the postings and whatever lines stayed resident. The
+// feeder queues open and recent conversations first, so what fits is
+// what a reader is likeliest to search.
+//
+// No I/O of its own and no app state: ecs/search_index_state.h owns the
+// reading, and hands this a provider for the lines it spilled.
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -92,7 +102,7 @@ struct IndexLine {
 inline constexpr std::size_t kMaxTokensPerSession = 20000;
 inline constexpr std::size_t kMaxIndexedSessions = 20000;
 // Accounted bytes, not text bytes: see accounted_of below.
-inline constexpr std::size_t kMaxIndexBytes = 256u * 1024 * 1024;
+inline constexpr std::size_t kMaxIndexBytes = 96u * 1024 * 1024;
 inline constexpr std::size_t kMaxLineBytesPerSession = 1024u * 1024;
 inline constexpr std::size_t kMaxLineBytes = 64u * 1024;
 inline constexpr std::size_t kMaxPreviewBytes = 4u * 1024;
@@ -122,6 +132,37 @@ inline void append_tokens(std::string_view text, std::vector<std::string>& out) 
             flush();
     }
     if (!current.empty()) flush();
+}
+
+// The same tokens, with whether each stood at a word start and ended
+// cleanly. Ranking a one-word query needs exactly those two facts, and
+// without them a spilled index would read thousands of digests to learn
+// what its postings could have said.
+inline void append_tokens_flagged(
+    std::string_view text,
+    std::vector<std::pair<std::string, std::uint8_t>>& out) {
+    const auto word = [](unsigned char c) {
+        return sidebar_query::is_alnum(c) || c == '_';
+    };
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (!sidebar_query::is_alnum(static_cast<unsigned char>(text[i]))) { ++i; continue; }
+        const std::size_t begin = i;
+        std::string token;
+        while (i < text.size() &&
+               sidebar_query::is_alnum(static_cast<unsigned char>(text[i]))) {
+            const unsigned char c = static_cast<unsigned char>(text[i++]);
+            token.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a')
+                                                  : static_cast<char>(c));
+        }
+        if (token.size() < 2 &&
+            !(token.size() == 1 && static_cast<unsigned char>(token[0]) >= 0x80))
+            continue;
+        std::uint8_t flags = 0;
+        if (begin == 0 || !word(static_cast<unsigned char>(text[begin - 1]))) flags |= 1;
+        if (i >= text.size() || !word(static_cast<unsigned char>(text[i]))) flags |= 2;
+        out.emplace_back(std::move(token), flags);
+    }
 }
 
 inline bool word_char(unsigned char c) {
@@ -204,8 +245,14 @@ struct Snippet {
 };
 
 struct IndexDoc {
+    // Resident lines only. A spilled doc leaves this empty and keeps the
+    // count, because the feeder still has to know whether a held tail
+    // reaches further than the digest did.
     std::vector<IndexLine> lines;
-    std::unordered_set<std::string> tokens;
+    std::size_t line_count = 0;
+    bool spilled = false;
+    bool tokens_truncated = false;
+    std::vector<std::uint32_t> tokens;  // sorted id<<2 | word flags
     bool truncated = false;
     bool content = false;  // real message lines, not a preview alone
     bool has_link = false;
@@ -245,6 +292,23 @@ class MessageIndex {
     explicit MessageIndex(std::size_t byte_budget = kMaxIndexBytes)
         : byte_budget_(byte_budget) {}
 
+    // How a spilled conversation's lines come back. The feeder owns the
+    // disk, so it owns this too; without one, spilled docs still match by
+    // their postings and simply have no line to quote.
+    void set_line_provider(
+        std::function<std::vector<IndexLine>(const std::string&)> provider) {
+        provider_ = std::move(provider);
+    }
+    [[nodiscard]] std::size_t vocabulary() const { return words_.size(); }
+    // Visit a spilled doc's lines until the visitor stops, when the
+    // feeder can stream them. Returns false when it can't, and tier()
+    // then brings the lines back whole.
+    void set_line_scanner(
+        std::function<bool(const std::string&,
+                           const std::function<bool(const IndexLine&)>&)> scanner) {
+        scanner_ = std::move(scanner);
+    }
+
     // Replace one session's lines. False when a ceiling refuses new
     // content; a preview already held stays held, and content already
     // indexed always updates, evicting the last-admitted conversations
@@ -265,8 +329,12 @@ class MessageIndex {
     struct Prepared {
         std::string id;
         IndexDoc doc;
+        std::vector<std::pair<std::string, std::uint8_t>> tokens;
     };
-    static Prepared prepare(const std::string& id, std::vector<IndexLine> lines) {
+    // `spilled` says the feeder can produce these lines again from disk,
+    // so admission keeps the postings and drops the text.
+    static Prepared prepare(const std::string& id, std::vector<IndexLine> lines,
+                            bool spilled = false) {
         IndexDoc doc;
         doc.lines = retain(std::move(lines), doc.truncated);
         // Prose spends the token budget first, then status, then tools.
@@ -275,7 +343,9 @@ class MessageIndex {
         std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
             return rank(doc.lines[a].kind) < rank(doc.lines[b].kind);
         });
-        std::vector<std::string> found;
+        std::vector<std::pair<std::string, std::uint8_t>> found;
+        std::vector<std::pair<std::string, std::uint8_t>> tokens;
+        std::unordered_map<std::string, std::size_t> seen;
         for (const std::size_t i : order) {
             const IndexLine& line = doc.lines[i];
             doc.bytes += line.text.size();
@@ -288,18 +358,29 @@ class MessageIndex {
             if (!doc.has_knot && looks_like_knot(line.text)) doc.has_knot = true;
             if (line.text.find('`') != std::string::npos) doc.has_code = true;
             found.clear();
-            append_tokens(line.text, found);
-            for (std::string& t : found) {
-                if (doc.tokens.count(t)) continue;
-                if (doc.tokens.size() >= kMaxTokensPerSession) {
-                    doc.truncated = true;
+            append_tokens_flagged(line.text, found);
+            for (auto& [t, flags] : found) {
+                if (const auto it = seen.find(t); it != seen.end()) {
+                    tokens[it->second].second |= flags;
                     continue;
                 }
-                doc.tokens.insert(std::move(t));
+                if (tokens.size() >= kMaxTokensPerSession) {
+                    doc.truncated = true;
+                    doc.tokens_truncated = true;
+                    continue;
+                }
+                seen.emplace(t, tokens.size());
+                tokens.emplace_back(std::move(t), flags);
             }
         }
-        doc.accounted_bytes = accounted_of(id, doc);
-        return Prepared{id, std::move(doc)};
+        doc.line_count = doc.lines.size();
+        doc.spilled = spilled;
+        if (spilled) {
+            doc.lines.clear();
+            doc.lines.shrink_to_fit();
+        }
+        doc.accounted_bytes = accounted_of(id, doc, tokens.size());
+        return Prepared{id, std::move(doc), std::move(tokens)};
     }
 
     bool put_prepared(Prepared prepared) {
@@ -311,12 +392,22 @@ class MessageIndex {
             ceiling_ = true;
             return false;
         }
-        if (doc.accounted_bytes > byte_budget_) {
+        // What this doc would add to the shared dictionary, counted
+        // before anything is interned: a refused doc must not leave its
+        // vocabulary behind, or the dictionary grows past the ceiling
+        // one refusal at a time.
+        std::size_t fresh_words = 0, fresh_bytes = 0;
+        for (const auto& [t, flags] : prepared.tokens)
+            if (!find_word(t)) { ++fresh_words; fresh_bytes += t.size(); }
+        const std::size_t dictionary_growth =
+            fresh_words * 24 + fresh_bytes +
+            (table_needs_growth(fresh_words) ? table_.size() * 4 : 0);
+        if (doc.accounted_bytes + dictionary_growth > byte_budget_) {
             ceiling_ = true;
             return false;
         }
         const std::size_t old = known ? existing->second.accounted_bytes : 0;
-        if (total_ - old + doc.accounted_bytes > byte_budget_) {
+        if (total_ - old + doc.accounted_bytes + dictionary_growth > byte_budget_) {
             ceiling_ = true;
             // First come keeps the room. The feeder's order is open,
             // recent, then the rest, so admitting a late digest by
@@ -325,7 +416,7 @@ class MessageIndex {
             // held is different: it stays current, and the conversations
             // admitted last give up the room.
             if (!(known && existing->second.content)) return false;
-            while (total_ - old + doc.accounted_bytes > byte_budget_) {
+            while (total_ - old + doc.accounted_bytes + dictionary_growth > byte_budget_) {
                 const auto victim = std::find_if(
                     order_.rbegin(), order_.rend(),
                     [&](const std::string& other) { return other != id; });
@@ -335,7 +426,13 @@ class MessageIndex {
             }
         }
         const bool was_content = known && existing->second.content;
-        total_ = total_ - old + doc.accounted_bytes;
+        total_ = total_ - old + doc.accounted_bytes + dictionary_growth;
+        doc.tokens.reserve(prepared.tokens.size());
+        for (const auto& [t, flags] : prepared.tokens)
+            doc.tokens.push_back((intern(t) << 2) | flags);
+        std::sort(doc.tokens.begin(), doc.tokens.end());
+        doc.tokens.shrink_to_fit();
+        line_cache_.erase(id);
         docs_[id] = std::move(doc);
         // Content admission is the order eviction reads, so a preview
         // upgraded now goes to the back rather than keeping the place
@@ -391,14 +488,18 @@ class MessageIndex {
         for (std::size_t i = 0; i < q.terms.size(); ++i) {
             const std::string& term = q.terms[i];
             const bool last = i + 1 == q.terms.size();
-            if (d->tokens.count(term)) continue;
+            if (const auto w = find_word(term); w) {
+                const auto it = std::lower_bound(d->tokens.begin(), d->tokens.end(),
+                                                 *w << 2);
+                if (it != d->tokens.end() && (*it >> 2) == *w) continue;
+            }
             if (!(last && q.last_term_prefix)) return false;
             bool any = false;
-            for (const std::string& t : d->tokens)
-                if (t.size() > term.size() && t.compare(0, term.size(), term) == 0) {
-                    any = true;
-                    break;
-                }
+            for (const std::uint32_t w : prefix_words(term)) {
+                if (word_text(w).size() <= term.size()) continue;
+                const auto it = std::lower_bound(d->tokens.begin(), d->tokens.end(), w << 2);
+                if (it != d->tokens.end() && (*it >> 2) == w) { any = true; break; }
+            }
             if (!any) return false;
         }
         return true;
@@ -412,12 +513,49 @@ class MessageIndex {
         if (q.text.empty()) return 3;
         if (has_phrase(title, q)) return 0;
         if (const IndexDoc* d = doc(id)) {
-            for (const IndexLine& line : d->lines)
-                if (line.kind != LineKind::Preview && has_phrase(line.text, q))
-                    return 1;
+            // The postings already know whether the phrase's words are
+            // here at all. A title-only hit shouldn't pay for its digest,
+            // unless truncation dropped words the lines still carry.
+            const std::string needle = sidebar_query::lowered_str(q.text);
+            const bool one_word =
+                !needle.empty() &&
+                std::all_of(needle.begin(), needle.end(), [](unsigned char c) {
+                    return sidebar_query::is_alnum(c);
+                });
+            if (d->spilled && !d->tokens_truncated && d->content && one_word) {
+                // The postings answer a one-word phrase whole: a token at
+                // a word start that the needle opens, ending cleanly when
+                // the reader finished the word.
+                for (const std::uint32_t w : prefix_words(needle)) {
+                    const auto it = std::lower_bound(d->tokens.begin(), d->tokens.end(), w << 2);
+                    if (it == d->tokens.end() || (*it >> 2) != w || !(*it & 1)) continue;
+                    if (q.last_term_prefix || (word_text(w) == needle && (*it & 2))) return 1;
+                }
+            } else if (d->spilled && !d->tokens_truncated && !q.terms.empty() &&
+                !matches(id, q)) {
+                // fall through to the title tiers
+            } else if (d->spilled && scanner_) {
+                bool found = false;
+                const bool handled = scanner_(id, [&](const IndexLine& line) {
+                    found = line.kind != LineKind::Preview && has_phrase(line.text, q);
+                    return !found;
+                });
+                if (handled) {
+                    if (found) return 1;
+                } else {
+                    for (const IndexLine& line : lines_for(id, *d))
+                        if (line.kind != LineKind::Preview && has_phrase(line.text, q))
+                            return 1;
+                }
+            } else {
+                for (const IndexLine& line : lines_for(id, *d))
+                    if (line.kind != LineKind::Preview && has_phrase(line.text, q))
+                        return 1;
+            }
         }
-        const std::string needle = sidebar_query::lowered_str(q.text);
-        if (find_word_start(title, needle) != std::string_view::npos) return 2;
+        if (find_word_start(title, sidebar_query::lowered_str(q.text)) !=
+            std::string_view::npos)
+            return 2;
         return 3;
     }
 
@@ -436,7 +574,8 @@ class MessageIndex {
         const IndexLine* best = nullptr;
         int best_score = 99;
         std::size_t best_at = 0;
-        for (const IndexLine& line : d->lines) {
+        const std::vector<IndexLine>& held = lines_for(id, *d);
+        for (const IndexLine& line : held) {
             const std::size_t anchor_at = find_ci(line.text, anchor);
             const bool whole = has_phrase(line.text, q);
             if (anchor_at == std::string_view::npos && !whole) continue;
@@ -471,7 +610,8 @@ class MessageIndex {
         std::vector<Snippet> out;
         const IndexDoc* d = doc(id);
         if (d == nullptr || q.terms.empty()) return out;
-        for (auto it = d->lines.rbegin(); it != d->lines.rend() && out.size() < cap;
+        const std::vector<IndexLine>& held = lines_for(id, *d);
+        for (auto it = held.rbegin(); it != held.rend() && out.size() < cap;
              ++it) {
             const std::size_t at = find_ci(it->text, q.terms.front());
             if (at == std::string_view::npos) continue;
@@ -552,20 +692,122 @@ class MessageIndex {
         return out;
     }
 
-    // A deliberately ungenerous charge for what a doc holds. Text is the
-    // easy part and the smaller one: 244 MB of it measured 1.29 GB
-    // resident, because every distinct token also owns a hash node and
-    // its share of a bucket array that doubles ahead of it. Charging
-    // only text would have called that index a quarter of its real size
-    // and let the budget through anyway.
+    // A deliberately ungenerous charge for what a doc holds. A spilled
+    // doc's text isn't in it -- that's the point -- but its postings are,
+    // and the map node, the admission-order entry and the id are charged
+    // whether or not the lines stayed. The dictionary charges itself at
+    // admission, when a doc actually grows it.
     static std::size_t accounted_of(const std::string& id,
-                                    const IndexDoc& doc) {
-        std::size_t n = 512 + id.size();
+                                    const IndexDoc& doc,
+                                    std::size_t tokens) {
+        std::size_t n = 512 + id.size() * 2 + tokens * sizeof(std::uint32_t);
         for (const IndexLine& line : doc.lines)
             n += 128 + line.text.size() + line.row_id.size();
-        for (const std::string& token : doc.tokens)
-            n += 80 + (token.size() > 22 ? token.size() + 32 : 0);
         return n;
+    }
+
+    // ---- The token dictionary -------------------------------------------
+    //
+    // One arena of word bytes, an offset and length a word, and an open
+    // addressing table of ids. A hash set of strings a conversation paid
+    // for "the" thousands of times and for a node and a bucket share every
+    // time; this pays about twenty bytes a distinct word for the life of
+    // the index. Words are never removed, because an evicted doc's words
+    // are usually another doc's too and the arena is the small part.
+    struct Word { std::uint32_t offset = 0, length = 0; };
+    static std::uint64_t word_hash(std::string_view s) {
+        std::uint64_t h = 1469598103934665603ull;
+        for (const unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+        return h;
+    }
+    [[nodiscard]] std::string_view word_text(std::uint32_t id) const {
+        const Word w = words_[id];
+        return std::string_view(arena_).substr(w.offset, w.length);
+    }
+    [[nodiscard]] std::optional<std::uint32_t> find_word(std::string_view s) const {
+        if (table_.empty()) return std::nullopt;
+        std::size_t at = word_hash(s) & (table_.size() - 1);
+        while (table_[at] != 0) {
+            if (word_text(table_[at] - 1) == s) return table_[at] - 1;
+            at = (at + 1) & (table_.size() - 1);
+        }
+        return std::nullopt;
+    }
+    [[nodiscard]] bool table_needs_growth(std::size_t fresh) const {
+        return table_.empty() || (words_.size() + fresh) * 10 >= table_.size() * 7;
+    }
+    std::uint32_t intern(const std::string& s) {
+        if (const auto found = find_word(s)) return *found;
+        if (table_needs_growth(1)) {
+            std::vector<std::uint32_t> next(table_.empty() ? 1024 : table_.size() * 2, 0);
+            for (std::uint32_t id = 0; id < words_.size(); ++id) {
+                std::size_t at = word_hash(word_text(id)) & (next.size() - 1);
+                while (next[at] != 0) at = (at + 1) & (next.size() - 1);
+                next[at] = id + 1;
+            }
+            table_ = std::move(next);
+        }
+        const auto id = static_cast<std::uint32_t>(words_.size());
+        words_.push_back({static_cast<std::uint32_t>(arena_.size()),
+                          static_cast<std::uint32_t>(s.size())});
+        arena_ += s;
+        std::size_t at = word_hash(s) & (table_.size() - 1);
+        while (table_[at] != 0) at = (at + 1) & (table_.size() - 1);
+        table_[at] = id + 1;
+        return id;
+    }
+
+    // Dictionary ids a prefix opens, from a sorted view of the
+    // vocabulary. Scanning a conversation's postings for a prefix was
+    // fine when the ceiling admitted a third of the catalog; at full
+    // coverage it's millions of word comparisons a keystroke.
+    const std::vector<std::uint32_t>& prefix_words(const std::string& prefix) const {
+        if (sorted_words_.size() != words_.size()) {
+            sorted_words_.resize(words_.size());
+            for (std::uint32_t i = 0; i < words_.size(); ++i) sorted_words_[i] = i;
+            std::sort(sorted_words_.begin(), sorted_words_.end(),
+                      [&](std::uint32_t a, std::uint32_t b) { return word_text(a) < word_text(b); });
+            prefix_cache_.clear();
+        }
+        if (const auto it = prefix_cache_.find(prefix); it != prefix_cache_.end())
+            return it->second;
+        std::vector<std::uint32_t> out;
+        auto at = std::lower_bound(
+            sorted_words_.begin(), sorted_words_.end(), prefix,
+            [&](std::uint32_t id, const std::string& value) { return word_text(id) < value; });
+        for (; at != sorted_words_.end(); ++at) {
+            const std::string_view word = word_text(*at);
+            if (word.size() < prefix.size() || word.compare(0, prefix.size(), prefix) != 0) break;
+            out.push_back(*at);
+        }
+        if (prefix_cache_.size() >= 64) prefix_cache_.clear();
+        return prefix_cache_.emplace(prefix, std::move(out)).first->second;
+    }
+
+    // A doc's lines, resident or brought back. The cache holds a few
+    // conversations because ranking and then quoting the same hit
+    // shouldn't read its digest twice, and it's small because a broad
+    // query touches thousands of hits exactly once.
+    const std::vector<IndexLine>& lines_for(const std::string& id,
+                                            const IndexDoc& doc) const {
+        if (!doc.spilled) return doc.lines;
+        if (const auto it = line_cache_.find(id); it != line_cache_.end()) {
+            line_order_.erase(std::remove(line_order_.begin(), line_order_.end(), id),
+                              line_order_.end());
+            line_order_.push_back(id);
+            return it->second;
+        }
+        std::vector<IndexLine> lines;
+        if (provider_) {
+            bool truncated = false;
+            lines = retain(provider_(id), truncated);
+        }
+        while (line_cache_.size() >= 8 && !line_order_.empty()) {
+            line_cache_.erase(line_order_.front());
+            line_order_.erase(line_order_.begin());
+        }
+        line_order_.push_back(id);
+        return line_cache_.emplace(id, std::move(lines)).first->second;
     }
 
     bool erase_doc(const std::string& id) {
@@ -573,12 +815,25 @@ class MessageIndex {
         if (it == docs_.end()) return false;
         total_ -= it->second.accounted_bytes;
         docs_.erase(it);
+        line_cache_.erase(id);
+        line_order_.erase(std::remove(line_order_.begin(), line_order_.end(), id),
+                          line_order_.end());
         order_.erase(std::remove(order_.begin(), order_.end(), id),
                      order_.end());
         return true;
     }
 
     std::unordered_map<std::string, IndexDoc> docs_;
+    std::string arena_;
+    std::vector<Word> words_;
+    std::vector<std::uint32_t> table_;  // id + 1, power of two
+    std::function<std::vector<IndexLine>(const std::string&)> provider_;
+    std::function<bool(const std::string&,
+                       const std::function<bool(const IndexLine&)>&)> scanner_;
+    mutable std::unordered_map<std::string, std::vector<IndexLine>> line_cache_;
+    mutable std::vector<std::string> line_order_;
+    mutable std::vector<std::uint32_t> sorted_words_;
+    mutable std::unordered_map<std::string, std::vector<std::uint32_t>> prefix_cache_;
     std::vector<std::string> order_;  // admission order, content last
     std::size_t byte_budget_;
     std::size_t total_ = 0;
