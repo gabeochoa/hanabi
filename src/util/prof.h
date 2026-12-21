@@ -29,6 +29,7 @@
 
 #include <mach-o/dyld.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -408,12 +409,69 @@ inline void dump() {
 
 }  // namespace hanabi::prof
 
+namespace hanabi::prof {
+
+// A bad_alloc with no size and no caller is nearly useless: ordinary
+// exhaustion and one absurd request look identical in a crash report, and
+// they call for opposite fixes. The allocator is the one place that knows
+// both, so a refused allocation always says what was asked for, with the
+// return addresses beside it. HANABI_ALLOC_REPORT_BYTES=<n> says the same
+// about large allocations that succeed, and HANABI_ALLOC_TRAP_BYTES=<n>
+// stops on one, which is how a soak proves no single request grew without
+// a bound. Nothing here allocates: the report goes to fd 2 out of a stack
+// buffer, because a diagnostic that needs memory is no diagnostic at all
+// on the frame memory ran out.
+inline std::size_t alloc_threshold(const char* name) {
+    const char* v = std::getenv(name);
+    if (v == nullptr || *v == '\0') return 0;
+    char* end = nullptr;
+    const unsigned long long n = std::strtoull(v, &end, 10);
+    return end == v ? 0 : static_cast<std::size_t>(n);
+}
+
+inline void report_allocation(const char* why, std::size_t n) {
+    const void* pc[kSiteDepth];
+    capture_site(pc);
+    char buf[512];
+    int used = std::snprintf(
+        buf, sizeof buf,
+        "[alloc] %s bytes=%zu image=0x%llx pcs=", why, n,
+        static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(
+            _dyld_get_image_header(0))));
+    for (std::size_t i = 0; i < kSiteDepth && used > 0 &&
+                            static_cast<std::size_t>(used) < sizeof buf - 24;
+         ++i)
+        used += std::snprintf(
+            buf + used, sizeof buf - static_cast<std::size_t>(used),
+            "0x%llx%s",
+            static_cast<unsigned long long>(
+                reinterpret_cast<uintptr_t>(pc[i])),
+            i + 1 == kSiteDepth ? "" : ",");
+    if (used > 0 && static_cast<std::size_t>(used) < sizeof buf - 1) {
+        buf[used++] = '\n';
+        const ssize_t ignored = ::write(2, buf, static_cast<std::size_t>(used));
+        (void)ignored;
+    }
+}
+
+}  // namespace hanabi::prof
+
 // Define the global operator new / delete counters. EXACTLY ONE TU may do
 // this; main.cpp does.
 #ifdef HANABI_PROF_DEFINE_ALLOC_COUNTERS
 #include <cstdlib>
 #include <new>
 void* operator new(std::size_t n) {
+    static const std::size_t report_at =
+        hanabi::prof::alloc_threshold("HANABI_ALLOC_REPORT_BYTES");
+    static const std::size_t trap_at =
+        hanabi::prof::alloc_threshold("HANABI_ALLOC_TRAP_BYTES");
+    if (trap_at != 0 && n >= trap_at) {
+        hanabi::prof::report_allocation("trap", n);
+        std::abort();
+    }
+    if (report_at != 0 && n >= report_at)
+        hanabi::prof::report_allocation("large", n);
     if (hanabi::prof::enabled()) {
         ++hanabi::prof::alloc_count();
         hanabi::prof::alloc_bytes() += n;
@@ -424,7 +482,10 @@ void* operator new(std::size_t n) {
         }
     }
     void* p = std::malloc(n == 0 ? 1 : n);
-    if (p == nullptr) throw std::bad_alloc();
+    if (p == nullptr) {
+        hanabi::prof::report_allocation("refused", n);
+        throw std::bad_alloc();
+    }
     return p;
 }
 void* operator new[](std::size_t n) { return operator new(n); }
