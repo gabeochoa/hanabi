@@ -67,6 +67,11 @@ struct Target {
 
 struct Response {
     int status = 0;  // 0 when no final response arrived
+    // The final head's fields, names lowercased. A refusal's code and the
+    // app-id state the server echoed ride here rather than in the body, so
+    // dropping them would leave the caller with a sentence that reads the
+    // same for three different blockers.
+    std::vector<std::pair<std::string, std::string>> headers;
     std::string body;
     std::string transport_error;
     std::size_t sent = 0;
@@ -89,6 +94,7 @@ struct Head {
     std::int64_t content_length = -1;
     bool chunked = false;
     std::size_t bytes = 0;  // including the blank line
+    std::vector<std::pair<std::string, std::string>> headers;
 };
 
 // A response head, once the blank line is in. Nothing before that is a
@@ -116,6 +122,7 @@ inline std::optional<Head> parse_head(const std::string& in) {
         std::string value = field.substr(colon + 1);
         while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
             value.erase(value.begin());
+        head.headers.emplace_back(name, value);
         if (name == "content-length")
             head.content_length = std::atoll(value.c_str());
         else if (name == "transfer-encoding" &&
@@ -370,6 +377,7 @@ inline Response post_json(
     for (;;) {
         if (!final) final = wire.final_head(&saw_continue);
         if (final) {
+            out.headers = final->headers;
             const std::string rest = wire.in.substr(final->bytes);
             if (final->chunked) {
                 if (auto decoded = decode_chunked(rest)) {
@@ -404,6 +412,13 @@ inline Response post_json(
     out.transport_error =
         wire.closed ? wire.close_error : "the upload timed out waiting for an answer";
     return out;
+}
+
+// One field off a response, by its lowercased name, or nothing.
+inline std::string header_value(const Response& response, const char* name) {
+    for (const auto& [key, value] : response.headers)
+        if (key == name) return value;
+    return {};
 }
 
 }  // namespace api::upload_post

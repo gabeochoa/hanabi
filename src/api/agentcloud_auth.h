@@ -43,9 +43,10 @@ struct AuthConfig {
     int validity_secs = 10800;
     // The client app identity (agentcloud spec 1137): the entitlement id of
     // the key this client attributes its calls to, sent as `app_id` on every
-    // /ws/chat dial and as `x-agentcloud-app-id` on the web app's routes, the
-    // way the reference sends its own. From HANABI_AC_APP_ID; digits only, and
-    // empty sends nothing (the key string itself never goes on the wire).
+    // /ws/chat dial and as `x-agentcloud-app-id` on every HTTP call to the
+    // socket host or its web companion. From the selected endpoint in
+    // .settings.json or HANABI_AC_APP_ID for an environment endpoint; digits
+    // only, and empty sends nothing (the key string itself never goes on the wire).
     std::string app_id;
 
     // Every required field present. False means "run the mock".
@@ -119,6 +120,8 @@ class TokenCache {
 std::string percent_encode(const std::string& s);
 
 inline constexpr const char* kAppIdHeader = "x-agentcloud-app-id";
+inline constexpr const char* kAppIdStateHeader = "x-agentcloud-app-id-state";
+inline constexpr const char* kErrorCodeHeader = "x-agentcloud-error-code";
 
 // An entitlement id is a decimal number; anything else is not sent.
 inline bool is_app_id(const std::string& s) {
@@ -126,6 +129,50 @@ inline bool is_app_id(const std::string& s) {
     for (char c : s)
         if (c < '0' || c > '9') return false;
     return true;
+}
+
+// The one app identity every transport presents, or nothing when the
+// endpoint didn't configure a well-formed one. The dial puts this in its
+// query, HTTP puts the same string in kAppIdHeader, and neither reads the
+// raw field on its own: the allowlist is per operation, so a value that
+// drifted between transports would read as one route working and another
+// refusing, with nothing on the wire to explain it.
+inline std::string configured_app_id(const AuthConfig& cfg) {
+    return is_app_id(cfg.app_id) ? cfg.app_id : std::string{};
+}
+
+// What an HTTP allowlist refusal means, from the state the server echoed
+// beside it. The body uses one sentence for an absent, unregistered and
+// merely unallowlisted id, and that sentence says the call "has none" in
+// all three cases -- which is how a correct export reads as a missing
+// one. The socket learned to say this from its connection hello
+// (wire_envelope.h); HTTP has the same fact in kAppIdStateHeader, and it
+// names the actual blocker. Empty for any other refusal.
+inline std::string app_id_refusal_message(const std::string& code,
+                                          const std::string& state,
+                                          const std::string& what) {
+    if (code != "app_id_not_grandfathered") return {};
+    if (state == "registered")
+        return "This backend saw Hanabi's registered app id but doesn't "
+               "allow it for " + what +
+               " (app_id_not_grandfathered). Each route needs its own "
+               "allowlist entry, so the socket's entry doesn't cover "
+               "this one.";
+    if (state == "unregistered")
+        return "This backend saw Hanabi's app id but doesn't recognize "
+               "its registration, so it won't allow " + what +
+               " (app_id_not_grandfathered).";
+    if (state == "present" || state == "unverified")
+        return "This backend saw Hanabi's app id but its registration or "
+               "allowlist doesn't cover " + what +
+               " (app_id_not_grandfathered).";
+    if (state == "absent" || state == "near_miss" || state == "ill_formed")
+        return "No well-formed app id reached this backend for " + what +
+               " (app_id_not_grandfathered). Check the selected "
+               "endpoint's app_id.";
+    return "This backend doesn't accept Hanabi's app id for " + what +
+           " (app_id_not_grandfathered), and it didn't say whether it "
+           "saw one.";
 }
 
 // The mint request. `lowbox=false` is said outright, never left to a
@@ -197,7 +244,8 @@ inline std::string user_agent() {
 // one is configured, as before.
 inline std::string ws_chat_url(const AuthConfig& cfg) {
     std::string url = "ws://" + cfg.host + "/ws/chat?v=1";
-    if (is_app_id(cfg.app_id)) url += "&app_id=" + cfg.app_id;
+    if (const std::string id = configured_app_id(cfg); !id.empty())
+        url += "&app_id=" + id;
     url += "&mux=1&client=" +
            dial_query_value(client_declaration(hanabi::kVersion)) +
            "&corr=1&caps=corr_v1";

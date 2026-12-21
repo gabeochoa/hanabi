@@ -934,6 +934,30 @@ static void test_a_delivered_input_is_labelled_by_its_source_kind() {
     CHECK(!api::agentcloud::is_app_id("") && !api::agentcloud::is_app_id("-1") &&
           !api::agentcloud::is_app_id(std::string(21, '1')) && api::agentcloud::is_app_id("42"));
     CHECK(std::string(api::agentcloud::kAppIdHeader) == "x-agentcloud-app-id");
+    // The dial and every HTTP call present this one string. A malformed
+    // configured value becomes nothing on both, never a value on one.
+    c.app_id = "1234567890123456";
+    CHECK(api::agentcloud::configured_app_id(c) == "1234567890123456");
+    CHECK(api::agentcloud::ws_chat_url(c).find(
+              "&app_id=" + api::agentcloud::configured_app_id(c) + "&") !=
+          std::string::npos);
+    c.app_id = "12&x=1";
+    CHECK(api::agentcloud::configured_app_id(c).empty());
+    // The echoed state names the blocker the body's one sentence can't.
+    const auto refusal = [](const char* state) {
+        return api::agentcloud::app_id_refusal_message(
+            "app_id_not_grandfathered", state, "sending files");
+    };
+    CHECK(refusal("registered").find("saw Hanabi's registered app id") !=
+          std::string::npos);
+    CHECK(refusal("registered").find("allowlist entry") != std::string::npos);
+    CHECK(refusal("unregistered").find("doesn't recognize") !=
+          std::string::npos);
+    CHECK(refusal("absent").find("No well-formed app id reached") !=
+          std::string::npos);
+    CHECK(api::agentcloud::app_id_refusal_message("other", "registered",
+                                                  "sending files")
+              .empty());
 }
 
 static void test_the_parser_keeps_thinking_tags_in_the_stored_text() {
@@ -2529,6 +2553,15 @@ static void test_attachment_response_contract() {
     CHECK(api::agentcloud::message_http_failure(
               400, R"({"error":{"message":"hosted CLI sessions reject attachments"}})")
               .message == "hosted CLI sessions reject attachments");
+    // An allowlist refusal keeps Rejected, which is the kind that hands the
+    // draft and files back, and the headers outrank the body's sentence.
+    const auto unallowlisted = api::agentcloud::message_http_failure(
+        403, R"({"message":"this call has none"})",
+        "app_id_not_grandfathered", "registered");
+    CHECK(unallowlisted.kind == api::SendFailureKind::Rejected);
+    CHECK(unallowlisted.message.find("registered app id") !=
+          std::string::npos);
+    CHECK(unallowlisted.message.find("has none") == std::string::npos);
 }
 
 static void test_user_input_attachment_handles_are_preserved() {

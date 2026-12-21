@@ -601,7 +601,14 @@ tokens ride that hello and no attach reply. `client` is a lowercase product
 token with an optional version coordinate, capped at 64 characters and
 escaped so a `+` can't arrive as a space. The app identity rides along only
 when one is configured and it's all digits; the key itself never goes on the
-wire.
+wire. The same configured string rides every HTTP call to the socket host or
+its web companion as `x-agentcloud-app-id`, exactly once — the dial's query
+and the header can't drift apart, because both read one helper. Allowlisting
+is per operation on the deployment this was built against, so an entry that
+admits the socket doesn't admit the file route or the history read; send the
+refusal's code and echoed app-id state in response headers and the client
+will say which blocker it is instead of repeating a sentence that reads the
+same for all of them.
 
 Every dial uses the same helper, so no verb gets a plainer upgrade than
 another. The socket is the operating system's WebSocket, with a 64 MiB maximum
@@ -1146,6 +1153,7 @@ that's also carrying a turn.
 ```http
 POST /sessions/s_9/messages
 <credential header>: …
+x-agentcloud-app-id: <the same digits the dial carried>
 Content-Type: application/json
 
 {"messages":[{"text":"see attached","apply":"after_tool_round","attachments":[

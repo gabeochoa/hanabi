@@ -15,6 +15,7 @@
 
 #include "../../src/api/agentcloud_client.h"
 #include "../../src/api/attachments.h"
+#include "../../src/api/backend_endpoints.h"
 #include "../../src/ws_socket.h"
 #include "../../vendor/nlohmann/json.hpp"
 
@@ -263,18 +264,44 @@ int close_waits_for_a_running_callback(const std::string& host,
 int main() {
     const char* port = std::getenv("HANABI_AC_LOCAL_PORT");
     if (port == nullptr || *port == '\0') return 2;
-    api::agentcloud::AuthConfig cfg;
-    cfg.proxy_host.clear();
-    cfg.proxy_port = 0;
-    cfg.mint_host = "local";
-    cfg.verifier = "local";
-    cfg.host = std::string("127.0.0.1:") + port;
-    cfg.app_id = "424242";
+    // The client comes from a .settings.json endpoint, exactly as a real
+    // launch builds it: the file is written, loaded through the app's own
+    // loader, selected, and turned into an AuthConfig by the endpoint.
+    // A settings endpoint always names a forward proxy, so the local
+    // server plays that proxy and every request arrives in absolute form
+    // for a host that isn't here. Hand-building an AuthConfig from
+    // environment-shaped values would prove a path nobody runs.
+    const std::string host = std::string("127.0.0.1:") + port;
+    const auto settings_dir =
+        std::filesystem::temp_directory_path() / "hanabi-agentcloud-settings";
+    std::filesystem::remove_all(settings_dir);
+    std::filesystem::create_directories(settings_dir);
+    {
+        std::ofstream(settings_dir / ".settings.json")
+            << "{\"default_endpoint\":\"live\",\"endpoints\":[{"
+               "\"id\":\"live\",\"name\":\"Live\",\"type\":\"agentcloud\","
+               "\"host\":\"socket.example\",\"mint_host\":\"mint.example\","
+               "\"verifier\":\"SERVICE_IDENTITY:example.prod\","
+               "\"app_id\":\"424242\",\"proxy_host\":\"127.0.0.1\","
+               "\"proxy_port\":" << port << ","
+               "\"web_origin\":\"web.example\"}]}";
+    }
+    const api::BackendSettings settings = api::load_backend_settings(
+        settings_dir, {}, (settings_dir / ".settings.json").string());
+    const api::EndpointSelection choice =
+        api::select_backend_endpoint(settings, "", "");
+    const api::BackendEndpoint* endpoint = settings.find(choice.id);
+    if (!settings.error.empty() || endpoint == nullptr) {
+        std::fprintf(stderr, "settings endpoint did not load: %s %s\n",
+                     settings.error.c_str(), choice.error.c_str());
+        return 1;
+    }
+    api::agentcloud::AuthConfig cfg = endpoint->auth_config();
     api::agentcloud::Token token;
     token.value = "local-test-token";
     token.expires_at = static_cast<int64_t>(std::time(nullptr)) + 3600;
-    const std::string host = cfg.host;
-    api::AgentcloudClient client(std::move(cfg), std::move(token));
+    api::AgentcloudClient client(std::move(cfg), token);
+    client.seed_web_token(token);
 
     const auto fixture_dir =
         std::filesystem::temp_directory_path() / "hanabi-agentcloud-attachment";
@@ -378,6 +405,65 @@ int main() {
         rejected_failure.message != "attachment storage unavailable") {
         std::fprintf(stderr, "503 upload failure was not preserved\n");
         return 1;
+    }
+
+    {
+        // The allowlist refusal, in the real shape. The body says the call
+        // "has none" in both cases; the headers say whether the server saw
+        // a registered id this route doesn't allow, or no id at all. Both
+        // stay Rejected, so the draft and files come back either way.
+        const auto refused_send = [&](const char* session) {
+            api::SendFailure failure;
+            api::StreamSink sink;
+            sink.on_failure = [&failure](const api::SendFailure& f) {
+                failure = f;
+            };
+            client.send_message_streaming(
+                session,
+                api::attachments::outgoing("with a file", {image.value}),
+                sink);
+            return failure;
+        };
+        const auto unallowlisted = refused_send("allowlist-local");
+        if (unallowlisted.kind != api::SendFailureKind::Rejected ||
+            unallowlisted.message.find("registered app id") ==
+                std::string::npos ||
+            unallowlisted.message.find("has none") != std::string::npos) {
+            std::fprintf(stderr, "registered allowlist refusal read as: %s\n",
+                         unallowlisted.message.c_str());
+            return 1;
+        }
+        const auto missing = refused_send("no-id-local");
+        if (missing.kind != api::SendFailureKind::Rejected ||
+            missing.message.find("No well-formed app id reached") ==
+                std::string::npos) {
+            std::fprintf(stderr, "absent app id refusal read as: %s\n",
+                         missing.message.c_str());
+            return 1;
+        }
+        // Every remaining HTTP call site, once. The server records the
+        // identity each presented and requires one identical value across
+        // all of them and the dial when it reports.
+        api::ArtifactRef artifact;
+        artifact.id = "artifact-local";
+        const auto fetched = client.fetch_artifact("attachment-local", artifact);
+        const auto inbox = client.read_inbox_state();
+        const auto read = client.write_read("attachment-local");
+        const auto graph = client.graphql("{}");
+        const auto web = client.web_call("GET", "/api/session-folders", "");
+        const auto picture =
+            client.fetch_web_image("/api/attachments/view?file_id=1");
+        const auto pinned = client.set_pinned("attachment-local", true);
+        if (!fetched.ok || fetched.value.bytes != "artifact-bytes" ||
+            !inbox.ok || !read.ok || !graph.ok || !web.ok || !picture.ok ||
+            !pinned.ok) {
+            std::fprintf(stderr,
+                         "an HTTP route beside the upload failed: artifact=%d "
+                         "inbox=%d read=%d graphql=%d web=%d image=%d pin=%d\n",
+                         fetched.ok, inbox.ok, read.ok, graph.ok, web.ok,
+                         picture.ok, pinned.ok);
+            return 1;
+        }
     }
 
     api::SendFailure redirected_failure;

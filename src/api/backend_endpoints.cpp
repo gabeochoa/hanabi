@@ -108,6 +108,14 @@ agentcloud::AuthConfig BackendEndpoint::auth_config() const {
     cfg.host = host;
     cfg.validity_secs = validity_secs;
     cfg.app_id = agentcloud::is_app_id(app_id) ? app_id : std::string{};
+    // An endpoint that omits the id still gets the environment's, when one
+    // is configured there. The file outranks the old HANABI_AC_* launch
+    // whole, so without this a settings file written before the id existed
+    // quietly sends no identity at all -- the socket and the file route
+    // alike -- while the export that used to work sits right there. The
+    // endpoint's own id always wins; this only fills an omission.
+    if (cfg.app_id.empty())
+        cfg.app_id = agentcloud::auth_config_from_env().app_id;
     agentcloud::resolve_web_origin(cfg, web_origin);
     return cfg;
 }
