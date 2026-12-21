@@ -34,6 +34,7 @@
 
 #include "../api/types.h"
 #include "../util/format.h"
+#include "plain_preview.h"
 
 namespace ecs::digest {
 
@@ -57,10 +58,15 @@ inline bool is_bare_state_word(std::string_view p) {
 //
 // Both return a VIEW, and that is the difference between the window being free
 // and the window being the new cost. Every branch that does not compose points
-// straight into the session -- the preview, its tail after the separator, a
-// string literal -- and the two that do compose write into a caller-owned
-// scratch that the pass reuses, so a 506-card pitch pass heap-allocates once
-// (the first frame, sizing the scratch) rather than 506 times a frame.
+// straight at text somebody already owns -- the memoized plain preview
+// (ecs/plain_preview.h), its tail after the separator, a string literal --
+// and the two that do compose write into a caller-owned scratch that the
+// pass reuses, so a 506-card pitch pass heap-allocates once (the first
+// frame, sizing the scratch) rather than 506 times a frame. The preview
+// arrives here already plain, converted once by sub_line below, because
+// the pitch pass and the built card have to be looking at the same line:
+// markup that the card dropped would otherwise decide how tall the
+// window thought the card was.
 //
 // The scratch MUST outlive the returned view. It is a parameter and not a
 // local static for the obvious reason and one less obvious one: two calls in
@@ -78,12 +84,12 @@ inline bool is_bare_state_word(std::string_view p) {
 // "self-running \xc2\xb7 61%" -> "61%"); a real backend (no preview) falls back to
 // the relative age.
 inline std::string_view grouped_meta(const api::SessionSummary& s,
+                                     std::string_view preview,
                                      std::string& scratch) {
-    if (!s.preview.empty()) {
-        // Take the detail AFTER the first " \xc2\xb7 " separator, i.e. drop the
+    if (!preview.empty()) {
+        // Take the detail AFTER the first separator, i.e. drop the
         // redundant leading state phrase the section header already conveys.
         const std::string_view sep = "\xc2\xb7";
-        const std::string_view preview = s.preview;
         const size_t p = preview.find(sep);
         if (p != std::string_view::npos) {
             std::string_view tail = preview.substr(p + sep.size());
@@ -114,8 +120,9 @@ inline std::string_view grouped_meta(const api::SessionSummary& s,
 // verdict, and deliberately drop the raw status word. Only a genuinely calm
 // card (no chip, Unknown state) may fall back to a neutral age line.
 inline std::string_view card_meta(const api::SessionSummary& s,
+                                  std::string_view preview,
                                   std::string& scratch) {
-    if (!s.preview.empty()) return s.preview;  // mock: keep rich preview.
+    if (!preview.empty()) return preview;  // the agent's own words, plain.
     const std::string age = fmtutil::relative_time(s.updated_at);
     std::string_view phrase;  // the state-matched verdict word.
     switch (s.tag) {
@@ -158,7 +165,14 @@ inline std::string_view card_meta(const api::SessionSummary& s,
 
 inline std::string_view sub_line(const api::SessionSummary& s, bool grouped,
                                  std::string& scratch) {
-    return grouped ? grouped_meta(s, scratch) : card_meta(s, scratch);
+    // Once, here, so every caller -- the pitch pass, the card, a test --
+    // measures and draws the same words. A preview that was nothing but
+    // markup comes back empty and the card falls back to its age, which
+    // is more use than a blank second line.
+    const std::string_view preview =
+        s.preview.empty() ? std::string_view{} : plain_preview(s.preview);
+    return grouped ? grouped_meta(s, preview, scratch)
+                   : card_meta(s, preview, scratch);
 }
 
 // A "sparse" sub-line is short enough, and plain enough, to ride inline on the

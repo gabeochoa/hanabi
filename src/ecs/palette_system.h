@@ -45,6 +45,7 @@
 #include "keycap_row.h"
 #include "keyboard_focus.h"
 #include "numeric_text.h"
+#include "plain_preview.h"
 #include "sidebar_buckets.h"
 #include "surface_tabs.h"
 #include "../ui/edged_field.h"
@@ -611,7 +612,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         if (s.state == api::ThreadState::Running ||
             s.state == api::ThreadState::Working)
             return "running";
-        return s.preview;
+        return plain_preview(s.preview);
     }
 
     static std::vector<hanabi::palette::Row> build(AppComponent& app) {

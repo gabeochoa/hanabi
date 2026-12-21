@@ -37,6 +37,7 @@
 #include "../api/agentcloud_hosts.h"
 #include "../api/spaces_wire.h"
 #include "../api/types.h"
+#include "../ecs/plain_preview.h"
 #include "../util/format.h"
 
 namespace hanabi::mention {
@@ -99,10 +100,19 @@ inline std::string row_title(const api::SessionSummary& s) {
     // title and no status subject (summary_from_row), so it counts as none.
     std::string t = fmtutil::display_title(s.title);
     if (!t.empty() && t != "(untitled)") return t;
-    std::string p = s.preview;
-    const std::size_t nl = p.find('\n');
-    if (nl != std::string::npos) p.resize(nl);
-    if (!p.empty()) return p;
+    // Plain, the way every other preview label reads it: an untitled
+    // thread shouldn't offer its markdown as its name. Still the first
+    // line that carries words, since a name is a line and not a preview.
+    std::size_t at = 0;
+    while (at <= s.preview.size()) {
+        const std::size_t nl = s.preview.find('\n', at);
+        const std::string line = s.preview.substr(
+            at, nl == std::string::npos ? nl : nl - at);
+        if (const std::string& p = ecs::plain_preview(line); !p.empty())
+            return p;
+        if (nl == std::string::npos) break;
+        at = nl + 1;
+    }
     return "Untitled thread";
 }
 

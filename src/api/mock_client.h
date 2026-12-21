@@ -4919,6 +4919,36 @@ class MockClient : public Client {
                  mins_ago(6), ""},
             };
             v.push_back(std::move(r));
+            Session md;
+            md.summary = pf(
+                "rprevmd", "the install guide is ready", 4, "active",
+                ThreadState::Attention, ThreadTag::Waiting,
+                "**Shipped** the [install guide](https://example.com/"
+                "getting-started/installation-guide) and `deploy_notes`");
+            md.messages = {
+                {"pv3", Role::User, "ship the install guide", mins_ago(30),
+                 ""},
+                {"pv4", Role::Assistant,
+                 "**Shipped** the [install guide](https://example.com/"
+                 "getting-started/installation-guide) and `deploy_notes`.",
+                 mins_ago(4), ""},
+            };
+            v.push_back(std::move(md));
+            Session block;
+            block.summary = pf(
+                "rprevblock", "what the audit found", 5, "active",
+                ThreadState::Attention, ThreadTag::Waiting,
+                "## Findings\n- three call sites re-parse the payload\n"
+                "- ~~one~~ two of them run per event");
+            block.messages = {
+                {"pv5", Role::User, "audit the payload path", mins_ago(30),
+                 ""},
+                {"pv6", Role::Assistant,
+                 "## Findings\n\n- three call sites re-parse the payload\n"
+                 "- two of them run per event",
+                 mins_ago(5), ""},
+            };
+            v.push_back(std::move(block));
         }
 
         // THINKING FIXTURE: a reply whose reasoning arrives as its own block,
