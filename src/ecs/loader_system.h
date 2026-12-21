@@ -1160,9 +1160,13 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             app.attachRefusals.empty()
                                 ? app.sessions
                                 : app.catalog_without_refusals());
-                    // Auto-open the first session if nothing selected yet.
-                    if (app.pane().selectedId.empty() && !app.sessions.empty())
-                        app.pane().requestOpenId = app.sessions.front().id;
+                    // Nothing auto-opens here. The loader used to fetch the
+                    // first session whenever nothing was selected, so a
+                    // fresh launch drew Home under an empty strip while a
+                    // thread nobody chose sat open behind it -- selected,
+                    // subscribed, and the target of chords aimed at a tab
+                    // that didn't exist. Restore opens what the reader left;
+                    // Home is what's on screen until they pick something.
                     // Screenshot affordance: HANABI_STREAM_DEMO forces the
                     // first thread OPEN in the Chat transcript so a headless
                     // capture has an openSession for the composer's stream demo
@@ -3642,7 +3646,12 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 auto opt = afterhours::EntityHelper::getEntityForID(tabId);
                 if (opt.valid() && opt->has<Tab>()) {
                     const auto& tab = opt->get<Tab>();
-                    if (tab.sessionId.empty()) continue;
+                    // A reserved id names a surface or a New Conversation
+                    // panel, not a thread the backend has. The transcript
+                    // path already refused to fetch one; this pool didn't,
+                    // so a fresh + dialed /sessions/new:.../events and the
+                    // catch-up behind it asked for its messages too.
+                    if (tab.sessionId.empty() || model::is_reserved_tab(tab.sessionId)) continue;
                     if (!tab.keptOpen) {
                         if (tab.sessionId == app.pane().selectedId)
                             selectedIsPreview = true;
@@ -3652,7 +3661,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 }
             }
         }
-        if (!app.pane().selectedId.empty() && !selectedIsPreview)
+        if (!app.pane().selectedId.empty() && !selectedIsPreview &&
+            !model::is_reserved_tab(app.pane().selectedId))
             keptOpenIds.insert(app.pane().selectedId);
 
         std::vector<std::string> visible;

@@ -3421,13 +3421,17 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (!e.get<afterhours::ui::HasClickListener>().down) return false;
         // "Was the pointer on it" is the only reliable read: the listener can
         // fire a frame after the key that caused it, so testing the Enter key
-        // here misses it. A mouse edge ON THIS WIDGET is required as well:
-        // this frame's over it, or last frame's while it was hot (the
-        // listener is read the frame after its edge). A keyboard fire has
-        // no edge; a row that re-layout slid under the pointer after another
-        // widget's click was not hot at that edge.
-        if (ctx.mouse.just_pressed || ctx.mouse.just_released)
-            return ctx.mouse_in_subtree(e.id);
+        // here misses it. A mouse edge ON THIS WIDGET is required as well,
+        // and it is always last frame's, because HandleClicks runs after
+        // layout and this read happens while the next frame builds. This
+        // frame's edge must not stand in for it: hot hasn't been resolved
+        // yet while anything builds, so mouse_in_subtree reads ROOT and
+        // answers no -- which is how a tap whose press and release the
+        // click latch presented on consecutive frames lost a
+        // press-activated row, while a held click with a frame in between
+        // worked. A keyboard fire has no edge last frame; a row that
+        // re-layout slid under the pointer after another widget's click
+        // was not hot at that edge.
         const PointerState& ps = pointer_state();
         return ps.edge_last_frame && ps.edge_hot != -1 &&
                ctx.contains_in_subtree(e.id, ps.edge_hot);

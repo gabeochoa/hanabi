@@ -1745,6 +1745,60 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 }  // showClose
             }
 
+            // ---- The strip with nothing in it --------------------------------
+            // A fresh launch, or the last tab closed: the pane is showing
+            // Home (or a shelf view) and the strip used to be an empty black
+            // band with a + in the corner, which reads as chrome that failed
+            // to load rather than a place the reader can be. The surface on
+            // screen gets the shown tab's silhouette and its own name. It
+            // isn't a tab -- nothing to close, drag or restore -- so it's a
+            // div, and opening a thread replaces it with the real thing.
+            if (ids.empty()) {
+                const char* surfaceName =
+                    app.view == SmartView::Blocked  ? "Blocked"
+                    : app.view == SmartView::Review ? "Review"
+                    : app.view == SmartView::Starred ? "Starred"
+                    : app.view == SmartView::Archived ? "Archived"
+                    : app.view == SmartView::Chat ? "New conversation"
+                                                   : "Home";
+                const float chipW = std::min(180.0f, std::max(0.0f, stripRight - runLeft));
+                if (chipW > 48.0f) {
+                    const afterhours::Color bg = tab_colors::tab_stage();
+                    note_join(run.group,
+                              RectangleType{runLeft + tab_colors::kRasterGrow,
+                                            tabY + tab_colors::kRasterGrow,
+                                            chipW - tab_colors::kRasterGrow,
+                                            tabH - tab_colors::kRasterGrow},
+                              true, false, false, tab_colors::kTabCorner,
+                              theme::radius::kWindowFrame, tab_colors::kTabFootReach);
+                    auto chip = div(
+                        ctx, mk(uiRoot, 905 + idBase),
+                        ComponentConfig{}
+                            .with_label(surfaceName)
+                            .with_size(ComponentSize{pixels(chipW - tab_colors::kRasterGrow),
+                                                     pixels(tabH - tab_colors::kRasterGrow)})
+                            .with_absolute_position()
+                            .with_translate(runLeft + tab_colors::kRasterGrow,
+                                            tabY + tab_colors::kRasterGrow)
+                            .with_transparent_bg()
+                            .with_custom_text_color(tab_colors::tab_text_act())
+                            .with_font_size(theme::type::ROW)
+                            .with_alignment(TextAlignment::Left)
+                            .with_align_items(AlignItems::Center)
+                            .with_text_inset(7.0f, 0.0f)
+                            .with_roundness(0.0f)
+                            .with_render_layer(6)
+                            .with_on_draw_bg([bg](RectangleType box) {
+                                paint_tab(box, bg, std::nullopt, true, false,
+                                          tab_colors::kTabCorner,
+                                          theme::radius::kWindowFrame,
+                                          tab_colors::kTabFootReach);
+                            })
+                            .with_debug_name("tab_strip_surface"));
+                    hanabi::a11y::set_name(chip.ent(), surfaceName);
+                }
+            }
+
             // ---- New-tab (+) at the far right of the strip --------------------
             // Its own reserved slot (kNewTabW), so however many tabs are open the
             // + is always in the same place. The glyph is a sprite blit, not a
