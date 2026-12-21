@@ -1,8 +1,8 @@
 // The composer strip's chip labels follow the reference's rungs, while the
 // rung itself comes from measuring the chips and actions that will draw.
 // This covers the labels and the settle step's hard parts: hidden items
-// cost nothing, stacking needs the squeezed row to overflow too, and the
-// strip wraps rather than running off a 116 pane.
+// cost nothing, and the row fits one line at every width a pane can
+// reach, 116 included, because chips leave before anything wraps.
 #include <cstdio>
 #include <string>
 
@@ -63,47 +63,83 @@ int main() {
 
     // The settle step. One chip that sheds evenly, attach + Send (54
     // with their gap), and the 6 between clusters: full wants 260.
-    const S::StripItem chip{{200, 180, 160, 140, 120, 100, 80}};
+    const S::StripItem chip{S::StripChip::Plan,
+                            {200, 180, 160, 140, 120, 100, 80}};
     const std::vector<float> twoActions = {24, 24};
-    CHECK(S::settle_strip(288, {chip}, twoActions, 0).rung == 0);
-    CHECK(S::settle_strip(287, {chip}, twoActions, 0).rung == 1);
+    CHECK(S::settle_strip(288, {chip}, twoActions).rung == 0);
+    CHECK(S::settle_strip(287, {chip}, twoActions).rung == 1);
     // A hidden chip isn't in the vector, so it costs nothing: the same
     // pane that sheds words for one chip is full with none.
-    CHECK(S::settle_strip(200, {}, twoActions, 0).rung == 0);
+    CHECK(S::settle_strip(200, {}, twoActions).rung == 0);
     // The action reserve counts drawn actions. Stop joining costs 30
-    // and drops the rung that just fit.
-    CHECK(S::settle_strip(288, {chip}, {24, 24, 24}, 0).rung == 2);
-    // A caption needs its minimum on the line, or the ladder sheds.
-    CHECK(S::settle_strip(288, {chip}, twoActions, S::kStripCaptionMin).rung == 3);
+    // and drops the rung that just fit, which is all the first character
+    // of a running thread can do now that nothing stacks.
+    CHECK(S::settle_strip(288, {chip}, {24, 24, 24}).rung == 2);
 
-    // Stacking takes two facts. Squeezed at 140 exactly fits a 168 pane
-    // on one line; one point narrower stacks, and the caption gets a row.
-    const auto squeezed = S::settle_strip(168, {chip}, twoActions, 0);
-    CHECK(squeezed.rung == 6 && !squeezed.stacked && squeezed.extra_h == 0);
-    const auto stacked = S::settle_strip(167, {chip}, twoActions, S::kStripCaptionMin);
-    CHECK(stacked.stacked && stacked.caption_row && stacked.chip_rows == 1);
-    CHECK(stacked.action_rows == 1 && stacked.extra_h == 60);
+    // Squeezed at 140 exactly fits a 168 pane. One point narrower the
+    // chip leaves instead of the row growing a second line.
+    const auto squeezed = S::settle_strip(168, {chip}, twoActions);
+    CHECK(squeezed.rung == 6 && squeezed.draws(S::StripChip::Plan));
+    const auto dropped = S::settle_strip(167, {chip}, twoActions);
+    CHECK(dropped.rung == 6 && !dropped.draws(S::StripChip::Plan));
+    CHECK(dropped.fits());
 
-    // At 116 the strip wraps and then the actions do. The slots are a
-    // squeezed t2 in miniature: counts, model glyph, Tools glyph, meter.
+    // A squeezed conversation in miniature, in the reference's order,
+    // with paperclip, cancel and Send on the right.
     const std::vector<S::StripItem> narrow = {
-        {{122, 122, 70, 34, 34, 34, 34}},
-        {{63, 63, 34, 34, 34, 34, 34}},
-        {{90, 90, 90, 90, 60, 40, 24}},
-        {{95, 28, 28, 28, 28, 28, 28}},
-        {{53, 53, 53, 53, 53, 53, 53}},
+        {S::StripChip::Subagents, {122, 122, 70, 34, 34, 34, 34}},
+        {S::StripChip::Nodes, {72, 72, 38, 38, 38, 38, 38}},
+        {S::StripChip::Model, {120, 120, 120, 120, 80, 80, 24}},
+        {S::StripChip::Layers, {28, 28, 28, 28, 28, 28, 28}},
+        {S::StripChip::ContextBar, {53, 53, 53, 53, 53, 53, 53}},
+        {S::StripChip::ContextLabel, {140, 105, 105, 0, 0, 0, 0}},
+        {S::StripChip::Skills, {62, 62, 38, 38, 38, 38, 38}},
+        {S::StripChip::Changes, {64, 64, 40, 40, 40, 40, 40}},
+        {S::StripChip::Plan, {62, 62, 62, 62, 62, 62, 62}},
     };
-    const auto tiny = S::settle_strip(116, narrow, {24, 24, 24}, S::kStripCaptionMin);
-    CHECK(tiny.stacked && tiny.room == 88 && tiny.chip_rows == 3);
-    CHECK(tiny.action_rows == 1 && tiny.extra_h == 120);
-    CHECK(S::settle_strip(116, narrow, {24, 24, 24, 24}, 0).action_rows == 2);
+    // Wide keeps the nouns, the token figure and the model; the stale
+    // marker is what the first rung spends.
+    const auto wide = S::settle_strip(800, narrow, {24, 24});
+    CHECK(wide.rung <= 1 && wide.fits() && wide.gutter == 14);
+    CHECK(wide.draws(S::StripChip::Plan) && wide.draws(S::StripChip::Layers));
+    // At 116 the actions stay inside the pane and the chips are gone,
+    // rather than three wrapped rows nobody can read.
+    const auto tiny = S::settle_strip(116, narrow, {24, 24, 24});
+    CHECK(tiny.rung == 6 && tiny.fits() && tiny.actions_w == 84);
+    // Four actions alone outrun the 14 inset there, so the inset gives
+    // before Send leaves the pane.
+    const auto tiniest = S::settle_strip(116, narrow, {24, 24, 24, 24});
+    CHECK(tiniest.fits() && tiniest.gutter < 14);
+    // The promise at every width, not at the ones somebody remembered
+    // to fixture: one row, nothing past the room.
+    for (float pane = 116; pane <= 1400; pane += 1) {
+        CHECK(S::settle_strip(pane, narrow, {24, 24, 24}).fits());
+        CHECK(S::settle_strip(pane, narrow, {24, 24, 24, 24}).fits());
+    }
+    // Facts leave before controls. Somewhere in the sweep there's a
+    // width that's lost the context bar and still holds the plan and
+    // the layers control.
+    bool sawThatWidth = false;
+    for (float pane = 116; pane <= 500; pane += 1) {
+        const auto plan = S::settle_strip(pane, narrow, {24, 24});
+        if (!plan.draws(S::StripChip::ContextBar) &&
+            plan.draws(S::StripChip::Plan) &&
+            plan.draws(S::StripChip::Layers))
+            sawThatWidth = true;
+    }
+    CHECK(sawThatWidth);
 
     // Hysteresis only resists upgrading. Full wants 260: at 265 of room
     // the previous rung stands, at 280 it upgrades, and a previous rung
     // that no longer fits never survives.
-    CHECK(S::settle_strip(293, {chip}, twoActions, 0, 1).rung == 1);
-    CHECK(S::settle_strip(308, {chip}, twoActions, 0, 1).rung == 0);
-    CHECK(S::settle_strip(287, {chip}, twoActions, 0, 0).rung == 1);
+    CHECK(S::settle_strip(293, {chip}, twoActions, 1).rung == 1);
+    CHECK(S::settle_strip(308, {chip}, twoActions, 1).rung == 0);
+    CHECK(S::settle_strip(287, {chip}, twoActions, 0).rung == 1);
+
+    // A short model name keeps what reads as a name.
+    CHECK(S::short_model_name("Claude Opus 5") == "Opus 5");
+    CHECK(S::short_model_name("GPT-5.5") == "GPT-5.5");
+    CHECK(S::short_model_name("gemini-4-neon") == "gemini-4-neon");
 
     if (failures == 0) std::printf("OK\n");
     return failures == 0 ? 0 : 1;

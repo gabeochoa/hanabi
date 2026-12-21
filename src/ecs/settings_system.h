@@ -4467,7 +4467,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         row_name(ctx, parent, 152, "New line", "settings_new_line");
         const bool cmdReturn =
             Settings::get().get_send_key() == hanabi::kSendKeyCmdReturn;
-        readout_line(ctx, parent, 153, cmdReturn ? "Return" : "Shift+Return",
+        readout_line(ctx, parent, 153, cmdReturn ? "Return" : "Shift+Return or Option+Return",
                      "settings_new_line_value");
     }
 

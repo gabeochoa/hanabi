@@ -24,15 +24,14 @@
 require_thread t2
 disable_animations
 
-# At 140 the dock toolbar stacks to two chip rows over its actions:
-# 6 + 24 + 6 + 24 + 6 + 24 + 8 = 98, sixty over the resting 38. The ask
-# budget reads that chrome, so its body gives up exactly those sixty
-# (175 - 60 = 115) while the card's top stays put.
+# At 140 the dock toolbar still stands at its resting 38 -- chips leave
+# before the row wraps -- so the ask body keeps the whole 175 the stacked
+# toolbar used to take sixty of.
 wait_frames 20
 expect_ui_rel composer_toolbar inside composer_bar
-# 22 rows at 78pt under a 115 viewport. The last row exists below the
+# 22 rows at 78pt under a 175 viewport. The last row exists below the
 # fold, unreachable if the extent were the clipped copy.
-assert_ui ask_body y=291 h=115 w=88
+assert_ui ask_body y=291 h=175 w=88
 expect_ui_rel ask_approval_input_21 outside_below ask_body
 expect_no_text "--allow-outsi"
 

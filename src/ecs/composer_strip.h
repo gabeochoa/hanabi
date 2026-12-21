@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,30 +33,35 @@ struct StripFit {
     bool model_keeps_detail;      // "(High)" beside the model
 };
 
-// The December ladder, measured rather than copied. The reference's
-// thresholds are calibration readings its budget adjusts by the chips it
-// actually draws, so this settle step prices hanabi's own drawn chips and
-// actions: hidden items simply aren't in the vectors, toggles shed their
-// words before anything leaves, and stacking takes two facts -- the
-// squeezed rung, and that row still being wider than the room. Below the
-// widths the reference can reach, the strip and then the actions wrap,
-// which keeps every control inside whatever pane it's handed.
+// The December ladder, measured rather than copied, with one deliberate
+// departure from the reference: the bottom row doesn't stack. The
+// reference's thresholds are calibration readings its budget adjusts by
+// the chips it actually draws, so this settle step prices hanabi's own
+// drawn chips and actions. Hidden items simply aren't in the vectors.
+// Notices aren't priced here either -- they stand on the dock shelf above
+// the field, the way the reference keeps them, so a long sentence can't
+// shed chip words or grow the toolbar.
+//
+// The ladder spends what's recoverable first. A stale marker and the
+// disclosure words go before a count loses its noun, the token figure
+// goes while its bar still says the same thing, and the model keeps its
+// name until nothing cheaper is left. Below the squeezed rung the row
+// still doesn't wrap: chips leave in the order below, facts before
+// controls, until the actions and what's left fit the pane it's handed.
+// That's what a 116pt pane gets -- paperclip, cancel and Send inside it,
+// rather than three rows of chips it can't read anyway.
 enum class StripRung : int {
     Full = 0,
-    ChipGlyphs,
+    ChipGlyphs,  // no stale marker; the layers control is a glyph at every rung
     CountsOnly,
-    BareCounts,
+    BareCounts,  // the context bar stands alone
     PlainModel,
     ShortModel,
-    Squeezed,
+    Squeezed,  // the model is a glyph too
 };
 inline constexpr int kStripRungs = 7;
 inline constexpr float kStripHysteresis = 16.0f;
-inline constexpr float kStripRowH = 24.0f;
-inline constexpr float kStripRowGap = 6.0f;
-// A caption on one line needs at least this much to say anything; under it,
-// the dock stacks and gives the caption a row of its own.
-inline constexpr float kStripCaptionMin = 48.0f;
+inline constexpr float kStripGutter = 14.0f;
 
 inline StripFit strip_fit_for_rung(int rung) {
     return StripFit{rung <= static_cast<int>(StripRung::ChipGlyphs),
@@ -63,61 +69,74 @@ inline StripFit strip_fit_for_rung(int rung) {
                     rung <= static_cast<int>(StripRung::BareCounts)};
 }
 
+// Which chip a slot is, so the settle step can name what it dropped and
+// the drawing can ask rather than recounting.
+enum class StripChip : int {
+    Subagents = 0,
+    Nodes,
+    Model,
+    Layers,
+    ContextBar,
+    ContextLabel,
+    AddSelection,
+    Selected,
+    Skills,
+    Sensitive,
+    Changes,
+    Plan,
+    Other,
+};
+
 // One drawn chip's slot at each rung, margins included, richest first.
 struct StripItem {
+    StripChip chip = StripChip::Other;
     std::array<float, kStripRungs> widths{};
 };
 
 struct StripPlan {
     int rung = 0;
-    bool stacked = false;
-    int chip_rows = 1;
-    int action_rows = 1;
-    bool caption_row = false;
     float room = 0.0f;
-    float chips_w = 0.0f;    // one-row total at the chosen rung
-    float actions_w = 0.0f;  // one-row reserve
-    float extra_h = 0.0f;    // over the resting toolbar band
-};
-
-inline int strip_pack_rows(const std::vector<float>& slots, float room,
-                           float gap) {
-    if (slots.empty()) return 0;
-    int rows = 1;
-    float used = 0.0f;
-    for (const float slot : slots) {
-        const float need = used > 0.0f ? gap + slot : slot;
-        if (used > 0.0f && used + need > room) {
-            ++rows;
-            used = slot;
-        } else {
-            used += need;
-        }
+    float gutter = kStripGutter;
+    float chips_w = 0.0f;    // what's still drawn, at the chosen rung
+    float actions_w = 0.0f;  // the right-hand reserve
+    std::uint32_t dropped = 0;
+    [[nodiscard]] bool draws(StripChip chip) const {
+        return (dropped & (1u << static_cast<int>(chip))) == 0;
     }
-    return rows;
-}
+    // The whole promise, in one place the test can hold: drawn chips, the
+    // gap between the clusters, and the actions fit the room.
+    [[nodiscard]] bool fits() const {
+        return chips_w + (chips_w > 0.0f && actions_w > 0.0f ? 6.0f : 0.0f) +
+                   actions_w <=
+               room + 0.01f;
+    }
+};
 
 inline StripPlan settle_strip(float paneW,
                               const std::vector<StripItem>& chips,
                               const std::vector<float>& actions,
-                              float caption_min, int previous_rung = -1) {
+                              int previous_rung = -1) {
     StripPlan plan;
-    plan.room = std::max(0.0f, paneW - 28.0f);
     float actions_w = 0.0f;
     for (std::size_t i = 0; i < actions.size(); ++i)
         actions_w += actions[i] + (i > 0 ? 6.0f : 0.0f);
     plan.actions_w = actions_w;
-    const auto chips_at = [&](int rung) {
+    // The 14 inset is the design, so it only gives where the actions
+    // alone wouldn't fit inside it. Send leaving the pane is worse than
+    // a narrow pane losing its margin.
+    plan.gutter = std::clamp((paneW - actions_w) * 0.5f, 0.0f, kStripGutter);
+    plan.room = std::max(0.0f, paneW - plan.gutter * 2.0f);
+    const auto chips_at = [&](int rung, std::uint32_t dropped) {
         float total = 0.0f;
         for (const StripItem& item : chips)
-            total += item.widths[static_cast<std::size_t>(rung)];
+            if ((dropped & (1u << static_cast<int>(item.chip))) == 0)
+                total += item.widths[static_cast<std::size_t>(rung)];
         return total;
     };
-    const auto one_row = [&](int rung) {
-        float total = chips_at(rung) + actions_w;
-        if (!chips.empty() && !actions.empty()) total += 6.0f;
-        if (caption_min > 0.0f) total += caption_min + 10.0f;
-        return total;
+    const auto one_row = [&](int rung, std::uint32_t dropped = 0) {
+        const float drawn = chips_at(rung, dropped);
+        return drawn + actions_w +
+               (drawn > 0.0f && !actions.empty() ? 6.0f : 0.0f);
     };
     int best = -1;
     for (int rung = 0; rung < kStripRungs; ++rung) {
@@ -135,35 +154,45 @@ inline StripPlan settle_strip(float paneW,
             one_row(best) + kStripHysteresis > plan.room)
             best = previous_rung;
         plan.rung = best;
-        plan.chips_w = chips_at(best);
+        plan.chips_w = chips_at(best, 0);
         return plan;
     }
     plan.rung = static_cast<int>(StripRung::Squeezed);
-    plan.stacked = true;
-    plan.caption_row = caption_min > 0.0f;
-    std::vector<float> slots;
-    for (const StripItem& item : chips)
-        slots.push_back(std::min(plan.room, item.widths.back()));
-    plan.chips_w = chips_at(plan.rung);
-    plan.chip_rows = strip_pack_rows(slots, plan.room, 0.0f);
-    plan.action_rows = std::max(1, strip_pack_rows(actions, plan.room, 6.0f));
-    float band = 6.0f + 8.0f;  // below the hairline, above the bottom
-    int sections = 0;
-    if (plan.chip_rows > 0) {
-        band += static_cast<float>(plan.chip_rows) * kStripRowH +
-                static_cast<float>(plan.chip_rows - 1) * kStripRowGap;
-        ++sections;
+    // Facts before controls, and the plan near the end: it's the chip a
+    // narrow pane is most likely to be open for. The context bar goes
+    // before the counts around it because it's the widest squeezed slot
+    // and its popover isn't the only way to learn the number.
+    constexpr StripChip kDropOrder[] = {
+        StripChip::Selected,   StripChip::ContextLabel,
+        StripChip::Skills,     StripChip::Subagents,
+        StripChip::ContextBar, StripChip::Changes,
+        StripChip::Other,      StripChip::Nodes,
+        StripChip::Plan,       StripChip::AddSelection,
+        StripChip::Sensitive,  StripChip::Model,
+        StripChip::Layers,
+    };
+    for (const StripChip chip : kDropOrder) {
+        if (one_row(plan.rung, plan.dropped) <= plan.room) break;
+        plan.dropped |= 1u << static_cast<int>(chip);
     }
-    if (plan.caption_row) {
-        band += kStripRowH;
-        ++sections;
-    }
-    band += static_cast<float>(plan.action_rows) * kStripRowH +
-            static_cast<float>(plan.action_rows - 1) * kStripRowGap;
-    ++sections;
-    band += static_cast<float>(std::max(0, sections - 1)) * kStripRowGap;
-    plan.extra_h = band - 38.0f;
+    plan.chips_w = chips_at(plan.rung, plan.dropped);
     return plan;
+}
+
+// A vendor prefix the name can spare, and only where what remains still
+// reads as a name. "Claude Opus 5" becomes "Opus 5"; a version number
+// standing alone wouldn't, so "GPT-5.5" stays whole.
+inline std::string short_model_name(const std::string& name) {
+    for (const std::string_view prefix :
+         {"Claude ", "GPT-", "Gemini ", "Llama ", "Meta "}) {
+        if (!name.starts_with(prefix)) continue;
+        const std::string rest = name.substr(prefix.size());
+        if (!rest.empty() &&
+            ((rest[0] >= 'A' && rest[0] <= 'Z') ||
+             (rest[0] >= 'a' && rest[0] <= 'z')))
+            return rest;
+    }
+    return name;
 }
 
 // ChildRow.label: the running count with its state word while any child

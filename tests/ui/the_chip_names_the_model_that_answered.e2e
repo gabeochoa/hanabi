@@ -13,7 +13,7 @@ require_thread rmodel
 expect_text "Here is a warmer draft."
 
 # Fable was asked for; Opus answered. The chip says which, and that it moved.
-expect_text "Opus 4.8 (fell back)"
+expect_text "Opus 4.8 (high, fell back)"
 expect_no_text "Server default"
 expect_no_text "Fable 5"
 

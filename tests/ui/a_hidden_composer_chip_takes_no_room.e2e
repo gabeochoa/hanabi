@@ -1,7 +1,7 @@
-# Hidden chips leave the pricing as well as the drawing. At this width t2's
-# full strip sheds the Tools chip's words; with the other chips hidden, the
-# words fit again, which is the part a drawing-only gate would get wrong.
-# The same three conversations as the visible-chip script cover all seven.
+# Hidden chips leave the drawing, and the unit test holds the pricing half:
+# a chip that isn't in the vector can't cost the row anything. The layers
+# control stays, as a glyph at every width. The same three conversations
+# as the visible-chip script cover all seven.
 #
 # settings: {"window_width":760,"window_height":620,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","chip_subagents":false,"chip_nodes":false,"chip_model":false,"chip_context":false,"chip_skills":false,"chip_changes":false,"chip_plan":false}
 # env: HANABI_PLAN_DEMO=1 HANABI_CHANGES_DEMO=1 HANABI_OPEN=t2 HANABI_CONTEXT_USAGE=258937 HANABI_CONTEXT_BUDGET_TOKENS=800000 HANABI_WIN_W=760 HANABI_WIN_H=620
@@ -14,7 +14,6 @@ expect_no_ui composer_meter
 expect_no_ui composer_size
 expect_no_ui composer_plan
 assert_ui composer_fold hidden=false
-expect_text "Tools: Folded"
 expect_children_inside composer_meta
 
 open_thread r8
