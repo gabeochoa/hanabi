@@ -2708,9 +2708,19 @@ class MockClient : public Client {
         const ArtifactFixture* fixture = artifact_fixture(ref.id);
         if (!fixture)
             return Result<ArtifactContent>::failure("no such artifact: " + ref.id);
+        // Artifact rows fetch on separate workers, and a transcript can
+        // launch an image and audio together. The fail-once set needs the
+        // same lock every other shared mock table has; concurrent inserts
+        // here were undefined behaviour, not a timing allowance.
         static std::set<std::string> failedOnce;
-        if (const char* st = std::getenv("HANABI_MOCK_ARTIFACT_FAIL_ONCE");
-            st && *st && failedOnce.insert(ref.id).second) {
+        static std::mutex failedOnceMu;
+        const char* st = std::getenv("HANABI_MOCK_ARTIFACT_FAIL_ONCE");
+        bool failThis = false;
+        if (st && *st) {
+            std::lock_guard<std::mutex> lock(failedOnceMu);
+            failThis = failedOnce.insert(ref.id).second;
+        }
+        if (failThis) {
             auto r = Result<ArtifactContent>::failure(
                 "The artifact read answered " + std::string(st) + ".");
             r.value.http_status = std::atoi(st);

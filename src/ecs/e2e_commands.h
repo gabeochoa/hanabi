@@ -5459,6 +5459,10 @@ struct HandleQueueCommands : afterhours::System<afterhours::testing::PendingE2EC
         if (got.empty()) got = "none";
         const std::string want = joined_args(cmd, 1);
         if (got == want) cmd.consume();
+        // Queue jobs and their snapshots settle on workers. The shared
+        // retry budget keeps a script from depending on which frame a
+        // busy machine happened to schedule them in.
+        else if (cmd.frames_alive < kGiveUpFrame) cmd.retry();
         else cmd.fail(std::format("expect_queued: '{}', expected '{}'", got, want));
     }
 };

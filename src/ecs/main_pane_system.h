@@ -643,9 +643,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 Settings::get().get_send_chords(),
                 staged_state(target).editingQueued != 0);
             if (submitted.message.text.empty() && submitted.message.attachments.empty()) {
-                // Return on an empty box delivers the queue.
+                // Return on an empty box delivers the queue. A row the
+                // server just confirmed counts before the pane's older
+                // snapshot catches up; one still travelling doesn't,
+                // because interrupting ahead of its send would deliver
+                // a queue it hasn't joined yet.
+                bool confirmedWaiting = false;
+                for (const auto& q : app.pendingSendQueue)
+                    confirmedWaiting = confirmedWaiting ||
+                                       (q.sessionId == target.session_id && q.confirmed);
                 if (!target.session_id.empty() && owner.openSession &&
-                    !owner.openSession->queue.empty()) {
+                    (!owner.openSession->queue.empty() || confirmedWaiting)) {
                     app.requestInterruptId = target.session_id;
                     app.requestInterruptPane = paneIndex;
                 }
@@ -732,12 +740,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                    routed.field->second);
             if (app.composerSubmit) return;
         }
-        if (!hanabi::keys::pressed(hanabi::keys::kEnter) ||
-            hanabi::keys::shift_down() || app.slashMenuOpen ||
+        if (!hanabi::keys::pressed(hanabi::keys::kEnter) || app.slashMenuOpen ||
             app.mentionMenuOpen)
             return;
+        // The same return rule the widget reads, modifiers and all.
+        // Option-Return breaks the line, so taking it here would send a
+        // draft somebody was still writing; Command-Option remains a
+        // send chord because enter_sends says so in one place.
         if (!hanabi::enter_sends(Settings::get().get_send_key(),
-                                 hanabi::keys::cmd_down()))
+                                 hanabi::keys::cmd_down(),
+                                 hanabi::keys::shift_down(),
+                                 hanabi::keys::option_down()))
             return;
         if (!model::composer_holds_keyboard(app.keyboardClaim) ||
             !caret_in_composer(focusId))

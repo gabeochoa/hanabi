@@ -244,6 +244,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.outboxRetryId.clear();
     app.outboxRetryMessage = {};
     app.pendingSendQueue.clear();
+    app.queueRefreshCovers.clear();
     app.queuedEditing = {};
     app.streamActive = false;
     app.streamSessionId.clear();

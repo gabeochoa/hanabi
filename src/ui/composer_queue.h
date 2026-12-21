@@ -45,6 +45,11 @@ struct Outgoing {
     // until the server confirms the send, but it and the replacement
     // are one message, so only the replacement gets a row.
     bool closes_edit = false;
+    // The server's input id once it confirmed this send, while the row
+    // waits for a snapshot started after that confirmation. A snapshot
+    // from another refetch may show it first; the id keeps that from
+    // becoming two rows.
+    std::uint64_t confirmed_input = 0;
 };
 
 inline std::vector<Row> rows(const std::vector<api::QueuedInput>& server,
@@ -60,14 +65,35 @@ inline std::vector<Row> rows(const std::vector<api::QueuedInput>& server,
                        q.author_id, q.author_name, q.files});
     }
     bool edit_travelling = false;
-    for (const auto& o : outgoing)
-        edit_travelling = edit_travelling || o.closes_edit;
+    for (const auto& o : outgoing) {
+        // A replacement that closed the last edit can itself be opened
+        // for editing once it's confirmed. Then the held input is the
+        // replacement's own id, and the held row has to come back.
+        const bool reopened = held != nullptr && o.confirmed_input != 0 &&
+                              held->input == o.confirmed_input;
+        edit_travelling = edit_travelling || (o.closes_edit && !reopened);
+    }
     if (held != nullptr && !edit_travelling)
         out.push_back({Kind::Held, held->input, 0, held->original, true, held->apply,
                        "", "", {}});
     for (const auto& o : outgoing) {
         if (blank(o.message.text, o.message.attachments)) continue;
-        out.push_back({Kind::Outgoing, 0, o.local, o.message.text, true,
+        bool on_server = false;
+        for (const auto& q : server)
+            on_server = on_server ||
+                        (o.confirmed_input != 0 && q.input == o.confirmed_input);
+        if (on_server) continue;
+        // Editing can open in the handoff stretch. The held row is that
+        // message then, so its confirmed local copy stands down.
+        if (held != nullptr && o.confirmed_input != 0 &&
+            held->input == o.confirmed_input)
+            continue;
+        // A confirmed id means the server really holds this input, even
+        // if the pane's snapshot is older. Drawing it as "sending" would
+        // take Edit and Remove away until an arbitrary refetch landed.
+        const bool confirmed = o.confirmed_input != 0;
+        out.push_back({confirmed ? Kind::Server : Kind::Outgoing,
+                       o.confirmed_input, o.local, o.message.text, true,
                        o.message.apply, "", "", o.message.attachments});
     }
     return out;

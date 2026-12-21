@@ -2540,9 +2540,9 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             app.requestSend = std::move(message);
     }
 
-    // The server queue's work, one job at a time. A send confirms its
-    // outgoing row away, an op waits for its durable echo, and every
-    // settlement owes the pane a fresh snapshot -- the snapshot, not this
+    // The server queue's work, one job at a time. A confirmed send
+    // keeps its outgoing row until a later snapshot settles it, an op
+    // waits for its durable echo, and every settlement owes the pane a fresh snapshot -- the snapshot, not this
     // client, says what the queue holds now.
     void drive_queue_jobs(AppComponent& app) {
         if (!app.client) return;
@@ -2574,10 +2574,16 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             auto r = app.queueJobFuture.get();
             using Kind = AppComponent::QueueJob::Kind;
             if (job.kind == Kind::SendInput && r.ok) {
-                std::erase_if(app.pendingSendQueue,
-                              [&](const AppComponent::PendingSend& q) {
-                                  return q.qid == job.local;
-                              });
+                // Confirmation isn't visibility. Erasing the row here
+                // made a queued message vanish -- sometimes for a whole
+                // scripted wait, sometimes just long enough to flicker --
+                // because the snapshot that owns it hadn't landed yet.
+                for (auto& q : app.pendingSendQueue) {
+                    if (q.qid != job.local) continue;
+                    q.confirmed = true;
+                    q.confirmedInput =
+                        static_cast<std::uint64_t>(std::strtoull(r.value.c_str(), nullptr, 10));
+                }
                 api::disk_cache::outbox_remove_message_async(job.sessionId,
                                                        job.message.local_id);
                 app.outboxRetry.confirmed(job.sessionId, job.message);
@@ -2653,13 +2659,25 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             }
         }
 
-        for (const std::string& id : app.queueRefreshOwed) {
-            if (app.queueRefreshes.count(id) != 0) continue;
+        for (auto it = app.queueRefreshOwed.begin();
+             it != app.queueRefreshOwed.end();) {
+            const std::string id = *it;
+            // A refetch already in flight started before this change, so
+            // it can't be the answer to it. The debt stays owed until
+            // that one lands and a later refresh can start.
+            if (app.queueRefreshes.count(id) != 0) {
+                ++it;
+                continue;
+            }
+            std::vector<std::uint64_t> covers;
+            for (const auto& q : app.pendingSendQueue)
+                if (q.sessionId == id && q.confirmed) covers.push_back(q.qid);
+            app.queueRefreshCovers[id] = std::move(covers);
             std::shared_ptr<api::Client> c = app.client;
             app.queueRefreshes[id] = std::async(
                 std::launch::async, [c, id] { return c->get_session(id, kMessagesWindow); });
+            it = app.queueRefreshOwed.erase(it);
         }
-        app.queueRefreshOwed.clear();
         for (auto it = app.queueRefreshes.begin(); it != app.queueRefreshes.end();) {
             if (it->second.wait_for(std::chrono::seconds(0)) !=
                 std::future_status::ready) {
@@ -2669,7 +2687,22 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             auto r = it->second.get();
             const std::string id = it->first;
             it = app.queueRefreshes.erase(it);
+            const auto coversIt = app.queueRefreshCovers.find(id);
+            const std::vector<std::uint64_t> covers =
+                coversIt == app.queueRefreshCovers.end()
+                    ? std::vector<std::uint64_t>{}
+                    : coversIt->second;
+            if (coversIt != app.queueRefreshCovers.end())
+                app.queueRefreshCovers.erase(coversIt);
             if (!r.ok) continue;
+            // This snapshot started after these confirmations, so it owns
+            // them whether the server still queues them or a run already
+            // took them. Retiring them in the same loader pass keeps the
+            // handoff from drawing either a gap or a duplicate.
+            std::erase_if(app.pendingSendQueue, [&](const AppComponent::PendingSend& q) {
+                return q.sessionId == id &&
+                       std::find(covers.begin(), covers.end(), q.qid) != covers.end();
+            });
             for (std::size_t i = 0; i < app.active_pane_count(); ++i) {
                 Pane& pane = app.panes[i];
                 if (pane.selectedId != id || !pane.openSession ||

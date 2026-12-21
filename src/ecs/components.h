@@ -2060,11 +2060,13 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string prompt;
         api::OutgoingMessage message;
         std::uint64_t qid = 0;  // this Mac's handle while it travels
-        // True while the message is on its way to the server's queue.
-        // It leaves this list when the server confirms it, because from
-        // then on the snapshot is the one place that knows it exists.
+        // True while the message is on its way to the server's queue,
+        // and for the short stretch after confirmation while it waits
+        // for a snapshot that started late enough to know about it.
         bool outgoing = false;
         bool closesEdit = false;
+        bool confirmed = false;
+        std::uint64_t confirmedInput = 0;
     };
     std::vector<PendingSend> pendingSendQueue;
     std::uint64_t nextQueuedId = 1;
@@ -2111,6 +2113,10 @@ struct AppComponent : public afterhours::BaseComponent {
     // can't be the answer to it.
     std::set<std::string> queueRefreshOwed;
     std::map<std::string, std::future<api::Result<api::Session>>> queueRefreshes;
+    // Confirmed local rows each in-flight refresh is late enough to
+    // settle. A refresh that started before a confirmation can't retire
+    // that row, however fresh its answer looks when it lands.
+    std::map<std::string, std::vector<std::uint64_t>> queueRefreshCovers;
     // /clear, per session: first the confirming strip, then armed until
     // the next message seeds the new life.
     std::set<std::string> clearConfirming;
@@ -2136,7 +2142,7 @@ struct AppComponent : public afterhours::BaseComponent {
                                                          const api::Session* session) const {
         std::vector<hanabi::composer_queue::Outgoing> outgoing;
         for (const auto& q : pendingSendQueue)
-            if (q.sessionId == id) outgoing.push_back({q.qid, q.message, q.closesEdit});
+            if (q.sessionId == id) outgoing.push_back({q.qid, q.message, q.closesEdit, q.confirmedInput});
         static const std::vector<api::QueuedInput> kNone;
         return hanabi::composer_queue::rows(
             session != nullptr && session->summary.id == id ? session->queue : kNone,
@@ -2203,8 +2209,8 @@ struct AppComponent : public afterhours::BaseComponent {
             PendingSend{id, prompt, std::move(message), nextQueuedId++});
     }
 
-    // A message for the server's queue: drawn as outgoing until the
-    // server confirms it, then the snapshot owns it.
+    // A message for the server's queue: drawn as outgoing until a
+    // snapshot started after its confirmation owns it.
     void send_to_queue(api::OutgoingMessage message, bool closesEdit = false) {
         const std::string id = message.target.session_id;
         api::disk_cache::outbox_add_async(id, message);

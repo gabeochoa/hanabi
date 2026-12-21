@@ -72,6 +72,23 @@ int main() {
     CHECK(closing.size() == 2);
     CHECK(closing[0].kind == cq::Kind::Server &&
           closing[1].kind == cq::Kind::Outgoing);
+    // Confirmation keeps the row up until a snapshot owns it. If another
+    // refetch shows the server row first, its input id suppresses the
+    // local copy rather than drawing the message twice.
+    api::QueuedInput confirmed;
+    confirmed.input = 13;
+    confirmed.text = out.message.text;
+    confirmed.full_text = true;
+    out.confirmed_input = 13;
+    const auto waiting = cq::rows({a}, {out}, nullptr);
+    CHECK(waiting.size() == 2 && waiting[1].kind == cq::Kind::Server &&
+          waiting[1].input == 13 && waiting[1].full_text);
+    const auto handedOff = cq::rows({a, confirmed}, {out}, nullptr);
+    CHECK(handedOff.size() == 2);
+    CHECK(handedOff[1].kind == cq::Kind::Server && handedOff[1].input == 13);
+    held.input = 13;
+    const auto editing = cq::rows({a}, {out}, &held);
+    CHECK(editing.size() == 2 && editing[1].kind == cq::Kind::Held);
 
     if (failures == 0) { std::printf("OK\n"); return 0; }
     std::printf("%d failure(s)\n", failures);
