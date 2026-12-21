@@ -1,7 +1,7 @@
 #pragma once
 
 // Fit to pane: the reading column grows with its pane (the reference's
-// ReadingColumnRule, D122632847, now its default Transcript width). The column
+// ReadingColumnRule, D123456789, now its default Transcript width). The column
 // is the whole pane up to 768, never narrower than Comfortable draws it, then
 // takes three quarters of every point the pane gains, up to 1280:
 //

@@ -7,5 +7,5 @@ wait_frames 10
 expect_text "2 files changed"
 expect_no_ui changes_group_docs
 expect_no_ui changes_mark_modified
-expect_text "prorate.ts"
+expect_text "irrigate.ts"
 key ESCAPE

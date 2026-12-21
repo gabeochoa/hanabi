@@ -507,7 +507,7 @@ void SidebarSystem::render_footer(UIContext<InputAction>& ctx, Entity& parent,
             // `text_secondary`, where the three glyph buttons below stay
             // on `text_faint` -- one band, two inks, for the reason the
             // smart-view row already has two (REFERENCE.md, "hanabi paints
-            // an icon and the label beside it in TWO colours"). Puffin
+            // an icon and the label beside it in TWO colours"). The reference app
             // hands `Chrome.mutedText` to the label and all three buttons
             // alike, and hanabi cannot: a sprite blit reaches its colour
             // and 11px text does not.
@@ -541,7 +541,7 @@ void SidebarSystem::render_footer(UIContext<InputAction>& ctx, Entity& parent,
     // measured x = 210 / 234 / 258, in 22px boxes.
     //
     // The pitch is 24 and the checkout says 20: `FooterMetrics.buttonWidth`
-    // in ~/iss-ng2w-puffin is 20 (with a comment saying it "was 26"), while
+    // in ~/iss-xxxx-reference is 20 (with a comment saying it "was 26"), while
     // the frozen frame's three glyphs sit on x205..215, x230..238 and
     // x253..263 -- centres 210/234/258, which only a 24px slot in a
     // 10px-padded 280px column produces. The checkout is v0.5.2 and the
@@ -831,7 +831,7 @@ void SidebarSystem::render_search(UIContext<InputAction>& ctx, Entity& parent,
             .with_roundness(0.0f)
             .with_debug_name("sb_search_wrap"));
     // Search field: a row-flex pill holding a magnifier sprite slot + an
-    // editable text_input. HOVER + FOCUS states (Gabe: "you still didnt
+    // editable text_input. HOVER + FOCUS states (the owner: "you still didnt
     // address the hover state for the input for search"): the pill lifts on
     // hover (hover_over wash) and shows a focus RING (accent border) while
     // the text_input is focused. Both are read from the PREVIOUS frame's

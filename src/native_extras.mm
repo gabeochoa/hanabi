@@ -48,7 +48,7 @@
 #include "util/notify_events.h"
 
 // Debug-only native logging. The hotkey register/unregister fires on EVERY
-// focus change (app activate/resign), which floods the console (Gabe: "you can
+// focus change (app activate/resign), which floods the console (the owner: "you can
 // turn off this logging, it's working as expected"). Gate the chatty ones
 // behind HANABI_NATIVE_LOG=1 so they're SILENT by default; one-shot install /
 // real-error logs stay unconditional. Evaluated once (env is process-static).

@@ -7,7 +7,7 @@
 
 namespace hanabi::unified_diff {
 
-enum class Kind { Header, Hunk, Added, Removed, Context, Meta };
+enum class Kind { Header, Hunk, Added, Removed, Context, Marker };
 
 struct Line {
     Kind kind;
@@ -107,7 +107,7 @@ inline Parse parse(std::string_view body) {
             out.lines.push_back({Kind::Context, std::string(line)});
         } else {
             inHunk = false;
-            out.lines.push_back({Kind::Meta, std::string(line)});
+            out.lines.push_back({Kind::Marker, std::string(line)});
         }
         if (nl == std::string_view::npos) break;
         at = nl + 1;

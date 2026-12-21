@@ -17,7 +17,7 @@ wait_frames 4
 key ENTER
 wait_frames 12
 assert_ui catch_up_panel hidden=false
-expect_text "row 133 banyan diff gate"
+expect_text "row 133 orchard diff gate"
 expect_text "Failed"
 expect_text "the gate failed, nothing landed"
 
@@ -26,7 +26,7 @@ wait_frames 8
 expect_text "import failed twice"
 click_ui catch_up_back
 wait_frames 8
-expect_text "row 133 banyan diff gate"
+expect_text "row 133 orchard diff gate"
 
 # Reading a stop puts the next one up on its own, and the panel doesn't
 # close for the click that mattered.

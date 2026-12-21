@@ -1,7 +1,7 @@
 #pragma once
 
 // The threads THIS client created untitled, while the server may still be
-// naming them (Issues iss-jko9; the reference's GeneratedTitleWait.swift at
+// naming them (Issues iss-xxxx; the reference's GeneratedTitleWait.swift at
 // e8395d87eff5, spec 398 FR17). Pure: the clock is an argument, in
 // milliseconds, so a test can place the boundary anywhere it likes.
 //

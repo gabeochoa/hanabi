@@ -1,5 +1,5 @@
 # A markdown image is a picture, or says where it can be seen -- never the raw
-# `![alt](...)` text (the reference's MarkdownImageView, iss-g07i: "an image
+# `![alt](...)` text (the reference's MarkdownImageView, iss-xxxx: "an image
 # that cannot load must SAY so"). A file on this Mac draws; an app-relative
 # web address is a chip whose button opens it in the web app (a repo path opens under the configured code base. A
 # click on the drawn picture opens it full size in the app's own viewer.
@@ -18,7 +18,7 @@ wait_frames 6
 expect_link_opened https://web.example.test/api/attachments/view?file_id=123
 
 # A click on the picture opens it in the app's own viewer, not the browser
-# (the reference's D123319957); Escape puts it away.
+# (the reference's D123456789); Escape puts it away.
 click_ui md_image
 wait_frames 6
 assert_ui artifact_viewer_image hidden=false

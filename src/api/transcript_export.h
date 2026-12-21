@@ -12,7 +12,7 @@
 
 namespace hanabi::api::transcript_export {
 
-inline constexpr std::string_view kSchema = "puffin.transcript.v1";
+inline constexpr std::string_view kSchema = "reference.transcript.v1";
 
 struct Record {
     std::string kind;

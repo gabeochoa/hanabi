@@ -237,7 +237,7 @@ any bug returning zero, and it never enabled the band audit it was named after:
   alongside the zero. Deleting the code-fence skip from the PAINTER alone —
   leaving the count at zero — now fails on `bands 0` and passes the old line.
 - `find_counts_a_paintable_match.e2e` (new) is the control: same thread, same
-  fence, `proration` outside it, `1 of 2` and `bands 2`. Making
+  fence, `irrigation` outside it, `1 of 2` and `bands 2`. Making
   `collect_matches` return nothing fails this and leaves the zero test green,
   which is precisely how the zero test passed against broken code.
 - `find_counts_the_thread_not_the_window.e2e` (new) is the culled case the
@@ -330,7 +330,7 @@ async, no progress. And "once per opening" is undercut by both `close()` and
 the chord resetting `indexed_`, so it was once per open, every open.
 
 **Measured** (`tools/bench_search_index.cpp`, 2000 threads × 40 messages =
-19 MB of cache, `CLOCK_THREAD_CPUTIME_ID`, gabeochoa-mac):
+19 MB of cache, `CLOCK_THREAD_CPUTIME_ID`, example-mac):
 
 | | before | after |
 |---|---|---|

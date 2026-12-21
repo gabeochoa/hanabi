@@ -151,7 +151,7 @@ struct Config {
     // client-side heuristics in derive_state() still apply, unchanged.
     //
     // Only the two ACTIONABLE values are named here. A backend's "settled /
-    // nothing-known" value (navi calls it "done") is deliberately NOT mapped:
+    // nothing-known" value (the HTTP backend calls it "done") is deliberately NOT mapped:
     // it is that API's DEFAULT row for every idle session, so treating it as
     // hanabi's Done ("finished since you looked") would flood the Review
     // digest with every calm thread. An unrecognised value falls through to
@@ -176,7 +176,7 @@ struct Config {
     // on the network); a remote http(s) image would need a future download step.
     std::string field_block_image_type = "image";
     std::string field_block_image_url = "url";
-    // navi's real inline-artifact block type is "show" (an agent-displayed
+    // the HTTP backend's real inline-artifact block type is "show" (an agent-displayed
     // image/media/artifact carrying a url + filename). Treated the same as an
     // image block: a local/file:// url renders inline. Both "image" and "show"
     // blocks are scanned for a renderable local image.
@@ -306,9 +306,9 @@ struct Config {
     int64_t context_budget_tokens = 0;
 
     // --- Device-code auth (Phase AUTH) ------------------------------------
-    // The REAL navi-CLI device-code flow. NOTHING here names any real HOST:
+    // The REAL HTTP CLI device-code flow. NOTHING here names any real HOST:
     // the base URL is user-supplied (base_url / auth_base_url); only the two
-    // generic navi-CLI PATHS are baked as defaults, and every JSON field name
+    // generic HTTP CLI PATHS are baked as defaults, and every JSON field name
     // is overridable, exactly like the field_* mapping above.
     //
     // The flow (client mints its OWN device code — no client_id/secret):
@@ -326,8 +326,8 @@ struct Config {
     //                            default the auth transport uses base_url's
     //                            scheme+host ORIGIN (dropping any path prefix).
     //                            Set this to point auth at a different origin.
-    std::string auth_device_path = "/api/cli/auth/code";  // navi-CLI default
-    std::string auth_token_path = "/api/cli/auth/poll";   // navi-CLI default
+    std::string auth_device_path = "/api/cli/auth/code";  // HTTP CLI default
+    std::string auth_token_path = "/api/cli/auth/poll";   // HTTP CLI default
     // Refresh path (POST {refreshToken:<tok>} -> {token:<new bearer>,
     // refreshToken?:<rotated>}). The token is a ~30-day TTL; refresh() lets the
     // app renew it without re-running the whole device-code flow. Empty = off.
@@ -1014,7 +1014,7 @@ class Client {
     }
 
     // A pin and an archive that reach the SERVER (the reference's
-    // SessionOverlayPins and set_archived; Issues iss-if8e): a pin is the web
+    // SessionOverlayPins and set_archived; Issues iss-xxxx): a pin is the web
     // sidebar's pin -- the session overlay row's isPinned, via the web app's
     // POST /api/session-overlay, never the Inbox star -- and an archive is
     // the session's own archive state, set over an attach with `set_archived`
@@ -1071,7 +1071,7 @@ class Client {
         return Result<WebReply>::failure("This backend serves no pictures.");
     }
 
-    // Move a thread into a Metamate Space, or out of every Space (empty
+    // Move a thread into a Space, or out of every Space (empty
     // `space_id`): the reference's refile (spec 573), over an attach with
     // `refile`, settled by the DURABLE `container_changed` frame after the
     // attach boundary whose container matches exactly. Owner only,
@@ -1122,7 +1122,7 @@ class Client {
         return Result<std::optional<link_preview::Card>>::failure("This backend has no link previews.");
     }
 
-    // The viewer's Metamate Spaces (api/spaces_wire.h), for the @ picker.
+    // The viewer's the server Spaces (api/spaces_wire.h), for the @ picker.
     virtual bool supports_spaces() const { return false; }
     virtual Result<std::vector<spaces::Space>> list_spaces() {
         return Result<std::vector<spaces::Space>>::failure("This backend has no Spaces.");

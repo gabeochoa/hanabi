@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The click sweep: every reachable control, at a measured catalog's scale.
 
-Gabe, 2026-12-20: "filter buttons takes too long to open" and then "nestly
+the owner, 2026-12-20: "filter buttons takes too long to open" and then "nestly
 click every button and profile it and fix those." This is that sweep, kept.
 
 Each scene in tests/perf/click_sweep/ drives the real app through the
@@ -129,7 +129,7 @@ def settings(scene):
         # The measured install has a hidden-name pattern in use, and a
         # custom pattern is the expensive one: the default is a prefix
         # test, anything else is a regex.
-        "hide_sessions_matching": "^(hide-this-session-|machine_run_|kicker-)",
+        "hide_sessions_matching": "^(hide-this-session-|machine_run_|scheduler-)",
         "saved_views": saved_views(),
         "starred": [f"s{k}" for k in ACTIVE[:PINNED]],
         # Years of reading. Every settings setter serialises the whole

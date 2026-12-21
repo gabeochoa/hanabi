@@ -2,7 +2,7 @@
 
 **Verification Status (as of 2026-08-23)**
 
-Of the 7 SESSION LIFECYCLE gaps in puffin_gaps.md:
+Of the 7 SESSION LIFECYCLE gaps in reference_gaps.md:
 - **4 verified as genuinely missing** from hanabi source
 - **2 partially built** (archive state exists but incomplete UI)
 - **1 explicitly blocked** (delete has no server verb)
@@ -38,7 +38,7 @@ Total gaps to address: **4 real, 2 partial.** See below for details.
   - Archive UI: sidebar_system.h renders "Archived" view (Smart View with count badge) and the archive icon exists in the atlas.
   - Archive STATE handling: thread_model.h has `in_archived_view()` that filters ThreadState::Archived rows.
   - Archive TOGGLE: No code found for right-click → archive toggle, no undo toast.
-- **Backend support**: backend-asks.md (§5, correction 2026-08-10 and later) says archive is a per-viewer overlay persisted in `/api/inbox/state` (InboxState API) but Puffin cannot reach that route (gated on intern_oauth_token cookie). Puffin keeps a LOCAL archive in defaults (`ArchivedSessions`). Hanabi would need the same local-only approach OR need to wire the backend call if available.
+- **Backend support**: backend-asks.md (§5, correction 2026-08-10 and later) says archive is a per-viewer overlay persisted in `/api/inbox/state` (InboxState API) but the reference app cannot reach that route (gated on companion_oauth_token cookie). The reference app keeps a LOCAL archive in defaults (`ArchivedSessions`). Hanabi would need the same local-only approach OR need to wire the backend call if available.
 - **Status**: **PARTIAL — view exists, toggle+undo not built, backend support unclear**
 
 ### 4. Session pin (star icon) ✓ Missing
@@ -66,7 +66,7 @@ Total gaps to address: **4 real, 2 partial.** See below for details.
 ### 7. Delete session ✗ Blocked
 - **Gap source claim**: Right-click → "Delete" removes session server-side. No undo.
 - **Hanabi verify**: No delete UI, no delete wire call.
-- **Backend support**: ✗ BLOCKED. backend-asks.md explicitly says "Delete. Verified absent across the tree, and still absent. Puffin's session menu deliberately omits it." No server verb exists.
+- **Backend support**: ✗ BLOCKED. backend-asks.md explicitly says "Delete. Verified absent across the tree, and still absent. The reference app's session menu deliberately omits it." No server verb exists.
 - **Status**: **BLOCKED — no backend support**
 
 ---
@@ -256,9 +256,9 @@ Render a visual marker at the point in the original session's transcript where t
 
 **Depends on**:
 - Context menu (shared with rename, chunk 1a)
-- Archive state storage (Settings or dedicated store like puffin's `ArchivedSessions`)
+- Archive state storage (Settings or dedicated store like the reference app's `ArchivedSessions`)
 - Toast notification system (may exist in afterhours UI or need to be built)
-- Backend sync (optional; can start with local-only like puffin)
+- Backend sync (optional; can start with local-only like reference)
 
 **Where it goes**:
 - **UI**: sidebar_system.h (menu item, update row visibility on toggle), components.h (add archive state)
@@ -291,7 +291,7 @@ Persist the set of archived session IDs using Settings or a new dedicated store.
 
 **UX**: No visible change; state is read/written silently.
 
-**Where**: Settings.h (add get/set archived_sessions) or new ArchivedSessions singleton (similar to puffin).
+**Where**: Settings.h (add get/set archived_sessions) or new ArchivedSessions singleton (similar to reference).
 
 **Depends on**: Settings file I/O already working.
 
@@ -598,7 +598,7 @@ Click a child in the list to open it in a new tab.
 |-----|-----------|--------|--------|
 | Rename | `{"cmd":"rename","title":"…"}` | ✓ Confirmed in reference client docs (backend-asks.md §6) | Proceed |
 | Fork | `/btw` or similar | ? Assumed available; shape unknown | Confirm exact payload shape with the journal backend oncall or read Rust proto |
-| Archive | Per-viewer overlay via inbox_state API | ⚠ Route is gated on intern_oauth_token (not available to Puffin locally). Puffin uses local storage. | Start with local-only storage; backend sync is optional follow-up |
+| Archive | Per-viewer overlay via inbox_state API | ⚠ Route is gated on companion_oauth_token (not available to the reference app locally). The reference app uses local storage. | Start with local-only storage; backend sync is optional follow-up |
 | Pin | Same as Archive | ⚠ Same status | Start with local-only storage |
 | Mute | N/A (local-only) | — | — |
 | Sub-agent status | Status on projection or catalog join | ⚠ backend-asks.md (§3) says requires catalog join | Implement catalog join workaround (fetch child catalog rows) |

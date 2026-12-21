@@ -2,8 +2,8 @@
 # padding either side, from transcript_metrics.h's bubble_pad_y.
 # env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
 # Line spacing over 100% opens room BETWEEN the lines of a message -- yours
-# and the agent's -- never above the first (the reference's D123401189 /
-# D123401190). So at 130% a one-line bubble keeps its 100% height, a wrapped
+# and the agent's -- never above the first (the reference's D123456789 /
+# D123456789). So at 130% a one-line bubble keeps its 100% height, a wrapped
 # reply paragraph puts round(16 * 0.30) = 5px between its lines (each line
 # still 16 tall, 21 apart), the hard-broken lines of one paragraph open the
 # same 5px, and a two-line message of yours grows by exactly that one gap.
@@ -11,7 +11,7 @@
 # settings: {"window_width":1180,"window_height":949,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","line_spacing":130}
 require_thread t2
 wait_frames 16
-expect_text "Reconcile this cycle's Stars payouts against the ledger before the batch runs."
+expect_text "Reconcile this cycle's orchard harvest against the ledger before the batch runs."
 assert_ui user_bubble h=34
 assert_ui user_text h=20
 assert_ui_text "Reconciled 4,812 accounts. 4,810 match to the cent. Two don't:" y=250 h=16

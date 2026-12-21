@@ -26,7 +26,7 @@ namespace hanabi::status_mark {
 
 using Glyph = ecs::model::StatusGlyph;
 
-// The Faces set (Settings > Appearance > Icons; puffin_gaps.md D51). Which
+// The Faces set (Settings > Appearance > Icons; reference_gaps.md D51). Which
 // face a status wears, and whether it moves, is ui/face_marks.h. The motion
 // state is refreshed once a frame by whoever draws marks: the clock (frame dt,
 // so a scripted run is deterministic), Reduce Motion, and whether the app is
@@ -42,7 +42,7 @@ struct FaceMotion {
     bool windowVisible = true;
     // A face's clock jumps the gap to the frame that draws it (main.cpp):
     // faces animate on frames drawn for another reason and never wake the
-    // loop themselves (iss-47nf).
+    // loop themselves (iss-xxxx).
     unsigned long movedDraws = 0;   // every moving draw, for scripted checks
 };
 inline FaceMotion& faces_motion() {
@@ -70,7 +70,7 @@ inline void faces_advance(double dt) {
 }
 
 // A face's cells, `h` tall measured on the ROW box (faces::kRow*: room for
-// every frame, so nothing is cut; the reference's 8pt, D123162830 / iss-tgsx),
+// every frame, so nothing is cut; the reference's 8pt, D123456789 / iss-xxxx),
 // centred on (cx, cy).
 inline void draw_cells(const faces::Cell* cells, std::size_t n, float cx, float cy, float h,
                        theme::Color c) {
@@ -144,7 +144,7 @@ inline void draw_faces(const faces::Mark& m, float cx, float cy, float h, theme:
 }
 
 // A VIEWS-list face (chrome): Home and Pinned blink calmly in their face's
-// own box (D123182666); every other shelf face is still.
+// own box (D123456789); every other shelf face is still.
 inline void draw_shelf_face(faces::Face f, float cx, float cy, float h, theme::Color c) {
     FaceMotion& mo = faces_motion();
     if (const auto motion = faces::shelf_motion(f)) {
@@ -199,7 +199,7 @@ inline float size_for(status_glyph::Shape shape) {
 
 // An Faces face's frame height in a mark slot, on a row and a tab alike -- the
 // height of the ROW box, so the face itself is ~6.5pt and the box ~9.9pt wide,
-// inside the 10pt slot (the reference's Size.facesFace, D123162830 / iss-tgsx).
+// inside the 10pt slot (the reference's Size.facesFace, D123456789 / iss-xxxx).
 inline constexpr float kFaceH = 8.0f;
 
 // Where the mark's centre sits relative to the slot's own. The reference

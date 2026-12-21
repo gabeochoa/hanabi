@@ -14,8 +14,8 @@
 # describes in the other direction.
 #
 # The default thread is r9, and the choice is the whole point of the script.
-# r9 IS the reference's thread: `ref/02_thread.png` has Puffin's
-# `mock-outcome-2` open ("row 133 banyan diff gate"), and hanabi's r9 is that
+# r9 IS the reference's thread: `ref/02_thread.png` has the reference app's
+# `mock-outcome-2` open ("row 133 orchard diff gate"), and hanabi's r9 is that
 # fixture ported turn for turn -- same question, same reply, same fenced two
 # lines, same `failed` outcome (src/api/mock_client.h, feat/vis-fixture).
 #

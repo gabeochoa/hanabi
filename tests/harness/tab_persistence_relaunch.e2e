@@ -4,7 +4,7 @@
 require_thread t1
 require_thread t2
 expect_layout "row(tabs(t1,t4),tabs(t2))" 1
-expect_text "Tab: stickers broke — concluded, D113637134 on you, pinned"
+expect_text "Tab: stickers broke — concluded, D123456789 on you, pinned"
 key CMD+SHIFT+T
 wait_frames 40
 expect_layout "row(column(tabs(t1,t4),tabs(t3)),tabs(t2))" 0

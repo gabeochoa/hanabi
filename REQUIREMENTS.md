@@ -1,17 +1,17 @@
 # hanabi — Requirements & Status
 
-> Single source of truth for everything Gabe has asked for across the hanabi project,
+> Single source of truth for everything the owner has asked for across the hanabi project,
 > reconstructed from the git commit history (the most reliable record) + the in-repo
 > planning docs (`todo.md`, `docs/phased-plan.md`, `docs/decisions.md`, `afterhours_gaps.md`,
 > `README.md`) and the running scratch todo. Commit shas cited where identifiable.
 
 ## Overview
 
-hanabi is a small, fast **native macOS desktop client** for the Navi AI assistant —
+hanabi is a small, fast **native macOS desktop client** for the HTTP backend AI assistant —
 C++23 + the vendored **afterhours** ECS/immediate-mode UI library + **Sokol/Metal**,
 built with Make. It presents a single collapsible sidebar (smart views + folders),
 VS Code-style tabs, and a full transcript with an inline composer. It talks to the
-Navi REST/SSE API through an adapter seam: an **in-memory mock backend is the default**
+the HTTP backend REST/SSE API through an adapter seam: an **in-memory mock backend is the default**
 (zero config, deterministic), and a runtime-configured HTTP/SSE adapter drives it
 against the real backend behind env/config.
 
@@ -33,7 +33,7 @@ against the real backend behind env/config.
 ## Done (shipped)
 
 ### Build / Tooling
-- [x] Clean git history + pushed to new GitHub repo `gabeochoa/hanabi` (91d26bf, 5158102).
+- [x] Clean git history + pushed to new GitHub repo `example/hanabi` (91d26bf, 5158102).
 - [x] Make build; `run_tests.sh` harness + `make test/e2e/perf` targets + `tests/README` + perf baseline (60fdef9).
 - [x] Opt-in TLS build (`make HANABI_TLS=1`); HTTPS support (f9f7fa9).
 - [x] `make run` auto-enables TLS when OpenSSL present — one command to build+launch for https backends (a9cf608).
@@ -60,7 +60,7 @@ against the real backend behind env/config.
 
 ### Auth
 - [x] Phase AUTH — in-app device-code login (config-driven, mock-testable, opt-in): request code → approve in browser → poll → persist token (0600, git-ignored) (90bc180).
-- [x] Wire the REAL device-code flow to live navi-CLI endpoints (f872691).
+- [x] Wire the REAL device-code flow to live HTTP CLI endpoints (f872691).
   - (401-refresh is the one deferred AUTH item — see In progress.)
 
 ### Sidebar
@@ -90,7 +90,7 @@ against the real backend behind env/config.
 ### Transcript / Chat
 - [x] Sub-agent panel + distinct tool blocks + empty-thread state (4559dc0); SubAgent api type + mock data; nested sub-agents collapsed by default + hollow working-ring (a383e5d, 51ce51e).
 - [x] Conversation bubbles → bottom composer → green done glyph (8c44ecf).
-- [x] Doc-feed layout (navi-website style: author rows + prose, not bubbles) + capped ~720px centered reading column; short user prompt as compact right-aligned tinted bubble (859fd7e).
+- [x] Doc-feed layout (the HTTP backend-website style: author rows + prose, not bubbles) + capped ~720px centered reading column; short user prompt as compact right-aligned tinted bubble (859fd7e).
 - [x] Strip inline-markdown delimiters so bodies read cleanly (0c216d6).
 - [x] Collapse consecutive tool calls into an expandable pile ("N tool calls · …", default collapsed) (67ad62e).
 - [x] Fold very long messages (>40 wrapped lines) with "Show N more lines"; **fix text-height over-estimation** (recalibrated font metrics) (177c3d5).
@@ -99,7 +99,7 @@ against the real backend behind env/config.
 - [x] **Redact on-screen secrets** (JWTs, long opaque tokens) display-only + fix '(untitled)' header fallback (b5d30be).
 - [x] Text clip + bottom padding fix; intra-message line culling (render only on-screen text) (9d351c3, e12a97a).
 - [x] Clean user-bubble corners (roundness fix) (e12a97a).
-- [x] **Perf+polish transcript: virtualize + memoize the doc-feed — 145ms→16ms/frame; match Navi web chat density** (c088ebd, merge 142b549).
+- [x] **Perf+polish transcript: virtualize + memoize the doc-feed — 145ms→16ms/frame; match the web app chat density** (c088ebd, merge 142b549).
 - [x] Rich collapsible tool rows (chevron + wrench + mono cmd + count + run-duration + check) with nested per-node sub-rows; quiet "N sub-agents · verdict" rollup → chips; composer model selector + cost meter (part of chat overhaul c088ebd).
 - [x] Per-thread reply drafts keyed by session id (was a shared static leaking between threads) (c31fc04).
 - [x] Wire kickoff + reply/continue through the adapter seam (Phase SEND) (9a5019e).
@@ -157,7 +157,7 @@ against the real backend behind env/config.
 - [x] HTML design mock FIRST (collapsible sidebar, tabs, smart views, light/dark, spotlight + menu-bar) (a161058); split into per-phase reviewable variants A–F (7bc2998); blue-sky v2 explorations (33a4597, f4b7404); improved messages-view mock v1/v2 (4e8a57b, 70e562a).
 - [x] Confirmed + provisional design decisions from user Q&A (`docs/decisions.md`) (1d50e77, 19ff462).
 - [x] Phased build plan with per-phase screenshot-validation checklists + pixel spec metrics (a2d4db2, 81049d1).
-- [x] afterhours feasibility verdict (no upstream change needed; floatinghotel precedent) (87b4754, docs/afterhours-feasibility.md).
+- [x] afterhours feasibility verdict (no upstream change needed; a sibling app precedent) (87b4754, docs/afterhours-feasibility.md).
 - [x] Icon strategy doc; animation-capability assessment; api-parity doc; web-client roadmap (63b4c24, 33a4597, 5330b3b, 764d32d).
 - [x] `afterhours_gaps.md` — 26 numbered gaps + a maintainer-facing **WISHLIST** (A–H) of hand-rolled patterns that should be promoted upstream (0122fdc + ongoing).
 - [x] README kept current (interactive composer, live SSE, device-code login, menu-bar, starred persistence, status glyphs, native icons; env table + src layout) (fd56744).
@@ -175,7 +175,7 @@ against the real backend behind env/config.
 - [ ] **C. Archived → Views section** — DONE + pushed (160f481); unarchive-on-send already worked; **verify** on real backend.
 - [ ] "Still a ton more work to make it look more real" — ongoing chat polish (overlaps D + the earlier 100-defect critique).
 
-### Perf / jank (measured on Gabe's Mac)
+### Perf / jank (measured on the owner's Mac)
 - [ ] **T7 — kill the constant idle-frame cost** (~8.6ms EVERY frame, ~111fps, zero headroom). Root: afterhours rebuilds every widget + full-tree `solve_violations` + `render_cmds` every frame unconditionally; hanabi also rebuilds all rows + `distinct_folders()` sort per frame. Fix: dirty-flag skip-rebuild when nothing changed (the WISHLIST-B memo/dirty layer); cache `distinct_folders()`; avoid per-frame vector+sort/allocs in the sidebar. This is the remaining "as fast as possible / 120fps" ceiling. Do AFTER scrollbar + live-sse merge (owns main_pane + sidebar_system.h).
 - [ ] **Sidebar-close jank / fold relayout** — the fold itself is fine (~10ms); the jank is the zero-headroom idle cost tipping any added work into visible stutter (esp. on a 60Hz external display). Subsumed by T7.
 
@@ -187,7 +187,7 @@ against the real backend behind env/config.
 
 ### Other open UI items
 - [ ] **Layout-overflow warnings** — pixel-sizing flex children stopped the sidebar spam (1a97a55); watch for remaining NoWrap warnings elsewhere.
-- [ ] **AI blocked-summary / "waiting-on" from the API** — server-side attention summary per session (Gabe's idea; API request #2 sent). Wire into the Blocked view when it lands. Nice-to-have on top of folders/pagination.
+- [ ] **AI blocked-summary / "waiting-on" from the API** — server-side attention summary per session (the owner's idea; API request #2 sent). Wire into the Blocked view when it lands. Nice-to-have on top of folders/pagination.
 - [ ] **Tab rearranging** (reorder open tabs) — implied by the VS Code-tab model; not yet built (split-view is explicitly deferred).
 - [ ] Scroll-direction toggle: verify both toggle states with a real windowed feel-test (was verified by math unit check, not a live wheel) — mostly resolved by 9d351c3.
 - [ ] "Follow system" light/dark (auto-mirror macOS appearance) — token set + runtime swap exist; the OS-appearance probe is a TODO (afterhours gaps #1/#16; app-side .mm shim viable).
@@ -224,14 +224,14 @@ against the real backend behind env/config.
 - **26 numbered gaps** in `afterhours_gaps.md`, incl.: #6 headless capture can't supersample (hi-DPI); #11 no shimmer primitive; #13/#15 no alpha-blended rect/texture fills (`theme::over` workaround everywhere); #17 imm `text_input` ignores font-size/custom-bg; #18 no flex-grow (can't right-align a trailing element); #21 headless wait gates on list not transcript load; #22 styled label spans don't word-wrap (blocks inline markdown); #23 no list virtualization hook; #24 wrapped text ignores hard `\n` breaks; #25 `draw_rectangle_rounded` degenerate triangle for mixed corners; #26 no scrollbar widget.
 - **WISHLIST (A–H):** (A) a real `measure_text`/wrap API — the #1 papercut; (B) a per-frame memo/dirty/virtualization layer; (C) real alpha-blended fills; (D) wrapping styled text for inline markdown; (E) a tween + disclosure + shimmer animation kit; (F) an OS platform shim (appearance / natural-scroll / open-url / activate / dpi / menu-bar); (G) blessed headless-render + input-injection test harness; (H) flex-grow, a mono font tier, a sprite-atlas helper, `scroll_to`/`scroll_to_bottom`, and a readable hover state.
 
-### API features requested from the Navi maintainers
-Sent to session `47bc4cf8` (which can open a backend PR). Request #1:
+### API features requested from the HTTP backend maintainers
+Sent to session the API thread (which can open a backend PR). Request #1:
 1. per-session `workspaceId` on `/api/v1/sessions`,
 2. `?workspaceId=` filter honored,
 3. cursor (backward) pagination on sessions + messages,
 4. `attentionState` hint per session.
 
-Request #2 (Gabe's idea): an AI **"waiting-on" summary** + `attentionState` per session (server-side beats client heuristics for the Blocked view).
+Request #2 (the owner's idea): an AI **"waiting-on" summary** + `attentionState` per session (server-side beats client heuristics for the Blocked view).
 
 ### Live-verified API facts (2026-08-02, CLI Bearer token, `/api/v1`)
 - `/sessions?limit=N` + `hasMore`; 237 total; **offset ignored**.
@@ -244,7 +244,7 @@ Request #2 (Gabe's idea): an AI **"waiting-on" summary** + `attentionState` per 
 
 ## Open questions / waiting on external
 
-- [ ] **API PR par-msl/navi#4081 — MERGED by Gabe, waiting to deploy.** Delivers folder/pagination features. The adapter already parses `workspace`→`s.folder` + renders dynamic folders, so **real folders light up automatically on deploy — re-verify folders appear on the real backend after deploy.**
+- [ ] **API PR the HTTP API change — MERGED by the owner, waiting to deploy.** Delivers folder/pagination features. The adapter already parses `workspace`→`s.folder` + renders dynamic folders, so **real folders light up automatically on deploy — re-verify folders appear on the real backend after deploy.**
 - [ ] **AI "waiting-on" / `attentionState` summary API** (request #2) — watch for it alongside the #4081 deploy; wire into the Blocked view when it lands.
 - [ ] **Backward/cursor pagination** — until the backend adds it, "load older" is a full refetch of newest-N (A-item interim).
 - [ ] **AUTH 401-refresh** — the one deferred Phase AUTH item (auto token refresh on 401).

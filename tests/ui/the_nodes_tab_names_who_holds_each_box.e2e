@@ -14,11 +14,11 @@ click_ui node_popover_board
 wait_frames 12
 assert_ui nodes_pane hidden=false
 expect_text "COMPUTE"
-expect_text "devvm48270"
-expect_text "od-7f3a"
+expect_text "linux-box"
+expect_text "box-7f3a"
 expect_text "NOT ON THE ROSTER"
-expect_text "devvm-aspen"
-expect_text "boulder-mac"
+expect_text "linux-box"
+expect_text "shared-mac"
 expect_text "Read at"
 assert_ui nodes_refresh hidden=false
 assert_ui nodes_scope hidden=false

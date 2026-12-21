@@ -5,7 +5,7 @@
 // (ChartSpec.swift / ChartSpecLayout, which follow the web app's
 // chartSpec.ts): a value of the wrong type is refused with a reason rather
 // than coerced, and the reason is what the transcript shows above the fence's
-// source when it does not draw (D123317236, iss-exwb).
+// source when it does not draw (D123456789, iss-xxxx).
 //
 // Spec shape:
 //   {"type": "bar" | "line",

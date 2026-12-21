@@ -10,7 +10,7 @@ processes the machine is asked to run at once, and how much machinery
 sits between them.
 
 The bash runner this replaces spent most of the suite outside the app.
-Measured on Aspen (docs/perf/TEST_SPEED.md), 663 scripts took 539 s,
+Measured on the laptop (docs/perf/TEST_SPEED.md), 663 scripts took 539 s,
 of which 164 s was the test binary and 373 s was the gaps between
 scripts. The gap was process startup repeated: a Python supervisor
 per script, then classify_record.py five more times to read five

@@ -11,5 +11,5 @@
 require_thread t2
 wait_frames 30
 expect_text "needs a decision before it can go on"
-expect_text "auto-stars"
+expect_text "auto-thinning"
 expect_text "Messages searched in"

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""iss-huok: every Hanabi setting must appear in the Settings page -- or be
+"""iss-xxxx: every Hanabi setting must appear in the Settings page -- or be
 classified, explicitly, as something else.
 
-The standing rule (Gabe, 2026-09-04): a preference the reader cannot see,
+The standing rule (the owner, 2026-09-04): a preference the reader cannot see,
 cannot find, and can only undo with a terminal command is not a setting --
 it is a trap. The proof case was `restoreManyAnswer`, a
 "don't ask again" answer with no way back. Hanabi's proof case already has

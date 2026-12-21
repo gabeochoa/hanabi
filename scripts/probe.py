@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read exact geometry and colour off a Puffin screenshot.
+"""Read exact geometry and colour off a the reference app screenshot.
 
 Guessing at a design from a picture is how you end up 6px out everywhere. This
 prints the numbers instead: where the vertical edges are, where the horizontal

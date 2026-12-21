@@ -7,8 +7,8 @@ expect_text "Plan cancelled"
 click_ui composer_plan
 wait_frames 8
 expect_text "GOAL  ·  BLOCKED"
-expect_text "Waiting for the payout owner to resolve the mismatch"
-expect_text "Load the payout ledger  · complete"
+expect_text "Waiting for the harvest owner to resolve the mismatch"
+expect_text "Load the harvest ledger  · complete"
 expect_text "Release the batch  · cancelled"
 
 key ESCAPE

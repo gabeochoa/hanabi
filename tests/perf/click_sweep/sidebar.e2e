@@ -1,5 +1,5 @@
 # The sidebar at the measured catalog's scale: the filter and Saved views
-# buttons Gabe reported, every panel, the filter popover's own controls,
+# buttons the owner reported, every panel, the filter popover's own controls,
 # collapse and expand, and search. scripts/click_sweep_gate.py owns the
 # fixture; this file only clicks and asserts each click landed.
 

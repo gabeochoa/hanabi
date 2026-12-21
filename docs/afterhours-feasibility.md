@@ -4,7 +4,7 @@
 
 The current vendored afterhours immediate-mode UI already exposes every primitive
 needed for (1) a collapsible sidebar, (2) VS Code–style closable content tabs, and
-(3) draggable split panes. A sibling app (`floatinghotel`) already ships all three,
+(3) draggable split panes. A sibling app (`a sibling app`) already ships all three,
 built purely in its own ECS systems against this same library. Cite-backed details
 below.
 
@@ -39,11 +39,11 @@ Sizing (`vendor/afterhours/src/plugins/ui/component_config.h`, `layout_types.h`)
   preserving pre-order within a layer). Used for tab strips over content and for
   modal/dialog layers.
 - `modal` plugin (`plugins/modal.h`) and `text_input` (`plugins/ui/text_input/`)
-  are both vendored and in use by floatinghotel.
+  are both vendored and in use by a sibling app.
 
-## Proof by precedent — floatinghotel (READ-ONLY reference)
+## Proof by precedent — a sibling app (READ-ONLY reference)
 
-Located at `/Users/gabeochoa/projects/floatinghotel/`. It targets the same
+Located at `~/projects/a sibling app/`. It targets the same
 afterhours and already implements everything hanabi wants, in app code:
 
 ### Tabs — `src/ecs/tab_bar_system.h` (`TabBarSystem`)
@@ -83,7 +83,7 @@ afterhours and already implements everything hanabi wants, in app code:
 - `split_panel(ctx, parent, id, cfg, totalW, totalH)` returns
   `{firstPane, secondPane, splitPosition}`; `draggable_divider(...)` returns the
   drag delta. The caller persists `splitPosition` across frames. This is a
-  self-contained app-code helper — no library primitive needed. floatinghotel also
+  self-contained app-code helper — no library primitive needed. a sibling app also
   splits main content vs command-log via `layout.commandLogVisible` +
   `commandLogHeight` in `LayoutUpdateSystem`.
 
@@ -91,20 +91,20 @@ afterhours and already implements everything hanabi wants, in app code:
 
 - **Collapsible sidebar — YES, trivially.** Width is a per-frame value; toggling is
   a bool that either early-returns (hidden) or picks small-vs-full width and
-  icon-vs-full children. Animation = tween the value with `dt` (floatinghotel does
+  icon-vs-full children. Animation = tween the value with `dt` (a sibling app does
   exactly this). No upstream need.
 - **Tabbed panels — YES.** Either use afterhours' built-in `tab_container()` for a
-  simple strip, or floatinghotel's entity-per-tab model for closable/reorderable/
+  simple strip, or a sibling app's entity-per-tab model for closable/reorderable/
   per-tab-state tabs. Switching the visible panel is conditional immediate-mode
   creation keyed on active-tab state (`ActiveTab` marker or a `size_t active_tab`).
   Close = mark the tab entity `cleanup`. No upstream need.
 - **Split view — YES.** A draggable divider `div` (`HasDragListener`) writing a
   split ratio/position into a layout component, with two panes sized from it. Copy
-  floatinghotel's `split_panel` helper. No upstream need.
+  a sibling app's `split_panel` helper. No upstream need.
 
 ## Known afterhours gaps (from the ecosystem, none blocking)
 
-`~/p/wm_afterhours/AFTERHOURS_GAPS.md` catalogs real issues found in this library.
+`~/p/a sibling project/AFTERHOURS_GAPS.md` catalogs real issues found in this library.
 The only tab-related one — `tab_container` tab strip rendering outside an
 absolutely-positioned parent — is already **FIXED** upstream (absolute_pos_x/y in
 component_init/autolayout). The rest are cosmetic (focus-ring verification, dropdown
@@ -113,7 +113,7 @@ for our three features.
 
 ## Recommended architecture for hanabi
 
-Mirror floatinghotel's ECS shape (hanabi already follows the same layout/systems
+Mirror a sibling app's ECS shape (hanabi already follows the same layout/systems
 pattern in `src/ecs/`):
 
 - **Components** (`src/ecs/components.h`):
@@ -136,7 +136,7 @@ pattern in `src/ecs/`):
     toggle button flips `sidebarCollapsed`.
   - `TranscriptSystem` (already exists): unchanged except it reads the active tab's
     thread instead of a single `openSession`.
-  - Later: a `split_panel` helper (copy floatinghotel's) if a second transcript
+  - Later: a `split_panel` helper (copy a sibling app's) if a second transcript
     pane is wanted.
 - **Interaction:** all click handling stays inline (`if (button(...)) mutate
   state;`). No new event/plumbing layer.

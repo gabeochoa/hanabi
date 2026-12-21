@@ -33,15 +33,15 @@ static const api::AskQuestion* find_q(const std::vector<AskQuestion>& qs,
 static void test_shapes() {
     std::printf("schema shapes\n");
     const std::string one_of = R"({"properties":{"auth":{"title":"Auth method",
-        "oneOf":[{"const":"OAuth","title":"OAuth"},{"const":"CAT"}]}}})";
+        "oneOf":[{"const":"OAuth","title":"OAuth"},{"const":"token"}]}}})";
     auto qs = el::parse_schema(one_of, {});
     CHECK(qs.size() == 1);
     CHECK(qs[0].key == "auth");
     CHECK(qs[0].prompt == "Auth method");
     CHECK(qs[0].control == AskControl::Single);
     CHECK(qs[0].options.size() == 2);
-    CHECK(qs[0].options[1].value == "CAT");
-    CHECK(qs[0].options[1].label == "CAT");
+    CHECK(qs[0].options[1].value == "token");
+    CHECK(qs[0].options[1].label == "token");
 
     const std::string items_any_of = R"({"properties":{"areas":{
         "items":{"anyOf":[{"const":"A"},{"const":"B"}]}}}})";
@@ -150,7 +150,7 @@ static void test_companion_and_files() {
 static void test_content() {
     std::printf("answer content\n");
     const std::string schema = R"({"properties":{
-        "q1":{"oneOf":[{"const":"OAuth"},{"const":"CAT"}]},
+        "q1":{"oneOf":[{"const":"OAuth"},{"const":"token"}]},
         "q1_other":{"type":"string"},
         "q2":{"type":"array","items":{"anyOf":[{"const":"A"},{"const":"B"}]}},
         "q3":{"type":"string"},
@@ -331,8 +331,8 @@ static void test_settlement() {
         "pending":{"message":"still asking"}}})";
     CHECK(!el::fold_child_ask_retracted(still_pending, "kid", 4));
 
-    CHECK(el::answered_summary(R"({"q1":"CAT","q2":["A","B"]})") ==
-          "q1: CAT  ·  q2: A, B");
+    CHECK(el::answered_summary(R"({"q1":"token","q2":["A","B"]})") ==
+          "q1: token  ·  q2: A, B");
     CHECK(el::answered_summary("").empty());
     CHECK(el::answered_summary("{}").empty());
 

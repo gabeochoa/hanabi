@@ -90,7 +90,7 @@ int main() {
     CHECK(rewritten("so $x \\to y$ holds", inRoboto) == "so $x \\to y$ holds");
     CHECK(rewritten("so $x \\le y$ holds", inRoboto) == "so *x ≤ y* holds");
 
-    // Display math (iss-heop, the reference 2026-10-14): $$...$$ and
+    // Display math (iss-xxxx, the reference 2026-10-14): $$...$$ and
     // \[...\] blocks are found whole, typeset, and never left as raw
     // dollar signs; unsupported source is preserved without delimiters.
     {

@@ -6,7 +6,7 @@
 # `expect_no_text` can reach a decision at all. That fix must NOT turn the
 # assertion into a no-op: text that IS on screen must still fail it. Line 19
 # is the paired positive (absent text advances, cleanly); line 20 asserts the
-# absence of a sidebar title that is drawn (kicker-tick; the carved
+# absence of a sidebar title that is drawn (scheduler-tick; the carved
 # list puts SKU backfill below the fold now, so it proved nothing) --
 # it must fail with "IS visible",
 # not with a timeout and not at startup.
@@ -17,4 +17,4 @@ wait_frames 10
 native_mode on
 wait_frames 6
 expect_no_text "this text is on no screen"
-expect_no_text "kicker-tick"
+expect_no_text "scheduler-tick"

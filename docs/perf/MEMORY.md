@@ -35,7 +35,7 @@ number is the process. It is not the catalog and it is not the tab, and it
 moves when anything ahead of it changes, so an optimisation cannot be judged
 against it.
 
-Ported from Puffin's `Tests/MemoryAttributionTests.swift`, whose opening
+Ported from the reference app's `Tests/MemoryAttributionTests.swift`, whose opening
 comment is the same complaint arrived at independently in a Swift app: *"This
 walks the ladder in a process of its own and prints the delta at each rung,
 which is the only form of the number an optimisation can be judged against."*

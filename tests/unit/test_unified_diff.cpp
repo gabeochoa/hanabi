@@ -35,7 +35,7 @@ int main() {
     CHECK(q.ok && q.files.size() == 2);
     CHECK(q.title() == "2 files");
     CHECK(q.files[1].title() == "new.txt");
-    CHECK(q.lines[0].kind == ud::Kind::Meta);
+    CHECK(q.lines[0].kind == ud::Kind::Marker);
     CHECK(q.additions == 2 && q.deletions == 1);
 
     const std::string plain = "fn a() {}\nlet x = 1;\n";

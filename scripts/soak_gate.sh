@@ -13,7 +13,7 @@
 #
 # ---------------------------------------------------------------------------
 # WHERE THE THRESHOLDS COME FROM  (re-measured 2026-08-25 on this branch,
-# gabeochoa-mac-GRQ7Y259H4 — a shared box; the three batches below were taken
+# the laptop — a shared box; the three batches below were taken
 # at load averages ~8, ~11 and ~27, deliberately, because a gate that only
 # holds on a quiet machine is a gate that gets disabled)
 #

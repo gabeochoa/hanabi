@@ -1,5 +1,5 @@
 # A refused archive write puts the thread back where it was (the reference's
-# D123030851: a failed write restores the prior value) and says so -- not a
+# D123456789: a failed write restores the prior value) and says so -- not a
 # local archive the server never took.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}

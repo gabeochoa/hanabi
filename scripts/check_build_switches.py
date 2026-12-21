@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """scripts/check_build_switches.py -- the build switches stay what they are.
 
-Issues iss-jcjp: Hanabi's compile-time defines were audited (2026-09-09) into
+Issues iss-xxxx: Hanabi's compile-time defines were audited (2026-09-09) into
 two kinds, and this keeps them that way.
 
   PRODUCT INVARIANTS (src/build_config.h, force-included into every app TU):

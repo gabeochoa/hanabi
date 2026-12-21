@@ -17,7 +17,7 @@ click_ui tab_menu_snooze_tomorrow_8am
 wait_frames 12
 assert_ui tab_t9 hidden=false
 expect_open t2
-expect_text "kicker-tick"
+expect_text "scheduler-tick"
 right_click_ui tab_t9
 wait_frames 8
 expect_text "Snoozed until tomorrow, 8:00 AM"

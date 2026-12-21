@@ -8,7 +8,7 @@
 # of the transcript cost 1,559 structural diff pixels. Moved and recoloured
 # together it costs 64.
 #
-# The colour is Puffin's own: `TranscriptView.runSeparator` fills its
+# The colour is the reference app's own: `TranscriptView.runSeparator` fills its
 # rules with `Color(mutedText).opacity(0.25)`, which over the window ground
 # resolves to about (53,53,65). The reference's rule peaks at (48,48,62) spread
 # across three rows by the 2x downsample -- summed over the ground those three

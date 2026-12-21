@@ -232,7 +232,7 @@ inline bool focus_audit() {
 // scaling cascade, the way a browser's Ctrl+/- does — so a 2360x1898 render at
 // 2.0 lays out the SAME UI at twice the size rather than a thin sidebar in a
 // big canvas. It exists for the visual-parity harness: the frozen references
-// are Puffin captured at 2x on a retina panel and downsampled to 1x, so a 1x
+// are the reference app captured at 2x on a retina panel and downsampled to 1x, so a 1x
 // hanabi capture is scored against 2x-downsampled glyphs and the metric has an
 // 8-12% floor in every text region that no design change can reach
 // (docs/visual-parity/REFERENCE.md, "The score has a FLOOR").

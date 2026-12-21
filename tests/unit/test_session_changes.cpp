@@ -61,12 +61,12 @@ static void test_only_applied_edits_and_writes_count() {
 
 static void test_one_file_per_node_and_path_newest_first() {
     std::vector<ch::Call> calls{
-        edit("a.txt", "1", "2", true, "aspen"), edit("b.txt", "1", "2"),
-        edit("a.txt", "2", "3", true, "aspen"), edit("a.txt", "1", "2", true, "boulder")};
+        edit("a.txt", "1", "2", true, "laptop"), edit("b.txt", "1", "2"),
+        edit("a.txt", "2", "3", true, "laptop"), edit("a.txt", "1", "2", true, "shared-mac")};
     const auto files = ch::fold(calls);
     CHECK(files.size() == 3);
-    CHECK(files[0].key == "boulder:a.txt");
-    CHECK(files[1].key == "aspen:a.txt" && files[1].edits.size() == 2);
+    CHECK(files[0].key == "shared-mac:a.txt");
+    CHECK(files[1].key == "laptop:a.txt" && files[1].edits.size() == 2);
     CHECK(files[2].key == "b.txt");
 }
 

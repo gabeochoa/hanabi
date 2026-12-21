@@ -1,16 +1,16 @@
 # Hanabi — TODO
 
-Native macOS Navi client: C++23 + afterhours (ECS/UI) + Sokol/Metal, Make build,
-mock backend default (real behind config/env, never hardcoded). Repo: gabeochoa/hanabi.
+Native macOS the HTTP backend client: C++23 + afterhours (ECS/UI) + Sokol/Metal, Make build,
+mock backend default (real behind config/env, never hardcoded). Repo: example/hanabi.
 
-This file is the SOURCE OF TRUTH for everything Gabe has asked for. Grouped by
+This file is the SOURCE OF TRUTH for everything the owner has asked for. Grouped by
 status. Dev-in-mock, `make test` + `make test-real` before every push, one
 repo-mutator per file (parallel agents in isolated worktrees, parent merges gated).
 
 ---
 
 ## HARD CONSTRAINTS (never violate)
-- [x] Clean git history, pushed to gabeochoa/hanabi (private).
+- [x] Clean git history, pushed to example/hanabi (private).
 - [x] NO parent-company mentions anywhere in the repo.
 - [x] Real API never hardcoded — generic HTTP/SSE adapter behind the mock interface; mock is zero-config default.
 - [x] NEVER edit vendor/afterhours — log gaps to afterhours_gaps.md instead.
@@ -21,8 +21,8 @@ repo-mutator per file (parallel agents in isolated worktrees, parent merges gate
 ## afterhours pin: cc889090 (2026-12-19)
 - [x] Bump `vendor/afterhours` d1d7f0ec → cc889090 and migrate Hanabi: upstream owns macOS window sizing and same-step live-resize drawing, grapheme breaking, default edit chords (Hanabi claims the verbs it routes itself), visible-centre clicks, clip-honouring visible text, and ambiguous-lookup refusal. Unit and UI suites match or beat the recorded baseline; the allocation gate is knowingly much redder (gaps #613 + #622, both inside per-frame library systems), and the windowed resize gate needs a new negative control (#626).
 
-## OPEN — issue backlog from gabeochoa/hanabi (lead lane, 2026-10-05)
-The working list, derived from the issues converted into the `gabeochoa/hanabi`
+## OPEN — issue backlog from example/hanabi (lead lane, 2026-10-05)
+The working list, derived from the issues converted into the `example/hanabi`
 namespace on 2026-10-05 (every issue of the reference app's namespace, open and
 closed, with a source line naming the original). Issue ids below are the
 SOURCE ids; each converted issue names its source in its description and
@@ -35,81 +35,81 @@ One local commit per item; GitHub push stays with the owner.
 Status words: TODO, DOING, DONE (commit), VERIFIED (already in Hanabi; the
 evidence is named), GATED (waits on the owner).
 
-In gabeochoa/hanabi the top ten are iss-na8p, iss-zdk0, iss-6eo6, iss-8k49,
-iss-y7w7, iss-acwr, iss-3vkn, iss-pb52, iss-ai4w, iss-38gg (in order).
+In example/hanabi the top ten are iss-xxxx, iss-xxxx, iss-xxxx, iss-xxxx,
+iss-xxxx, iss-xxxx, iss-xxxx, iss-xxxx, iss-xxxx, iss-xxxx (in order).
 
 ### Parity gaps, in order
 
 | # | Item | Source issue | Status |
 |---|---|---|---|
-| 1 | Name a thread as you create it: an optional "Thread name" field on the New Thread page; blank keeps the usual naming | iss-2guz | DONE (b9a6e3c) |
-| 2 | An archived thread that is pinged and starts working unarchives itself | iss-vzgj | DONE (02ccc4e) |
-| 3 | Signed out, in words: the list says this Mac is not signed in and offers Try again, never an HTTP code; a failed list is no longer "all caught up" | iss-qu8m | DONE (cdc7bde) |
-| 4 | The first keystroke after a thread switch lands in the NEW thread's composer (guard + test) | iss-zueu | VERIFIED (already right: keystrokes before the caret ride typedSeed to the pane they were typed at; pinned by `typing_right_after_a_thread_switch_lands_in_the_new_thread.e2e`) |
-| 5 | A redeploy close redials at once instead of waiting out the reconnect backoff (the rest of iss-0wjy) | iss-0wjy | GATED (the journal backend client holds no live connection to redial -- it polls; the issue parks the rest on the owner's call on a live subscription) |
-| 6 | Select text in the transcript and add it to the chat: fenced when it is code, quoted when it is prose | iss-tlnb | DONE (f1ad7c8) |
-| 7 | The Companion's task panel shows who and what a task is connected to: owner and creator with handles, tags, subscribers, and a Related page (linked diffs, depends on, blocks, subtasks, parent) | iss-pv24 | DONE (0821e65) |
-| 8 | Inline HTML widgets in the transcript: decide the safe subset Hanabi can draw, then draw it | iss-h6g6 | DONE to the reference's line (it answered this with the journal backend Elements, not HTML, and draws a std/Table's cells and every other element's text projection; Hanabi now does the same, item 10) |
-| 9 | The rows under the cursor hold still while the list updates: the main list already did (faac24f); the sub-agent list now does too | iss-mdk3 | DONE (61bcb4b) |
-| 10 | A std/Table element shows its rows, not the server's one-line summary | iss-nooi | DONE (5b20058) |
+| 1 | Name a thread as you create it: an optional "Thread name" field on the New Thread page; blank keeps the usual naming | iss-xxxx | DONE (b9a6e3c) |
+| 2 | An archived thread that is pinged and starts working unarchives itself | iss-xxxx | DONE (02ccc4e) |
+| 3 | Signed out, in words: the list says this Mac is not signed in and offers Try again, never an HTTP code; a failed list is no longer "all caught up" | iss-xxxx | DONE (cdc7bde) |
+| 4 | The first keystroke after a thread switch lands in the NEW thread's composer (guard + test) | iss-xxxx | VERIFIED (already right: keystrokes before the caret ride typedSeed to the pane they were typed at; pinned by `typing_right_after_a_thread_switch_lands_in_the_new_thread.e2e`) |
+| 5 | A redeploy close redials at once instead of waiting out the reconnect backoff (the rest of iss-xxxx) | iss-xxxx | GATED (the journal backend client holds no live connection to redial -- it polls; the issue parks the rest on the owner's call on a live subscription) |
+| 6 | Select text in the transcript and add it to the chat: fenced when it is code, quoted when it is prose | iss-xxxx | DONE (f1ad7c8) |
+| 7 | The Companion's task panel shows who and what a task is connected to: owner and creator with handles, tags, subscribers, and a Related page (linked diffs, depends on, blocks, subtasks, parent) | iss-xxxx | DONE (0821e65) |
+| 8 | Inline HTML widgets in the transcript: decide the safe subset Hanabi can draw, then draw it | iss-xxxx | DONE to the reference's line (it answered this with the journal backend Elements, not HTML, and draws a std/Table's cells and every other element's text projection; Hanabi now does the same, item 10) |
+| 9 | The rows under the cursor hold still while the list updates: the main list already did (faac24f); the sub-agent list now does too | iss-xxxx | DONE (61bcb4b) |
+| 10 | A std/Table element shows its rows, not the server's one-line summary | iss-xxxx | DONE (5b20058) |
 
 ### From the reference's work since its 0.8.9 cut (weekly feed, 2026-10-05)
 
 | Item | Source | Status |
 |---|---|---|
-| The next New Conversation opens blank after one is sent with an attached file | D123311832 | VERIFIED (pinned by `the_next_new_conversation_opens_blank_after_a_send_with_a_file.e2e`) |
+| The next New Conversation opens blank after one is sent with an attached file | D123456789 | VERIFIED (pinned by `the_next_new_conversation_opens_blank_after_a_send_with_a_file.e2e`) |
 | Typing right after a thread switch reaches the new thread | aa53ed52 | VERIFIED (item 4) |
-| Keys typed across two quick thread switches follow the latest one, and leak into no third thread | D123033289 | VERIFIED (the item-4 fixture gains the case) |
-| A long code line wraps between tokens, never mid-identifier; Copy copies the line as written | D123368715 | DONE |
-| The chat column grows with its pane: Transcript width gains Fit to pane, the new default | D122632847 | DONE |
-| Messages keep to an 80% lane, tool calls and thinking to 75% | D122693862 | DONE |
-| A thread archived on the web (or before launch) leaves Recents | D123051693 / D123155869 | VERIFIED (archived-ness reads the row's own server stamp on every list apply and from the cache; `thread_model.h is_archived`) |
-| A paragraph under a list gets a paragraph's gap | D122984730 | VERIFIED (`ui/md_list_gap.h`) |
-| A markdown image draws as a picture (a file on this Mac) or a chip that says where to see it (the web app, CodeHub) -- never the raw `![alt](...)` text; list items too | iss-g07i / D122946722 | DONE (fetching web-app bytes behind intern auth stays out: the reference's own fetch mostly fails there and draws the same chip) |
-| Run details (usage, cache, calls, cost) behind a Debug setting, off by default | D122961363 | VERIFIED (Hanabi draws no run-detail block) |
-| A new thread compacts at the boundary the person set on the web (synced `autocompactPct`), kept for the next launch | D122911567 (iss-ltvd) | DONE (Hanabi has no app-level boundary setting of its own, so with none set on the web the harness's rule still applies, as before) |
-| A session shortcode link (`<web app>/HNB<n>`) opens the thread it names, not the browser | iss-8a2f | DONE |
+| Keys typed across two quick thread switches follow the latest one, and leak into no third thread | D123456789 | VERIFIED (the item-4 fixture gains the case) |
+| A long code line wraps between tokens, never mid-identifier; Copy copies the line as written | D123456789 | DONE |
+| The chat column grows with its pane: Transcript width gains Fit to pane, the new default | D123456789 | DONE |
+| Messages keep to an 80% lane, tool calls and thinking to 75% | D123456789 | DONE |
+| A thread archived on the web (or before launch) leaves Recents | D123456789 / D123456789 | VERIFIED (archived-ness reads the row's own server stamp on every list apply and from the cache; `thread_model.h is_archived`) |
+| A paragraph under a list gets a paragraph's gap | D123456789 | VERIFIED (`ui/md_list_gap.h`) |
+| A markdown image draws as a picture (a file on this Mac) or a chip that says where to see it (the web app, the code browser) -- never the raw `![alt](...)` text; list items too | iss-xxxx / D123456789 | DONE (fetching web-app bytes behind companion auth stays out: the reference's own fetch mostly fails there and draws the same chip) |
+| Run details (usage, cache, calls, cost) behind a Debug setting, off by default | D123456789 | VERIFIED (Hanabi draws no run-detail block) |
+| A new thread compacts at the boundary the person set on the web (synced `autocompactPct`), kept for the next launch | D123456789 (iss-xxxx) | DONE (Hanabi has no app-level boundary setting of its own, so with none set on the web the harness's rule still applies, as before) |
+| A session shortcode link (`<web app>/HNB<n>`) opens the thread it names, not the browser | iss-xxxx | DONE |
 | Find never counts text inside a markdown image line (it is drawn as a picture or chip); the lines after it keep their band | follow-up to 338914d | DONE |
-| New Conversation as a card over the whole window, with a scrim (Walker) | D123070383 | NEEDS A CALL (large: Hanabi deliberately replaced its modal sheet with the in-pane New Thread surface, `ecs/new_thread.h`; the reference has now gone the other way) |
-| The narrowest composer strip shows the model's vendor logo | D122735871 / D122947969 | TODO (needs the vendor logo files rasterized; Hanabi draws no SVG) |
+| New Conversation as a card over the whole window, with a scrim (Walker) | D123456789 | NEEDS A CALL (large: Hanabi deliberately replaced its modal sheet with the in-pane New Thread surface, `ecs/new_thread.h`; the reference has now gone the other way) |
+| The narrowest composer strip shows the model's vendor logo | D123456789 / D123456789 | TODO (needs the vendor logo files rasterized; Hanabi draws no SVG) |
 | Typing with the keyboard on a sidebar row (nothing typed into yet) after a click: the reference sends it to the composer only for a TAB click (verified in Hanabi); a sidebar-row click keeps the keyboard on the list | aa53ed52 | NOTE (not a gap as the reference defines it) |
 | The New Chat thread name types like the message box | 6fa7eddf | DONE (b9a6e3c: the field is the app's standard text field) |
-| Transcript pictures held at the size they are drawn | D123324882 | VERIFIED (`ui/decode_to_fit.h` decodes to the display box) |
-| A markdown table honours its separator row's column alignment | iss-gkph (a held proposal there) | DONE |
-| Diff links open in the browser by default; "Open diffs in Hanabi" (Settings > General, default off) opens them in the Companion; tasks still open in the Companion | iss-exuw (the owner's 2026-09-24 ruling; the reference's NativeDiffPreference) | DONE |
+| Transcript pictures held at the size they are drawn | D123456789 | VERIFIED (`ui/decode_to_fit.h` decodes to the display box) |
+| A markdown table honours its separator row's column alignment | iss-xxxx (a held proposal there) | DONE |
+| Diff links open in the browser by default; "Open diffs in Hanabi" (Settings > General, default off) opens them in the Companion; tasks still open in the Companion | iss-xxxx (the owner's 2026-09-24 ruling; the reference's NativeDiffPreference) | DONE |
 
 ### From the reference's work 2026-10-04 19:10 -> 2026-10-06 21:00 ET (weekly feed 2026-W41)
 
 Enumerated from the reference's landed commits on master (200 commits, back to
 the 2026-10-05 feed's window; 113 not tests/snapshots), deduped against the
-section above. Issues are filed in gabeochoa/manager, tagged hanabi.
+section above. Issues are filed in example/manager, tagged hanabi.
 
 | Item | Source | Issue | Status |
 |---|---|---|---|
-| Automation-born threads stay off the sidebar list unless pinned; reserved machine-run names (`machine_run_<32 hex>`, `Automation run <n>`) count as automation whatever the origin; List options > Automations · N brings them back | D123743261 (+ the 0.8.6 cut) | iss-tp4t | DONE |
-| /goal and /plan on the slash menu; Return sends them as ordinary text (live thread or a new thread's first input) | D123649564 | iss-3n69 | DONE |
-| Group by Origin: one section per origin term (chat, cli, metamate, web...) | D122502051 | iss-xk2o | DONE |
-| A std/Table nested in a Card draws its rows in place of its summary line | D123313992 | iss-kxc4 | DONE |
-| Line spacing runs 100-200%; a stored value under 100% reads 100%; the extra room goes between lines, not above the first | D123401186-90 | iss-riry | DONE (208e102) |
-| A message's time and verbs sit under its words, above its link cards | D123322904 | iss-tbwp | VERIFIED (the verbs row is an overlay on the text bubble, `message_actions`; link cards draw after the bubble); issue closed |
-| The command picker hides sub-agents unless the sidebar shows them (or one is an open tab) | D123317198 | iss-2lvo | DONE (7a9191d) |
-| The collapsed sidebar: a dot per Home session, hover card with the last message sent, scroll with edge arrows | D122996655-66 | iss-9vy8 | DONE (701fc9b; the card quotes the cached transcript, no server read) |
-| A transcript picture opens in the in-app viewer | D123319957 | iss-u4t7 | DONE (a994c2b) |
-| An inline image that scrolls away mid-load keeps its loading chip | D123319242 | iss-9s10 | N/A (Hanabi decodes pictures from disk synchronously and never fetches one; no mid-load state) |
-| A click on an artifact row with its hover preview up opens the Companion | D123345757 | iss-wxqg | N/A (artifact rows have no hover preview) |
-| A docked Companion stays docked when a new artifact opens | D123331079 | iss-koaz | N/A (the Companion has no docked/floating modes) |
-| A chart fence draws as a chart | D123317236 | iss-exwb | DONE (c067b97) |
-| Pixelcloud pictures draw, or say where to see them | D123327745 | iss-g05s | DONE (a994c2b: the chip says Pixelcloud; Hanabi fetches no picture bytes, so it is a chip, never an HTTP code) |
-| Settings > Chat Behavior: return-position help under its switch; one row per minimap mark switch | D123350952, D123350899 | iss-dvhg | N/A (no help line to move; the marks are one evenly divided five-button row) |
-| handoff / hook_delay_notice inputs, context commands, every origin name parse as real arms | D123323994 | iss-0yfj | DONE (c8994fb delivery labels; b324d60 origin names; Hanabi draws no context-entry rows) |
-| Sidebar search row glyphs carry accessibility names | D123315532 | iss-xm2v | DONE (7a9191d: Clear search; List options already named; no pop-out glyph in Hanabi) |
-| Catalog counts read a repeated id once | D123317171 | iss-zxuf | VERIFIED (replace_sessions keeps one row per id; no Dock badge) |
-| Settings search finds theme, typeface and shortcut controls | D123370242 | -- | VERIFIED (ui/settings_catalog.h rows) |
-| node__connect / node__copy rows are named | D123346605 | -- | VERIFIED (api::tools::display_name spells "node connect" / "node copy") |
-| An archived-on-the-web thread leaves Recents after a relaunch | D123539502 | -- | VERIFIED (previous feed) |
-| Pinging an archived thread unarchives it | D123311128 | -- | DONE earlier (02ccc4e, iss-vzgj) |
-| Push-to-talk transcript stays in the active composer | D121295166 | -- | N/A (no voice input) |
-| A relaunch after a managed update reopens no closed window | D123355431 | -- | N/A (no managed updates) |
+| Automation-born threads stay off the sidebar list unless pinned; reserved machine-run names (`machine_run_<32 hex>`, `Automation run <n>`) count as automation whatever the origin; List options > Automations · N brings them back | D123456789 (+ the 0.8.6 cut) | iss-xxxx | DONE |
+| /goal and /plan on the slash menu; Return sends them as ordinary text (live thread or a new thread's first input) | D123456789 | iss-xxxx | DONE |
+| Group by Origin: one section per origin term (chat, cli, the server, web...) | D123456789 | iss-xxxx | DONE |
+| A std/Table nested in a Card draws its rows in place of its summary line | D123456789 | iss-xxxx | DONE |
+| Line spacing runs 100-200%; a stored value under 100% reads 100%; the extra room goes between lines, not above the first | D123456789-90 | iss-xxxx | DONE (208e102) |
+| A message's time and verbs sit under its words, above its link cards | D123456789 | iss-xxxx | VERIFIED (the verbs row is an overlay on the text bubble, `message_actions`; link cards draw after the bubble); issue closed |
+| The command picker hides sub-agents unless the sidebar shows them (or one is an open tab) | D123456789 | iss-xxxx | DONE (7a9191d) |
+| The collapsed sidebar: a dot per Home session, hover card with the last message sent, scroll with edge arrows | D123456789-66 | iss-xxxx | DONE (701fc9b; the card quotes the cached transcript, no server read) |
+| A transcript picture opens in the in-app viewer | D123456789 | iss-xxxx | DONE (a994c2b) |
+| An inline image that scrolls away mid-load keeps its loading chip | D123456789 | iss-xxxx | N/A (Hanabi decodes pictures from disk synchronously and never fetches one; no mid-load state) |
+| A click on an artifact row with its hover preview up opens the Companion | D123456789 | iss-xxxx | N/A (artifact rows have no hover preview) |
+| A docked Companion stays docked when a new artifact opens | D123456789 | iss-xxxx | N/A (the Companion has no docked/floating modes) |
+| A chart fence draws as a chart | D123456789 | iss-xxxx | DONE (c067b97) |
+| the image host pictures draw, or say where to see them | D123456789 | iss-xxxx | DONE (a994c2b: the chip says the image host; Hanabi fetches no picture bytes, so it is a chip, never an HTTP code) |
+| Settings > Chat Behavior: return-position help under its switch; one row per minimap mark switch | D123456789, D123456789 | iss-xxxx | N/A (no help line to move; the marks are one evenly divided five-button row) |
+| handoff / hook_delay_notice inputs, context commands, every origin name parse as real arms | D123456789 | iss-xxxx | DONE (c8994fb delivery labels; b324d60 origin names; Hanabi draws no context-entry rows) |
+| Sidebar search row glyphs carry accessibility names | D123456789 | iss-xxxx | DONE (7a9191d: Clear search; List options already named; no pop-out glyph in Hanabi) |
+| Catalog counts read a repeated id once | D123456789 | iss-xxxx | VERIFIED (replace_sessions keeps one row per id; no Dock badge) |
+| Settings search finds theme, typeface and shortcut controls | D123456789 | -- | VERIFIED (ui/settings_catalog.h rows) |
+| node__connect / node__copy rows are named | D123456789 | -- | VERIFIED (api::tools::display_name spells "node connect" / "node copy") |
+| An archived-on-the-web thread leaves Recents after a relaunch | D123456789 | -- | VERIFIED (previous feed) |
+| Pinging an archived thread unarchives it | D123456789 | -- | DONE earlier (02ccc4e, iss-xxxx) |
+| Push-to-talk transcript stays in the active composer | D123456789 | -- | N/A (no voice input) |
+| A relaunch after a managed update reopens no closed window | D123456789 | -- | N/A (no managed updates) |
 
 Not converted (the reference's own implementation, no behaviour Hanabi shares):
 search-index and memo work, pane-fill/turn budgets, the legacy transcript's
@@ -119,24 +119,24 @@ removal, shader frame slots, stall sampling, test and snapshot changes.
 
 | Item | Source issue | Status |
 |---|---|---|
-| Compile-time defines audit: product invariants unconditional, only linkage/test variants left | iss-jcjp | DONE (the audit's split holds; scripts/check_build_switches.py keeps it: no branch on an invariant, variants only where listed) |
-| The notification/chime gate passes on bare main | iss-zvwr | VERIFIED (`notification-gate: PASS` in every full gate, e.g. gates 91-92 on 2026-10-05) |
-| Mock fixture string-concatenation warning | iss-9vu6 | VERIFIED (the literals are one parenthesised string in `src/api/mock_client.h`; no warning in the gate build) |
-| Snooze one thread, not the whole app | iss-s1mk | VERIFIED (per-thread snooze with wake; `a_message_after_the_snooze_wakes_*`, `a_refused_snooze_*` fixtures) |
-| Pick a node before the thread exists; the nodes chip | iss-4ei4 | VERIFIED (`a_node_is_picked_before_the_thread_exists.e2e`) |
-| Turn grouping off, and filter to ungrouped | iss-nysr | DONE (ee74409) |
-| Pin and archive reach the server; pins read back | iss-if8e | DONE (9bde6af, fe56cc6, 2e2785e) |
-| Mark up a staged image: arrow, box, crop, redact | iss-cimg | DONE (e2af993, 303f836) |
-| Open an artifact full-size; play audio | iss-nmbp | DONE (0c640e2 and earlier) |
-| A file question can be answered | iss-zmwc | DONE (8985d77) |
-| Folders writable; a refile sticks | iss-im8t | DONE (3d5b159, 9f628f5, 8e92163; survives-refetch asserted 6e6bfa4) |
+| Compile-time defines audit: product invariants unconditional, only linkage/test variants left | iss-xxxx | DONE (the audit's split holds; scripts/check_build_switches.py keeps it: no branch on an invariant, variants only where listed) |
+| The notification/chime gate passes on bare main | iss-xxxx | VERIFIED (`notification-gate: PASS` in every full gate, e.g. gates 91-92 on 2026-10-05) |
+| Mock fixture string-concatenation warning | iss-xxxx | VERIFIED (the literals are one parenthesised string in `src/api/mock_client.h`; no warning in the gate build) |
+| Snooze one thread, not the whole app | iss-xxxx | VERIFIED (per-thread snooze with wake; `a_message_after_the_snooze_wakes_*`, `a_refused_snooze_*` fixtures) |
+| Pick a node before the thread exists; the nodes chip | iss-xxxx | VERIFIED (`a_node_is_picked_before_the_thread_exists.e2e`) |
+| Turn grouping off, and filter to ungrouped | iss-xxxx | DONE (ee74409) |
+| Pin and archive reach the server; pins read back | iss-xxxx | DONE (9bde6af, fe56cc6, 2e2785e) |
+| Mark up a staged image: arrow, box, crop, redact | iss-xxxx | DONE (e2af993, 303f836) |
+| Open an artifact full-size; play audio | iss-xxxx | DONE (0c640e2 and earlier) |
+| A file question can be answered | iss-xxxx | DONE (8985d77) |
+| Folders writable; a refile sticks | iss-xxxx | DONE (3d5b159, 9f628f5, 8e92163; survives-refetch asserted 6e6bfa4) |
 
 ### Owner-gated (not worked)
 
 | Item | Source | Why |
 |---|---|---|
-| A Space sets a default theme for its threads (D04) | puffin_gaps D04 | needs per-thread themes: the owner's call |
-| The screenshot hotkey on real hardware (D66) | iss-8uce | built and mock-tested (6e6bfa4); a real run writes a Screen Recording grant on the Mac the owner picks |
+| A Space sets a default theme for its threads (D04) | reference_gaps D04 | needs per-thread themes: the owner's call |
+| The screenshot hotkey on real hardware (D66) | iss-xxxx | built and mock-tested (6e6bfa4); a real run writes a Screen Recording grant on the Mac the owner picks |
 
 ---
 
@@ -198,7 +198,7 @@ current instructions.
 ---
 ## OPEN ASKS — batch 4 (2026-08-02, live testing — NOT STARTED)
 - [x] TABS: drag reorder was already implemented in `tab_bar_system.h` + `model::reorder_tab`.
-- [x] TABS: the right-click menu already existed; this pass corrected the label to "Copy Navi URL",
+- [x] TABS: the right-click menu already existed; this pass corrected the label to "Copy Web URL",
       preserves pinned tabs in Close others, and exercises the real clipboard action.
 - [x] TABS: Chrome-style shrink/overflow and active visibility already existed; this pass added native
       horizontal trackpad deltas, retained vertical-wheel/Shift behavior, and covered narrow overflow.
@@ -209,7 +209,7 @@ current instructions.
       boxed bg). (Refines the earlier star/time swap.)
 - [ ] BUG: scrolling down in the sidebar list — the TEXT disappears but rows remain (clickable). Text
       not rendering past a certain scroll offset (see screenshot). Likely a virtualization/clip/scissor
-      or text-draw-culling bug. ADD E2E TESTS to catch what's causing this (Gabe: "add more e2e tests
+      or text-draw-culling bug. ADD E2E TESTS to catch what's causing this (the owner: "add more e2e tests
       to check for what is causing this").
 - [ ] LAYOUT WARN SPAM: log floods with `Layout wrap/overflow: 'row_time'/'row_star_slot'/'row_title'/
       'sb_actions'/'sv_count'/'folder_count' ... NoWrap would overflow` — the fixed-width row columns
@@ -218,18 +218,18 @@ current instructions.
       overflow triggers solve_violations.)
 - [x] JANK (T7): retain the last completed Metal frame and skip the full immediate-mode rebuild when no explicit `FrameActivity` reason is live. Current main re-measured at 1.4855 ms thread CPU and 811 allocations per idle frame; the event-driven policy cuts the matched ten-second level from 136.432 to 2.761 CPU ms/s and 71,044.3 to 1,774.1 allocations/s while preserving one-callback input wake and 60 fps motion. See `docs/perf/IDLE.md`, afterhours #540-#549, and `make idle-gate`.
 
-## SCHEDULED SUBAGENT WORK (Gabe asked to schedule)
+## SCHEDULED SUBAGENT WORK (the owner asked to schedule)
 - [ ] Subagent: INPUT BOX + MESSAGE QUEUING — the composer send flow, queue messages while a
       reply/stream is in flight, ordering, retry, draft handling.
 - [ ] Read SETTINGS from the API so hanabi can verify things are set up correctly (user settings/config
       surfaced by the backend). (Depends on API exposing a settings endpoint — ask maintainers.)
 
-## API REQUESTS SENT to maintainers (session 47bc4cf8; PR par-msl/navi#4081 MERGED — deploying)
+## API REQUESTS SENT to maintainers (the API thread; PR the HTTP API change MERGED — deploying)
 - [x] #4081 merged: expected to deliver folder/pagination. WATCH: verify real folders appear on deploy.
 - [ ] Requested: per-session workspaceId on /api/v1/sessions; ?workspaceId filter honored; cursor
       pagination (237 sessions, only ~88/page today, offset ignored); message backward-cursor
       (/messages offset/before currently ignored).
-- [ ] Requested: AI "waiting on" summary + attentionState per session (Gabe's idea) — server-side beats
+- [ ] Requested: AI "waiting on" summary + attentionState per session (the owner's idea) — server-side beats
       client heuristics for the Blocked view. Wire into render_digest Blocked view when it lands.
 - [ ] TODO ask: a settings/config read endpoint (for the "read settings from API" item above).
 
@@ -257,25 +257,25 @@ current instructions.
 
 ## STANDING WORKFLOW
 - Dev on mock; `make test` (unit+e2e+perf) + `make test-real` (read-only real smoke) before EVERY push.
-- Screenshots only on aspen/boulder. Merge -> rebuild main -> screenshot -> pin ONLY at real milestones.
+- Screenshots only on the laptop or shared Mac. Merge -> rebuild main -> screenshot -> pin ONLY at real milestones.
 - One repo-mutator per file; subagent "(no output)" != done (verify via git/check_agent).
 
 
-## STANDING AUTONOMOUS DIRECTIVES (Gabe, 2026-08-02) — follow while working the list
+## STANDING AUTONOMOUS DIRECTIVES (the owner, 2026-08-02) — follow while working the list
 - Work through the WHOLE todo list autonomously.
 - Every 3 commits: SCREENSHOT AUDIT — capture the app + find >=10 UI/UX things needing work; log them here.
 - Every 5 commits: PERFORMANCE AUDIT — check for anything slow; log findings + act.
 - Build a LOCAL MOCK SERVER tool (serves mock REST + SSE) so testing is easier AND so send-message can be
   exercised end-to-end (real send flow against a local server, no real backend needed).
 - Memory: OK to spill local thread info to /tmp file cache (don't keep everything in RAM) to reduce footprint.
-- ALL API requests go to the API thread (session 47bc4cf8) — never anywhere else.
+- ALL API requests go to the API thread (the API thread) — never anywhere else.
 - Permission granted to merge + push autonomously.
 
 ## MERGED since (cd6e440): live-sse (newest-N + SSE + tool-blocks), scrollbar (#26 + fold-all + rail),
    tab drag-reorder (model::reorder_tab + e2e). All gated + pushed.
 
 ## NEW asks (batch 5, 2026-08-02)
-- [ ] MESSAGE HOVER ACTIONS: buttons underneath a message on hover (copy / retry / etc. — like Navi web chat).
+- [ ] MESSAGE HOVER ACTIONS: buttons underneath a message on hover (copy / retry / etc. — like the web app chat).
 - [ ] PROFILE STARTUP + FIX IT (direct): startup varies 159ms..1464ms in the wild (cold vs warm, real backend
       list fetch blocks?). Instrument app_init phases, find the cost, cut it. (Note: windowed Startup log
       showed 1164-1464ms on real-backend cold launch — likely the synchronous list/auth on the UI thread.)
@@ -296,11 +296,11 @@ current instructions.
 - [x] MEMORY: transcript text has durable disk backing and one bounded RAM owner (5 threads × 20 messages); two visible panes may additionally hold their current windows. Find and item caches are pane/thread bounded.
 - [ ] SIDEBAR SCROLL BUG (re-confirmed via screenshot): scrolling down, row TEXT disappears but rows
       remain clickable — text not drawn past a scroll offset. ADD E2E TESTS. (dup of batch-4 bug, still open.)
-- [ ] STARTUP: profile + fix (Gabe: do the profiling IN A SUBAGENT). Windowed cold launch 1164-1464ms on
+- [ ] STARTUP: profile + fix (the owner: do the profiling IN A SUBAGENT). Windowed cold launch 1164-1464ms on
       real backend; instrument app_init phases (Gfx-init vs App-init split already added), find + cut cost.
 - [ ] MESSAGE HOVER ACTIONS: buttons under a message on hover (copy/retry) — batch-5, still open.
 
-## STANDING DIRECTIVES RESTATED (Gabe, batch 5+6)
+## STANDING DIRECTIVES RESTATED (the owner, batch 5+6)
 - Work the WHOLE list autonomously; merge+push freely (permission granted).
 - Every 3 commits: screenshot audit (>=10 UI/UX findings, log them). Every 5 commits: perf audit.
 - Build a LOCAL MOCK SERVER (REST + SSE) to test easier + drive real send-message e2e.
@@ -320,7 +320,7 @@ current instructions.
    Screens: home dark/light, transcript, blocked/review/starred/home views, big transcript, many tabs,
    tools expanded, hover row-star, hover tab. Handles in /tmp/screen_handles.txt.
 
-## VISUAL E2E (Gabe ask): scripts/screens.sh captures 7 base states; supplemented ad-hoc with env
+## VISUAL E2E (the owner ask): scripts/screens.sh captures 7 base states; supplemented ad-hoc with env
    (HANABI_VIEW smart views, HANABI_BIG_TRANSCRIPT, HANABI_EXPAND, many-tabs settings). TODO: fold the
    supplements INTO screens.sh so `bash scripts/screens.sh` captures ALL ~14 screens in one shot + wire a
    visual-regression check. (Deferred: screens.sh render files partly owned by running agents.)
@@ -419,7 +419,7 @@ Ranked by heat. Each must be VERIFIED (screenshot / e2e), not assumed.
        follow-latch broken only by a real user scroll-up (not by the geometry growth race).
 2. [x] **Corners too round** on the tool-call card (screenshot). Reduce roundness.
 3. [x] **User prompt bubble corners MUST MATCH the tool-call card corners** (same roundness).
-4. [x] **Tool-call ROW header left-align**: "🔑 2 tool calls · [cli:aspen] cd …" should be left aligned.
+4. [x] **Tool-call ROW header left-align**: "🔑 2 tool calls · [cli:laptop] cd …" should be left aligned.
 5. [ ] **Tool-call footer meta** ("⚙ 2 … 5s ●"): count centered, duration+status-dot right aligned.
 6. [x] **Remove the message-count from the transcript header** — don't need it at top; put it in the
        TAB TITLE instead (we don't really care how many messages).
@@ -429,7 +429,7 @@ Ranked by heat. Each must be VERIFIED (screenshot / e2e), not assumed.
 10. [x] **Settings persistence + sync**: save locally AND periodically sync so web always matches local.
 11. [x] **"Coming soon" needs a better UI** (the stubbed settings rows look bad).
 12. [x] **Notifications + sound: do they ACTUALLY work?** Verify Phase G native notifications fire;
-        add sound if missing. (Gabe asked point-blank — needs a real yes/no + proof.)
+        add sound if missing. (the owner asked point-blank — needs a real yes/no + proof.)
 13. [x] **Panel snapping support was never added** (I2 split-view / snap a tab L/R). Still owed.
 14. [x] **Scrolling still too chunky** — smooth-scroll not active (needs vendor patch #30 landed OR a
         hanabi-side wheel-smoothing fallback that works against pinned edfe234).
@@ -528,7 +528,7 @@ silent missing glyphs (#48). **#29 is resolved** by `mouse_was_in_subtree`, and
 
 PR #3 removes the fake 38% bar and prints `~4.2k tokens` from a chars/4
 estimate, on the stated grounds that "no backend here reports a context
-window". **That premise is wrong — Gabe confirms the backend does report one.**
+window". **That premise is wrong — the owner confirms the backend does report one.**
 
 So the bar comes back, with a true percentage behind it. What we already know
 from hanabi's own source:
@@ -599,7 +599,7 @@ a fake fill. Do NOT reintroduce a constant.
 
 ## COME BACK TO: evaluate the journal backend backend (2026-08-22)
 
-Gabe asked whether hanabi should move to the backend the reference client uses.
+the owner asked whether hanabi should move to the backend the reference client uses.
 Investigated 2026-08-22. **Verdict: it is a rewrite of `src/api/`, not a config
 change. Worth doing on its own merits; not worth doing for the context meter.**
 
@@ -657,9 +657,9 @@ survives; `http_client.cpp` does not.
 
 ### Confidence
 
-- **Single-source.** `~/w/puffin` is a dangling symlink into a checkout that is
+- **Single-source.** `~/reference` is a dangling symlink into a checkout that is
   not present (0 files), so only the one reference client was actually read.
-  Anything attributed to "puffin" is unverified.
+  Anything attributed to "reference" is unverified.
 - The effort guess that came back was ~600 lines / 2-3 weeks. Treat as an order
   of magnitude, not an estimate — the keyed fold is the unknown.
 - Frame-ordering guarantees and the error taxonomy are not documented in the
@@ -675,7 +675,7 @@ behind the existing `Client` interface, not one branch.
 
 ---
 
-## STANDING DIRECTIVE (Gabe, 2026-08-22): PRs are too big
+## STANDING DIRECTIVE (the owner, 2026-08-22): PRs are too big
 
 The #2..#7 stack is ~4,700 added lines; #2 alone is +1831/-188 over 25 files.
 Too big to review. **One theme per PR from now on.**
@@ -719,7 +719,7 @@ copies of the same numbers can drift.
 
 **Fix:** call `afterhours::input::*` with `afterhours::keys::*` names. The
 `#ifdef` disappears and the shipping build runs the SAME path as the test build
-instead of a parallel one. (Same fix already applied in floatinghotel for the
+instead of a parallel one. (Same fix already applied in a sibling app for the
 same gap.) Still an improvement over the five sites of bare `343`/`347` it
 replaced — this is one rung further, not a correction.
 
@@ -846,7 +846,7 @@ flips `transcriptState`.
 ### [x] Bump the afterhours pin — done, all three repos agree at `428047e`
 
 Standing rule, unchanged: **afterhours is not mine to push.** Too many projects
-vendor it. Changes go to Gabe; a crash is worth flagging immediately but still
+vendor it. Changes go to the owner; a crash is worth flagging immediately but still
 not pushing. (The one push of `428047e` was an explicit one-off he authorised,
 to retract a wrong note of mine that was already public.)
 
@@ -864,7 +864,7 @@ its "load older" and looked like it just ended.
 
 ---
 
-# PUFFIN PARITY BACKLOG (2026-08-23)
+# REFERENCE PARITY BACKLOG (2026-08-23)
 
 > # ⛔ NO AFTERHOURS CHANGES. NONE. NOT EVEN LOCAL ONES.
 >
@@ -885,7 +885,7 @@ its "load older" and looked like it just ended.
 >    started.
 > 2. Then solve it **in hanabi**, however inelegantly. A workaround in our code
 >    is always the right answer over a patch in theirs.
-> 3. Hand the gap to Gabe. He decides whether the library changes; nobody else
+> 3. Hand the gap to the owner. He decides whether the library changes; nobody else
 >    does, and nobody else touches that directory.
 >
 > Every item below is tagged for this:
@@ -896,7 +896,7 @@ its "load older" and looked like it just ended.
 >   be, and do it anyway.
 > - **`[NEEDS-AFTERHOURS]`** — **cannot be built without changing the library.
 >   DO NOT START THESE.** Write the gap into `afterhours_gaps.md` and hand it to
->   Gabe. He decides whether the library changes; nobody else does.
+>   the owner. He decides whether the library changes; nobody else does.
 > - **`[TEST-BLOCKED]`** — the feature is buildable, but the scripted harness
 >   cannot drive it because of a library limitation. Build it, and say plainly
 >   in the PR how it was verified instead.
@@ -1058,7 +1058,7 @@ multi-line bubble.
 - [x] Search snippet highlighting in rows `[APP-WORKAROUND]` — same no-text-rects problem as #8
 - [x] Tab drag-reorder (~90) `[APP]` — ALREADY BUILT: `model::reorder_tab`,
       driven from the drag in `tab_bar_system.h`. False gap
-- [x] Tab context menu: Copy Navi URL, Close others, Close all (~50) `[APP]` —
+- [x] Tab context menu: Copy Web URL, Close others, Close all (~50) `[APP]` —
       the menu, clipboard write and `model::close_others` were present; Close all now
       retires every tab, both pane states, split state, and the persisted tab set
 - [x] Tab preview mode (~65) `[APP]` — and it is the feature that helps at 2000 rows
@@ -1123,7 +1123,7 @@ Anything touching the sidebar must say how it behaves at 2000+ sessions.
       chord against it)
 - [ ] Keyboard shortcut recorder in Settings (medium) `[APP]` `[TEST-BLOCKED]`
 - [ ] Composer keyboard shortcuts (small) `[APP]` `[TEST-BLOCKED]`
-- [x] Navigation shortcuts, arrows in lists (small) `[APP]` — and the arrows
+- [x] navigation shortcuts, arrows in lists (small) `[APP]` — and the arrows
       have one owner now (`ecs/arrow_system.h`), the Esc pattern one key on
 - [x] Find next/prev, Cmd+G (small) `[APP]`
 
@@ -1168,10 +1168,10 @@ items and file pickers are not in the widget tree. Where the honest answer is
 
 ---
 
-# SESSION 2026-08-23 — worked the backlog on aspen
+# SESSION 2026-08-23 — worked the backlog on the laptop
 
-A fresh clone of hanabi now lives at `~/p/hanabi` on aspen (it was only on
-juniper before), submodule initialised, `make test` green.
+A fresh clone of hanabi now lives at `~/p/hanabi` on the laptop (it was only on
+another laptop before), submodule initialised, `make test` green.
 
 Everything below is on `main` AND on its own branch, both pushed. One theme per
 branch, per the standing directive; each has a test that was checked to FAIL
@@ -1196,7 +1196,7 @@ against a build without it, because a test that cannot fail is not evidence.
 The parity doc warned a third of its claims were false. Verified against the
 source today: **message delivery status rows** (`api::SyncState` +
 `draw_sync_check`), **tab drag-reorder** (`model::reorder_tab`), **tab context
-menu** Copy Navi URL and Close others (only "close all" is missing), **tab
+menu** Copy Web URL and Close others (only "close all" is missing), **tab
 overflow** (merged in `0ac0779`, this file's own log says so), and the
 **typeface picker** (Settings → App font). The **streaming dots** entry was
 worse than a false gap: the doc had been *corrected* from "built" to "not

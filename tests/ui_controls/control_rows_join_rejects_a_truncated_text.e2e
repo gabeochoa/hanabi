@@ -12,4 +12,4 @@
 # env: HANABI_ASK_DEMO=longapproval HANABI_WIN_W=198 HANABI_WIN_H=620
 require_thread t2
 expect_text "The agent needs approval  ·  bash"
-expect_ui_rows_join ask_approval_input "{\"command\":\"./scripts/release_batch.sh --force --cycle=2026-09 --ledger=/var/finance/payouts/2026-09/ledger.csv"
+expect_ui_rows_join ask_approval_input "{\"command\":\"./scripts/release_batch.sh --force --cycle=2026-09 --ledger=/var/finance/harvest/2026-09/ledger.csv"

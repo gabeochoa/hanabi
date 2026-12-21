@@ -1,17 +1,17 @@
 #pragma once
 
-// Space settings (the reference's SpaceSettingsSheet, iss-h76c / iss-fvjo;
-// puffin_gaps.md D10): a sheet over a dimmed backdrop for one Space -- its
-// name and icon (one Save each: two Metamate mutations, so a half-failure has
+// Space settings (the reference's SpaceSettingsSheet, iss-xxxx / iss-xxxx;
+// reference_gaps.md D10): a sheet over a dimmed backdrop for one Space -- its
+// name and icon (one Save each: two the server mutations, so a half-failure has
 // somewhere honest to be reported), who can see it, the member roster with
 // Make admin / Make member / Remove, Add someone by name (the people search;
 // a pick IS the write), Leave Space and Archive Space (each behind a second
 // click that says what will happen), and Done.
 //
 // What is OFFERED follows the catalog's admin flag; what is ALLOWED is
-// Metamate's, on every write. A refusal is shown in the server's words and
+// the server's, on every write. A refusal is shown in the server's words and
 // the control goes back to what the server holds. Every value shown after a
-// write is what Metamate STORED, never what was typed. The wire is
+// write is what the server STORED, never what was typed. The wire is
 // api/space_manage.h; the round trips run in memory_system.h.
 
 #include <string>

@@ -1,6 +1,6 @@
 #pragma once
 
-// The title a NEW thread is created with (Issues iss-2guz, iss-jko9; the
+// The title a NEW thread is created with (Issues iss-xxxx, iss-xxxx; the
 // reference's ThreadTitle in SessionSummary.swift at e8395d87eff5:
 // explicitCreateTitle, createTitle, isPlaceholder and named). Pure.
 //

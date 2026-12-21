@@ -251,8 +251,8 @@ Config Config::from_env() {
     c.field_block_show_type =
         env_or("HANABI_FIELD_BLOCK_SHOW_TYPE", c.field_block_show_type);
 
-    // Device-code auth (Phase AUTH). The REAL navi-CLI flow. Endpoint paths
-    // default to the generic navi-CLI paths (siblings of the API, hence the
+    // Device-code auth (Phase AUTH). The REAL HTTP CLI flow. Endpoint paths
+    // default to the generic HTTP CLI paths (siblings of the API, hence the
     // separate auth ORIGIN); with an unconfigured backend (no base_url) or a
     // static/stored token, auth_ready()/the main.cpp gate keep auth OFF. No
     // real HOST or client_id/secret is baked in anywhere.

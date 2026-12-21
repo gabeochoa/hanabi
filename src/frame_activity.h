@@ -76,7 +76,7 @@ struct FrameSignals {
     bool animation = false;
     bool streaming = false;
     bool thinking = false;  // retained vocabulary; no producer sets it --
-                               // thinking never wakes a frame (iss-s4vb)
+                               // thinking never wakes a frame (iss-xxxx)
     bool scrolling = false;
     bool dragging = false;
     bool caret = false;
@@ -262,7 +262,7 @@ class FrameActivityPolicy {
         if (s.tooltip_dwell) return FrameCadence::Active;
         // An animated backdrop gets a cadence of its own, between the
         // two it used to get. With no signal it rode the 2 fps idle
-        // pulse and a half-second texture step -- Gabe's 0.5 fps
+        // pulse and a half-second texture step -- the owner's 0.5 fps
         // slideshow. At Active it kept the whole immediate-mode UI
         // rebuilding sixty times a second plus a fresh CPU field a
         // frame, which measured about a full core for a frontmost
@@ -272,7 +272,7 @@ class FrameActivityPolicy {
         // still gets Active above it, and a caret or timer beside it
         // gets this rather than the slower Periodic.
         if (s.backdrop) return FrameCadence::Backdrop;
-        // THINKING sets no cadence (iss-s4vb): the indicator is wall-clock
+        // THINKING sets no cadence (iss-xxxx): the indicator is wall-clock
         // and renders on frames drawn for another reason. Text arriving is
         // `streaming`, and stays at the display rate.
         if (s.caret || s.timer || s.pending_future)

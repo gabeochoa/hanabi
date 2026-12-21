@@ -213,7 +213,7 @@ inline Result<Filed> file(const std::string& raw, const Context& ctx, Board boar
     return Result<Filed>::success(std::move(*filed));
 }
 
-// The fake the mock backend and the harness install: "iss-mock<n>" on the
+// The fake the mock backend and the harness install: "iss-xxxx<n>" on the
 // board asked, or a refusal shaped by HANABI_MOCK_ISSUES=member|fail. Records
 // what it was asked, so a test can read the argv back.
 struct MockRunner {
@@ -257,7 +257,7 @@ struct MockRunner {
         std::string ns = "?";
         for (std::size_t i = 0; i + 1 < args.size(); ++i)
             if (args[i] == "--namespace") ns = args[i + 1];
-        const std::string id = "iss-mock" + std::to_string(creates);
+        const std::string id = "iss-xxxx" + std::to_string(creates);
         r.exitCode = 0;
         r.out = json{{"id", id}, {"status", "open"}, {"labels_failed", ""},
                      {"url", "https://issues.example.test/" + ns + "/issues/" + id}}

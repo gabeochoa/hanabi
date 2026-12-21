@@ -1,5 +1,5 @@
 # DIAGNOSTIC COPY of element_rows_draw_the_projection_literally: owners of the
-# missing assistant text are dumped before the assertion that failed on Aspen.
+# missing assistant text are dumped before the assertion that failed on the laptop.
 # A model-emitted element is a row that says what it is and shows its text
 # projection, literally.
 #

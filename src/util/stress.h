@@ -11,20 +11,20 @@
 // missing is a measurement of the SLOPE, under the input a person actually
 // gives it.
 //
-// Ported, deliberately, from Puffin's `Sources/App/StressDriver.swift`, which
+// Ported, deliberately, from the reference app's `Sources/App/StressDriver.swift`, which
 // had already worked out the two decisions that make such a harness usable:
 //
 //   * **Every scenario terminates on a fixed COUNT, never a duration.** A
 //     count is the same amount of work on a fast machine and a slow one, so
 //     two runs are comparable; a wall-clock window measures how much a machine
 //     got through, which is the question already being asked.
-//   * **Settle before measuring.** Puffin's PERFORMANCE.md: "A first pass on a
+//   * **Settle before measuring.** the reference app's PERFORMANCE.md: "A first pass on a
 //     fresh launch read 1.6-47.6% CPU and was the launch burst." Warm-up is
 //     not the steady state, and averaging it in hides the thing being looked
 //     for.
 //
-// It differs from Puffin's in one way, and the difference is the whole reason
-// this exists: **it scrolls.** Puffin's driver deliberately does not, because
+// It differs from the reference app's in one way, and the difference is the whole reason
+// this exists: **it scrolls.** the reference app's driver deliberately does not, because
 // reaching SwiftUI's ScrollViewProxy would mean an observed hook inside the
 // transcript's body — the instrument would become part of the reading. hanabi
 // is immediate-mode over an ECS: the wheel is an input value, so a scenario
@@ -399,7 +399,7 @@ struct Driver {
                 // Open the first N, then round-robin between them. Ids come
                 // from the CATALOG, never invented: a made-up id opens a tab
                 // whose fetch fails, which measures an error path and an empty
-                // pane instead of the layout of a real one. (Puffin's driver
+                // pane instead of the layout of a real one. (the reference app's driver
                 // makes the same point in its own comment.)
                 if (app.sessions.empty()) break;
                 const int want =
@@ -610,9 +610,9 @@ struct Driver {
         return strip == nullptr ? -1 : static_cast<int>(strip->tabOrder.size());
     }
 
-    // WHAT THIS RUN DID. Ported from Puffin's StressDriver.reportLines, whose
+    // WHAT THIS RUN DID. Ported from the reference app's StressDriver.reportLines, whose
     // comment is the reason it exists: a stress run that measured nothing
-    // "produced them SILENTLY: the same defect as iss-4ond, where a probe with
+    // "produced them SILENTLY: the same defect as iss-xxxx, where a probe with
     // no call site answered 'clean' to a question it had not measured. A run
     // that measured nothing has to say so louder than a run that measured
     // something."

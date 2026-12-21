@@ -62,9 +62,9 @@ static void test_dark_is_the_reference_dark_default() {
     expect_rgb("section_header_bg = headerBg", theme::section_header_bg(), 0x20, 0x2D, 0x3A);
     // The search field's ground: text at 6 % over headerBg (SearchFieldChrome).
     expect_rgb("panel_bg_2 = text 6% on headerBg", theme::panel_bg_2(), 0x2D, 0x39, 0x45);
-    expect_rgb("accent = naviBlue", theme::accent(), 0x69, 0xB8, 0xE6);
+    expect_rgb("accent = the HTTP backendBlue", theme::accent(), 0x69, 0xB8, 0xE6);
     expect_rgb("link = quieted accent", theme::link(), 0x9A, 0xCD, 0xEA);
-    expect_rgb("focus_ring = naviBlue", theme::focus_ring(), 0x69, 0xB8, 0xE6);
+    expect_rgb("focus_ring = the HTTP backendBlue", theme::focus_ring(), 0x69, 0xB8, 0xE6);
     expect_rgb("text_primary = tab ink", theme::text_primary(), 0xF4, 0xF4, 0xF2);
     expect_rgb("text_secondary = mutedText", theme::text_secondary(), 0xA3, 0xAD, 0xBA);
     expect_rgb("destructive = errorRed", theme::destructive(), 0xF1, 0x4E, 0x53);
@@ -130,7 +130,7 @@ static void test_light_is_the_reference_light_default() {
     expect_rgb("panel_bg = nightSky", theme::panel_bg(), 0xF5, 0xF8, 0xFA);
     expect_rgb("sidebar_bg = headerBg", theme::sidebar_bg(), 0xE6, 0xEF, 0xF3);
     expect_rgb("panel_bg_2 = text 6% on headerBg", theme::panel_bg_2(), 0xDA, 0xE3, 0xE7);
-    expect_rgb("accent = naviBlue", theme::accent(), 0x27, 0x6A, 0x8B);
+    expect_rgb("accent = the HTTP backendBlue", theme::accent(), 0x27, 0x6A, 0x8B);
     expect_rgb("text_primary = lightText", theme::text_primary(), 0x20, 0x21, 0x26);
     // Declared muted clears the canvas and the surface, and fails only on
     // the queued card. That single ground drags secondary down everywhere.
@@ -207,7 +207,7 @@ static void test_custom_accent_survives_a_mode_switch_and_resolves_the_palette()
 
     // Clearing the choice returns the reference's accent exactly.
     theme::set_accent_choice(theme::kDefaultChoice);
-    expect_rgb("default restores naviBlue", theme::accent(), 0x69, 0xB8, 0xE6);
+    expect_rgb("default restores the HTTP backendBlue", theme::accent(), 0x69, 0xB8, 0xE6);
 
     // The highlight swatch reaches find_match alone, keeping the band's alpha.
     const theme::Swatch& band = theme::kHighlightSwatches[0];

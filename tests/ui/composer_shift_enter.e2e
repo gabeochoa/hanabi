@@ -1,6 +1,6 @@
 # Shift+Enter puts a line break in the message; Enter still sends it.
 #
-# Gabe: "theres no shift+enter to add newlines in the message". The composer was
+# the owner: "theres no shift+enter to add newlines in the message". The composer was
 # a single-line text_input and said so in a comment. afterhours has had a
 # multiline text_area the whole time, documented with this exact case as its
 # own example ("A chat composer that grows to five lines and sends on Enter"),

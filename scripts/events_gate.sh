@@ -54,7 +54,7 @@
 # observed at 134. Every number below repeats to the unit between runs.
 #
 # ---------------------------------------------------------------------------
-# WHAT SET THE CEILINGS. Measured 2026-08-26 on gabeochoa-mac-GRQ7Y259H4,
+# WHAT SET THE CEILINGS. Measured 2026-08-26 on the laptop,
 # branch perf/post-merge, 1180x949, 400 frames, three runs each, zero spread:
 #
 #     turns      items   marks   widgets   allocs/f

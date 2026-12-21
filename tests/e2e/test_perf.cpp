@@ -136,7 +136,7 @@ int main() {
     CHECK(cachedPerSwitchMs < kCachedSwitchCeilingMs);
 
     // --- FEATURE #1: UI-thread cost of a MISS-path switch (async disk read) --
-    // The beachball Gabe hit was the disk-cache read + JSON parse of a big
+    // The beachball the owner hit was the disk-cache read + JSON parse of a big
     // transcript running SYNCHRONOUSLY on the UI thread during a switch. We now
     // do that on a worker thread. This benchmark measures BOTH so the win is
     // visible in the log:

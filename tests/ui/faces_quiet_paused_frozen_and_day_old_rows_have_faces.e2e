@@ -1,6 +1,6 @@
 # Faces faces for the states the library had none for (the reference's
-# D123182666, GENERATED in the library's grid, landed 2026-10-03), and the
-# timed faces (D123167028 / D123182666): a live run quiet for 3 minutes is
+# D123456789, GENERATED in the library's grid, landed 2026-10-03), and the
+# timed faces (D123456789 / D123456789): a live run quiet for 3 minutes is
 # thinking (eyes up, three dots); a paused row sleeps (a z rising); a frozen
 # row is confused; an idle row untouched for a day is tired, still. A live
 # run with news under 3 minutes old keeps its blink.

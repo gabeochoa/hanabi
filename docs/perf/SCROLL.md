@@ -376,7 +376,7 @@ Zero spread, to the entity, and flat across a 1000x catalog.
   The budget went from unsettable to 150.
 
 - **The part worth keeping** — "settle before measuring" is in `stress.h`'s
-  header comment, quoted from Puffin, and the loop underneath it did half of
+  header comment, quoted from the reference app, and the loop underneath it did half of
   it. A settle that does not drive is a settle for the process, not for the
   scenario, and every scenario that does something on its first frames was
   measuring itself starting up.

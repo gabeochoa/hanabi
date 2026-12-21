@@ -1,8 +1,8 @@
 #pragma once
 
-// What the app says when the thread list cannot be read (Issues iss-qu8m, web
+// What the app says when the thread list cannot be read (Issues iss-xxxx, web
 // parity: "signed out, in words -- the Inbox says you are signed out and
-// offers Sign in, instead of printing 'CAT mint rejected: HTTP 401'"). Pure.
+// offers Sign in, instead of printing 'credential mint rejected: HTTP 401'"). Pure.
 //
 // Two kinds, because they have different remedies. A CREDENTIAL failure --
 // the mint refused this Mac's identity, the journal server refused the

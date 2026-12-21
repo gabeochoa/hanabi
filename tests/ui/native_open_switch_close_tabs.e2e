@@ -33,7 +33,7 @@ assert_ui tab_t2 hidden=false
 assert_ui tab_active hidden=false
 
 # A third row REPLACES the preview: t9 takes t6's slot, t2 stays.
-native_click_text "kicker-tick"
+native_click_text "scheduler-tick"
 wait_frames 30
 expect_open t9
 assert_ui tab_t2 hidden=false

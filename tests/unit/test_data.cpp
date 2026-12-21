@@ -881,10 +881,10 @@ static void test_model_menu() {
     CHECK(mm::all().front().id == "default");
     CHECK(mm::display_name("default") == "Server default");
 
-    // Ids are the gateway's own spelling — the tidier "muse-spark-1.2" is a
+    // Ids are the gateway's own spelling — the tidier "aurora-spark-1.2" is a
     // 404, so the suffix has to survive.
     CHECK(mm::index_of("aurora-spark-1.2") < mm::all().size());
-    CHECK(mm::index_of("muse-spark-1.2") == mm::all().size());
+    CHECK(mm::index_of("aurora-spark-1.2") == mm::all().size());
 
     CHECK(mm::display_name("claude-sonnet-5") == "Sonnet 5");
     // An id the curated menu does not carry shows as itself: family routing
@@ -1804,7 +1804,7 @@ static void test_mock_compact_queues_then_the_next_turn_takes_it_up() {
     api::CompactionRequest req2;
     req2.idempotency_key = "gesture-2";
     req2.apply = "end_of_turn";
-    req2.instructions = "keep the payout numbers";
+    req2.instructions = "keep the harvest numbers";
     CHECK(m.compact_session("t2", req2).ok);
     auto s3 = m.get_session("t2");
     CHECK(s3.ok && s3.value.pending_compaction.has_value());
@@ -2010,7 +2010,7 @@ static void test_copy_turn_spans_from_the_opening_user_message_to_the_next() {
     ms.push_back(tc_msg("th1", api::Role::Assistant, "private reasoning", api::EventKind::Thinking));
     api::Message tool = tc_msg("t1", api::Role::Tool, "ls output");
     tool.subtitle = "bash";
-    tool.tool_node = "boulder";
+    tool.tool_node = "shared-mac";
     tool.tool_status = "completed";
     ms.push_back(tool);
     api::Message a1 = tc_msg("a1", api::Role::Assistant, "first answer\n");
@@ -2036,7 +2036,7 @@ static void test_copy_turn_spans_from_the_opening_user_message_to_the_next() {
     const std::string turn1 = tc::copy_turn_payload(ms, "a1");
     const std::string want1 =
         "### **You**\n\nfirst question\n\n"
-        "*tool: bash on boulder \xe2\x80\x94 completed*\n\n"
+        "*tool: bash on shared-mac \xe2\x80\x94 completed*\n\n"
         "### **Assistant**\n\nfirst answer\n\n\n"
         "---\n\n*(turn completed)*\n";
     if (turn1 != want1) std::printf("turn1:\n%s\n--- want:\n%s\n", turn1.c_str(), want1.c_str());
@@ -2060,7 +2060,7 @@ static void test_export_transcript_is_the_title_then_every_row_untrimmed() {
     ms.push_back(tc_msg("th1", api::Role::Assistant, "private reasoning", api::EventKind::Thinking));
     api::Message tool = tc_msg("t1", api::Role::Tool, "ls output");
     tool.subtitle = "bash";
-    tool.tool_node = "boulder";
+    tool.tool_node = "shared-mac";
     tool.tool_status = "completed";
     ms.push_back(tool);
     api::Message a1 = tc_msg("a1", api::Role::Assistant, "first answer\n");
@@ -2085,7 +2085,7 @@ static void test_export_transcript_is_the_title_then_every_row_untrimmed() {
     const std::string want =
         "# SKU backfill\n\n"
         "### **You**\n\nfirst question\n\n"
-        "*tool: bash on boulder \xe2\x80\x94 completed*\n\n"
+        "*tool: bash on shared-mac \xe2\x80\x94 completed*\n\n"
         "### **Assistant**\n\nfirst answer\n\n\n"
         "---\n\n*(turn completed)*\n\n"
         "> **notice** \xe2\x80\x94 the node went away\n\n"
@@ -2130,7 +2130,7 @@ static void test_export_payload_is_absent_for_a_detached_target_even_with_cache_
     left.messages.push_back(tc_msg("l1", api::Role::User, "left body"));
     api::Session right;
     right.summary.id = "t9";
-    right.summary.title = "kicker-tick";
+    right.summary.title = "scheduler-tick";
     right.messages.push_back(tc_msg("r1", api::Role::Assistant, "right body"));
     app.panes[0].selectedId = "t2";
     app.panes[0].openSession = left;
@@ -2138,18 +2138,18 @@ static void test_export_payload_is_absent_for_a_detached_target_even_with_cache_
     app.panes[1].openSession = right;
     app.transcriptCache.put(right);
 
-    const auto before = tc::export_clipboard_payload(app.session_with_messages("t9"), "kicker-tick", "t9");
+    const auto before = tc::export_clipboard_payload(app.session_with_messages("t9"), "scheduler-tick", "t9");
     CHECK(before.has_value());
-    CHECK(*before == "# kicker-tick\n\n### **Assistant**\n\nright body\n\n");
+    CHECK(*before == "# scheduler-tick\n\n### **Assistant**\n\nright body\n\n");
 
     ecs::model::reset_pane_to(app.panes[1], "");
     CHECK(app.transcriptCache.peek("t9") != nullptr);
     CHECK(app.panes[0].openSession && app.panes[0].openSession->summary.id == "t2");
     CHECK(app.session_with_messages("t9") == nullptr);
 
-    const auto after = tc::export_clipboard_payload(app.session_with_messages("t9"), "kicker-tick", "t9");
+    const auto after = tc::export_clipboard_payload(app.session_with_messages("t9"), "scheduler-tick", "t9");
     CHECK(!after.has_value());
-    CHECK(!tc::export_clipboard_payload(app.session_with_messages("t2"), "kicker-tick", "t9").has_value());
+    CHECK(!tc::export_clipboard_payload(app.session_with_messages("t2"), "scheduler-tick", "t9").has_value());
     const auto other = tc::export_clipboard_payload(app.session_with_messages("t2"), "left thread", "t2");
     CHECK(other.has_value() && other->find("left body") != std::string::npos &&
           other->find("right body") == std::string::npos);

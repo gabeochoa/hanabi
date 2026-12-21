@@ -53,7 +53,7 @@ inline std::string provenance(const ElementFacts& f) {
     return out;
 }
 
-// What the row shows: a table's cells when it carried them (iss-nooi: the
+// What the row shows: a table's cells when it carried them (iss-xxxx: the
 // projection of a table is a one-line summary, not its rows), else the
 // projection, else the heading.
 inline std::string row_text(const ElementFacts& f) {

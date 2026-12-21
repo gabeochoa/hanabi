@@ -8,7 +8,7 @@ wait_frames 4
 expect_text "Quote"
 click_ui msg_quote_btn
 wait_frames 6
-expect_text "> Reconcile this cycle's Stars payouts against the ledger…"
+expect_text "> Reconcile this cycle's orchard harvest against the ledger…"
 
 type "so which one wins?"
 wait_frames 6

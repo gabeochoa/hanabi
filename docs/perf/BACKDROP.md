@@ -1,6 +1,6 @@
 # The backdrop at the display's cadence
 
-Gabe, 2026-12-20: "the shader background performance needs to be 100x
+the owner, 2026-12-20: "the shader background performance needs to be 100x
 faster its very choppy like 0.5fps", and then, separately, closing the
 sidebar was very bad too. Both were the frame policy, and neither was
 the arithmetic the reports pointed at first.
@@ -88,7 +88,7 @@ one.
 
 ## Numbers
 
-Boulder, load averages between 20 and 160 across these runs, which is
+the shared Mac, load averages between 20 and 160 across these runs, which is
 why the field costs are minima of thread-CPU readings and the presented
 counts are what they are. The fixture is the click sweep's: 1709x1050,
 3,606 sessions, ten pins, eight saved views, long transcripts, text scale
@@ -172,7 +172,7 @@ anyone re-measures them.
 
 ## The lamp moved to the GPU, 2026-12-21
 
-Gabe said the lava looked very low resolution, and he was right in a
+the owner said the lava looked very low resolution, and he was right in a
 way the numbers above didn't catch. Linear filtering was on -- the
 backend's sampler hardcodes it, and a scanline through a rim ramps
 rather than stepping in plateaus -- but the lamp's texel had only come
@@ -209,7 +209,7 @@ on every frame the clock had moved, so the workers alone were about 620 ms a
 second; the full immediate-mode rebuild that a moving field forces was
 140-190 ms a second of main thread at a much larger catalog, and the texture
 upload, AppKit and the 120 Hz callbacks make up most of the rest. I didn't
-re-run `HANABI_IDLE_DIAG_SECS` in a real window for this -- Aspen was at a load
+re-run `HANABI_IDLE_DIAG_SECS` in a real window for this -- the laptop was at a load
 average over 30 with other lanes building, and a window would have measured
 the box and stolen somebody's focus -- but the budget test's field readings
 on that loaded box came back dearer than the table above, not cheaper, so
@@ -220,7 +220,7 @@ whose backdrop never moves.
 
 ### Fifteen fields a second, from the scenes' own arithmetic
 
-Gabe's complaint was a 0.5 fps slideshow, and fixing it didn't require 60.
+the owner's complaint was a 0.5 fps slideshow, and fixing it didn't require 60.
 Nothing in any scene moves fast, because they're wallpapers:
 
 | fastest thing in the scene | points/s | texel | step at 15/s |
@@ -312,7 +312,7 @@ Active rather than a frame on every callback for a hand that's holding still.
 
 Fifteen fields a second was the right cadence and the wrong processor.
 QA measured a frontmost idle window still burning about 60% of a core,
-and a real window on Aspen agreed: the default smoke at 1400x900, mock
+and a real window on the laptop agreed: the default smoke at 1400x900, mock
 catalog, twelve measured seconds after warmup, read about 57% in `ps`
 while `HANABI_IDLE_DIAG_SECS` reported the main thread at a few percent.
 The diagnostic couldn't see the problem it was asked about, because

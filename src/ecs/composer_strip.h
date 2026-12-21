@@ -187,7 +187,7 @@ inline StripPlan settle_strip(float paneW,
 // standing alone wouldn't, so "GPT-5.5" stays whole.
 inline std::string short_model_name(const std::string& name) {
     for (const std::string_view prefix :
-         {"Claude ", "GPT-", "Gemini ", "Llama ", "Meta "}) {
+         {"Claude ", "GPT-", "Gemini ", "Llama ", "Aurora "}) {
         if (!name.starts_with(prefix)) continue;
         const std::string rest = name.substr(prefix.size());
         if (!rest.empty() &&

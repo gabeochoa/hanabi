@@ -22,7 +22,7 @@
 
 require_thread r1
 
-expect_text "auto-stars"
+expect_text "auto-thinning"
 
 # The edit call sits in a run with the calls around it, and the bare run
 # header is what the reader clicks to open its full-column cards.

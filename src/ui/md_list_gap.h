@@ -1,7 +1,7 @@
 #pragma once
 
 // A paragraph under a list gets a paragraph's gap (the reference's
-// D122984730): the line directly under a list's last item -- no blank line in
+// D123456789): the line directly under a list's last item -- no blank line in
 // the source -- is a new paragraph, not more of the item, so it sits a
 // paragraph's gap below it instead of tight against it. Hanabi's transcript
 // gives a blank source line the paragraph gap, so the rule is spelled as one:

@@ -14,11 +14,11 @@ wait_frames 20
 
 expect_text "token_count=123456789012345678901234567890"
 expect_text "someVeryLongIdentifierNameThatKeepsGoingAndGoing123"
-expect_text "/Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs"
+expect_text "~/projects/hanabi/src/ecs"
 expect_text "cache_key=user_profile_settings_v2"
 expect_text "550e8400-e29b-41d4-a716-446655440000"
 expect_text "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"
-expect_text "gabe.ochoa+longaddress@example.com"
+expect_text "person+longaddress@example.com"
 
 # The same reply's fake credentials, in three spellings.
 expect_text "Bearer"

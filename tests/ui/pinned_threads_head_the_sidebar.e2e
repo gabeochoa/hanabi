@@ -1,6 +1,6 @@
 # A pinned thread is at the top of the sidebar list.
 #
-# Gabe: "pinned threads arent there."
+# the owner: "pinned threads arent there."
 #
 # They were there, and that is what made it hard to see: a pinned thread sat
 # exactly where its last activity put it, wearing a 12px star, in a list of
@@ -21,11 +21,11 @@
 # a pinned row out of view and it was never in the path. The ordering simply
 # never had a pin in it.
 #
-# The fixture is the mock catalog with t9 ("kicker-tick") pinned through the
+# The fixture is the mock catalog with t9 ("scheduler-tick") pinned through the
 # settings blob, which is where a real pin persists too (Settings::set_starred,
 # re-applied over every list fetch by loader_system's apply_local_overlays). By
 # activity t9 is the THIRD row -- "profiling the disk" and "two workers still
-# out" are both newer -- so a first row of "kicker-tick" is the pin and nothing
+# out" are both newer -- so a first row of "scheduler-tick" is the pin and nothing
 # else. The title is chosen for having no spaces in it: assert_ui splits its
 # arguments on whitespace.
 #
@@ -37,11 +37,11 @@
 # Verified to fail without the fix: dropping the `starred` clause from
 # ecs::model::sidebar_before and re-running gives
 #
-#   assert_ui 'row_title': text="kicker-tick" but got "profiling the disk"
+#   assert_ui 'row_title': text="scheduler-tick" but got "profiling the disk"
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","starred":["t9"]}
 
 wait_frames 14
 
 # The list's first row is the pinned one, not the most recently active one.
-assert_any_ui row_title text=kicker-tick
+assert_any_ui row_title text=scheduler-tick

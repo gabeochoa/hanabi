@@ -131,7 +131,7 @@ inline void apply_scroll_prefs(afterhours::Entity& e) {
         // the reference's distance exactly. The library's default of
         // twenty ran at twice the finger, and its easing then hid the
         // first frame of every tick -- fast on paper, laggy in the
-        // hand, which is what Gabe reported. #405's flag landed
+        // hand, which is what the owner reported. #405's flag landed
         // upstream a while ago; nothing here had used it.
         //
         // A notched wheel keeps the library's twenty. Whether a

@@ -1,7 +1,7 @@
 #pragma once
 
 // The viewer's PINS as the web app keeps them (the reference's
-// SessionOverlayPins + InboxSetSync; Issues iss-if8e, the read-back half):
+// SessionOverlayPins + InboxSetSync; Issues iss-xxxx, the read-back half):
 // membership on the session overlay row, order in the synced preferences.
 //
 //   GET /api/session-overlay  -> { overlays: [{ sessionId, isPinned, ... }] }
@@ -99,7 +99,7 @@ inline std::optional<std::string> sync_note(Reach r, int status, std::size_t loc
     return describe(r, status, localOnly);
 }
 
-// The one-shot carry (the reference's migrateLocalPinsToOverlay, iss-ubwg):
+// The one-shot carry (the reference's migrateLocalPinsToOverlay, iss-xxxx):
 // this Mac's pins the web's column has NEVER SEEN, in this Mac's order. Run on
 // the first SYNCED read, before the reconcile, so a pin made here before pins
 // reached the server is told to the web rather than left local forever.

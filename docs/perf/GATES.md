@@ -16,7 +16,7 @@ reproduce a failure and how to break each one on purpose to check it still
 bites.
 
 Everything below was measured on 2026-08-25 against `main` at `3bb921d`, on
-`gabeochoa-mac-GRQ7Y259H4`, a machine shared with three other agents running
+`the laptop`, a machine shared with three other agents running
 builds. Load averages during the samples ranged from 10 to 34. That is not an
 apology for the numbers; it is the reason several of them are ratios.
 
@@ -128,7 +128,7 @@ run against it. Everything below is an observed reading, not an argument.
 The injections are one-line patches; each row names the patch precisely enough
 to reproduce it.
 
-Measured 2026-08-25 on `gabeochoa-mac-GRQ7Y259H4`, branch `perf/flake`.
+Measured 2026-08-25 on `the laptop`, branch `perf/flake`.
 
 **It is a program, not an afternoon.** `scripts/gate_audit.py` holds every
 defect below as a one-line patch plus the gate it should turn red; `make
@@ -414,7 +414,7 @@ go red" is never mistaken for a finding:
 against catalog size), `perf_text.sh` (text-measure counters), `soak_spread.sh`
 (run-to-run spread of the soak's own numbers), `ceiling.py`, `probe.py`,
 `downsample.py`, `inkdiff.py`, `gen_icons.py`, `compare_screenshots.py`,
-`screens.sh`, `shoot_hanabi.sh`, `shoot_hanabi_02.sh`, `shoot_puffin.sh`,
+`screens.sh`, `shoot_hanabi.sh`, `shoot_hanabi_02.sh`, `shoot_window.sh`,
 `review_shots.sh`, `winlist.swift`, and the two libraries `fresh.sh` and
 `watchdog.sh`.
 

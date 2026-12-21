@@ -3,7 +3,7 @@ require_thread t2
 # Two pane groups floor this 1100 window's sidebar at 200; text zoom
 # must reach both composers without moving that shell geometry.
 wait_frames 16
-expect_text "Reconcile this cycle's Stars payouts"
+expect_text "Reconcile this cycle's orchard harvest"
 assert_ui composer_reply_input h=23
 assert_ui composer_reply_input_other h=23
 assert_ui sidebar w=200

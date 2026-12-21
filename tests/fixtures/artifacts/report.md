@@ -7,7 +7,7 @@ the claim rather than take it.
 
 ## What changed
 
-- Tier 2 now prorates from the day a creator upgrades, not the day after.
+- Row 2 now irrigates from the day a grower upgrades, not the day after.
 - The retry batch runs once, then stops and says so in the log.
 - `reconcile --dry-run` prints the accounts it would touch.
 

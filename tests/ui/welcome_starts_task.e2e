@@ -11,8 +11,8 @@ expect_text "commands"
 expect_text "people and agents"
 click_ui new_chat_space_pill
 wait_frames 6
-expect_text "Subs"
-click_ui new_chat_space_1593993452358360
+expect_text "Club"
+click_ui new_chat_space_1000000000000001
 wait_frames 6
 expect_text "Shared with members"
 click_ui composer_reply_input
@@ -21,4 +21,4 @@ wait_frames 6
 expect_input_text composer_reply_input "Draft a status update"
 click_ui composer_send
 wait_frames 60
-expect_text "Moved to Subs"
+expect_text "Moved to Club"

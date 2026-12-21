@@ -32,7 +32,7 @@ enum class LineKind {
     Added,    // "+…"
     Removed,  // "-…"
     Hunk,     // "@@ …" — the location header
-    Meta,     // "--- a/x", "+++ b/x", "diff --git …", "index …"
+    Marker,   // "--- a/x", "+++ b/x", "diff --git …", "index …"
 };
 
 inline bool starts_with(std::string_view s, std::string_view prefix) {
@@ -45,7 +45,7 @@ inline LineKind classify(std::string_view line) {
     if (starts_with(line, "@@")) return LineKind::Hunk;
     if (starts_with(line, "--- ") || starts_with(line, "+++ ") ||
         starts_with(line, "diff --git ") || starts_with(line, "index "))
-        return LineKind::Meta;
+        return LineKind::Marker;
     if (starts_with(line, "+")) return LineKind::Added;
     if (starts_with(line, "-")) return LineKind::Removed;
     return LineKind::Context;

@@ -4,7 +4,7 @@ import Foundation
 // Print: <windowNumber> <x> <y> <w> <h> <title>  for every on-screen window
 // owned by the app named in argv[1]. Used to capture ONE window rather than
 // the whole desktop, so a comparison shot cannot pick up whatever else is open.
-let target = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "Puffin"
+let target = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "the reference app"
 guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
     exit(1)
 }

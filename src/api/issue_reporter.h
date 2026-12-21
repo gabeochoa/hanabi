@@ -118,7 +118,7 @@ inline std::vector<std::string> upload_args(const std::string& path, const std::
             "--output", "json"};
 }
 
-// {"file_id":"F1994521010", ..., "url":"https://web.example.test/F1994521010"}
+// {"file_id":"F1000001", ..., "url":"https://web.example.test/F1000001"}
 inline std::optional<std::string> parse_upload_url(const std::string& raw) {
     const json j = json::parse(raw, nullptr, false);
     if (j.is_discarded() || !j.is_object() || !j.contains("file_id") ||
@@ -188,7 +188,7 @@ struct Filed {
 };
 
 // `metan issue create --output json` answers with a FLAT object:
-// {"id":"iss-f541", ..., "labels_failed":"", "url":"https://issues..."}.
+// {"id":"iss-xxxx", ..., "labels_failed":"", "url":"https://issues..."}.
 inline std::optional<Filed> parse_created(const std::string& raw, const std::string& ns) {
     const json j = json::parse(raw, nullptr, false);
     if (j.is_discarded() || !j.is_object() || !j.contains("id") || !j["id"].is_string())

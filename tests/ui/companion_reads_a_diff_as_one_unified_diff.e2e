@@ -10,9 +10,9 @@ require_thread t2
 open_companion D1234
 wait_frames 20
 expect_text "D1234"
-expect_text "Reconcile payouts with one retry"
+expect_text "Reconcile harvest with one retry"
 expect_text "Needs Review"
-expect_text "payouts/reconcile.cpp"
+expect_text "harvest/reconcile.cpp"
 expect_text "Pick a file to read its changes."
 
 click_ui companion_file_0

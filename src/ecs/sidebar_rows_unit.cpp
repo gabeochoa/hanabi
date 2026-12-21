@@ -423,7 +423,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
                  const RowWindow& win, const model::FolderState& folderState) {
     if (members.empty()) return 0;
     // Headerless: unfoldered sessions render as a plain flat list with NO
-    // folder header (per Gabe: "only keep the real folders" — no invented
+    // folder header (per the owner: "only keep the real folders" — no invented
     // "Recent" folder). Still capped with a "show more" so it can't dump a
     // 200-row wall.
     if (!headerless) {

@@ -48,7 +48,7 @@ core. The sidebar/main-pane/tab systems delegate their pure decisions to
   parity reference.
 - **Smart-view filtering**: Blocked = `tag==Blocked || tag==Waiting ||
   tag==Failed` — a thread waiting on an answer and a run that failed both ride
-  with blocked, as they do in Puffin — Review = `state==Ready` /
+  with blocked, as they do in the reference app — Review = `state==Ready` /
   agent-verified, Starred = `starred`.
 - **Tab model**: opening a thread adds a tab; opening an already-open thread
   FOCUSES it (no duplicate, exactly one active); closing the active tab falls

@@ -39,7 +39,7 @@ static void test_parse_orders_and_drops_named_agents() {
         CHECK((*list)[2].id == "3");  // unranked last
     }
     CHECK(!sp::parse(json::object()).has_value());
-    CHECK(sp::valid_id("1593993452358360") && !sp::valid_id("12a") && !sp::valid_id(""));
+    CHECK(sp::valid_id("1000000000000001") && !sp::valid_id("12a") && !sp::valid_id(""));
     CHECK(json::parse(sp::body())["query_text"].get<std::string>().find("spaces") !=
           std::string::npos);
 }

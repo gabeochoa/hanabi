@@ -1,6 +1,6 @@
 #pragma once
 
-// Display math in assistant messages (iss-heop): the reference recognises
+// Display math in assistant messages (iss-xxxx): the reference recognises
 // \[...\] and $$...$$ display equations, typesets supported LaTeX as
 // selectable aligned text, and preserves unsupported source instead of
 // rendering broken markup (the reference, 2026-10-14). Hanabi has no TeX

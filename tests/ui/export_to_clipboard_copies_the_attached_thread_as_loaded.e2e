@@ -10,7 +10,7 @@
 # both are asserted after each export. The same from
 # t9's TAB menu. t6 offers the row DISABLED (dimmed) and a press writes
 # nothing -- both as a kept BACKGROUND tab with cached history (the
-# attachment boundary hanabi has and the reference does not: puffin_gaps.md
+# attachment boundary hanabi has and the reference does not: reference_gaps.md
 # Tabs & Windows #7; its preconditions are proven, not assumed) and as a
 # never-opened row; Copy Deeplink beside it still works, so "disabled" is the
 # gate and not the clipboard door. Rows are anchored by id: a thread's title
@@ -37,7 +37,7 @@ expect_text "Export to Clipboard"
 expect_a11y "Export to Clipboard" says="Export to Clipboard, menuitem"
 click_ui row_menu_export_clipboard
 wait_frames 8
-expect_clipboard_escaped "# kicker-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Assistant**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
+expect_clipboard_escaped "# scheduler-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Assistant**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
 expect_panes t2 t9 0
 expect_focused composer_reply_input
 
@@ -46,11 +46,11 @@ right_click_ui tab_t9
 wait_frames 8
 click_ui tab_menu_export_clipboard
 wait_frames 8
-expect_clipboard_escaped "# kicker-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Assistant**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
+expect_clipboard_escaped "# scheduler-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Assistant**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
 expect_panes t2 t9 0
 expect_focused composer_reply_input
 
-# The boundary the reference does not have (puffin_gaps.md Tabs & Windows
+# The boundary the reference does not have (reference_gaps.md Tabs & Windows
 # #7): a thread OPEN in a kept background tab -- t6, whose transcript sits in
 # the cache from its own load -- holds no live pane session in hanabi, so its
 # row is DISABLED and a press writes nothing; no cache is read, nothing is

@@ -2,7 +2,7 @@
 
 // Phase AUTH — a PURE, graphics-free device-code login state machine.
 //
-// This implements the REAL navi-CLI device-code flow with ZERO knowledge of
+// This implements the REAL HTTP CLI device-code flow with ZERO knowledge of
 // any real HOST and ZERO direct networking. The client mints its OWN device
 // code (a UUIDv4); the two HTTP calls it needs are injected as a std::function
 // transport hook, so the entire flow can be driven end-to-end by a FAKE

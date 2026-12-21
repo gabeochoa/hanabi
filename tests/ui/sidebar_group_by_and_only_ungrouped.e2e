@@ -1,5 +1,5 @@
 # Settings > Sidebar > Group threads by (the reference's Group by): Space --
-# the default, Metamate Space else workspace folder -- Folder, Status
+# the default, the server Space else workspace folder -- Folder, Status
 # (Pinned and Recents only), Origin (where each thread started) or None (one
 # list); and "only ungrouped", which
 # keeps just the threads in no section. Under Status and None there is no
@@ -45,8 +45,8 @@ wait_frames 10
 expect_text "Only threads in no group"
 click_ui tab_close
 wait_frames 20
-expect_text "DEVVM-ASPEN"
-expect_text "BOULDER-MAC"
+expect_text "LINUX-BOX"
+expect_text "SHARED-MAC"
 expect_text "NO NODE"
 wait_frames 30
 click_ui sb_settings

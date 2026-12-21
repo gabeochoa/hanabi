@@ -1,5 +1,5 @@
 # A thread reference in a sent message is drawn by the thread's CURRENT title
-# (the reference's iss-dg5c): the wire keeps the bare URL, so renaming the
+# (the reference's iss-xxxx): the wire keeps the bare URL, so renaming the
 # thread renames every mention of it on screen, and the bubble re-measures for
 # the longer name instead of keeping the old height.
 #
@@ -26,9 +26,9 @@ right_click_text "SKU backfill" under=sidebar
 wait_frames 4
 click_ui row_menu_rename
 wait_frames 4
-type "Ship notes for the quarterly payout reconciliation and every account that did not balance"
+type "Ship notes for the quarterly harvest reconciliation and every account that did not balance"
 wait_frames 2
 key ENTER
 wait_frames 30
-expect_text "see @Ship notes for the quarterly payout reconciliation and every account that did not balance"
+expect_text "see @Ship notes for the quarterly harvest reconciliation and every account that did not balance"
 expect_children_inside user_bubble

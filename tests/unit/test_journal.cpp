@@ -129,18 +129,18 @@ static void test_empty_env_reads_as_unset() {
 static void test_null_title_falls_back_and_does_not_throw() {
     const std::string reply = R"({"type":"sessions","sessions":[
       {"session_id":"a","title":null,"last_seq":5,
-       "status":{"state":"done","subject":"Subs table for M","attention":""}},
+       "status":{"state":"done","subject":"Club table for M","attention":""}},
       {"session_id":"b","title":null,"last_seq":4}
     ]})";
     const auto out = parse_sessions_reply(reply);
     CHECK(out.size() == 2);
     // A null title borrows the model's own subject rather than rendering blank.
-    CHECK(out[0].title == "Subs table for M");
+    CHECK(out[0].title == "Club table for M");
     // With nothing to borrow, say so instead of leaving an unclickable row.
     CHECK(out[1].title == "(untitled)");
 }
 
-// iss-jko9: the reference's ThreadTitle.named ladder on the wire. A stored
+// iss-xxxx: the reference's ThreadTitle.named ladder on the wire. A stored
 // title that is the create-time placeholder must not bury the subject; a
 // server-generated title in `title` is adopted; a human title wins even
 // when it reads as the placeholder; the headline is the last rung.
@@ -245,7 +245,7 @@ static void test_children_fold_into_a_count_and_leave_the_list() {
     // NONE of them is live, and the working one is the interesting case: it
     // CLAIMS to be working and has no run behind it, which the server's own
     // client calls a corpse — "spec 029 measured a 925-session fleet at 132
-    // claiming `working` against 3 that really were" (Puffin,
+    // claiming `working` against 3 that really were" (the reference app,
     // HomeSessionList.swift, HomeGroup.of), and buckets as finished rather
     // than running. Counting a claim as a live worker is how "1/3" ends up on
     // a subtree where nothing has moved in a day.
@@ -549,7 +549,7 @@ static void test_a_voice_turn_is_an_unsupported_row_that_carries_none_of_its_pay
 }
 
 // A std/Table's cells ride tree.p; the row shows them, not the one-line
-// summary its projection is (iss-nooi).
+// summary its projection is (iss-xxxx).
 static void test_a_table_element_row_shows_its_cells() {
     const std::string reply = "{\"type\":\"page\",\"frames\":[" +
         std::string(R"j({"seq":1,"event":{"type":"element_emitted","element":{"instance":"audit","revision":1,)j"
@@ -567,7 +567,7 @@ static void test_a_table_element_row_shows_its_cells() {
 
 // A std/Chart's rows+encoding ride tree.p through the wire: the row keeps
 // the values as text and carries the fence JSON the plotter draws
-// (iss-672r). Regression: revert element_chart wiring and chart_source is
+// (iss-xxxx). Regression: revert element_chart wiring and chart_source is
 // empty while the projection summary still shows.
 static void test_a_chart_element_row_carries_its_plot_data() {
     const std::string reply = "{\"type\":\"page\",\"frames\":[" +
@@ -898,7 +898,7 @@ static void test_a_delivered_input_is_labelled_by_its_source_kind() {
     CHECK(api::journal::delivery_label_for("goal_drive", "") == "goal driver");
     CHECK(api::journal::delivery_label_for("task", "") == "task");
     CHECK(api::journal::delivery_label_for("", "").empty());
-    // The reference's D123323994 arms.
+    // The reference's D123456789 arms.
     CHECK(api::journal::delivery_label_for("handoff", "") == "handoff brief");
     CHECK(api::journal::delivery_label_for("hook_delay_notice", "7") == "hook delayed");
     // Every dial declares the multiplexed dialect, this client, and the
@@ -1131,13 +1131,13 @@ static void test_block_delta_append_is_a_true_increment() {
 // real session emits them (captured from be9a28d7 and 144601bb, 2026-08-26).
 static const char* const kEventClassPage = R"({"type":"page","frames":[
   {"seq":3,"created_at_unix_ms":1787710982169,
-   "event":{"type":"node_granted","grant_id":"g-1","node_id":"mac-GRQ7Y259H4",
+   "event":{"type":"node_granted","grant_id":"g-1","node_id":"laptop-1",
             "granted_by":"be9a28d7"}},
   {"seq":9,"created_at_unix_ms":1787710985000,
-   "event":{"type":"node_attached","node_id":"mac-GRQ7Y259H4"}},
+   "event":{"type":"node_attached","node_id":"laptop-1"}},
   {"seq":14,"created_at_unix_ms":1787710990000,
    "event":{"type":"skill_invoked","name":"meta-cli","source":"platform",
-            "content":"# Meta CLI Quick Reference\n…"}},
+            "content":"# the CLI Quick Reference\n…"}},
   {"seq":21,"created_at_unix_ms":1787711000000,
    "event":{"type":"child_spawn_intended","child":"ff0c19ed",
             "prompt":"You are working on hanabi…"}},
@@ -1169,7 +1169,7 @@ static const char* const kEventClassPage = R"({"type":"page","frames":[
    "event":{"type":"goal_updated","goal":{"objective":"ship the audit",
      "phase":"active","set_by":"user","revision":1}}},
   {"seq":70,"created_at_unix_ms":1787711700000,
-   "event":{"type":"node_detached","node_id":"mac-GRQ7Y259H4"}}
+   "event":{"type":"node_detached","node_id":"laptop-1"}}
 ]})";
 
 static const api::Message* row_of(const std::vector<api::Message>& rows,
@@ -1186,7 +1186,7 @@ static void test_every_event_class_gets_a_row() {
     // fold dropped it and the reader saw a gap.
     const auto rows = parse_page_frames(kEventClassPage);
 
-    CHECK(row_of(rows, api::EventKind::Node, "mac-GRQ7Y259H4") != nullptr);
+    CHECK(row_of(rows, api::EventKind::Node, "laptop-1") != nullptr);
     CHECK(row_of(rows, api::EventKind::Skill, "meta-cli") != nullptr);
     CHECK(row_of(rows, api::EventKind::Notice, "refusal") != nullptr);
     CHECK(row_of(rows, api::EventKind::Status, "working") != nullptr);
@@ -2634,7 +2634,7 @@ static void test_the_node_roster_and_the_create_node_clause() {
     std::printf("test_the_node_roster_and_the_create_node_clause\n");
     const auto roster = api::journal::parse_nodes_reply(R"({"type":"nodes",
         "nodes":[
-          {"node_id":"od-1","attributes":{"os":"linux","host_class":"faas"},
+          {"node_id":"box-1","attributes":{"os":"linux","host_class":"container"},
            "instance":{},"capabilities":[],"last_seen_unix_ms":1000},
           {"node_id":"mac-2","attributes":{"os":"macos"},
            "instance":{},"capabilities":[],"last_seen_unix_ms":5000},
@@ -2644,13 +2644,13 @@ static void test_the_node_roster_and_the_create_node_clause() {
     CHECK(roster[0].id == "mac-2");
     CHECK(roster[0].os == "macos");
     CHECK(roster[0].host_class.empty());
-    CHECK(roster[1].id == "od-1");
-    CHECK(roster[1].host_class == "faas");
+    CHECK(roster[1].id == "box-1");
+    CHECK(roster[1].host_class == "container");
     CHECK(api::journal::parse_nodes_reply("not json").empty());
 
     api::Session s;
     api::journal::parse_attached_nodes(
-        R"({"state":{"attached_nodes":["od-1","mac-2"]}})", s);
+        R"({"state":{"attached_nodes":["box-1","mac-2"]}})", s);
     CHECK(s.attached_nodes.size() == 2 && s.attached_nodes[1] == "mac-2");
     api::journal::parse_attached_nodes(R"({"state":{}})", s);
     CHECK(s.attached_nodes.empty());
@@ -2661,9 +2661,9 @@ static void test_the_node_roster_and_the_create_node_clause() {
     CHECK(bare["title"] == "a title");
     CHECK(!bare.contains("node"));
     const auto withNode = nlohmann::json::parse(
-        api::journal::create_command_json("", "od-1"));
+        api::journal::create_command_json("", "box-1"));
     CHECK(!withNode.contains("title"));
-    CHECK(withNode["node"]["existing"]["node_id"] == "od-1");
+    CHECK(withNode["node"]["existing"]["node_id"] == "box-1");
     // Neither launch knob: no `options` at all (the create seam's
     // skip-if-empty rule; the outer layers apply).
     CHECK(!bare.contains("options"));
@@ -2695,9 +2695,9 @@ static void test_create_carries_the_launch_tuning_as_options_llm() {
     using api::journal::create_command_json;
     using nlohmann::json;
     {
-        const auto j = json::parse(create_command_json("t", "od-1", LaunchTuning{"gpt-5.5", ""}));
+        const auto j = json::parse(create_command_json("t", "box-1", LaunchTuning{"gpt-5.5", ""}));
         CHECK(j["cmd"] == "create" && j["title"] == "t");
-        CHECK(j["node"]["existing"]["node_id"] == "od-1");
+        CHECK(j["node"]["existing"]["node_id"] == "box-1");
         CHECK(j["options"]["llm"]["model"] == "gpt-5.5");
         CHECK(!j["options"]["llm"].contains("effort"));
         CHECK(j["options"].size() == 1);
@@ -2751,16 +2751,16 @@ static void test_create_carries_the_launch_tuning_as_options_llm() {
         staged.harness = "codex_container";
         staged.selection = "automatic";
         staged.fast = true;
-        const auto j = json::parse(create_command_json("t", "od-1", staged));
+        const auto j = json::parse(create_command_json("t", "box-1", staged));
         CHECK(j["harness"] == "codex_container");
         CHECK(j["options"]["llm"]["selection"] == "automatic");
         CHECK(j["options"]["llm"]["fast"] == true);
         CHECK(!staged.empty());
     }
     {
-        const auto j = json::parse(create_command_json("t", "od-1", LaunchTuning{}));
+        const auto j = json::parse(create_command_json("t", "box-1", LaunchTuning{}));
         CHECK(!j.contains("options"));
-        CHECK(j["title"] == "t" && j["node"]["existing"]["node_id"] == "od-1");
+        CHECK(j["title"] == "t" && j["node"]["existing"]["node_id"] == "box-1");
     }
     CHECK(LaunchTuning{}.empty());
     CHECK(!(LaunchTuning{"", "low"}.empty()));
@@ -3120,10 +3120,10 @@ static void test_compact_command_and_its_receipts() {
     api::CompactionRequest steered;
     steered.idempotency_key = "k2";
     steered.apply = "now";
-    steered.instructions = "keep the payout numbers";
+    steered.instructions = "keep the harvest numbers";
     const auto j = nlohmann::json::parse(api::journal::compact_command_json(steered));
     CHECK(j["cmd"] == "compact" && j["apply"] == "now" &&
-          j["instructions"] == "keep the payout numbers" && j["idempotency_key"] == "k2");
+          j["instructions"] == "keep the harvest numbers" && j["idempotency_key"] == "k2");
     CHECK(j.size() == 4);  // nothing else rides the frame
 
     api::Session s;

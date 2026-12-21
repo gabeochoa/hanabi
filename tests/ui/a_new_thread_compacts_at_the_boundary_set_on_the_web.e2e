@@ -1,6 +1,6 @@
 # A new thread asks for the compaction boundary the person set on the web
 # (the web's Session Defaults > Compaction boundary, synced `autocompactPct`),
-# so it compacts where their threads do on the web -- the reference's iss-ltvd
+# so it compacts where their threads do on the web -- the reference's iss-xxxx
 # ("it should respect your setting"). Before, Hanabi sent nothing and the
 # harness's own default applied (40% on some models).
 #

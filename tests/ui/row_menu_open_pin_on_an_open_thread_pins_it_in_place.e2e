@@ -6,7 +6,7 @@
 # settings: {"window_width":1100,"window_height":1200,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 require_thread t2
 wait_frames 12
-click_text "kicker-tick"
+click_text "scheduler-tick"
 wait_frames 16
 expect_open t9
 expect_tab t9 preview

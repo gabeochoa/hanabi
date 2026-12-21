@@ -9,7 +9,7 @@ pack them into ONE PNG atlas laid out as a grid, and emit:
   - src/ui/icons_atlas.h             (generated C++ name->rect table)
   - resources/icons/LICENSE          (Lucide ISC text; fetched)
 
-WHY THIS APPROACH: aspen has no rsvg-convert/inkscape and cairosvg can't load
+WHY THIS APPROACH: the laptop has no rsvg-convert/inkscape and cairosvg can't load
 libcairo, and ImageMagick's internal SVG renderer produces blank output. macOS
 `qlmanage` (WebKit) rasterizes SVGs reliably, but flattens transparency, so we
 render each icon with a BLACK stroke on white, then convert luminance->alpha
@@ -55,7 +55,7 @@ ICONS = [
     ("close",        "x"),                # ✕ close buttons (tab/composer/settings/search-clear)
     ("archive",      "archive"),          # ▤ Archived smart view (was the last TODO(icon-atlas))
     ("layers",       "layers"),           # ≡ tool-call pile count badge (last raw unicode chrome)
-    # The smart-view glyphs the reference actually uses. Puffin names them as
+    # The smart-view glyphs the reference actually uses. The reference app names them as
     # SF Symbols in SmartViewSidebar.systemImage -- hand.raised,
     # checkmark.circle, pin, sidebar.leading -- and these are the Lucide icons
     # of the same drawing. Before these existed the Blocked view wore a

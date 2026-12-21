@@ -11,4 +11,4 @@ assert_ui companion_tab_strip hidden=false
 expect_text "Reconcile batch should retry once"
 click_ui companion_tab_0
 wait_frames 18
-expect_text "Reconcile payouts with one retry"
+expect_text "Reconcile harvest with one retry"

@@ -171,7 +171,7 @@ struct Settings {
                        std::vector<std::string> pinnedIds = {});
     const std::string& get_tab_layout() const;
     void set_tab_layout(std::string layoutJson);
-    // Station layout (iss-4m8b, the reference 834d2fafb283): false = Classic
+    // Station layout (iss-xxxx, the reference 834d2fafb283): false = Classic
     // (tab strip only), true = Station (workspace bar + session chips above
     // the tabs, Cmd+1-9 selects workspaces). Client-local, auto-persists.
     bool get_station_layout() const;
@@ -719,7 +719,7 @@ struct Settings {
     void set_find_newest_first(bool on);
 
     // Chat · Thread names: whether a create the person did not name leaves
-    // the naming to the server (Issues iss-jko9; the reference's "Name new
+    // the naming to the server (Issues iss-xxxx; the reference's "Name new
     // threads automatically", default on). On, an unnamed create sends no
     // title and the server names the thread; off, the first line of the
     // prompt is stamped. A typed name or a rename always wins. This Mac
@@ -747,7 +747,7 @@ struct Settings {
     void set_artifacts_kinds(const std::string& kinds);
 
     // Which version of the one-shot carry of this Mac's pins to the web's
-    // pin column has COMPLETED here (iss-if8e; the reference's
+    // pin column has COMPLETED here (iss-xxxx; the reference's
     // pinsMigratedToOverlayVersion). Written only when every pin landed.
     int get_pins_migrated_version() const;
     void set_pins_migrated_version(int v);
@@ -756,7 +756,7 @@ struct Settings {
     int get_account_autocompact() const;
     void set_account_autocompact(int pct);
 
-    // Screenshot to composer (Ctrl+Shift+4; Issues iss-8uce). Off by default:
+    // Screenshot to composer (Ctrl+Shift+4; Issues iss-xxxx). Off by default:
     // the one chord held while the app is in the background.
     bool get_capture_hotkey_enabled() const;
     void set_capture_hotkey_enabled(bool on);
@@ -783,7 +783,7 @@ struct Settings {
     void set_companions_json(std::string json);
 
     // How the sidebar sections threads (the reference's Group by): "space"
-    // (the default: Metamate Space, else workspace folder), "folder",
+    // (the default: the server Space, else workspace folder), "folder",
     // "status" (Pinned / Recents only) or "flat". And "only ungrouped",
     // which keeps just the threads in no section. Auto-persist.
     // The icon set the status marks are drawn in: "normal" (default) or

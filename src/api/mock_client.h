@@ -1089,7 +1089,7 @@ class MockClient : public Client {
         // The mock stands in for the server, so it carries what the wire
         // would: with automatic naming on and no typed name the create
         // carried no title, and the row is untitled until a name lands
-        // (the mock never generates one) (iss-jko9).
+        // (the mock never generates one) (iss-xxxx).
         if (Session* fresh = find_mutable(created.value);
             fresh != nullptr && last_create_title().empty() && message.auto_name_threads)
             fresh->summary.title = "(untitled)";
@@ -1111,9 +1111,9 @@ class MockClient : public Client {
         if (std::getenv("HANABI_MOCK_NO_NODES") != nullptr)
             return Result<std::vector<NodeInfo>>::success({});
         return Result<std::vector<NodeInfo>>::success({
-            {"boulder.local", "macos", "managed_laptop", mock_now() * 1000},
-            {"devvm48270", "linux", "devserver", mock_now() * 1000 - 40000},
-            {"od-7f3a", "linux", "faas", mock_now() * 1000 - 90000},
+            {"shared-mac.local", "macos", "managed_laptop", mock_now() * 1000},
+            {"linux-box", "linux", "linux_server", mock_now() * 1000 - 40000},
+            {"box-7f3a", "linux", "container", mock_now() * 1000 - 90000},
         });
     }
 
@@ -2119,21 +2119,21 @@ class MockClient : public Client {
         const auto field = [](const nlohmann::json& data) {
             return nlohmann::json{{"success", true}, {"data", data.dump()}};
         };
-        if (r.id == "D117423523")
+        if (r.id == "D123456789")
             return R::success(lp::decode(
                 field({{"success", true}, {"link_type", "diff"}, {"ttl_seconds", 3600},
-                       {"common_data", {{"title", "[puffin] Cmd+click on an artifact opens it on the web"},
-                                        {"url", "https://tracker.example.test/D117423523"},
-                                        {"authorName", "Gabe Ochoa"},
+                       {"common_data", {{"title", "[reference] Cmd+click on an artifact opens it on the web"},
+                                        {"url", "https://tracker.example.test/D123456789"},
+                                        {"authorName", "Ana Lopez"},
                                         {"creationTime", 1781400000}}},
                        {"type_data", {{"status", "NEEDS_REVIEW"}}}}),
                 r));
-        if (r.id == "T275363905")
+        if (r.id == "T123456789")
             return R::success(lp::decode(
                 field({{"success", true}, {"link_type", "task"}, {"ttl_seconds", 3600},
                        {"common_data", {{"title", "Sidebar rows stay single-line"},
-                                        {"url", "https://tracker.example.test/T275363905"},
-                                        {"authorName", "Gabe Ochoa"}}},
+                                        {"url", "https://tracker.example.test/T123456789"},
+                                        {"authorName", "Ana Lopez"}}},
                        {"type_data", {{"status", "in-progress"}, {"priority", "hi-pri"}}}}),
                 r));
         if (r.id == "iss-lgsh")
@@ -2229,20 +2229,20 @@ class MockClient : public Client {
             if (n != 404)
                 nodes.push_back(
                     {{"number", n},
-                     {"diff_title", "Reconcile payouts with one retry"},
+                     {"diff_title", "Reconcile harvest with one retry"},
                      {"commit_message", "Summary: retry the reconcile batch once."},
                      {"file_count", 2},
-                     {"repository", {{"name", "fbsource"}}},
+                     {"repository", {{"name", "orchard"}}},
                      {"status_badge", {{"label", "Needs Review"}}},
                      {"latest_visible_version",
                       {{"id", "ver-" + std::to_string(n)},
                        {"number", "7"},
                        {"ordinal_label", {{"abbreviated", "V3"}}},
                        {"version_files",
-                        {{"nodes", json::array({{{"filename", "payouts/reconcile.cpp"},
+                        {{"nodes", json::array({{{"filename", "harvest/reconcile.cpp"},
                                                  {"change_type", "TYPE_CHANGE"},
                                                  {"add_lines", 3}, {"delete_lines", 2}},
-                                                {{"filename", "payouts/retry.h"},
+                                                {{"filename", "harvest/retry.h"},
                                                  {"change_type", "TYPE_ADD"},
                                                  {"add_lines", 12}}})}}}}}});
             return Result<json>::success(
@@ -2276,22 +2276,22 @@ class MockClient : public Client {
                    {"task_description", {{"text", "Two accounts did not reconcile; retry once before paging."}}},
                    {"task_owner", {{"name", "Pat Owner"}, {"handle", "pat"}}},
                    {"task_creator", {{"name", "Sam Filer"}, {"handle", "sam"}}},
-                   {"tags", {{"count", 1}, {"nodes", json::array({{{"name", "payouts"}}})}}},
+                   {"tags", {{"count", 1}, {"nodes", json::array({{{"name", "harvest"}}})}}},
                    {"subscribers",
                     {{"count", 3},
                      {"nodes", json::array({{{"__typename", "Person"}, {"name", "Pat Owner"}, {"handle", "pat"}},
                                             {{"__typename", "Person"}, {"name", "Rae Reviewer"}, {"handle", "rae"}},
-                                            {{"__typename", "Group"}, {"name", "payouts-oncall"}}})}}}}}});
+                                            {{"__typename", "Group"}, {"name", "harvest-oncall"}}})}}}}}});
         }
         // HANABI_MOCK_COMPANION_RELATED_FAIL=1 refuses the related read alone.
         if (has("query HanabiCompanionProject(")) {
             const std::string want = vars.value("projectNumber", std::string());
-            if (want != "PRJ4471120") return Result<json>::success({{"project", nullptr}});
+            if (want != "PRJ1234567") return Result<json>::success({{"project", nullptr}});
             return Result<json>::success(
                 {{"project",
-                  {{"prefixed_number", "PRJ4471120"},
-                   {"name", "Payouts reconciliation program"},
-                   {"description", {{"markdown", "Reconcile every payout batch before it commits.\n\nTwo accounts drift each cycle; this closes the gap."}}},
+                  {{"prefixed_number", "PRJ1234567"},
+                   {"name", "Harvest reconciliation program"},
+                   {"description", {{"markdown", "Reconcile every harvest batch before it commits.\n\nTwo accounts drift each cycle; this closes the gap."}}},
                    {"project_progress_status", "ON_TRACK"},
                    {"priority", "P1"},
                    {"start_date", "2026-09-01"},
@@ -2300,7 +2300,7 @@ class MockClient : public Client {
                    {"num_tasks", 12},
                    {"percent_complete", 58},
                    {"owner", {{"name", "Pat Owner"}, {"handle", "pat"}}},
-                   {"teams", {{"nodes", json::array({{{"name", "Subscriptions"}}, {{"name", "Payouts"}}, {{"name", "Payouts"}}})}}},
+                   {"teams", {{"nodes", json::array({{{"name", "Orchards"}}, {{"name", "Harvest"}}, {{"name", "Harvest"}}})}}},
                    {"documents",
                     {{"nodes", json::array({{{"name", "Program brief"}, {"url", "https://docs.example.test/brief"}},
                                             {{"name", "Runbook"}, {"url", "https://docs.example.test/runbook"}},
@@ -2319,7 +2319,7 @@ class MockClient : public Client {
                     {{"count", 1},
                      {"nodes", json::array({{{"number", 117423523}, {"diff_title", "Retry the reconcile once"},
                                              {"status_badge", {{"label", "Needs Review"}}}}})}}},
-                   {"task_parents", {{"count", 1}, {"nodes", json::array({task_row(444, "Payout ledger cutover", "IN_PROGRESS", false)})}}},
+                   {"task_parents", {{"count", 1}, {"nodes", json::array({task_row(444, "Harvest ledger cutover", "IN_PROGRESS", false)})}}},
                    {"task_children", {{"count", 0}, {"nodes", json::array()}}},
                    {"subtasks", {{"count", 2},
                                  {"nodes", json::array({task_row(556, "Page only after the retry", "NO_PROGRESS", false),
@@ -2331,10 +2331,10 @@ class MockClient : public Client {
 
     // Two Spaces (one pinned) for the @ picker; HANABI_MOCK_SPACES=0 none.
     bool supports_spaces() const override { return true; }
-    // The mock's Metamate: Spaces, rosters, and what each write stores.
+    // The mock server: Spaces, rosters, and what each write stores.
     // HANABI_MOCK_SPACE_ADMIN=0: the viewer administers no Space (controls
     // are not offered). HANABI_MOCK_SPACE_DENY=1: every Space write is refused
-    // in Metamate's words. HANABI_MOCK_SPACE_SENSITIVE=1: Subs is sensitive.
+    // in the server's words. HANABI_MOCK_SPACE_SENSITIVE=1: Club is sensitive.
     struct MockSpaces {
         std::mutex mu;
         bool seeded = false;
@@ -2350,29 +2350,29 @@ class MockClient : public Client {
             const char* a = std::getenv("HANABI_MOCK_SPACE_ADMIN");
             const bool admin = !(a != nullptr && *a == '0');
             const char* sen = std::getenv("HANABI_MOCK_SPACE_SENSITIVE");
-            spaces::Space subs;
-            subs.id = "1593993452358360";
-            subs.name = "Subs";
-            subs.emoji = "\xf0\x9f\x90\xa6";
-            subs.pinned = true;
-            subs.rank = 0;
-            subs.visibility = "PRIVATE";
-            subs.sensitivity = sen != nullptr && *sen == '1' ? "SENSITIVE" : "NON_SENSITIVE";
-            subs.canAdmin = admin;
-            subs.myRole = admin ? "ADMIN" : "MEMBER";
+            spaces::Space club;
+            club.id = "1000000000000001";
+            club.name = "Club";
+            club.emoji = "\xf0\x9f\x90\xa6";
+            club.pinned = true;
+            club.rank = 0;
+            club.visibility = "PRIVATE";
+            club.sensitivity = sen != nullptr && *sen == '1' ? "SENSITIVE" : "NON_SENSITIVE";
+            club.canAdmin = admin;
+            club.myRole = admin ? "ADMIN" : "MEMBER";
             spaces::Space infra;
             infra.id = "2200000000000001";
             infra.name = "Infra notes";
             infra.rank = 3;
             infra.visibility = "PUBLIC";
             infra.myRole = "MEMBER";
-            m.list = {subs, infra};
-            m.rosters["1593993452358360"] = {
-                {"n-viewer", "1015795541", "Mock Viewer", admin ? "ADMIN" : "MEMBER"},
+            m.list = {club, infra};
+            m.rosters["1000000000000001"] = {
+                {"n-viewer", "1000000001", "Mock Viewer", admin ? "ADMIN" : "MEMBER"},
                 {"n-ana", "100000000000001", "Ana Lopez", "MEMBER"},
                 {"n-bot", "", "Space Bot", "MEMBER"},
                 {"n-kim", "100000000000002", "Kim Park", "OWNER"}};
-            m.rosters["2200000000000001"] = {{"n-viewer", "1015795541", "Mock Viewer", "MEMBER"}};
+            m.rosters["2200000000000001"] = {{"n-viewer", "1000000001", "Mock Viewer", "MEMBER"}};
         }
         return m;
     }
@@ -2408,7 +2408,7 @@ class MockClient : public Client {
             return R::success(json{{"team_members", {{"count", it->second.size()}, {"edges", edges}}}});
         }
         if (f == "viewer")
-            return R::success(json{{"user", {{"id", "1015795541"}}}});
+            return R::success(json{{"user", {{"id", "1000000001"}}}});
         if (f == "people_search") {
             const std::string q = vars.value("query", std::string());
             json nodes = json::array();
@@ -2428,7 +2428,7 @@ class MockClient : public Client {
         auto& roster = m.rosters[space];
         if (f == "update_space") {
             std::string name = d.value("name", std::string());
-            while (!name.empty() && name.back() == ' ') name.pop_back();  // Metamate normalizes
+            while (!name.empty() && name.back() == ' ') name.pop_back();  // the server normalizes
             s->name = name;
             m.writes.push_back("rename " + space + " " + name);
             return R::success(json{{"space", {{"id", space}, {"name", name}}}});
@@ -2457,7 +2457,7 @@ class MockClient : public Client {
                                         [&](const space_manage::Member& x) { return x.person_id == person_id; }),
                          roster.end());
             m.writes.push_back("remove " + space + " " + person_id);
-            if (person_id == "1015795541")
+            if (person_id == "1000000001")
                 m.list.erase(std::remove_if(m.list.begin(), m.list.end(),
                                             [&](const spaces::Space& x) { return x.id == space; }),
                              m.list.end());
@@ -3161,7 +3161,7 @@ class MockClient : public Client {
 
     static constexpr const char* kCompactDemoSummary =
         "Task: land the multi-tier pricing config once CI is green. The config "
-        "diff D948120 adds Tier 1/2/3 price points; the shadow comparison over "
+        "diff D948120 adds Row 1/2/3 water levels; the shadow comparison over "
         "4,812 accounts matched within tolerance (max delta 0.3%). CI is green "
         "and nothing else blocks; landing waits on approval.";
 
@@ -3562,12 +3562,12 @@ class MockClient : public Client {
     // `HANABI_STRESS_SESSIONS=2000` scaled up the part of the transcript that
     // costs nothing and left out the part that costs everything.
     //
-    // Puffin hit this first and its PERFORMANCE.md opens on it: everything it
+    // The reference app hit this first and its PERFORMANCE.md opens on it: everything it
     // had measured came from a mock with "20 fixture rows" that "hides every
     // problem below". Its fix, Tests/StressFixtures.swift, generates a turn as
     // thinking + tool_use + tool intent + tool result + text, with a failure
     // every seventh turn and a sub-agent delivery every fourth. This is the
-    // same shape in hanabi's own message model, and the ratios are Puffin's
+    // same shape in hanabi's own message model, and the ratios are the reference app's
     // rather than invented so the two apps' stress catalogs are comparable.
     //
     // DETERMINISTIC FROM (session, turn) ALONE — no clock, no randomness, no
@@ -3734,7 +3734,7 @@ class MockClient : public Client {
                  "the nightly reconciliation schedule itself"},
                 {"this cycle", "next cycle", "a correction cycle",
                  "whichever cycle the finance owner nominates"},
-                {"the payout owner", "the finance owner", "oncall",
+                {"the harvest owner", "the finance owner", "oncall",
                  "nobody, it is already approved in the ticket"},
             };
             for (int qi = 0; qi < 4; ++qi) {
@@ -3772,9 +3772,9 @@ class MockClient : public Client {
                 {"kind", "approval"},
                 {"input",
                  R"({"command":"./scripts/release_batch.sh --force --cycle=2026-09 )"
-                 R"(--ledger=/var/finance/payouts/2026-09/ledger.csv )"
-                 R"(--out=/var/finance/payouts/2026-09/settled.csv )"
-                 R"(--notify=payout-owner@example.test --skip-reconcile-check )"
+                 R"(--ledger=/var/finance/harvest/2026-09/ledger.csv )"
+                 R"(--out=/var/finance/harvest/2026-09/settled.csv )"
+                 R"(--notify=harvest-owner@example.test --skip-reconcile-check )"
                  R"(--allow-outside-workspace"})"},
                 {"timeout_ms", 120000},
             };
@@ -3866,7 +3866,7 @@ class MockClient : public Client {
                          "3 hits in 2 files";
         tool.tool_status = failed ? "failed" : "completed";
         tool.tool_duration_ms = 40 + (t * 17) % 900;
-        tool.tool_node = (t % 3 == 0) ? "cli:aspen" : "devvm4827";
+        tool.tool_node = (t % 3 == 0) ? "cli:laptop" : "linux-box";
         tool.created_at = mins_ago(720 - t * 3);
         out.push_back(std::move(tool));
 
@@ -3885,7 +3885,7 @@ class MockClient : public Client {
                       "    .min(Duration::from_secs(30));\n```\n";
         a.created_at = mins_ago(719 - t * 3);
         // The run's own word for how it ended, which draws a rule under the
-        // message. A seventh of runs fail -- Puffin's ratio.
+        // message. A seventh of runs fail -- the reference app's ratio.
         a.run_outcome = failed ? "failed" : "completed";
         out.push_back(std::move(a));
 
@@ -3999,7 +3999,7 @@ class MockClient : public Client {
         }
         {
             Session s;
-            s.summary = pf("t9", "kicker-tick", 3, "active",
+            s.summary = pf("t9", "scheduler-tick", 3, "active",
                            ThreadState::Running, ThreadTag::None,
                            "draining the queue");
             s.messages = {
@@ -4044,7 +4044,7 @@ class MockClient : public Client {
             // Working, NOT Running: the reference's own fixture has this row
             // as testimony that says "working" with no live run
             // (`mock-working-1`, `resolvedKind: "testimony"`, running absent),
-            // which is why Puffin draws it a steady dot where the four rows
+            // which is why the reference app draws it a steady dot where the four rows
             // above it get the spinner.
             s.summary = pf("t8", "triaging row 212", 6.1, "active",
                            ThreadState::Working, ThreadTag::None,
@@ -4086,7 +4086,7 @@ class MockClient : public Client {
         {
             Session s;
             s.summary = pf("t1",
-                           "stickers broke \xe2\x80\x94 concluded, D113637134 "
+                           "stickers broke \xe2\x80\x94 concluded, D123456789 "
                            "on you",
                            11, "active", ThreadState::Attention,
                            ThreadTag::Blocked,
@@ -4201,9 +4201,9 @@ class MockClient : public Client {
                 m.id = "m-links";
                 m.role = Role::Assistant;
                 m.kind = EventKind::Text;
-                m.text = std::string(lpd) == "two"       ? "Landed D117423523; the follow-up is T275363905."
-                         : std::string(lpd) == "project" ? "Tracked under PRJ4471120 for the payouts program."
-                                                         : "Landed D117423523; the follow-up is T275363905, and I filed "
+                m.text = std::string(lpd) == "two"       ? "Landed D123456789; the follow-up is T123456789."
+                         : std::string(lpd) == "project" ? "Tracked under PRJ1234567 for the harvest program."
+                                                         : "Landed D123456789; the follow-up is T123456789, and I filed "
                                                            "iss-lgsh for the cards. D99990000 is someone else's.";
                 m.created_at = mins_ago(8);
                 s.messages.push_back(std::move(m));
@@ -4229,7 +4229,7 @@ class MockClient : public Client {
                 s.messages.push_back(call(
                     "c1", "write",
                     {{"path", "docs/upgrade-plan.md"},
-                     {"content", "# Upgrade plan\n\n- add the proration line\n- write the tests\n"}},
+                     {"content", "# Upgrade plan\n\n- add the irrigation line\n- write the tests\n"}},
                     "completed"));
                 s.messages.push_back(call(
                     "c2", "edit",
@@ -4239,13 +4239,13 @@ class MockClient : public Client {
                     "completed"));
                 s.messages.push_back(call(
                     "c3", "edit",
-                    {{"file_path", "src/billing/prorate.ts"},
+                    {{"file_path", "src/orchard/irrigate.ts"},
                      {"old_string", "  return delta;\n"},
                      {"new_string", "  const share = daysLeft / 30;\n  return Math.round(delta * share * 100) / 100;\n"}},
                     "completed"));
                 s.messages.push_back(call(
                     "c4", "edit",
-                    {{"file_path", "src/billing/never.ts"},
+                    {{"file_path", "src/orchard/never.ts"},
                      {"old_string", "a"},
                      {"new_string", "b"}},
                     "failed"));
@@ -4293,7 +4293,7 @@ class MockClient : public Client {
                            "active", ThreadState::Attention,
                            ThreadTag::Blocked, "two accounts do not reconcile");
             // t2 is the thread the visual-parity capture opens, and it opens
-            // on a USER turn on purpose. Puffin's own reference frame
+            // on a USER turn on purpose. The reference app's own reference frame
             // (docs/visual-parity/ref/01_home.png) is a transcript whose first
             // row is right-aligned — an avatar and a shrink-to-fit bubble —
             // and a fixture that opens on a centred System line is not the
@@ -4302,7 +4302,7 @@ class MockClient : public Client {
             // the centred meta row keeps its fixture coverage.
             s.messages = {
                 {"m1", Role::User,
-                 "Reconcile this cycle's Stars payouts against the ledger "
+                 "Reconcile this cycle's orchard harvest against the ledger "
                  "before the batch runs.",
                  hrs_ago(5), ""},
                 {"m2", Role::Assistant,
@@ -4322,7 +4322,7 @@ class MockClient : public Client {
             s.sub_agents = {
                 {"t2s1", "Ledger diff scan", SubAgentState::Running,
                  "comparing 4,812 rows against the ledger"},
-                {"t2s2", "Duplicate-payout check", SubAgentState::Done,
+                {"t2s2", "Duplicate-harvest check", SubAgentState::Done,
                  "no duplicates found"},
             };
             if (const char* demo = std::getenv("HANABI_ARTIFACT_DEMO");
@@ -4342,11 +4342,11 @@ class MockClient : public Client {
                 const bool blocked = mode == "blocked";
                 const bool complete = mode == "complete";
                 SessionPlan plan;
-                plan.title = "Reconcile the payout batch";
+                plan.title = "Reconcile the harvest batch";
                 plan.revision = blocked || complete ? 5 : 4;
                 if (blocked) {
                     plan.steps = {
-                        {"s5-0", "Load the payout ledger", "4,812 rows loaded",
+                        {"s5-0", "Load the harvest ledger", "4,812 rows loaded",
                          SessionPlanStep::Status::Completed},
                         {"s5-1", "Compare every account", "two mismatches found",
                          SessionPlanStep::Status::Completed},
@@ -4357,7 +4357,7 @@ class MockClient : public Client {
                     };
                 } else if (complete) {
                     plan.steps = {
-                        {"s5-0", "Load the payout ledger", "4,812 rows loaded",
+                        {"s5-0", "Load the harvest ledger", "4,812 rows loaded",
                          SessionPlanStep::Status::Completed},
                         {"s5-1", "Compare every account", "all accounts matched",
                          SessionPlanStep::Status::Completed},
@@ -4366,7 +4366,7 @@ class MockClient : public Client {
                     };
                 } else {
                     plan.steps = {
-                        {"s4-0", "Load the payout ledger", "4,812 rows loaded",
+                        {"s4-0", "Load the harvest ledger", "4,812 rows loaded",
                          SessionPlanStep::Status::Completed},
                         {"s4-1", "Compare every account", "two mismatches remain",
                          SessionPlanStep::Status::Completed},
@@ -4380,11 +4380,11 @@ class MockClient : public Client {
                 }
                 s.plan = std::move(plan);
                 s.goal = SessionGoal{
-                    "Ship a payout batch that exactly matches the ledger",
+                    "Ship a harvest batch that exactly matches the ledger",
                     "All 4,812 accounts reconcile before release",
                     blocked ? GoalPhase::Blocked
                             : (complete ? GoalPhase::Completed : GoalPhase::Active),
-                    blocked ? "Waiting for the payout owner to resolve the mismatch"
+                    blocked ? "Waiting for the harvest owner to resolve the mismatch"
                             : (complete ? "Released after every account matched"
                                         : "Two promo-credit mismatches still need a decision"),
                     "user",
@@ -4407,7 +4407,7 @@ class MockClient : public Client {
                 // "running" photographs Stop in the send slot.
                 if (std::string(composer) == "running")
                     s.summary.state = ThreadState::Running;
-                s.attached_nodes = {"devvm-aspen", "boulder-mac"};
+                s.attached_nodes = {"linux-box", "shared-mac"};
                 s.summary.attached_nodes = s.attached_nodes;
                 s.model.requested = "gpt-5.6-sol";
                 s.model.serving = "gpt-5.6-sol";
@@ -4425,7 +4425,7 @@ class MockClient : public Client {
                     t.role = Role::Tool;
                     t.kind = EventKind::ToolCall;
                     t.subtitle = "edit";
-                    t.text = "src/billing/file_" + std::to_string(i) + ".ts";
+                    t.text = "src/orchard/file_" + std::to_string(i) + ".ts";
                     t.tool_status = "completed";
                     t.tool_input =
                         nlohmann::json{{"file_path", t.text},
@@ -4458,15 +4458,15 @@ class MockClient : public Client {
                            "wrote the report, ready for a look");
             s.messages = {
                 {"m1", Role::System,
-                 "Task: implement in-app upgrade from Tier 1 -> Tier 2 with "
-                 "proration.",
+                 "Task: implement orchard move from Row 1 -> Row 2 with "
+                 "irrigation.",
                  hrs_ago(4), ""},
                 {"m2", Role::Assistant,
-                 "Implemented the upgrade path with a proration line item on "
+                 "Implemented the irrigation path with a irrigation line item on "
                  "the receipt. The core of it:\n"
                  "```ts\n"
-                 "function prorate(from: Tier, to: Tier, daysLeft: number) {\n"
-                 "  const delta = to.price - from.price;\n"
+                 "function irrigate(from: Row, to: Row, daysLeft: number) {\n"
+                 "  const delta = to.water - from.water;\n"
                  "  return Math.round(delta * (daysLeft / 30) * 100) / 100;\n"
                  "}\n"
                  "```\n"
@@ -4477,17 +4477,17 @@ class MockClient : public Client {
                  "clean \xc2\xb7 type check clean",
                  hrs_ago(0) - 2100, "shell"},
                 {"m4", Role::Assistant,
-                 "Deployed to staging. Test link is ready - subscribe at Tier "
-                 "1, upgrade to Tier 2, and confirm the proration line.",
+                 "Deployed to staging. Test link is ready - start at Row "
+                 "1, move to Row 2, and confirm the irrigation line.",
                  mins_ago(16), ""},
             };
             for (auto& mm : s.messages) {
                 if (mm.id == "m3") {
                     mm.tool_result =
                         "Running 214 tests across 18 suites\xe2\x80\xa6\n"
-                        "  subscriptions/upgrade ... ok (26 tests)\n"
-                        "  billing/proration ...... ok (18 tests)\n"
-                        "  receipts/lineitems ..... ok (12 tests)\n"
+                        "  orchards/upgrade ... ok (26 tests)\n"
+                        "  orchard/irrigation ...... ok (18 tests)\n"
+                        "  schedules/lineitems ..... ok (12 tests)\n"
                         "214 passed, 0 failed in 26.0s\n"
                         "lint: clean  \xc2\xb7  typecheck: clean";
                     mm.tool_status = "completed";
@@ -4557,7 +4557,7 @@ class MockClient : public Client {
         }
         {
             Session s;
-            s.summary = pf("r1", "auto-stars \xe2\x80\x94 stars decision on you",
+            s.summary = pf("r1", "auto-thinning \xe2\x80\x94 thinning decision on you",
                            42, "active", ThreadState::Attention,
                            ThreadTag::Blocked,
                            "looked at the jittered backoff, one edge case left");
@@ -4593,7 +4593,7 @@ class MockClient : public Client {
                  mins_ago(42), ""},
             };
             for (auto& mm : s.messages)
-                if (mm.role == Role::Tool) mm.tool_node = "cli:aspen";
+                if (mm.role == Role::Tool) mm.tool_node = "cli:laptop";
             for (auto& mm : s.messages) {
                 if (mm.role != Role::Tool) continue;
                 if (mm.id == "m3") {
@@ -4660,16 +4660,16 @@ class MockClient : public Client {
                            "three variants, brand-voice clean");
             s.messages = {
                 {"m1", Role::System,
-                 "Task: draft welcome QP copy for new Stars creators. 3 "
+                 "Task: draft welcome note copy for new orchard growers. 3 "
                  "variants, brand-voice compliant.",
                  hrs_ago(4), ""},
                 {"m2", Role::Assistant,
                  "Three variants, all passing the brand-voice check:\n"
-                 "  A (warmest): Welcome - your fans can now support you "
-                 "directly. Let's set up Stars.\n"
-                 "  B (clearest): Stars are on. Turn on receiving to start "
-                 "earning from your fans.\n"
-                 "  C (shortest): You're in. Set up Stars.",
+                 "  A (warmest): Welcome - your trees can now be watered "
+                 "directly. Let's set up the rows.\n"
+                 "  B (clearest): The rows are on. Open the valve to start "
+                 "watering the orchard.\n"
+                 "  C (shortest): You're in. Set up the rows.",
                  hrs_ago(3), ""},
                 {"m3", Role::Assistant,
                  "Wrote the style guide up from those three. B scored highest "
@@ -4713,11 +4713,11 @@ class MockClient : public Client {
         }
         {
             Session s;
-            s.summary = pf("r10", "Navi PRs: oak + juno", 260, "idle",
+            s.summary = pf("r10", "Parser PRs: oak + elm", 260, "idle",
                            ThreadState::Unknown, ThreadTag::None,
                            "read the diff, left 3 comments");
             s.messages = {
-                {"m1", Role::User, "can you review the oak and juno PRs before I stamp them",
+                {"m1", Role::User, "can you review the oak and elm PRs before I stamp them",
                  hrs_ago(6), ""},
                 {"m2", Role::Assistant,
                  "Read all 240 lines. Logic is sound. Three things worth a "
@@ -4735,18 +4735,18 @@ class MockClient : public Client {
         {
             Session s;
             // Failure with NOTHING testified: the reference's `mock-outcome-2`
-            // carries a failed outcome and no status bag at all, and Puffin
+            // carries a failed outcome and no status bag at all, and the reference app
             // draws it the red DOT rather than the red cross — the weaker
             // shape for the weaker fact. `Unknown` is exactly that here: the
             // tag is all that is known about this thread.
-            s.summary = pf("r9", "row 133 banyan diff gate", 300, "active",
+            s.summary = pf("r9", "row 133 orchard diff gate", 300, "active",
                            ThreadState::Unknown, ThreadTag::Failed,
                            "the gate failed, nothing landed");
-            // The transcript is PORTED, not invented: it is Puffin's
+            // The transcript is PORTED, not invented: it is the reference app's
             // `mock-outcome-2` (`Mock/MockBackend.swift:752`) turn for turn —
             // the same question, the same reply, the same fenced two lines,
             // the same relative stamps, and the same `failed` outcome closing
-            // the run. The sidebar half of this fixture has mirrored Puffin's
+            // the run. The sidebar half of this fixture has mirrored the reference app's
             // catalog row for row for some time, and the transcript being
             // hanabi's own words is what made the main pane unmeasurable: two
             // panes holding different sentences of different lengths cannot be
@@ -4754,7 +4754,7 @@ class MockClient : public Client {
             // of it as design. With the words shared, what is left is design.
             s.messages = {
                 {"m1", Role::User,
-                 "why is the banyan diff gate red on row 133",
+                 "why is the orchard diff gate red on row 133",
                  mins_ago(320), ""},
                 {"m2", Role::Assistant,
                  "The gate is not red for a code reason:\n"
@@ -4768,7 +4768,7 @@ class MockClient : public Client {
                  "Nothing in the diff can fix it.",
                  mins_ago(310), ""},
             };
-            // Puffin's third row is a `runFinished(outcome: "failed")`, which
+            // The reference app's third row is a `runFinished(outcome: "failed")`, which
             // it draws as a rule with the word centred in it. hanabi has no
             // event row, so the outcome rides on the message the run ended on
             // (api::Message::run_outcome).
@@ -4796,7 +4796,7 @@ class MockClient : public Client {
         }
         {
             Session s;
-            s.summary = pf("r11", "PSC daily post generator", 420, "idle",
+            s.summary = pf("r11", "Daily notes post generator", 420, "idle",
                            ThreadState::Unknown, ThreadTag::None,
                            "posted this morning, no deltas");
             s.messages = {
@@ -4930,13 +4930,13 @@ class MockClient : public Client {
                  "\n"
                  "key: someVeryLongIdentifierNameThatKeepsGoingAndGoing123\n"
                  "\n"
-                 "pwd: /Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs\n"
+                 "pwd: ~/projects/hanabi/src/ecs\n"
                  "\n"
                  "cache_key=user_profile_settings_v2 and "
                  "550e8400-e29b-41d4-a716-446655440000\n"
                  "\n"
                  "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b, ask "
-                 "gabe.ochoa+longaddress@example.com\n"
+                 "person+longaddress@example.com\n"
                  "\n"
                  "The fake credentials stay masked: Authorization: Bearer "
                  "abcdef0123456789abcdef0123456789 and "
@@ -5102,7 +5102,7 @@ class MockClient : public Client {
                  hrs_ago(1), ""},
             };
             for (auto& mm : s.messages)
-                if (mm.role == Role::Tool) mm.tool_node = "cli:aspen";
+                if (mm.role == Role::Tool) mm.tool_node = "cli:laptop";
             v.push_back(std::move(s));
         }
 
@@ -5318,7 +5318,7 @@ class MockClient : public Client {
 
             // A table whose projection is the server's one-line summary and
             // whose cells ride the tree's props -- the shape that drew as a
-            // summary with no values (iss-nooi); the same reader the wire runs.
+            // summary with no values (iss-xxxx); the same reader the wire runs.
             // Only under HANABI_ELEMENTS_TABLE=1, so the thread the export
             // fixtures read byte for byte is unchanged.
             if (const char* et = std::getenv("HANABI_ELEMENTS_TABLE"); et != nullptr && *et == '1') {
@@ -5338,7 +5338,7 @@ class MockClient : public Client {
                                                                nlohmann::json::array({"Full gate", "21 min"})})}});
             elements::fold_element(s.messages, audit, 7, hrs_ago(1));
             }
-            // A Card around a std/Table (the reference's D123313992): the
+            // A Card around a std/Table (the reference's D123456789): the
             // projection carries the table's summary line among the card's
             // own lines, and the row draws the rows in that line's place.
             // Only under HANABI_ELEMENTS_CARD_TABLE=1, for the same reason.
@@ -5610,25 +5610,25 @@ class MockClient : public Client {
             s.messages = {
                 {"cw2", Role::Assistant,
                  "Here.\n\n```python\n"
-                 "total = settle_ledger(ledger_rows, payout_batch, budget_seconds, attempts=3, dry_run=False, verbose=True)\n"
+                 "total = settle_ledger(ledger_rows, harvest_batch, budget_seconds, attempts=3, dry_run=False, verbose=True)\n"
                  "```",
                  hrs_ago(1), ""},
                 {"cw3", Role::User, "thanks, that reads well", hrs_ago(1), ""},
             };
             v.push_back(std::move(s));
         }
-        // ```chart fences (iss-exwb): a bar chart with a title and axis names,
+        // ```chart fences (iss-xxxx): a bar chart with a title and axis names,
         // a two-series line chart, and one that does not parse. Only under
         // HANABI_CHART_DEMO.
         if (const char* ch = std::getenv("HANABI_CHART_DEMO"); ch && *ch == '1') {
             Session s;
-            s.summary = calm("rchart", "chart the payout drift", hrs_ago(1), "active",
+            s.summary = calm("rchart", "chart the harvest drift", hrs_ago(1), "active",
                              ThreadState::Unknown, "chart fixture");
             s.messages = {
                 {"ch1", Role::User, "chart the mismatches by day", hrs_ago(2), ""},
                 {"ch2", Role::Assistant,
                  "Mismatches by day:\n\n```chart\n"
-                 "{\"type\":\"bar\",\"title\":\"Payout mismatches\",\"x\":\"Day\",\"y\":{\"label\":\"Accounts\"},"
+                 "{\"type\":\"bar\",\"title\":\"Harvest mismatches\",\"x\":\"Day\",\"y\":{\"label\":\"Accounts\"},"
                  "\"series\":[{\"name\":\"Rounding\",\"points\":[{\"x\":\"Mon\",\"y\":4},{\"x\":\"Tue\",\"y\":7},"
                  "{\"x\":\"Wed\",\"y\":2},{\"x\":\"Thu\",\"y\":5}]},"
                  "{\"name\":\"Promo credit\",\"points\":[{\"x\":\"Mon\",\"y\":1},{\"x\":\"Tue\",\"y\":3},"
@@ -5647,7 +5647,7 @@ class MockClient : public Client {
             };
             v.push_back(std::move(s));
         }
-        // Display math (iss-heop): a typeset equation between prose lines
+        // Display math (iss-xxxx): a typeset equation between prose lines
         // and one this typeset table cannot set. Only under HANABI_MATH_DEMO.
         if (const char* mh = std::getenv("HANABI_MATH_DEMO"); mh && *mh == '1') {
             Session s;
@@ -5791,7 +5791,7 @@ class MockClient : public Client {
             tool.tool_result = "all suites passed";
             tool.tool_status = "completed";
             tool.tool_duration_ms = 4200;
-            tool.tool_node = "cli:aspen";
+            tool.tool_node = "cli:laptop";
             w.messages = {
                 {"tw1", Role::User,
                  "This message is deliberately long enough to fill its lane "
@@ -5829,7 +5829,7 @@ class MockClient : public Client {
             a.tool_duration_ms=1200; a.tool_intent_ms=a.created_at*1000; a.tool_settled_ms=a.tool_intent_ms+1200;
             Message b{"rw4", Role::Tool, "zig build test", hrs_ago(2)+180, "bash"};
             b.kind=EventKind::ToolCall; b.tool_result="all suites passed\n[exit code: 0]"; b.tool_status="completed";
-            b.tool_duration_ms=4200; b.tool_node="cli:aspen"; b.tool_intent_ms=b.created_at*1000; b.tool_settled_ms=b.tool_intent_ms+4200;
+            b.tool_duration_ms=4200; b.tool_node="cli:laptop"; b.tool_intent_ms=b.created_at*1000; b.tool_settled_ms=b.tool_intent_ms+4200;
             Message notice{"rw5", Role::System,
                 "Memory wasn't loaded for this session, so the agent is working from the conversation alone.\nThe store answered after the attach finished.",
                 hrs_ago(2)+240, "memory_not_loaded"};
@@ -6489,7 +6489,7 @@ class MockClient : public Client {
         // hanabi's mock has twenty rows, and twenty rows is why nothing in
         // this project has ever run under load: every list is short enough
         // that an O(n^2) walk looks instant and every cache is small enough
-        // that never evicting looks like a design. Puffin's own stress
+        // that never evicting looks like a design. The reference app's own stress
         // fixtures generate hundreds of sessions with 120 turns each
         // (Tests/StressFixtures.swift) for exactly this reason.
         //
@@ -6595,15 +6595,15 @@ class MockClient : public Client {
 
         if (const char* folders = std::getenv("HANABI_FOLDER_DEMO");
             folders != nullptr && *folders != '\0' && v.size() >= 3) {
-            v[0].summary.folder = "/work/subscriptions";
-            v[1].summary.folder = "/work/subscriptions";
+            v[0].summary.folder = "/work/orchards";
+            v[1].summary.folder = "/work/orchards";
             v[2].summary.folder = "/work/monetization";
             for (Session& s : v)
                 if (s.summary.id == "r7")
-                    s.summary.folder = "/work/subscriptions";
-            v[0].summary.attached_nodes = {"devvm-aspen"};
-            v[1].summary.attached_nodes = {"devvm-aspen"};
-            v[2].summary.attached_nodes = {"boulder-mac"};
+                    s.summary.folder = "/work/orchards";
+            v[0].summary.attached_nodes = {"linux-box"};
+            v[1].summary.attached_nodes = {"linux-box"};
+            v[2].summary.attached_nodes = {"shared-mac"};
         }
 
         // THE BRAKES AND THE TWO NEW MARKS, on demand.

@@ -1,7 +1,7 @@
-# The sidebar footer's leading edge is Puffin's, and the label's box is not
+# The sidebar footer's leading edge is the reference app's, and the label's box is not
 # where its ink is.
 #
-# Puffin's footer is `HStack { Text(version); Spacer(minLength: 8); three
+# The reference app's footer is `HStack { Text(version); Spacer(minLength: 8); three
 # buttons }.padding(.horizontal, 10)` (`SidebarColumn.sidebarFooter`), so its
 # version label's INK begins at x=10, and `ref/01_home.png` confirms it: the
 # reference's "v0.5.5" runs x10..36.
@@ -46,7 +46,7 @@ assert_ui sb_version x=13
 # The version label is still the leftmost thing in the band, and the action
 # cluster is still hard against the trailing edge: three 22px buttons centred
 # on 210 / 234 / 258, which is the reference's own 24px pitch measured off its
-# three glyphs (x205..215, x230..238, x253..263). Puffin's checkout says
+# three glyphs (x205..215, x230..238, x253..263). The reference app's checkout says
 # `FooterMetrics.buttonWidth = 20`; the frame it shot says 24. The PNG wins —
 # the checkout is v0.5.2 and the reference is v0.5.5.
 assert_ui sb_about w=20

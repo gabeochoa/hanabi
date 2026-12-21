@@ -2,7 +2,7 @@
 
 ## Verification Summary
 
-**Gaps examined:** 14 (Transcript & Rendering section of puffin_gaps.md, lines 180–336)
+**Gaps examined:** 14 (Transcript & Rendering section of reference_gaps.md, lines 180–336)
 
 **Already built:** 5 gaps were verified as shipped or partially shipped
 - Gap #1: Find-in-transcript (Cmd+F, highlight bands, selection) — fully shipped with three e2e tests

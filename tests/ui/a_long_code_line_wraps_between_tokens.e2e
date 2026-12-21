@@ -1,5 +1,5 @@
 # A code line longer than its column wraps between tokens, inside the block
-# (the reference, 2026-10-05, D123368715). Before, Hanabi did not wrap a fence:
+# (the reference, 2026-10-05, D123456789). Before, Hanabi did not wrap a fence:
 # the line ran past the bubble and was cut off -- its chip ended outside the
 # block. Copy still copies the line as written.
 #
@@ -15,4 +15,4 @@ expect_text "verbose=True)"
 reset_clipboard_probe
 click_ui code_block_copy
 wait_frames 6
-expect_clipboard "total = settle_ledger(ledger_rows, payout_batch, budget_seconds, attempts=3, dry_run=False, verbose=True)"
+expect_clipboard "total = settle_ledger(ledger_rows, harvest_batch, budget_seconds, attempts=3, dry_run=False, verbose=True)"

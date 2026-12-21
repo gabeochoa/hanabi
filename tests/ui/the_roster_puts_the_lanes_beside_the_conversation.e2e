@@ -19,4 +19,4 @@ expect_text "needs a decision"
 click_ui roster_finished_toggle
 wait_frames 10
 assert_ui roster_row_t2s2 hidden=false
-expect_text "Duplicate-payout check"
+expect_text "Duplicate-harvest check"

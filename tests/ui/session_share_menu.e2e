@@ -1,6 +1,6 @@
 # Sidebar rows expose the same share primitives as open tabs.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_WEB_BASE_URL=https://navi.test/session
+# env: HANABI_WEB_BASE_URL=https://web.example.test/session
 
 expect_text "needs a decision before it can go on"
 # By id, not title or coordinate: the 280pt column truncates this title
@@ -15,7 +15,7 @@ expect_text "Copy Deeplink"
 expect_text "Copy Session ID"
 reset_clipboard_probe
 click_ui row_menu_copy_weblink
-expect_clipboard "https://navi.test/session/t2"
+expect_clipboard "https://web.example.test/session/t2"
 
 right_click_ui chat_row_id_t2
 wait_frames 4
@@ -29,7 +29,7 @@ right_click_ui chat_row_id_t2
 wait_frames 4
 reset_link_opened
 click_ui row_menu_open_web
-expect_link_opened "https://navi.test/session/t2"
+expect_link_opened "https://web.example.test/session/t2"
 
 right_click_ui chat_row_id_t2
 wait_frames 4

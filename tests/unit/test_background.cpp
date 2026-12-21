@@ -164,7 +164,7 @@ int main() {
         CHECK(bg::scene_for(bg::Preset::Aurora, u).empty());
     }
 
-    // The photo/solid-colour store (iss-nede, the reference's b405506ecc9d).
+    // The photo/solid-colour store (iss-xxxx, the reference's b405506ecc9d).
     {
         CHECK(bg::preset_from_key("solid") == bg::Preset::Solid);
         CHECK(bg::preset_from_key("photo") == bg::Preset::Photo);

@@ -1,4 +1,4 @@
-# An unpinned tab draws its × at rest. Puffin's does, and hanabi's did not.
+# An unpinned tab draws its × at rest. The reference app's does, and hanabi's did not.
 #
 # `TabChip.body` ends its HStack with
 #
@@ -7,7 +7,7 @@
 # and there is no hover condition anywhere in `Sources/Views/TabStrip.swift`.
 # hanabi drew the × on HOVER ONLY, with a comment saying the reference shows a
 # clean title on every tab. That comment was read off `ref/01_home.png`, whose
-# two tabs are BOTH PINNED — the one state in which Puffin draws no × either.
+# two tabs are BOTH PINNED — the one state in which the reference app draws no × either.
 # `ref/02_thread.png` is the unpinned state, and it draws one: 8px of ink at
 # x483..490, y46..53, against nothing at all in hanabi's capture of the same
 # frame. A rule inferred from the only state that cannot exhibit it.
@@ -23,7 +23,7 @@
 #
 # WHAT THIS FILE CAN AND CANNOT GUARD. `assert_ui` reads x/y/w/h/hidden/text
 # (afterhours_gaps.md #86), so the assertable half is that the element exists,
-# unhovered, at the box Puffin's own two constants put it in:
+# unhovered, at the box the reference app's own two constants put it in:
 #
 #     chip right edge 504 − .padding(.horizontal, 10) − .frame(width: 14) = 480
 #
@@ -53,4 +53,4 @@ assert_ui tab_close w=24
 assert_ui tab_close h=24
 click_ui tab_close
 wait_frames 8
-expect_no_text "Tab: PSC daily post generator"
+expect_no_text "Tab: Daily notes post generator"

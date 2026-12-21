@@ -9,7 +9,7 @@
 # docs/screenshots/baselines are stale enough that 28 of 30 screens differ at
 # ~100% -- so "the composer still looks right" has been an opinion.
 #
-#   1. THE INTERIOR IS THE WINDOW COLOUR. Puffin's input is an outline on the
+#   1. THE INTERIOR IS THE WINDOW COLOUR. The reference app's input is an outline on the
 #      window plane, not a filled pill: the 1px border is the only thing that
 #      says where the field is (main_pane_system.h, composer_input_wrap). A
 #      widget that paints its own Theme::Usage::Secondary fill over the field
@@ -82,7 +82,7 @@ rest_p, focus_p = sys.argv[1], sys.argv[2]
 
 # The three colours this gate is about, from src/ui/theme.h's kDark: the
 # reference palette's window_bg (nightSky #0D141D), its hairline `border`
-# (#262F38) and its accent (naviBlue #3B9EDB). They were the pre-palette
+# (#262F38) and its accent (the HTTP backendBlue #3B9EDB). They were the pre-palette
 # (23,23,35) / (41,41,52) / (0,122,204) until 2026-10-02, which no capture had
 # drawn since the palette switch -- the gate chain stopped before this gate.
 WINDOW = (13, 20, 29)

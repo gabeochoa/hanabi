@@ -7,7 +7,7 @@
 
 ## Verification Summary
 
-**Gaps verified: 16 actual gaps** (out of 18 from puffin_gaps.md)
+**Gaps verified: 16 actual gaps** (out of 18 from reference_gaps.md)
 
 **Already built (dropped from scope):**
 - Find-in-transcript (Cmd+F) — shipped with 3 e2e tests (`tests/ui/find_*.e2e`)
@@ -29,7 +29,7 @@
 ### ✓ SKIP: Gap #1 — Cmd+F find-in-transcript (BUILT)
 - Already shipped (`src/ui/find_highlight.h`, `main_pane_system.h`)
 - 3 e2e tests pass
-- What's missing vs puffin: "Elsewhere" indicator (show matches in unloaded history)
+- What's missing vs reference: "Elsewhere" indicator (show matches in unloaded history)
   - This is a size-small enhancement, not core
 
 ### Gap #2a: Find operators (is:thinking, has:tool, state:, etc.) — Size: Small
@@ -471,7 +471,7 @@
 
 ---
 
-### Gap #4d: Navigation shortcuts (arrow keys in lists/menus) — Size: Small
+### Gap #4d: navigation shortcuts (arrow keys in lists/menus) — Size: Small
 **What ships:**
 - Command palette (when open): Up/Down navigate, Return selects, Esc closes
 - Smart-view list (if collapsible): Up/Down move selection (future; not all views need this yet)

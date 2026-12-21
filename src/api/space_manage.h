@@ -1,13 +1,13 @@
 #pragma once
 
 // Space settings (the reference's SpaceSettingsSheet + SpaceMembers
-// + SpaceManage + PeopleSearch, iss-h76c / iss-fvjo;
-// puffin_gaps.md D10): one Space's roster, the viewer's own person_id, the people
-// search the member picker runs, and Metamate's seven Space writes -- rename,
+// + SpaceManage + PeopleSearch, iss-xxxx / iss-xxxx;
+// reference_gaps.md D10): one Space's roster, the viewer's own person_id, the people
+// search the member picker runs, and the server's seven Space writes -- rename,
 // icon, visibility, add member, remove member (and leave: the same mutation
 // naming yourself), change role, archive.
 //
-// METAMATE IS THE AUTHORIZATION. Every write is Metamate's own mutation,
+// THE SERVER IS THE AUTHORIZATION. Every write is the server's own mutation,
 // admin-gated server-side, sent as the viewer over the web app's /api/graphql.
 // The catalog's `if_viewer_can_administer` decides which
 // CONTROLS are offered, never what is allowed: a refusal is rendered in the
@@ -46,7 +46,7 @@ struct Member {
 
 // ADMIN and OWNER are the same authority spelled two ways (a Space
 // administered directly vs one backed by a team) -- one predicate, the web's
-// iss-si4s fix carried across.
+// iss-xxxx fix carried across.
 inline bool is_admin_role(std::string_view role) { return role == "ADMIN" || role == "OWNER"; }
 
 // The Space-scoped root, aliased back to the old key so the parser below
@@ -63,7 +63,7 @@ inline std::string roster_body(const std::string& spaceId) {
 
 struct Roster {
     std::vector<Member> members;
-    int total = 0;  // Metamate's own count, which can exceed one page
+    int total = 0;  // the server's own count, which can exceed one page
 };
 
 // Admins first, then by name (case-insensitive), then by id.
@@ -147,7 +147,7 @@ inline bool worth_searching(std::string_view q) {
     return n >= kMinQuery;
 }
 
-// InternGraph prefix-matches the final token only from three characters, so a
+// the companion graph prefix-matches the final token only from three characters, so a
 // short last token is closed with a space ("DJ" finds nobody, "DJ " finds DJ);
 // a long one is left alone (closing it would stop it prefix-matching).
 inline std::string normalize_query(const std::string& raw) {
@@ -192,11 +192,11 @@ inline std::optional<std::vector<Person>> parse_people(const json& data) {
 }
 
 // ---- A person's photo ------------------------------------------------------
-// The web client's avatar: InternGraph's `profile_picture`, asked for at the
+// The web client's avatar: the companion graph's `profile_picture`, asked for at the
 // size it is drawn (the 20pt circle, doubled), by person_id. The answer is a
 // SIGNED scontent URL that expires in days, so the URL is used once and the
 // IMAGE is what is kept (on disk, a day). The image needs no credential -- the
-// signature is the authorization -- and only an https fbcdn host is fetched.
+// signature is the authorization -- and only an public HTTPS host is fetched.
 
 inline constexpr int kPhotoPx = 40;
 inline constexpr const char* kPhotoDoc =
@@ -310,7 +310,7 @@ inline Request archive(const std::string& space) {
             "archive_space"};
 }
 
-// What a write's payload (the field's object) says Metamate stored, or nullopt
+// What a write's payload (the field's object) says the server stored, or nullopt
 // when the payload does not show the write happened. Rename / visibility
 // answer the stored value; an icon may be stored empty (a clear); archive is
 // only true when is_archived comes back TRUE.
@@ -381,7 +381,7 @@ inline std::string lower(std::string_view s) {
 }
 }  // namespace detail
 
-// The web's own lists (SpaceRefusal): a refusal vs an outage, and InternGraph's
+// The web's own lists (SpaceRefusal): a refusal vs an outage, and the companion graph's
 // operator envelope, which a reader must never be shown.
 inline bool is_denial(std::string_view message) {
     const std::string l = detail::lower(message);
@@ -392,7 +392,7 @@ inline bool is_denial(std::string_view message) {
 inline bool is_operator_envelope(std::string_view message) {
     const std::string l = detail::lower(message);
     return l.find("field implementation threw an exception") != std::string::npos ||
-           l.find("owned by oncalls") != std::string::npos;
+           l.find("owned by operators") != std::string::npos;
 }
 
 // The sentence a failed write shows: the server's own words when they are

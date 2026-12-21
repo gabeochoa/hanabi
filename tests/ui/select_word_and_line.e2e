@@ -71,14 +71,14 @@ expect_no_ui composer_selected
 # containment) moved every one of them down 26px -- which is what had this
 # script and the seam script RED on main at 88fde14, with the selection code
 # itself untouched. They were at 209 / 225 / 241 until the
-# transcript's own spacing was re-derived against Puffin's source (turn air
+# transcript's own spacing was re-derived against the reference app's source (turn air
 # 9+6+9 and a 12px top inset, feat/vis-pane), which put every reply 9px lower.
 # They were at 226 / 242 / 258 before that, until the hover
 # Copy row stopped being reserved in the layout (feat/vis-fixture: it is an
-# overlay on the bubble now, as Puffin's is), which lifted every reply by 24px
+# overlay on the bubble now, as the reference app's is), which lifted every reply by 24px
 # and then put 10 back as turn air and 4 as the transcript's top inset. They
 # were at 184 / 200 / 216 before that, until the thread began on a user turn (a
-# right-aligned bubble and its avatar, to match Puffin's reference frame). A
+# right-aligned bubble and its avatar, to match the reference app's reference frame). A
 # coordinate click is brittle by nature (see afterhours_gaps.md: there is no
 # way to ask where a piece of text landed), so if this starts selecting the
 # wrong word, re-measure rather than nudge -- render t2 at this script's own

@@ -1,4 +1,4 @@
-// The backdrop's frame budget, at the window Gabe reported it on.
+// The backdrop's frame budget, at the window the owner reported it on.
 //
 // Two kinds of assertion, because the defect was both. The counts are
 // exact: every animated scene renders at a texel size chosen for its
@@ -53,7 +53,7 @@ static unsigned long long cpu_ns() {
            static_cast<unsigned long long>(ts.tv_nsec);
 }
 
-// Gabe's window, and uniforms in the shape the shell files: a pointer in
+// the owner's window, and uniforms in the shape the shell files: a pointer in
 // the pane so the pointer terms run, scroll and a stream rate so the
 // scenes that read them aren't measured on their cheapest branch.
 static bg::FieldJob job(bg::Preset preset, double time) {

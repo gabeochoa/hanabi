@@ -86,7 +86,7 @@ void native_hotkey_test_begin(void);
 void native_hotkey_test_set_active(bool active);
 unsigned native_hotkey_test_registered_mask(void);
 
-// ---- 1b. Screenshot to composer (Issues iss-8uce; ui/screen_capture.h) -------
+// ---- 1b. Screenshot to composer (Issues iss-xxxx; ui/screen_capture.h) -------
 // Ctrl+Shift+4, held ONLY while switched on -- and, unlike the chords above,
 // held while Hanabi is in the background too: photographing the window in
 // front of you is the point. Off by default. The press records the app that
@@ -332,7 +332,7 @@ bool native_pick_file(const char* prompt, char* out, int cap);
 // overwrite question, which is why a caller must not ask it again.
 bool native_save_file(const char* suggested_name, char* out, int cap);
 // Burn markup strokes (ui/image_markup.h) into the picture at `src` and write
-// the result as a PNG at `out` (Issues iss-cimg). `strokes` is 5 floats per
+// the result as a PNG at `out` (Issues iss-xxxx). `strokes` is 5 floats per
 // stroke -- tool (0 arrow, 1 box), start x, y, end x, y -- in the image's own
 // pixels, origin top-left. At full pixel resolution. False when the picture
 // cannot be read or the PNG cannot be written.
@@ -345,7 +345,7 @@ bool native_flatten_markup_cropped(const char* src, const float* strokes, int co
                                    const float* crop, const char* out);
 
 // One audio clip at a time through AVAudioPlayer (ui/audio_player.h; Issues
-// iss-nmbp). play resumes a paused clip at its place, or loads a different one
+// iss-xxxx). play resumes a paused clip at its place, or loads a different one
 // from the start (stopping the first). native_audio_probe reads a file's
 // duration without playing it (0 when AVFoundation cannot read it).
 struct NativeAudioState {

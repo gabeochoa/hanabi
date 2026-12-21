@@ -215,7 +215,7 @@ static void test_it_does_not_measure_more_than_it_needs_to() {
     // Real-shaped row titles: the sidebar's diet.
     const char* titles[] = {
         "profiling the quota shard and reporting back on what moved",
-        "row 133 banyan diff gate",
+        "row 133 orchard diff gate",
         "reconciling the ledger after the migration, second attempt",
         "oncall handoff",
         "why did the retry queue stall overnight and what unblocked it",

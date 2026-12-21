@@ -23,7 +23,7 @@ key CMD+A
 type "is:running profiling"
 wait_frames 30
 expect_text "profiling the disk"
-expect_no_text "kicker-tick"
+expect_no_text "scheduler-tick"
 
 # An operator this client can't answer is named, never guessed.
 key CMD+A

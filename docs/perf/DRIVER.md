@@ -1,6 +1,6 @@
-# The scriptable debug driver (iss-h26z)
+# The scriptable debug driver (iss-xxxx)
 
-iss-h26z is the 6.9 epic asking for "a scriptable debug driver so an agent
+iss-xxxx is the 6.9 epic asking for "a scriptable debug driver so an agent
 can measure a gesture": drive resize, scroll, drag, tab switch and pane
 focus from a script, and read back frame timing. On Hanabi that driver
 already exists -- it is the scripted-UI harness, `tests/ui/*.e2e`, run
@@ -80,12 +80,12 @@ loop in one script: a scroll gesture measured by `watch_ink` +
 `expect_latency`, a resize proved moved by `expect_resizes_applied`,
 a tab switch proved by `expect_open`.
 
-## What the epic's Puffin sub-issues became on Hanabi
+## What the epic's the reference app sub-issues became on Hanabi
 
-The stress half's Puffin issues (iss-mlbv text layout in a resize frame,
-iss-vz0u second-long resize stalls, iss-3j4a transcript re-measure per
-width, iss-pui0 three layouts per frame, iss-g4hh PaneWidthLevel,
-iss-9j9w sidebar-resize harness) are SwiftUI/Puffin mechanisms. Their
+The stress half's the reference app issues (iss-xxxx text layout in a resize frame,
+iss-xxxx second-long resize stalls, iss-xxxx transcript re-measure per
+width, iss-xxxx three layouts per frame, iss-xxxx PaneWidthLevel,
+iss-xxxx sidebar-resize harness) are SwiftUI/the reference app mechanisms. Their
 Hanabi equivalents live in docs/perf/RESIZE.md (transcript
 +natural-width rule, same-step draw), `scripts/resize_drive_gate.sh`,
 `scripts/stress_resize_gate.sh`, `scripts/viewport_bound_gate.sh` and

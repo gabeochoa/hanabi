@@ -1,7 +1,7 @@
 # Rebaseline review, 2026-10-02 (lead lane)
 
 What this is: every committed screenshot baseline re-captured at main 42509a1
-(`zig build update-baselines`, Aspen, the same zig 0.16 toolchain and bundled
+(`zig build update-baselines`, the laptop, the same zig 0.16 toolchain and bundled
 fonts). The previous set was committed on 2026-09-16 (70b7208), and at the
 batch-2 tip 9b664d0 no screen matched it (0/167). 161 PNGs re-captured. The
 other 6 (18ag/18ah/18ap submenus, 18al/18l/18m effort pickers) are DELETED:
@@ -24,7 +24,7 @@ history at 70b7208.
   bottom of the fixed-height captures). Running-row spinners are drawn at
   a different phase; the capture clock pins the phase, the arc is the same.
 - **Palette.** The reference's palette (b4a65fa, "the reference's palette":
-  nightSky #0D141D window, headerBg #171F2A rail, naviBlue #3B9EDB accent,
+  nightSky #0D141D window, headerBg #171F2A rail, the HTTP backendBlue #3B9EDB accent,
   hairline #262F38). Light theme: cards drawn as filled panels, not
   outlined white boxes.
 - **Settings is a tab** in the main pane with its own pane list in the

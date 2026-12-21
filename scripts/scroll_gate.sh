@@ -38,7 +38,7 @@
 #
 # ---------------------------------------------------------------------------
 # WHERE THE THRESHOLDS COME FROM  (measured 2026-08-25 on
-# gabeochoa-mac-GRQ7Y259H4, a shared box, load averages 7 to 17)
+# the laptop, a shared box, load averages 7 to 17)
 #
 # ARM 1, entity count with the list expanded, three runs at each size:
 #

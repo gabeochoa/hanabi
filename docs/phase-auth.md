@@ -71,8 +71,8 @@ defaults, exactly like the existing field_* mapping.
 - The DEFAULT experience (no auth configured) is UNCHANGED — mock loads, tests pass.
 - No `git add -A`; stage only the files listed above.
 - Commit to branch `wt/phase-auth`. Do NOT push, do NOT merge, do NOT touch the
-  main worktree at /Users/gabeochoa/projects/hanabi.
-- Foreground commands on cli:aspen time out at 5s (30s hard cap). Run make/make test
+  main worktree at ~/projects/hanabi.
+- Foreground commands on cli:laptop time out at 5s (30s hard cap). Run make/make test
   in BACKGROUND (`... >/tmp/auth_x.log 2>&1; echo DONE=$? >>/tmp/auth_x.log &`) and
   poll the log. Never foreground a build.
 
@@ -102,12 +102,12 @@ defaults, exactly like the existing field_* mapping.
 
 ---
 
-## Phase AUTH REAL — wired to the live navi-CLI device-code endpoints
+## Phase AUTH REAL — wired to the live HTTP CLI device-code endpoints
 
 The initial phase above built + fake-tested a GENERIC RFC-8628 flow. The REAL
-navi-CLI flow differs in shape, so `DeviceCodeFlow` + `Config` were adapted to
+HTTP CLI flow differs in shape, so `DeviceCodeFlow` + `Config` were adapted to
 the real endpoints (still fully config-driven; nothing about any HOST is baked
-in — only the generic navi-CLI PATHS are the defaults):
+in — only the generic HTTP CLI PATHS are the defaults):
 
 1. **The client mints its OWN device code** (a UUIDv4, via
    `DeviceCodeFlow::make_uuid_v4()`, `std::random_device`-based, no external

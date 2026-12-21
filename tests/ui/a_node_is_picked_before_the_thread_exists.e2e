@@ -24,8 +24,8 @@ assert_ui node_row_2 hidden=false
 # Every row is the same height, so the last one is whole, not clipped.
 assert_ui node_row_0 h=30
 assert_ui node_row_2 h=30
-expect_text "boulder.local"
-expect_text "od-7f3a"
+expect_text "shared-mac.local"
+expect_text "box-7f3a"
 # Kinds show until the reader turns the experiment off.
 expect_text "macos"
 expect_text "linux"
@@ -33,11 +33,11 @@ expect_text "linux"
 click_ui node_row_0
 wait_frames 8
 # Several nodes can stage, so the picker stays open until Escape.
-expect_text "od-7f3a"
+expect_text "box-7f3a"
 key ESCAPE
 wait_frames 8
 expect_text "1 node"
-expect_no_text "od-7f3a"
+expect_no_text "box-7f3a"
 
 click_ui composer_reply_input
 type "start on the laptop"
@@ -53,7 +53,7 @@ expect_text "1 node"
 expect_no_text "Nodes…"
 click_ui composer_nodes
 wait_frames 12
-expect_text "boulder.local"
+expect_text "shared-mac.local"
 key ESCAPE
 wait_frames 6
 

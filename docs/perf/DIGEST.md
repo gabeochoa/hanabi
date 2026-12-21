@@ -17,7 +17,7 @@ Everything in that paragraph is true except the sentence that made it stop.
 It is not a cap OR virtualization; it is virtualization, and the branch that
 did the sidebar had already written it. This is that, applied to cards.
 
-Measured 2026-08-25 on `gabeochoa-mac-GRQ7Y259H4`, shared with several other
+Measured 2026-08-25 on `the laptop`, shared with several other
 agents. Every headline here is a COUNT — entities, widgets, allocations —
 because for part of the day the box's load average was 134 and no timing taken
 on it was worth anything. The timings that survive are the ones taken
@@ -392,7 +392,7 @@ builds all eighty, every frame, whatever the viewport holds. `render_digest`'s
 own preamble says the quiet part: *"eight times what Home builds beside it, and
 Home is capped."* Sixty of those eighty cards were off screen.
 
-Measured 2026-09-02 on `boulder-KF74T3NW36`, against `main` at `14312fe`,
+Measured 2026-09-02 on `the shared Mac`, against `main` at `14312fe`,
 1180×949, mock backend, 600-frame headless runs. `cache.cardtitle_hit` is one
 call per built card, so it is the card count directly:
 

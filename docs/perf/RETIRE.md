@@ -10,7 +10,7 @@ the high-water mark and does not touch the mechanism.
 
 This is the mechanism, fixed.
 
-Everything below was measured on 2026-08-25 on `gabeochoa-mac-GRQ7Y259H4`, a
+Everything below was measured on 2026-08-25 on `the laptop`, a
 machine shared with several other agents; load averages during the samples ran
 from 4 to 12. Every number that could be a ratio or a count is one.
 

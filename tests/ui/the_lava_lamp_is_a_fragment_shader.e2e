@@ -3,7 +3,7 @@
 # Linear filtering was on the whole time, which is why this gate doesn't
 # ask about the sampler. A six-point texel is twelve backing pixels on a
 # Retina panel and a blob's rim spans ten to twenty points, so two or
-# three bilinear samples drew the polygon Gabe was looking at. The pass
+# three bilinear samples drew the polygon the owner was looking at. The pass
 # in src/sokol_impl.mm evaluates the same arithmetic per backing pixel
 # before the frame opens; HANABI_LAVA_GPU=0 brings the CPU field back,
 # and this script fails under it because no pass ever runs.

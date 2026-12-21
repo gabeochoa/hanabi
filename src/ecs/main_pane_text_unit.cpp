@@ -800,7 +800,7 @@ float MainPaneSystem::bubble_height(const api::Message& m, float paneWidth, bool
         // messages (sync==None) add nothing. Mirrors render_bubble.
         const float authorH = (!m.author_name.empty() || !m.author_id.empty())
                                   ? kAuthorH + kAuthorGap : 0.0f;
-        // Link-preview cards under the reader's own message too (iss-nede):
+        // Link-preview cards under the reader's own message too (iss-xxxx):
         // the strip is a child of the bubble, so its height is inside the
         // bubble's own pads. Mirrors render_bubble's user path.
         AppComponent* app = app_singleton();
@@ -1785,7 +1785,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
     SyntaxAudit audit;
     for (const auto& cl : lines) {
         const std::string shown = cl.empty() ? " " : cl;
-        // 12px mono in the plain text colour, both Puffin's:
+        // 12px mono in the plain text colour, both the reference app's:
         // `SyntaxHighlighter.highlight` sets `monospacedSystemFont(ofSize:
         // (12.0 * scale))` and paints unmatched code in `palette.plain`,
         // which is #E6EDF3 on the dark theme — hanabi's text_primary is
@@ -1798,7 +1798,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
         // identically here, and so do 13 and 14 — the requested size
         // lands in buckets somewhere below this call, measured on this
         // very line and written up in docs/visual-parity/FRICTION_LOG.md
-        // (Transcript fixture). The 12 is kept because it is Puffin's
+        // (Transcript fixture). The 12 is kept because it is the reference app's
         // number and the next person to widen this type needs to know
         // that 1px is not a step.
         // The chip's WIDTH is not "hug the words" -- that is only true of
@@ -1860,7 +1860,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
                                                   : hanabi::syntax::scan(slang, cl, sstate);
         if (!runs.empty())
             cfg = cfg.with_styled_label(code_spans(shown, runs, &audit));
-        // A code line is selectable like a prose line (iss-pgws: the
+        // A code line is selectable like a prose line (iss-xxxx: the
         // reference quotes code into chat, and Hanabi's existing chip
         // can too once the line itself is selectable). The
         // drag-select machinery (text_select) keys off the element, and
@@ -2156,7 +2156,7 @@ void MainPaneSystem::render_md_image(UIContext<InputAction>& ctx, Entity& parent
                 })
                 .with_debug_name("md_image"));
         // A click opens the picture in the app's own viewer, full size,
-        // not the browser (the reference's D123319957, iss-5uml) -- the
+        // not the browser (the reference's D123456789, iss-xxxx) -- the
         // same viewer an artifact picture opens in.
         img.ent().addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
         if (img.ent().get<afterhours::ui::HasClickListener>().down) {
@@ -2313,7 +2313,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
         if (is_code_fence(line)) {
             const std::string lang = fence_lang(line);
             // ```chart: drawn as a chart when it is closed and parses
-            // (iss-exwb); otherwise its source, under the reason.
+            // (iss-xxxx); otherwise its source, under the reason.
             std::string chartReason;
             if (hanabi::chart::is_chart_lang(lang)) {
                 std::string src;

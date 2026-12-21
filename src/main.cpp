@@ -665,7 +665,7 @@ static void setup_app_state() {
     // WARM-OPEN the restored active thread from the disk cache RIGHT NOW,
     // before the first frame, so a relaunch paints the cached conversation
     // instead of flashing the Home screen until the network list/transcript
-    // arrive (Gabe: "it defaults to the last thread but shows Home until it
+    // arrive (the owner: "it defaults to the last thread but shows Home until it
     // loads — looks like a bug"). We're already on that thread (selectedId), so
     // show its content. Only when the http cache has a stored transcript for
     // it; otherwise leave the normal async open path (TabFlowSystem restores
@@ -1143,7 +1143,7 @@ static void app_frame() {
 static void post_frame_work() {
     // Reflect the current blocked count onto the menu-bar title + status row.
     // `ecs::model::in_blocked_view` is the ONE rule -- Blocked OR Failed, the
-    // same predicate the sidebar's Blocked badge counts and Puffin's own
+    // same predicate the sidebar's Blocked badge counts and the reference app's own
     // `case .blocked` filter uses. This read its own `tag == Blocked` until
     // feat/vis-statusmove, so the menu bar said 3 where the badge said 6.
     // menubar_set_blocked no-ops when unchanged.
@@ -2162,7 +2162,7 @@ static void app_cleanup() {
     // future returned by std::async BLOCKS in its destructor until the worker
     // thread finishes — so if a network fetch is in flight against the real
     // https backend when the window closes, the normal teardown (static dtors
-    // after main() returns) would hang waiting on that socket (Gabe: "closing
+    // after main() returns) would hang waiting on that socket (the owner: "closing
     // the window takes forever, it just hangs and freezes mid close"). We've
     // already persisted everything durable above, so there is nothing left to
     // flush — terminate the process immediately and let the OS reclaim the
@@ -3632,7 +3632,7 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
 
         // Settle first, unmeasured. A first pass on a fresh launch is the
         // launch burst, not the steady state, and averaging it in hides the
-        // thing being looked for (Puffin's PERFORMANCE.md, learned the same
+        // thing being looked for (the reference app's PERFORMANCE.md, learned the same
         // way).
         //
         // The settle also produces the CPU BASELINE that `cpu:<ratio>` is a

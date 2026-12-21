@@ -2,7 +2,7 @@
 Legend: [x]=done+verified · [~]=partial · [ ]=open · [B]=blocked-external
 
 ## Founding constraints (2026-07-31)
-- [x] native macOS afterhours client on aspen, called 'hanabi', git
+- [x] native macOS afterhours client on the laptop, called 'hanabi', git
 - [x] HARD: no parent-company mentions in repo (guarded)
 - [x] HARD: real API never exposed directly (mock default; real via local config only)
 
@@ -20,9 +20,9 @@ Legend: [x]=done+verified · [~]=partial · [ ]=open · [B]=blocked-external
 - [x] V6 fill screen + show-more at bottom (edaedc7 + M2 fix 7723eae)
 - [x] V7 indent show-more to thread indent (edaedc7 + M4 fix 7723eae)
 - [~] S1 writing/compose API — RESEARCHED: POST /api/chat {sessionId?,message}->{sessionId,messageId,turnId}; steer POST /api/chat/steer {sessionId,message,steeringId?}. Wire = M6.
-- [ ] V8 left-align "these" — TARGET UNCONFIRMED (need Gabe to point)
+- [ ] V8 left-align "these" — TARGET UNCONFIRMED (need the owner to point)
 - [x] F3 settings buttons wired (verified) — deeper polish = M7
-- [~] API asks -> navi PR thread (par-msl/navi#4081) — COMPILED in API_ASKS_FOR_NAVI.md; NOT posted (needs Gabe go for human-visible PR comment).
+- [~] API asks -> the HTTP backend PR thread (the HTTP API change) — COMPILED in API_ASKS.md; NOT posted (needs the owner go for human-visible PR comment).
 - [B] CTX afterhours fixes incoming (unblocks V3 + inline code pills #22)
 
 ## Batch 3 (M-series)
@@ -47,7 +47,7 @@ Legend: [x]=done+verified · [~]=partial · [ ]=open · [B]=blocked-external
 3. I2 split view
 4. I1 hover perf / F2 latency (frame-time; may need afterhours help)
 5. local-first outbox + optimistic offline send
-6. V8 (needs Gabe target), V3 + code pills (blocked on afterhours)
+6. V8 (needs the owner target), V3 + code pills (blocked on afterhours)
 
 ## SESSION 2 PROGRESS (polish loop) — updated statuses
 - [x] V8 alignment: settings segmented controls full-width edge-hug (2e1c6aa)
@@ -65,9 +65,9 @@ Legend: [x]=done+verified · [~]=partial · [ ]=open · [B]=blocked-external
 - [ ] refactor quick-wins (REFACTOR_REVIEW.md): delete dead code, consolidate helpers
 - [B] V3 tab top-round + inline code pills — afterhours patches ready, awaiting maintainer
 - [ ] V8 remaining: sweep the rest of the UI for centered-should-be-edge (beyond settings)
-- [?] API asks -> send to the thread that OWNS api PRs (NOT public PR comment) — need the thread id from Gabe
+- [?] API asks -> send to the thread that OWNS api PRs (NOT public PR comment) — need the thread id from the owner
 
-## MILESTONE: all 5 local-first ideas DONE (#1 read-state, #2 outbox, #3 local search, #4 export, #5 optimistic send) + WhatsApp-style local-vs-synced indicator.
+## MILESTONE: all 5 local-first ideas DONE (#1 read-state, #2 outbox, #3 local search, #4 export, #5 optimistic send) + messaging-style local-vs-synced indicator.
 ## refactor quick-wins done: dead code (2329ca5), app_singleton cache (cdd116a).
 
 ## SESSION-2 LEDGER (polish loop, all pushed to origin/main, each build 0 + test 8/8 + screenshot-verified)
@@ -89,12 +89,12 @@ Legend: [x]=done+verified · [~]=partial · [ ]=open · [B]=blocked-external
 - 85f1a57 refactor 1c: shared fmtutil::to_upper/to_lower
 
 ## GENUINELY REMAINING (honest)
-- I2 split-view (snap tab L/R) — large feature, unstarted, best with Gabe's UX steering
+- I2 split-view (snap tab L/R) — large feature, unstarted, best with the owner's UX steering
 - REFACTOR_REVIEW 1b (relative-time 3-4 impls), 1a (measure↔render mirrors — HIGH risk, careful), 1e/1f/1g — real but lower-urgency
 - [B] I1/T7 perf, V3 tab corners, #6/#10 inline code pills — all vendor-blocked (afterhours patches ready in vendor_patches/ OR gap #27/#28)
-- API asks: API_ASKS_FOR_NAVI.md ready; need the thread that owns API PRs
+- API asks: API_ASKS.md ready; need the thread that owns API PRs
 
-## CHAT REDESIGN (Gabe: "chat screen needs a ton of work" + ChatGPT/Gemini/Navi-web direction + his build spec)
+## CHAT REDESIGN (the owner: "chat screen needs a ton of work" + ChatGPT/Gemini/the HTTP backend-web direction + his build spec)
 - [x] #1 centered 720px reading column (d6c8e68)
 - [x] #2 killed green "hanabi" author label -> clean document text (899e7cf)
 - [x] #3 tool calls reskinned as calm integrated cards (soft fill, no border, muted icon, status dot) (a4dd1c0)
@@ -110,13 +110,13 @@ Legend: [x]=done+verified · [~]=partial · [ ]=open · [B]=blocked-external
 
 ## DESIGN CRITICS (2 adversarial: visual-craft + macOS-HIG) — consensus logged
 - HIG-critic top items (traffic-light window controls, vibrancy/NSVisualEffectView, real NSSegmentedControl) need actual AppKit — hanabi uses a custom C++ toolkit by design, so these are ARCHITECTURAL, not polish. Logged, not actioned.
-- craft-critic "contrast inversion" (titles dim, chrome loud): Home card titles already text_primary (fine); sidebar font + status glyphs were Gabe's explicit prior decisions (V5 lighten, shape+color state system) — NOT churned without his call.
+- craft-critic "contrast inversion" (titles dim, chrome loud): Home card titles already text_primary (fine); sidebar font + status glyphs were the owner's explicit prior decisions (V5 lighten, shape+color state system) — NOT churned without his call.
 
-## SETTINGS (Gabe: mirror navi web groups, mark API-blocked, include advanced, font choice)
-- [x] Settings modal rebuilt to mirror navi web groups IN ORDER: Appearance (Theme + Font) / Behavior (Yap, Auto-archive, Memory) / Notifications (Sound) / Data (cache+limit+export) / Model / Advanced (branch URL, experiments, compaction, shortcuts, reset) / Account+Sign-out (912fb63)
+## SETTINGS (the owner: mirror the web app groups, mark API-blocked, include advanced, font choice)
+- [x] Settings modal rebuilt to mirror the web app groups IN ORDER: Appearance (Theme + Font) / Behavior (Yap, Auto-archive, Memory) / Notifications (Sound) / Data (cache+limit+export) / Model / Advanced (branch URL, experiments, compaction, shortcuts, reset) / Account+Sign-out (912fb63)
 - [x] All 3 themes functional + controllable; System now tracks OS appearance (bd4dda6, gap #16 fixed)
 - [x] Font choice Default(Roboto)/Hyperlegible(Atkinson, OFL) — live swap + persist + startup restore; whole UI re-renders; no clipping in either font
-- [x] Scrollable body (navi's full section set is ~1164px > window) — header fixed, sections scroll
+- [x] Scrollable body (the HTTP backend's full section set is ~1164px > window) — header fixed, sections scroll
 - [x] API-settability marked per row: // TODO(settings-api): PUT /api/user/preferences.<field> for yapLevel/autoArchiveDays/memoryBackend/notificationSound/defaultModelId/branchOverrideUrl/enabledExperiments/compactionThreshold/keyboardShortcuts; // NOTE client-local for theme+font; reset needs a dedicated endpoint
 - [ ] Functional wiring of the stubbed rows (needs a hanabi PUT-preferences client — not built yet)
 

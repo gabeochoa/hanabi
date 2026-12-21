@@ -1,5 +1,5 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","line_spacing":130}
-# Line spacing opens room between lines only (D123401189), so a one-line
+# Line spacing opens room between lines only (D123456789), so a one-line
 # bubble is its zoomed 100% height: 34 at 100% zoom, 36 one step up (a
 # round(16 * 1.1) = 18 line, padding unscaled).
 # A one-line bubble is 34: a 16 line with the reference's 9 vertical

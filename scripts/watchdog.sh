@@ -19,7 +19,7 @@
 #      EVERY writer closes it, so `make`, `tee`, `| cat`, and every CI log
 #      capture block on an orphan that is doing nothing but sleeping.
 #
-# Measured on gabeochoa-mac-GRQ7Y259H4, 2026-08-25, both gates on a clean
+# Measured on the laptop, 2026-08-25, both gates on a clean
 # tree, `>file` against `2>&1 | cat`:
 #
 #     scripts/soak_gate.sh        4 s  ->  120 s     (RUN_TIMEOUT=120)

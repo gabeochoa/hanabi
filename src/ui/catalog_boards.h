@@ -389,7 +389,7 @@ struct NodeRow {
 // can hold a box that stopped announcing, and dropping that attachment would
 // make the tab agree with the roster by losing the thread.
 inline NodeSection node_section(const api::NodeInfo& n) {
-    return n.host_class == "faas" || n.host_class == "devserver"
+    return n.host_class == "container" || n.host_class == "linux_server"
                ? NodeSection::Compute
                : NodeSection::Other;
 }

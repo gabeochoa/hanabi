@@ -29,7 +29,7 @@ right_click_link D948120
 wait_frames 8
 click_text "Copy Message"
 wait_frames 8
-expect_clipboard_contains "Built the config diff D948120 adding Tier 1/2/3 price points."
+expect_clipboard_contains "Built the config diff D948120 adding Row 1/2/3 water levels."
 # Keyboard: Down to Open Link, Enter.
 reset_link_opened
 right_click_link D948120

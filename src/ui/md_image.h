@@ -2,7 +2,7 @@
 
 // A markdown image in a message: `![alt](source)` on a line of its own (or as
 // a list item's whole content) is a PICTURE, not prose (the reference's
-// MarkdownImageView, iss-g07i: "an image that cannot load must SAY so").
+// MarkdownImageView, iss-xxxx: "an image that cannot load must SAY so").
 // Before, Hanabi drew the raw `![alt](...)` text. Pure.
 //
 // Where the source points decides what is drawn:

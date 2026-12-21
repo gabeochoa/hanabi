@@ -1,4 +1,4 @@
-# Sidebar, Navigation, Tabs & Windows — Implementation Breakdown
+# Sidebar, navigation, Tabs & Windows — Implementation Breakdown
 
 ## Verification Results
 
@@ -59,7 +59,7 @@
 - "PRODUCT SPACE ▼" + 5 sessions
 - Click header to collapse/expand
 - State persists locally (UserDefaults)
-- At 2000+ sessions: only the current space's rows render visible; others scroll (space headers don't scroll, act as sticky bookmarks per puffin)
+- At 2000+ sessions: only the current space's rows render visible; others scroll (space headers don't scroll, act as sticky bookmarks per reference)
 
 **Where it goes:**  
 - `src/ecs/sidebar_system.h` ~ line 165 (folder loop): insert Space-grouping loop BEFORE folder loop
@@ -67,7 +67,7 @@
 
 **Dependencies:**
 - **Backend:** `workspace` field must be populated in session rows, OR a separate Space API must exist and sessions must link to it
-- As noted in puffin_gaps.md line 93: "This is a backend gap, not a UI one."
+- As noted in reference_gaps.md line 93: "This is a backend gap, not a UI one."
 
 **Status:** Blocked. Don't build until backend populates space data.
 
@@ -229,7 +229,7 @@
 - Frame handler in the session loader to process `SessionRenamed` event
 
 **Dependencies:**
-- Backend must support a rename endpoint (assume it exists per puffin)
+- Backend must support a rename endpoint (assume it exists per reference)
 
 **How it is proven:**
 - E2E: right-click row, type new name, verify modal, verify title updates after server response
@@ -261,7 +261,7 @@
 
 **Dependencies:**
 - Backend session search endpoint, OR client-side full-text scan (depends on data model)
-- See puffin_gaps.md line 581: "Blocked until data-layer loading old history lands"
+- See reference_gaps.md line 581: "Blocked until data-layer loading old history lands"
 
 **How it is proven:**
 - E2E: Cmd+Shift+F, type search term, screenshot shows results
@@ -328,11 +328,11 @@
 ---
 
 #### Gap 3: Tab context menu (Copy URL, Close Others, Close All, Move)
-**What ships:** Right-click a tab to see: "Copy Navi URL" (deep link), "Close Others", "Close All", "Move to new window".
+**What ships:** Right-click a tab to see: "Copy Web URL" (deep link), "Close Others", "Close All", "Move to new window".
 
 **UX flow:**
 - Right-click a tab → context menu appears
-- "Copy Navi URL" → copies `navi://session/{sessionId}` to clipboard (deep link scheme)
+- "Copy Web URL" → copies `hanabi://thread/{sessionId}` to clipboard (deep link scheme)
 - "Close Others" → closes all tabs except the clicked one
 - "Close All" → closes all tabs, back to Home
 - "Move to new window" → opens a new app window with this tab (requires multi-window support; see gap TABS #5)

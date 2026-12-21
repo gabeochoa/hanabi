@@ -85,7 +85,7 @@ Add a streaming send that reports incremental chunks. Keep it PURE + testable:
   streaming is not used. Do NOT remove send_message.
 - No git add -A; stage only listed files. Commit to branch `wt/phase-stream`.
   Do NOT push, do NOT merge, do NOT touch the main worktree.
-- Foreground commands on cli:aspen time out at 5s (30s hard cap). Run make /
+- Foreground commands on cli:laptop time out at 5s (30s hard cap). Run make /
   make test in BACKGROUND and poll the log. NEVER foreground a build.
 
 ## Gates (all green on final commit)
@@ -105,7 +105,7 @@ Add a streaming send that reports incremental chunks. Keep it PURE + testable:
   bubble) AND completed. To capture headlessly, add a demo affordance like
   HANABI_STREAM_DEMO=1 that starts a mock stream and, for the mid-stream shot,
   renders after only K tokens have drained. Upload via
-  `bash ~/.navi/SKILLS/file-transfer/navi-transfer.sh upload <png>` and give the
+  `bash ~/.the HTTP backend/SKILLS/file-transfer/the HTTP backend-transfer.sh upload <png>` and give the
   manifold:// handles. Capture REAL rendered output.
 - Confirm no-config browse + synchronous send unchanged; no leaks; 0 vendor edits.
 - Restore any settings.json touched; kill stray hanabi.exe; worktree clean.

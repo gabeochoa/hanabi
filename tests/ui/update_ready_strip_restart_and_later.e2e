@@ -1,4 +1,4 @@
-# "Update ready" (the reference's 0.8.9 update strip; puffin_gaps.md D44):
+# "Update ready" (the reference's 0.8.9 update strip; reference_gaps.md D44):
 # while the executable on disk is not the one running, one line above the
 # sidebar footer says so, with Restart and Later. Later hides it for that
 # build. Restart is recorded, never acted on, in a scripted build.

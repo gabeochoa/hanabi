@@ -22,7 +22,7 @@ static json vars_of(const std::string& body) {
 
 int main() {
     // Roster: admins (ADMIN and OWNER alike) first, then by name; a member
-    // with no Person arm is kept but carries no person_id; the count is Metamate's.
+    // with no Person arm is kept but carries no person_id; the count is the server's.
     const json roster = json::parse(R"({"space_by_id":{"team_members":{"count":140,"edges":[
         {"role":"MEMBER","node":{"id":"n3","name":"zed","person_id":"300"}},
         {"role":"OWNER","node":{"id":"n2","name":"Yan","person_id":"200"}},
@@ -53,14 +53,14 @@ int main() {
 
     // People search: worth it from two characters; a short last token closed.
     CHECK(!sm::worth_searching(" a ") && sm::worth_searching("dj"));
-    CHECK(sm::normalize_query("DJ") == "DJ " && sm::normalize_query("Gabe Och") == "Gabe Och" &&
-          sm::normalize_query("Gabe O") == "Gabe O " && sm::normalize_query("x ") == "x ");
+    CHECK(sm::normalize_query("DJ") == "DJ " && sm::normalize_query("Ana Lop") == "Ana Lop" &&
+          sm::normalize_query("the owner O") == "the owner O " && sm::normalize_query("x ") == "x ");
     const json pv = vars_of(sm::people_body("DJ"));
     CHECK(pv["query"] == "DJ " && pv["types"][0] == "PERSON" && pv["filter"] == "PEOPLE_ONLY" &&
           pv["first"] == 6);
     const auto people = sm::parse_people(json::parse(R"({"people_search":{"results":{"nodes":[
-        {"person_id":"100","title":"DJ Petersen","subtitle":"Infra"},{"person_id":"bad","title":"Nope"},{"person_id":"101","title":""}]}}})"));
-    CHECK(people && people->size() == 1 && (*people)[0].name == "DJ Petersen" && (*people)[0].subtitle == "Infra");
+        {"person_id":"100","title":"DJ Alvarez","subtitle":"Infra"},{"person_id":"bad","title":"Nope"},{"person_id":"101","title":""}]}}})"));
+    CHECK(people && people->size() == 1 && (*people)[0].name == "DJ Alvarez" && (*people)[0].subtitle == "Infra");
 
     // Writes: variables, one spelling for every membership write, a cleared icon is null.
     CHECK(vars_of(sm::rename("1", "New").body)["data"]["name"] == "New");
@@ -84,7 +84,7 @@ int main() {
           "Only admins can rename");
     CHECK(sm::is_denial("Only admins can rename") && !sm::is_denial("timeout"));
     CHECK(sm::refusal(sm::Write::Rename,
-                      "no data.x (Field implementation threw an exception. Owned by oncalls: metamate)") ==
+                      "no data.x (Field implementation threw an exception. Owned by operators: the server)") ==
           "Could not rename this Space.");
     CHECK(sm::refusal(sm::Write::Leave, "memory HTTP 503") == "Could not leave this Space.");
     // Photos: the variables, the uri, and only HTTPS public-looking hosts are fetched.

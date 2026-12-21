@@ -1,7 +1,7 @@
 #pragma once
 
 // A markdown table's column alignment, read off its separator row (Issues
-// iss-gkph: "honor Markdown table column alignment"). Pure.
+// iss-xxxx: "honor Markdown table column alignment"). Pure.
 //
 //   |:---|  left     |:---:|  center     |---:|  right     |---|  left (the default)
 //

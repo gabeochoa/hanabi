@@ -1,5 +1,5 @@
 # Archive then Unarchive in quick succession lands in that order (the
-# reference's D123030851): one archive write per thread in flight, the newer
+# reference's D123456789): one archive write per thread in flight, the newer
 # intent waits and replaces an older waiting one, so the server is left
 # UNarchived and the thread stays in Recents after the next fetch.
 #

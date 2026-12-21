@@ -1,4 +1,4 @@
-# Threads filed in a Metamate Space are sectioned under that Space in the
+# Threads filed in a Space are sectioned under that Space in the
 # sidebar (the reference's Space grouping): one section per Space, headed by
 # its name (not its emoji: no loaded face draws one, afterhours_gaps.md
 # #48), in the Space list's order, before the workspace folders;
@@ -6,7 +6,7 @@
 # the session->Space index (a paged walk; the mock answers one filing a page).
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360,t5:2200000000000001
+# env: HANABI_MOCK_SPACE_FILING=t9:1000000000000001,t5:2200000000000001
 
 wait_frames 30
 expect_text "PERSONAL"

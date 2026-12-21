@@ -281,7 +281,7 @@ class DeltaModeVerdicts(unittest.TestCase):
 
 
 class TreeModeNeedsNoGit(unittest.TestCase):
-    def test_tree_mode_scans_a_plain_directory_and_exits_0(self):
+    def test_tree_mode_scans_a_plain_directory_and_fails_on_a_hit(self):
         with tempfile.TemporaryDirectory() as tmp:
             plain = Path(tmp) / "plain"
             plain.mkdir()
@@ -289,9 +289,8 @@ class TreeModeNeedsNoGit(unittest.TestCase):
             (plain / "b.py").write_text("clean\n", encoding="utf-8")
             (plain / "c.bin").write_text(f"{BANNED}\n", encoding="utf-8")
             rc, out, err = run_tree(plain)
-        self.assertEqual(rc, 0)
-        self.assertIn("2 files scanned, 1 pre-existing occurrence(s)", out)
-        self.assertEqual(err, "")
+        self.assertEqual(rc, 1)
+        self.assertIn("1 occurrence(s) in 2 files scanned", err)
 
     def test_main_hands_the_patched_root_to_both_scanners(self):
         seen = []

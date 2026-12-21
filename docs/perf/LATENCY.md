@@ -33,7 +33,7 @@ gone), `palette_open` (⌘K → `palette_panel`), `palette_close` (Esc), and
 hover delay by design (`a_tooltip_waits_for_the_pointer.e2e`), so it is not
 a latency arm. Budgets started at 3 frames like the other popups.
 
-Measured 2026-10-19 (Boulder, main 1919a88a then perf-feel 1af4b204, three
+Measured 2026-10-19 (the shared Mac, main 1919a88a then perf-feel 1af4b204, three
 runs each, frames identical across runs at loads 10–39):
 
 | arm | main 1919a88a | perf-feel 1af4b204 | budget now | what moved |
@@ -69,7 +69,7 @@ placed.
 
 ## Measurements
 
-Boulder `KF74T3NW36`, 1100x760, mock backend, pinned clock and UTC fixtures:
+the shared Mac `the shared Mac`, 1100x760, mock backend, pinned clock and UTC fixtures:
 
 | arm | direction / outcome | event-to-ink | gained / lost | required | frames / budget | result |
 |---|---|---:|---:|---:|---:|---|

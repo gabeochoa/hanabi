@@ -1,6 +1,6 @@
 # hanabi — phased build plan + per-phase screenshot validation
 
-> NORTH STAR (2026-08-01, Gabe): hanabi's PRIMARY purpose is to PROVE the
+> NORTH STAR (2026-08-01, the owner): hanabi's PRIMARY purpose is to PROVE the
 > afterhours UI library can carry a real, polished, team-usable desktop app.
 > POLISH IS THE DELIVERABLE — not feature count. Optimize every decision for
 > "a skeptical teammate looks at it and thinks 'this is genuinely nice, I'd use
@@ -19,7 +19,7 @@
 > - HELD until the UI is clean: Phase G (native menu-bar/Spotlight), Phase AUTH
 >   (device-code login), any new breadth.
 
-> PRIORITY (2026-08-01, Gabe): ALL UI/visual issues come FIRST — the 41-defect
+> PRIORITY (2026-08-01, the owner): ALL UI/visual issues come FIRST — the 41-defect
 > hostile-review punch-list + the empty-real-backend render fix must land before
 > any new breadth. Phase G (native menu-bar/Spotlight) and Phase AUTH (device-code
 > login) are HELD until the UI is clean and real data renders well. Also: the mock
@@ -212,7 +212,7 @@ Work:
 - Add a lightweight, repeatable measurement script (scripts/measure_launch.sh) that
   runs the app, captures FirstFrame ms + peak RSS, and prints pass/fail vs 250 ms.
 Validate:
-- [ ] Cold launch to first frame < 250 ms, measured on aspen, reported in todo.md
+- [ ] Cold launch to first frame < 250 ms, measured on the laptop, reported in todo.md
       with the exact number and the method.
 - [ ] Warm launch number also recorded.
 - [ ] Peak RSS still lean (see RAM budget below).
@@ -330,11 +330,11 @@ EXIT GATES (all must hold — this is what proves it stayed a pure refactor):
       padding vs margin) — merging would need a 6-arg helper or shift pixels, so left
       as-is. The codebase was already reasonably DRY; no copy-paste blocks remained.
 
-## Phase API — Real-Backend Parity (Navi + The journal backend)
+## Phase API — Real-Backend Parity (the HTTP backend + The journal backend)
 Purpose: VERIFY (mostly a paper + fixture exercise, minimal code) that hanabi's HTTP
 adapter — the one behind the mock+adapter seam, env-configured via
 HANABI_BACKEND / HANABI_API_BASE_URL / HANABI_TOKEN (NEVER hardcoded) — maps cleanly
-onto two real backends: the Navi API (proven in the wild by a Rust TUI client) and
+onto two real backends: the HTTP API (proven in the wild by a Rust TUI client) and
 The journal backend (the successor orchestration service). The mock stays the zero-config
 default; the real API is never hardcoded and never named with any internal URL.
 Detail that doesn't fit here lives in docs/api-parity.md.
@@ -347,7 +347,7 @@ ENTRY GATES:
       baked into the repo).
 - [ ] make test green with the mock backend (default) — the known-good baseline.
 
-Scope — VERIFY the adapter maps onto the Navi API with no backend work:
+Scope — VERIFY the adapter maps onto the HTTP API with no backend work:
 - LIST: sessions list maps to the sessions endpoint, including `has_more` pagination.
 - TRANSCRIPT: per-session messages map to roles (user/assistant/system) and block
   types (including tool-call / tool-result blocks).
@@ -389,7 +389,7 @@ Scope — the TWO real gaps (present on BOTH backends) + hanabi's plan:
   exposes it — but do NOT block on it.
 
 VERIFICATION STEPS:
-- Prove each Navi mapping above against a LOCAL, UNCOMMITTED, sanitized fixture per
+- Prove each the HTTP backend mapping above against a LOCAL, UNCOMMITTED, sanitized fixture per
   response shape (generic sample data — never real user data, never a real endpoint).
 - Document the derive-client-side thread-state plan (the mapping from
   status + is-processing + sub-session status → blocked/needs-you/review/done) in
@@ -400,7 +400,7 @@ VERIFICATION STEPS:
 
 EXIT GATES:
 - [ ] With NO config: the mock backend renders (unchanged zero-config default).
-- [ ] The adapter maps ALL Navi endpoints above (list / transcript / SSE / kickoff /
+- [ ] The adapter maps ALL the HTTP backend endpoints above (list / transcript / SSE / kickoff /
       search / pin / archive / folders / auth) via config field-name overrides, proven
       with the local uncommitted fixtures — NO backend work required.
 - [ ] Derived thread-state plan documented; adapter reads an optional `state` field when

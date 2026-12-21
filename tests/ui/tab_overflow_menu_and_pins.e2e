@@ -1,11 +1,11 @@
 # The tab strip remains operable with more tabs than a narrow window can show.
 # settings: {"window_width":600,"window_height":760,"open_tabs":["t1","t2","t3","t4","t5","t6","t7","t8","t9","t10","r1","r2","r4","r5","r6","r7","r8","r9","r10","r11"],"active_tab":"r11","pinned_tabs":["t1"],"theme":"dark"}
-# env: HANABI_WIN_W=600 HANABI_WEB_BASE_URL=https://navi.test/session
+# env: HANABI_WIN_W=600 HANABI_WEB_BASE_URL=https://web.example.test/session
 
 require_thread r11
 
 assert_ui tab_active x=454
-expect_text "Tab: PSC daily post generator, active"
+expect_text "Tab: Daily notes post generator, active"
 expect_text "New tab"
 
 mouse_move 400 48
@@ -36,7 +36,7 @@ expect_text "Copy Deeplink"
 expect_text "Copy Session ID"
 reset_clipboard_probe
 click_ui tab_menu_copy_weblink
-expect_clipboard "https://navi.test/session/r8"
+expect_clipboard "https://web.example.test/session/r8"
 
 right_click_ui tab_r8
 wait_frames 3
@@ -94,6 +94,6 @@ require_thread r8
 
 assert_ui tab_t1 hidden=false
 assert_ui tab_active hidden=false
-expect_text "Tab: stickers broke — concluded, D113637134 on you, pinned"
+expect_text "Tab: stickers broke — concluded, D123456789 on you, pinned"
 expect_text "Tab: quota migration, week 3, pinned, active"
-expect_no_text "Tab: PSC daily post generator"
+expect_no_text "Tab: Daily notes post generator"

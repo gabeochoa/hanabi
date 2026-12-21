@@ -13,7 +13,7 @@
 #     read      FAIL   RSS +2803.2 KB   heap +2759.0 KB
 #     ... every arm, the same number
 #
-# Puffin's PERFORMANCE.md has the identical rule from the identical mistake:
+# The reference app's PERFORMANCE.md has the identical rule from the identical mistake:
 # "Three fixes were 'verified' against a 15-minute-old app before anyone
 # compared timestamps. A stale bundle and a wrong fix look identical."
 #

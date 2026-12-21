@@ -37,19 +37,19 @@ int main(){
  CHECK(same(tr::metadata_ink(nightStamp,night,true,true),0xb6,0xbe,0xc8));
  CHECK(same(tr::metadata_ink(dayStamp,day,true),0x40,0x46,0x51));
  CHECK(same(tr::metadata_ink(dayStamp,day,true,true),0x57,0x60,0x6f));
- CHECK(tr::initials("Gabe Ochoa",20)=="GO");
- CHECK(tr::initials("Gabe Ochoa",16)=="G");
+ CHECK(tr::initials("Ana Lopez",20)=="GO");
+ CHECK(tr::initials("Ana Lopez",16)=="G");
  CHECK(tr::initials("12345",20).empty());
- CHECK(theme::color::contrast(theme::color::kWhite,tr::avatar_fill("Gabe Ochoa"))>=4.5);
+ CHECK(theme::color::contrast(theme::color::kWhite,tr::avatar_fill("Ana Lopez"))>=4.5);
  // The disc's name: an author the wire named, else the reader the
  // backend named, else this Mac's owner. An ordinary thread names no
  // author, which is why every own message drew a generic person.
- CHECK(hanabi::reader::choose("Janet","Fixture","Gabe Ochoa")=="Janet");
- CHECK(hanabi::reader::choose("","Fixture","Gabe Ochoa")=="Fixture");
- CHECK(hanabi::reader::choose("","","Gabe Ochoa")=="Gabe Ochoa");
+ CHECK(hanabi::reader::choose("Sam","Fixture","Ana Lopez")=="Sam");
+ CHECK(hanabi::reader::choose("","Fixture","Ana Lopez")=="Fixture");
+ CHECK(hanabi::reader::choose("","","Ana Lopez")=="Ana Lopez");
  CHECK(hanabi::reader::choose("","","").empty());
- CHECK(hanabi::reader::clean_gecos("Gabe Ochoa,,,")=="Gabe Ochoa");
- CHECK(hanabi::reader::clean_gecos("  Gabe Ochoa ,room")=="Gabe Ochoa");
+ CHECK(hanabi::reader::clean_gecos("Ana Lopez,,,")=="Ana Lopez");
+ CHECK(hanabi::reader::clean_gecos("  Ana Lopez ,room")=="Ana Lopez");
  CHECK(tr::initials(hanabi::reader::choose("","Fixture",""),20)=="F");
 
  tc::Timing t; t.session_running=true;

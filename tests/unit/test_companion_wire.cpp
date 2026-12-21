@@ -23,7 +23,7 @@ static json diff_data() {
                                                 {"diff_title", "Fix the thing"},
                                                 {"commit_message", "Summary"},
                                                 {"file_count", 2},
-                                                {"repository", {{"name", "fbsource"}}},
+                                                {"repository", {{"name", "orchard"}}},
                                                 {"status_badge", {{"label", "Needs Review"}}},
                                                 {"latest_visible_version",
                                                  {{"id", "v99"},
@@ -44,7 +44,7 @@ static void test_diff_document_and_files() {
     auto r = co::parse_diff(diff_data(), "123");
     CHECK(std::holds_alternative<co::Diff>(r));
     if (auto* d = std::get_if<co::Diff>(&r)) {
-        CHECK(d->title == "Fix the thing" && d->status == "Needs Review" && d->repo == "fbsource");
+        CHECK(d->title == "Fix the thing" && d->status == "Needs Review" && d->repo == "orchard");
         CHECK(d->versionId == "v99" && d->versionLabel == "V2");
         CHECK(d->files.size() == 2 && d->files[0].added == 3 && d->files[1].change == "TYPE_ADD");
     }
@@ -107,7 +107,7 @@ static void test_task_and_its_comments() {
 }
 
 // The web's 9/21 task panel: subscribers (employees named, others counted),
-// people with their handles, and the Related read (iss-pv24).
+// people with their handles, and the Related read (iss-xxxx).
 static void test_task_people_and_related() {
     using namespace api::companion;
     json data = {{"task",
@@ -149,8 +149,8 @@ static void test_task_people_and_related() {
 
 static void test_project_document() {
     const json data{{"project",
-                     {{"prefixed_number", "PRJ4471120"},
-                      {"name", "Payouts reconciliation program"},
+                     {{"prefixed_number", "PRJ1234567"},
+                      {"name", "Harvest reconciliation program"},
                       {"description", {{"markdown", "Reconcile every batch."}}},
                       {"project_progress_status", "ON_TRACK"},
                       {"priority", "P1"},
@@ -160,7 +160,7 @@ static void test_project_document() {
                       {"num_tasks", 12},
                       {"percent_complete", 158},
                       {"owner", {{"name", "Pat Owner"}, {"handle", "pat"}}},
-                      {"teams", {{"nodes", json::array({{{"name", "Subs"}}, {{"name", "Subs"}}, {{"name", "Payouts"}}})}}},
+                      {"teams", {{"nodes", json::array({{{"name", "Club"}}, {{"name", "Club"}}, {{"name", "Harvest"}}})}}},
                       {"documents",
                        {{"nodes", json::array({{{"name", "Brief"}, {"url", "https://x.test/brief"}},
                                                {{"name", ""}, {"url", "http://x.test/run"}},
@@ -170,7 +170,7 @@ static void test_project_document() {
     const auto* p = std::get_if<co::Project>(&parsed);
     CHECK(p != nullptr);
     if (p == nullptr) return;
-    CHECK(p->title == "Payouts reconciliation program");
+    CHECK(p->title == "Harvest reconciliation program");
     CHECK(p->status == "On Track");
     CHECK(p->priority == "P1");
     CHECK(p->owner == "Pat Owner" && p->ownerHandle == "pat");
@@ -179,7 +179,7 @@ static void test_project_document() {
     CHECK(p->percentComplete == 100);
     CHECK(p->closedTasks == 7 && p->totalTasks == 12);
     CHECK(p->description == "Reconcile every batch.");
-    CHECK((p->teams == std::vector<std::string>{"Subs", "Payouts"}));
+    CHECK((p->teams == std::vector<std::string>{"Club", "Harvest"}));
     CHECK(p->documents.size() == 3);
     CHECK(p->documents[0].title == "Brief");
     CHECK(p->documents[1].title == "Document");

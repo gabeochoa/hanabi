@@ -26,7 +26,7 @@ expect_text "needs a decision"
 # Focus the composer BY NAME. This was `click 646 674` — a literal point four
 # pixels inside the field's top edge — and feat/vis-statusmove moved the whole
 # composer 26px down (hanabi reserved a status strip at the window's floor that
-# Puffin has no equivalent of; layout_system.h). The point then landed on the
+# The reference app has no equivalent of; layout_system.h). The point then landed on the
 # transcript, the typing went nowhere, and six scripts in this directory failed
 # on one edit. `click_ui` takes the widget's centre, so it cannot break on
 # layout again.

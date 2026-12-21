@@ -1,5 +1,5 @@
 # The viewer's web-app folders (the reference's SessionFolders; the other half
-# of the feed's iss-im8t): under Group threads by > Folder the sidebar sections
+# of the feed's iss-xxxx): under Group threads by > Folder the sidebar sections
 # by them, in the web app's order; a thread's row menu files it into one, out
 # of one, or into a new one; a folder's header renames or deletes it. Every
 # write goes to the web app's routes and the sidebar re-reads its answer. The
@@ -20,7 +20,7 @@ wait_frames 6
 click_ui row_menu_move_folder_1
 wait_frames 30
 expect_overlay_write file t6 f2
-# Filed, and still filed after the next list fetch (iss-im8t's DONE).
+# Filed, and still filed after the next list fetch (iss-xxxx's DONE).
 refresh_list
 wait_frames 60
 expect_text "SOMEDAY"

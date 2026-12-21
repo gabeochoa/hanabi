@@ -2,9 +2,9 @@
 
 // A session SHORTCODE (`HNB1042`), the alias a person shares for a thread, and
 // the read that turns one back into a session id (the reference's
-// SessionShortcode, iss-qvid / iss-8a2f). A link to `<web app>/HNB1042` used to
+// SessionShortcode, iss-xxxx / iss-xxxx). A link to `<web app>/HNB1042` used to
 // open the browser even for a thread this Mac holds: the socket has no resolve
-// verb, but the web app resolves a code over the intern graph --
+// verb, but the web app resolves a code over the companion graph --
 // `session_from_reference` -- as the viewer, which is the
 // same GraphQL route the Companion already reads. Pure.
 

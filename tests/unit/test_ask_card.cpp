@@ -858,9 +858,9 @@ static void test_a_command_reserves_the_lines_it_draws() {
     };
     const std::string command =
         R"({"command":"./scripts/release_batch.sh --force --cycle=2026-09 )"
-        R"(--ledger=/var/finance/payouts/2026-09/ledger.csv )"
-        R"(--out=/var/finance/payouts/2026-09/settled.csv )"
-        R"(--notify=payout-owner@example.test --skip-reconcile-check )"
+        R"(--ledger=/var/finance/harvest/2026-09/ledger.csv )"
+        R"(--out=/var/finance/harvest/2026-09/settled.csv )"
+        R"(--notify=harvest-owner@example.test --skip-reconcile-check )"
         R"(--allow-outside-workspace"})";
     const float column = 190.0f;
 

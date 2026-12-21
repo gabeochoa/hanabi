@@ -15,14 +15,14 @@ click_ui composer_changes
 wait_frames 10
 expect_text "2 files changed"
 # Most recently changed first; the failed edit's file is not listed.
-expect_text "prorate.ts"
+expect_text "irrigate.ts"
 expect_text "upgrade-plan.md"
 expect_no_text "never.ts"
 
 # The edited file: its diff, with the line it kept for context.
 click_ui changes_file_0
 wait_frames 10
-expect_text "src/billing/prorate.ts"
+expect_text "src/orchard/irrigate.ts"
 expect_text "const share = daysLeft / 30;"
 expect_no_ui changes_whole_toggle
 

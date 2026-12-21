@@ -1,6 +1,6 @@
 # The thinking indicator starts where the assistant's first glyph will.
 #
-# Gabe: "the position of the typing indicator doesnt line up where it should."
+# the owner: "the position of the typing indicator doesnt line up where it should."
 #
 # WHAT IT SHOULD LINE UP WITH, because that is the actual question. This row is
 # the PLACEHOLDER for the assistant's first line of prose -- render_rich_body

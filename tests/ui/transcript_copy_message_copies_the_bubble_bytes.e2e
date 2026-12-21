@@ -14,7 +14,7 @@ expect_text "Copy Turn"
 click_text "Copy Message"
 wait_frames 6
 expect_no_text "Copy Message"
-expect_clipboard "Reconcile this cycle's Stars payouts against the ledger before the batch runs."
+expect_clipboard "Reconcile this cycle's orchard harvest against the ledger before the batch runs."
 # The agent's reply: the bytes keep their inner newlines and indentation.
 reset_clipboard_probe
 right_click_text "Reconciled 4,812 accounts"

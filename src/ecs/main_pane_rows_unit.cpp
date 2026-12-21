@@ -30,7 +30,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     // chrome step that 90% clamps to 100, so everything this function
     // draws before the column is chrome and reads the ramp as it
     // stands. The column opens the scope below, once the header is on.
-    // No transcript header. Puffin's pane begins at the first message: the
+    // No transcript header. The reference app's pane begins at the first message: the
     // tab strip is the only thing above the transcript, and the thread's
     // identity lives in the tab caption. hanabi used to derive a display
     // title here and draw it over a muted age; both are gone for visual
@@ -188,7 +188,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
         scrollCfg
             // Symmetric gutters center the reading column; a small extra
             // 6px is trimmed on the right for the overlay scrollbar strip.
-            // The top inset is Puffin's: its transcript ScrollView pads
+            // The top inset is the reference app's: its transcript ScrollView pads
             // its content `EdgeInsets(top: 12, leading: 16, bottom: 12,
             // trailing: 16)`, and hanabi's 8 left the first turn sitting
             // 4px high against `ref/02_thread.png` — a constant offset
@@ -302,7 +302,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
         return;
     }
 
-    // Fill the available pane width (Gabe's ask) rather than capping the
+    // Fill the available pane width (the owner's ask) rather than capping the
     // reading column — keep a modest side margin so text isn't flush to the
     // scrollbar/edge. A high cap keeps it sane on an ultrawide window; pass
     // it through centered_wrap so the transcript ISN'T re-clamped to the
@@ -1010,7 +1010,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     };
     // NO short-thread bottom anchor. hanabi used to insert a leading spacer
     // of the whole slack so a two-message thread sat just above the
-    // composer, chat-log style. Puffin does not: its two-message thread
+    // composer, chat-log style. The reference app does not: its two-message thread
     // starts directly under the tab strip with the dead space BELOW. The
     // spacer is gone so a short thread top-anchors the way the reference
     // does. (Long threads are unaffected — they never had one.)
@@ -1538,7 +1538,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         const auto& mr = measured(m, box.textW, isLive, index,
                                   streamPhase, /*rich=*/false);
         float bodyH = mr.height;
-        // Local-first sync suffix (WhatsApp-style), appended to the body on
+        // Local-first sync suffix (messaging-style), appended to the body on
         // its own trailing line — a nested 2nd child of the user bubble does
         // NOT render in this afterhours build (verified), and the body-text
         // path is the reliable one. LocalOnly ✓ / Persisting ⋯ / Synced ✓✓ /
@@ -1547,7 +1547,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         // of the user bubble does NOT render in this afterhours build
         // (verified) and '\n' in a label renders as a space, so we append a
         // short faint status word to the body. This is the local-vs-synced
-        // signal Gabe asked for (WhatsApp-style, adapted to what renders):
+        // signal the owner asked for (messaging-style, adapted to what renders):
         //   LocalOnly  "· saved locally"  — on this device only
         //   Persisting "· sending…"       — in flight to the server
         //   Synced     "· sent"           — confirmed on the server
@@ -1869,9 +1869,9 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
     turn.ent().get<afterhours::HasColor>().skip_hover_override = true;
     offer_message_menu(ctx, turn.ent(), m);
 
-    // Meta row above the body: STATE only, right-aligned, on the first
+    // Marker row above the body: STATE only, right-aligned, on the first
     // assistant message of a turn (V2 grouping) — continuation fragments
-    // suppress it. It used to lead with a relative time; Puffin stamps no
+    // suppress it. It used to lead with a relative time; the reference app stamps no
     // turn, so the time is gone and the row exists only when the run has a
     // subtitle or is still arriving. When it has nothing to say it is not
     // emitted at all, and has_author_row is what both the measure and this
@@ -1927,7 +1927,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
                                   .left = pixels(kBubbleCfgPadX)})
             .with_corner_radius(kBubbleCorner);
     auto asstBubble = div(ctx, mk(turn.ent(), 5), asstCfg);
-    // THINKING INDICATOR (Gabe: "we are missing these 'in progress, I'm
+    // THINKING INDICATOR (the owner: "we are missing these 'in progress, I'm
     // thinking' UI"): while the live turn is still THINKING (no visible
     // tokens yet), show a pulsing accent dot + an italic "Thinking…" label
     // + an elapsed timer, instead of the plain "thinking…" body text. Once
@@ -2914,7 +2914,7 @@ void MainPaneSystem::render_artifact_row(UIContext<InputAction>& ctx, Entity& pa
     }
 
     if (m.artifact().hidden) return;
-    // An audio clip plays from its row (iss-nmbp): Play / Pause, a bar
+    // An audio clip plays from its row (iss-xxxx): Play / Pause, a bar
     // that fills as it plays, and the time. One clip at a time.
     if (artifact_playable(m)) {
         const std::string clip = m.artifact().local_path;
@@ -3414,8 +3414,8 @@ void MainPaneSystem::render_tool_block(UIContext<InputAction>& ctx, Entity& pare
     // A single tool call is now clickable to reveal its captured output
     // (tool_result), exactly like a pile expands to its sub-rows. The
     // chevron shows only when there's something to expand.
-    // Single tool row: prefix the node ("[cli:aspen] cmd") when known, same
-    // as the pile header (Gabe: "[cli:aspen] cd …"). Empty for local/unknown.
+    // Single tool row: prefix the node ("[cli:laptop] cmd") when known, same
+    // as the pile header (the owner: "[cli:laptop] cd …"). Empty for local/unknown.
     const std::string oneCmd = tool_label(m);
     const bool narration = is_narration(m);
     Entity& head = tool_row(ctx, parent, 200 + index * 10, rowW,

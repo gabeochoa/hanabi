@@ -15,7 +15,7 @@ around it, so it had a lot more to give back.
 
 ## The numbers
 
-Aspen, an Apple M4 Max with 16 cores, Apple clang 21.0.0 and zig 0.16.0, at
+the laptop, an Apple M4 Max with 16 cores, Apple clang 21.0.0 and zig 0.16.0, at
 `87327539` for the baseline. The machine wasn't idle for any of this and the
 file won't pretend otherwise. An earlier baseline run under load averages of
 56 to 108 put a clean build at 596 seconds, which says something true about
@@ -194,7 +194,7 @@ does now.
 
 ### What it costs now
 
-Aspen again, and the machine wasn't quiet for any of this either — other
+the laptop again, and the machine wasn't quiet for any of this either — other
 lanes were compiling and rendering throughout, with load averages between
 11 and 47 depending on the run. The table gives the load at the start of
 each build rather than pretending these are laboratory numbers, and it

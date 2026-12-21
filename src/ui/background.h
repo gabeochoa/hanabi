@@ -152,7 +152,7 @@ inline bool backdrop_animating(Preset p, bool reduced_motion, bool visible,
            !reader_idle;
 }
 
-// The solid-colour store (iss-nede, the reference's b405506ecc9d: a background
+// The solid-colour store (iss-xxxx, the reference's b405506ecc9d: a background
 // is a photo or a solid colour, kept in one store beside the animated
 // presets). Colours are named, not free hex, so the Settings swatches and the
 // persisted value can never disagree about what a key means.

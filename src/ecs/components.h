@@ -295,7 +295,7 @@ struct Pane {
     // A worker-thread disk-cache read of a transcript, polled like
     // transcriptFuture. On a MISS the loader USED to call
     // disk_cache::load_transcript() synchronously on the UI thread — opening +
-    // JSON-parsing an up-to-690-message file, the exact beachball Gabe hit.
+    // JSON-parsing an up-to-690-message file, the exact beachball the owner hit.
     // Now that read runs on this future's worker thread; the loader polls it
     // (non-blocking wait_for(0)) and paints the stale copy when it lands, still
     // ahead of (or alongside) the network revalidate. std::optional inside the
@@ -588,7 +588,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // a cold tab starts the existing async disk/network reload. Each pool entry owns its subscription handle + its own atomic
     // dirty flag (flipped by that thread's SSE worker) + last-event stamp; the
     // loader polls the flags on the UI thread, debounces, and refetches the
-    // dirty thread(s) on worker futures. Subscriptions are opened when a tab
+    // dirty thread(s) on worker futures. Orchards are opened when a tab
     // appears and reaped (off the UI thread) when its tab closes.
     // One open tab's live subscription. What its events cost depends on
     // whether a reader can SEE the thread:
@@ -884,7 +884,7 @@ struct AppComponent : public afterhours::BaseComponent {
     RowDrag rowDrag;
 
     // Transcript: which TOOL PILES are expanded. Consecutive tool-role messages
-    // collapse into one "N tool calls" summary row (like the navi website); the
+    // collapse into one "N tool calls" summary row (like the website); the
     // set holds the pile keys (first tool msg id) the user has expanded. Default
     // collapsed — keeps a tool-heavy thread scannable and bounds render cost.
     std::set<std::string> expandedPiles;
@@ -961,7 +961,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // pendingSensitiveBirth): the first message runs under the policy.
     // Exclusive with the reserve above -- a born thread has nothing to add.
     bool newThreadBornSensitive = false;
-    // The New Thread page's optional "Thread name" (Issues iss-2guz). It rides
+    // The New Thread page's optional "Thread name" (Issues iss-xxxx). It rides
     // the next create and is cleared only when that create made a thread, so
     // a refused create keeps what was typed for the retry.
     std::string newThreadName;
@@ -978,10 +978,10 @@ struct AppComponent : public afterhours::BaseComponent {
     bool folderPopoverOpen = false;
     bool optionsPopoverOpen = false;
     // The transcript selection the composer's "Add to chat" chip would add
-    // (iss-tlnb): a copy, because the press on the chip drops the selection.
+    // (iss-xxxx): a copy, because the press on the chip drops the selection.
     std::string chatSelection;
     int chatSelectionGrace = 0;
-    // Pins and archives on their way to the server (iss-if8e). The local
+    // Pins and archives on their way to the server (iss-xxxx). The local
     // overlay has already moved; this only carries the act to the web app
     // and the session, off the frame. A refusal leaves the local mark and
     // says the server did not take it.
@@ -992,13 +992,13 @@ struct AppComponent : public afterhours::BaseComponent {
         std::optional<bool> prior;  // archive: the overlay before the gesture
         std::future<api::Result<bool>> future;
     };
-    // Archive writes, one per session in flight (the reference's D123030851):
+    // Archive writes, one per session in flight (the reference's D123456789):
     // a newer intent waits here, REPLACING an older waiting one, so Archive
     // then Unarchive cannot land the stale archive last.
     std::map<std::string, std::pair<bool, std::optional<bool>>> archiveWaiting;
     std::vector<OverlayWrite> overlayWrites;
     std::vector<std::tuple<bool, std::string, bool>> overlayWriteQueue;
-    // Pins read back from the web (api/pins_wire.h; iss-if8e): polled every
+    // Pins read back from the web (api/pins_wire.h; iss-xxxx): polled every
     // minute. `serverKnown` is what the server has demonstrably seen,
     // `unlanded` the pins this Mac asked for that have not landed (they
     // outrank an answer computed before the gesture, and are retried), and
@@ -1088,7 +1088,7 @@ struct AppComponent : public afterhours::BaseComponent {
             s.web_folder = it == webFolders.membership.end() ? std::string() : "folder:" + it->second;
         }
     }
-    // Link-preview cards (api/link_preview.h; puffin_gaps.md D53): what each
+    // Link-preview cards (api/link_preview.h; reference_gaps.md D53): what each
     // diff / task / issue reference resolved to, the fetches out, and which
     // message strips are showing every card. `revision` moves when a card
     // that is drawn changes, so the transcript re-measures.
@@ -1147,7 +1147,7 @@ struct AppComponent : public afterhours::BaseComponent {
         }
     }
     // Space settings (api/space_manage.h; ecs/space_settings_system.h;
-    // puffin_gaps.md D10): one Space's sheet -- name, icon, visibility, the
+    // reference_gaps.md D10): one Space's sheet -- name, icon, visibility, the
     // roster with role and remove, add by name, leave, archive.
     struct SpaceSettings {
         bool open = false;
@@ -1508,7 +1508,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // the tab order.
     int requestSelectTabSlot = 0;
     int requestSelectWorkspaceSlot = 0;
-    // Named workspaces (iss-4m8b Station layout). Synced with the tab strip
+    // Named workspaces (iss-xxxx Station layout). Synced with the tab strip
     // by TabBarSystem; persisted as opaque JSON via Settings.
     model::WorkspaceSwitcher workspaces;
     bool workspacesSeeded = false;
@@ -1547,7 +1547,7 @@ struct AppComponent : public afterhours::BaseComponent {
         }
         if (message.launch.effort.empty()) message.launch.effort = s.get_default_effort();
         // The compaction boundary the person set on the web, so this thread
-        // compacts where theirs do on the web (the reference's iss-ltvd).
+        // compacts where theirs do on the web (the reference's iss-xxxx).
         if (message.launch.autocompactPct == 0) message.launch.autocompactPct = s.get_account_autocompact();
         // The New Thread's Sensitive choice rides this create only, and only
         // while the gate admits; the next New Thread starts Standard again.
@@ -1582,7 +1582,7 @@ struct AppComponent : public afterhours::BaseComponent {
         }
         // The automatic-naming choice, stamped here with the other launch
         // defaults so a change mid-flight cannot retune a create already
-        // asked for (iss-jko9).
+        // asked for (iss-xxxx).
         message.auto_name_threads = s.get_auto_name_threads();
         requestKickoff = std::move(message);
     }
@@ -2124,7 +2124,7 @@ struct AppComponent : public afterhours::BaseComponent {
     std::vector<PendingSend> pendingSendQueue;
     std::uint64_t nextQueuedId = 1;
     // A queued message being edited in a composer (the reference's queued
-    // edit, 0.8.4, and D122768095: it is not consumed mid-edit). Mirrored each
+    // edit, 0.8.4, and D123456789: it is not consumed mid-edit). Mirrored each
     // frame from each pane's composer state; while a qid is here, that
     // thread's queue holds -- the message, and everything behind it, waits.
     // A vector, grown on demand: nothing caps the document at the 32
@@ -3314,11 +3314,11 @@ struct LayoutComponent : public afterhours::BaseComponent {
     bool sidebarShown = true;
     Rect main;      // transcript / smart-view content (below the tab strip)
     Rect composer;  // chat input strip, pinned at the main pane's floor
-    Rect composerCapsule;  // iss-xuit: detached capsule inside `composer`
+    Rect composerCapsule;  // iss-xxxx: detached capsule inside `composer`
 
     // Sidebar collapse model. `collapsed` picks the thin rail width; the
     // animated width is `sidebarAnimWidth`, tweened toward the target each
-    // frame with a smoothstep ease (mirrors floatinghotel's approach).
+    // frame with a smoothstep ease (mirrors a sibling app's approach).
     bool sidebarCollapsed = false;
     float sidebarWidth = 280.0f;      // full, unfolded
     float sidebarRailWidth = 34.0f;   // folded thin rail
@@ -3334,7 +3334,7 @@ struct LayoutComponent : public afterhours::BaseComponent {
     // starts at 57; a painted strip keeps 41 and content starts at 61.
     float tabStripHeight = 37.0f;
     float tabStripTabHeight = 37.0f;  // the selected tab; the rest are 33
-    // Station layout (iss-4m8b): two extra rows above the tabs.
+    // Station layout (iss-xxxx): two extra rows above the tabs.
     static constexpr float kStationWorkspaceRowH = 26.0f;
     static constexpr float kStationChipRowH = 26.0f;
     static constexpr float kStationExtraH = kStationWorkspaceRowH + kStationChipRowH;
@@ -3449,7 +3449,7 @@ struct TabStripComponent : public afterhours::BaseComponent {
 
     // ---- Right-click context menu state (set/read only by TabBarSystem) ---
     // A right-click on a tab opens a small overlay menu anchored at the cursor
-    // with per-tab actions ("Copy Navi URL", "Close others"). Dismissed on
+    // with per-tab actions ("Copy Web URL", "Close others"). Dismissed on
     // click-away or after an action. menuTabId is the tab the menu acts on.
     bool menuOpen = false;
     afterhours::EntityID menuTabId =

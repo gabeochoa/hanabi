@@ -1,13 +1,13 @@
 # The frozen reference set
 
-`ref/*.png` are the ONLY reference. Do not re-shoot Puffin: five agents share
+`ref/*.png` are the ONLY reference. Do not re-shoot the reference app: five agents share
 one desktop and one app, and an agent that relaunches it (or one that flips its
 backend with `--args -mockBackend NO`, which already happened) moves the target
 under everyone else. These files do not move.
 
 - `ref/01_home.png` — 1180x949, mock backend, welcome dismissed, two pinned
   tabs, the second active. **Its open thread has no transcript.** The id in that
-  tab is a real session uuid, not a `mock-*` fixture, so Puffin's mock falls
+  tab is a real session uuid, not a `mock-*` fixture, so the reference app's mock falls
   through to `MockBackend.swift:936` and renders one line — *"No fixture
   transcript for <id> yet."* — where hanabi renders a whole conversation.
   That is 3.18 structural points, 43% of the score, and no design change can
@@ -32,8 +32,8 @@ under everyone else. These files do not move.
   | composer input | x 357..1100, y 885..930 |
 
   **Why you can trust it, given the rule below.** It was NOT captured by
-  driving the app: a 13-hour `buck2 test PuffinTestsMac` job of Gabe's owns
-  Puffin right now and is opening and closing tabs of its own, so two captures
+  driving the app: a 13-hour `the test runner ReferenceTestsMac` job of the owner's owns
+  the reference app right now and is opening and closing tabs of its own, so two captures
   8s apart differ by 13%. This one is a coherent frame caught between test
   steps, and it is verifiable as coherent rather than torn: **its sidebar is
   identical to `01_home.png`'s to within 0.13%, and its VIEWS block to 0.00%.**
@@ -52,14 +52,14 @@ under everyone else. These files do not move.
   Sample a region and take the mode, never a pixel.
 
   **The other three numbers in that table were right, and they confirm
-  Puffin's source independently.** The avatar disc measures 20px across
+  the reference app's source independently.** The avatar disc measures 20px across
   (`BubbleAvatar.diameter = 20`), it sits 6px left of the bubble (the user
   row's `HStack(spacing: 6)`) and 6px below its top (`.padding(.top, 6)`).
   Three constants read out of `TranscriptView.swift`, three
   confirmations off a frame the source was not consulted for. When the source
   and a measurement agree to the pixel, the constant is settled.
 
-  **02's version string reads v0.5.6 where 01's reads v0.5.5** — Puffin was
+  **02's version string reads v0.5.6 where 01's reads v0.5.5** — the reference app was
   rebuilt between the two captures. Nothing else in the two frames' shared
   chrome differs: the traffic lights, all four window corners and the status
   band are byte-identical, which is a second, independent check that 02 is a
@@ -77,8 +77,8 @@ scripts/shoot_hanabi_02.sh /tmp/hb02.png          # 02: r9, one unpinned tab
 ```
 
 **02's transcript is like-for-like as of `feat/vis-fixture`, and that is a
-divergence CLOSED rather than declared.** `ref/02_thread.png` has Puffin's
-`mock-outcome-2` open — "row 133 banyan diff gate" — and hanabi's r9 row is
+divergence CLOSED rather than declared.** `ref/02_thread.png` has the reference app's
+`mock-outcome-2` open — "row 133 orchard diff gate" — and hanabi's r9 row is
 now that fixture ported turn for turn from `MockBackend.swift:752`: the same
 question, the same reply, the same fenced two lines, the same relative stamps
 and the same `failed` outcome. `shoot_hanabi_02.sh` defaults to it. Before
@@ -154,13 +154,13 @@ One more rule the same tool earns: **shapes pay their ceiling and strings pay a
 tenth of it.** A ceiling assumes the reference's own rasterization arrives with
 the fix, which for a string it never does — `feat/vis-list2` got one seventieth
 of its ceiling on three row titles. A rule, a ring or a fill is a shape hanabi
-can put exactly where Puffin put one: the filter icon delivered **88%** of
+can put exactly where the reference app put one: the filter icon delivered **88%** of
 its ceiling. Sort candidates by which they are before you sort them by size.
 
 ### The floor is real, but its explanation was wrong — and rendering at 2x does not remove it
 
 The section above says the floor is *rasterization phase*, and that a hanabi
-capture sampled the way Puffin's was would collapse it. That was the natural
+capture sampled the way the reference app's was would collapse it. That was the natural
 reading of the half-pixel-offset experiment, it was the highest-value lead left
 in this workstream, and **it is wrong**. `feat/vis-hidpi` built the capture and
 measured it.
@@ -193,7 +193,7 @@ STRING.
 The reason is that afterhours has no supersample, only a layout zoom (gap #101).
 A 2x render re-measures, re-fits and re-advances every string at 33px instead
 of sampling the 16.5px layout more finely. Over the eighteen visible row
-titles that closes half the ink deficit against Puffin (640 → 662 px of ink,
+titles that closes half the ink deficit against the reference app (640 → 662 px of ink,
 against the reference's 685) and makes the strings 2.3px wider on average.
 Extra ink along a string whose advances are drifting increases non-overlap on
 both sides of every glyph — which is the same result the dilation and
@@ -252,12 +252,12 @@ hanabi over reference, per row: 0.895 0.886 0.904 0.896 0.870 0.886 0.875 0.892
 bug hiding in the average. (Scan the full ink band: row 0's starts at y309,
 above the list rectangle's own y313, and crops to a false 0.77.)
 
-**3. Puffin's title is the REGULAR face.** `HomeSessionList.swift:1212` is
-`.font(PuffinTheme.Font.message)`, and `PuffinTheme.Font.message =
+**3. The reference app's title is the REGULAR face.** `HomeSessionList.swift:1212` is
+`.font(the reference appTheme.Font.message)`, and `the reference appTheme.Font.message =
 face(Size.message)` with `face`'s weight parameter defaulting to `.regular`.
 `messageEmphasis` exists and is used in three places, none of them a session
-row, so Puffin bolds nothing in this list — no unread weight, no selected
-weight. `FRICTION_LOG.md`'s `## The typeface question, settled` says *"Puffin
+row, so the reference app bolds nothing in this list — no unread weight, no selected
+weight. `FRICTION_LOG.md`'s `## The typeface question, settled` says *"the reference app
 renders semibold through CoreText"*; it does not. The 11.5% is Regular against
 Regular, which means there is no heavier face to switch to and the deficit is
 CoreText's stem darkening alone.
@@ -270,11 +270,11 @@ along the string. Every row starts registered (first-window dx between −0.5 an
 
 | row title | dx, first window → last |
 |---|---|
-| `row 133 banyan diff gate` | −0.2 → **+4.0** |
+| `row 133 orchard diff gate` | −0.2 → **+4.0** |
 | `coordinating 3 shard workers` | −0.2 → +1.9 |
 | `two shards died` | −0.5 → +1.5 |
 | `needs a decision before it can go on` | −0.3 → −0.3 |
-| `Navi PRs: oak + juno` | −0.3 → −0.1 |
+| `Parser PRs: oak + elm` | −0.3 → −0.1 |
 | `import failed twice` | −0.4 → −2.0 |
 | `style guide written` | −0.3 → −2.2 |
 | `parent — nothing to report` | −0.2 → −2.5 |
@@ -316,28 +316,28 @@ was 2.27 points deep at +1.0.
 
 `screencapture -l<window>` fails with *"could not create image from window"*
 when the machine's display is asleep: a window with no backing store cannot be
-read, however alive its process is. Tried at 22:05 with Puffin running and its
+read, however alive its process is. Tried at 22:05 with the reference app running and its
 window listed at the right size — the window id resolves, the capture does not.
 
 That is the mechanical half. The other half is that capturing a reference means
 **launching a GUI app on somebody's work machine**, which is a thing to ask
-about rather than do quietly. Both frozen references were caught off a Puffin
+about rather than do quietly. Both frozen references were caught off a the reference app
 that was already running for another reason.
 
 So: no new reference states tonight, and the two we have are the two we work
 from. If you need a third — a settings sheet, a light theme, a collapsed rail —
 say so and I will arrange it, awake and with permission.
 
-## Read Puffin's source before you probe its pixels
+## Read the reference app's source before you probe its pixels
 
-**Puffin's own Swift source is checked out on this machine:
-`~/iss-ng2w-puffin`** (`Sources/Views/`, `Sources/The journal backend/`). It is the
+**the reference app's own Swift source is checked out on this machine:
+`~/iss-xxxx-reference`** (`Sources/Views/`, `Sources/The journal backend/`). It is the
 authority on every question a screenshot can only be argued about, and it
 answers in minutes:
 
 - *Is this fill a selection or a hover?* — `SessionRowView` reads
   `.hoverHighlight(inset: 4, ..., isSelected: isKeyboardSelected)`, which settles
-  that Puffin's persistent accent fill follows the **arrow-key cursor** and not
+  that the reference app's persistent accent fill follows the **arrow-key cursor** and not
   the open thread. A static PNG cannot tell those two apart, and an agent
   spent a round measuring bands to reach a weaker version of that answer.
 - *Is this element missing or just off-screen in this state?*
@@ -348,7 +348,7 @@ Use it. The pixels say WHAT; the source says WHY, and only the second one tells
 you whether a difference is a bug in hanabi or a feature hanabi does not have.
 
 **With one rider: the checkout is not the build that shot the references.**
-`BubbleAvatar` in `~/iss-ng2w-puffin` draws `person.fill`; the frozen frames
+`BubbleAvatar` in `~/iss-xxxx-reference` draws `person.fill`; the frozen frames
 unambiguously show a **G**. So the source is authoritative about *rules* — what
 a fill means, which count goes in a badge, what the real inset is — and NOT
 about what any particular pixel in `ref/` is. When the two disagree, the PNG is
@@ -372,9 +372,9 @@ says which authority is this build's. (feat/vis-pane, FRICTION_LOG
 
 ### ...but the checkout is v0.5.2 and the reference is v0.5.5
 
-`~/iss-ng2w-puffin/VERSION` says **0.5.2**. `ref/01_home.png`'s own footer says
-**v0.5.5**, and no newer Puffin source exists on this machine (every `~/kt-*`
-and `~/w/puffin-*` tree with a `VERSION` reads 0.5.2 or older). Three versions
+`~/iss-xxxx-reference/VERSION` says **0.5.2**. `ref/01_home.png`'s own footer says
+**v0.5.5**, and no newer the reference app source exists on this machine (every `~/work-*`
+and `~/reference-*` tree with a `VERSION` reads 0.5.2 or older). Three versions
 is enough to move real things, and it has:
 
 - **The session row's leading mark.** The checkout's `SessionRowView` draws a
@@ -385,7 +385,7 @@ is enough to move real things, and it has:
   hanabi should throw its glyph vocabulary away.
   SHIPPED TODAY: `ecs::model::status_glyph`, seven values over five shapes —
   arc (Running), bang (Blocked and Waiting, one shape split by colour, as
-  Puffin's own `IconTable` splits them), tick (Done), bars (Paused), snowflake
+  the reference app's own `IconTable` splits them), tick (Done), bars (Paused), snowflake
   (Frozen), dot (Idle). The cross and the chevron are retired.
 - **The mock catalog.** Five of the reference's twenty rows are not in the
   checkout's `Mock/MockBackend.swift` at all.
@@ -405,7 +405,7 @@ guess.
 Small text has no solid interior: a sidebar count is 3–4px of antialiased
 stroke, so its peak pixel is nowhere near its real colour. Measured on
 `ref/01_home.png`, a running count peaks at (114,161,243) while the running
-*glyph* on the same row — same colour in Puffin's source — peaks at
+*glyph* on the same row — same colour in the reference app's source — peaks at
 (154,197,255). Reuse one for the other and you ship a visibly wrong colour.
 
 What works is the **ratio of (pixel − background)** across several samples,
@@ -413,14 +413,14 @@ which is coverage-independent. It agreed to three decimal places across two
 samples and recovered (120,169,255), which turned out to be a constant hanabi
 already had.
 
-## Write your notes in YOUR worktree, never in `~/w/vis/`
+## Write your notes in YOUR worktree, never in `docs/visual-parity/`
 
 `docs/visual-parity/FRICTION_LOG.md` **inside your own worktree** is the log.
-The copy at `~/w/vis/FRICTION_LOG.md` is a leftover from before this directory
+The copy at `docs/visual-parity/FRICTION_LOG.md` is a leftover from before this directory
 existed and it is shared by every agent on this machine: it has no merge, so
 two agents appending to it means the second one's `cp` erases the first one's
 entries. That has already happened once and cost six entries. Same for
-`~/w/vis/compare.py` and `~/w/vis/REFERENCE.md` — read them if you like, write
+`docs/visual-parity/compare.py` and `docs/visual-parity/REFERENCE.md` — read them if you like, write
 to `scripts/` and `docs/visual-parity/` in your branch, and I will merge.
 
 ## Compare LIKE FOR LIKE — this is worth 45 percentage points
@@ -466,7 +466,7 @@ Measured on `ref/01_home.png` against a `main`-built hanabi on 2026-08-24:
 
 | declared | struct pts | why it can never close |
 | --- | --- | --- |
-| transcript viewport | **3.183** | the reference's open thread has no Puffin mock fixture |
+| transcript viewport | **3.183** | the reference's open thread has no the reference app mock fixture |
 | titlebar traffic lights | 0.063 | the reference has window decoration; hanabi's capture is offscreen |
 | window top bevel | 0.105 | same cause |
 | rounded window corners | 0.031 | same cause |
@@ -498,7 +498,7 @@ showing different content, and no change to hanabi's design can close it.**
 That bar is deliberately high, and it is NOT "hanabi looks different here". A
 band where both apps draw something and the two disagree stays in the score,
 however badly it reads. The sidebar footer is the example to hold onto: hanabi
-puts "6 blocked on you" and a session count there, Puffin puts `v0.5.5` and
+puts "6 blocked on you" and a session count there, the reference app puts `v0.5.5` and
 three glyph buttons (`SidebarColumn.sidebarFooter`), and that is a real,
 arguable, closeable difference about what belongs at the foot of a sidebar. It
 is not declared, and the `footer` region still scores it.
@@ -515,7 +515,7 @@ number:
   none of it declarable, because a difference you can design your way out of is
   not unspendable. Before declaring chrome, ask what the chrome MOVES.
 - **The status bar was cheaper than it looked, and that was the trap.** Its
-  fill was `theme::sidebar_bg()` — (23,23,35), the identical colour Puffin's
+  fill was `theme::sidebar_bg()` — (23,23,35), the identical colour the reference app's
   empty window paints there — so the fill cost literally zero and the entry
   read as small. The 0.233 points were one hairline row and seven rows of "● 20
   sessions". Everything expensive about the strip was somewhere else.
@@ -523,7 +523,7 @@ number:
 ### The big one: this reference cannot measure the transcript
 
 The reference frame's open thread is `6cb2dacc-3bb3-455b-beba-71055c8d5065` —
-a real session id, not one of Puffin's `mock-*` fixtures. Puffin's mock backend
+a real session id, not one of the reference app's `mock-*` fixtures. The reference app's mock backend
 has no transcript for it and falls through to
 `Sources/The journal backend/Mock/MockBackend.swift:936`, which emits a single line:
 
@@ -536,24 +536,24 @@ was worth 3.18 of the 7.39 points every number in this workstream has quoted.
 Nothing hanabi does to bubble geometry, gutters or type can move it.
 
 If you want the transcript measured, we need a reference whose open thread has
-a Puffin fixture — any of the `mock-*` ids in `MockBackend.swift` will do
+a the reference app fixture — any of the `mock-*` ids in `MockBackend.swift` will do
 (`mock-blocked-1` and `mock-subagents-1` are the richest). That is a re-capture,
-which is Gabe's to run; ask, do not drive the app.
+which is the owner's to run; ask, do not drive the app.
 
 ## The status bar's 26px — CLOSED, 2026-08-24 (feat/vis-statusmove)
 
 hanabi no longer paints a status strip. `layout_system.h` reserves nothing at
-the window's floor, the composer runs to it exactly as Puffin's does, and
+the window's floor, the composer runs to it exactly as the reference app's does, and
 `src/ecs/status_bar_system.h` is deleted. What the strip carried lives in
 `src/ecs/sidebar_footer_status.h`, drawn into `SidebarColumn`'s counterpart —
-the sidebar footer, which is the only bottom-anchored chrome Puffin has.
+the sidebar footer, which is the only bottom-anchored chrome the reference app has.
 
 **Why this was a design decision and not a pixel chase.** The strip's own 27
 rows were declared in `compare.py` and worth 0.233 points. The 26px it
 RESERVED was worth 0.64, was not declared, and could not honestly have been:
 the composer band it displaced is full of ordinary closeable differences, and
 a rectangle over the lot would have hidden them. So the choice was between
-declaring something undeclarable and designing the strip away. Puffin's answer
+declaring something undeclarable and designing the strip away. The reference app's answer
 was already on the table — put it in the sidebar footer — so hanabi took it.
 
 **Nothing was deleted, and one thing was fixed.**
@@ -561,13 +561,13 @@ was already on the table — put it in the sidebar footer — so hanabi took it.
 | what the strip carried | where it is now |
 | --- | --- |
 | `● N sessions` + the network activity light | the sidebar footer, right-aligned against the action cluster |
-| `N blocked on you` | already on the sidebar's Blocked row as a badge (and rolled into Home's), which is where Puffin puts it; and stated in words on the macOS menu bar by `menubar.mm`'s `status_for_blocked` |
+| `N blocked on you` | already on the sidebar's Blocked row as a badge (and rolled into Home's), which is where the reference app puts it; and stated in words on the macOS menu bar by `menubar.mm`'s `status_for_blocked` |
 | `backend: mock` under `HANABI_DEBUG` | the sidebar footer, beside the version label, same gate. Nothing else in the UI prints `backend_label`, so it would have been lost with the strip |
 
 The blocked phrase was the SECOND and THIRD rendering of one fact, and the
 copies disagreed. The strip counted `s.tag == ThreadTag::Blocked` and drew
 **3**; the badge counts `ecs::model::in_blocked_view` — Blocked OR Failed, the
-rule Puffin's own `case .blocked` filter uses and the rule the reference's own
+rule the reference app's own `case .blocked` filter uses and the rule the reference's own
 badge of six confirms — and drew **6**. Both numbers were on screen at once,
 800px apart, in every capture this workstream has taken. `main.cpp` had
 inherited the wrong copy for the menu bar too; it reads the model now. A
@@ -595,19 +595,19 @@ frame, so 270 pixels of new ink move it three points. This is the "points and
 rates are different currencies" note from the divergences work, and it is the
 first time it has mattered in the direction that looks like a regression.
 
-**The footer's +2.31 over floor is honest and it stays in the score.** Puffin
+**The footer's +2.31 over floor is honest and it stays in the score.** the reference app
 draws nothing between its version label and its buttons; hanabi now draws
 `● 20 sessions` there. That is a real, arguable difference about what belongs
 at the foot of a sidebar — exactly the kind the bar for a `compare.py` entry
 says must keep being scored. It is not declared.
 
-## Where Puffin puts "N blocked on you"
+## Where the reference app puts "N blocked on you"
 
 Worth writing down because hanabi's status bar has been assumed to have no
 counterpart, and it half does. (This section is what the decision above was
 made from — it was already in this file, and reading it was most of the work.)
 
-- **The blocked count: Puffin shows it once, as a badge.**
+- **The blocked count: the reference app shows it once, as a badge.**
   `SmartView.attentionCounts` (`Views/HomeSessionList.swift`) rolls every
   session into `[.home: blocked + review, .blocked: blocked, .review: review]`,
   `SidebarColumn` computes it at line 108 and hands it to `SmartViewSidebar`,
@@ -616,18 +616,18 @@ made from — it was already in this file, and reading it was most of the work.)
   band headers say "Waiting on you" over the same set. hanabi already draws
   those numbers on the same rows, so its status-bar phrase is the **second**
   place the same fact appears.
-- **The session count: Puffin never shows it.** No total, anywhere — not in the
+- **The session count: the reference app never shows it.** No total, anywhere — not in the
   sidebar, not in the search row, not on the menu-bar item (`AppDelegate`'s
   `NSStatusItem` carries the cloud mark and no badge), not in the window title
-  (`window.title = "Puffin"`, `WindowManager.swift:1079`).
+  (`window.title = "the reference app"`, `WindowManager.swift:1079`).
 - **And there is no bottom strip to move anything into.** `MainWindowShell`'s
   root is an `HStack` (line 210): sidebar beside content, nothing spanning the
   window's floor. The only bottom-anchored chrome in the app is
   `SidebarColumn.sidebarFooter`, a 28pt `safeAreaInset` on the sidebar column
   alone, holding the version label and three glyph buttons — and its comment
   records that those moved there **from a titlebar accessory**, not from a
-  status bar Puffin used to have.
-- **Its footer has room, and Puffin leaves it empty.** `sidebarFooter` is
+  status bar the reference app used to have.
+- **Its footer has room, and the reference app leaves it empty.** `sidebarFooter` is
   `HStack { Text(version); Spacer(minLength: 8); three 20pt buttons }` at
   `.padding(.horizontal, 10)`, so in a 280px column the version ends near x=50
   and the buttons begin near x=210: ~160px of nothing in the middle. That is
@@ -640,17 +640,17 @@ Things hanabi does deliberately that the reference does not do, or does
 differently. Do not "fix" these toward the capture; they are the product
 deciding something, and the parity score is expected to pay for them.
 
-### The "hide automated rows" filter (hanabi has it; Puffin has none)
+### The "hide automated rows" filter (hanabi has it; the reference app has none)
 
 A real catalog mixes human conversations with scheduled ones ("Schedule: …",
 "…-tick"). hanabi's search row carries an opt-in toggle that hides them, keyed
-on the title's SHAPE (`is_automated` in `sidebar_system.h`). Puffin has no such
+on the title's SHAPE (`is_automated` in `sidebar_system.h`). The reference app has no such
 control and its list always shows everything.
 
 This is a divergence in the FILTER only. It used to be a divergence in the ROW
 too — an automated row drew a different, quieter glyph and a dimmed title, with
 nobody asking for it — and that part is gone as of `feat/vis-glyphs`. The
-reference draws `kicker-tick` exactly like the two live runs on either side of
+reference draws `scheduler-tick` exactly like the two live runs on either side of
 it (same blue arc, same title colour), because a scheduled thread that is
 running is a thread that is running: how it was STARTED is not its status. The
 removed rule also decided a row's whole appearance from a string match on its
@@ -661,13 +661,13 @@ screen.
 Keep the filter. It is the honest form of the idea: the reader says "not now",
 rather than the client deciding some threads matter less than others.
 
-### The sidebar footer's three buttons are not Puffin's three buttons
+### The sidebar footer's three buttons are not the reference app's three buttons
 
 Both apps end the sidebar with a version label on the left and three glyph
 buttons on the right, over a hairline, in a 28px band. The buttons are not the
 same buttons and should not be made so.
 
-- **Puffin**: `info.circle` (About), `ant` (`BugReport.icon` — file a bug),
+- **the reference app**: `info.circle` (About), `ant` (`BugReport.icon` — file a bug),
   `gearshape` (Settings). `SidebarColumn.sidebarFooter`, and its own comment
   records that these moved there from a titlebar accessory.
 - **hanabi**: `plus` (new thread), `search` (command palette), `gear`
@@ -702,7 +702,7 @@ fixture, the same claim `feat/vis-tabs3` declined to make about the tab
 strip's `+`.
 
 **And the reference's button pitch is 24, where the checkout says 20.**
-`FooterMetrics.buttonWidth` in `~/iss-ng2w-puffin` is 20 with a comment saying
+`FooterMetrics.buttonWidth` in `~/iss-xxxx-reference` is 20 with a comment saying
 it "was 26"; the frozen frame's three glyphs centre on **210 / 234 / 258**,
 which only a 24px slot in a 10px-padded 280px column produces. Another
 instance of the v0.5.2 rider: read the source for the rule, take the constant
@@ -710,10 +710,10 @@ off the PNG. hanabi's centres were already 210/234/258.
 
 Corollary, measured while establishing the above and worth knowing before
 anyone reaches for the footer again: **the footer's whole colour axis is worth
-0.11 points.** Puffin's footer ink is `mutedText` (140,140,166) and hanabi's is
+0.11 points.** the reference app's footer ink is `mutedText` (140,140,166) and hanabi's is
 `text_faint` (100,100,112), which looks like an easy point — and moving to
 `text_secondary` (142,142,154), the nearest token, makes the region WORSE
-(4.08% -> 4.58%), because Puffin's 9pt glyphs never reach their own colour and
+(4.08% -> 4.58%), because the reference app's 9pt glyphs never reach their own colour and
 hanabi's sprite blits do. Swept across every plausible ink, the best available
 scores 4.32% against text_faint's 4.44% in the same harness. The full working is
 in FRICTION_LOG.md under `## Tab strip and sidebar footer (feat/vis-tabs3)`.
@@ -767,9 +767,9 @@ This is the status bar's lesson with the sign flipped. There, a rectangle over
 chrome did not cover the displacement the chrome caused. Here, a rectangle over
 a string does not cover where the string is drawn.
 
-### hanabi's footer says `● N sessions` and Puffin's says nothing there
+### hanabi's footer says `● N sessions` and the reference app's says nothing there
 
-Puffin's `sidebarFooter` is `HStack { Text(version); Spacer(minLength: 8);
+the reference app's `sidebarFooter` is `HStack { Text(version); Spacer(minLength: 8);
 three 20pt buttons }`, so in a 280px column about 160px in the middle is empty.
 hanabi draws a network activity light and a session count in it. **This is a
 divergence, it is deliberate, and it is not declared in `compare.py`.**
@@ -808,7 +808,7 @@ Subtract it before quoting this region's headroom. `scripts/ceiling.py` prints
 boundary itself is left alone on purpose: moving it moves `list`'s boundary in
 the same edit, and every list figure in this workstream with it.
 
-### The row mark's vocabulary is Puffin's, not `docs/state-model.md`'s
+### The row mark's vocabulary is the reference app's, not `docs/state-model.md`'s
 `docs/state-model.md` specifies a colour-blind-safe legend of its own — red
 up-triangle for blocked, green diamond for review, blue dot for done — derived
 from an analysis of ~200 real threads. The shipped sidebar has not drawn that
@@ -816,12 +816,12 @@ legend for some time, and as of `feat/vis-glyphs` the shared model does not
 either: `ecs::model::status_glyph` speaks the reference's vocabulary. Shape
 still carries the status independently of colour with ONE deliberate
 exception — Blocked and Waiting share the bang and differ by colour plus the
-accessible name `status_label`, which is how Puffin draws the same pair. Both
+accessible name `status_label`, which is how the reference app draws the same pair. Both
 mean "this needs me", so a reader who cannot tell them apart is not misled
 about anything they must do.
 
 
-### hanabi paints an icon and the label beside it in TWO colours where Puffin uses one
+### hanabi paints an icon and the label beside it in TWO colours where the reference app uses one
 
 `SmartViewSidebar` line 297 hands `Chrome.mutedText` to the whole smart-view
 row — icon and label together — and hanabi deliberately does not. The icon
@@ -837,7 +837,7 @@ reference's for as long as one constant served both.
 
 The same fact is already in this file with the opposite sign: the sidebar
 footer's ink is measurably better in `text_faint` than in the nearest real
-token, "because Puffin's 9pt glyphs never reach their own colour and hanabi's
+token, "because the reference app's 9pt glyphs never reach their own colour and hanabi's
 sprite blits do". One rule, two consequences — move a BLIT to the source's
 token, and leave TEXT wherever it measures.
 
@@ -846,17 +846,17 @@ past the measured value (4.42% at the true token, 4.31% at 125, monotonically).
 That is the metric paying for less ink, exactly as it pays for smaller text.
 The source's own constant is the only defensible place to stop.
 
-### A PINNED tab keeps hanabi's hover × ; Puffin's pinned chip has none
+### A PINNED tab keeps hanabi's hover × ; the reference app's pinned chip has none
 
-Puffin draws the close mark on an unpinned chip **at rest** — `TabChip.body`
+the reference app draws the close mark on an unpinned chip **at rest** — `TabChip.body`
 ends its HStack with `if !tab.isKeptOpen { closeButton }` and there is no hover
 condition in the file — and on a pinned chip it draws none at all, ever.
 hanabi now matches the first half exactly (`feat/vis-tabs4`; the mark's box is
-Puffin's own `504 − 10 − 14 = 480`, 14 square, and its ink lands on the
+the reference app's own `504 − 10 − 14 = 480`, 14 square, and its ink lands on the
 reference's x483..490 y46..53 row for row). It deliberately does **not** match
 the second: a pinned tab in hanabi still shows an × under the pointer.
 
-Puffin can afford to draw nothing there because hiding the mark is not hiding
+the reference app can afford to draw nothing there because hiding the mark is not hiding
 the exit. `closeRequest` REFUSES a pinned tab and springs its pin instead, and
 that refusal is reached from the X, from middle-click and from a **Close Tab**
 item in the chip's own context menu. hanabi has no refusal and no close item in
@@ -872,14 +872,14 @@ close mark's rule is a function of PINNING, `ref/01_home.png` has two pinned
 tabs and `ref/02_thread.png` has one unpinned tab, and **the two frames
 disagree about this element on purpose.** hanabi drew the × on hover only, on
 the strength of a comment reading "the reference shows a clean title on every
-tab" — read off 01, the frame in which Puffin also draws no ×. Before
+tab" — read off 01, the frame in which the reference app also draws no ×. Before
 concluding any tab-strip rule from a capture, ask which of the two pinning
 states it is in and whether the rule depends on it.
 
-### The session row's star (hanabi has it; Puffin's row has no equivalent)
+### The session row's star (hanabi has it; the reference app's row has no equivalent)
 
 hanabi pins a thread from its sidebar row: a star at the row's trailing edge,
-shown when the thread is pinned and on hover when it is not. Puffin's
+shown when the thread is pinned and on hover when it is not. The reference app's
 `SessionRowView` has nothing of the kind — pinning lives on the row's context
 menu and on the tab, and the row's trailing items are the theme mark, the mute
 bell, the sub-agent count and the age, every one of them conditional.
@@ -895,9 +895,9 @@ reserved column so it stops overlapping the title on hover. That is what hanabi
 did until `feat/vis-list2`, it cost every one of twenty titles 18px forever,
 and it ellipsized three of the reference's own titles a word early.
 
-### hanabi's list is capped and Puffin's is not — but the cap must exceed the viewport
+### hanabi's list is capped and the reference app's is not — but the cap must exceed the viewport
 
-Puffin's sidebar is a `LazyVStack` that builds rows on demand, so its list is
+the reference app's sidebar is a `LazyVStack` that builds rows on demand, so its list is
 simply as long as the catalog. hanabi renders a bounded number and offers the
 rest behind a "Show N more…" expander, which is a real divergence and a
 deliberate one: it is the guard that keeps a 2000-session catalog cheap.
@@ -906,7 +906,7 @@ The bound must be bigger than the viewport, though, and for a long time it was
 `viewportRows - 1`. That makes the scroll panel's content shorter than the
 panel by construction — the list cannot scroll at any catalog size, and the
 expander is not an escape hatch but the only way to see row nineteen. Against
-the reference it also costs a row: Puffin draws nineteen and clips a twentieth
+the reference it also costs a row: the reference app draws nineteen and clips a twentieth
 where hanabi drew eighteen and a button.
 
 It is two viewports now. Keep it above one.
@@ -916,7 +916,7 @@ It is two viewports now. Keep it above one.
 ### The user bubble is 45px narrower than the reference's, and that is the typeface
 
 Measured on the ported thread, where both apps hold the same 42-character
-sentence: Puffin's bubble is x 817..1097 and hanabi's is x 863..1097. Same
+sentence: the reference app's bubble is x 817..1097 and hanabi's is x 863..1097. Same
 nominal 13px body, same 12/13px horizontal padding, same right edge — the
 string simply sets narrower in Roboto than in SF. The same fact runs the other
 way inside the fence: the reference's mono line inks 419px wide against
@@ -929,7 +929,7 @@ pixels down one edge. The conclusion is unchanged; what changed is what it is
 worth, and anyone re-opening the typeface question should weigh it against 45.
 
 Do not close this by widening the bubble. A bubble is shrink-to-fit, so its
-width is its text's width, and forcing it to Puffin's number would mean padding
+width is its text's width, and forcing it to the reference app's number would mean padding
 the box away from its own content — the one property the shape exists to have.
 The typeface itself was measured and discarded as a change on its own terms
 (FRICTION_LOG, "The typeface question, settled"). It is not a declared

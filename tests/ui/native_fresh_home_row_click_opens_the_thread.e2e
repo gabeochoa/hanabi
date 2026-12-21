@@ -37,9 +37,9 @@ native_key 53
 wait_frames 20
 expect_no_text "Search Hanabi or start a session"
 
-# The row itself, one that is on screen without scrolling: kicker-tick
+# The row itself, one that is on screen without scrolling: scheduler-tick
 # is t9 in the mock catalog.
-native_click_text "kicker-tick"
+native_click_text "scheduler-tick"
 wait_frames 40
 expect_open t9
 assert_ui tab_active hidden=false

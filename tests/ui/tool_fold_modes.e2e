@@ -17,7 +17,7 @@
 # Folded is the default: both piles are one row apiece, no output.
 require_thread rfold
 
-# Tool rows keep to the 75% work lane (D122693862), so the count and the
+# Tool rows keep to the 75% work lane (D123456789), so the count and the
 # status cluster sit at the lane's trailing edge, not the column's.
 assert_any_ui run_head hidden=false
 expect_text "steps"

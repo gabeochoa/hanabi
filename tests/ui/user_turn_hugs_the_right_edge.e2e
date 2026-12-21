@@ -3,7 +3,7 @@
 # A user turn is a bubble that hugs its own text, pushed flush to the right
 # edge of the reading column, with its avatar beside it.
 #
-# Puffin's reference frame opens on exactly this shape and hanabi's transcript
+# The reference app's reference frame opens on exactly this shape and hanabi's transcript
 # is measured against it, so the shape is worth pinning: three separate things
 # have to hold at once and any one of them can rot on its own.
 #
@@ -35,7 +35,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","transcript_width_choice":"comfortable"}
 require_thread t2
 
-expect_text "Reconcile this cycle's Stars payouts"
+expect_text "Reconcile this cycle's orchard harvest"
 
 # The reading column the turn is laid out in.
 # Comfortable: pane 296, band 779, column 768 centred with 16 insets

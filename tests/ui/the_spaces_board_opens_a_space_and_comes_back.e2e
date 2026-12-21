@@ -4,15 +4,15 @@
 # the grid. The counts are the filing's own -- no chat nobody filed appears.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360,t5:2200000000000001
+# env: HANABI_MOCK_SPACE_FILING=t9:1000000000000001,t5:2200000000000001
 
 wait_frames 30
 click_text "Spaces" under=sidebar
 wait_frames 12
 assert_ui spaces_pane hidden=false
 expect_text "2 Spaces"
-assert_ui space_card_1593993452358360 hidden=false
-assert_ui space_card_1593993452358360_pinned hidden=false
+assert_ui space_card_1000000000000001 hidden=false
+assert_ui space_card_1000000000000001_pinned hidden=false
 expect_text "1 chat"
 expect_text "Admin"
 expect_text "Private"
@@ -20,11 +20,11 @@ expect_text "Infra notes"
 # The sidebar still shows Home: a board doesn't carve the list under it.
 assert_ui sb_panel_selected_home hidden=false
 
-click_ui space_card_1593993452358360_open
+click_ui space_card_1000000000000001_open
 wait_frames 12
 assert_ui space_pane hidden=false
 assert_ui space_chat_t9 hidden=false
-expect_text "kicker-tick"
+expect_text "scheduler-tick"
 expect_no_ui space_chat_t5
 
 click_ui space_back

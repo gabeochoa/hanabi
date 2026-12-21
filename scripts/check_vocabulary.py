@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
-"""Two source words this project does not use, kept out by a gate.
+"""Names this public project does not use, kept out by a gate.
 
-Both are spelled here only as assembled fragments, so this file does not itself
-contain either word -- a checker that has to write the thing it forbids is a
-checker that trips itself, and every future grep for the word finds the gate
-rather than the offence.
-
-Scope is what THIS branch adds. The words already appear in files that predate
-it -- prose about where a rule came from -- and rewriting that history would be
-unrelated churn in a change about settings. So the gate reads the diff against
-the base and fails on an ADDED line, which is the thing a contributor controls.
-Run with --tree to scan every file instead, which is how the pre-existing
-occurrences can be counted without failing the build.
+Every term is spelled here only as assembled fragments, so this file does
+not itself contain any of them. The default mode reads the diff against the
+base and fails on an added line, which is the thing a contributor controls;
+--tree scans every text file and filename and fails on any hit, because the
+tree is clean now and should stay that way. Vendor code is outside both:
+third-party names belong to their authors. The public bundle and repository
+identity is allowed in its exact dotted and URL forms.
 """
 
 import os
@@ -22,22 +18,34 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Assembled at runtime; see the module docstring.
-FORBIDDEN = ("Puf" + "fin", "Me" + "ta")
+FORBIDDEN = (
+    "Puf" + "fin", "Me" + "ta", "agent" + "cloud", "meta" + "mate",
+    "kn" + "ots", "mm" + "3", "Phab" + "ricator", "internal" + "fb",
+    "internal" + "meta", "fb" + "cdn", "fb" + "id", "g" + "chat",
+    "Power" + "Tools", "mem" + "ex", "fs" + "source", "dev" + "vm",
+    "as" + "pen", "boul" + "der", "juni" + "per", "Bird" + "watch",
+    "meta" + "chat", "pixel" + "cloud", "code" + "hub", "fb" + "objc",
+    "unix" + "name", "na" + "vi",
+)
 
 SKIP_DIRS = {
     ".git", "vendor", "vendor_patches", "output", "test-failures",
-    "node_modules", "__pycache__",
+    "node_modules", "__pycache__", ".zig-cache", "zig-out",
 }
 SKIP_NAMES = {os.path.basename(__file__)}
 TEXT_SUFFIXES = {
     ".h", ".hpp", ".c", ".cc", ".cpp", ".m", ".mm", ".py", ".sh", ".e2e",
-    ".md", ".json", ".txt", ".plist",
+    ".md", ".json", ".txt", ".plist", ".html", ".zig", ".ts", ".swift", ".css", ".js",
 }
 
 # `metal`, `metadata` and friends are ordinary words that merely start the same
 # way, and the platform's own symbols use them. Only a standalone occurrence is
 # the project word, so the match is anchored on word boundaries.
-PATTERNS = [(word, re.compile(r"\b" + re.escape(word) + r"\b")) for word in FORBIDDEN]
+PATTERNS = [
+    (word, re.compile(r"(?<![A-Za-z])" + re.escape(word) + r"(?![A-Za-z])",
+                      0 if word in (FORBIDDEN[0], FORBIDDEN[1]) else re.IGNORECASE))
+    for word in FORBIDDEN
+]
 
 
 def candidates(root=ROOT):
@@ -164,6 +172,10 @@ def scan_tree(root=ROOT):
     hits = []
     scanned = 0
     for path in candidates(root):
+        rel = os.path.relpath(path, root)
+        for word, pattern in PATTERNS:
+            if pattern.search(rel):
+                hits.append((rel, 0, word))
         try:
             with open(path, encoding="utf-8", errors="strict") as handle:
                 body = handle.read()
@@ -173,10 +185,16 @@ def scan_tree(root=ROOT):
         for lineno, line in enumerate(body.splitlines(), 1):
             for word, pattern in PATTERNS:
                 if pattern.search(line):
-                    hits.append((os.path.relpath(path, root), lineno, word))
-
-    print(f"check_vocabulary: {scanned} files scanned, "
-          f"{len(hits)} pre-existing occurrence(s)")
+                    hits.append((rel, lineno, word))
+    if hits:
+        print("check_vocabulary: FAIL", file=sys.stderr)
+        for path, lineno, word in hits[:40]:
+            where = f"{path}:{lineno}" if lineno else path
+            print(f"  {where} contains a prohibited name "
+                  f"({len(word)} letters, starts {word[0]!r})", file=sys.stderr)
+        print(f"  {len(hits)} occurrence(s) in {scanned} files scanned", file=sys.stderr)
+        return 1
+    print(f"check_vocabulary: {scanned} files scanned, no prohibited names")
     return 0
 
 

@@ -224,18 +224,18 @@ enum class ThreadState : std::uint8_t {
 //
 // Failed is the fifth member of the vocabulary the backend actually speaks
 // (`status.state` is one of working / waiting / blocked / done / failed —
-// Puffin models the same five in `Wire/Vocabulary.swift:StatusState`).
+// The reference app models the same five in `Wire/Vocabulary.swift:StatusState`).
 // hanabi carried four of them and folded failure into Blocked, which made a
 // run that DIED read as a run that is waiting for you: the same row, the same
 // glyph, the opposite ask. A failed thread still rides in the Blocked smart
-// view (see ecs::model::in_blocked_view) — Puffin puts it there too — it just
+// view (see ecs::model::in_blocked_view) — the reference app puts it there too — it just
 // stops claiming to be a decision you owe someone.
 //
 // Waiting is the sixth, and it is the half of `waiting` that is not Review.
 // The backend's five status words are working / waiting / blocked / done /
 // failed, and hanabi folded `waiting` into Blocked unless it also carried an
 // explicit review flag — so a thread waiting for an ANSWER and a thread whose
-// run is blocked wore the same mark. Puffin 0.6.5 split them (IconTable's
+// run is blocked wore the same mark. The reference app 0.6.5 split them (IconTable's
 // `blocked` and `review` share a shape and differ in colour), and this is the
 // same split one layer down: both still want the reader, and the mark says
 // which kind of wanting it is.
@@ -252,7 +252,7 @@ enum class ThreadTag : std::uint8_t {
 
 // Local-first sync state for anything with a "on this device" vs "confirmed on
 // the server" distinction (a sent message, a queued/outbox item). Drives a
-// small trailing glyph (WhatsApp-style checks) so the user always knows whether
+// small trailing glyph (messaging-style checks) so the user always knows whether
 // their work is merely LOCAL or actually PERSISTED to the backend.
 //   None        — not applicable (e.g. a message that came FROM the server on
 //                 load — it's inherently synced; we don't badge those).
@@ -317,7 +317,7 @@ struct LaunchTuning {
     bool bornSensitive = false;
     // The compaction boundary to ask for (`options.llm.autocompact_pct`):
     // the one the person set on the web (synced `autocompactPct`), so a new
-    // thread compacts where theirs do on the web (the reference's iss-ltvd).
+    // thread compacts where theirs do on the web (the reference's iss-xxxx).
     // 0 = omitted: the harness's own rule applies.
     int autocompactPct = 0;
     // The harness a compose surface chose ("" = the server's default), and
@@ -362,7 +362,7 @@ struct OutgoingMessage {
     // create path; a reply to an existing thread ignores it.
     std::string node_id;
     // The name the person typed in the New Thread page's optional "Thread
-    // name" field (Issues iss-2guz; the reference's pendingThreadName). Empty
+    // name" field (Issues iss-xxxx; the reference's pendingThreadName). Empty
     // keeps the old naming (the first line of the prompt). Read only by the
     // create path.
     std::string title;
@@ -375,7 +375,7 @@ struct OutgoingMessage {
     // first; the loader attaches the rest to the returned session.
     std::vector<std::string> node_ids;
     // Whether an unnamed create leaves the naming to the server (Issues
-    // iss-jko9; the reference's ThreadTitle.createTitle with automatic naming
+    // iss-xxxx; the reference's ThreadTitle.createTitle with automatic naming
     // on). Stamped from Settings at the kickoff boundary
     // (AppComponent::request_kickoff), like the launch defaults; the create
     // path reads it and sends no title when it is set and no name was typed.
@@ -437,7 +437,7 @@ struct Message {
     //   tool_status        — "completed" / "failed" / "" (drives the check mark)
     //   tool_duration_ms   — completedAt - startedAt in ms; 0 = unknown
     //   tool_node          — the node/host the tool ran on (from tool input),
-    //                        e.g. "cli:aspen"; empty = unknown (renderer shows
+    //                        e.g. "cli:laptop"; empty = unknown (renderer shows
     //                        nothing rather than a fabricated node).
     std::string tool_result;
     std::string tool_status;
@@ -474,7 +474,7 @@ struct Message {
     // parsed from the server on transcript load is inherently synced and shows
     // no badge. A locally-authored message (optimistic send / outbox) sets this
     // to LocalOnly → Persisting → Synced/Failed so the transcript shows a
-    // WhatsApp-style check reflecting whether the work has reached the server.
+    // messaging-style check reflecting whether the work has reached the server.
 
     // The RUN this message closed, as the backend's own word for how it ended
     // ("completed", "failed", "interrupted", ...) — empty on every message
@@ -482,7 +482,7 @@ struct Message {
     // draws a rule with that word centred in it below the message.
     //
     // A run ending is an EVENT, not a message: the backend reports it as its
-    // own row (Puffin's `runFinished`, which `TranscriptView`
+    // own row (the reference app's `runFinished`, which `TranscriptView`
     // renders through `runSeparator`). Modelling it as a fifth Role would have
     // forced every switch over Role — author label, bubble colour, tool
     // piling, the find index — to grow a case for something that is not an
@@ -491,7 +491,7 @@ struct Message {
     // be drawn at all; nothing in the mock or either adapter emits one today,
     // and the alternative was worse.
     //
-    // Free string rather than an enum for the same reason Puffin keeps it one:
+    // Free string rather than an enum for the same reason the reference app keeps it one:
     // the divider prints the word the server said, so an outcome this build
     // predates still reads instead of rendering as "unknown".
     std::string run_outcome;
@@ -643,7 +643,7 @@ struct SessionSummary {
     std::string origin_application;
     std::vector<std::string> attached_nodes;
 
-    // "space:<person_id>" when the thread is filed in a Metamate Space this viewer
+    // "space:<person_id>" when the thread is filed in a Space this viewer
     // can see, from the session->Space index (spaces_wire.h); "" otherwise.
     // Set on the catalogue by AppComponent::replace_sessions, never by the
     // list row (the row does not carry it). The sidebar groups by it first.
@@ -1352,9 +1352,9 @@ struct Result {
 // Started by an automation rather than a person (the reference's
 // AutomationOrigin, a port of the web's automationOrigin.ts). A reserved
 // machine-run name decides first, then a human-set title exempts, then the
-// origin: `metamate` (and `automation`, its canonical spelling) is the
+// origin: `the server` (and `automation`, its canonical spelling) is the
 // one automation origin -- MEDI and Butterfly fire unattended under it -- and
-// it is also what a person's own chat in a Metamate Space carries, which
+// it is also what a person's own chat in a Space carries, which
 // `title_is_human` separates. A row with no recorded origin is never an
 // automation. The rule itself lives in api/session_origin.h.
 inline bool is_automation_born(const SessionSummary& s) {

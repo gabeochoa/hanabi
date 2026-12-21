@@ -8,5 +8,5 @@ expect_text "Fork Session"
 click_ui row_menu_fork
 wait_frames 40
 require_thread fork1
-expect_text "Reconcile this cycle's Stars payouts against the ledger"
+expect_text "Reconcile this cycle's orchard harvest against the ledger"
 screenshot /tmp/hanabi_session_fork.png

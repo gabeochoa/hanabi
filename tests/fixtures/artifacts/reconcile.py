@@ -1,4 +1,4 @@
-"""Reconcile one payout batch, retrying once and then stopping."""
+"""Reconcile one harvest batch, retrying once and then stopping."""
 
 from dataclasses import dataclass
 
@@ -10,9 +10,9 @@ class Account:
     cents: int
 
 
-def prorate(account: Account, days_left: int, days_in_month: int = 30) -> int:
+def irrigate(account: Account, days_left: int, days_in_month: int = 30) -> int:
     # The upgrade day counts. Billing from the day after was the bug the
-    # shadow run caught, and it cost a creator one day every time.
+    # shadow run caught, and it cost a grower one day every time.
     if days_left <= 0:
         return 0
     share = days_left / days_in_month

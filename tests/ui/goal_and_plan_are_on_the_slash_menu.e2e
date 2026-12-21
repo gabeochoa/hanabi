@@ -1,5 +1,5 @@
 # /goal and /plan are on the composer's slash menu (the reference's
-# D123649564, worded as the web's registry words them). Choosing /goal
+# D123456789, worded as the web's registry words them). Choosing /goal
 # completes the verb; Return sends what was typed, untouched, as an ordinary
 # message: the journal server consumes the verb before the harness sees it.
 #

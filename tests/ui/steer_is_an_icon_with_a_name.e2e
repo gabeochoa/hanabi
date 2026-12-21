@@ -1,6 +1,6 @@
 # Steer is a mark, and the word for it is in the strip beside it.
 #
-# Gabe: "the steer button should be an icon."
+# the owner: "the steer button should be an icon."
 #
 # It was the one state that widened the send button into a 78x32 pill reading
 # "Steer", on the argument that a drawn arrow cannot tell you the verb has
@@ -23,7 +23,7 @@
 # build-measure-repeat loop. Two drawings sharing an `extent` share a centre by
 # arithmetic.
 #
-# The fixture is t9 ("kicker-tick"), whose state is Running, with the mock
+# The fixture is t9 ("scheduler-tick"), whose state is Running, with the mock
 # backend -- which reports supports_steer -- so should_steer_open() is true.
 # Typing gives the button something to do; without text it is disabled and the
 # caption is absent, which is the correct pairing and not a gap in the test.

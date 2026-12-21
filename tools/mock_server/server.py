@@ -155,106 +155,86 @@ def new_session(sid, title, status="active", updated=None, created=None,
 
 
 WORKSPACES = [
-    {"id": "ws-subs", "name": "Subscriptions", "description": "Subscriptions work",
-     "appearance": {"color": "#5B8DEF", "emoji": "📊"},
+    {"id": "ws-studio", "name": "Studio", "description": "Games and tools",
+     "appearance": {"color": "#5B8DEF", "emoji": "🎨"},
      "createdAt": ago(30 * 86400), "updatedAt": ago(2 * 3600)},
-    {"id": "ws-stars", "name": "Stars", "description": "Creator Stars",
-     "appearance": {"color": "#F5A623", "emoji": "⭐"},
+    {"id": "ws-home", "name": "Home", "description": "Coffee and weekends",
+     "appearance": {"color": "#F5A623", "emoji": "☕"},
      "createdAt": ago(60 * 86400), "updatedAt": ago(5 * 3600)},
 ]
 
-# --- Sessions + transcripts -------------------------------------------------
 SESSIONS = {}
-MESSAGES = {}  # session_id -> list[message] (ascending createdAt)
+MESSAGES = {}
 
 
 def seed():
-    # 1) A rich session WITH tool_call / tool_result blocks, in a workspace.
-    s1 = new_session("s-tools", "Investigate Stars payout discrepancy",
+    s1 = new_session("s-tools", "Tune the water shader",
                      updated=ago(600), created=ago(7200), pinned=True,
-                     workspace="Stars", workspace_id="ws-stars")
+                     workspace="Studio", workspace_id="ws-studio")
     SESSIONS[s1["id"]] = s1
     MESSAGES[s1["id"]] = [
         msg("m1", "user", ago(7200),
-            [txt("The Stars payout total looks off for creator 12345. Can you dig in?")]),
+            [txt("The pond looks like plastic at noon. Can we soften the specular highlight?")]),
         msg("m2", "assistant", ago(7100), [
-            txt("Let me pull the payout ledger for that creator."),
-            tool_call("tc1", "run_query",
-                      {"command": "SELECT sum(amount) FROM star_payouts WHERE creator_id=12345",
-                       "node": "devvm"},
+            txt("I checked the shader and rendered the same frame three ways."),
+            tool_call("tc1", "read_file",
+                      {"command": "sed -n '40,96p' shaders/water.metal", "node": "laptop"},
                       ago(7099)),
-            tool_result("tc1",
-                        "sum(amount)\n--------\n4821.50",
-                        "success", ago(7095)),
-            txt("The ledger sums to $4,821.50. Now comparing against the reported total."),
-            tool_call("tc2", "read_file",
-                      {"command": "cat /var/reports/creator_12345.json", "node": "devvm"},
-                      ago(7094)),
-            tool_result("tc2",
-                        '{"reported_total": 4900.00}',
-                        "success", ago(7090)),
-            txt("Found it: reported total is $4,900.00 but the ledger is $4,821.50 — "
-                "a $78.50 gap. Likely an unreconciled refund. Want me to trace the refunds?"),
+            tool_result("tc1", "roughness = 0.08\nnormal_scale = 1.4", "success", ago(7095)),
+            txt("Roughness 0.18 with a gentler normal scale keeps the sparkle without the hard white sheet. The shoreline still needs a foam mask."),
         ]),
-        msg("m3", "user", ago(660),
-            [txt("Yes, trace the refunds.")]),
+        msg("m3", "user", ago(660), [txt("That looks right. Try the foam next.")]),
     ]
 
-    # 2) A LONG thread for pagination / newest-N testing (30 messages).
-    s2 = new_session("s-long", "Multi-tier subscriptions design review",
+    s2 = new_session("s-long", "Debug the Rust save file",
                      updated=ago(300), created=ago(50000),
-                     workspace="Subscriptions", workspace_id="ws-subs")
+                     workspace="Studio", workspace_id="ws-studio")
     SESSIONS[s2["id"]] = s2
     long_msgs = []
     for i in range(30):
         role = "user" if i % 2 == 0 else "assistant"
         created = ago(50000 - i * 1500)
-        if role == "user":
-            body = f"[turn {i}] Question about tier {i // 2 + 1}: how do we handle proration?"
-        else:
-            body = f"[turn {i}] For tier {i // 2 + 1}, proration is computed daily and credited on the next cycle."
+        body = (f"[turn {i}] Version {i // 2 + 1} still drops the inventory. What changed?"
+                if role == "user" else
+                f"[turn {i}] The migration reads version {i // 2 + 1}, then writes defaults over the fields it didn't know.")
         long_msgs.append(msg(f"lm{i}", role, created, [txt(body)]))
     MESSAGES[s2["id"]] = long_msgs
 
-    # 3) A couple of short unfoldered sessions.
-    s3 = new_session("s-short1", "Fix flaky subs_exploration test",
-                     updated=ago(1800), created=ago(9000), model="claude-sonnet")
+    s3 = new_session("s-short1", "Coffee notes: espresso dial-in",
+                     updated=ago(1800), created=ago(9000))
     SESSIONS[s3["id"]] = s3
     MESSAGES[s3["id"]] = [
-        msg("s3m1", "user", ago(9000), [txt("The test_subscription_renewal test is flaky. Fix it.")]),
+        msg("s3m1", "user", ago(9000), [txt("18g in, 38g out in 24 seconds. It's bright but a little thin.")]),
         msg("s3m2", "assistant", ago(8900),
-            [txt("It's a time-of-day dependency. I'll freeze the clock in the fixture. Done — it passes 100/100 now.")]),
+            [txt("Grind one step finer and keep the yield. You're looking for about 28 seconds before the sweetness drops off.")]),
     ]
 
-    s4 = new_session("s-short2", "[P] Waiting on your call: deprecate v1 API?",
-                     status="active", updated=ago(120), created=ago(4000))
+    s4 = new_session("s-short2", "Plan the ridge hike",
+                     status="active", updated=ago(120), created=ago(4000),
+                     workspace="Home", workspace_id="ws-home")
     SESSIONS[s4["id"]] = s4
     MESSAGES[s4["id"]] = [
-        msg("s4m1", "user", ago(4000), [txt("Should we deprecate the v1 subscriptions API?")]),
+        msg("s4m1", "user", ago(4000), [txt("We have Saturday free and want a ridge walk under five hours.")]),
         msg("s4m2", "assistant", ago(3900),
-            [txt("Pros: less maintenance. Cons: 3 partners still on it. I need your call before proceeding.")]),
+            [txt("Start at the north trailhead by 8:30. The loop is 11 km, water at the saddle, and a bailout down the forest road if weather turns.")]),
     ]
 
-    # 4) A processing (running) session, and an archived one.
-    s5 = new_session("s-running", "Running: backfill payout reconciliation",
+    s5 = new_session("s-running", "Rendering shader comparisons",
                      updated=ago(30), created=ago(600), processing=True,
-                     workspace="Stars", workspace_id="ws-stars",
-                     sub_status="running")
+                     workspace="Studio", workspace_id="ws-studio", sub_status="running")
     SESSIONS[s5["id"]] = s5
     MESSAGES[s5["id"]] = [
-        msg("s5m1", "user", ago(600), [txt("Backfill the reconciliation for last quarter.")]),
-        msg("s5m2", "assistant", ago(590), [txt("Working on it — processing ~40k rows.")]),
+        msg("s5m1", "user", ago(600), [txt("Render noon, golden hour, and overcast.")]),
+        msg("s5m2", "assistant", ago(590), [txt("Working on the three frames now.")]),
     ]
 
-    s6 = new_session("s-arch", "Old spike: donation UI prototype",
-                     status="archived", updated=ago(20 * 86400),
-                     created=ago(25 * 86400))
+    s6 = new_session("s-arch", "Old prototype: inventory grid",
+                     status="archived", updated=ago(20 * 86400), created=ago(25 * 86400))
     SESSIONS[s6["id"]] = s6
     MESSAGES[s6["id"]] = [
-        msg("s6m1", "user", ago(25 * 86400), [txt("Prototype a donation UI.")]),
-        msg("s6m2", "assistant", ago(25 * 86400 - 100), [txt("Here's a prototype. Shipped and archived.")]),
+        msg("s6m1", "user", ago(25 * 86400), [txt("Prototype the inventory grid.")]),
+        msg("s6m2", "assistant", ago(25 * 86400 - 100), [txt("The prototype is done and archived.")]),
     ]
-
 
 seed()
 

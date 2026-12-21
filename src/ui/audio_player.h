@@ -1,7 +1,7 @@
 #pragma once
 
 // Playing an audio artifact in the transcript (the reference's media artifact
-// renderer; Issues iss-nmbp, the audio half). One clip plays at a time -- a
+// renderer; Issues iss-xxxx, the audio half). One clip plays at a time -- a
 // second Play stops the first, as the reference's single player does.
 //
 // The real app plays through AVAudioPlayer (native_extras.mm). Scripted and

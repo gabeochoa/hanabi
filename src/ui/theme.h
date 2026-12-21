@@ -1589,7 +1589,7 @@ inline float text_px_mono(
 }
 
 // The one shared corner radius for chat surfaces (user prompt bubble + tool
-// card) so they always match -- Gabe: "corners of my prompt must match the tool
+// card) so they always match -- the owner: "corners of my prompt must match the tool
 // call". A pixel value, handed straight to with_corner_radius.
 //
 // This used to need a roundness_for_px() helper, because with_roundness takes a

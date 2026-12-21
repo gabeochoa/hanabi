@@ -1,7 +1,7 @@
 #pragma once
 
 // Marks a reader puts on a staged picture before sending it (the reference's
-// ImageMarkup / MarkupGeometry; Issues iss-cimg). The reference's two
+// ImageMarkup / MarkupGeometry; Issues iss-xxxx). The reference's two
 // primitives: an ARROW (one drag says "look here") and a BOX (frames a region
 // a point cannot name). And the issue's two more, which the reference does not
 // have: REDACT (a solid black block -- the reason this matters on a work

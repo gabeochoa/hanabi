@@ -1,13 +1,13 @@
 #pragma once
 
-// The viewer's Metamate Spaces, read from the backend web app's
+// The viewer's the server Spaces, read from the backend web app's
 // /api/graphql (the reference's Spaces; the query is the web's
-// `metamateSpacesQuery.ts` field selection) -- for the @ picker's Space rows.
+// `the serverSpacesQuery.ts` field selection) -- for the @ picker's Space rows.
 //
 // One round trip, no paging: a viewer has tens of Spaces, so `first: 100`
 // is the whole set; archived ones are excluded server-side. A named agent is
 // a project but not a Space, and is dropped. Order: pinned first, then
-// Metamate's own viewer_rank (nulls last), then name, then id.
+// the server's own viewer_rank (nulls last), then name, then id.
 //
 // Pure: the HTTP lives in the client (memory_post's route and credential).
 
@@ -37,7 +37,7 @@ struct Space {
     bool pinned = false;
     int rank = -1;  // -1 = none
     // For Space settings (api/space_manage.h): which controls to OFFER --
-    // never what is allowed; Metamate decides that on every write.
+    // never what is allowed; the server decides that on every write.
     std::string visibility;   // PUBLIC / PRIVATE, untyped
     std::string sensitivity;  // only "SENSITIVE" is acted on (locks visibility)
     bool canAdmin = false;    // if_viewer_can_administer is non-null

@@ -403,13 +403,13 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             // content row instead. The bar used to own it, which made the
             // hairline below a child of the padded box and therefore only
             // as wide as the reading column — a 720px rule floating in a
-            // 899px pane. Puffin's `Divider()` is a SIBLING of the padded
+            // 899px pane. The reference app's `Divider()` is a SIBLING of the padded
             // composer, so its rule runs the whole pane width and the
             // strip reads as a footer rather than as a card. Moving the
             // padding down one level is the only way to get both from one
             // flex column.
             //
-            // No top padding either: Puffin's composer opens with that
+            // No top padding either: the reference app's composer opens with that
             // rule flush to the top of the strip, and everything below is
             // measured from it (measured on the reference: rule y=851,
             // pill row y=861..878, input box y=884..930).
@@ -422,7 +422,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             // Render ABOVE the content (layer 2 > the content's default/1)
             // so a transcript whose scroll content overflows its clip can
             // never paint over the composer — it is always on top and
-            // always visible (Gabe: "it should just always render").
+            // always visible (the owner: "it should just always render").
             .with_render_layer(2)
             .with_debug_name(cname("composer_bar"));
     // ABSOLUTE-PIN to the pane bottom in SCREEN coords when the caller
@@ -922,7 +922,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
 
     // The model, as PLAIN TEXT rather than a pill.
     //
-    // This looked like losing an affordance and is not. Puffin's
+    // This looked like losing an affordance and is not. The reference app's
     // `modelLabel` is a `Button` with `.buttonStyle(.plain)` around a bare
     // `Text` — clickable, opens the harness popover, and carries a comment
     // saying the chevron was REMOVED on purpose: "nothing else in this
@@ -1259,7 +1259,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         if (tok > 0 || budget > 0) {
             const std::string& label =
                 stripPlan.rung == 0 ? tbContextLabel : tbContextPlain;
-            // Puffin's order, left to right: the track first, then the
+            // The reference app's order, left to right: the track first, then the
             // figure. Measured on the reference: the track is 48x5 at
             // x=441..489 — 10px after the model label — and the figure
             // starts 4px later at x=493. Its `contextMeter` is a 48x5
@@ -1277,7 +1277,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 auto meter = button(ctx, mk(leftMeta.ent(), 13),
                     ComponentConfig{}
                         .with_size(ComponentSize{pixels(48), pixels(5)})
-                        // 10 from the text that precedes it — Puffin's
+                        // 10 from the text that precedes it — the reference app's
                         // `StripMetrics.spacing` — less the 5 the effort
                         // run's box already carries past its last glyph.
                         .with_margin(Margin{.left = pixels(5)})
@@ -1456,7 +1456,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             afterhours::colors::FontWeight::Regular,
             std::max(0.0f, captionTextW - kLabelInset));
     }
-    // Add the selection to the chat (iss-tlnb): it goes into THIS
+    // Add the selection to the chat (iss-xxxx): it goes into THIS
     // composer's draft -- fenced when it is code, quoted when it is prose
     // -- after whatever was typed, and the selection is spent. The press
     // on the chip is itself a press outside the text, which drops the
@@ -1523,7 +1523,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                            composerTarget, cname("composer_attachments"),
                            paneW);
 
-    // Puffin's input is an OUTLINED box on the window colour, with a 19px
+    // The reference app's input is an OUTLINED box on the window colour, with a 19px
     // circular send button 9px to its right. Measured on the reference: the
     // box is x=357..1072 (716 wide) and y=884..930, and the send disc is
     // x=1082..1100 centred on the box's mid-line. 716 is exactly what the
@@ -1684,11 +1684,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             // padding stays symmetric until the box is measuring the
             // draft itself, at six above and six below.
             .with_justify_content(JustifyContent::FlexStart)
-            // An OUTLINE on the strip colour, not a filled pill: Puffin's
+            // An OUTLINE on the strip colour, not a filled pill: the reference app's
             // input interior is the window colour and only the 1px border
             // says where the field is.
             //
-            // border_soft, not border. Puffin draws this one outline with
+            // border_soft, not border. The reference app draws this one outline with
             // `mutedText.opacity(0.25)` and its full-strength `hairline`
             // only on the rule above, and the two are far enough apart to
             // measure: on the reference the rule is (57,57,70) and the
@@ -1724,7 +1724,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // brought back for the widget that still needs it
     // (afterhours_gaps.md #261).
     //
-    // Puffin's reads "Message the assistant… (↵)". The key hint is dropped:
+    // The reference app's reads "Message the assistant… (↵)". The key hint is dropped:
     // Roboto has no U+21B5, and a missing codepoint draws nothing at all
     // (gap #48) — a placeholder cannot carry a drawn glyph, because the
     // widget owns the string and its layout. The key that sends is named
@@ -1742,7 +1742,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // The FIELD inside the box is 29px, not the box's 45. Not a style
     // choice: text_input derives its inner padding from the field height
     // (pad_w = h*0.35) and overwrites whatever with_padding the caller
-    // passed, so the only way to ask for Puffin's 10px text inset is to
+    // passed, so the only way to ask for the reference app's 10px text inset is to
     // pick the height that yields it — 10/0.35 = 28.6. The box still reads
     // as 45px tall because the wrap owns the border and centres the field
     // inside it. See afterhours_gaps.md #65.
@@ -1762,11 +1762,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // `field_label.explicit_text_color = ctx.theme.font_muted` (vendor
     // text_input/component.h:194) and offers no with_placeholder_color, so
     // the hint wears whatever the pane last left in font_muted --
-    // `text_faint` (100,100,112). Puffin's is `mutedText` (140,140,166):
+    // `text_faint` (100,100,112). The reference app's is `mutedText` (140,140,166):
     // measured over the two frames' hint rows, the reference's ink peaks at
     // (141,141,165) and hanabi's at (94,94,106), the largest colour gap
     // left in the composer band. text_secondary (142,142,154) is the
-    // nearest token and it is two units off Puffin's.
+    // nearest token and it is two units off the reference app's.
     //
     // Save/restore works here even though gap #90 says a per-widget colour
     // is a frame-wide edit, and the distinction is worth keeping: #90 is
@@ -1779,16 +1779,16 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // reason it is small is that the two strings differ ("Message
     // The journal backend... (^)" against "Message hanabi..."), so brighter ink
     // lands on the reference's glyphs for the shared prefix and on bare
-    // background after it. It is kept because it is the colour Puffin's
+    // background after it. It is kept because it is the colour the reference app's
     // source names, not because of the 68px.
     //
     // NOTE this is the same swap that made the SIDEBAR FOOTER worse
-    // (REFERENCE.md, "The sidebar footer's three buttons"): there Puffin's
+    // (REFERENCE.md, "The sidebar footer's three buttons"): there the reference app's
     // 9pt SF Symbols never reach their own colour and hanabi's sprite blits
     // do, so matching the token overshoots. Here both apps' 13px body text
     // reaches full coverage -- the reference's own peak is (141,141,165)
     // against a (140,140,166) token -- so matching the token is right. The
-    // rule is not "never match Puffin's token"; it is "measure what lands".
+    // rule is not "never match the reference app's token"; it is "measure what lands".
     const auto savedMuted = ctx.theme.font_muted;
     ctx.theme.font_muted = theme::color::to_color(theme::roles().placeholder);
     const bool caretInComposer = ecs::caret_in_composer(ctx.focus_id);
@@ -3105,7 +3105,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // (WidgetPress == ENTER, preload.cpp) IF the entity carries a
     // HasTextInputListener — the imm wrapper doesn't attach one, so a naked
     // text_input swallowed Enter and the ONLY way to send was clicking the
-    // button (Gabe: "HOW DO I SEND A MESSAGE"). Attach a listener whose
+    // button (the owner: "HOW DO I SEND A MESSAGE"). Attach a listener whose
     // on_submit sets the SAME one-shot send/stream request the Send button
     // does, so Enter sends like every chat app. Shift+Enter is NOT a newline
     // here (single-line composer); plain Enter = send.
@@ -3183,12 +3183,12 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // Send affordance. Enabled (clickable) when the backend supports
     // replies and the draft has text; otherwise disabled-styled.
     //
-    // Puffin's is a 19px CIRCLE with an up-arrow and no word on it, so
+    // The reference app's is a 19px CIRCLE with an up-arrow and no word on it, so
     // that is the shape here: a square button with a 9.5px corner radius
     // and the arrow DRAWN (Roboto has no U+2191 and a missing codepoint
     // paints nothing — gap #48; see hanabi::glyph::arrow_up).
     //
-    // STEER IS A MARK, NOT A WORD (Gabe: "the steer button should be an
+    // STEER IS A MARK, NOT A WORD (the owner: "the steer button should be an
     // icon"). It used to be the one state that widened this button into a
     // 78x32 pill reading "Steer", on the argument that a drawn arrow
     // cannot tell you the verb changed. The argument was right about the

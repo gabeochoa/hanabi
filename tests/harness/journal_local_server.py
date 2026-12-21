@@ -82,7 +82,7 @@ def scale_rows():
             "last_run_complete_unix_ms": clock - i * 1000 - 500,
             "control_modes": [], "running": i < 12, "hidden": False,
             "workspace": "/work/example/project", "origin_application": "web",
-            "attached_nodes": ["devvm-example"] if i % 4 == 0 else [],
+            "attached_nodes": ["linux-example"] if i % 4 == 0 else [],
             "status": {"subject": f"subject {i}", "headline": "working through the next bounded step"},
             "tree": {"root": f"active-{i:04d}-0000-4000-8000-000000000000",
                      "working_descendants": 8 if i == 0 else 0,

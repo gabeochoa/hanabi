@@ -15,7 +15,7 @@
 // several hundred blocks that are not there, the same number every round,
 // which is why this is a test and not a flake.
 //
-// Measured on gabeochoa-mac-GRQ7Y259H4, three rounds of 200,000 x 48 bytes:
+// Measured on the laptop, three rounds of 200,000 x 48 bytes:
 //
 //   round   exact walk   zone tally
 //   0             +2         +343

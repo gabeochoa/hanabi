@@ -1,5 +1,5 @@
 # A thread archived HERE is no longer pinned to that choice forever (the
-# reference's D123051693 / D123030851): once the archive write lands on the
+# reference's D123456789 / D123456789): once the archive write lands on the
 # server, the server's state rules, so when the web unarchives it the next
 # list fetch brings it back to Recents.
 #

@@ -10,4 +10,4 @@ assert_ui main_error x=320 w=748
 assert_ui main_error_retry hidden=false
 click_ui main_error_retry
 wait_frames 20
-expect_text "Reconcile this cycle's Stars payouts against the ledger"
+expect_text "Reconcile this cycle's orchard harvest against the ledger"

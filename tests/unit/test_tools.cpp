@@ -48,7 +48,7 @@ static void test_split_interleaved_blocks() {
             {{"type", "tool_call"},
              {"toolCall", {{"id", "tc1"},
                            {"name", "bash"},
-                           {"inputs", {{"command", "ls -la"}, {"node", "cli:aspen"}}},
+                           {"inputs", {{"command", "ls -la"}, {"node", "cli:laptop"}}},
                            {"startedAt", 1000000}}}},
             {{"type", "tool_result"},
              {"toolResult", {{"toolCallId", "tc1"},
@@ -78,8 +78,8 @@ static void test_split_interleaved_blocks() {
 
     CHECK(out[1].role == api::Role::Tool);
     CHECK(out[1].subtitle == "bash");                 // name -> subtitle
-    CHECK(out[1].text == "[cli:aspen] ls -la");        // command (+node) -> text
-    CHECK(out[1].tool_node == "cli:aspen");            // node -> dedicated field
+    CHECK(out[1].text == "[cli:laptop] ls -la");        // command (+node) -> text
+    CHECK(out[1].tool_node == "cli:laptop");            // node -> dedicated field
     CHECK(out[1].tool_result == "total 8\ndrwxr-xr-x");
     CHECK(out[1].tool_status == "completed");
     CHECK(out[1].tool_duration_ms == 26000);           // 1026000 - 1000000
@@ -141,7 +141,7 @@ static void test_split_error_block() {
 // agent's turn. The backend embeds it inside the ASSISTANT message's blocks[],
 // but the words are the user's — so it MUST split out as a Role::User message,
 // not fold into the assistant text. Regression guard for "my message shows up
-// as your message" (Gabe typed 'still no chat input' into a running agent and
+// as your message" (the owner typed 'still no chat input' into a running agent and
 // it rendered as the assistant's text).
 static void test_split_steering_is_user() {
     std::printf("test_split_steering_is_user\n");

@@ -1,19 +1,19 @@
 #pragma once
 
 // Which Faces face a status wears, and whether it moves (the reference's
-// IconTable Faces column as landed: D123023215, D123162830, D123167028,
-// D123182666; puffin_gaps.md D51).
+// IconTable Faces column as landed: D123456789, D123456789, D123456789,
+// D123456789; reference_gaps.md D51).
 //
 //   working          the library's blink, playing calmly (a play, then a rest);
 //                    a live run with no news for 3 minutes is THINKING instead
 //                    (eyes up, three dots appearing; a cycle, no rest)
 //   asking           the library's whole angry animation, looping end to end
-//                    (a row holding a question draws the eye; owner, iss-p22h);
+//                    (a row holding a question draws the eye; owner, iss-xxxx);
 //                    still, it is the wave
 //   waiting          the neutral face, still: the run said it's waiting,
 //                    but no question is parked, so nothing here is urgent
 //   blocked          the angry loop too; still, it is tired
-//   failed           the angry face, still -- whole (iss-gsa2), so a run that
+//   failed           the angry face, still -- whole (iss-xxxx), so a run that
 //                    failed is told from one blocked on you by motion AND shape
 //   review (Done)    the library's wink, at the calm cadence: something is
 //                    ready for you
@@ -135,7 +135,7 @@ inline bool plays(const Mark& m, bool reduceMotion, bool appActive, bool windowV
 }
 
 // The VIEWS list (chrome): Home's smile and Pinned's heart blink, calmly
-// (D123182666). Nothing else on the shelf moves.
+// (D123456789). Nothing else on the shelf moves.
 inline std::optional<Animation> shelf_motion(Face f) {
     if (f == Face::Smile) return Animation::SmileBlink;
     if (f == Face::Heart) return Animation::HeartBlink;

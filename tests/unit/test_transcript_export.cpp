@@ -48,13 +48,13 @@ int main() {
     CHECK(d.records[1].role == "assistant" && !d.records[1].created_at_unix_ms.has_value() == false);
 
     auto j = nlohmann::json::parse(te::to_json(d));
-    CHECK(j["metadata"]["schema"] == "puffin.transcript.v1" && j["metadata"]["source"] == "local_cache");
+    CHECK(j["metadata"]["schema"] == "reference.transcript.v1" && j["metadata"]["source"] == "local_cache");
     CHECK(j["records"].size() == 2 && j["records"][0]["seq"] == 10);
     CHECK(!j.contains("schema"));
     const std::string jl = te::to_jsonl(d);
     CHECK(std::count(jl.begin(), jl.end(), '\n') == 3);
     auto first = nlohmann::json::parse(jl.substr(0, jl.find('\n')));
-    CHECK(first["kind"] == "export_metadata" && first["metadata"]["schema"] == "puffin.transcript.v1" &&
+    CHECK(first["kind"] == "export_metadata" && first["metadata"]["schema"] == "reference.transcript.v1" &&
           first["metadata"]["complete"] == true);
     CHECK(te::markdown_provenance(d.header).empty());
 

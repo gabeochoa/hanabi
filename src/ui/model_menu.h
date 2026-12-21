@@ -23,7 +23,7 @@
 // the create command as `options.llm.model` ("default" = no pin, omitted).
 // An existing session's model is changed through the composer's model panel
 // (`patch_session_options`, spec 115), never by this default. The default is
-// not pushed as a user preference: the journal backend's preferences are a WWW GraphQL
+// not pushed as a user preference: the journal backend's preferences are a web GraphQL
 // mutation (snake_case `default_model`); the legacy camelCase
 // `update_settings` body is another backend's contract.
 // ---------------------------------------------------------------------------

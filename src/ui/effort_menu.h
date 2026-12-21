@@ -16,7 +16,7 @@
 // `options.llm.effort` (an empty knob is omitted). An existing session's
 // effort is changed through the model panel's `patch_session_options`, never
 // by this default. It is NOT pushed as a user preference: the journal backend's
-// preferences are a WWW GraphQL mutation with snake_case `default_effort`,
+// preferences are a web GraphQL mutation with snake_case `default_effort`,
 // and hanabi's legacy camelCase `update_settings` body is another backend's
 // contract that does not carry it.
 // ---------------------------------------------------------------------------

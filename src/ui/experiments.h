@@ -145,7 +145,7 @@ struct WebState {
 
     // Offered to this account, and switched on. A row the catalog leaves
     // out is off whatever the person stored, because the catalog is where
-    // the Gatekeeper and the kill switch were already applied.
+    // the rollout and kill switch were already applied.
     bool is_on(std::string_view slug) const {
         if (offered.count(std::string(slug)) == 0) return false;
         const auto at = stored.find(std::string(slug));

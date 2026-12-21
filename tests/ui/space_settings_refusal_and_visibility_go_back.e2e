@@ -1,9 +1,9 @@
-# Space settings: a write Metamate refuses is shown in the server's words, and
+# Space settings: a write the server refuses is shown in the server's words, and
 # the visibility control goes back to what the server holds -- not left on the
 # refused value.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360 HANABI_MOCK_SPACE_DENY=1
+# env: HANABI_MOCK_SPACE_FILING=t9:1000000000000001 HANABI_MOCK_SPACE_DENY=1
 
 wait_frames 30
 # Spaces carves the same list Home does, so SUBS still sits under Needs

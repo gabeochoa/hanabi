@@ -1,7 +1,7 @@
 #pragma once
 
 // The Companion's reads (the reference's CompanionDiff / CompanionTask):
-// a Phabricator diff and a task, over the backend web app's /api/graphql
+// a tracker diff and a task, over the backend web app's /api/graphql
 // with the same credential as memory -- the queries are the reference's own.
 //
 //   diff:     title, status, repo, the latest visible version, its files
@@ -12,7 +12,7 @@
 //             description, tags, subscribers (the web's 9/21 task panel)
 //   related:  linked diffs with their status, the tasks it depends on and
 //             blocks, subtasks and parent -- its own read, like comments,
-//             so a miss fails that page and never the card (iss-pv24)
+//             so a miss fails that page and never the card (iss-xxxx)
 //   comments: the newest ten, author, time, plain text (the reference's
 //             0.8.9 Comments page), in their own query so a schema or
 //             permission miss fails that page and never the card

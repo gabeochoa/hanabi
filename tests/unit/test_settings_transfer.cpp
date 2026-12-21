@@ -65,7 +65,7 @@ int main() {
     CHECK(st::extract("nope").verdict == st::Verdict::NotJsonObject);
     CHECK(st::extract(R"({"open_tabs":["t1"]})").verdict == st::Verdict::NotSettings);
     CHECK(st::extract(R"({"format":2,"app":"hanabi","settings":{"theme":"dark"}})").verdict == st::Verdict::WrongFormat);
-    CHECK(st::extract(R"({"format":1,"app":"puffin","settings":{"theme":"dark"}})").verdict == st::Verdict::NotSettings);
+    CHECK(st::extract(R"({"format":1,"app":"reference","settings":{"theme":"dark"}})").verdict == st::Verdict::NotSettings);
     CHECK(st::reason(st::Verdict::WrongFormat) == "a newer settings format than this build reads");
     CHECK(st::reason(st::Verdict::NotSettings) == "no Hanabi settings in it");
 

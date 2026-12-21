@@ -11,7 +11,7 @@ wait_frames 6
 click_text "Copy Turn"
 wait_frames 6
 expect_clipboard_contains "### **You**"
-expect_clipboard_contains "Reconcile this cycle's Stars payouts against the ledger before the batch runs."
+expect_clipboard_contains "Reconcile this cycle's orchard harvest against the ledger before the batch runs."
 expect_clipboard_contains "### **Assistant**"
 expect_clipboard_contains "  acct 8842 - ledger $128.60, computed $116.20 (delta $12.40)"
 expect_clipboard_contains "Hold, or proceed and I'll flag the two for manual follow-up?"

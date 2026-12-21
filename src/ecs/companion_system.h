@@ -1,7 +1,7 @@
 #pragma once
 
 // The Companion (the reference's Companion window, the parts this build
-// carries): a Phabricator diff or a task, read in-app from a D/T link.
+// carries): a tracker diff or a task, read in-app from a D/T link.
 //
 //   A diff: its title, status, repo and version, its files with their line
 //   counts; a file opens to EVERY comparison hunk drawn as one unified diff --
@@ -10,7 +10,7 @@
 //   Comments (the newest ten, author, when, text -- the reference's 0.8.9),
 //   the comments in their own read so a miss fails that page, not the card;
 //   and Related (linked diffs with their status, the tasks it depends on and
-//   blocks, subtasks and parent -- the web's 9/21 task panel, iss-pv24), also
+//   blocks, subtasks and parent -- the web's 9/21 task panel, iss-xxxx), also
 //   its own read; a row opens that diff or task right here.
 //
 // Reads go over the client's GraphQL route off the frame (api/companion_wire
@@ -160,7 +160,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
-    // A Companion diff line made selectable (iss-pgws, the reference's
+    // A Companion diff line made selectable (iss-xxxx, the reference's
     // quote-code-into-chat): the same
     // drag-select wiring MainPaneSystem::selectable_text gives a
     // transcript line, so the composer's Add-to-chat chip can quote a
@@ -361,7 +361,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 return;
             }
             auto cfg = make_cfg();
-            // Selectable (iss-pgws, diff lines only): the band paints in
+            // Selectable (iss-xxxx, diff lines only): the band paints in
             // on_draw_bg behind the glyphs, as on a transcript line --
             // this element's fill is transparent, so nothing covers it.
             const auto ep = mk(at, id);

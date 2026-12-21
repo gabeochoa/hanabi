@@ -317,7 +317,7 @@ PLAN_SPLIT_DARK='{"window_width":1100,"window_height":760,"open_tabs":["t2","t6"
 capture 01_home_dark  "$NOTABS_DARK"
 capture 02_home_light "$NOTABS_LIGHT"
 
-# --- Transcript. t2 (Stars payout, blocked, sub-agents running+done) active;
+# --- Transcript. t2 (Stars harvest, blocked, sub-agents running+done) active;
 #     t6 (Backfill, 3 sub-agents) and t1 (Multi-tier, blocked) also open.
 capture 03_transcript_dark  "$TABS_DARK"
 capture 04_transcript_light "$TABS_LIGHT"
@@ -337,7 +337,7 @@ capture 07a_hover_footer_settings_dark "$NOTABS_DARK" HANABI_TEST_HOVER=footer:s
 capture 07b_update_ready_strip_dark "$NOTABS_DARK" HANABI_TEST_UPDATE_READY=1
 capture 07m_faces_dark '{"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","icon_set":"faces"}'
 capture 07n_link_cards_dark "$NOTABS_DARK" HANABI_LINK_PREVIEW_DEMO=1 HANABI_OPEN=t1
-capture 07o_space_settings_dark "$NOTABS_DARK" HANABI_MOCK_SPACE_FILING=t9:1593993452358360 HANABI_TEST_SPACE_SETTINGS=1593993452358360
+capture 07o_space_settings_dark "$NOTABS_DARK" HANABI_MOCK_SPACE_FILING=t9:1000000000000001 HANABI_TEST_SPACE_SETTINGS=1000000000000001
 #  - a hovered MESSAGE revealing its Copy action. m2 is the first assistant
 #    message of t2, so the bar appears under its body.
 capture 07b_hover_msg_copy_dark "$TABS_DARK" HANABI_TEST_HOVER=msg:m2
@@ -637,7 +637,7 @@ capture 80_artifact_rows_dark  "$ARTIFACT_DARK"  HANABI_ARTIFACT_DEMO=1
 capture 81_artifact_rows_light "$ARTIFACT_LIGHT" HANABI_ARTIFACT_DEMO=1
 capture 82_artifact_viewer_open_dark "$ARTIFACT_DARK" HANABI_ARTIFACT_DEMO=open
 
-# Station layout (iss-4m8b): workspace bar + session chips above the tabs.
+# Station layout (iss-xxxx): workspace bar + session chips above the tabs.
 STATION_DARK='{"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t1"],"active_tab":"t2","theme":"dark","station_layout":true,"workspaces_json":"{\"active\":0,\"workspaces\":[{\"name\":\"Reviews\",\"sessions\":[\"t2\",\"t6\"]},{\"name\":\"THWWW\",\"sessions\":[\"t1\"]}]}"}'
 capture 83_station_workspace_dark "$STATION_DARK"
 
@@ -688,7 +688,7 @@ capture 134_sidebar_blocked_dark "$SB_DARK" HANABI_VIEW=blocked
 capture 135_sidebar_archived_dark "$SB_DARK" HANABI_VIEW=archived
 capture 136_sidebar_snoozed_dark "$SB_DARK" HANABI_VIEW=snoozed HANABI_MOCK_SNOOZES=t6:1781528400:1781524740,t7:1781528400:1781524740
 capture 137_sidebar_automations_dark "$SB_DARK" HANABI_VIEW=automations HANABI_MOCK_AUTOMATION=r9,t5
-capture 138_sidebar_spaces_dark "$SB_DARK" HANABI_VIEW=spaces HANABI_MOCK_SPACE_FILING=t9:1593993452358360,t5:2200000000000001
+capture 138_sidebar_spaces_dark "$SB_DARK" HANABI_VIEW=spaces HANABI_MOCK_SPACE_FILING=t9:1000000000000001,t5:2200000000000001
 capture 139_sidebar_rail_dark '{"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","sidebar_collapsed":true}' HANABI_OPEN=t2
 capture 140_sidebar_rail_light '{"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"light","sidebar_collapsed":true}' HANABI_OPEN=t2
 capture 141_sidebar_multiplex_dark "$SB_DARK" HANABI_OPEN=t2 HANABI_SHELL_DEMO=multiplex

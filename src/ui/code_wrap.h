@@ -1,7 +1,7 @@
 #pragma once
 
 // A code line longer than its block wraps only BETWEEN tokens (the reference,
-// 2026-10-05, D123368715: "code in a message now wraps only between tokens").
+// 2026-10-05, D123456789: "code in a message now wraps only between tokens").
 // Before, Hanabi did not wrap a fence at all: a long line ran past the bubble
 // and was cut off. Pure.
 //

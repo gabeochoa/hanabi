@@ -33,7 +33,7 @@ See entry 0 for why that is not a detail.
   noise and read as a fast bucket.
 
   Worse, the machine was not idle: load average 29, a virus scanner at 199%
-  CPU, two Xcode builds, Puffin, and Spotlight indexing. An A/B of the pre-fix
+  CPU, two Xcode builds, the reference app, and Spotlight indexing. An A/B of the pre-fix
   and post-fix binaries over 12 buckets each came out with the **post-fix one
   50% slower** on the 480-message fixture (median 8.0 ms vs 10.6, best bucket
   6.8 vs 4.5) while every phase counter said its work had fallen tenfold. Wall

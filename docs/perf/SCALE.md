@@ -48,14 +48,14 @@ load-invariant companion to the switch milliseconds (`p50 frames` in the
 
 ## BEFORE — instant threads not yet built
 
-Run by the Mac lane at `1cdec3b5` on Boulder (arm64, macOS 27.0.1), the
+Run by the Mac lane at `1cdec3b5` on the shared Mac (arm64, macOS 27.0.1), the
 probe's own block, verbatim; the box's 1-minute load was gated below 8 for
 the window and climbed back past 20 minutes after.
 
 ```
 ## perf_scale_probe — 2026-10-18T17:56Z
 
-host: boulder arm64 27.0.1 · build: 1cdec3b595c9 · launches: 5 · soak frames: 900
+host: the shared Mac arm64 27.0.1 · build: 1cdec3b595c9 · launches: 5 · soak frames: 900
 
 | scale | load | cold start ms (min / med / max) | switch ms (p50 / p95 / max, n) | scroll fps (p50 / p95) | RSS KB (max) |
 |---:|---:|---|---|---|---:|
@@ -98,7 +98,7 @@ the Mac lane's block verbatim; load 7.4–8.0 for the window, as before.
 ```
 ## perf_scale_probe — 2026-10-18T18:40Z
 
-host: boulder arm64 27.0.1 · build: 6135be9e1e16 · launches: 5 · soak frames: 900
+host: the shared Mac arm64 27.0.1 · build: 6135be9e1e16 · launches: 5 · soak frames: 900
 
 | scale | load | cold start ms (min / med / max) | switch ms (p50 / p95 / max, n) | scroll fps (p50 / p95) | RSS KB (max) |
 |---:|---:|---|---|---|---:|
@@ -132,7 +132,7 @@ before a byte of text; the clones at 100× carry their base thread a
 hundred times over and the mock keeps every one resident. The client
 holds the catalog (2,000 × 520-byte `SessionSummary`, about 1 MB), five
 cached transcripts, and the render caches; its share at 100× is the RSS
-minus the seed, which on Boulder is within the probe's noise of zero.
+minus the seed, which on the shared Mac is within the probe's noise of zero.
 
 The probe now reports this itself: the app logs `[mock] seed scale= …
 rss_delta_kb=` (resident growth measured around the seed build, through
@@ -169,7 +169,7 @@ or an element carries one null pointer where it carried 512 bytes.
 | before (960 B) | 649,288 KB | 0.46 s |
 | after (464 B) | **355,620 KB** | **0.28 s** |
 
-Mac (Boulder, the gate's own clone of e4a2d8a1 against ac0b03ee, two
+Mac (the shared Mac, the gate's own clone of e4a2d8a1 against ac0b03ee, two
 interleaved rounds each at load 10–14 with another build alongside,
 2026-10-19 09:13–09:22Z; `perf_scale_probe`, scales 10 and 100):
 
@@ -244,7 +244,7 @@ the 250 ms gate at 100×.
    biggest zones. The probe runs the scroll soak with it on at 1 ms and
    appends the six slowest frames per scale under the table, so the
    answer to "which row kind" is in the report rather than in a guess.
-   First Mac run (Boulder, load 9.6, 2026-10-19 12:27Z, main 1919a88a +
+   First Mac run (the shared Mac, load 9.6, 2026-10-19 12:27Z, main 1919a88a +
    the zones): after the settle no scroll frame at 10× or 100× exceeded
    4 ms of CPU — p99 1.28 / 1.26 ms, worst 1.32 / 1.42 ms — so the
    scroll tail has no slow kind to name at these scales; the block now
@@ -288,7 +288,7 @@ disk copy; the columns that differ are the probe's `fresh` lines: when the
 network's answer landed, how many rows it carried, and whether the mock
 saw a full read or a since-delta.
 
-**First attempt (a1530d70, Boulder, load 12): hollow.** Both arms came
+**First attempt (a1530d70, the shared Mac, load 12): hollow.** Both arms came
 back `fresh landed=0 … full=0 since=0` — no network answer ever landed in
 the sweep. The reason is the sweep's cadence, not the cache: the `threads`
 scenario opens a new thread every 30 frames, which is half a second at
@@ -310,7 +310,7 @@ fresh p50 lower in the after arm by about the rows' share (30 rows ×
 1 ms), rows fetched ≈ 30/open before and ≈ 1/open after, full / since
 10 / 0 before and 0 / 10 after.
 
-**Populated (1bb2f5c3, Boulder, load 10.5), the Mac lane's block verbatim:**
+**Populated (1bb2f5c3, the shared Mac, load 10.5), the Mac lane's block verbatim:**
 
 ```
 ### relaunch at 10x — attach costs 250 ms + 1000 us/row; one open every 600 frames, 6000 frames

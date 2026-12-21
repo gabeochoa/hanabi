@@ -83,7 +83,7 @@ inline void service_link_previews(AppComponent& app) {
 
 // Space settings: the roster and the viewer's person_id on open, the people search
 // a beat after typing stops, and one write at a time; every answer lands here,
-// off the frame. A write Metamate confirmed re-reads the Spaces list (and the
+// off the frame. A write the server confirmed re-reads the Spaces list (and the
 // roster, for member writes); a refusal is shown in the server's words and
 // the control goes back to what the server holds.
 inline void service_space_settings(AppComponent& app) {
@@ -161,7 +161,7 @@ inline void service_space_settings(AppComponent& app) {
         } else {
             S.failure.clear();
             switch (kind) {
-                case sm::Write::Rename: S.name = *got; break;  // what Metamate stored, never what was typed
+                case sm::Write::Rename: S.name = *got; break;  // what the server stored, never what was typed
                 case sm::Write::Emoji: S.emoji = *got; break;
                 case sm::Write::Visibility: S.visibility = *got; break;
                 case sm::Write::AddMember:
@@ -209,7 +209,7 @@ inline void service_people_photos(AppComponent& app) {
     }
 }
 
-// Screenshot to composer (Issues iss-8uce): a press becomes a capture off the
+// Screenshot to composer (Issues iss-xxxx): a press becomes a capture off the
 // frame, and the shot is staged where the reader is looking -- or refused in
 // a sentence that names the move (ui/screen_capture.h).
 extern "C" void metal_activate_app(void);
@@ -457,7 +457,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
             }
             it = app.refiles.erase(it);
         }
-        // Pins read back from the web, once a minute (iss-if8e).
+        // Pins read back from the web, once a minute (iss-xxxx).
         {
             auto& ps = app.pinSync;
             const double now = static_cast<double>(std::time(nullptr));
@@ -497,7 +497,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
                 ps.reach = r.reach;
                 ps.reachStatus = r.status;
                 // The one-shot carry of this Mac's pins to the web's column,
-                // on the first synced read and before the reconcile (iss-ubwg):
+                // on the first synced read and before the reconcile (iss-xxxx):
                 // queued as pin writes that have not landed, so the reconcile
                 // keeps them and a refused one is retried with the rest.
                 if (r.overlays && !ps.migrationAsked &&
@@ -574,7 +574,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
                                     std::string(), AppComponent::ToastUndo::None);
             }
         }
-        // Pins and archives on their way to the server (iss-if8e).
+        // Pins and archives on their way to the server (iss-xxxx).
         if (!app.overlayWriteQueue.empty() && app.client && app.client->supports_overlay_writes()) {
             const auto archive_in_flight = [&app](const std::string& sid) {
                 for (const auto& w : app.overlayWrites)
@@ -629,7 +629,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
                     // Landed and nothing newer is waiting: the server's state
                     // rules from here, so a later archive or unarchive on the
                     // web reaches this thread on the next list fetch (the
-                    // reference's D123051693). The row carries the stamp until
+                    // reference's D123456789). The row carries the stamp until
                     // that fetch says otherwise.
                     for (auto& s : app.sessions)
                         if (s.id == sid) s.server_archived_at_ms = on ? 1 : 0;

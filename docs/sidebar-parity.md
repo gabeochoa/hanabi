@@ -93,7 +93,7 @@ scroll position.
 | S5 | Content is a stack of CARDS: rounded, bordered, the section title outside and above, each row title + description inside | **now one card per pane** (rounded 10, hairline border, raised fill, title above); the reference's per-SECTION split within a pane needs a section field in hanabi's catalog and is its own change — unbuilt, uncaptured | `src/ecs/settings_system.h` |
 | S6 | A boolean is a SWITCH at the right of its row | **now the library's toggle_switch** — one control, one checked state, click or keyboard toggles — on all seven on/off settings; the two-button pairs are gone (the "Off / Ping" desktop-alert control is a real three-way and stays segmented) — unbuilt, uncaptured | `src/ecs/settings_system.h` |
 | S7 | The selected pane row is a restrained fill — accent at 25% over the surface, text lifted to full (HoverHighlight.selectedOpacity) | **now the same wash** (`theme::chrome::selected_on`, the rule the shelf already uses) with primary text; the filled accent button is gone — unbuilt, uncaptured | `src/ecs/settings_system.h` |
-| S8 | Tab chips carry a leading glyph (a gear on Settings) | **now a gear in the status-mark slot** on the Settings chip (PuffinSurface.icon) — unbuilt, uncaptured | `src/ecs/tab_bar_system.h` |
+| S8 | Tab chips carry a leading glyph (a gear on Settings) | **now a gear in the status-mark slot** on the Settings chip (the reference appSurface.icon) — unbuilt, uncaptured | `src/ecs/tab_bar_system.h` |
 
 S1 and S2 came out of these captures and are fixed. S3-S8 are open, each
 with a visible difference and an owning file; none is guessed from the old

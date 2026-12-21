@@ -1,5 +1,5 @@
 # A thread list that fails for a reason other than the credential keeps the
-# transport's own words, and Try again asks again (iss-qu8m): when the list
+# transport's own words, and Try again asks again (iss-xxxx): when the list
 # answers, the rows replace the failure.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}

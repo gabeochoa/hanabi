@@ -3,7 +3,7 @@
 
   usage: downsample.py <in.png> <out.png> <width> <height>
 
-The filter is not a detail. `ref/*.png` are Puffin captured at 2x on a retina
+The filter is not a detail. `ref/*.png` are the reference app captured at 2x on a retina
 panel and reduced to 1180x949 with macOS `sips`, whose default reduction is a
 windowed-sinc resample; LANCZOS is the closest thing Pillow offers and is what
 `compare.py`'s own header discusses when it says the choice of filter is worth

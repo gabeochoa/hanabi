@@ -1,4 +1,4 @@
-# The edge is what wakes a thread, not the state (iss-vzgj): archiving a thread
+# The edge is what wakes a thread, not the state (iss-xxxx): archiving a thread
 # while its run is still going does not bring it straight back on the next
 # list, even though the list says it is working.
 #

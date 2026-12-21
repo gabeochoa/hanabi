@@ -58,9 +58,9 @@ static void test_automation_precedence_is_the_references() {
     // 1. a reserved name decides whatever else says -- even a human flag and no origin.
     CHECK(o::is_automation_born("", mission, true));
     CHECK(o::is_automation_born("chat", "Automation run 7", false));
-    // 2. a human-set title exempts a metamate row.
+    // 2. a human-set title exempts an automation row.
     CHECK(!o::is_automation_born("automation", "My Space chat", true));
-    // 3. only then the origin: metamate and its canonical spelling.
+    // 3. only then the origin: the server and its canonical spelling.
     CHECK(o::is_automation_born("automation", "Nightly digest", false));
     CHECK(o::is_automation_born("automation", "Nightly digest", false));
     CHECK(!o::is_automation_born("chat", "Nightly digest", false));
@@ -154,16 +154,16 @@ static void test_group_by_origin_sections_every_thread() {
     CHECK(!ecs::model::grouping_has_ungrouped(ecs::model::Grouping::Origin));
 
     std::printf("test_group_by_node_is_total_over_attachments\n");
-    cat[0].attached_nodes = {"devvm-a"};
-    cat[1].attached_nodes = {"devvm-a", "mac-b"};
+    cat[0].attached_nodes = {"linux-a"};
+    cat[1].attached_nodes = {"linux-a", "mac-b"};
     cat[2].attached_nodes = {"mac-b"};
     o.grouping = ecs::model::Grouping::Node;
     b.rebuild(1, cat, "", o, none);
-    CHECK(has(members(b, "node:devvm-a"), "w") && has(members(b, "node:devvm-a"), "c"));
+    CHECK(has(members(b, "node:linux-a"), "w") && has(members(b, "node:linux-a"), "c"));
     CHECK(has(members(b, "node:mac-b"), "l") && has(members(b, "node:mac-b"), "c"));
     CHECK(has(members(b, "node:"), "u") && has(members(b, "node:"), "m"));
     CHECK(ecs::model::grouping_has_ungrouped(ecs::model::Grouping::Node));
-    CHECK(ecs::model::is_node_section("node:devvm-a") && !ecs::model::is_node_section("origin:web"));
+    CHECK(ecs::model::is_node_section("node:linux-a") && !ecs::model::is_node_section("origin:web"));
 }
 
 static void test_goal_and_plan_go_to_the_session_as_text() {

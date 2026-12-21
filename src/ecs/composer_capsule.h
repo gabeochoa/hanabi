@@ -1,5 +1,5 @@
 #pragma once
-// Floating composer capsule (iss-xuit) — parity with the reference.
+// Floating composer capsule (iss-xxxx) — parity with the reference.
 //
 // Reference behaviour (9948bc337d64, Sources/Views/{ChatView,
 // ComposerPane}.swift): the conversation composer floats as a styled

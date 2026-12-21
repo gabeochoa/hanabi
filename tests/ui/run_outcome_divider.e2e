@@ -1,12 +1,12 @@
 # A run that ENDED says so: a rule across the column with the outcome in it.
 #
-# Puffin closes a run with `runSeparator` — rule / the server's own word / rule
+# The reference app closes a run with `runSeparator` — rule / the server's own word / rule
 # — and a failure is the only outcome it paints red. Without it a run that DIED
 # and a run that is merely quiet look identical: the thread just stops, and the
 # only place the failure is stated is the sidebar's tag.
 #
-# r9 is Puffin's `mock-outcome-2` ported verbatim (src/api/mock_client.h): the
-# banyan diff gate, one reply, and a `failed` outcome on it.
+# r9 is the reference app's `mock-outcome-2` ported verbatim (src/api/mock_client.h): the
+# orchard diff gate, one reply, and a `failed` outcome on it.
 #
 # (Pinned to the Comfortable column: the coordinates below are worked from
 # its 768. Fit to pane, the default, is a_fit_to_pane_column_grows_with_the_pane.e2e.)
@@ -23,7 +23,7 @@ expect_text "That is the Autograph key"
 expect_text "failed"
 
 # Centred in the reading column, with a rule either side. The label box is the
-# word plus 8px of Puffin's HStack spacing a side (24 + 16 = 40); the rules take
+# word plus 8px of the reference app's HStack spacing a side (24 + 16 = 40); the rules take
 # half of what is left each, so the three add up to the column and the word
 # sits on its centre line.
 # 17 is a 10 label's 13 line with 2 either side; the item spacing above it

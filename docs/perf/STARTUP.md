@@ -387,15 +387,15 @@ line makes the number mean something.
 
 ---
 
-## 5. iss-fqew: the Puffin 5,023 ms launch, re-timed on Hanabi
+## 5. iss-xxxx: the reference app 5,023 ms launch, re-timed on Hanabi
 
-iss-fqew is the Puffin launch issue: median 5,023 ms of n=90 real launches
+iss-xxxx is the reference app launch issue: median 5,023 ms of n=90 real launches
 on the shipped 0.6.8, 98% unexplained after terms 1-3 (catalog tail
 restore, walked-history adopt, grouping rebuild) were measured at ~9-16%
 together. Its acceptance says to re-time on a catalog of ~9,000 sessions
 and 9 restored conversations. Re-timed on Hanabi at exactly that shape
 (`HANABI_STRESS_SESSIONS=9000`, settings `open_tabs` of 9, mock backend,
-headless screenshot path, Boulder, loaded shared box):
+headless screenshot path, the shared Mac, loaded shared box):
 
 | shape | Startup | FirstFrame | max RSS |
 |---|---:|---:|---:|
@@ -404,7 +404,7 @@ headless screenshot path, Boulder, loaded shared box):
 | **9,000 sessions + 9 restored tabs** | **38-56 ms** | **266-348 ms** | **~284 MB** |
 
 **There is no 5-second launch on Hanabi to fix.** At the issue's own shape
-Hanabi is ~15-19x under the Puffin bar. The Puffin mechanisms do not
+Hanabi is ~15-19x under the reference app bar. The the reference app mechanisms do not
 transfer: no MainActor restore hop queued behind nine pane restores, no
 Spotlight indexing + backfill sweep in the first 5 seconds, no
 duplicate-viewID walked-history adopt, no watchdog stalls from root size
@@ -431,7 +431,7 @@ negotiations. The Hanabi terms:
 So this issue closes on Hanabi as **measured, not a defect**, with the
 number pinned: `zig build launch-big-catalog-gate` runs the issue shape
 (best-of-3 FirstFrame, ceiling 1500 ms -- 4x headroom over the 266-348 ms
-measured, still 3.3x under the Puffin bar). Red proof: running the gate
+measured, still 3.3x under the reference app bar). Red proof: running the gate
 with `HANABI_LAUNCH_BIG_FIRSTFRAME_CEILING_MS=100` fails it.
 
 **Measured wins**

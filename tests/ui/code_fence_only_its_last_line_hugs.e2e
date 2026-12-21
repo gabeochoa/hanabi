@@ -44,7 +44,7 @@ assert_ui_text "exit 65" hidden=false
 
 # Every line before it does not. 546 is the block's content width -- the same
 # number whatever the line says -- and it is many times the last line's. (It
-# was 638 before replies kept to the 80% message lane, D122693862.) Under the
+# was 638 before replies kept to the 80% message lane, D123456789.) Under the
 # old "every chip hugs its text" rule this read 276.
 assert_ui_text "error: no signing identity matched 'fbmacos-apps-inhouse'" w=546
 

@@ -1,7 +1,7 @@
 #pragma once
 
 // The Faces face in the menu bar, moving (the reference's FaceMenuBar, draft
-// D123023215; puffin_gaps.md D51). What it says -- the owner's map: idle
+// D123456789; reference_gaps.md D51). What it says -- the owner's map: idle
 // smiles and blinks now and then, a run blinks in a slow loop, a thread
 // waiting on you waves, a lost connection is tired.
 //

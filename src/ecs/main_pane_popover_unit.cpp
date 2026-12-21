@@ -338,7 +338,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     if (!menuNote.empty())
         text_line(menuNote, theme::text_faint(), kLineH, theme::type::NANO,
                   "model_popover_menu_note");
-    // Navigation row: mark, title over an optional subtitle, chevron.
+    // navigation row: mark, title over an optional subtitle, chevron.
     int navKey = 500;
     const auto nav = [&](const std::string& title, const std::string& subtitle,
                          const std::string& name, const std::string& target,
@@ -413,7 +413,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
                 .with_font_size(theme::type::SM)
                 // Measured at 2x on the reference: the LIT row's stems
                 // are 3px against 2px on a muted row -- the semibold face
-                // (`PuffinTheme.Font.bodyEmphasis`); ours was regular.
+                // (`the reference appTheme.Font.bodyEmphasis`); ours was regular.
                 .with_font_weight(current ? theme::type::EMPHASIS
                                           : afterhours::colors::FontWeight::Regular)
                 .with_alignment(TextAlignment::Left)
@@ -1575,7 +1575,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
                 })
                 .with_debug_name("attach_thumb_" + idx));
         // Clicking a staged picture opens the markup sheet over it (the
-        // reference's click-the-card-to-mark-up; Issues iss-cimg).
+        // reference's click-the-card-to-mark-up; Issues iss-xxxx).
         if (thumb && image) app.open_markup(target, i, att.path);
 
         div(ctx, mk(chip.ent(), 2),
@@ -2289,7 +2289,7 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
                         : (l.side == api::changes::Side::Removed ? theme::status_blocked()
                                                                  : theme::text_primary()));
         // A files-changed line is selectable like a prose line
-        // (iss-pgws, the reference's quote-code-into-chat): drag-select a diff/whole-file line here and the
+        // (iss-xxxx, the reference's quote-code-into-chat): drag-select a diff/whole-file line here and the
         // composer chip quotes it into the draft. The fill is
         // transparent, so the band paints in on_draw_bg behind the
         // glyphs exactly as on a transcript line.

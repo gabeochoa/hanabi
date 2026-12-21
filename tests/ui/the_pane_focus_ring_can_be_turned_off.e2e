@@ -14,7 +14,7 @@ require_thread t9
 
 assert_ui split_divider hidden=false
 expect_no_ui pane_focus_ring
-expect_text "Reconcile this cycle's Stars payouts against the ledger"
+expect_text "Reconcile this cycle's orchard harvest against the ledger"
 expect_text "Recurring: kick the pending queue every ten minutes."
 
 # Clicking the other pane doesn't bring it back either. The choice gates

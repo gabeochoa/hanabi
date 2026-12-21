@@ -1,4 +1,4 @@
-// Regression fixtures for the floating composer capsule (iss-xuit).
+// Regression fixtures for the floating composer capsule (iss-xxxx).
 // Each CHECK fails if the capsule change is reverted: the bar would be
 // flush (no detachment) or every style would share one radius.
 #include <cstdio>

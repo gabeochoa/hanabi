@@ -24,9 +24,9 @@ click_ui ask_tab_q3
 wait_frames 6
 click_ui ask_text_q3
 wait_frames 4
-type "the payout owner already signed it"
+type "the harvest owner already signed it"
 wait_frames 4
-expect_input_text ask_text_q3 "the payout owner already signed it"
+expect_input_text ask_text_q3 "the harvest owner already signed it"
 
 click_ui composer_reply_input
 wait_frames 4
@@ -39,4 +39,4 @@ wait_frames 60
 expect_text "I'll follow up here as I make progress."
 # ...and q3 is still a field the user can answer, holding what they typed.
 expect_no_text "answer it in the sub-agent's thread"
-expect_input_text ask_text_q3 "the payout owner already signed it"
+expect_input_text ask_text_q3 "the harvest owner already signed it"

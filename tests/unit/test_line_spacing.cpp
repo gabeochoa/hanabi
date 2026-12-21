@@ -40,7 +40,7 @@ int main() {
     CHECK(std::round(16.0f * 1.3f * ls::factor(100)) == 21.0f);
     CHECK(std::round(16.0f * 1.0f * ls::factor(130)) == 21.0f);
     CHECK(std::round(16.0f * 1.0f * ls::factor(80)) == 16.0f);
-    // The extra room goes BETWEEN lines (D123401188-D123401190): none at 100%,
+    // The extra room goes BETWEEN lines (D123456789-D123456789): none at 100%,
     // a 16px line at 130% gets round(4.8) = 5px between it and the next, and a
     // one-line block is as tall at any setting as it is at 100%.
     CHECK(ls::gap_px(16.0f, 100) == 0.0f && ls::gap_px(16.0f, 80) == 0.0f);

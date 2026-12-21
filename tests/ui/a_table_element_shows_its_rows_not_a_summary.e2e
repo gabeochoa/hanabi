@@ -1,5 +1,5 @@
 # A std/Table element shows its rows, not the server's one-line summary
-# (Issues iss-nooi: "none of these tables render" -- the reference drew
+# (Issues iss-xxxx: "none of these tables render" -- the reference drew
 # "Table: 3 rows (Activity, Measured)" and none of the values). The cells ride
 # the wire tree's props; the row draws the header and every row, one a line,
 # and the summary is not shown in their place.

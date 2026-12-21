@@ -1,6 +1,6 @@
 # A thread an automation started is kept off the sidebar list (the
-# reference's AutomationOrigin cut, extended in D123743261 to the reserved
-# machine-run names): t5 carries the metamate origin and no human-set title,
+# reference's AutomationOrigin cut, extended in D123456789 to the reserved
+# machine-run names): t5 carries the server origin and no human-set title,
 # t3 wears MEDI's reserved name with no origin at all. The list options menu's
 # Automations switch says how many it governs and brings them back; a pin
 # outranks the cut.

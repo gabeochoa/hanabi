@@ -4,7 +4,7 @@
 // decides it (parity ST-03).
 //
 // Two answers decide it and both are needed. The catalog lists the rows
-// the web offers this person, with its Gatekeeper and kill switch already
+// the web offers this person, with its rollout and kill switch already
 // applied server-side, so a row it leaves out is off whatever was stored.
 // The preferences document carries what the person switched, where turning
 // an opt-in row off deletes its key rather than storing false -- an absent

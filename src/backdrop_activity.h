@@ -5,7 +5,7 @@
 // is the defect this file exists to prevent: a policy that wakes for an
 // animation the shell won't advance burns frames on a still picture, and
 // a shell that advances a field nobody wakes for is the half-second
-// slideshow Gabe reported.
+// slideshow the owner reported.
 
 #include <chrono>
 

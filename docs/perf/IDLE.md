@@ -68,7 +68,7 @@ HANABI_IDLE_FIXED_10FPS=1 HANABI_IDLE_DIAG_SECS=10 HANABI_PROF=1 ./output/hanabi
 
 ## Audit across idle states (2026-10-03)
 
-`scripts/cpu_audit.sh` runs the same deterministic harness (`HANABI_IDLE_TIMING`, 1,200 simulated 120 Hz callbacks = 10 logical seconds, the real system tree and frame-admission policy) in the states a reader actually leaves Hanabi in, and prints frames, thread CPU per logical second, and allocations per logical second, with `IdleWhy:` naming the activity bit that admitted each frame. It mirrors the reference's 0.8.9 CPU work (idle redraws, hidden-pane work, polling, scroll). Measured on Aspen, mock catalog, before and after on the same binary build except for the fix:
+`scripts/cpu_audit.sh` runs the same deterministic harness (`HANABI_IDLE_TIMING`, 1,200 simulated 120 Hz callbacks = 10 logical seconds, the real system tree and frame-admission policy) in the states a reader actually leaves Hanabi in, and prints frames, thread CPU per logical second, and allocations per logical second, with `IdleWhy:` naming the activity bit that admitted each frame. It mirrors the reference's 0.8.9 CPU work (idle redraws, hidden-pane work, polling, scroll). Measured on the laptop, mock catalog, before and after on the same binary build except for the fix:
 
 | arm | before: frames / cpu ms/s / allocs/s | after | what kept it awake |
 |---|---|---|---|
@@ -108,7 +108,7 @@ Both follow-ups from that pass were then fixed (same day):
 
    The worst single persist in a frame went from most of a 16.7 ms frame to under 1.5 ms; persist1's frame-thread CPU 30.7 -> 22.5-23.4 ms/s (persist5's total is dominated by the harness seeding 2,000 files at start). The write volume is unchanged at a 1 s refetch cadence (coalescing only folds bursts). Unit: `test_transcript_writer` (coalescing, read-through, per-thread order, a wipe drops queued writes, bounded flush).
 
-7. **The steady costs left, measured** (2026-10-19; standalone replicas of the shipped code on a Linux devserver, `CLOCK_THREAD_CPUTIME_ID`, JSON as `to_json(SessionSummary)` writes it; the Mac lane's own numbers for the catalog agree with item 2's table in SCALE.md, 17.6 ms at 2,000 rows).
+7. **The steady costs left, measured** (2026-10-19; standalone replicas of the shipped code on a Linux Linux box, `CLOCK_THREAD_CPUTIME_ID`, JSON as `to_json(SessionSummary)` writes it; the Mac lane's own numbers for the catalog agree with item 2's table in SCALE.md, 17.6 ms at 2,000 rows).
 
    | cost, on the frame thread | size | per call | how often | verdict |
    |---|---|---:|---|---|
@@ -127,7 +127,7 @@ Both follow-ups from that pass were then fixed (same day):
 Still open: nothing steady is left above 1 ms at the sizes in use; the Pulse
 row is a floor, not a cost to remove.
 
-2026-10-24 (iss-47nf): the Faces row is gone too. Faces no longer wake the
+2026-10-24 (iss-xxxx): the Faces row is gone too. Faces no longer wake the
 frame loop at all -- a face changing is a few rectangles in a 10pt slot, and
 waking a full immediate-mode rebuild for it held faces idle at 276 frames /
 10 s. Faces still animate on frames drawn for another reason (input,
@@ -136,7 +136,7 @@ the reference's CoreAnimation keyframes cost no app redraw. Gate:
 `zig build faces-idle-gate` (faces arm ~20 frames, no `animation` IdleWhy
 entry); the faces e2e scripts still pin the faces moving when frames flow.
 
-2026-10-24 (iss-s4vb): the thinking Pulse is gone too. A thinking turn no
+2026-10-24 (iss-xxxx): the thinking Pulse is gone too. A thinking turn no
 longer pulses at 30 fps (294 frames / 10 s, ~19k allocs/s, a
 pending_future entry on every frame): the indicator is wall-clock, so it
 renders correctly on frames drawn for another reason, and the collect

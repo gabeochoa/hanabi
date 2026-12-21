@@ -36,7 +36,7 @@ wait_frames 2
 native_key 36
 wait_frames 12
 native_menu_expect closed
-expect_clipboard_escaped "# kicker-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Assistant**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
+expect_clipboard_escaped "# scheduler-tick\n\n*(recurring: kick the pending queue every ten minutes.)*\n\n### **Assistant**\n\nKicked 41 pending items. Draining what came back; nothing for you yet.\n\n"
 expect_panes t2 t9 0
 expect_focused composer_reply_input
 native_right_click_ui chat_row_id_t6

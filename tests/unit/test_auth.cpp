@@ -1,7 +1,7 @@
 // Unit tests for the PURE device-code auth state machine (Phase AUTH).
 //
 // Drives api::DeviceCodeFlow end-to-end against a FAKE in-process transport —
-// NO real network, NO real service, NO real HOST. Proves the REAL navi-CLI
+// NO real network, NO real service, NO real HOST. Proves the REAL HTTP CLI
 // shapes: the client mints its OWN deviceCode (UUIDv4), POSTs {deviceCode,
 // clientType} -> {userCode,authUrl}, then GET-polls ?code=<deviceCode> ->
 // {status:"pending"} x N -> {status:"authorized",token}. Plus the expired
@@ -29,7 +29,7 @@ static api::Config auth_cfg() {
     api::Config c;
     c.backend = "http";
     c.base_url = "http://example.invalid/api/v1";
-    // Paths default to the navi-CLI generic paths; field names default to the
+    // Paths default to the HTTP CLI generic paths; field names default to the
     // real shape (deviceCode, clientType, userCode, authUrl, status, token,
     // pending/authorized). Use a snappy poll interval + short ceiling.
     c.auth_poll_interval = 2;

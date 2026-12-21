@@ -6,7 +6,7 @@
 // focuses the existing one; the transcript shows whatever the active tab
 // points at. Close (×) removes a tab; Cmd+W closes the active tab.
 //
-// Mirrors floatinghotel/src/ecs/tab_bar_system.h.
+// Mirrors a sibling app/src/ecs/tab_bar_system.h.
 
 #include <algorithm>
 #include <chrono>

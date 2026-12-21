@@ -828,7 +828,7 @@ void SettingsSystem::render_background_row(UIContext<InputAction>& ctx, Entity& 
         if (const int stepped = activated_index(cur, n); stepped >= 0)
             Settings::get().set_background(bg::kPresets[static_cast<size_t>(stepped)].key);
     }
-    // The store's own controls (iss-nede): the solid preset's colour, the
+    // The store's own controls (iss-xxxx): the solid preset's colour, the
     // photo preset's file. Shown only for the preset they belong to.
     if (current == bg::Preset::Solid) {
         const std::string curColour = Settings::get().get_background_color();

@@ -26,9 +26,9 @@ The mock backend is fully deterministic — it returns the same data every run a
 
 ---
 
-## Gaps between wm_afterhours and hanabi
+## Gaps between a sibling project and hanabi
 
-wm_afterhours uses this design:
+a sibling project uses this design:
 - makefile targets: `screenshots` (capture to output/), `update-baselines` (write to screenshot-baselines/screens/), `validate-screenshots` (compare with diff detection)
 - baseline directory: `screenshot-baselines/screens/` (committed PNG files)
 - capture binary: built-in `--headless-screenshots` flag with optional `--image-output` override (all screens; no per-test config)
@@ -41,10 +41,10 @@ hanabi's situation:
 - No makefile integration
 
 **Differences that matter:**
-1. wm_afterhours has one canonical capture mode (headless path owns all state); hanabi's capture is already highly parameterized (HANABI_VIEW, HANABI_TEST_OVERLAY, HANABI_*_DEMO, plus settings JSON). This is strength — the test states are explicit and auditable — but requires integration that doesn't assume "just run --headless-screenshots".
-2. wm_afterhours baselines live in a single git-committed directory; hanabi's screen set (currently 32 PNGs) is live in `/tmp/hanabi_screens` after each run. Need to decide: commit all 32? Gate on coverage?
-3. wm_afterhours uses PIL diff; hanabi might need ImageMagick comparison (review_shots.sh already uses `magick compare`). Both work; choose based on dependency availability.
-4. wm_afterhours has one output directory (output/); hanabi's resources and content are split (src/, output/, resources/). The comparison must not accidentally capture resource assets or layout artifacts if the canvas size drifts.
+1. a sibling project has one canonical capture mode (headless path owns all state); hanabi's capture is already highly parameterized (HANABI_VIEW, HANABI_TEST_OVERLAY, HANABI_*_DEMO, plus settings JSON). This is strength — the test states are explicit and auditable — but requires integration that doesn't assume "just run --headless-screenshots".
+2. a sibling project baselines live in a single git-committed directory; hanabi's screen set (currently 32 PNGs) is live in `/tmp/hanabi_screens` after each run. Need to decide: commit all 32? Gate on coverage?
+3. a sibling project uses PIL diff; hanabi might need ImageMagick comparison (review_shots.sh already uses `magick compare`). Both work; choose based on dependency availability.
+4. a sibling project has one output directory (output/); hanabi's resources and content are split (src/, output/, resources/). The comparison must not accidentally capture resource assets or layout artifacts if the canvas size drifts.
 
 ---
 
@@ -250,7 +250,7 @@ This table is maintained as the screenshot suite grows and gaps accumulate.
 
 **Current state:** Hanabi is deterministic. Its screenshot harness (scripts/screens.sh) is thorough and robust.
 
-**Path to MVP:** 7 chunks, ~800–1100 lines of code (mostly compare_screenshots.py), 0 dependencies on wm_afterhours. Chunks 1–3 are the minimum viable suite (prove determinism, store baselines, compare and report). Chunks 4–6 add completeness and CI integration. Chunk 7 is polish for debug artifacts.
+**Path to MVP:** 7 chunks, ~800–1100 lines of code (mostly compare_screenshots.py), 0 dependencies on a sibling project. Chunks 1–3 are the minimum viable suite (prove determinism, store baselines, compare and report). Chunks 4–6 add completeness and CI integration. Chunk 7 is polish for debug artifacts.
 
 **What makes this valuable:** Every screen is a mini-test of the afterhours library. When a screen looks wrong, it's either a real hanabi bug (fix hanabi) or an afterhours gap (record and propose upstream). The suite makes gaps **visible, countable, and prioritizable** instead of anecdotal complaints.
 
@@ -258,9 +258,9 @@ This table is maintained as the screenshot suite grows and gaps accumulate.
 
 ---
 
-## Reference: wm_afterhours design (for copy-paste guidance)
+## Reference: a sibling project design (for copy-paste guidance)
 
-Compare logic from `/Users/gabeochoa/p/wm_afterhours/scripts/compare_baselines.py`:
+Compare logic from `~/projects/a sibling project/scripts/compare_baselines.py`:
 - Two-arg compare function (baseline, current) returning diff% 
 - PIL fallback to hash (0% or 100%)
 - Manifest.json for per-screen threshold overrides

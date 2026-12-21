@@ -14,7 +14,7 @@ them as sessions. It serves 5,407 rows — 499 active roots, 2,900 archived
 roots, and 2,008 children of one parent — in 500-row pages through the real
 client and a local socket.
 
-`zig build bench-catalog -j4`, five runs on Aspen after the build warmed:
+`zig build bench-catalog -j4`, five runs on the laptop after the build warmed:
 
 | read | time | pages | wire rows | decoded | held |
 |---|---:|---:|---:|---:|---:|

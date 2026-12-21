@@ -182,7 +182,7 @@ shapes) is in sections A–H near the end.
   advances by `dt` toward a target). Sizes are recomputed per frame from data,
   which is flexible but means every animated property is hand-rolled.
 - **Why wanted:** the collapsible sidebar animates its width with a smoothstep
-  ease (mirroring the mock's `.18s ease` and floatinghotel's approach).
+  ease (mirroring the mock's `.18s ease` and a sibling app's approach).
 - **App-code workaround:** hand-rolled in `LayoutSystem` — store
   `animFrom/animTarget/animT` on the layout component, advance `animT += dt/dur`
   each frame, and apply `smoothstep(animT)`. Works fine (see
@@ -204,7 +204,7 @@ shapes) is in sections A–H near the end.
 - **App-code workaround:** manual `is_mouse_inside` hit-tests for tab-body and
   close-× regions, consuming `ctx.mouse.just_pressed` on close so the click
   doesn't also fall through to the tab body (see `src/ecs/tab_bar_system.h`).
-  This is exactly what the reference app (floatinghotel) does too, so it's a
+  This is exactly what the reference app (a sibling app) does too, so it's a
   known/accepted pattern rather than a hard blocker.
 - **Minimal upstream help (optional):** clearer documented z-order/hit-test
   semantics for overlapping absolutely-positioned interactive widgets, or a
@@ -279,7 +279,7 @@ textures we own). Placeholder until measured.
 
 
 ### #8 — Windowed launch cost is dominated by the vendored/OS graphics init (NOT ours; log-only)
-Rigorous windowed-launch profiling (2026-08-02, cli:aspen; `HANABI_STARTUP_PROF=1`
+Rigorous windowed-launch profiling (2026-08-02, cli:laptop; `HANABI_STARTUP_PROF=1`
 + `HANABI_QUIT_AFTER_FIRST_FRAME=1` — both diagnostic-only envs added in
 src/main.cpp) decomposed the REAL windowed cold launch (`main()` →
 `graphics::run` → sokol `sokol_init_cb` [`sg_setup` + `setup_sokol_gl_and_fonts`]
@@ -703,7 +703,7 @@ vendored source, not by running it.
   cut** across the shape (looks like the fill is sliced).
 - **Where it bit hanabi:** the chat TAB buttons used `.all_sharp().top_round()`
   (rounded tops, square bottoms — the classic tab shape). Inactive tabs showed a
-  diagonal triangle notch on a bottom corner. (Reported by Gabe with a screenshot,
+  diagonal triangle notch on a bottom corner. (Reported by the owner with a screenshot,
   2026-08-02.)
 - **Why the all-rounded / all-sharp cases are fine:** `all_round()` → every
   radius > 0, the buggy branch never runs. `all_sharp()` (or roundness 0) →
@@ -748,7 +748,7 @@ vendored source, not by running it.
   cleared and layout is re-solved unconditionally, so an app-side "skip our
   update tick when idle" leaves the tree empty and renders nothing. The
   clear+rebuild is baked into the vendored UI systems, off-limits to edit.
-- **Measured (2026-08-02, live on aspen, `HANABI_FRAME_SPLIT=1`, 120 frames):**
+- **Measured (2026-08-02, live on the laptop, `HANABI_FRAME_SPLIT=1`, 120 frames):**
   - idle Home:       **8.71ms/frame** = update(tick) **3.35ms** + render(layout+draw) **5.36ms**
   - big transcript:  **11.59ms/frame** = update **3.54ms** + render(layout+draw) **8.04ms**
   The update half (our systems re-emitting) is a flat ~3.4ms of pure idle waste;
@@ -870,7 +870,7 @@ move behind the framework seam instead of living in the .mm.
 ### #30 — scroll is a raw wheel-delta add (no smoothing/momentum) → feels janky vs native macOS
 - **Gap:** `HandleScrollInput` does `scroll_offset += direction * wheel * speed` — the rendered offset jumps by the raw wheel delta each event. There's no eased/target-based scrolling, so on macOS (where native scroll has momentum + sub-pixel smoothing) hanabi's scroll feels stepped/janky even at 100+fps. This is the "scroll perf" complaint — it's smoothness, not framerate (frame cost on a 120-msg transcript is only ~5.8ms).
 - **Fix (PROVEN, vendor_patches/30-smooth-eased-scrolling.patch):** add `scroll_target` (wheel writes here) + `scroll_smoothing` factor; `scroll_offset` eases toward `scroll_target` once per frame (before the mouse-inside early return so an in-flight glide keeps animating). `scroll_smoothing >= 1` = instant (byte-identical legacy default); 0.28 = smooth glide that settles exactly (0.5px snap). clamp_scroll clamps both. Ease math unit-verified (first step 28%, settles ~21 frames ≈ 0.2-0.35s).
-- **hanabi-side (committed, SFINAE-guarded):** `apply_scroll_prefs` sets `scroll_smoothing=0.28` (env `HANABI_SCROLL_SMOOTH` overrides); programmatic offset writes (jump-to-bottom, scrollbar drag/page) sync `scroll_target`. All guarded via `hanabi::has_smooth_scroll<>` detection so hanabi compiles against BOTH pinned edfe234 (no-op) and the patched afterhours (active) — verified both directions build 0 + test 8/8. Activates automatically when Gabe lands the patch + bumps the pointer.
+- **hanabi-side (committed, SFINAE-guarded):** `apply_scroll_prefs` sets `scroll_smoothing=0.28` (env `HANABI_SCROLL_SMOOTH` overrides); programmatic offset writes (jump-to-bottom, scrollbar drag/page) sync `scroll_target`. All guarded via `hanabi::has_smooth_scroll<>` detection so hanabi compiles against BOTH pinned edfe234 (no-op) and the patched afterhours (active) — verified both directions build 0 + test 8/8. Activates automatically when the owner lands the patch + bumps the pointer.
 
 **POSTSCRIPT, 2026-08-26 (`fix/audit-closeout`): "unit-verified" is the wrong
 word and there is no test.** No test file in the repo names `scroll_smoothing`
@@ -992,7 +992,7 @@ and only the headless comparison had lost the machine's faces.
 ## gap #28 RESOLVED (2026-08-03): nested custom-bg child + on_draw_fg now fires
 After the afterhours bump (edfe234 -> f24508a), a 2nd child of the custom-bg user bubble WITH
 on_draw_fg now renders (verified with a probe box, then the real glyph). This unblocked the true
-WhatsApp-style sync indicator: the user bubble now shows a real ✓/✓✓ corner glyph via
+messaging-style sync indicator: the user bubble now shows a real ✓/✓✓ corner glyph via
 draw_sync_check (LocalOnly single gray ✓ / Persisting gray dot / Synced accent ✓✓ / Failed amber
 ✓+dot) INSTEAD of the interim body-text suffix ("· sent"). draw_sync_check was previously dead
 code; now wired. bubble_height adds +12px when sync!=None. Verified ✓✓ renders, test 9/9.
@@ -1004,7 +1004,7 @@ code; now wired. bubble_height adds +12px when sync!=None. Verified ✓✓ rende
 
 
 ### #33 — text_input has NO Shift+Enter newline (single-line only; Enter is the only submit)
-- **Symptom (Gabe):** "shift+enter should make a new line." The single-line `text_input`
+- **Symptom (the owner):** "shift+enter should make a new line." The single-line `text_input`
   treats plain Enter as submit (WidgetPress) and has no Shift+Enter → insert '\n' path.
   `text_area` (multiline) exists but the composer uses `text_input`.
 - **Fix direction (vendor):** in `text_input`'s key handling, when WidgetPress fires AND
@@ -1019,7 +1019,7 @@ code; now wired. bubble_height adds +12px when sync!=None. Verified ✓✓ rende
 
 
 ### #34 — text_input does NOT wrap or clip long text — it overflows OUTSIDE the field box
-- **Symptom (Gabe):** "the text is still not wrapping it just goes outside the box." Typing
+- **Symptom (the owner):** "the text is still not wrapping it just goes outside the box." Typing
   past the field width draws the text beyond the input's right edge (over the Send button /
   pane) instead of horizontally scrolling within the clip OR wrapping to a new line.
 - **Where:** `text_input/component.h` — there IS a horizontal-scroll offset
@@ -1040,7 +1040,7 @@ code; now wired. bubble_height adds +12px when sync!=None. Verified ✓✓ rende
 
 
 ### #35 — text_input: no Escape-to-clear; arrow-key caret movement depends on InputSystem
-- **Escape:** Gabe wants Esc (2nd press) to clear the field. text_input has no
+- **Escape:** the owner wants Esc (2nd press) to clear the field. text_input has no
   clear-on-escape; MenuBack(ESC) is mapped app-side but not wired to the field. This is
   APP-SIDE fixable (composer listens for ESC and clears replyDraft + field state).
 - **Arrow keys:** WidgetLeft/Right (arrows) move the caret via the action system — which
@@ -1068,7 +1068,7 @@ code; now wired. bubble_height adds +12px when sync!=None. Verified ✓✓ rende
 
 ## TEXT-INPUT COMPONENT — FULL REQUIREMENTS SPEC (what a real text field must do)
 
-Gabe asked for a complete spec of everything we need from the input UI component,
+the owner asked for a complete spec of everything we need from the input UI component,
 researched against the HTML `<input>`/`<textarea>` editing model, Dear ImGui's
 `InputText` (backed by `stb_textedit`), egui's `TextEdit`, and native macOS text
 behavior. Gaps #29/#31/#32/#33/#34/#35 above are individual instances; THIS is the
@@ -2576,7 +2576,7 @@ should.
 
 
 
-**Hanabi reference.** `src/ecs/main_pane_system.h` (`No spaces: assert_ui name text=<value> splits its arguments on whitespace`) — syntax audit captions avoid spaces because assert_ui cannot parse them. `tests/ui/pinned_threads_head_the_sidebar.e2e` (`assert_any_ui row_title text=kicker-tick`) — current direct text property assertions use single-token values. Tests: `tests/ui/syntax_highlighting.e2e` (`assert_ui code_block_audit_PYTHON text=kw2/ty0/str2/com1/num4`) — audit caption is encoded as one token to fit assert_ui.
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`No spaces: assert_ui name text=<value> splits its arguments on whitespace`) — syntax audit captions avoid spaces because assert_ui cannot parse them. `tests/ui/pinned_threads_head_the_sidebar.e2e` (`assert_any_ui row_title text=scheduler-tick`) — current direct text property assertions use single-token values. Tests: `tests/ui/syntax_highlighting.e2e` (`assert_ui code_block_audit_PYTHON text=kw2/ty0/str2/com1/num4`) — audit caption is encoded as one token to fit assert_ui.
 
 - **Minimal upstream fix.** Add `assert_ui` (and `assert_no_overflow`'s
   siblings, if any grow arguments) to the runner's parse switch with the same
@@ -2807,7 +2807,7 @@ already there.
 
 ### #64 — no window-level chrome: a rule that spans panels cannot belong to any of them
 
-**What the design asks for.** Puffin parts its sidebar from its main pane with
+**What the design asks for.** the reference app parts its sidebar from its main pane with
 ONE hairline: a single pixel at x=279, colour `#2A2A39`, running the entire
 window height — over the tab strip above it and over the footer below it, and
 over the selected row it crosses. Not three segments that agree; one rule.
@@ -2824,7 +2824,7 @@ answer, and it fails twice over.
 2. **A parent's border is painted under its own children** — the same ordering
    #63 documents: `collect()` enqueues a parent's primitives and only then
    descends. Every sidebar row is full-width, so the selected row would erase
-   the border wherever it crosses. (Puffin's rule draws OVER its selected row.)
+   the border wherever it crosses. (the reference app's rule draws OVER its selected row.)
 
 **The workaround, and its cost.** A fifth floating entity that belongs to no
 panel: a 1px-wide, window-height, absolutely-positioned div parented to the UI
@@ -2854,7 +2854,7 @@ background one, so `with_border_right` survives its own children (this is #63's
 
 ### #65 — `text_input`'s inner padding is derived from field HEIGHT and cannot be overridden
 
-- **What I was trying to build.** Puffin's composer input: a 45px-tall outlined
+- **What I was trying to build.** the reference app's composer input: a 45px-tall outlined
   box whose placeholder starts **10px** in from the left border.
 
 - **What I tried.**
@@ -2897,7 +2897,7 @@ background one, so `with_border_right` survives its own children (this is #63's
   constexpr float kFieldH = 29.0f;   // 10px inset / 0.35 — NOT a design number
   ```
 
-  Cost: 2px still wrong (12 measured vs Puffin's 10, the rest is border AA), one
+  Cost: 2px still wrong (12 measured vs the reference app's 10, the rest is border AA), one
   derived constant that will silently drift if the 0.35 ever changes, and a
   wrapper div that exists only to hold a border the field could have drawn.
 
@@ -2917,7 +2917,7 @@ background one, so `with_border_right` survives its own children (this is #63's
 
 ### #66 — A placeholder is a string, so a hint the font cannot draw cannot be drawn
 
-- **What I was trying to build.** Puffin's composer placeholder, verbatim:
+- **What I was trying to build.** the reference app's composer placeholder, verbatim:
   `Message the assistant… (↵)`. The return arrow is the whole point of the hint —
   it says which key sends without spending a sentence on it.
 
@@ -2937,20 +2937,20 @@ background one, so `with_border_right` survives its own children (this is #63's
 - **Cost.** The hint is dropped. hanabi's placeholder is
   `Message hanabi…` and the key that sends is named in words
   ("Enter to send") in the meter row, which is where it already was. That is a
-  worse design than Puffin's and it is the library's choice, not hanabi's.
+  worse design than the reference app's and it is the library's choice, not hanabi's.
 
 - **Class: IMPOSSIBLE** as specified. Two things would each fix it: a glyph
   fallback chain across the loaded faces (JetBrains Mono covers ⏎ — this is
   gap #48's fourth ask and would make the plain string just work), or a
   placeholder that accepts styled runs the way the transcript's spans do.
 
-**Hanabi reference.** `src/ecs/main_pane_composer_unit.cpp` (`Puffin's reads "Message the assistant… (↵)". The key hint is dropped`) — composer placeholder drops the return-arrow hint and explains why. `src/ecs/main_pane_system.h` (`with_on_draw_fg([placeholder]`) — current placeholder is an app-drawn overlay over text_area. Tests: `tests/ui/composer_hints_are_legible.e2e` (`The composer's keyboard hint must be TEXT`) — script covers the composer hint/status text.
+**Hanabi reference.** `src/ecs/main_pane_composer_unit.cpp` (`the reference app's reads "Message the assistant… (↵)". The key hint is dropped`) — composer placeholder drops the return-arrow hint and explains why. `src/ecs/main_pane_system.h` (`with_on_draw_fg([placeholder]`) — current placeholder is an app-drawn overlay over text_area. Tests: `tests/ui/composer_hints_are_legible.e2e` (`The composer's keyboard hint must be TEXT`) — script covers the composer hint/status text.
 
 
 
 ### #67 — Multi-line is a different widget, not a mode, so the switch is a rewrite
 
-- **What I was trying to build.** Puffin's composer is a multi-line input: the
+- **What I was trying to build.** the reference app's composer is a multi-line input: the
   box is 45px for one line and grows as you type, and the first line sits at the
   TOP of the box rather than centred in it.
 
@@ -2969,10 +2969,10 @@ background one, so `with_border_right` survives its own children (this is #63's
   bearing for tests that exist because they each caught a real bug.
 
 - **Cost.** Not attempted inside this task's scope. The composer stays a
-  single-line `text_input` inside a 45px box that LOOKS like Puffin's — the
-  visible cost is one line of typing where Puffin takes several, plus the
+  single-line `text_input` inside a 45px box that LOOKS like the reference app's — the
+  visible cost is one line of typing where the reference app takes several, plus the
   vertical placement: a centred single-line field puts its text 25.5px into the
-  box where Puffin's top-aligned first line sits at 14.5px, an 11px error that
+  box where the reference app's top-aligned first line sits at 14.5px, an 11px error that
   was fixed here by top-aligning the short field inside the tall wrapper rather
   than by being multi-line.
 
@@ -3141,7 +3141,7 @@ exactly this), or make a lookup that misses a just-created id say so.
 **Grid snapping quantizes child POSITIONS to a unit derived from the window
 height, so a measured pixel pitch is only honoured at some window sizes.**
 
-**What the design asks for.** Puffin's sidebar rows sit on a 32px pitch — the
+**What the design asks for.** the reference app's sidebar rows sit on a 32px pitch — the
 view rows and the session rows both, measured off the reference window. hanabi's
 rows are `pixels(32)` tall, stacked in a `FlexDirection::Column` with
 `FlexWrap::NoWrap` and no gap. There is exactly one number in the design and one
@@ -3515,7 +3515,7 @@ side; this is the single-line path.
 design number in the source is now not the design number.
 
 
-**Hanabi reference.** `src/ecs/tab_bar_unit.cpp` (`const float kTextMarginPx = 5.0f`) — subtracts the private afterhours text inset from authored tab title padding. `src/ecs/sidebar_footer_geometry.h` (`kAhTextInset = 5.0f`) — centralizes the 5px label inset for footer label positioning. Tests: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`row_title x=23`) — pins the row-title element position that compensates for the private text inset. Measurement/gate: `docs/visual-parity/FRICTION_LOG.md` (`Text carries a hardcoded 5px margin`) — records the visual-parity measurement behind the app constants.
+**Hanabi reference.** `src/ecs/tab_bar_unit.cpp` (`const float kTextMarginPx = 5.0f`) — subtracts the private afterhours text inset from authored tab title padding. `src/ecs/sidebar_footer_geometry.h` (`kAhTextInset = 5.0f`) — centralizes the 5px label inset for footer label positioning. Tests: `tests/ui/row_title_starts_where_reference_starts.e2e` (`row_title x=23`) — pins the row-title element position that compensates for the private text inset. Measurement/gate: `docs/visual-parity/FRICTION_LOG.md` (`Text carries a hardcoded 5px margin`) — records the visual-parity measurement behind the app constants.
 
 
 **Minimal upstream fix.** Honour the element's own padding for text instead of
@@ -3636,7 +3636,7 @@ CLASS: WORKAROUND
 
 
 
-**POSTSCRIPT 2026-08-28 (font-system audit).** The resource statement remains true and is no longer the product blocker. Hanabi now resolves installed Roboto, Atkinson Hyperlegible, SF Pro Text, and Optimistic weight files through CoreText, loads them under afterhours' existing weighted-name convention, and deterministically falls back to the bundled regular faces for headless tests or missing files. No font binary was added. Current call sites use `with_font_weight` for chrome headings and the active tab; the transcript remains regular.
+**POSTSCRIPT 2026-08-28 (font-system audit).** The resource statement remains true and is no longer the product blocker. Hanabi now resolves installed Roboto, Atkinson Hyperlegible, SF Pro Text, and the proprietary face weight files through CoreText, loads them under afterhours' existing weighted-name convention, and deterministically falls back to the bundled regular faces for headless tests or missing files. No font binary was added. Current call sites use `with_font_weight` for chrome headings and the active tab; the transcript remains regular.
 
 **Hanabi reference.** `src/native_extras.mm::native_font_faces`, `src/ui/font_system.cpp::apply`, and `tests/ui/system_font_and_weight_picker.e2e`. Measurements and fallback limits: `docs/font-system-audit.md`.
 
@@ -3647,7 +3647,7 @@ CLASS: WORKAROUND
 **A filled circle cannot be placed on a half pixel: `draw_circle_v` takes float
 coordinates and casts them to `int` before drawing.**
 
-**What the design asks for.** Puffin's resting session-row marker is a 7px
+**What the design asks for.** the reference app's resting session-row marker is a 7px
 filled dot centred at x=15.5 in a 13px glyph slot — a half-pixel centre, which
 is what any glyph slot of even width gives you.
 
@@ -3699,7 +3699,7 @@ passed `segments < 4`.
 hard-clipped mid-glyph, so the caller must shorten the string first — and the
 only handle the caller has is a character count.**
 
-**What the design asks for.** Puffin's session rows ellipsize at the column
+**What the design asks for.** the reference app's session rows ellipsize at the column
 edge: `stickers broke — concluded, D113637…`. Whatever the title, the ellipsis
 lands at the same x.
 
@@ -3714,7 +3714,7 @@ size_t titleChars = static_cast<size_t>((rowTitleW - kRowTitlePad) / 6.1f);
 
 `6.1` is Roboto's mean lowercase advance at 12.5px. It is not wrong so much as
 it is a constant that silently encodes a font AND a size. Changing the row title
-to the Puffin-measured 16.5px clipped four titles a word early, with nothing to
+to the reference app-measured 16.5px clipped four titles a word early, with nothing to
 say why — the budget shrank because the divisor did not grow.
 
 **Why the obvious escapes do not work.**
@@ -3850,7 +3850,7 @@ The text below is the record as filed.
 #### As filed — The focus ring paints at rest: there is no `:focus-visible`, and `FocusSource` cannot be used to build one
 
 **What was wanted.** An app that opens looking like an app that has not been
-touched. Puffin's sidebar at launch has a selection fill on the current view and
+touched. The reference app's sidebar at launch has a selection fill on the current view and
 nothing else; hanabi's had a 1px accent-blue rectangle around the same row,
 present in every screenshot the harness took, before any input at all.
 
@@ -3968,7 +3968,7 @@ the Right case, where the inset has no reader-facing purpose.
 
 ### #87 — A box cannot be sized to its own text AND capped: `Dim::Text` measures unwrapped, and `max_width` clamps nothing but itself
 
-**What was wanted.** Puffin's user turn, verbatim from
+**What was wanted.** the reference app's user turn, verbatim from
 `Sources/Views/TranscriptView.swift`:
 
 ```swift
@@ -4027,7 +4027,7 @@ worked: the box is the right size and the content is simply wrong.
 - **`children()` on the bubble alone** hugs the text, but the text still has no
   cap, so a long message runs off the pane. That is the 818px measurement.
 - **`percent()` on the bubble** caps it, but every bubble is then the same
-  width. That is precisely the shape Puffin does *not* have — the assistant
+  width. That is precisely the shape the reference app does *not* have — the assistant
   side is full-width and the user side is not, and the difference is what makes
   a transcript read as a conversation.
 - **`Dim::Text` plus `max_width`** is the API that ought to be the answer and is
@@ -4111,7 +4111,7 @@ div(ctx, mk(row.ent(), 2),
         ...
 ```
 
-and its comment did the arithmetic out loud: *"Puffin puts the label ink at
+and its comment did the arithmetic out loud: *"the reference app puts the label ink at
 x=37: kSbInset 9 + icon 16 + a 12px pad on the label = 37."*
 
 **What happens.** The text lands at x=31 — the div's own left edge plus the
@@ -4147,7 +4147,7 @@ becomes a widget that exists only to be empty.
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The mechanism is still true, but the entry's statement that with_margin is no escape is contradicted by current source and by #109.
 
-**Hanabi reference.** `src/ecs/sidebar_chrome_unit.cpp` (`spacer_x(ctx, row.ent(), 7, kViewLabelGap)`) — smart-view labels still use a spacer rather than label padding for the measured gap. `scripts/check_label_padding.py` (`with_padding() on an element that has a label and no child`) — current audit tooling detects new label-padding no-ops. Tests: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`Margin moves the`) — guards the later margin-based correction to the same family of bug. Proof-patch decision: `vendor_patches/README.md` rejects #85/#277 because the 5px contract is duplicated across plain, wrapped, styled, ellipsis, immediate, batched, and text-input paths; honoring padding would move nine live labels.
+**Hanabi reference.** `src/ecs/sidebar_chrome_unit.cpp` (`spacer_x(ctx, row.ent(), 7, kViewLabelGap)`) — smart-view labels still use a spacer rather than label padding for the measured gap. `scripts/check_label_padding.py` (`with_padding() on an element that has a label and no child`) — current audit tooling detects new label-padding no-ops. Tests: `tests/ui/row_title_starts_where_reference_starts.e2e` (`Margin moves the`) — guards the later margin-based correction to the same family of bug. Proof-patch decision: `vendor_patches/README.md` rejects #85/#277 because the 5px contract is duplicated across plain, wrapped, styled, ellipsis, immediate, batched, and text-input paths; honoring padding would move nine live labels.
 
 
 **Minimal upstream fix.** Either honour `Padding` in `position_text_ex` — the
@@ -4175,8 +4175,8 @@ layout knows either number, so the offset is a constant in app code:
 static constexpr float kAvatarTop = 6.0f;  // BubbleAvatar .padding(.top, 6)
 ```
 
-Puffin has exactly the same constant, `.padding(.top, 6)`, for exactly the same
-reason — SwiftUI *has* `.firstTextBaseline` and Puffin did not reach for it,
+the reference app has exactly the same constant, `.padding(.top, 6)`, for exactly the same
+reason — SwiftUI *has* `.firstTextBaseline` and the reference app did not reach for it,
 because the avatar is a `Circle` with no baseline to align to. So this is not a
 gap where afterhours is behind a peer; it is a gap where **both** toolkits push
 the same fudge into the app, and afterhours could not offer the alternative even
@@ -4217,7 +4217,7 @@ CLASS: FOOTGUN
 ### #86 — A capture cannot say where anything landed: the screenshot path emits pixels and nothing else, so every geometric fact about a frame is bisected back out of the PNG
 
 **What was wanted.** A list of rectangles, in the parity capture's own
-coordinates, naming the surfaces where hanabi and Puffin draw structurally
+coordinates, naming the surfaces where hanabi and the reference app draw structurally
 different things — the transcript viewport, the status strip, the composer box.
 Each one has to be drawn tightly around a real element: too small and it leaks
 difference into the score, too large and it swallows signal that could have been
@@ -4239,7 +4239,7 @@ another app), and for hanabi, where it is not.
 Three costs, all paid this session. Each rectangle took a scripted row-scan and
 a judgement call about where to cut. The scan found the boundary in hanabi's
 capture and NOT in the source, so the first version of the transcript rectangle
-ran to y=855 and quietly ate Puffin's full-width composer rule at y=850 — caught
+ran to y=855 and quietly ate the reference app's full-width composer rule at y=850 — caught
 by re-reading the profile, not by anything the tool said. And because the
 numbers are transcribed pixels rather than derived ones, they are stale the
 moment a layout constant moves, with nothing to notice.
@@ -4297,7 +4297,7 @@ frames. This entry is the fuller statement of the same thing.)*
 
 
 
-**Hanabi reference.** `scripts/check_label_padding.py` (`afterhours_gaps.md #85, #91 and #109`) — current audit tooling treats #91 as part of the active label-padding family. `src/ecs/sidebar_system.h` (`private 5px text margin and ignores the element's padding entirely`) — current row-title source documents the label-as-non-child mechanism. Tests: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`afterhours_gaps.md #85, #91`) — pins the corrected title placement for the same label-layout family.
+**Hanabi reference.** `scripts/check_label_padding.py` (`afterhours_gaps.md #85, #91 and #109`) — current audit tooling treats #91 as part of the active label-padding family. `src/ecs/sidebar_system.h` (`private 5px text margin and ignores the element's padding entirely`) — current row-title source documents the label-as-non-child mechanism. Tests: `tests/ui/row_title_starts_where_reference_starts.e2e` (`afterhours_gaps.md #85, #91`) — pins the corrected title placement for the same label-layout family.
 
 ---
 
@@ -4307,7 +4307,7 @@ Filed deliberately as a negative result, because two of the three things this
 theme set out to probe turned out to be things afterhours does correctly, and a
 gaps file that only records failures overstates the case.
 
-**What was wanted.** Puffin pushes the user turn to the right edge with
+**What was wanted.** the reference app pushes the user turn to the right edge with
 `Spacer(minLength: 60)` — a real sibling view that eats the slack. The question
 was whether hanabi would have to build the same thing.
 
@@ -4395,7 +4395,7 @@ CLASS: FOOTGUN
 
 ---
 
-**What was wanted.** Puffin's composer strip, which is four text runs and a
+**What was wanted.** the reference app's composer strip, which is four text runs and a
 pill: `Opus 5` then `(high)` butted onto it, a meter, `0%`, and a capsule
 carrying a 9pt icon 3pt before its label inside 6pt of padding
 (`ChatView.StripMetrics`, `ToggleChip`). Three ordinary asks — size a
@@ -4429,10 +4429,10 @@ pixels in from its own box.
 - **A wrapper div holding an icon div and a label button** lays out correctly
   and gives up the hit target: the capsule's border, its padding and the icon
   all stop being clickable, so the pill answers to a click on its words only.
-  Puffin's whole capsule is the button.
+  the reference app's whole capsule is the button.
 - **Putting the icon at the RIGHT of the label** does work, because the free
   space in a label's box is all at the trailing end. It is also not the design;
-  the icon leads in all three of Puffin's pills.
+  the icon leads in all three of the reference app's pills.
 - **`with_alignment(Center)`** does not help — it centres inside the same
   hard-coded margin, so it moves both edges and buys no inset on either.
 
@@ -4584,7 +4584,7 @@ partial coverage on hanabi's ring.
 
 **What was wanted.** A sidebar row's star: a hover affordance that floats over
 the trailing end of the row's title, anchored to the row's right edge, taking
-no width from the title. Puffin's row reserves nothing for it — its trailing
+no width from the title. The reference app's row reserves nothing for it — its trailing
 items are all conditional and it has no star at all — and hanabi's version was
 costing every one of twenty titles a permanent 18px whether or not a star was
 ever drawn.
@@ -4678,7 +4678,7 @@ than beside it, so it paints over whatever is there. hanabi's sidebar draws a
 600px of a (23,23,35) rule replaced by an 8px (100,100,112) stripe. Measured
 against the frozen reference the moment the list became long enough to scroll:
 the list region went 14.24% -> 17.25% structural, 2.8 of those 3 points being
-the stripe alone. Puffin's frame has no bar in it at all.
+the stripe alone. The reference app's frame has no bar in it at all.
 
 **Why the obvious escapes do not work.**
 
@@ -4713,7 +4713,7 @@ fade the component has nowhere to keep, so hanabi would have to hold a
 per-scroll-view clock of its own beside every panel.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`has no auto-hide mode, only a show_scrollbar bool`) — documents the overlay-scroller limitation at the current sidebar scroll panel. `src/ecs/sidebar_unit.cpp` (`scroll.ent().get<afterhours::ui::HasScrollView>().show_scrollbar =`) — drives the afterhours scrollbar boolean from the app's current/previous subtree hover state. Tests: `tests/ui/sidebar_scroll_keeps_row_text.e2e` (`expect_text "PSC daily post generator"`) — pins row visibility after sidebar scrolling under the current scrollbar/list implementation.
+**Hanabi reference.** `src/ecs/sidebar_system.h` (`has no auto-hide mode, only a show_scrollbar bool`) — documents the overlay-scroller limitation at the current sidebar scroll panel. `src/ecs/sidebar_unit.cpp` (`scroll.ent().get<afterhours::ui::HasScrollView>().show_scrollbar =`) — drives the afterhours scrollbar boolean from the app's current/previous subtree hover state. Tests: `tests/ui/sidebar_scroll_keeps_row_text.e2e` (`expect_text "Daily notes post generator"`) — pins row visibility after sidebar scrolling under the current scrollbar/list implementation.
 
 
 **Minimal upstream fix.** Replace the bool with a three-state enum —
@@ -4742,7 +4742,7 @@ colours.
 
 **What happens.** Nothing under `tests/` can include `tab_bar_system.h`,
 because it includes `vendor/afterhours/src/plugins/clipboard.h` for the tab
-context menu's "Copy Navi URL", and that plugin does not compile on its own.
+context menu's "Copy Web URL", and that plugin does not compile on its own.
 It is `#pragma once`, `<string>`, `<string_view>`, and then a three-way
 `#ifdef` whose backend arms call symbols it never declares or includes:
 
@@ -4822,7 +4822,7 @@ CLASS: WORKAROUND
 Written down because the evidence in front of you points the other way, and
 acting on it costs every call site something.
 
-Puffin draws a pinned tab's pushpin as `mutedText` at `.opacity(0.7)`
+the reference app draws a pinned tab's pushpin as `mutedText` at `.opacity(0.7)`
 (`TabStrip.swift:506`), so hanabi's wants an alpha too. The nearest thing to
 guidance in hanabi's own tree is `src/ui/icons.h`, where the atlas blit is
 wrapped in a manual pipeline dance:
@@ -4871,7 +4871,7 @@ CLASS: NOT A GAP
 
 ### #97 — An absolute child cannot be sized against what it overlays: `percent()` is refused outright, so every overlay is handed a literal pixel width
 
-**What was wanted.** Puffin's per-message Copy affordance, verbatim from
+**What was wanted.** the reference app's per-message Copy affordance, verbatim from
 `Sources/Views/TranscriptView.swift`:
 
 ```swift
@@ -4951,7 +4951,7 @@ CLASS: WORKAROUND
 ### #100 — The renderer's private 5px text margin is in DEVICE pixels, so every label slides toward its leading edge as `ui_scale` rises
 
 **What was wanted.** To render hanabi's UI at 2x and reduce it to 1x, so that
-its glyphs and Puffin's are sampled the same way and the parity metric's
+its glyphs and the reference app's are sampled the same way and the parity metric's
 8–12% text floor becomes measurable. `theme.ui_scale = 2.0` in Adaptive mode is
 the supported way to ask for that: it multiplies every `pixels()` value in the
 tree, explicit font sizes included, so a 2360x1898 render at scale 2 is the
@@ -5035,7 +5035,7 @@ CLASS: WORKAROUND
 
 ### #101 — There is no supersampled capture: `ui_scale` is a LAYOUT zoom, and a zoom is not a supersample
 
-**What was wanted.** hanabi's parity references are Puffin captured at 2x on a
+**What was wanted.** hanabi's parity references are the reference app captured at 2x on a
 retina panel and reduced to 1x. To compare like for like, hanabi's own headless
 capture needs to render the same 1x layout into a 2x buffer and be reduced the
 same way — supersampling, in the ordinary sense: the geometry is unchanged and
@@ -5104,7 +5104,7 @@ parity harness has no like-for-like capture and, per the measurement above,
 cannot get one from this library.
 
 
-**Hanabi reference.** Proof patch or spike, not shipped: `scripts/shoot_hanabi.sh` (`2x CAPTURE (HANABI_SHOOT_2X=1)`) — retains the opt-in zoom-and-downsample experiment while leaving it off by default. `src/main.cpp` (`HANABI_SHOOT_2X=1 scripts/shoot_hanabi.sh`) — documents that HANABI_UI_SCALE is a zoomed capture path, not a true render-scale path. Tests: `tests/ui/ui_scale_is_a_zoom_not_a_bigger_canvas.e2e` (`ui_scale is a ZOOM, not a bigger canvas`) — guards the app's layout handling under ui_scale without claiming it is supersampling. Measurement/gate: `docs/visual-parity/PUFFIN_SPEC.md` (`HANABI_SHOOT_2X=1`) — records that zoom-and-reduce is available but scores worse overall and is not a supersample.
+**Hanabi reference.** Proof patch or spike, not shipped: `scripts/shoot_hanabi.sh` (`2x CAPTURE (HANABI_SHOOT_2X=1)`) — retains the opt-in zoom-and-downsample experiment while leaving it off by default. `src/main.cpp` (`HANABI_SHOOT_2X=1 scripts/shoot_hanabi.sh`) — documents that HANABI_UI_SCALE is a zoomed capture path, not a true render-scale path. Tests: `tests/ui/ui_scale_is_a_zoom_not_a_bigger_canvas.e2e` (`ui_scale is a ZOOM, not a bigger canvas`) — guards the app's layout handling under ui_scale without claiming it is supersampling. Measurement/gate: `docs/visual-parity/REFERENCE_SPEC.md` (`HANABI_SHOOT_2X=1`) — records that zoom-and-reduce is available but scores worse overall and is not a supersample.
 
 
 **Minimal upstream fix.** A `render_scale` on `graphics::Config` (default 1.0)
@@ -5234,7 +5234,7 @@ flat:
 | chip that the advance would have drawn | 47px |
 | the reference's chip | 62px |
 
-So a quarter of that chip's shortfall against Puffin is this, and the rest is
+So a quarter of that chip's shortfall against the reference app is this, and the rest is
 the face. The same 5px is missing from every other box in the app that hugs a
 string, and nobody would find it by looking: a box that is 5px tighter than its
 text still contains its text, because the missing width is bearing and
@@ -5364,7 +5364,7 @@ CLASS: TEDIOUS
 
 ### #105 — A text field's PLACEHOLDER colour is not a property of the field: it is whatever `ctx.theme.font_muted` holds when the field is built
 
-**What was wanted.** hanabi's composer hint in Puffin's colour. Puffin draws
+**What was wanted.** hanabi's composer hint in the reference app's colour. The reference app draws
 "Message the assistant… (↵)" in `mutedText` (140,140,166); hanabi drew "Message
 hanabi…" at (94,94,106) measured off the two frames, the largest single colour
 gap left in the composer band.
@@ -5573,7 +5573,7 @@ half cannot be applied: the fractional margins that would give the fill its
 real height are also the rows' pitch, so **six rows drift** and the region
 loses half a point.
 
-Puffin has the separation as a first-class thing.
+the reference app has the separation as a first-class thing.
 `SessionRowView`/`SmartViewSidebar` end with
 `.hoverHighlight(inset: 4, vertical: 0, cornerRadius: 5, ...)` — a background
 modifier with its OWN inset, independent of the `EdgeInsets` above it. Two
@@ -5604,7 +5604,7 @@ squarer than the reference's at every corner and nothing in the app can say so.
 
 **Minimal upstream fix.** A `with_background_inset(Padding)` on
 `ComponentConfig`, applied to the background rect only, before roundness is
-resolved. It is Puffin's `inset:` parameter, it changes nothing for anyone who
+resolved. It is the reference app's `inset:` parameter, it changes nothing for anyone who
 does not set it, and it makes the corner radius mean a radius on the shape the
 designer drew rather than on the box the layout happened to produce.
 
@@ -5613,7 +5613,7 @@ CLASS: MISSING
 ### #108 — An icon's stroke weight is baked into the atlas at generation time, so a sprite cannot be drawn lighter without changing it for every consumer
 
 **What was wanted.** The six smart-view icons matching the reference's, which
-draws them as SF Symbols at `Font.message`. Same drawings — Puffin names them
+draws them as SF Symbols at `Font.message`. Same drawings — the reference app names them
 in `SmartViewSidebar.systemImage` and hanabi now blits the Lucide icons of the
 same shape — and the bounding boxes agree to a pixel.
 
@@ -5690,7 +5690,7 @@ the second instance was fixable in one line and was not fixed for six rounds.
 .with_padding(Padding{.left = pixels(kRowTitlePad)})   // does nothing
 ```
 
-with, six lines up, the arithmetic out loud: *"Puffin puts the glyph's centre at
+with, six lines up, the arithmetic out loud: *"the reference app puts the glyph's centre at
 x=15.5 and the title's first ink at x=28, so the slot is 13 wide from kSbInset
 and the title carries a 6px left pad."* 9 + 13 + 6 = 28 and 28 is right.
 
@@ -5773,7 +5773,7 @@ element's own label is the thing meant to move — `tab_label`, `md_table_cell`,
 They are listed so the tenth round starts from the right hypothesis.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`static constexpr float kRowTitleLead = 1.0f`) — current source encodes the one-pixel title lead that fixes the row-title position. `src/ecs/sidebar_system.h` (`with_margin(Margin{.left = pixels(kRowTitleLead)})`) — applies the margin-based correction that #85's escape list had ruled out. Tests: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`assert_all_ui row_title x=23`) — pins the source margin correction and row glyph column separation. Measurement/gate: `tests/ui/row_title_starts_where_puffin_starts.e2e` (`list 13.56% -> 11.82% structural`) — records the measured impact of the one-pixel row-title correction.
+**Hanabi reference.** `src/ecs/sidebar_system.h` (`static constexpr float kRowTitleLead = 1.0f`) — current source encodes the one-pixel title lead that fixes the row-title position. `src/ecs/sidebar_system.h` (`with_margin(Margin{.left = pixels(kRowTitleLead)})`) — applies the margin-based correction that #85's escape list had ruled out. Tests: `tests/ui/row_title_starts_where_reference_starts.e2e` (`assert_all_ui row_title x=23`) — pins the source margin correction and row glyph column separation. Measurement/gate: `tests/ui/row_title_starts_where_reference_starts.e2e` (`list 13.56% -> 11.82% structural`) — records the measured impact of the one-pixel row-title correction.
 
 
 **Minimal upstream fix.** #85 offers two and prefers the warning; after a
@@ -5848,7 +5848,7 @@ it is float precision at the fan's extreme vertex.
   problem entirely: both are about the computed SIZE of non-pixel dimensions,
   and this is a pixel-dimensioned widget at a fractional POSITION.
 - **Make the band an even height so the halves come out whole** — the band's
-  height is the footer's 28px minus its 1px rule, which is Puffin's own
+  height is the footer's 28px minus its 1px rule, which is the reference app's own
   `FooterMetrics.height`. Changing it to make one child's centring divide
   evenly is letting a 6px dot set the height of a piece of chrome.
 - **Draw it in `on_draw_fg` instead** — `CustomDrawFn` is handed the widget's
@@ -5892,12 +5892,12 @@ CLASS: SURPRISING
 
 ### #111 — A widget's hover highlight IS its hit rectangle, so a big target with a small chip needs the whole hover fill re-implemented
 
-**What was wanted.** Puffin's sidebar footer buttons. Each is an
+**What was wanted.** the reference app's sidebar footer buttons. Each is an
 `Image(systemName:).frame(width: 24, height: 28).contentShape(Rectangle())` —
 a hit target the full height of the footer band — carrying
 `.hoverHighlight(inset: 2, vertical: 2, cornerRadius: 4)`, which draws its
 chip 2px inside that on both axes. So the target is 24x28 and the chip is
-20x24, and Puffin's source says in as many words why the two differ:
+20x24, and the reference app's source says in as many words why the two differ:
 *"Icon-sized, not a row: `hoverHighlight`'s own `maxWidth: .infinity` is built
 for a list row, and applied here it would stretch this button to fill the rest
 of the footer."*
@@ -5970,8 +5970,8 @@ accessible name/role so VoiceOver can read an icon button -- is still absent
 
 #### As filed — There is no tooltip and no accessible name, so an icon-only button is unlabelled in every sense
 
-**What was wanted.** Puffin's four footer elements, each of which carries a
-`.help()`: the version label ("About Puffin"), `info.circle` (the same),
+**What was wanted.** the reference app's four footer elements, each of which carries a
+`.help()`: the version label ("About the reference app"), `info.circle` (the same),
 `ant` (`BugReport.buttonHint`) and `gearshape` ("Settings"). Two of them also
 carry an explicit `.accessibilityLabel`.
 
@@ -5986,7 +5986,7 @@ magnifier has no way to find out what it does, and nothing else in the frame
 says.
 
 This is not a parity nicety. Three unlabelled glyphs are the entire right half
-of this band, and hanabi's two are `plus` and `search` against Puffin's
+of this band, and hanabi's two are `plus` and `search` against the reference app's
 `info.circle` and `ant` — the pair that is a deliberate product divergence
 (REFERENCE.md). The divergence is defensible precisely because hanabi's two do
 something a reader wants; a control nobody can name does not.
@@ -5994,7 +5994,7 @@ something a reader wants; a control nobody can name does not.
 **Why the obvious escapes do not work.**
 
 - **Put the word in the button** — a 24px slot in a 280px column holding three
-  of them. That is the layout Puffin's own comment records this footer moving
+  of them. That is the layout the reference app's own comment records this footer moving
   AWAY from.
 - **Build one out of a hover-triggered absolute div** — possible, and it is a
   hover-delay timer, a z-order above every sibling (#93's trailing-edge
@@ -8248,7 +8248,7 @@ window's, so that the mistake is at least documented where it is made.
 
 # Session 2026-08-26 — text editing in the composer
 
-Gabe, testing the build: no Shift+Enter for a newline, Alt+Backspace does
+the owner, testing the build: no Shift+Enter for a newline, Alt+Backspace does
 nothing ("i thought we added these already?"), no Cmd+A. The first and third
 were true. The second had never landed, and #255 is why nobody noticed.
 
@@ -9424,7 +9424,7 @@ so a caller's `with_transparent_bg()` is overwritten. `text_input` honours it.
 
 Measured on hanabi's composer: the field interior went from the window colour
 (23,23,35) to a (57,57,68) fill inside an outlined wrap whose own comment
-spends a paragraph on getting Puffin's look right — "Puffin's input interior is
+spends a paragraph on getting the reference app's look right — "the reference app's input interior is
 the window colour and only the 1px border says where the field is". The change
 is not subtle and it is not configurable.
 
@@ -9669,7 +9669,7 @@ Found while bounding the transcript minimap's cost after `feat/event-model`
 landed. All three are the same shape from different sides: **the library's unit
 of "a thing on screen" is an Entity, and there is no cheaper unit** — so an app
 drawing a 2px dot pays what an app drawing a button pays, and the only defence
-is to draw fewer of them. Measured on `gabeochoa-mac-GRQ7Y259H4`, 1180x949,
+is to draw fewer of them. Measured on `the laptop`, 1180x949,
 against a 3,672-message transcript.
 
 ## #325 `with_debug_name` takes a `std::string`, so an INDEXED element costs a heap allocation per frame
@@ -9813,7 +9813,7 @@ this block is a consequence of.
 **What was wanted.** Two transcripts side by side, each with its own scroll
 position, its own keyboard focus, its own find bar, and its own handle for a
 test driver. In a toolkit with a notion of a view (an `NSView`, a Flutter
-`Navigator`, an ImGui window) that is a container type: you make two, and
+`navigator`, an ImGui window) that is a container type: you make two, and
 everything scoped to a view is scoped twice by construction.
 
 **What happens.** There is no such container. A "pane" in afterhours is a
@@ -10132,7 +10132,7 @@ entirely rather than assigning it to a group.
 like a scoping mechanism. They are not: their only use is in
 `UpdateVisualFocus` (`systems.h:608-621`), which climbs from the focused entity
 through `InFocusCluster` parents to find a `FocusClusterRoot` and draws the
-RING on that ancestor. Navigation never consults either component. A cluster
+RING on that ancestor. navigation never consults either component. A cluster
 changes where the ring is painted and nothing about where Tab goes.
 
 **The workaround, and its cost.** None, and this is the one thing in the split
@@ -10694,7 +10694,7 @@ CLASS: NOT A GAP (app-side)
 
 **Measured.** `HANABI_PROF=1 HANABI_SOAK=600`, 1180x949, the 480-message
 `rbig` fixture (40 messages loaded — `LoaderSystem::kMessagesWindow`), CPU
-time, gabeochoa-mac. Two `hanabi::prof::Scope`s were added for this and they
+time, example-mac. Two `hanabi::prof::Scope`s were added for this and they
 ship (`find.collect`, `find.paint`) — the find path was invisible to the
 profiler, which is part of why a doubling of the frame went unnoticed:
 
@@ -10765,7 +10765,7 @@ count law.
 ### #367 — PERF (ours, FIXED HERE): opening Cmd+Shift+F parsed the entire disk cache on the UI thread — 370 ms at a 2000-thread cache
 
 **Measured.** `tools/bench_search_index.cpp` (new), 2000 threads x 40
-messages = 19 MB of cache, `CLOCK_THREAD_CPUTIME_ID`, gabeochoa-mac:
+messages = 19 MB of cache, `CLOCK_THREAD_CPUTIME_ID`, example-mac:
 
 ```
                           before                     after
@@ -11452,7 +11452,7 @@ CLASS: FIXED
 
 **Exact mechanism.** Mach-O carries an `LC_CODE_SIGNATURE` command (`usr/include/mach-o/loader.h:318,1248`), but the linker signs only the executable it emits. Before packaging, `codesign -dv` said `Identifier=hanabi.exe`, `Info.plist=not bound`, `Sealed Resources=none`; `codesign --verify --deep --strict Hanabi.app` failed: `code has no resources but signature indicates they must be present`.
 
-**Measured result.** The rebuilt bundle reports `Identifier=io.github.gabeochoa.hanabi`, `Signature=adhoc`, `TeamIdentifier=not set`, and `Sealed Resources version=2 ... files=11`. Strict deep verification takes **0.24 s** on Aspen. This proves local integrity only.
+**Measured result.** The rebuilt bundle reports `Identifier=io.github.gabeochoa.hanabi`, `Signature=adhoc`, `TeamIdentifier=not set`, and `Sealed Resources version=2 ... files=11`. Strict deep verification takes **0.24 s** on the laptop. This proves local integrity only.
 
 **Rejected approaches.** Preserving the linker's signature fails after `install_name_tool`. `codesign --deep` alone before rewriting libraries seals bytes that are then changed. Describing ad-hoc signing as trusted, Developer ID, or notarized would be false.
 
@@ -12855,7 +12855,7 @@ CLASS: TEDIOUS / APP WORKAROUND
 
 ### #570 — A fontstash size is not a native point size
 
-At 13, fontstash reports a 13.0 logical-pixel line for every face. CoreText reports 15.234 for Roboto, 16.120 for Atkinson Hyperlegible, 15.514 for SF Pro Text, and 16.750 for Optimistic. The role values were right; the face-specific point conversion was missing.
+At 13, fontstash reports a 13.0 logical-pixel line for every face. CoreText reports 15.234 for Roboto, 16.120 for Atkinson Hyperlegible, 15.514 for SF Pro Text, and 16.750 for the proprietary face. The role values were right; the face-specific point conversion was missing.
 
 **Hanabi reference.** `src/ui/theme.h::type::set_point_scale` converts the point tokens without scaling layout geometry. `src/ui/font_system.cpp::apply` supplies the selected face's ratio. Measurements: `docs/font-system-audit.md`.
 
@@ -13478,7 +13478,7 @@ commands now outlive the target. Reverting it would restore the leak and hide
 this again.
 
 **Differential.** Seven scripted UI tests, exactly the seven in `tests/ui`
-containing a `resize` command, on boulder-KF74T3NW36: 7/7 pass at pin
+containing a `resize` command, on the shared Mac: 7/7 pass at pin
 `fc4d625`, 7/7 abort (rc=134) at pin `9ff9079`. Thirty-two other scripts use
 the same small window geometries and pass, and deleting only the `resize` line
 from a failing script makes it pass, so it is the resize and not the geometry.
@@ -14502,7 +14502,7 @@ CLASS: UI / WRONG
 
 **Ask.** A `with_line_height(Size)` (or a leading multiple) honoured by the label wrap paths, so a multi-line label's rows advance by the configured height instead of the face's "Ag" measure. The `text_area` field already exists; the label paths would read the same value.
 
-**Second cost: the room must go BETWEEN lines (iss-riry, 2026-10-07).** The reference's follow-ups (D123401188-D123401190) put the extra room between the lines of a message, never above the first, so a one-line bubble keeps its 100% height. A taller label box cannot say that either: the wrap paths centre the packed block in the box, so a taller box only moves the gap above and below the text. **Workaround:** a spaced block that wraps is drawn as a host over one label per wrapped line (`main_pane_system.h` `render_spaced_lines`, `spaced_host_cfg`), each `line_pitch()` tall with `line_gap()` between, and hard-broken lines of one paragraph get the same gap as a spacer; selection, find bands and link rects read the host's text through a `find_highlight::Leading` that knows where the lines went. Pinned by `tests/ui/line_spacing_opens_room_between_lines.e2e` and `tests/ui/find_paints_a_wrapped_match_with_line_spacing.e2e`; the measure probe reports 0 drifts at 170%. The ask above would retire all of it: with a per-label line advance plus "advance between lines only", the paragraph would be one label again.
+**Second cost: the room must go BETWEEN lines (iss-xxxx, 2026-10-07).** The reference's follow-ups (D123456789-D123456789) put the extra room between the lines of a message, never above the first, so a one-line bubble keeps its 100% height. A taller label box cannot say that either: the wrap paths centre the packed block in the box, so a taller box only moves the gap above and below the text. **Workaround:** a spaced block that wraps is drawn as a host over one label per wrapped line (`main_pane_system.h` `render_spaced_lines`, `spaced_host_cfg`), each `line_pitch()` tall with `line_gap()` between, and hard-broken lines of one paragraph get the same gap as a spacer; selection, find bands and link rects read the host's text through a `find_highlight::Leading` that knows where the lines went. Pinned by `tests/ui/line_spacing_opens_room_between_lines.e2e` and `tests/ui/find_paints_a_wrapped_match_with_line_spacing.e2e`; the measure probe reports 0 drifts at 170%. The ask above would retire all of it: with a per-label line advance plus "advance between lines only", the paragraph would be one label again.
 
 **Closed upstream (re-read 2026-10-16 at the 65d5292 pin, confirmed at d1d7f0e).** Upstream `4502f9f` ("ui: with_line_height pins label row height", 2026-10-04, inside 65d5292) makes `with_line_height(Size)` set `HasLabel::line_height` as well as the text-area field (`component_config.h` :439-442), and both wrapped-label paths advance by it instead of the "Ag" measure (`rendering.h`, `line_height_px` threaded through the plain and styled draws). Hanabi's line-spacing port still does its own row pitch (one label per line), which is now a choice, not a necessity; moving the prose onto `with_line_height` is a follow-up, not part of the closure.
 
@@ -14588,7 +14588,7 @@ CLASS: TESTING / MISSING
 
 **What happens.** A script line `mouse_down` (or `click`, `mouse_move`, ... without x y) does not fail at its line. `std::stof("")` throws `std::invalid_argument`, nothing in the handler chain catches it, and the process dies with `libc++abi: terminating due to uncaught exception of type std::invalid_argument: stof: no conversion` (exit 134). The log has no script name and no line number; the run's earlier output looks healthy. In a directory run every later script is lost too.
 
-**How Hanabi hit it.** Writing the markup sheet's drag fixture (iss-cimg) with `mouse_move X Y` then bare `mouse_down` / `mouse_up`. The run aborted before any assertion. A backtrace (terminate handler + `backtrace_symbols_fd`) put the throw in `HandleMouseDownCommand::for_each_with`.
+**How Hanabi hit it.** Writing the markup sheet's drag fixture (iss-xxxx) with `mouse_move X Y` then bare `mouse_down` / `mouse_up`. The run aborted before any assertion. A backtrace (terminate handler + `backtrace_symbols_fd`) put the throw in `HandleMouseDownCommand::for_each_with`.
 
 **Why an app-side guard did not work at first, and the second footgun inside this one.** A Hanabi pre-handler that refuses a coordinate command without numbers, registered FIRST, never saw the command: a command dispatched this frame lives in the entity system's pending array until something merges it, and in Hanabi's chain the first merge is `LatencyInputEventSystem::once()` (`EntityHelper::merge_entity_arrays()`). Every system registered before that merge runs over last frame's entities, so "registered ahead of the library's handlers" is not the same as "sees the command ahead of them". The guard works registered AFTER the merging system.
 
@@ -14606,9 +14606,9 @@ CLASS: TESTING / FOOTGUN
 
 **Class:** UI / MISSING (`plugins/ui/line_chart.h`: `ChartSeries` holds `charts::Point` -- numeric x and y -- and the plot is a numeric x extent with solid `draw_line_ex` segments; its `on_draw_fg` lambda captures the whole series vector and the options by value, so every frame copies them through each `ComponentConfig` clone; the backends' drawing helpers have `draw_line_ex` and `draw_triangle` but no dash pattern or polyline stroke; vendor at the 2026-10-07 pin).
 
-**What the reference draws.** A ```chart fence (the web app's chart block, the reference's ChartBlockView, wired into chat by D123317236) is a bar or line chart over CATEGORY labels ("Mon", "Tue", or numbers printed as labels), up to 8 series and 200 points; bars sit side by side in a band per label; lines after the first are dashed with a per-series pattern ([2(i+2), 3]) and alternate series mark their points with squares, so colour never carries a series alone; at most eight axis labels, measured and slid so none overlap.
+**What the reference draws.** A ```chart fence (the web app's chart block, the reference's ChartBlockView, wired into chat by D123456789) is a bar or line chart over CATEGORY labels ("Mon", "Tue", or numbers printed as labels), up to 8 series and 200 points; bars sit side by side in a band per label; lines after the first are dashed with a per-series pattern ([2(i+2), 3]) and alternate series mark their points with squares, so colour never carries a series alone; at most eight axis labels, measured and slid so none overlap.
 
-**How Hanabi hit it.** iss-exwb. `line_chart` cannot draw bars at all, has no categorical axis (its x is a number placed proportionally), and its lines are solid; using it would have meant a second chart that looks and lays out unlike the reference and allocates per frame.
+**How Hanabi hit it.** iss-xxxx. `line_chart` cannot draw bars at all, has no categorical axis (its x is a number placed proportionally), and its lines are solid; using it would have meant a second chart that looks and lays out unlike the reference and allocates per frame.
 
 **Workaround.** `src/ui/chart_spec.h` (parse and layout, a port of the reference's ChartSpec / ChartSpecLayout, unit-tested in `tests/unit/test_chart_spec.cpp`) and `main_pane_system.h` `draw_chart_plot` draw the plot from primitives in one `on_draw_fg` that captures a shared pointer to the parsed entry and a float (24 bytes): `draw_rectangle` bars, `draw_line_ex` segments, `draw_circle_v` / square point marks, and `draw_dashed`, an app-side dash walker that carries the on/off phase across a polyline's joints.
 
@@ -14630,7 +14630,7 @@ CLASS: UI / MISSING
 
 **What happens.** Up to 60b0b92 `apply_label` passed `config.label` by reference to both calls, and `HasLabel::set_label(const std::string&)` copy-assigns into the label's existing capacity, so a label that did not change allocated nothing. Since 79c87ec both arguments are temporaries built by `pseudo_localize`, which copies the text even when the mode is `None`: the argument to `addComponentIfMissing` is built (and thrown away) on every frame although the component already exists, and the argument to `set_label` is built and then copied from. libc++ keeps 22 characters inline, so every label of 23 characters or more pays two `operator new` calls per frame, and so does every tooltip (`pseudo_localize(config.tooltip_text, pseudo)` on the same path).
 
-**Cost as a number.** Hanabi's allocation gate, 600 frames per arm, buckets of 200, mock catalog, headless; old pin 60b0b92 against 65d5292 with the same app source (Aspen, 2026-10-09/10; the 65d5292 column is the same at 2c165a5, dacdc21 and eca02b2):
+**Cost as a number.** Hanabi's allocation gate, 600 frames per arm, buckets of 200, mock catalog, headless; old pin 60b0b92 against 65d5292 with the same app source (the laptop, 2026-10-09/10; the 65d5292 column is the same at 2c165a5, dacdc21 and eca02b2):
 
 | arm | 60b0b92 | 65d5292 | ceiling | of ceiling | verdict on 65d5292 |
 |---|---:|---:|---:|---:|---|
@@ -14785,7 +14785,7 @@ CLASS: UI / WRONG
 
 **Class:** PLATFORM / MISSING (sokol backend + UI plugin; d1d7f0e)
 
-**What happens.** The reference tears a tab off into its own window and drags tabs between windows (its 0.5.20 and 0.9.0, iss-gqe3). Hanabi cannot start on it. The backend runs `sapp_run()` once with one `sapp_desc` (`backends/sokol/backend.h:910`); every size, DPI and present query is the process-global `sapp_width()` / `sapp_height()` / `sapp_dpi_scale()` (`metal_state.h:27–31`), the fontstash context is one global (`g_fons_ctx`, `metal_state.h:42`), the frame callbacks are one set of globals (`g_init_fn` / `g_frame_fn` / `g_cleanup_fn`, `metal_state.h:33–35`), and sokol_app itself is a single-window library by design. Above it the UI plugin keeps one `UICollectionHolder`, one `FontManager` singleton and one `UIContext` per `SystemManager`, so even with a second Metal layer there is no second tree to lay out into it or a second input stream to feed it.
+**What happens.** The reference tears a tab off into its own window and drags tabs between windows (its 0.5.20 and 0.9.0, iss-xxxx). Hanabi cannot start on it. The backend runs `sapp_run()` once with one `sapp_desc` (`backends/sokol/backend.h:910`); every size, DPI and present query is the process-global `sapp_width()` / `sapp_height()` / `sapp_dpi_scale()` (`metal_state.h:27–31`), the fontstash context is one global (`g_fons_ctx`, `metal_state.h:42`), the frame callbacks are one set of globals (`g_init_fn` / `g_frame_fn` / `g_cleanup_fn`, `metal_state.h:33–35`), and sokol_app itself is a single-window library by design. Above it the UI plugin keeps one `UICollectionHolder`, one `FontManager` singleton and one `UIContext` per `SystemManager`, so even with a second Metal layer there is no second tree to lay out into it or a second input stream to feed it.
 
 **What was wanted.** A second top-level window — its own `NSWindow` + `CAMetalLayer` + drawable size + DPI + input queue — hosting its own UI root, with the app able to move a tab's pane between the two. Everything the window-level globals answer today would need to be per-window.
 
@@ -15250,7 +15250,7 @@ the floor, and it isn't a floor more parallelism goes under.
 
 **Class:** E2E / PERF (cc889090. `core/entity_helper.h:98` hands out one default collection, the UI plugin keeps a single `UIContext`, and fonts, atlases and text caches live in process-wide storage with no reset a host can call. Batch mode in the runner runs several scripts against that one world rather than giving each script its own.)
 
-**What happens.** A batched or fork-adjacent runner is the obvious next step for a suite this size, and it's the one Hanabi rejected. Measured on Aspen, starting the binary at all costs about 22 ms of exec and dynamic linking, 20 ms of Metal device creation alone and roughly 130 ms when twelve processes ask at once, plus fonts and the settle. None of that can be amortised safely today, because a second script in the same process would inherit cached environment reads, settings singletons, entities, glyph atlases and wrap memos, and there's no API that promises to clear them. A suite that's fast because scripts can see each other isn't a suite.
+**What happens.** A batched or fork-adjacent runner is the obvious next step for a suite this size, and it's the one Hanabi rejected. Measured on the laptop, starting the binary at all costs about 22 ms of exec and dynamic linking, 20 ms of Metal device creation alone and roughly 130 ms when twelve processes ask at once, plus fonts and the settle. None of that can be amortised safely today, because a second script in the same process would inherit cached environment reads, settings singletons, entities, glyph atlases and wrap memos, and there's no API that promises to clear them. A suite that's fast because scripts can see each other isn't a suite.
 
 **What was wanted.** A world a host can create and destroy — collection, UI context, fonts and caches scoped to it, or a documented reset that clears all of them — so process reuse is a supported shape rather than a gamble. Keeping the graphics device across worlds is the point; the device isn't the state that leaks.
 
@@ -15416,7 +15416,7 @@ CLASS: INPUT / MISSING
 
 **Hanabi reference.** `src/pinch_bridge.mm` (`install`) is the app's own local `NSEventMaskMagnify` monitor, and it does what the library's doesn't: it queues whole events -- delta, phase, content point, timestamp, Option -- decides inside AppKit's dispatch whether the layout may take one, and consumes only those. `src/ecs/pane_zoom_system.h` drains that queue into the detent in `src/ecs/pane_zoom.h` (`PinchTracker`), where the target is named at the gesture's first movement and held. `src/ecs/pane_zoom_commands.h` gives scripts `pane_pinch x y delta [phase]`, a windowed `native_pinch`, and `native_pinch_gesture x y delta-per-tick ticks` for a gesture shaped like a hand's.
 
-Measured in a real window on Aspen, through the windowed smoke gate: three gestures of twenty-four ticks each, 0.012 a tick every twelve milliseconds, reached the monitor as 75 events on the live window at exactly the content points the script named, stepped into a Multiplex and then its cell and back out, and left three portals in the presented 2200x1520 drawable. Getting an honest gesture took a second pass, and what the first one missed is worth keeping here. AppKit won't construct a magnify event through any public factory -- `otherEventWithType:` raises -- so the synthetic event is a gesture `CGEvent` (type 29) carrying its window, the magnification subtype, amount and phase in fields 51, 110, 113 and 132, found by setting fields and reading back what `eventWithCGEvent:` made of them; none of those numbers is in a header, and naming the window also takes `CGEventSetWindowLocation`, without which AppKit reads every event as the window's top-left corner. The ticks can't go through the window server, either: twenty of them at 0.012 arrive coalesced as one 0.240, an event posted to the process arrives windowless and takes a fallback a trackpad's event never takes, and events a script posts one command at a time landed 350ms apart in the first run, which the 150ms idle gap correctly read as two gestures. So the gesture runs on its own thread and puts each tick on NSApp's queue at a trackpad's cadence, stamped when it was due. That first version stated a whole pinch as one event carrying 0.3 and switched the feature on in its own settings, which is how it stayed green while a person pinching the real trackpad got nothing.
+Measured in a real window on the laptop, through the windowed smoke gate: three gestures of twenty-four ticks each, 0.012 a tick every twelve milliseconds, reached the monitor as 75 events on the live window at exactly the content points the script named, stepped into a Multiplex and then its cell and back out, and left three portals in the presented 2200x1520 drawable. Getting an honest gesture took a second pass, and what the first one missed is worth keeping here. AppKit won't construct a magnify event through any public factory -- `otherEventWithType:` raises -- so the synthetic event is a gesture `CGEvent` (type 29) carrying its window, the magnification subtype, amount and phase in fields 51, 110, 113 and 132, found by setting fields and reading back what `eventWithCGEvent:` made of them; none of those numbers is in a header, and naming the window also takes `CGEventSetWindowLocation`, without which AppKit reads every event as the window's top-left corner. The ticks can't go through the window server, either: twenty of them at 0.012 arrive coalesced as one 0.240, an event posted to the process arrives windowless and takes a fallback a trackpad's event never takes, and events a script posts one command at a time landed 350ms apart in the first run, which the 150ms idle gap correctly read as two gestures. So the gesture runs on its own thread and puts each tick on NSApp's queue at a trackpad's cadence, stamped when it was due. That first version stated a whole pinch as one event carrying 0.3 and switched the feature on in its own settings, which is how it stayed green while a person pinching the real trackpad got nothing.
 
 **Cost of the workaround.** A monitor in the app that the backend should own, plus the harness's own gesture vocabulary and a set of undocumented `CGEvent` field numbers a macOS release could move. The library's monitor is still there and still uninstalled, so the two don't fight today; the first consumer who turns the opt-in on will have both reading the same events, one of them draining a delta this app already consumed.
 

@@ -460,7 +460,7 @@ static bool one_code_point(const std::string& line) {
 static void long_words_split_and_none_is_left_over_wide() {
     const std::vector<std::string> cases = {
         "hi enormouswordthatcannotpossiblyfitinthiscolumn ok",
-        "./scripts/release_batch.sh --ledger=/var/finance/payouts/ledger.csv",
+        "./scripts/release_batch.sh --ledger=/var/finance/harvest/ledger.csv",
         std::string(200, 'x') + " tail",
         "tail " + std::string(200, 'x'),
         "short",

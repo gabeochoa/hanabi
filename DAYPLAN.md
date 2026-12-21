@@ -1,4 +1,4 @@
-# Hanabi day plan (2026-08-02) — ~50 items, executing top-down while Gabe is out
+# Hanabi day plan (2026-08-02) — ~50 items, executing top-down while the owner is out
 
 Rules: gate every commit (build/TLS/test 8/8/perf; test-real for data changes).
 No vendor edits (log gaps). No company names. Mock default. One mutator per file
@@ -50,7 +50,7 @@ No vendor edits (log gaps). No company names. Mock default. One mutator per file
 50 [ ] README/REQUIREMENTS reconcile
 
 
-## VENDOR-PATCH WORKFLOW (new — Gabe OK'd editing the afterhours submodule)
+## VENDOR-PATCH WORKFLOW (new — the owner OK'd editing the afterhours submodule)
 - Prototype fix in vendor/afterhours, PROVE in hanabi, capture as vendor_patches/NN-*.patch + submodule tag, revert to PINNED so main builds. Maintainer applies + bumps pointer.
 - DONE: #25 (rounded-corner degenerate triangle), #22 (styled spans word-wrap).
 - settings_footnote overflow (light-theme agent): RESOLVED — the earlier alignment

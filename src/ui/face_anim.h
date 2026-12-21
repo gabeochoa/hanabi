@@ -1,7 +1,7 @@
 #pragma once
 
 // The Faces library's animations (the reference's FaceAnimation, landed in
-// D123023215, D123162830, D123167028 and D123182666; puffin_gaps.md D51): each
+// D123456789, D123456789, D123456789 and D123456789; reference_gaps.md D51): each
 // is the `values` list of its source SVG's <animate> composed with the file's
 // still paths, so the frames and their timing are the library's own -- copied
 // as numbers from the reference's base64 tables (decoded: per frame, a
@@ -133,7 +133,7 @@ inline Anim anim(Animation a) {
 }
 
 // A calm face (a live run) plays then rests; an urgent one (a row waiting on
-// you) loops end to end at the library's own timing (D123162830, iss-p22h); a
+// you) loops end to end at the library's own timing (D123456789, iss-xxxx); a
 // cycle (thinking dots, a sleeping z) never rests; a once-play is not a loop.
 inline constexpr double kRest = 4.5;
 inline constexpr double kUrgentRest = 0.0;
@@ -153,7 +153,7 @@ inline std::size_t frame_at(const Anim& a, double t, double rest) {
     return a.timeline[step];
 }
 
-// A once-play (the wave a row gives as its run finishes, D123167028): `t`
+// A once-play (the wave a row gives as its run finishes, D123456789): `t`
 // seconds after it started, the frame shown -- the last one held once done.
 inline std::size_t frame_once(const Anim& a, double t) {
     if (t >= a.duration) return a.timeline[a.steps - 1];

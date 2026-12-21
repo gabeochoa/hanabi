@@ -1,5 +1,5 @@
 # A std/Table nested in a Card draws its rows in place of the summary line
-# the card's projection gave it (the reference's D123313992, the iss-nooi
+# the card's projection gave it (the reference's D123456789, the iss-xxxx
 # follow-up): before, only a root table did, and a nested one read
 # "Steps: 2 rows (Step, Took)" with none of its values.
 #

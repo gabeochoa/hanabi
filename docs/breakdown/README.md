@@ -1,6 +1,6 @@
 # Feature breakdowns
 
-Seven documents turning `puffin_gaps.md` into commit-sized work. Each was
+Seven documents turning `reference_gaps.md` into commit-sized work. Each was
 written by a separate agent whose FIRST job was to check hanabi's source before
 planning anything, because the gap doc's claims about our own code proved
 unreliable.

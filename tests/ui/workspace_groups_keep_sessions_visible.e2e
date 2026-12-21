@@ -4,7 +4,7 @@
 # December's carve groups by Space by default, with Personal holding
 # everything unfiled; Folder grouping reads the web app's folders, not a
 # thread's workspace path. So the demo's /work/monetization and
-# /work/subscriptions headings are gone by design, and what this pins is
+# /work/orchards headings are gone by design, and what this pins is
 # the half that still matters: every one of those sessions is an ordinary
 # Personal row a reader can scroll to.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
@@ -13,8 +13,8 @@
 wait_frames 10
 expect_text "PERSONAL (11)"
 expect_no_text "MONETIZATION"
-expect_no_text "SUBSCRIPTIONS"
-# kicker-tick was the monetization row. It's in Personal now, below
+expect_no_text "ORCHARDS"
+# scheduler-tick was the monetization row. It's in Personal now, below
 # Needs you rather than behind a folded workspace heading.
 assert_ui chat_row_id_t9 hidden=false
 mouse_move 140 600

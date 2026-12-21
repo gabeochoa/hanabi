@@ -13,7 +13,7 @@
 # edge. The backdrop is off because the command reads luminance, and a
 # shader behind the strip would make every threshold a coin flip.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t1"],"active_tab":"t6","theme":"dark","background":"off","visual_migration":1,"session_theme":{"t2":"gerudo","t6":"navi","t1":"hyrule"}}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t1"],"active_tab":"t6","theme":"dark","background":"off","visual_migration":1,"session_theme":{"t2":"gerudo","t6":"indigo","t1":"hyrule"}}
 
 require_thread t6
 assert_ui tab_active hidden=false

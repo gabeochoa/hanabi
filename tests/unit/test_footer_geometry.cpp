@@ -71,7 +71,7 @@ int main() {
 
     // 4. A label's box sits 5px left of where its ink is wanted, because
     //    afterhours insets text by a hardcoded 5 on every alignment (gap #84).
-    //    Puffin's footer is `.padding(.horizontal, 10)`, so the version's ink
+    //    The reference app's footer is `.padding(.horizontal, 10)`, so the version's ink
     //    belongs at x=10 and its BOX at 5. hanabi shipped the box at 10 and
     //    the ink at 15 -- five pixels right of the reference's, in a rectangle
     //    `compare.py` declares, so no score could ever have caught it.

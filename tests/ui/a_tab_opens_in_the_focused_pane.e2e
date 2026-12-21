@@ -14,7 +14,7 @@ require_thread t2
 # One pane on t2, with t9 and t1 beside it in the strip.
 assert_ui transcript_scroll hidden=false
 expect_groups "t2,t9,t1" 0 "t2"
-expect_text "Reconcile this cycle's Stars payouts against the ledger"
+expect_text "Reconcile this cycle's orchard harvest against the ledger"
 expect_no_text "Recurring: kick the pending queue every ten minutes."
 
 # Split. t2 moves to a pane of its own on the right and takes the keyboard;
@@ -29,7 +29,7 @@ assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 expect_groups "t9,t1|t2" 1 "t9,t2"
 require_thread t9
 expect_text "Recurring: kick the pending queue every ten minutes."
-expect_text "Reconcile this cycle's Stars payouts against the ledger"
+expect_text "Reconcile this cycle's orchard harvest against the ledger"
 
 # Click t1 in the LEFT strip while the keyboard is in the right pane: the left
 # pane changes to t1 and takes the keyboard; the right pane is still t2.
@@ -37,7 +37,7 @@ click_ui tab_t1
 wait_frames 30
 expect_groups "t9,t1|t2" 0 "t1,t2"
 assert_ui pane_focus_ring x=216 y=20 w=434 h=732
-expect_text "Reconcile this cycle's Stars payouts against the ledger"
+expect_text "Reconcile this cycle's orchard harvest against the ledger"
 
 # The other direction, so this is a rule and not an accident of which pane is
 # which: put the keyboard back in the right pane, click t9 in the left strip,

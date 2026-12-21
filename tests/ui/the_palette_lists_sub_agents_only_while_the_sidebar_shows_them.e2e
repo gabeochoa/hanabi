@@ -1,5 +1,5 @@
 # The command palette leaves sub-agents out by default and lists them while
-# the sidebar's sub-agent mode is on (the reference's D123317198): a search
+# the sidebar's sub-agent mode is on (the reference's D123456789): a search
 # for a sub-agent's title finds nothing, then finds it.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","subagent_sidebar_open":false}

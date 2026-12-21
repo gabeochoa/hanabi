@@ -7,7 +7,7 @@
 # Return picks Copy Deeplink: the app's own scheme with the handler's host,
 # never the web base. Nothing is opened externally by either copy.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_E2E_WINDOWED=1 HANABI_NATIVE_MENU_LOG=1 HANABI_WEB_BASE_URL=https://navi.test/session
+# env: HANABI_E2E_WINDOWED=1 HANABI_NATIVE_MENU_LOG=1 HANABI_WEB_BASE_URL=https://web.example.test/session
 require_thread t2
 wait_frames 10
 native_mode on
@@ -28,7 +28,7 @@ wait_frames 2
 native_key 36
 wait_frames 12
 native_menu_expect closed
-expect_clipboard "https://navi.test/session/t6"
+expect_clipboard "https://web.example.test/session/t6"
 expect_link_opened ""
 native_right_click_text "SKU backfill — my name for it"
 wait_frames 6

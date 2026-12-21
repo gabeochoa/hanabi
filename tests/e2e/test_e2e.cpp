@@ -316,7 +316,7 @@ static void test_smart_view_filters() {
     CHECK(starred == 0);
 
     // The Blocked shelf is exactly the two stopped-and-wants-a-person tags. A
-    // failed run rides with blocked (Puffin's shelf carves the same way) but
+    // failed run rides with blocked (the reference app's shelf carves the same way) but
     // an Attention state alone does not put a row here.
     for (const auto& s : r.value)
         if (in_blocked_view(s))
@@ -367,7 +367,7 @@ static void test_tab_open_focus_no_duplicate() {
         auto* e = ecs::model::active_tab_entity();
         CHECK(e != nullptr);
         CHECK(e->get<ecs::Tab>().label ==
-              "stickers broke \xe2\x80\x94 concluded, D113637134 on you");
+              "stickers broke \xe2\x80\x94 concluded, D123456789 on you");
     }
 
     ecs::model::open_session_in_tab(strip, app, "t4");
@@ -1626,7 +1626,7 @@ static void test_sidebar_row_manual_order() {
 static void test_sidebar_pinned_rows_head_the_list() {
     std::printf("-- pinned threads head the sidebar list --\n");
 
-    // Gabe: "pinned threads arent there". docs/sidebar-model.md has said since
+    // the owner: "pinned threads arent there". docs/sidebar-model.md has said since
     // the model was written that Starred is "user-pinned, pinned to top", and
     // nothing consulted `starred` when ordering the list: a pinned thread sat
     // wherever its last activity put it, wearing a 12px star. There are two

@@ -27,7 +27,7 @@ reconnect the outbox drains to the API. This is "primary copy is local" applied 
 the one thing hanabi actually AUTHORS — your words. (Directly extends the draft work.)
 
 ### 3. Local full-text search index over cached transcripts (ideals #1 at-your-fingertips, #7)
-Cloud search is server-bound + was flaky (Gabe's prior "search is broken" pain).
+Cloud search is server-bound + was flaky (the owner's prior "search is broken" pain).
 Build a local index (SQLite FTS5, or a simple on-disk inverted index) over cached
 transcripts. Instant, offline search of your history with zero round-trips. Pure
 local-first: your data, your index, searchable even if the backend is down.
@@ -40,7 +40,7 @@ conversations survive even if the backend is sunset — "no Wayback Machine can
 restore a Google Doc," but a local .md folder lasts. Cheapest big win: data is
 already local, just make it OWNED + portable + human-readable.
 
-### 5. Optimistic offline send + local pending state (ideals #3 network optional, #4 collaboration)
+### 5. the proprietary face offline send + local pending state (ideals #3 network optional, #4 collaboration)
 When offline or a send fails, DON'T error — accept the prompt into the local queue,
 show it optimistically in the transcript as "pending · will send when online," and
 drain when connectivity returns. Reframes the composer from "requires server" to

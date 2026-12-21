@@ -1,6 +1,6 @@
 # Word-granular and line-granular editing in the composer, macOS bindings.
 #
-# Gabe: "alt-backspace doesnt work, i thought we added these already?" — it had
+# the owner: "alt-backspace doesnt work, i thought we added these already?" — it had
 # never worked. afterhours has had word motion and word delete the whole time,
 # but it guards each one on the consuming app's InputAction enum carrying the
 # matching NAME (`if constexpr enum_contains<InputAction>("TextWordLeft")`), and

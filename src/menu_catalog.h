@@ -229,12 +229,12 @@ inline std::string_view purpose_of(Command c) {
         case C::CaptureIssue:
             return "App & Help";
         default:
-            return "Navigation & View";
+            return "navigation & View";
     }
 }
 
 inline constexpr std::array<std::string_view, 3> kPurposes{"Conversation",
-                                                           "Navigation & View",
+                                                           "navigation & View",
                                                            "App & Help"};
 
 // Menu commands in menu order, filed under one purpose.

@@ -4,7 +4,7 @@
 # keyboard list is Home's. Thirty Downs walk past the end of its cards:
 # the extra presses have nowhere to go, because the cursor clamps rather
 # than wraps -- a list whose end you can see should not teleport you back
-# to the top. Return then opens that last card, PSC daily post generator,
+# to the top. Return then opens that last card, Daily notes post generator,
 # asserted through a line only its transcript has.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}

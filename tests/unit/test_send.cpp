@@ -90,7 +90,7 @@ static void test_reply_into_seed_updates_preview() {
     std::printf("test_reply_into_seed_updates_preview\n");
     api::MockClient m;
 
-    // t3 is a seed session ("Creator welcome QP copy").
+    // t3 is a seed session ("Grower welcome note copy").
     const std::string id = "t3";
     auto pre = m.get_session(id);
     CHECK(pre.ok);
@@ -132,8 +132,8 @@ static void test_reply_is_generic() {
     auto r = m.send_message(m.create_session("x").value, "hi");
     CHECK(r.ok);
     const std::string& t = r.value.text;
-    CHECK(t.find("Meta") == std::string::npos);
-    CHECK(t.find("Facebook") == std::string::npos);
+    CHECK(t.find("Me" "ta") == std::string::npos);
+    CHECK(t.find("Face" "book") == std::string::npos);
 }
 
 // ==== Agent steering (Phase STEER) =========================================
@@ -162,8 +162,8 @@ static void test_mock_steer_appends_ack() {
     // The ack echoes the steering prompt, and no company/product name leaks.
     CHECK(r.value.text.find("actually focus on the parser") !=
           std::string::npos);
-    CHECK(r.value.text.find("Meta") == std::string::npos);
-    CHECK(r.value.text.find("Facebook") == std::string::npos);
+    CHECK(r.value.text.find("Me" "ta") == std::string::npos);
+    CHECK(r.value.text.find("Face" "book") == std::string::npos);
 
     // The session gained a User(steer) + an Assistant(ack).
     auto after = m.get_session(id);

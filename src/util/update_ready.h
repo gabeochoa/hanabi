@@ -1,7 +1,7 @@
 #pragma once
 
 // "Update ready: restart Hanabi to finish updating" (the reference's
-// ManagedInstallUpdateWatcher, 0.8.9; puffin_gaps.md D44). The reference reads
+// ManagedInstallUpdateWatcher, 0.8.9; reference_gaps.md D44). The reference reads
 // Managed Software Center's install report; Hanabi is not an MSC package, so
 // its analogue is the honest one for an app built from git: the executable
 // on disk is no longer the one running -- an install replaced the bundle, or

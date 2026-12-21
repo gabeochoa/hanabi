@@ -413,7 +413,7 @@ depended on since perf/subagent-index, which is also what makes caching
 query always rebuilds, because the disk cache publishes no revision and a memo
 keyed on the catalog would answer stale after a transcript landed.
 
-Measured on boulder-KF74T3NW36 against `ac6ea0f`, headless 1180x949, Home with
+Measured on the shared Mac against `ac6ea0f`, headless 1180x949, Home with
 no thread open, `idle`. Frame CPU is the MINIMUM bucket of an 800-frame run
 (contention only ever makes a bucket slower), median of 7 interleaved runs per
 column:

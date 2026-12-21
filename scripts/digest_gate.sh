@@ -56,7 +56,7 @@
 # ---------------------------------------------------------------------------
 # WHERE THE THRESHOLDS COME FROM
 #
-# Measured 2026-08-25 on gabeochoa-mac-GRQ7Y259H4, HANABI_STRESS_PINNED=10
+# Measured 2026-08-25 on the laptop, HANABI_STRESS_PINNED=10
 # HANABI_STRESS_ARCHIVED=10, at a 1180x949 window:
 #
 #   screen      matched@2000   built   widgets 200 -> 2000   ratio
@@ -65,7 +65,7 @@
 #   Starred              200      13           511 ->  508   0.99x
 #   Archived             200      13           511 ->  508   0.99x
 #
-# Home, measured 2026-09-02 on boulder-KF74T3NW36, same flags:
+# Home, measured 2026-09-02 on the shared Mac, same flags:
 #
 #   Home                  63      11           214 ->  214   1.00x
 #

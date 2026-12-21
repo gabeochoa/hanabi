@@ -5,13 +5,13 @@ for a slope; this one describes the thing that *drives the app while they
 watch*. It is the half of the harness a person actually types at: thirteen
 scenarios, a way to run one until it breaks, and a report you can `diff`.
 
-Everything measured on `gabeochoa-mac-GRQ7Y259H4`, 2026-08-25, against
+Everything measured on `the laptop`, 2026-08-25, against
 `main` at `e391f61` plus this branch. That box is shared with three other
 agents; load averages during the samples ranged from 5 to 27, and several of
 the numbers are ratios for exactly that reason.
 
-Puffin is the reference implementation
-(`fbobjc/Apps/Internal/Puffin/Sources/App/StressDriver.swift`,
+the reference app is the reference implementation
+(`the reference app/Sources/App/StressDriver.swift`,
 `Tests/StressFixtures.swift`, `scripts/perf-gate.sh`) and most of what is
 right here was taken from it rather than invented. Where hanabi differs, the
 difference is stated.
@@ -61,7 +61,7 @@ Thirteen arms, four at a time, **53 seconds** for the lot.
 
 ### Every scenario terminates on a COUNT
 
-Puffin's rule, and it is right: *"a count is the same amount of work on a fast
+the reference app's rule, and it is right: *"a count is the same amount of work on a fast
 machine and a slow one, so two runs can be compared; a wall-clock window
 measures how much a machine got through, which is the question already being
 asked."* Nothing here is bounded by a duration.
@@ -94,9 +94,9 @@ its name suggests.
 
 ### A scenario that drove nothing shouts
 
-Ported from Puffin's `StressDriver.reportLines`, whose comment is the whole
+Ported from the reference app's `StressDriver.reportLines`, whose comment is the whole
 argument: a run that measured nothing *"produced them SILENTLY: the same
-defect as iss-4ond, where a probe with no call site answered 'clean' to a
+defect as iss-xxxx, where a probe with no call site answered 'clean' to a
 question it had not measured. A run that measured nothing has to say so louder
 than a run that measured something."*
 
@@ -253,9 +253,9 @@ them to look right. Two full 11-arm runs 65 seconds apart are byte-identical.
 
 ---
 
-## The mock, against Puffin's
+## The mock, against the reference app's
 
-Puffin runs its own harness with `-mockBackend YES` and its PERFORMANCE.md
+the reference app runs its own harness with `-mockBackend YES` and its PERFORMANCE.md
 opens on what that cost it: every number it had came from a mock with "20
 fixture rows" that "hides every problem below". hanabi had the same shape of
 problem one level in.
@@ -269,7 +269,7 @@ now the ask, a folded thinking row, a `Role::Tool` row with
 `tool_result`/`tool_status`/`tool_duration_ms`/`tool_node`, a reply with a
 fenced code block every third turn and a `run_outcome` that draws a rule, and
 a sub-agent delivery every fourth turn — with a failure every seventh, which
-is Puffin's ratio. Deterministic from `(session, turn)` alone.
+is the reference app's ratio. Deterministic from `(session, turn)` alone.
 
 Cost, A/B/A/B interleaved, warm rounds: **2.373 / 2.318 ms a frame before,
 2.693 / 2.664 after** — +14% for 2.1x the rows. The percentage is the smaller
@@ -286,7 +286,7 @@ code-fence path and the failed-run rule were not being walked at all.
   thread called it, and establishing that the call is always off the UI thread
   is a bigger read than this branch had room for. It is the single highest
   value thing left in the mock.
-- **No streaming.** Puffin's fixtures generate `blockDelta` frames and its
+- **No streaming.** the reference app's fixtures generate `blockDelta` frames and its
   `FreezeRepro --live` arm streams a reply in after the window is up, with the
   comment that every wild capture of its freeze was taken *with a run live*.
   hanabi's stress catalog is entirely at rest. A leak in the streaming path is
@@ -367,7 +367,7 @@ Invisible on a terminal. `scripts/watchdog.sh` and
 **A stale binary and a real regression look identical.** `output/hanabi.exe`
 left behind by a build of a deliberately broken tree made `make soak` report
 all eleven arms leaking +2816 KB per 1000 frames, in agreement to three
-significant figures. Puffin's PERFORMANCE.md has the same rule from the same
+significant figures. The reference app's PERFORMANCE.md has the same rule from the same
 mistake. `scripts/fresh.sh` warns; `HANABI_REQUIRE_FRESH=1` makes it fatal.
 (The agreement is the tell — idle, scroll and resize sharing a leak to 1% is
 implausible — but reading that takes knowing it.)

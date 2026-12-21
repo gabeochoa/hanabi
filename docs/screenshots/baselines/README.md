@@ -63,7 +63,7 @@ conditions, and only the first three are pinned by the harness itself.
 | timezone | `UTC` | `scripts/screens.sh` |
 | backend | `mock`, isolated `HOME`, `HANABI_CONFIG` at a path that does not exist | `scripts/screens.sh` |
 | resolution | 1100x760, 8-bit RGBA, **1x** | `scripts/screens.sh` rejects any other size |
-| machine | `gabeochoa-mac-GRQ7Y259H4`, Apple M4 Max, macOS 26.6 (25G72) | **not pinned** |
+| machine | `the laptop`, Apple M4 Max, macOS 26.6 (25G72) | **not pinned** |
 | renderer | Metal via sokol, headless offscreen target, no supersampling | **not pinned** |
 | build | `-O2`, TLS auto-enabled when OpenSSL is present | **not pinned** |
 | comparison | Pillow 11.3.0, or ImageMagick 7 as a fallback | **not pinned** |
@@ -299,7 +299,7 @@ The comparison is `scripts/compare_screenshots.py`. It uses Pillow when the
 running python3 has it and ImageMagick's `magick compare` otherwise; with
 neither installed it prints how to install one and exits without comparing.
 `scripts/compare.py` is a different tool for a different job — it scores hanabi
-against frozen Puffin references with masking and antialias tolerance
+against frozen the reference app references with masking and antialias tolerance
 (`docs/visual-parity/`). This one wants exact equality, which is why it is the
 simpler of the two.
 

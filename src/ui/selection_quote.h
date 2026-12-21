@@ -1,6 +1,6 @@
 #pragma once
 
-// A selection in the transcript, added to the chat (Issues iss-tlnb, web
+// A selection in the transcript, added to the chat (Issues iss-xxxx, web
 // parity: "select code in a diff or code view and add it to chat"). Pure.
 //
 // Code goes in a fence so its indentation and symbols survive the send; prose

@@ -8,7 +8,7 @@
 #
 # Positions are the assertion, because "the row moved" is a claim about order
 # and nothing else can carry it: the rendered band starts at y=300 and every row
-# is 32px tall (the measured Puffin pitch), so slot 0's row is y=300 and slot
+# is 32px tall (the measured the reference app pitch), so slot 0's row is y=300 and slot
 # 5's is y=460. assert_ui_text matches the row's LABEL, which sits 6px into the
 # row's padding — hence 306 and 466.
 #

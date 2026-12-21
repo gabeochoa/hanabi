@@ -9,7 +9,7 @@ wait_frames 10
 native_mode on
 wait_frames 4
 reset_clipboard_probe
-native_right_click_text "Reconcile this cycle's Stars payouts"
+native_right_click_text "Reconcile this cycle's orchard harvest"
 wait_frames 6
 native_menu_expect open message:t2/m1
 native_key 53

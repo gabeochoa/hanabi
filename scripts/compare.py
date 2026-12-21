@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Score how far hanabi is from Puffin, and say WHERE.
+"""Score how far hanabi is from the reference app, and say WHERE.
 
 One number is not enough to work from: "8% different" does not tell you
 whether the sidebar is the wrong width or the font is the wrong size. So this
@@ -11,7 +11,7 @@ per-channel tolerance. Antialiasing noise between two different renderers is
 real and uninteresting; a tolerance of 12/255 ignores it and still catches a
 wrong colour, a wrong position or a wrong glyph.
 
-  usage: compare.py <puffin.png> <hanabi.png> [--diff out.png] [--regions]
+  usage: compare.py <reference.png> <hanabi.png> [--diff out.png] [--regions]
                     [--no-exclusions] [--floor] [--selftest]
 """
 import sys
@@ -19,9 +19,9 @@ from PIL import Image, ImageChops, ImageFilter
 
 TOL = 12
 
-# Puffin renders at 2x on a retina screen and is downsampled to meet hanabi's
+# The reference app renders at 2x on a retina screen and is downsampled to meet hanabi's
 # 1x capture. That asymmetry has a floor, and it is not small: downsampling ONE
-# Puffin frame with two different filters and comparing the results against
+# The reference app frame with two different filters and comparing the results against
 # each other gives 2.27% overall and 10% in the text-dense session list. No
 # design change can get under that on the raw metric, because it is resampling,
 # not disagreement.
@@ -55,8 +55,8 @@ FLOOR_OFFSETS = ((0.5, 0.0), (0.0, 0.5), (0.5, 0.5))
 #
 # Some of what this script measures is not a design difference and never will
 # be. The reference frame's open thread has no
-# fixture in Puffin's mock backend, so Puffin draws a one-line "no transcript"
-# placeholder where hanabi draws a real conversation; Puffin's reference came
+# fixture in the reference app's mock backend, so the reference app draws a one-line "no transcript"
+# placeholder where hanabi draws a real conversation; the reference app's reference came
 # through the macOS window server and carries the traffic lights and the
 # window's rounded corners, and hanabi's parity capture is an offscreen render
 # with no window at all. Each of those is worth points that no amount of design
@@ -76,7 +76,7 @@ FLOOR_OFFSETS = ((0.5, 0.0), (0.0, 0.5), (0.5, 0.5))
 # design can close it.** A band where both draw something and the two disagree
 # stays in the score, however badly it reads -- the sidebar footer is the
 # example to hold onto, and the one that closed: hanabi puts a session count
-# and an activity light there and Puffin puts its version label and three glyph
+# and an activity light there and the reference app puts its version label and three glyph
 # buttons, which is a real, arguable difference about what belongs at the foot
 # of a sidebar. It is not declared. (The version STRING is, because v0.5.5 is not a
 # thing hanabi can become; the row it sits in is not.)
@@ -92,17 +92,17 @@ DIVERGENCE_FRAME = (1180, 949)
 # at this size and are shared rather than copied per entry. Verified rather
 # than assumed: all four rects are byte-identical between 01_home.png and
 # 02_thread.png. (The version string's rect is shared; its CONTENT is not --
-# 01 reads v0.5.5 and 02 reads v0.5.6, because Puffin was rebuilt between the
+# 01 reads v0.5.5 and 02 reads v0.5.6, because the reference app was rebuilt between the
 # two captures. Neither is a number hanabi can become, which is the point.)
 # CLOSED, 2026-08-24 (feat/vis-statusmove), and the removal is the point.
 # "bottom status bar" -- [(283, 922, 1180, 949)] -- used to head this list,
 # worth 0.233 structural points, on the reasoning that hanabi paints a strip
-# Puffin structurally lacks. That was sound for the strip's own 27 rows and
+# The reference app structurally lacks. That was sound for the strip's own 27 rows and
 # silent about the expensive half: the 26px it RESERVED pushed the composer,
 # its meta row, its pills and its rule 26px above the reference's, and no
 # rectangle over the strip covered any of that. A divergence you can design
 # your way out of is not unspendable, and hanabi designed its way out -- the
-# strip is gone and its information is in the sidebar footer, where Puffin
+# strip is gone and its information is in the sidebar footer, where the reference app
 # keeps its own. There is nothing left to exclude, and leaving the rectangle
 # in would now hide live composer surface: exactly the staleness the
 # `<-- STALE? excludes nothing` guard was added to catch.
@@ -117,7 +117,7 @@ _CAPTURE_DIVERGENCES = [
     (
         "titlebar traffic lights",
         [(0, 0, 72, 34)],
-        "Puffin's reference came through the window server and includes "
+        "the reference app's reference came through the window server and includes "
         "the macOS close/minimise/zoom buttons; hanabi's parity capture "
         "is run_headless_screenshot, an offscreen render of the client "
         "area with no window and therefore no decoration",
@@ -149,14 +149,14 @@ KNOWN_DIVERGENCES = {
         (
             "transcript viewport",
             [(283, 71, 1180, 820)],
-            "the reference's open thread has no Puffin mock fixture -- "
+            "the reference's open thread has no the reference app mock fixture -- "
             "MockBackend.swift:936 renders one line, 'No fixture transcript "
             "for <id> yet.', where hanabi renders a full conversation",
         ),
     ] + _CAPTURE_DIVERGENCES,
     # 02 declares the four capture divergences and NOT the transcript one.
     # That is the whole reason it was captured: its open thread has a real
-    # Puffin fixture in it, so the transcript viewport is a surface the two
+    # The reference app fixture in it, so the transcript viewport is a surface the two
     # apps genuinely share and every pixel of it is scoreable. Use 02 for the
     # transcript and the composer, 01 for the sidebar and the tab bar.
     "02_thread.png": list(_CAPTURE_DIVERGENCES),
@@ -302,7 +302,7 @@ def main():
     a, b = load(ap), load(bp)
 
     if a.size != b.size:
-        print(f"SIZE MISMATCH  puffin={a.size}  hanabi={b.size}")
+        print(f"SIZE MISMATCH  reference={a.size}  hanabi={b.size}")
         print("  (resizing hanabi to compare anyway -- fix the window size)")
         b = b.resize(a.size)
 

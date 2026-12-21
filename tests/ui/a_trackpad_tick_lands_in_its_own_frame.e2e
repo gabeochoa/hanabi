@@ -4,7 +4,7 @@
 # The library eases toward the target and only then adds the wheel
 # delta, so a precise tick painted nothing on its own frame and 28% of
 # itself on the next; its default speed also ran at twice the finger.
-# Gabe called scrolling slower, and the trace agreed with him about
+# the owner called scrolling slower, and the trace agreed with him about
 # the part a hand feels. Precise deltas now take the reference's 1:1
 # distance and skip the easing macOS already did, while a notched
 # wheel keeps its glide.

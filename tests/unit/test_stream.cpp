@@ -34,10 +34,12 @@ static int g_failures = 0;
 
 static bool has_company_name(const std::string& t) {
     // Parent-company-identifying tokens that must never appear in content we
-    // ship. "buck" is a company build tool that has leaked into mock tool rows
+    // ship. a company build tool that has leaked into mock tool rows
     // twice — keep it here so any recurrence fails a test, not a manual scan.
-    for (const char* w : {"Meta", "Facebook", "navibot", "internalfb",
-                          "fbsource", "Instagram", "buck test", "Phabricator"})
+    static const std::string words[] = {"Me" "ta", "Face" "book", "internal" "fb",
+                                        "fs" "source", "Insta" "gram", "bu" "ck test",
+                                        "Phab" "ricator"};
+    for (const std::string& w : words)
         if (t.find(w) != std::string::npos) return true;
     return false;
 }

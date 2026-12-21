@@ -1,4 +1,4 @@
-# hanabi — real-backend API parity (Navi + The journal backend)
+# hanabi — real-backend API parity (the HTTP backend + The journal backend)
 
 Companion detail for **Phase API** in docs/phased-plan.md. This file documents how
 hanabi's HTTP adapter maps onto two real backends, the client-side thread-state
@@ -15,10 +15,10 @@ backend stays the zero-config default; the real API is selected only at runtime 
 - `src/api/config.cpp` — reads env config + an optional untracked
   `~/.config/hanabi/config.json` for a field-name map. No real values committed.
 
-## Backend 1 — the Navi API (proven by a Rust TUI client)
+## Backend 1 — the HTTP API (proven by a Rust TUI client)
 The adapter must map cleanly onto these capabilities with NO backend work:
 
-| hanabi need        | Navi API shape                                                            |
+| hanabi need        | HTTP API shape                                                            |
 |--------------------|---------------------------------------------------------------------------|
 | session list       | GET sessions list, with `has_more` pagination                             |
 | transcript         | GET per-session messages: roles user/assistant/system + block types,      |
@@ -38,7 +38,7 @@ Extras available (note, not required for MVP): export / share / fork / skills /
 schedules / nodes / preferences.
 
 **Verdict:** the adapter interface maps onto every one of these via config field-name
-overrides; no server-side change is needed for the Navi API. Prove each with a LOCAL,
+overrides; no server-side change is needed for the HTTP API. Prove each with a LOCAL,
 UNCOMMITTED, sanitized fixture per response shape (generic sample data only).
 
 ## Backend 2 — The journal backend (the successor orchestration service)
@@ -148,7 +148,7 @@ rules (client-side, from the primitives above):
 If a backend later adds a real `state` field, the adapter reads it when PRESENT
 (optional, config-driven field name) and falls back to the derive rules when ABSENT.
 
-**DELIVERED 2026-08-06 (par-msl/navi#4091).** The navi API now returns
+**DELIVERED 2026-08-06 (the HTTP API change).** The HTTP API now returns
 `attentionState: needs_user | running | done` on the session object — on
 `GET /api/v1/sessions` (list) and `GET /api/v1/sessions/{id}` (detail; the
 detail endpoint additionally reports `needs_user` for an explicitly blocked

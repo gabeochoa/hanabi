@@ -1,4 +1,4 @@
-# Hanabi polish TODO — Gabe feedback blast (2026-08-02)
+# Hanabi polish TODO — the owner feedback blast (2026-08-02)
 
 Status legend: [ ] todo · [~] in progress · [x] done (commit) · [gap] logged to afterhours_gaps.md too
 

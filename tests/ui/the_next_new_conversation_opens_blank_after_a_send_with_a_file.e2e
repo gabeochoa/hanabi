@@ -1,5 +1,5 @@
 # After a New Conversation is sent with an attached file, the next New
-# Conversation opens blank -- no draft, no chip (the reference's D123311832,
+# Conversation opens blank -- no draft, no chip (the reference's D123456789,
 # 2026-10-04: it kept the paste chip). Hanabi already does; this pins it.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}

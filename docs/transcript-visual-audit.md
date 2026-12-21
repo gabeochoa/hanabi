@@ -1,6 +1,6 @@
 # Transcript and composer visual audit
 
-Baseline: `main` at `6c7b6e7`, captured at 1100×760 with the deterministic mock clock. The frozen Puffin transcript is `docs/visual-parity/ref/02_thread.png`.
+Baseline: `main` at `6c7b6e7`, captured at 1100×760 with the deterministic mock clock. The frozen the reference app transcript is `docs/visual-parity/ref/02_thread.png`.
 
 ## Ranked defects
 
@@ -17,7 +17,7 @@ Baseline: `main` at `6c7b6e7`, captured at 1100×760 with the deterministic mock
 11. **Date and outcome dividers compete with turn rhythm.** Full-width rules have almost the same visual weight as container borders, so metadata interrupts reading instead of quietly marking time.
 12. **Composer metadata is crowded at narrow widths.** Model, effort, context, status, and tool-fold controls all compete on one 18px line; split panes leave little room for the input’s actual job.
 13. **The send control changes proportion while busy.** The 19px circular control becomes a 78×32 wait pill. The input width changes with state even though steering and sending are transient state changes.
-14. **Typography is easy to worsen by eye.** A 14px/18px trial looked more spacious in isolation but moved the measured Puffin main-region structural difference from 2.20% to 3.06% and broke proven turn geometry. The existing 13px/16px pair is the correct baseline for this renderer.
+14. **Typography is easy to worsen by eye.** A 14px/18px trial looked more spacious in isolation but moved the measured the reference app main-region structural difference from 2.20% to 3.06% and broke proven turn geometry. The existing 13px/16px pair is the correct baseline for this renderer.
 
 ## Implementation direction
 
@@ -64,7 +64,7 @@ Each row has a committed `docs/screenshots/review/transcript-<state>-before.png`
 | 760px split | 6.11% | compact metadata and bounded pane controls |
 | thinking open | 0.85% | disclosure/body alignment |
 
-The final frozen-Puffin comparison remains **3.90% structural on shared surfaces** and **2.20% in the main region**, exactly matching the starting point. The discarded type experiment measured **4.50%** and **3.06%** respectively, so it was not retained.
+The final frozen-the reference app comparison remains **3.90% structural on shared surfaces** and **2.20% in the main region**, exactly matching the starting point. The discarded type experiment measured **4.50%** and **3.06%** respectively, so it was not retained.
 
 ## Performance verification
 

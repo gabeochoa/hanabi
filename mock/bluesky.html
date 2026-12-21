@@ -255,14 +255,14 @@
               </li>
               <li>
                 <div class="dinfo">
-                  <div class="dtitle">Stars payout reconciliation</div>
+                  <div class="dtitle">Stars harvest reconciliation</div>
                   <div class="dctx">Found a $ mismatch in 2 accounts — asking whether to hold or proceed.</div>
                 </div>
                 <div class="daction"><button class="mini-btn primary" onclick="openChat('t2')">Decide</button></div>
               </li>
               <li>
                 <div class="dinfo">
-                  <div class="dtitle">Creator onboarding copy</div>
+                  <div class="dtitle">Grower onboarding copy</div>
                   <div class="dctx">Drafted 3 variants of the welcome QP — pick one to ship.</div>
                 </div>
                 <div class="daction"><button class="mini-btn primary" onclick="openChat('t3')">Pick</button></div>
@@ -292,7 +292,7 @@
             <h3>Finished since you last looked</h3>
             <ul class="finished">
               <li><span class="fcheck">✓</span><span class="fname">Subscription churn query</span><span> — pulled 90-day cohort, results attached.</span><span class="fago">12m</span></li>
-              <li><span class="fcheck">✓</span><span class="fname">Flaky test triage</span><span> — root-caused to a race in the payout worker.</span><span class="fago">1h</span></li>
+              <li><span class="fcheck">✓</span><span class="fname">Flaky test triage</span><span> — root-caused to a race in the harvest worker.</span><span class="fago">1h</span></li>
               <li><span class="fcheck">✓</span><span class="fname">Dashboard refresh</span><span> — rebuilt the DAU panel, numbers match.</span><span class="fago">3h</span></li>
             </ul>
 
@@ -342,14 +342,14 @@
             </div>
 
             <div class="card">
-              <div class="chead"><span class="cname">Stars payout reconciliation</span><span class="tag blocked">Blocked</span></div>
+              <div class="chead"><span class="cname">Stars harvest reconciliation</span><span class="tag blocked">Blocked</span></div>
               <div class="cneed"><b>Needs:</b> a decision — hold the batch or proceed with 2 accounts flagged.</div>
               <div class="cctx">2 of 4,812 accounts show a $12.40 and $3.10 delta vs ledger. Likely a rounding artifact, but proceeding is irreversible for this cycle.</div>
               <div class="cactions"><button class="mini-btn primary" onclick="openChat('t2')">Decide</button><button class="mini-btn" onclick="openChat('t2')">See the two accounts</button></div>
             </div>
 
             <div class="card">
-              <div class="chead"><span class="cname">Creator welcome QP copy</span><span class="tag blocked">Blocked</span></div>
+              <div class="chead"><span class="cname">Grower welcome note copy</span><span class="tag blocked">Blocked</span></div>
               <div class="cneed"><b>Needs:</b> you to pick one of 3 drafted variants to ship.</div>
               <div class="cctx">All 3 pass the brand-voice check. Variant B scored highest on clarity; A is warmest. Your call decides what goes live Monday.</div>
               <div class="cactions"><button class="mini-btn primary" onclick="openChat('t3')">Pick a variant</button></div>
@@ -372,14 +372,14 @@
             <div class="card">
               <div class="chead"><span class="cname">Tier upgrade flow</span><span class="tag ready">Review</span></div>
               <div class="checkpass"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg> Agent tested it: all 214 tests pass · lint + type-check clean · before/after captured</div>
-              <div class="reviewnote">The agent subscribed at Tier 1, upgraded to Tier 2, and confirmed the proration line appears. Verified end-to-end — just give it a look.</div>
+              <div class="reviewnote">The agent started at Row 1, moved to Row 2, and confirmed the irrigation line appears. Verified end-to-end — just give it a look.</div>
               <div class="cactions"><button class="mini-btn primary" onclick="openChat('t4')">Look</button><button class="mini-btn">View evidence ↗</button></div>
             </div>
 
             <div class="card">
-              <div class="chead"><span class="cname">Payout worker race fix</span><span class="tag ready">Review</span></div>
+              <div class="chead"><span class="cname">Harvest worker race fix</span><span class="tag ready">Review</span></div>
               <div class="checkpass"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6L9 17l-5-5"/></svg> Agent tested it: repro no longer fires in 500 stress runs · CI green</div>
-              <div class="reviewnote">The agent ran 3 concurrent payouts on the test tenant and confirmed the ledger writes exactly once per payout. Verified — just give it a look.</div>
+              <div class="reviewnote">The agent ran 3 concurrent harvest on the test tenant and confirmed the ledger writes exactly once per harvest. Verified — just give it a look.</div>
               <div class="cactions"><button class="mini-btn primary" onclick="openChat('t5')">Look</button><button class="mini-btn">View evidence ↗</button></div>
             </div>
           </div></div>
@@ -456,7 +456,7 @@
       <div class="sl-section">Recent</div>
       <div class="sl-item">
         <span class="sic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-6.4 2.6L3 8"/><path d="M3 4v4h4"/></svg></span>
-        <span class="slabel">Re-run the payout reconciliation</span>
+        <span class="slabel">Re-run the harvest reconciliation</span>
       </div>
       <div class="sl-foot">
         <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> run</span><span><kbd>esc</kbd> close</span>
@@ -480,11 +480,11 @@
     </div>
     <div class="mb-row" onclick="fromMenubar('t2')">
       <span class="tag blocked">Blocked</span>
-      <div style="flex:1;min-width:0;"><div class="mtitle">Stars payout reconciliation</div><div class="msub">Hold or proceed?</div></div>
+      <div style="flex:1;min-width:0;"><div class="mtitle">Stars harvest reconciliation</div><div class="msub">Hold or proceed?</div></div>
     </div>
     <div class="mb-row" onclick="fromMenubar('t3')">
       <span class="tag blocked">Blocked</span>
-      <div style="flex:1;min-width:0;"><div class="mtitle">Creator welcome QP copy</div><div class="msub">Pick a variant</div></div>
+      <div style="flex:1;min-width:0;"><div class="mtitle">Grower welcome note copy</div><div class="msub">Pick a variant</div></div>
     </div>
     <div class="mb-foot"><button class="mini-btn" style="width:100%" onclick="fromMenubar('t1')">Open hanabi</button></div>
   </div>

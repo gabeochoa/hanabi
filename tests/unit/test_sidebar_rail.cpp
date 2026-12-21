@@ -21,7 +21,7 @@ static bool near(float a, float b) { return std::fabs(a - b) < 1e-3f; }
 int main() {
     std::printf("=== test_sidebar_rail ===\n");
 
-    // The reference's numbers (D122996657, D122996665): a 10px dot on a 19px
+    // The reference's numbers (D123456789, D123456789): a 10px dot on a 19px
     // row, 10px arrow slots.
     CHECK(rail::kDotDiameter == 10.0f && rail::kRowH == 19.0f && rail::kArrowSlotH == 10.0f);
     CHECK(near(rail::dot_center(0), 9.5f) && near(rail::dot_center(3), 66.5f));

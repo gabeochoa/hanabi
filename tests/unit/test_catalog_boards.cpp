@@ -161,7 +161,7 @@ int main() {
     {
         api::spaces::Space a;
         a.id = "111";
-        a.name = "Subs";
+        a.name = "Club";
         a.pinned = true;
         a.myRole = "ADMIN";
         a.visibility = "PRIVATE";
@@ -195,18 +195,18 @@ int main() {
     {
         std::vector<api::NodeInfo> roster = {
             {"laptop", "macos", "managed_laptop", 9},
-            {"od-1", "linux", "faas", 8},
-            {"devvm", "linux", "devserver", 7},
+            {"box-1", "linux", "container", 8},
+            {"linux-box", "linux", "linux_server", 7},
         };
         auto one = row("one", ThreadState::Running, ThreadTag::None, 100);
-        one.attached_nodes = {"od-1", "quiet-box", "od-1"};
+        one.attached_nodes = {"box-1", "quiet-box", "box-1"};
         auto two = row("two", ThreadState::Running, ThreadTag::None, 900);
-        two.attached_nodes = {"od-1"};
+        two.attached_nodes = {"box-1"};
         const std::vector<api::SessionSummary> holders = {one, two};
         const auto nodes = B::node_allocation(roster, holders, {});
         std::vector<std::string> got;
         for (const auto& n : nodes) got.push_back(n.id);
-        CHECK(got == std::vector<std::string>({"devvm", "od-1", "quiet-box", "laptop"}));
+        CHECK(got == std::vector<std::string>({"linux-box", "box-1", "quiet-box", "laptop"}));
         CHECK(nodes[1].holders.size() == 2 && nodes[1].holders[0]->id == "two");
         CHECK(nodes[2].node == nullptr && nodes[2].holders.size() == 1);
         CHECK(nodes[0].holders.empty());  // announcing, holding nothing

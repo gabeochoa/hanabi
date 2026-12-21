@@ -13,7 +13,7 @@
 // which finds a per-frame leak and is blind to a per-thread one, because a
 // hundred threads opened and left open is not a leak, it is a hundred tabs.
 //
-// Ported from Puffin's `Tests/MemoryAttributionTests.swift`, whose opening
+// Ported from the reference app's `Tests/MemoryAttributionTests.swift`, whose opening
 // comment is the reason it exists — the same complaint, about the same kind of
 // number, arrived at independently in a Swift app:
 //

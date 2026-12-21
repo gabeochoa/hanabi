@@ -3,7 +3,7 @@
 # pin says you are keeping this thread, the promotion a click into a preview
 # makes (the reference's setThreadPinned does the same). Unpin never selects:
 # with t2 in front again, Unpin on t9's row leaves t2 in front. Rows are
-# anchored by id: "kicker-tick" is t9's row title AND its tab label while the
+# anchored by id: "scheduler-tick" is t9's row title AND its tab label while the
 # tab is open, and a text anchor could land on either.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t9"],"active_tab":"t2","theme":"dark"}
 require_thread t2

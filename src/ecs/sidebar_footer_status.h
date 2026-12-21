@@ -5,24 +5,24 @@
 //
 // This is where hanabi's bottom-of-window status went. hanabi used to paint a
 // full-width strip across the floor of the MAIN pane (`status_bar_system.h`,
-// deleted) carrying "N blocked on you" left and "N sessions" right. Puffin has
+// deleted) carrying "N blocked on you" left and "N sessions" right. The reference app has
 // no such surface -- its root is an HStack of sidebar beside content
 // (`MainWindowShell.swift:210`) and its only bottom-anchored chrome is
 // `SidebarColumn.sidebarFooter`, a 28pt safeAreaInset on the sidebar column
-// alone -- so the strip cost hanabi's composer 26px of height that Puffin's
+// alone -- so the strip cost hanabi's composer 26px of height that the reference app's
 // keeps, and put every row of the composer band against the wrong reference
 // row.
 //
 // The count, the light and the HANABI_DEBUG transport label moved here. The
 // "N blocked on you" phrase did not,
 // because it was the second and third rendering of one fact: the sidebar
-// already badges it on the Blocked row (as Puffin does -- `attentionCounts` in
+// already badges it on the Blocked row (as the reference app does -- `attentionCounts` in
 // `HomeSessionList.swift`), and `menubar.mm`'s `status_for_blocked` states it
 // in words on the macOS menu bar whether or not the window is on screen.
 //
 // And the duplicate had already drifted. The strip counted `tag == Blocked`
 // and said 3; the badge counts `ecs::model::in_blocked_view` -- Blocked,
-// Waiting OR Failed, Puffin's own `case .blocked` rule, the one the
+// Waiting OR Failed, the reference app's own `case .blocked` rule, the one the
 // reference's badge of six confirms -- and said 6. Two numbers for one fact,
 // one frame, 800px apart. Full argument: docs/visual-parity/REFERENCE.md,
 // "The status bar".

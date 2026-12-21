@@ -9,7 +9,7 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark"}
 require_thread t2
 wait_frames 16
-expect_text "Reconcile this cycle's Stars payouts"
+expect_text "Reconcile this cycle's orchard harvest"
 assert_ui user_bubble h=34
 assert_ui user_avatar w=20 h=20
 assert_ui composer_reply_input h=23
@@ -28,7 +28,7 @@ assert_ui tab_active h=36
 key CMD+=
 wait_frames 12
 # Two zoom steps up the question wraps to a second line: the reader's
-# message keeps to the 80% message lane (D122693862), so it wraps one step
+# message keeps to the 80% message lane (D123456789), so it wraps one step
 # sooner than it did across the whole column.
 assert_ui user_bubble h=56
 assert_ui composer_reply_input h=26

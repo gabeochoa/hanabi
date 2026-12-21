@@ -1,5 +1,5 @@
 # A diff, a task and an issue named in a reply draw as cards under it (the
-# reference's LinkPreview, iss-ghu5 + iss-lgsh; puffin_gaps.md D53): the id, its
+# reference's LinkPreview, iss-xxxx + iss-lgsh; reference_gaps.md D53): the id, its
 # badges, the title and a footer. Three or more show a count and the first
 # two, with "Show all N". A diff this viewer may not see draws no card, and
 # neither does one the server could not name. A card is a link.
@@ -9,7 +9,7 @@
 
 wait_frames 40
 expect_text "3 references"
-expect_text "[puffin] Cmd+click on an artifact opens it on the web"
+expect_text "[reference] Cmd+click on an artifact opens it on the web"
 expect_text "Needs Review"
 expect_text "Sidebar rows stay single-line"
 expect_text "High"
@@ -24,7 +24,7 @@ expect_text "hanabi/backend · feature"
 expect_text "P1"
 expect_text "Show fewer"
 reset_link_opened
-click_ui link_card_kt-lgsh
+click_ui link_card_iss-lgsh
 wait_frames 4
 expect_link_opened https://issues.example.test/hanabi/backend/issues/iss-lgsh
 

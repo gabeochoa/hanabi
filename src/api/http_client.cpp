@@ -110,7 +110,7 @@ SplitUrl split_url(const std::string& url) {
 // Build the request target from a SplitUrl + a configured path. Normally a
 // path is relative to the base_url's prefix (e.g. base .../api/v1 + "/sessions"
 // -> "/api/v1/sessions"). But some endpoints live at a DIFFERENT root than the
-// data API (e.g. the Navi chat/send + steer endpoints sit at "/api/chat" while
+// data API (e.g. the HTTP backend chat/send + steer endpoints sit at "/api/chat" while
 // sessions/messages are under "/api/v1"). A configured path beginning with "//"
 // is treated as ORIGIN-ABSOLUTE: the prefix is skipped and the single leading
 // slash of the remainder is kept (so chat_path "//api/chat" -> origin+"/api/chat").
@@ -209,7 +209,7 @@ Message parse_message(const json& e, const Config& cfg) {
         for (const auto& b : e.at(cfg.field_blocks)) {
             if (!b.is_object()) continue;
             const std::string bt = as_string(b, cfg.field_block_type);
-            // Both "image" blocks and navi's "show" artifact blocks carry a
+            // Both "image" blocks and the HTTP backend's "show" artifact blocks carry a
             // renderable url (field_block_image_url, e.g. "url"). Render only a
             // LOCAL / file:// url inline; remote (manifold/http) is left for a
             // future download-to-cache step.
@@ -307,7 +307,7 @@ void derive_state_heuristic(SessionSummary& s, const json& e) {
     // reads off `status.state`, made here from the only evidence this backend
     // gives: the words in the title.
     static const std::vector<std::string> kWaiting = {
-        "on you", "on gabe", "waiting", "awaiting", "needs you", "back to you"};
+        "on you", "on the owner", "waiting", "awaiting", "needs you", "back to you"};
     static const std::vector<std::string> kBlocked = {"blocked", "gated on"};
     static const std::vector<std::string> kDone = {
         "done", " landed", "landed ", "shipped", "concluded",
@@ -451,8 +451,8 @@ void dump_transcript(const json& arr, const Config& cfg, size_t limit) {
 // docs/api-parity.md Gap 1 promised exactly this shape: "If a backend later
 // adds a real `state` field, the adapter reads it when PRESENT (optional,
 // config-driven field name) and falls back to the derive rules when ABSENT."
-// par-msl/navi#4091 added one (`attentionState`: needs_user | running | done),
-// answering ask #2 in API_ASKS_FOR_NAVI.md, so wire it up.
+// the HTTP API change added one (`attentionState`: needs_user | running | done),
+// answering ask #2 in API_ASKS.md, so wire it up.
 //
 // WHY "done" IS NOT MAPPED. That API derives its state from cheap signals and
 // uses `done` as the DEFAULT row — every idle, settled, paused or archived

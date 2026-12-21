@@ -137,9 +137,9 @@ int main() {
     VisibilityRules bad;
     bad.hidePattern = "[";
     CHECK(!title_is_hidden("anything", bad.hidePattern));  // invalid hides nothing
-    CHECK(title_is_hidden("kicker-1", "^(kicker-|machine_)"));
-    CHECK(!title_is_hidden("plain", "^(kicker-|machine_)"));
-    CHECK(!title_is_hidden("kicker-1", "^other-"));  // pattern change drops verdicts
+    CHECK(title_is_hidden("scheduler-1", "^(scheduler-|machine_)"));
+    CHECK(!title_is_hidden("plain", "^(scheduler-|machine_)"));
+    CHECK(!title_is_hidden("scheduler-1", "^other-"));  // pattern change drops verdicts
     CHECK(title_is_hidden("other-1", "^other-"));
     CHECK(display_title_without_hide_prefix("hide-this-session-x") == "x");
 
@@ -149,7 +149,7 @@ int main() {
     std::vector<SessionSummary> grouped;
     grouped.push_back(sess("a", 30));
     grouped.back().space_group = "space:1";
-    grouped.back().attached_nodes = {"boulder", "aspen"};
+    grouped.back().attached_nodes = {"shared-mac", "laptop"};
     grouped.back().origin_application = "slack";
     grouped.push_back(sess("b", 20));
     grouped.push_back(sess("c", 10));
@@ -162,8 +162,8 @@ int main() {
     CHECK(find(b, "space:2")->members.empty());
     o.grouping = Grouping::Node;
     b.rebuild(4, grouped, "", o, kNone);
-    CHECK(ids(find(b, "node:aspen")).size() == 1);
-    CHECK(ids(find(b, "node:boulder")).size() == 1);
+    CHECK(ids(find(b, "node:laptop")).size() == 1);
+    CHECK(ids(find(b, "node:shared-mac")).size() == 1);
     CHECK(ids(find(b, "node:")).size() == 2);
     o.onlyUngrouped = true;
     b.rebuild(4, grouped, "", o, kNone);

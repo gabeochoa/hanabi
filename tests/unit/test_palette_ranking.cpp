@@ -41,7 +41,7 @@ int main() {
           *fuzzy_score("the harbor is far", "harbor"));
     CHECK(!fuzzy_score("sidebar", "zzz"));
     // Keywords count only when they contain the whole query, at 55%.
-    Row space = row(Kind::Space, "sp", "Creator Money", 0, "", "go to space switch jump");
+    Row space = row(Kind::Space, "sp", "Grower Money", 0, "", "go to space switch jump");
     CHECK(row_score(space, "switch").has_value());
     CHECK(!row_score(space, "swx"));
 

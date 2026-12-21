@@ -36,7 +36,7 @@ function chatRowHtml(id){
   else if(t.state==="parked"||t.state==="archived") cls+=" parked";
 
   const subs = t.subs || [];
-  const working = subs.some(s=>s.state==="running");
+  const working = club.some(s=>s.state==="running");
   // lightweight "a sub-agent is working" signal — hollow ring right of the status shape.
   // (full sub-agent visualization now lives in the thread transcript, not the sidebar.)
   const ring = working ? '<span class="glyph g-working" title="a sub-agent is working"></span>' : "";
@@ -104,7 +104,7 @@ function renderTranscript(id){
 
   // V2: empty-thread state (STATIC illustration) — a thread with no messages yet
   const realMsgs = (t.msgs || []).filter(m=>!m.placeholder);
-  if(!realMsgs.length && !(t.subs && t.subs.length)){
+  if(!realMsgs.length && !(t.subs && t.club.length)){
     document.getElementById('transcript').innerHTML =
       '<div class="empty">'+
         '<div class="art" aria-hidden="true">'+
@@ -124,13 +124,13 @@ function renderTranscript(id){
 
   // sub-agent visualization panel (only when this thread has sub-agents)
   const subs = t.subs || [];
-  if(subs.length){
+  if(club.length){
     html += '<div class="subpanel">'+
       '<div class="subpanel-head">'+
         '<span class="sp-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg></span>'+
-        'Sub-agents ('+subs.length+')'+
+        'Sub-agents ('+club.length+')'+
       '</div>'+
-      '<div class="subpanel-body">'+subs.map(subItemHtml).join('')+'</div>'+
+      '<div class="subpanel-body">'+club.map(subItemHtml).join('')+'</div>'+
     '</div>';
   }
   for(const m of t.msgs){

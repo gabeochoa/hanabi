@@ -5,9 +5,9 @@
 require_thread t2
 require_thread t9
 
-expect_text "Reconcile this cycle's Stars payouts against the ledger"
+expect_text "Reconcile this cycle's orchard harvest against the ledger"
 expect_text "Recurring: kick the pending queue every ten minutes."
-expect_text "Close tab: kicker-tick"
+expect_text "Close tab: scheduler-tick"
 
 click_ui tab_close_t9
 wait_frames 20
@@ -15,5 +15,5 @@ expect_groups "t2" 0 "t2"
 
 require_thread t2
 expect_no_text "Recurring: kick the pending queue every ten minutes."
-expect_no_text "Close tab: kicker-tick"
+expect_no_text "Close tab: scheduler-tick"
 expect_text "Tab: needs a decision before it can go on, active"

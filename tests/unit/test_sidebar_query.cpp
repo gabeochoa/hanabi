@@ -85,7 +85,7 @@ static void test_the_menu_writes_the_typed_token() {
     CHECK(sq::with_last_active("last_active: x", "") == "last_active: x");  // a bare word is prose
 }
 
-// The reference's grammar mirrored in iss-lpat: space:, is:needs-me,
+// The reference's grammar mirrored in iss-xxxx: space:, is:needs-me,
 // is:mine, within:, has:files, `-` exclusion and comma any-of.
 static sq::Query::Facts facts(std::int64_t updated, const char* space, bool needsMe) {
     sq::Query::Facts f;
@@ -169,12 +169,12 @@ static void test_the_whole_grammar() {
     sq::Query::Facts f;
     f.updatedAt = at(2026, 10, 2, 9, 0);
     f.spaceGroup = "space:12345";
-    f.spaceName = "Creator Money";
+    f.spaceName = "Grower Money";
     f.sectionLabels = {"Pinned", "Recents"};
     f.pinned = true; f.archived = true; f.running = true;
     f.state = "working"; f.harness = "native"; f.originWire = "chat";
     f.hasLink = true; f.hasDiff = true; f.hasChildren = true; f.hasNode = true;
-    f.people = std::vector<std::string>{"me", "janetcl", "Janet"};
+    f.people = std::vector<std::string>{"me", "samlee", "Sam"};
     f.tags = std::vector<std::string>{"launch"};
     f.labels = std::vector<std::string>{"a,b"};
 
@@ -196,9 +196,9 @@ static void test_the_whole_grammar() {
     CHECK(sq::parse("has:diffs,children,node", now).admitsRow(f));
     CHECK(sq::parse("state:working harness:native origin:chat", now).admitsRow(f));
     CHECK(sq::parse("source:chat", now).admitsRow(f));
-    CHECK(sq::parse("space:\"creator money\"", now).admitsRow(f));
-    CHECK(sq::parse("space:creator", now).admitsRow(f));
-    CHECK(sq::parse("from:@janetcl tag:launch", now).admitsRow(f));
+    CHECK(sq::parse("space:\"grower money\"", now).admitsRow(f));
+    CHECK(sq::parse("space:grower", now).admitsRow(f));
+    CHECK(sq::parse("from:@samlee tag:launch", now).admitsRow(f));
     CHECK(sq::parse("from:me", now).admitsRow(f));
     // label: keeps its comma; repeats would AND.
     CHECK(sq::parse("label:a,b", now).admitsRow(f));

@@ -153,7 +153,7 @@ struct Row {
     int64_t updated_at = 0;
     bool archived = false;
     bool alreadyNamed = false;
-    bool space = false;  // a Metamate Space: a pick writes `space:<id> `
+    bool space = false;  // a Space: a pick writes `space:<id> `
 };
 
 inline constexpr std::size_t kMaxSpaces = 5;
@@ -198,7 +198,7 @@ std::vector<Row> rows(const std::vector<api::SessionSummary>& sessions,
     const std::size_t cap = needle.empty() ? kMaxBare : kMaxMatches;
     for (std::size_t i = 0; i < found.size() && i < cap; ++i)
         out.push_back(std::move(found[i].row));
-    // METAMATE SPACES after the threads: the Space list's own order at a bare
+    // SPACES after the threads: the Space list's own order at a bare
     // `@`, the same three rungs for a query.
     std::vector<Ranked> sp;
     for (const api::spaces::Space& s : spaces) {
@@ -261,7 +261,7 @@ inline std::vector<Found> find_threads(const std::string& text, const std::strin
     return out;
 }
 
-// THE DISPLAY HALF (the reference's iss-dg5c): a thread reference is DRAWN as
+// THE DISPLAY HALF (the reference's iss-xxxx): a thread reference is DRAWN as
 // "@<title>", resolved against the catalogue as it stands now -- the wire keeps
 // the bare URL, so a rename is never stale and no title is ever sent. Only a
 // thread this client holds is named (`titleOf` answers "" otherwise), so the

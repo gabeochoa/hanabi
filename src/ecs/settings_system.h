@@ -697,7 +697,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_global_rows(UIContext<InputAction>& ctx, Entity& outer,
                             AppComponent& app);
 
-    // Screenshot to composer (Issues iss-8uce): the fixed chord and its switch.
+    // Screenshot to composer (Issues iss-xxxx): the fixed chord and its switch.
     // Its own row rather than a third recorder: it is the one chord held while
     // the app is in the background, so it is off until asked for, and says so.
     void render_capture_hotkey_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app, int& id);
@@ -1781,7 +1781,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     // How the sidebar sections threads (the reference's Group by): Space
-    // (Metamate Space, else workspace folder), Folder, Status (Pinned and
+    // (the server Space, else workspace folder), Folder, Status (Pinned and
     // Recents only) or None (one list).
     void render_group_by_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
         (void)app;
@@ -1790,7 +1790,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const int idx = g == "folder" ? 1 : g == "status" ? 2 : g == "origin" ? 3
                       : g == "node" ? 4 : g == "flat" ? 5 : 0;
         // Origin (the reference's Group by Origin): one section per place a
-        // thread was started -- chat, cli, metamate, web...
+        // thread was started -- chat, cli, the server, web...
         real_segmented(ctx, parent, 607, {"Space", "Folder", "Status", "Origin", "Node", "None"},
                        idx, "settings_group_by", [](int i) {
                            static constexpr const char* kNames[] = {"space", "folder", "status",
@@ -2018,7 +2018,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }};
 
     // The icon set the status marks are drawn in (the reference's Icons:
-    // Normal / Faces; puffin_gaps.md D51).
+    // Normal / Faces; reference_gaps.md D51).
     void render_icon_set_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
         (void)app;
         row_name(ctx, parent, 740, "Icons", "settings_icon_set_label");

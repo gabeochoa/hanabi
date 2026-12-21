@@ -1,4 +1,4 @@
-# A std/Chart element carrying rows+encoding (the data layer, iss-672r)
+# A std/Chart element carrying rows+encoding (the data layer, iss-xxxx)
 # draws a native plot with the fence chart plotter, not only its text
 # lines or the server's one-line projection. Regression: revert the
 # element_chart conversion (or its ElementFacts wiring) and the plot is

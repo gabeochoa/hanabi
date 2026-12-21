@@ -1,5 +1,5 @@
 # The Companion's task panel shows who and what a task is connected to (Issues
-# iss-pv24, the web's 9/21 task panel): owner and creator as name and handle,
+# iss-xxxx, the web's 9/21 task panel): owner and creator as name and handle,
 # tags, subscribers with the count (employees named, a group counted), and a
 # Related page -- linked diffs with their status, the tasks it depends on,
 # subtasks -- in its own read. A row opens that task right here.
@@ -15,7 +15,7 @@ expect_text "Subscribers (3): Pat Owner (pat), Rae Reviewer (rae) and 1 more"
 click_ui companion_page_related
 wait_frames 20
 expect_text "Diffs (1)"
-expect_text "D117423523  Retry the reconcile once  ·  Needs Review"
+expect_text "D123456789  Retry the reconcile once  ·  Needs Review"
 expect_text "Depends on (1)"
 expect_text "Subtasks (2)"
 expect_text "T557  Log the delta  ·  Closed"

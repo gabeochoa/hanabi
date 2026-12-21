@@ -2,7 +2,7 @@
 # Companion, read in-app (companion_system.h, the reference's); Cmd-click --
 # Ctrl in a script -- opens the configured tracker in the browser.
 #
-# "Built the config diff D948120 adding Tier 1/2/3 price points" — the id is a
+# "Built the config diff D948120 adding Row 1/2/3 water levels" — the id is a
 # reference to something that lives elsewhere, and it used to be prose. It is
 # now drawn as a link and a press on it opens the configured tracker.
 #
@@ -52,7 +52,7 @@ expect_text "Built the config diff"
 click_link D948120
 wait_frames 15
 assert_ui companion_panel hidden=false
-expect_text "Reconcile payouts with one retry"
+expect_text "Reconcile harvest with one retry"
 key ESCAPE
 wait_frames 8
 expect_no_ui companion_panel

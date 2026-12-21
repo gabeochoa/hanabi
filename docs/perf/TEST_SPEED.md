@@ -8,15 +8,15 @@ number remembered afterwards isn't evidence.
 ## The baseline, 2026-12-20
 
 Tree: `5dd1a4f8` (v0.2.0, commit 1890), a fresh clone, with the pinned
-afterhours at `cc889090`. Machine: Aspen, an Apple M4 Max with 16
+afterhours at `cc889090`. Machine: the laptop, an Apple M4 Max with 16
 cores (12 performance, 4 efficiency), macOS 27.3, Apple clang
 21.0.0, and zig 0.16.0 driving the build.
 
-Aspen wasn't idle, and no honest reading of these numbers should
+the laptop wasn't idle, and no honest reading of these numbers should
 pretend it was. Load averaged about 4 to 6 through the build, the
 unit run and the UI run; most of that was security daemons
 (CrashPlan, Microsoft Defender, Santa, Cyberhaven), WindowServer,
-and Puffin, with one other lane's `grep` and later its `clang++`
+and the reference app, with one other lane's `grep` and later its `clang++`
 compiles taking a core or three. No other checkout was compiling
 during the cold build or the UI run. The picture changed during the
 remaining gates: another checkout started a full build, load spiked
@@ -254,7 +254,7 @@ and a GPU doesn't scale the way cores do. What the suite got instead
 is roughly ten times faster at the thing a person waits for, with
 the same scripts deciding it.
 
-Aspen got busier as the day went on, which makes these numbers
+the laptop got busier as the day went on, which makes these numbers
 conservative rather than flattering. The baseline ran at load 4 to
 6 with no other checkout compiling. The final runs happened at load
 8 to 18, usually with another checkout's zig and clang in flight

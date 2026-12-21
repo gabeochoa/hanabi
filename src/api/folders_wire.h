@@ -1,7 +1,7 @@
 #pragma once
 
 // The viewer's sidebar FOLDERS as the web app keeps them (the reference's
-// SessionFolders; Issues iss-im8t): named, ordered, personal groups of
+// SessionFolders; Issues iss-xxxx): named, ordered, personal groups of
 // threads -- `session_folders` rows plus a `folderId` on the per-viewer
 // session overlay row. Hanabi reads that state rather than keeping a second
 // copy, so a folder made on the web appears here and a thread filed on the web

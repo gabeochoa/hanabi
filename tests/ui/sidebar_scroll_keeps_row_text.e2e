@@ -1,10 +1,10 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 
-expect_text "stickers broke — concluded, D113637134 on you"
+expect_text "stickers broke — concluded, D123456789 on you"
 assert_ui_text "profiling the disk" y=657 under=sidebar
 mouse_move 140 600
 scroll_wheel 0 -2000
 wait_frames 20
 # The last row is on screen with its text whole (visible text honors the
 # clip now, so this cannot pass on a row below the fold).
-expect_text "PSC daily post generator"
+expect_text "Daily notes post generator"

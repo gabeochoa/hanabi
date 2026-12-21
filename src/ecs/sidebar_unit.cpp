@@ -252,7 +252,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     if (folded) {
         render_smart_views(ctx, panel.ent(), *app, folded, r.width);
         // Under the shelf, the reference's collapsed column
-        // (D122996657..66): search as one more shelf row, the expanded
+        // (D123456789..66): search as one more shelf row, the expanded
         // column's rule, then a dot per thread Home lists.
         render_rail_search(ctx, panel.ent(), *layout);
         render_rail_rule(ctx, panel.ent());
@@ -338,7 +338,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     keep_scroll_place(scroll.ent(), listScroll_, list_scroll_key(*app));
     // Match the OS "natural scrolling" setting (see util/scroll_prefs.h).
     hanabi::apply_scroll_prefs(scroll.ent());
-    // Overlay scrollers, the way Puffin's list has them
+    // Overlay scrollers, the way the reference app's list has them
     // (`.background(OverlayScrollers())` in HomeSessionList): a bar at rest
     // is a permanent 8px stripe down the sidebar's trailing edge, and it
     // paints over the column rule at x=279 while it is there. afterhours
@@ -356,7 +356,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     // (scrollbar now drawn by afterhours)
 
     // Workspace-backed folders are real navigation, not metadata: render
-    // each named group, then the unfiled catch-all. This mirrors Puffin's
+    // each named group, then the unfiled catch-all. This mirrors the reference app's
     // Space sections and prevents nonempty workspace rows from vanishing.
 
     // Live search filter: when the query is non-empty, only matching rows
@@ -1849,7 +1849,7 @@ void SidebarSystem::render_list_menu(UIContext<InputAction>& ctx, Entity& uiRoot
     for (const auto& [label, value] :
          std::vector<std::pair<const char*, const char*>>{
              {"Nothing (flat list)", "flat"}, {"Status", "status"},
-             {"Folder (web app)", "folder"}, {"Space (Metamate)", "space"},
+             {"Folder (web app)", "folder"}, {"Space (the server)", "space"},
              {"Origin (where it started)", "origin"},
              {"Node (attached machine)", "node"}})
         addc(label, std::string("list_menu_group_group:") + value, std::string("group:") + value,

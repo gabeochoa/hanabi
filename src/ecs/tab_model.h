@@ -123,7 +123,7 @@ inline std::string_view tab_label_view_for(const AppComponent& app,
     if (sum && !sum->title.empty()) {
         // A thread this client created untitled, while the server may
         // still be naming it, draws the pending label instead of the
-        // untitled fallback (iss-jko9; the reference's GeneratedTitleWait).
+        // untitled fallback (iss-xxxx; the reference's GeneratedTitleWait).
         if (app.generatedTitleWait.is_pending(
                 id, sum->title,
                 std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1254,7 +1254,7 @@ inline void close_others(TabStripComponent& strip, AppComponent& app,
 // when pinning ("a pin says you are keeping this thread"), never when
 // unpinning. `app.apply_starred` is the same write the sidebar's star uses,
 // so the PINNED shelf, the row's star and the tab agree. Closing a tab does
-// not unpin the thread (the reference's iss-19fu rule): the tab flag dies
+// not unpin the thread (the reference's iss-xxxx rule): the tab flag dies
 // with the tab, the thread pin lives on in Settings.
 inline void pin_thread_tab(TabStripComponent& strip, AppComponent& app,
                            afterhours::Entity& tabEntity, bool pinned) {

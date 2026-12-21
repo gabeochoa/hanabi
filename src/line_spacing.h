@@ -3,7 +3,7 @@
 namespace hanabi::line_spacing {
 
 inline constexpr int kDefault = 100;
-// The reference's range is 100-200% (D123401186): Line spacing only ever adds
+// The reference's range is 100-200% (D123456789): Line spacing only ever adds
 // room between lines, and a stored value under 100% reads as 100%.
 inline constexpr int kMin = 100;
 inline constexpr int kMax = 200;
@@ -23,7 +23,7 @@ inline float factor(int percent) { return static_cast<float>(clamp(percent)) / 1
 
 // The pixels added BETWEEN two lines of a message at `percent`, for a face
 // whose 100% line is `linePx` tall (the reference's MessageLineSpacing
-// .points(percent:font:), D123401188). Applied as a gap between lines, never
+// .points(percent:font:), D123456789). Applied as a gap between lines, never
 // as a taller line: a taller line puts its extra room above the glyphs, so a
 // one-line message would grow a gap over its text and a bubble would lose its
 // 100% margins.

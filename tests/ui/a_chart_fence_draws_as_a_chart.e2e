@@ -1,5 +1,5 @@
 # A ```chart fence in a reply draws as a chart, not as its JSON (the
-# reference's D123317236, ChartBlockView): the fence's header and Copy, an
+# reference's D123456789, ChartBlockView): the fence's header and Copy, an
 # optional title, a 220px plot, the axis names, and a legend whose numbers
 # match the marks. The plot is one drawn element, so what a screen reader
 # hears is its summary -- the kind, the title, every series and value. A fence
@@ -28,14 +28,14 @@ assert_any_ui chart_plot w=549 h=220
 hover_ui chart_reason
 scroll_wheel 0 30
 wait_frames 12
-expect_text "Payout mismatches"
+expect_text "Harvest mismatches"
 expect_text "Accounts"
 expect_text "Promo credit"
-expect_a11y "Bar chart, Payout mismatches: Rounding, Mon 4, Tue 7, Wed 2, Thu 5; Promo credit, Mon 1, Tue 3, Wed 6, Thu 2"
+expect_a11y "Bar chart, Harvest mismatches: Rounding, Mon 4, Tue 7, Wed 2, Thu 5; Promo credit, Mon 1, Tue 3, Wed 6, Thu 2"
 assert_any_ui chart_block h=345
 # Copy takes the fence's JSON, not what is drawn.
 hover_top_ui chart_block_copy
 wait_frames 4
 click_top_ui chart_block_copy
 wait_frames 4
-expect_clipboard_contains "Payout mismatches"
+expect_clipboard_contains "Harvest mismatches"

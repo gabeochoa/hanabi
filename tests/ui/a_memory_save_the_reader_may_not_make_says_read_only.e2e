@@ -1,5 +1,5 @@
 # A memory save the service refuses for a reason a retry cannot fix says what
-# is true (the reference's D122987004): here, read-only for this reader --
+# is true (the reference's D123456789): here, read-only for this reader --
 # not "try again in a moment" -- and the edits stay in the box.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"memory"}

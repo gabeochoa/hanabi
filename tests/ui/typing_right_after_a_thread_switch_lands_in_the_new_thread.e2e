@@ -1,5 +1,5 @@
 # Fast typing right after switching threads lands in the NEW thread's
-# composer, not the previous one's (Issues iss-zueu: the reference sent the
+# composer, not the previous one's (Issues iss-xxxx: the reference sent the
 # first character to the old thread). Hanabi routes keystrokes typed before
 # the new composer holds the caret to the pane they were typed at
 # (ecs/focus_routing.h); this pins it: the whole word lands in the new
@@ -19,7 +19,7 @@ click_text "needs a decision" under=sidebar
 wait_frames 30
 expect_input_text composer_reply_input ""
 
-# Two quick switches (the reference's D123033289 follow-up): keys typed
+# Two quick switches (the reference's D123456789 follow-up): keys typed
 # between them stay with the first thread, keys after the second go to the
 # second, and nothing leaks into a third. The caret starts in the composer,
 # as it does mid-conversation.

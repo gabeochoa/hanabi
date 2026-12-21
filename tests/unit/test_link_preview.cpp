@@ -22,8 +22,8 @@ static std::vector<std::string> ids(const std::string& text) {
 }
 
 static void test_refs() {
-    CHECK(ids("Landed D117423523; see T275363905 and D117423523 again.") ==
-          (std::vector<std::string>{"D117423523", "T275363905"}));
+    CHECK(ids("Landed D123456789; see T123456789 and D123456789 again.") ==
+          (std::vector<std::string>{"D123456789", "T123456789"}));
     CHECK(ids("Filed iss-lgsh in hanabi/backend; it supersedes iss-7kzn.") ==
           (std::vector<std::string>{"iss-lgsh", "iss-7kzn"}));
     CHECK(ids("plain prose with a D and a T").empty());
@@ -44,18 +44,18 @@ static json field_for(const json& data) {
 }
 
 static void test_decode() {
-    const lp::Ref d{lp::Kind::Diff, "D117423523"};
+    const lp::Ref d{lp::Kind::Diff, "D123456789"};
     const json body{{"success", true},
                     {"link_type", "diff"},
                     {"ttl_seconds", 3600},
                     {"common_data",
-                     {{"title", "[puffin] Cmd+click opens the web"},
-                      {"url", "https://tracker.example.test/D117423523"},
-                      {"authorName", "Gabe Ochoa"},
+                     {{"title", "[reference] Cmd+click opens the web"},
+                      {"url", "https://tracker.example.test/D123456789"},
+                      {"authorName", "Ana Lopez"},
                       {"creationTime", 1790900000}}},
                     {"type_data", {{"status", "NEEDS_REVIEW"}}}};
     const auto c = lp::decode(field_for(body), d);
-    CHECK(c && c->title == "[puffin] Cmd+click opens the web" && c->owner == "Gabe Ochoa");
+    CHECK(c && c->title == "[reference] Cmd+click opens the web" && c->owner == "Ana Lopez");
     CHECK(c && lp::status_label(*c) == "Needs Review" && lp::status_tone(*c) == lp::Tone::Active);
     CHECK(lp::ttl_seconds(field_for(body), 1) == 3600);
     // A preview of another kind, a refusal, no title, garbage: no card.
@@ -71,7 +71,7 @@ static void test_decode() {
     const json req = json::parse(lp::request_body(d));
     CHECK(req["query_text"].get<std::string>().find("link_preview") != std::string::npos);
     const json params = json::parse(json::parse(req["variables"].get<std::string>())["params"].get<std::string>());
-    CHECK(params["kind"] == "diff" && params["id"] == "D117423523" && !params.contains("url"));
+    CHECK(params["kind"] == "diff" && params["id"] == "D123456789" && !params.contains("url"));
 }
 
 static void test_issue() {
@@ -109,7 +109,7 @@ static void test_words() {
           lp::count_label({t}) == "1 task");
 }
 
-// iss-nede (the reference's b75af242561e): cards under session messages -- the
+// iss-xxxx (the reference's b75af242561e): cards under session messages -- the
 // reader's own messages as well as replies; tool/system rows never.
 static void test_shows_cards() {
     CHECK(lp::shows_cards(api::Role::User));

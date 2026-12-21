@@ -12,7 +12,7 @@ namespace ecs {
 
 // Recomputes panel rectangles from the current window size each frame, and
 // drives the sidebar collapse animation (width tweened with a smoothstep ease,
-// mirroring floatinghotel's approach — a CSS-transition feel in app code).
+// mirroring a sibling app's approach — a CSS-transition feel in app code).
 struct LayoutSystem : afterhours::System<LayoutComponent> {
     // The reference's width: 280 standard, 200 minimum, 560 maximum, then
     // clamped again so each pane group keeps a 480 floor plus dividers and

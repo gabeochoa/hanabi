@@ -1,12 +1,12 @@
-# Space settings (the reference's SpaceSettingsSheet; puffin_gaps.md D10):
+# Space settings (the reference's SpaceSettingsSheet; reference_gaps.md D10):
 # right-click a Space's header -> Space settings… The sheet shows the roster
-# (admins first, Metamate's count), and an admin can rename (the field then
-# shows what Metamate STORED -- trailing spaces trimmed), change a member's
+# (admins first, the server's count), and an admin can rename (the field then
+# shows what the server STORED -- trailing spaces trimmed), change a member's
 # role and remove one; a member with no Person arm is listed but not
-# actionable. Every write reaches the mock's Metamate.
+# actionable. Every write reaches the mock server.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360
+# env: HANABI_MOCK_SPACE_FILING=t9:1000000000000001
 
 wait_frames 30
 # Spaces carves the same list Home does, so SUBS still sits under Needs
@@ -27,16 +27,16 @@ expect_no_ui space_member_remove_
 assert_ui space_member_remove_100000000000001 hidden=false
 click_ui space_settings_name
 key CMD+A
-type "Subs team  "
+type "Club team  "
 click_ui space_settings_save_name
 wait_frames 20
-expect_mock_space_write rename 1593993452358360 Subs team
+expect_mock_space_write rename 1000000000000001 Club team
 click_ui space_member_role_btn_100000000000001
 wait_frames 20
-expect_mock_space_write role 1593993452358360 100000000000001 ADMIN
+expect_mock_space_write role 1000000000000001 100000000000001 ADMIN
 click_ui space_member_remove_100000000000002
 wait_frames 20
-expect_mock_space_write remove 1593993452358360 100000000000002
+expect_mock_space_write remove 1000000000000001 100000000000002
 expect_text "Members (3)"
 expect_no_text "Kim Park"
 click_ui space_settings_done

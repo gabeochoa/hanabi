@@ -12,9 +12,9 @@ expect_input_text composer_reply_input "keep this draft"
 click_ui composer_plan
 wait_frames 8
 expect_text "Goal and plan"
-expect_text "Ship a payout batch that exactly matches the ledger"
+expect_text "Ship a harvest batch that exactly matches the ledger"
 expect_text "All 4,812 accounts reconcile before release"
-expect_text "Load the payout ledger  · complete"
+expect_text "Load the harvest ledger  · complete"
 expect_text "Resolve the two mismatches  · in progress"
 expect_text "Release or hold the batch  · pending"
 expect_text "Replace the ledger source  · cancelled"

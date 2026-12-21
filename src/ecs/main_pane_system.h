@@ -2081,7 +2081,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     //
     // The 5px width is the hit target -- a 1px bar is not something a person
     // can reliably grab -- and the line the reader sees is 1px, painted down
-    // the middle. Puffin has no 5px rules anywhere and the parity captures
+    // the middle. The reference app has no 5px rules anywhere and the parity captures
     // would have caught it; the widget being wider than its ink is the way to
     // have both.
     void divider_bar(UIContext<InputAction>& ctx, Entity& parent,
@@ -2168,7 +2168,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     // ---------------- Run-outcome divider ----------------------------------
     // A run ending is the one thing in a transcript that is not somebody
-    // speaking, and Puffin draws it as such: a hairline across the column with
+    // speaking, and the reference app draws it as such: a hairline across the column with
     // the server's own word for how the run ended centred in it
     // (`TranscriptView.runSeparator`, an `HStack(spacing: 8)` of
     // rule / 9pt text / rule with 2pt of vertical padding). Without it a run
@@ -2176,7 +2176,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // just stops, and the reader has to infer from the sidebar's tag that
     // nothing is coming.
     //
-    // Only a failure is red. Puffin's own comment records why: painting
+    // Only a failure is red. The reference app's own comment records why: painting
     // everything that was not `completed` in the danger colour made the user's
     // own deliberate stop read as an error, and so would any outcome invented
     // after this build. Anything else prints in the faint text colour, and the
@@ -2186,11 +2186,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Air above the divider row, on top of the turn's own kTurnGapBot.
     //
     // Measured, not derived: with the rule centred in a 22px row the reference
-    // wants it at y299 and hanabi put it at y296. Puffin's separator is a
+    // wants it at y299 and hanabi put it at y296. The reference app's separator is a
     // stack ITEM -- `bubbleBreathing = 9` under the bubble plus
     // `itemSpacing = 6` before the next row plus its own
     // `.padding(.vertical, 2)` -- where hanabi's turn gap is one number, so
-    // there is no single Puffin constant this equals. The 3 is the difference
+    // there is no single the reference app constant this equals. The 3 is the difference
     // between the two arithmetics on the frozen frame.
     static constexpr float kRunOutcomeGapTop = 6.0f;
     // And the air under it. The rule stood 15pt above the next bubble
@@ -2207,7 +2207,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
 
-    // Puffin's `TranscriptGrouping.drawsOutcome`: a completed run is only
+    // The reference app's `TranscriptGrouping.drawsOutcome`: a completed run is only
     // announced when it is the last thing in the thread. Mid-thread, a
     // successful run ending is noise — the next turn is the announcement.
     static bool draws_outcome(const std::string& outcome, bool isLast) {
@@ -2252,7 +2252,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // host is configured, which is what keeps an id prose instead of a link
     // that goes nowhere (src/ui/link_detect.h says why).
     // A user message's thread references drawn by their CURRENT titles (the
-    // reference's iss-dg5c; ui/thread_mention.h titled): only threads this
+    // reference's iss-xxxx; ui/thread_mention.h titled): only threads this
     // client holds are named, the rest stay their URL. Cheap when the text
     // holds no reference -- one find.
     // Whether raw message text could hold a thread reference: one find on the
@@ -3948,7 +3948,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // line taller. Over 100% the extra room goes between the lines of a
     // message (line_gap / prose_h), so a one-line bubble keeps its 100%
     // height and the gaps above and below the text stay what they are at
-    // 100% (the reference's D123401189 / D123401190).
+    // 100% (the reference's D123456789 / D123456789).
     static float prose_inset_x() {
         return afterhours::ui::imm::ThemeDefaults::get().theme.text_inset.x;
     }
@@ -3956,7 +3956,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return std::round(kLinePitchPt * static_cast<float>(text_zoom() * side_pitch_factor()));
     }
     // The room between two lines of a message at the current Line spacing,
-    // sized from the line it opens (MessageLineSpacing.points, D123401188).
+    // sized from the line it opens (MessageLineSpacing.points, D123456789).
     static float line_gap() {
         return hanabi::line_spacing::gap_px(line_pitch(), Settings::get().get_line_spacing());
     }
@@ -3966,8 +3966,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
     // Blank-line (paragraph / list-item gap) height. This is the vertical space
     // between paragraphs and numbered-list items in an assistant turn. Was
-    // kLinePitch*0.5 (8px) which stacked into a loose, airy feed vs navi web's
-    // tighter spacing (Gabe: "the whitespace is still way too high"). 5px reads
+    // kLinePitch*0.5 (8px) which stacked into a loose, airy feed vs the web app's
+    // tighter spacing (the owner: "the whitespace is still way too high"). 5px reads
     // as a clear paragraph break without the big gap. ONE constant so the
     // measure + render paths can never drift.
     static constexpr float kBlankPitch = theme::type_scale::transcript::kParagraphSpacing;
@@ -4138,9 +4138,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // height/measure pass (virtualization) and the render methods so a spacer
     // div's height always matches what its item would take. Tightened from the
     // old loose feed (~18-24px turn gaps → ~100px dead space) to a dense ~10px
-    // rhythm matching the Navi web chat.
+    // rhythm matching the web app chat.
     static constexpr int kFoldLines = 40;
-    // The air around a turn. Puffin's transcript spends 24pt between two
+    // The air around a turn. The reference app's transcript spends 24pt between two
     // messages and says so twice: `bubbleBreathing = 9` padded above and below
     // every row, plus the `LazyVStack`'s `itemSpacing = 6` between them
     // (`TranscriptView`), and its own comment — "the air belongs to
@@ -4153,7 +4153,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     //
     // It used to be 4 + 14, with a 24px hover row reserved under every message
     // making up the difference and then some — 43px of real air against
-    // Puffin's 24. The row is an overlay now (see message_actions), so the air
+    // The reference app's 24. The row is an overlay now (see message_actions), so the air
     // has to be stated rather than left over.
     // Items sit 6 apart and a bubble adds 6 of breathing above and below
     // itself. Hanabi carries the item spacing under each row, so the first
@@ -4219,7 +4219,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return prose_h(lines) + 2.0f * kBodyPad;
     }
 
-    // ---- Line spacing over 100% (the reference's D123401189 / D123401190) --
+    // ---- Line spacing over 100% (the reference's D123456789 / D123456789) --
     //
     // The extra room goes BETWEEN the lines of a message, never above the
     // first. afterhours lays a wrapped label's lines out itself, packed at the
@@ -4342,7 +4342,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // y225..245). Prose in the same bubble is on hanabi's 16px kLinePitch, and
     // sharing one constant put the fence's ink five pixels a line tighter than
     // the frame it is being compared with. The two rhythms are separate in
-    // Puffin too -- prose is `scaledFont(size: 13)` laid out by SwiftUI and
+    // The reference app too -- prose is `scaledFont(size: 13)` laid out by SwiftUI and
     // code is an `NSFont.monospacedSystemFont` inside an AttributedString --
     // so they have no reason to share a number here either.
     static constexpr float kCodeLinePitchPt = 15.0f;
@@ -4587,7 +4587,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                kCodeVMarginBot;
     }
 
-    // ---- Display math (iss-heop, ui/display_math.h) -----------------------
+    // ---- Display math (iss-xxxx, ui/display_math.h) -----------------------
     // One atomic segment, measured and drawn by the same count of typeset
     // (or preserved-source) lines so the virtualisation mirror stays exact.
     static constexpr float kMathPadTop = 6.0f;
@@ -4609,7 +4609,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // A GitHub-style table is a header row of "| a | b |", a separator row of
     // "|---|:--:|---|", then N body rows. We render it as a real grid (header
     // band + zebra-free bordered rows) instead of dumping the raw pipes as
-    // text (Gabe: "lets render markdown as table here"). Detection + geometry
+    // text (the owner: "lets render markdown as table here"). Detection + geometry
     // are shared by render + measure so the virtualization mirror stays exact.
     static constexpr float kTableRowH = 24.0f;    // a body row: 16 line + 4 either side
     static constexpr float kTableHeaderH = 27.0f;  // 15 line + 6 either side
@@ -4685,7 +4685,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (line.find('|') == std::string::npos) break;
             if (lineIdx == 1 && is_table_separator(line)) {
                 // The separator row draws nothing; it says how each column
-                // aligns (iss-gkph).
+                // aligns (iss-xxxx).
                 if (aligns) *aligns = hanabi::md_table::alignments(line);
             } else if (rows) {
                 rows->push_back(table_cells(line));
@@ -5120,11 +5120,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     float bubble_height(const api::Message& m, float paneWidth, bool isLive,
                         int index, bool showAuthor = true);
 
-    // ---- Link-preview cards (api/link_preview.h; puffin_gaps.md D53) -------
+    // ---- Link-preview cards (api/link_preview.h; reference_gaps.md D53) -------
     // A diff, task or issue named in a message draws as a card under it: an id row
     // (id, then a task's or issue's priority badge, then the status badge), the
     // title, and a footer (board, type, owner, "Created 3d ago"). The card is
-    // PowerTools' layout, capped at its 320px. A message with three or more
+    // the link-preview service's layout, capped at its 320px. A message with three or more
     // shows a count and the first two, with "Show all N" -- the reference
     // scrolls such a run sideways, which afterhours has no gesture for; the
     // point either way is that a pasted list of fifty diffs cannot push the
@@ -5227,7 +5227,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                            const api::Message& m, const std::string& mkey, float textW);
 
     // Max bubble content width — caps the reading column so a conversational
-    // message doesn't run edge-to-edge across the wide pane (v3 #8). Puffin
+    // message doesn't run edge-to-edge across the wide pane (v3 #8). The reference app
     // does not spell this cap as a number: its user row is
     // `HStack(spacing: 6) { Spacer(minLength: 60); avatar; bubble }` inside the
     // 736px content column, so the cap is whatever is left once the spacer,
@@ -5243,7 +5243,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // measure pass and the draw — see user_box() / asst_text_w(), which exist
     // so there is only one copy.
     //
-    // These were read off the 1x reference PNG. They are now read off Puffin's
+    // These were read off the 1x reference PNG. They are now read off the reference app's
     // own source instead (`Sources/Views/TranscriptView.swift`,
     // `BubbleRowView` / `BubbleAvatar`), because a downsample cannot tell a
     // 20pt circle from a 22pt one and cannot tell a corner radius at all. Each
@@ -5256,7 +5256,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // padding plus that inset. kLabelInsetX is that fudge, named so the next
     // reader knows it is the library's, not a design choice.
     static constexpr float kLabelInsetX = 6.0f;
-    // Puffin's `.padding(.horizontal, 12)` and this 13 are not in conflict:
+    // The reference app's `.padding(.horizontal, 12)` and this 13 are not in conflict:
     // 12 is text-origin to bubble edge, 13 is first INK to bubble edge, and
     // the leading side bearing of a lowercase glyph at 13px is the 1px between
     // them. Measured on the reference: bubble left 752, first lit pixel 765.
@@ -5295,7 +5295,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The wrap width inside an assistant bubble at this column width. ONE
     // function, called by the measure pass and the draw, so the two cannot
     // drift the way two copies of `paneWidth - 34.0f` did.
-    // LANES (the reference's TranscriptLane, D122693862): with the column
+    // LANES (the reference's TranscriptLane, D123456789): with the column
     // growing to fit its pane, a reply and the reader's question each ran
     // almost its full width, and the agent's work ran exactly as wide as its
     // replies. Each kind of row now keeps to a share of the column, flush to
@@ -5528,7 +5528,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return spans;
     }
 
-    // ---- ```chart fences (iss-exwb, the reference's D123317236) -------------
+    // ---- ```chart fences (iss-xxxx, the reference's D123456789) -------------
     //
     // A settled ```chart fence whose body parses (ui/chart_spec.h) draws as a
     // chart -- the reference's ChartBlockView: an optional title, a 220pt plot
@@ -5852,12 +5852,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // only while the pointer is over that turn and confirmed in place for a
     // moment after a click.
     //
-    // It is an OVERLAY on the bubble's top-right corner, which is what Puffin
+    // It is an OVERLAY on the bubble's top-right corner, which is what the reference app
     // does (`.overlay(alignment: .topTrailing) { copyButton }`, and the button
     // carries the bubble's own fill so it masks the text it covers). It used
     // to be a reserved row UNDER every turn, and the air that row held was
     // never free: 22px plus a 2px gap on every message put 43px between two
-    // turns where Puffin puts 24, so the whole transcript ran progressively
+    // turns where the reference app puts 24, so the whole transcript ran progressively
     // further down the pane than the reference with every exchange. On
     // `ref/01_home.png` that cost nothing measurable — the reference had no
     // transcript to disagree with — and on `ref/02_thread.png`, which does,
@@ -6287,7 +6287,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                  1.5f, c);
     }
 
-    // Local-first sync badge (WhatsApp-style), drawn RIGHT-anchored at (rx,cy)
+    // Local-first sync badge (messaging-style), drawn RIGHT-anchored at (rx,cy)
     // — rx is the RIGHT edge of the glyph. Gray single check = LocalOnly, gray
     // clock-ish dot = Persisting, accent DOUBLE check = Synced, amber check +
     // dot = Failed.
@@ -6341,7 +6341,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             case hanabi::diff::LineKind::Added: return theme::status_review();
             case hanabi::diff::LineKind::Removed: return theme::status_blocked();
             case hanabi::diff::LineKind::Hunk: return theme::accent();
-            case hanabi::diff::LineKind::Meta: return theme::text_faint();
+            case hanabi::diff::LineKind::Marker: return theme::text_faint();
             case hanabi::diff::LineKind::Context: break;
         }
         return theme::text_secondary();
@@ -6374,7 +6374,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             case hanabi::diff::LineKind::Added: return prefix + "_add" + idx;
             case hanabi::diff::LineKind::Removed: return prefix + "_del" + idx;
             case hanabi::diff::LineKind::Hunk: return prefix + "_hunk" + idx;
-            case hanabi::diff::LineKind::Meta: return prefix + "_meta" + idx;
+            case hanabi::diff::LineKind::Marker: return prefix + "_meta" + idx;
             case hanabi::diff::LineKind::Context: break;
         }
         return prefix + "_line" + idx;
@@ -6830,7 +6830,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // A spawn is a Tool-role message whose tool name (subtitle) marks a
     // sub-agent launch. We detect it by name so the http adapter + mock both
     // work, and render a DISTINCT inline card (sparkle + "Spawned agent" +
-    // the task) at the point in the transcript where it happened (Gabe: "add UI
+    // the task) at the point in the transcript where it happened (the owner: "add UI
     // for when a thing is spawned"), instead of a generic tool row.
     // ---------------- Thinking disclosure ----------------------------------
     //
@@ -6917,7 +6917,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
-    // "node · attached mac-GRQ7Y259H4" — the verb and the subject, in that
+    // "node · attached laptop-1" — the verb and the subject, in that
     // order, because the verb is what changed and the subject is which one.
     static std::string event_line(const api::Message& m) {
         switch (m.kind) {
@@ -7144,7 +7144,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 h.session_id = pane->openSession->summary.id;
                 h.session_page = model::web_url_for(app->webBaseUrl, h.session_id);
                 h.origin = model::web_base_for(app->webBaseUrl);
-                h.tracker_base = app->trackerBaseUrl;
                 h.tracker_base = app->trackerBaseUrl;
                 h.advertised = pane->openSession->elements_advertised;
                 h.owner = api::access_is_owner(pane->openSession->access);

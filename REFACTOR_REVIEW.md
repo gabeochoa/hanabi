@@ -127,7 +127,7 @@ disabled_bg`, repeated for bg/hover/text) is itself copy-pasted 3×.
 - **`render_time_groups`** (`sidebar_system.h:1600`, ~40 lines) + its entire support cast:
   `enum TimeBucket`, `time_bucket()` (`:283`, ~25 lines of `mktime`/`localtime_r`),
   `time_bucket_label()`, `time_bucket_key()`. A comment at `:? ` says the time-grouping was
-  removed "per Gabe: do NOT day-bucket" and the function is "retained but unused so it can be
+  removed "per the owner: do NOT day-bucket" and the function is "retained but unused so it can be
   re-enabled behind a toggle." That's ~150 lines of dead, tested-nowhere code kept on spec.
   YAGNI: delete it; git history is the toggle.
 - **`estimate_height`** (`main_pane_system.h:2132`) — never called; `count_lines` +

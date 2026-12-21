@@ -16,13 +16,13 @@
 require_thread t2
 
 expect_text "2 sub-agents"
-expect_no_text "Duplicate-payout check"
+expect_no_text "Duplicate-harvest check"
 
 # Unfolded, and still no finished chip — but it is accounted for.
 click_ui subrollup_head
 wait_frames 8
 expect_text "Ledger diff scan"
-expect_no_text "Duplicate-payout check"
+expect_no_text "Duplicate-harvest check"
 expect_text "1 finished hidden"
 
 click_ui sb_settings
@@ -43,5 +43,5 @@ wait_frames 10
 # for. The headline is unchanged, which is the point.
 expect_text "2 sub-agents"
 expect_text "Ledger diff scan"
-expect_text "Duplicate-payout check"
+expect_text "Duplicate-harvest check"
 expect_no_text "finished hidden"

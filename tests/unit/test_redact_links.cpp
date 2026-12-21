@@ -254,11 +254,11 @@ static void test_ordinary_text_is_not_redacted() {
         "well-known: value",
         "key::someNamespaceValue",
         // Paths, including the one a shell prints for `pwd`.
-        "pwd: /Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs",
+        "pwd: ~/projects/hanabi/src/ecs",
         "key: src/ecs/redact_secrets.h",
         "PRIVATE_KEY=/Users/x/.ssh/id_rsa",
         "credentials=/Users/x/creds.json",
-        "path /Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs/redact_secrets.h ok",
+        "path ~/projects/hanabi/src/ecs/redact_secrets.h ok",
         // Facts about a credential aren't the credential.
         "token_count=1234567890123456789012345678901234567890 done",
         "token_limit=200000 tokens_used=1234567",
@@ -269,12 +269,12 @@ static void test_ordinary_text_is_not_redacted() {
         "cache_key=user_profile_settings_v2",
         "sort_key=created_at_descending",
         "config_key=database.host.primary",
-        "feature_key=subscriptions_v2_rollout",
+        "feature_key=orchards_v2_rollout",
         // Identifiers, hashes and addresses, labelled or not.
         "key: 550e8400-e29b-41d4-a716-446655440000",
         "D123456789 T123456789 550e8400-e29b-41d4-a716-446655440000",
         "sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        "token: gabe.ochoa+longaddress@example.com",
+        "token: person+longaddress@example.com",
         "key: build-2026-12-21",
         "sk-learn-pipeline-v2",
         "sk-verylongordinarywordhere",

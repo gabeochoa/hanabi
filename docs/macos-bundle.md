@@ -54,7 +54,7 @@ libraries required by the TLS build. Packaging rewrites those libraries to
 `codesign --verify --deep --strict`.
 
 The ad-hoc signature proves the local bundle is internally consistent. It is not
-a Developer ID signature, is not notarized, and makes no Gatekeeper distribution
+a Developer ID signature, is not notarized, and makes no rollout distribution
 claim.
 
 `zig build run` is unchanged: it builds and starts the developer executable. That

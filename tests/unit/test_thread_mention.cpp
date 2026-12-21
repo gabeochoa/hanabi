@@ -100,18 +100,18 @@ static void test_a_thread_url_in_text_is_a_thread_link() {
 
 static void test_spaces_follow_threads_and_write_space_ids() {
     const std::vector<api::SessionSummary> cat{thread("t", "subs migration", 9)};
-    const std::vector<api::spaces::Space> spaces{{"1593993452358360", "Subs", "\xf0\x9f\x90\xa6", true, 0, "", "", false, ""},
+    const std::vector<api::spaces::Space> spaces{{"1000000000000001", "Club", "\xf0\x9f\x90\xa6", true, 0, "", "", false, ""},
                                                  {"22", "Infra", "", false, 1, "", "", false, ""},
-                                                 {"bad", "Subs bad id", "", false, 2, "", "", false, ""}};
+                                                 {"bad", "Club bad id", "", false, 2, "", "", false, ""}};
     const auto none = [](const api::SessionSummary&) { return false; };
-    const auto r = mn::rows(cat, "@sub", "https://web.test/chat", "", none, spaces);
+    const auto r = mn::rows(cat, "@clu", "https://web.test/chat", "", none, spaces);
     CHECK(r.size() == 2);
     if (r.size() == 2) {
         CHECK(!r[0].space && r[0].id == "t");
-        CHECK(r[1].space && r[1].id == "1593993452358360" && r[1].title == "Subs");
+        CHECK(r[1].space && r[1].id == "1000000000000001" && r[1].title == "Club");
     }
-    CHECK(mn::completed("see @sub", mn::space_reference("1593993452358360")) ==
-          "see space:1593993452358360 ");
+    CHECK(mn::completed("see @clu", mn::space_reference("1000000000000001")) ==
+          "see space:1000000000000001 ");
     // Spaces need no web base; threads do.
     const auto noBase = mn::rows(cat, "@", "", "", none, spaces);
     CHECK(noBase.size() == 2 && noBase[0].space);
@@ -122,7 +122,7 @@ static void test_automation_born_threads_are_not_offered() {
     a.origin_application = "automation";
     auto mine = thread("mine", "nightly notes", 8);
     mine.origin_application = "automation";
-    mine.title_is_human = true;  // a person's own Metamate chat
+    mine.title_is_human = true;  // a person's own the server chat
     const std::vector<api::SessionSummary> cat{a, mine};
     const auto none = [](const api::SessionSummary&) { return false; };
     const auto r = mn::rows(cat, "@nightly", "https://web.test/chat", "", none);

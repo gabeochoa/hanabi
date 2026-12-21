@@ -1,8 +1,8 @@
-# hanabi → navi API asks (for the PR thread)
+# hanabi → HTTP API asks (for the PR thread)
 Compiled from building the native client against the real API. Each is something
 that would make hanabi (or any thin native/local-first client) better.
 
-> **Posted 2026-08-03** to the Navi Draft PR Review thread (session 47bc4cf8) as ranked asks #0–#6;
+> **Posted 2026-08-03** to the HTTP backend Draft PR Review thread (the API thread) as ranked asks #0–#6;
 > #0 (manifold:// resolve) leads because it unblocks the already-shipped inline-image feature.
 
 ## Confirmed shapes (working today — documenting for the thread, no change needed)
@@ -15,13 +15,13 @@ that would make hanabi (or any thin native/local-first client) better.
 1. **Backward/cursor pagination for /messages.** Today `?before=`/`offset` are ignored;
    "load older" is a full refetch of newest-N. A stable `before=<messageId>` cursor
    (or `offset`) returning the previous page would make long transcripts memory-light
-   and enable true infinite-scroll-up. (par-msl/navi#4081 may cover; confirm.)
+   and enable true infinite-scroll-up. (the HTTP API change may cover; confirm.)
 2. **Per-session `attentionState` / AI "waiting-on-you" summary** field on the session
    object. hanabi's "Blocked" view + notifications key off "is this waiting on me";
    today it's inferred from isProcessing/subSessionStatus. A first-class field (e.g.
    attentionState: needs_user | running | done, + a one-line "waiting on: <why>")
    would make the Blocked/Review views correct instead of heuristic.
-   > **✅ SHIPPED 2026-08-06 — par-msl/navi#4091.** `attentionState:
+   > **✅ SHIPPED 2026-08-06 — the HTTP API change.** `attentionState:
    > needs_user | running | done` is on the session object for both the list and
    > the detail endpoint. hanabi consumes it (config-driven field names, falls back
    > to the old heuristics when absent). Still open from this ask: the one-line
@@ -40,7 +40,7 @@ that would make hanabi (or any thin native/local-first client) better.
    `error` and others — a canonical enum would let clients render each intentionally.)
 6. **workspaceId filter** on /api/v1/sessions (?workspaceId=) + workspaceId on the
    session object, so folder/workspace grouping is server-driven not inferred.
-   > **PARTIAL 2026-08-06 — par-msl/navi#4082** added `GET /api/v1/session-folders`
+   > **PARTIAL 2026-08-06 — the HTTP API change** added `GET /api/v1/session-folders`
    > (id, name, workspaceId, position, rule, timestamps), and the session object
    > already carries `folderId`, so the folder TREE is now server-driven. hanabi
    > does not consume it yet — it still infers a folder name from the `workspace`
@@ -58,7 +58,7 @@ hanabi renders inline images from show/image blocks with a LOCAL or file:// url
 https). To render those inline we need:
 1. **How to resolve `manifold://<...>` to a fetchable CDN URL** from the client —
    is there a `GET /api/manifold/resolve?url=...` (or similar) that returns a
-   short-lived https URL? navi web uses `resolveManifoldUrl()` server-side; the
+   short-lived https URL? the web app uses `resolveManifoldUrl()` server-side; the
    desktop client needs an equivalent endpoint (or the API could pre-resolve
    show-block urls to https in the transcript payload — simplest for clients).
 2. Whether transcript image bytes require the auth bearer token (assume yes).
@@ -69,7 +69,7 @@ images render inline (agent-produced local screenshots).
 
 ## Stream status label (thinking indicator)
 hanabi now shows a live "thinking" indicator (pulsing dot + "Thinking…" + elapsed
-timer) while a turn is in the Thinking phase. Navi web shows a richer free-text
+timer) while a turn is in the Thinking phase. the web app shows a richer free-text
 step label ("Laying the groundwork", "Reading files", …). To match it, hanabi needs
 that label from the stream: a per-turn `status`/`step` string on the SSE stream
 (e.g. a {type:"status", text:"Laying the groundwork"} event, or a status field on

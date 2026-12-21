@@ -13,14 +13,14 @@
 
 require_thread t1
 wait_frames 12
-expect_text "the follow-up is T275363905"
+expect_text "the follow-up is T123456789"
 
-click_link T275363905
+click_link T123456789
 wait_frames 12
-expect_link_opened https://tracker.example.com/T275363905
-expect_text "Opened T275363905"
+expect_link_opened https://tracker.example.com/T123456789
+expect_text "Opened T123456789"
 expect_no_ui companion_panel
 
-click_link D117423523
+click_link D123456789
 wait_frames 20
 assert_ui companion_panel hidden=false

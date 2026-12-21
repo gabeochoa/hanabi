@@ -22,7 +22,7 @@ wait_frames 6
 expect_no_ui artifact_preview
 click_text "reconcile.py"
 expect_text_drawn "Python" within=120
-expect_text "def prorate"
+expect_text "def irrigate"
 key ESCAPE
 wait_frames 6
 click_text "notes.txt"

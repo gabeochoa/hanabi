@@ -9,7 +9,7 @@
 //   Folded (thin rail): icon-only smart views + a collapse/expand toggle in
 //     the header. A blocked-count badge sits on the rail.
 //
-// The unfolded geometry is measured off Puffin (~/w/vis/PUFFIN_SPEC.md) and the
+// The unfolded geometry is measured off the reference app (docs/visual-parity/REFERENCE_SPEC.md) and the
 // numbers live in the kSb* constants below; change them there, not inline.
 //
 // Clicking a smart view swaps the main pane (SmartView). Clicking a thread row
@@ -182,7 +182,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                ++completed;
        }
        }
-       // The sub-agent list holds still too (iss-mdk3, the web's 9/20 fix:
+       // The sub-agent list holds still too (iss-xxxx, the web's 9/20 fix:
        // "sidebar and sub-agent rows active within a minute keep their
        // places"). The catalog arrives newest-activity first, so with many
        // children working the rows fought for the top slot faster than one
@@ -374,8 +374,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // the backend actually has the verb; Archive and Mute are machine-local,
     // so they are
     // always there.
-    // ---- the folded rail below the shelf (iss-9vy8) -------------------------
-    // The reference's collapsed sidebar (D122996657..D122996666): under the
+    // ---- the folded rail below the shelf (iss-xxxx) -------------------------
+    // The reference's collapsed sidebar (D123456789..D123456789): under the
     // shelf icons, a search glyph styled as one more shelf row, a hairline,
     // and one dot per thread Home lists (sidebar_rail.h has the arithmetic).
 
@@ -407,7 +407,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                           AppComponent& app, const LayoutComponent::Rect& r);
 
     // The card's second line. The reference reads the session's events
-    // newest-first from the server (D122996655/6); Hanabi has no such read
+    // newest-first from the server (D123456789/6); Hanabi has no such read
     // that leaves a dormant session asleep (get_session attaches a
     // subscription), so this quotes what the client already holds: the
     // transcript open in a pane, else the one cached on disk -- read on a
@@ -436,7 +436,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // threads are not deleted; the server nulls their placement and they fall
     // back to Recents).
     // The list options menu (the filter button by the sidebar search; the
-    // reference's List options, 0.8.9 D123028453 / puffin_gaps.md D54): the
+    // reference's List options, 0.8.9 D123456789 / reference_gaps.md D54): the
     // automated-threads filter, then a Last active section -- Any time /
     // Today / Yesterday / Choose date… -- that writes the same `last_active:`
     // token the search field reads, so typing it and picking it are one
@@ -610,7 +610,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
-    // ---- MEASURED Puffin sidebar geometry (PUFFIN_SPEC.md + ref/01_home.png)
+    // ---- MEASURED the reference app sidebar geometry (REFERENCE_SPEC.md + ref/01_home.png)
     // Every number here was read off the reference, not chosen. The unfolded
     // column stacks in exactly this order, and the sum is the list's top edge:
     //   kSbTitlebarH 36 | kSbStripH 28 | views 4 + 6*32 | rule 4 | search 32 |
@@ -681,7 +681,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kRowHeight = 25.0f;
     // The snippet line a row grows while the list is being searched.
     static constexpr float kSnippetH = 16.0f;
-    // A session row's left inset and its leading status-glyph slot. Puffin puts
+    // A session row's left inset and its leading status-glyph slot. The reference app puts
     // the glyph's centre at x=15.5 and the title's first ink at x=28, so the
     // slot is 13 wide from kSbInset.
     static constexpr float kRowLeftInset = kSbInset;
@@ -828,14 +828,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
     // ---- automated / scheduled row detection -------------------------------
     // A real backend mixes human conversations with scheduled/cron sessions
-    // ("Schedule: nightly backfill", "kicker-tick", "continuous-triage-tick").
+    // ("Schedule: nightly backfill", "scheduler-tick", "continuous-triage-tick").
     // This answers ONE question, for ONE caller: the search row's explicit
     // "hide automated rows" toggle, which the reader turns on when they want
     // them gone.
     //
     // It used to also de-emphasize every such row unasked — a fainter title
     // and a separate "automated" glyph in the status slot — and that was a
-    // guess with no design behind it. Puffin draws `kicker-tick` exactly like
+    // guess with no design behind it. The reference app draws `scheduler-tick` exactly like
     // every other row (ref/01_home.png, row 3: the same blue arc as the two
     // live runs around it), because a scheduled thread that is RUNNING is a
     // thread that is running; how it was started is not its status. Worse, the
@@ -1053,7 +1053,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     // ---- Faces row moments (ui/face_marks.h; the reference's SessionRowView,
-    // D123167028 / D123182666): the finish wave, thinking, stale. Only a row
+    // D123456789 / D123456789): the finish wave, thinking, stale. Only a row
     // being drawn has a memory, as only a row on screen has a SwiftUI @State:
     // a row scrolled away and back starts fresh and never waves late.
     struct RowPhaseMemo {
@@ -1199,7 +1199,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
     // ---- generic column spacer ----
     // afterhours has no margin between column children and no way to say "the
-    // next child starts 4px lower", so every measured gap in the Puffin layout
+    // next child starts 4px lower", so every measured gap in the reference app layout
     // is an empty div that exists only to occupy height.
     // The same idea one axis over, for a Row: afterhours has no margin between
     // row children either, so a measured horizontal gap is an empty div.
@@ -1223,13 +1223,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     // ---- the hairline under the views block ----
-    // Puffin puts a 1px rule at y=263, three px under the last view row.
+    // The reference app puts a 1px rule at y=263, three px under the last view row.
     void section_rule(UIContext<InputAction>& ctx, Entity& parent) {
         spacer(ctx, parent, 10, kSbRuleH);
     }
 
     // ---- header / title bar ----
-    // UNFOLDED: there is no header. Puffin's sidebar opens with bare window
+    // UNFOLDED: there is no header. The reference app's sidebar opens with bare window
     // colour where the OS traffic lights sit, and its first content is the
     // VIEWS strip. hanabi runs in a standard NSWindow, so the real dots are
     // drawn by the OS in that band — we reserve the height and draw nothing
@@ -1238,7 +1238,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     //
     // The three affordances the old brand row carried are not lost: the
     // collapse toggle moves to the VIEWS strip's right edge, and New task +
-    // Settings move to the footer, where Puffin keeps its own icon cluster.
+    // Settings move to the footer, where the reference app keeps its own icon cluster.
     //
     // FOLDED: unchanged — the thin rail keeps its single expand toggle.
     void render_header(UIContext<InputAction>& ctx, Entity& parent,
@@ -1292,10 +1292,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // decision rather than the absence of one. Its TEXT does not -- see the
     // version label below.
     //
-    // Puffin gives the version label and all three glyph buttons one token
-    // (`SidebarColumn.sidebarFooter` -> `PuffinTheme.Chrome.mutedText`), and on
-    // the navi theme the reference was shot in that token is (140,140,166)
-    // (`Models.swift:593`; navi is `defaultValue` and its headerBg is the
+    // The reference app gives the version label and all three glyph buttons one token
+    // (`SidebarColumn.sidebarFooter` -> `the reference appTheme.Chrome.mutedText`), and on
+    // the indigo theme the reference was shot in that token is (140,140,166)
+    // (`Models.swift:593`; the HTTP backend is `defaultValue` and its headerBg is the
     // (23,23,35) the frame paints). hanabi's nearest token is `text_secondary`
     // (142,142,154), two units off in luminance -- so the obvious move is to
     // use it for the lot, and it makes the footer WORSE: 4.08% -> 4.58%.
@@ -1305,7 +1305,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // its brightest sample is 119 above background; hanabi's sprite blits
     // reach full coverage, so setting (142,142,154) puts hanabi's brightest at
     // 139 -- overshooting the reference by more than `text_faint` (100,100,112)
-    // undershoots it. Puffin's 9pt/10pt SF Symbols never get to their own
+    // undershoots it. The reference app's 9pt/10pt SF Symbols never get to their own
     // colour; hanabi's blits do.
     //
     // Swept analytically across the whole plausible range (recolouring the ink
@@ -1365,7 +1365,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         return "";
     }
 
-    // "Update ready" (the reference's 0.8.9 update strip; puffin_gaps.md
+    // "Update ready" (the reference's 0.8.9 update strip; reference_gaps.md
     // D44): one line above the footer while a newer build sits on disk, with
     // Restart (quits and opens the new build) and Later (hides it for THAT
     // build; a newer one shows again). Single line, no icon.
@@ -1444,8 +1444,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // ---- search (unfolded only) ----
     // Measured: the field is x=9..248 (240 wide, 26 tall) at y=270..295, with a
     // filter icon OUTSIDE it whose glyph sits at x=260..273. The field is an
-    // OUTLINE on the window colour, not a filled pill — Puffin fills almost
-    // nothing (see PUFFIN_SPEC).
+    // OUTLINE on the window colour, not a filled pill — the reference app fills almost
+    // nothing (see REFERENCE_SPEC).
     //
     // afterhours has NO flex-grow (afterhours_gaps.md #18): a percent(1.0f)
     // child means 100% of the PARENT width, so a percent text field next to
@@ -1459,7 +1459,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                        AppComponent& app, float panelW);
 
     // ---- smart views ----
-    // Puffin's order, measured: Home, Settings, Blocked, Review, Pinned,
+    // The reference app's order, measured: Home, Settings, Blocked, Review, Pinned,
     // Archived, on a 32px pitch starting at y=68. "Settings" is not a view —
     // it opens the settings sheet, which is where the removed brand row's gear
     // went. "Pinned" is the star feature renamed: same flag, same settings key.
@@ -1531,7 +1531,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         std::size_t h = std::hash<std::string>{}(key);
         return static_cast<int>(h & 0x3fffffffU);
     }
-    // The folded rail (iss-9vy8): its dots, scroll, hover card, and the
+    // The folded rail (iss-xxxx): its dots, scroll, hover card, and the
     // card's last-sent line.
     std::vector<std::string> railSessions_;
     std::uint64_t railRevision_ = 0;

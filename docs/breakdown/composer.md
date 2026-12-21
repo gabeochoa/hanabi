@@ -1,6 +1,6 @@
 # Composer, Sending, and Drafts — Implementation Breakdown
 
-**Verified:** 13 gaps in puffin_gaps.md sections "COMPOSER & SENDING (11 gaps)" (line ~338) and "DRAFTS & UNDO (2 gaps)" (line ~688).
+**Verified:** 13 gaps in reference_gaps.md sections "COMPOSER & SENDING (11 gaps)" (line ~338) and "DRAFTS & UNDO (2 gaps)" (line ~688).
 
 **Already built:** 5 of 13 fully, 1 partially. (Originally reported as 7; two
 were corrected on review — see items 4 and 7.)
@@ -72,7 +72,7 @@ One gap from the original list is **not applicable** (Gap #9 "Context chip in st
 - `/compact` — compact the context now (wiring to session.compact_session())
 - `/autocompact` — toggle auto-compaction (wiring to session settings)
 
-Navigation: Up/Down arrow keys move selection. Enter or Tab selects. Escape closes. Typing filters the list by command name or prefix. The selected item is highlighted. Command arguments (if any) appear in a secondary line or inline.
+navigation: Up/Down arrow keys move selection. Enter or Tab selects. Escape closes. Typing filters the list by command name or prefix. The selected item is highlighted. Command arguments (if any) appear in a secondary line or inline.
 
 **UX flow:**
 1. User types "/" in the composer, menu appears showing 7 options.
@@ -196,7 +196,7 @@ Click a model → radio selects it, slider appears for that model's effort optio
 
 **Status: BLOCKED. Nothing in this client knows what a skill is, and no
 backend it speaks to tells it.** The dependency line below said "already exists
-in puffin; hanabi may need wiring" — that was inferred, not checked. It was
+in reference; hanabi may need wiring" — that was inferred, not checked. It was
 checked, and there is nothing to wire. Do not build the chip until one of the
 gaps below closes; a chip built on what is actually on the wire today would be
 a label with nothing behind it.
@@ -273,7 +273,7 @@ Skill list is ranked by frequency. Top 3 are shown inline on the chip ("Skills: 
 - Skill invocation: clicking a skill in the popover sets `app.requestSkillInvoke = skill_name` (or similar), which LoaderSystem routes to the send path with a special prompt format.
 
 **Dependencies:**
-- Backend must emit skill names in tool metadata (already exists in puffin; hanabi may need wiring). — **FALSE, see above.**
+- Backend must emit skill names in tool metadata (already exists in reference; hanabi may need wiring). — **FALSE, see above.**
 - Skill invocation endpoint (may be a regular send with a special format, or a dedicated endpoint). — **Does not exist either.**
 
 **How it is proven:**
@@ -335,8 +335,8 @@ None of these gaps are blocked on the UI library. The text input widget is after
   metadata, and it does not. Verified against `src/api/` and the journal backend
   adapter, not inferred; the evidence is in Gap 6.
 
-The line that used to sit here — "both are likely already available (puffin has
-them)" — is what sent someone to build a chip on data that is not there. Puffin
+The line that used to sit here — "both are likely already available (reference has
+them)" — is what sent someone to build a chip on data that is not there. The reference app
 having a thing is not evidence about hanabi's backend.
 
 ---

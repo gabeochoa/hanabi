@@ -2,7 +2,7 @@
 # arrives with no file name and no mime. The fetch does not need them: the
 # id and version address the content, the response's type and name fill the
 # row, and the image draws. Both rows type themselves from the response --
-# the audio row too, now that a clip is fetched to be played (iss-nmbp).
+# the audio row too, now that a clip is fetched to be played (iss-xxxx).
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_ARTIFACT_DEMO=typeless HANABI_OPEN=t1
 require_thread t1

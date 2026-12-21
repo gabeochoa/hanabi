@@ -12,7 +12,7 @@ require_thread t2
 click_ui composer_reply_input
 wait_frames 6
 
-type "mail gabe@meta"
+type "mail the owner@meta"
 wait_frames 6
 expect_no_ui slash_menu
 
@@ -55,11 +55,11 @@ click_link thread:r5
 wait_frames 12
 expect_tab r5 unpinned
 
-# Metamate Spaces follow the threads, and a Space pick writes `space:<id>`.
+# the server Spaces follow the threads, and a Space pick writes `space:<id>`.
 key CMD+A
-type "ask @subs"
+type "ask @club"
 wait_frames 10
-expect_text "Subs"
+expect_text "Club"
 expect_text "Space"
 key CMD+A
 type "ask @Infra"

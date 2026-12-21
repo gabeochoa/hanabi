@@ -7,7 +7,7 @@
 # settings: {"window_width":1180,"window_height":949,"open_tabs":["r9","t2"],"active_tab":"t2","theme":"dark"}
 require_thread t2
 wait_frames 16
-expect_text "Reconcile this cycle's Stars payouts"
+expect_text "Reconcile this cycle's orchard harvest"
 assert_ui user_bubble h=34
 assert_ui sidebar w=280
 assert_ui tab_active h=36
@@ -38,7 +38,7 @@ expect_text "115%"
 # The search reveal above already leaves the stepper in view; the old
 # hover+scroll -400 before these clicks now moves it under the pane
 # edge (the Appearance pane is taller by the Station layout row,
-# iss-4m8b), so the clicks missed. No scroll: the stepper is clicked
+# iss-xxxx), so the clicks missed. No scroll: the stepper is clicked
 # where the reveal left it, which is what the clicks always meant.
 click_ui settings_line_spacing_up
 wait_frames 4
@@ -50,7 +50,7 @@ expect_text "130%"
 click_ui tab_t2
 wait_frames 16
 expect_open t2
-# The extra room goes BETWEEN lines (D123401189): a one-line bubble keeps its
+# The extra room goes BETWEEN lines (D123456789): a one-line bubble keeps its
 # 100% height at 130%.
 assert_ui user_bubble h=34
 assert_ui sidebar w=280

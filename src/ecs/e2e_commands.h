@@ -5278,7 +5278,7 @@ struct HandlePressCaptureHotkeyCommand : afterhours::System<afterhours::testing:
 };
 
 // expect_draft_contains <words...>: the focused composer's draft contains the
-// text ("\n" in the words is a newline) (iss-tlnb).
+// text ("\n" in the words is a newline) (iss-xxxx).
 struct HandleExpectDraftContainsCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
         if (cmd.is_consumed() || !cmd.is("expect_draft_contains")) return;
@@ -5296,7 +5296,7 @@ struct HandleExpectDraftContainsCommand : afterhours::System<afterhours::testing
 };
 
 // expect_mock_create_title <words...> | -: the typed name the last create
-// carried ("-" = none) (Issues iss-2guz).
+// carried ("-" = none) (Issues iss-xxxx).
 struct HandleExpectCreateTitleCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
         if (cmd.is_consumed() || !cmd.is("expect_mock_create_title")) return;
@@ -5328,7 +5328,7 @@ struct HandleExpectCreateAutocompactCommand : afterhours::System<afterhours::tes
 
 // expect_no_overlay_write <kind> <args...>: that write was NOT made (so far).
 // expect_pins_migrated <version>: the one-shot pin carry's completed version
-// in Settings (iss-if8e).
+// in Settings (iss-xxxx).
 struct HandleOverlayNegativeCommands : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
         if (cmd.is_consumed()) return;
@@ -5468,7 +5468,7 @@ struct HandleMockWebArchiveCommand
                        float) override {
         if (cmd.is_consumed()) return;
         // mock_session_starts <id> | mock_session_rests <id>: the server next
-        // lists that thread working (someone pinged it) or parked (iss-vzgj).
+        // lists that thread working (someone pinged it) or parked (iss-xxxx).
         if (cmd.is("mock_session_starts") || cmd.is("mock_session_rests")) {
             if (!cmd.has_args(1)) return cmd.fail("mock_session_starts|rests <id>");
             api::MockClient::mock_server_state(cmd.arg(0), cmd.is("mock_session_starts")
@@ -5552,7 +5552,7 @@ struct HandleMockLiveCommands : afterhours::System<afterhours::testing::PendingE
     }
 };
 
-// expect_mock_space_write <words...>: the mock's Metamate took this write
+// expect_mock_space_write <words...>: the mock server took this write
 // ("rename <id> <name>", "role <id> <person_id> <ROLE>", ...). Retries a while.
 struct HandleExpectMockSpaceWriteCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {

@@ -220,14 +220,14 @@ Timing percentiles are printed, not gated: the box is shared.
 
 The shell keyed its smoke texture on the exact window size and a
 half-second clock step, and re-evaluated the whole CPU field on the
-frame thread whenever either moved. Measured on Boulder (M1 Pro,
+frame thread whenever either moved. Measured on the shared Mac (M1 Pro,
 1100x760 at 2x, mock t2, the gate's pattern, load average 13-15):
 live frames cost 15.4-16.3 ms of thread CPU each against a 2.25 ms p50
 with the backdrop off, and no drag finished -- the step crossing
 mid-frame destroyed the texture the bed had already queued, so sokol
 aborted at the flush ("view no longer alive"). The same abort landed
 on the first frame whenever startup straddled a step, which is why the
-windowed scripts that survived Aspen died here.
+windowed scripts that survived the laptop died here.
 
 `shell_chrome.h` now decides the texture once per frame, stretches it
 while the size is moving (the draw samples by fraction, so the field
@@ -262,7 +262,7 @@ window's size.
 
 This time the stimulus was the window server's. An external process posted
 `CGEvent` mouse-down, 120 drags at 8 ms and mouse-up on the real
-bottom-right corner, on Boulder's 120 Hz display, at the shape that was
+bottom-right corner, on the shared Mac's 120 Hz display, at the shape that was
 actually slow: a 1709x1050 window (the screen clamps 1074), the nested
 multiplex tree with three long transcripts visible, smoke, text scale 0.9,
 an expanded 283 pt sidebar, 9,000 mock sessions with 3,107 archived and
@@ -322,7 +322,7 @@ it didn't need deferring to reach the display's rate here.
 
 ## The panels follow the window now (2026-12-20, later)
 
-Gabe's next report was exact: the window resizes, the panel layout doesn't
+the owner's next report was exact: the window resizes, the panel layout doesn't
 happen instantly. Layout wasn't stale at all. The driver now records the
 size layout used each frame, and on a real window-server drag the viewport,
 the UI resolution, the workspace edges, the UI root and the panel cards'

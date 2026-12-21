@@ -434,7 +434,7 @@ inline void rect_aa(float x0, float y0, float x1, float y1, theme::Color fg,
 
 // The search row's filter affordance: three horizontal rules, decreasing.
 //
-// This is SF Symbols' `line.3.horizontal.decrease`, which Puffin names in as
+// This is SF Symbols' `line.3.horizontal.decrease`, which the reference app names in as
 // many words -- `SidebarColumn.searchRow`'s Menu label is
 // `Image(systemName: "line.3.horizontal.decrease")`. hanabi drew Lucide's
 // `sliders-horizontal` instead: the same three rules with a knob riding each

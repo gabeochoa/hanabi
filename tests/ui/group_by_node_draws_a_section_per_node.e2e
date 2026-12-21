@@ -2,10 +2,10 @@
 # env: HANABI_FOLDER_DEMO=1
 wait_frames 20
 expect_text "Home"
-expect_text "DEVVM-ASPEN"
-expect_text "BOULDER-MAC"
+expect_text "LINUX-BOX"
+expect_text "SHARED-MAC"
 expect_text "NO NODE"
-expect_no_text "SUBSCRIPTIONS"
+expect_no_text "ORCHARDS"
 expect_no_text "RECENTS"
-expect_ui_rel folder_head_boulder-mac above folder_head_devvm-aspen
-expect_ui_rel folder_head_devvm-aspen above "folder_head_No node"
+expect_ui_rel folder_head_shared-mac above folder_head_linux-box
+expect_ui_rel folder_head_linux-box above "folder_head_No node"

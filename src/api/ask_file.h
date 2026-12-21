@@ -1,11 +1,11 @@
 #pragma once
 
 // A file question's answer, staged from a picked path (the reference's
-// ElicitationFileControl; Issues iss-zmwc). The bytes ride the resolve INLINE
+// ElicitationFileControl; Issues iss-xxxx). The bytes ride the resolve INLINE
 // under a client-minted id: the server stages an inline answer for the agent
 // exactly as it stages any other. That is the only way a file reaches the
 // agent from here -- the durable upload door (the web app's bulk-upload
-// mutation) is refused to CAT-only clients by the web app's Protected Mode,
+// mutation) is refused to credential-only clients by the web app's Protected Mode,
 // which is why the reference answers inline too -- so a file over the entry's
 // inline ceiling says plainly that it cannot be sent from Hanabi yet.
 

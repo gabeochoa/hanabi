@@ -66,12 +66,12 @@ that ships code**.
   untouched. That is the single largest hole.
 - **`vendor/afterhours` claims.** The submodule is uninitialised in the audit
   worktree; only the small number of vendor claims I chased by hand (via the
-  populated checkout at `/Users/gabeochoa/p/hanabi`) were verified. Gap entries
+  populated checkout at `~/projects/hanabi`) were verified. Gap entries
   the gap upstream fixed in `2393fe3`, #117, #160-#162, the gap upstream fixed in `5996464`-the gap upstream fixed in `2caf525` and #210-#212 all rest on claims about
   library internals, and the gap upstream fixed in `2393fe3` and #117 have *already both been shown wrong* by
   exactly this route. This is where I would look next.
-- **Puffin's Swift source and the reference PNGs.** Not present. Every
-  "Puffin's source says X" and every band measurement off `ref/*.png` is
+- **the reference app's Swift source and the reference PNGs.** Not present. Every
+  "the reference app's source says X" and every band measurement off `ref/*.png` is
   unchecked.
 - **Substantive changes hidden inside a file the message legitimately touches.**
   `--stat` catches the cross-file version of that; a threshold quietly moved
@@ -280,7 +280,7 @@ endpoint disagrees with the commit's own document too: 4.83 vs 4.88.
 
 ### H6 — `372669aaea63`: the measurement quoted as proof of per-line hugging refutes it
 > "Measured row by row, the long error line's chip runs **x384..1018** and the
-> 'exit 65' line's x374..435, in the same block — Puffin puts the surface on
+> 'exit 65' line's x374..435, in the same block — the reference app puts the surface on
 > the highlighted text, so **it hugs each line**."
 
 x384..1018 is 635px — the block's whole content width — behind a line whose

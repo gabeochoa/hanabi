@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # scripts/faces_idle_gate.sh -- the Faces icon set must not wake the frame loop.
 #
-# iss-47nf: with icon_set=faces, the faces' next-change deadline used to admit
+# iss-xxxx: with icon_set=faces, the faces' next-change deadline used to admit
 # a full frame per face change (~25 fps: 276 frames / 10 s, ~18 ms/s CPU on
-# Boulder, ~17k allocs/s) for a few rectangles in a 10pt slot. Faces now
+# the shared Mac, ~17k allocs/s) for a few rectangles in a 10pt slot. Faces now
 # animate only on frames drawn for another reason (input, streaming, the
 # 2 fps idle pulse), so the faces arm must read like home: ~20 frames, no
 # animation IdleWhy entry. Re-adding an animation wake fails this gate
@@ -60,7 +60,7 @@ ALLOCS="$(field allocs_per_sec)"
 WHY="$(grep '^IdleWhy:' "$LOG" | tail -1)"
 FAIL=0
 
-printf '%s\n' '=== hanabi faces idle gate (iss-47nf) ==='
+printf '%s\n' '=== hanabi faces idle gate (iss-xxxx) ==='
 printf '  callbacks:       %s\n' "$CALLBACKS"
 printf '  full frames:     %s  ceiling %s\n' "$FRAMES" "$MAX_FRAMES"
 printf '  thread CPU:      %s ms/s  ceiling %s\n' "$CPU" "$MAX_CPU_MS_PER_SEC"

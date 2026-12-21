@@ -53,7 +53,7 @@ inline bool enabled() {
 
 // THREAD CPU TIME, not wall clock, and the difference is the whole reason any
 // of these numbers can be believed. Measured on a laptop that was also running
-// two Xcode builds, Puffin, Spotlight indexing and a virus scanner at 199% CPU
+// two Xcode builds, the reference app, Spotlight indexing and a virus scanner at 199% CPU
 // -- load average 29 -- the app's WALL-clock frame time on the 480-message
 // fixture read 4.5 ms at its best bucket and 10.6 ms at its median, and an
 // A/B of two binaries came out with the faster one 50% slower. Wall clock on a

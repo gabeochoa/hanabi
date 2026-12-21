@@ -1,4 +1,4 @@
-# The New Thread page has an optional "Thread name" field (Issues iss-2guz; the
+# The New Thread page has an optional "Thread name" field (Issues iss-xxxx; the
 # reference's "Thread name (optional)"). A name typed there is the new
 # thread's title -- the sidebar row and the create carry it -- and the field
 # is empty again for the next new thread.

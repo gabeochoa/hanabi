@@ -1,6 +1,6 @@
 # N-pane tiling
 
-Reference model: Puffin's `TabModel` — every tab carries a group, groups are
+Reference model: the reference app's `TabModel` — every tab carries a group, groups are
 contiguous and numbered 0..n, each group has its own selection, a split inserts a group
 (`splitOff`, `reserveGroup`), an emptied group collapses (`normalizeGroups`), pane identity is a
 key that outlives renumbering, widths are equal shares with a 480 px floor and the window grows.
@@ -15,11 +15,11 @@ key that outlives renumbering, widths are equal shares with a 480 px floor and t
 | `src/api/draft_key.h` | a draft is keyed by its thread, and saved drafts are re-keyed once |
 | `src/settings.*` | `tab_layout` persisted beside `open_tabs` |
 
-## Mirror retired (owner, 2026-10-19: "copy Puffin as much as possible")
+## Mirror retired (owner, 2026-10-19: "copy the reference app as much as possible")
 
 A thread is in one pane at a time. Cmd+\ splits the focused tab out into a pane to the right (it
 moves; a lone tab does not split), and with more than one pane it merges them back. Where Hanabi
-differed from Puffin, and what was done:
+differed from the reference app, and what was done:
 
 | mirror-era behaviour | now |
 |---|---|
@@ -36,8 +36,8 @@ differed from Puffin, and what was done:
 
 Not aligned, with the reason:
 
-- The pane × (merge all) has no Puffin counterpart; kept because two fixtures drive it.
-- The tab and row menus carry one Split item, Split Right; Puffin has Left / Right / Up / Down in both.
+- The pane × (merge all) has no the reference app counterpart; kept because two fixtures drive it.
+- The tab and row menus carry one Split item, Split Right; the reference app has Left / Right / Up / Down in both.
   Four rows take the tab menu from 719 px to 827 px, taller than the 760 px fixture window; the
   directions are reachable by chord, the Window menu and the drag zones (Split Down needs a vertical
   layout, which is not built).

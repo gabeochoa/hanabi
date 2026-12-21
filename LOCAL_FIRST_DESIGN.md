@@ -1,6 +1,6 @@
-# Local-first build plan — 5 ideas + WhatsApp-style sync-state indicator
+# Local-first build plan — 5 ideas + messaging-style sync-state indicator
 
-## Sync-state visual language (Gabe's ask: clear local vs persisted, like WhatsApp checks)
+## Sync-state visual language (the owner's ask: clear local vs persisted, like messaging checks)
 A single enum drives a small trailing glyph on anything that has a local vs server state:
   enum class SyncState { LocalOnly, Persisting, Synced, Failed };
 Glyph vocabulary (drawn, theme-tinted, ~10px, in the metadata cluster):
@@ -19,7 +19,7 @@ in Settings explains the marks.
    refreshing" vs "live".
 2. PROMPT OUTBOX (append-only local log): every prompt/steer written to disk BEFORE
    the network (extends drafts.json → outbox.json). Each entry carries SyncState.
-   Drains on send/reconnect. THIS is where the WhatsApp checks live: your sent
+   Drains on send/reconnect. THIS is where the messaging checks live: your sent
    message shows LocalOnly→Persisting→Synced as it lands on the server.
 3. LOCAL FULL-TEXT SEARCH over cached transcripts (SQLite FTS5 or on-disk inverted
    index). Instant offline search. Search results marked "local index".
@@ -39,7 +39,7 @@ F. settings_system.h: Export row + sync-legend + Local-search toggle.
 G. NEW util/local_search.* : the FTS index.
 Each file = one mutator; serialize commits (learned: parallel git-index collisions).
 
-## V8 ALIGNMENT AUDIT (from Gabe's screenshots — "hug the edge, don't center")
+## V8 ALIGNMENT AUDIT (from the owner's screenshots — "hug the edge, don't center")
 SETTINGS (fb2.png):
 - Theme segmented (Light/Dark/System): buttons have big gaps + centered labels; the
   group should be tight/left-aligned (or full-width with equal segments flush).

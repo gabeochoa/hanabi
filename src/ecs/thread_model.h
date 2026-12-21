@@ -66,7 +66,7 @@ inline StatusGlyph status_glyph(const api::SessionSummary& s) {
 // only an idle one: a settled thread can still be Done, which wears the tick.
 // Idle is "nothing to report", which an empty gutter already says, and a mark
 // on every tab hides the ones that mean something.
-// Puffin's IconTable returns nil on `IconSurface.tab` for `idle` and `unseen`;
+// The reference app's IconTable returns nil on `IconSurface.tab` for `idle` and `unseen`;
 // hanabi has no `unseen` glyph, so `Idle` is the whole of the rule here.
 inline bool status_shows_on_tab(StatusGlyph g) {
     return g != StatusGlyph::Idle;
@@ -352,7 +352,7 @@ inline bool in_archived_view(const api::SessionSummary& s) {
 }
 
 // Whether a list update shows an archived thread WAKING: it was not working
-// and now is -- someone pinged it and it started a run (Issues iss-vzgj, the
+// and now is -- someone pinged it and it started a run (Issues iss-xxxx, the
 // owner's ask: "when you ping an archived thread and it starts working, it
 // should unarchive the thread"). A thread archived WHILE it ran is not woken
 // by the same run carrying on: only the edge from not-working to working
@@ -369,7 +369,7 @@ inline bool wakes_from_archive(const api::SessionSummary& before, const api::Ses
 // The first is the pin. `docs/sidebar-model.md` has said since the model was
 // written that Starred is "user-pinned, pinned to top", and for the whole of
 // that time nothing consulted `starred` when ordering: a pinned thread sat
-// wherever its last activity put it, wearing a 12px star, and Gabe's "pinned
+// wherever its last activity put it, wearing a 12px star, and the owner's "pinned
 // threads arent there" is that. There are two things in this file called
 // pinned -- this flag, and apply_row_order's PINNED PREFIX below, which is the
 // drag order -- and the one that has a sort is not the one the user pins.

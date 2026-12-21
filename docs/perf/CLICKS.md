@@ -19,7 +19,7 @@ usually reports.
 The headline is the median run's worst complete step over three runs, in
 thread CPU. A click includes press, release and nearby loader work, and an
 average would hide the stall a person feels. Wall time stays in the gate
-output because it reveals blocking, but Boulder was shared and loaded during
+output because it reveals blocking, but the shared Mac was shared and loaded during
 these runs, so wall time also measures everybody else's work and doesn't gate.
 
 The fixture has 3,606 sessions, with 499 active and 3,107 archived, plus a

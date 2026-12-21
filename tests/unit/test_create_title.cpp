@@ -29,7 +29,7 @@ int main() {
     CHECK(ct::for_create("Named", "the prompt\nmore") == "Named");
     CHECK(ct::for_create("  ", "the prompt\nmore") == "the prompt");
     CHECK(ct::for_create("", std::string(200, 'p')).size() == ct::kMaxTitle);
-    // Automatic naming (iss-jko9; the reference's ThreadTitle.createTitle):
+    // Automatic naming (iss-xxxx; the reference's ThreadTitle.createTitle):
     // a typed name always goes on the wire; unnamed + auto sends NOTHING,
     // which is what lets the server name the thread; unnamed + off stamps
     // the prompt slice as before; image-only + off is "Image".

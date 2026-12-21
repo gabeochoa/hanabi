@@ -118,7 +118,7 @@ int main() {
     CHECK(scale.content_docs() == 500);
 
     // Bytes bound the index, not the session count. A cached catalog at
-    // Gabe's scale retained 245,887,606 text bytes across 3,592 digests
+    // the owner's scale retained 245,887,606 text bytes across 3,592 digests
     // and the token sets multiplied that into gigabytes resident, all
     // while the backend refused the list and Settings sat open. First
     // come keeps the room, because the feeder queues open and recent

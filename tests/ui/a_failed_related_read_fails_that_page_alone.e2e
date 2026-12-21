@@ -1,4 +1,4 @@
-# The Related read is its own (iss-pv24): when it fails, only the Related page
+# The Related read is its own (iss-xxxx): when it fails, only the Related page
 # says so -- the task's overview still reads.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}

@@ -14,7 +14,7 @@
 require_thread t4
 wait_frames 10
 # Timestamps are ON to begin with: the line carries its age.
-expect_text "proration.   ·   4h"
+expect_text "irrigation.   ·   4h"
 click_ui sb_settings
 wait_frames 16
 click_ui settings_nav_chat
@@ -26,8 +26,8 @@ click_ui settings_timestamps
 wait_frames 8
 click_ui tab_close
 wait_frames 10
-expect_text "proration."
-expect_no_text "proration.   ·   4h"
+expect_text "irrigation."
+expect_no_text "irrigation.   ·   4h"
 
 # Keyboard: off -> on, through the focused row's Space. Search reveals the
 # row and puts the keyboard on it, wherever its pane sits in the list.
@@ -44,7 +44,7 @@ key SPACE
 wait_frames 8
 click_ui tab_close
 wait_frames 10
-expect_text "proration.   ·   4h"
+expect_text "irrigation.   ·   4h"
 
 # Mouse again, right after a keyboard change: on -> off, in ONE click. (The
 # stale-state bug made this first click a no-op.)
@@ -54,4 +54,4 @@ click_ui settings_timestamps
 wait_frames 8
 click_ui tab_close
 wait_frames 10
-expect_no_text "proration.   ·   4h"
+expect_no_text "irrigation.   ·   4h"

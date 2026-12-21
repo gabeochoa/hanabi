@@ -8,7 +8,7 @@ per-frame path. Every gate in `make test` was green before and green after.
 
 That is the finding, and it is not the reassuring one it looks like.
 
-Measured 2026-08-26 on `gabeochoa-mac-GRQ7Y259H4`, a machine shared with
+Measured 2026-08-26 on `the laptop`, a machine shared with
 several other agents; load averages during the samples ran from 9 to 16. Every
 headline here is a COUNT, for the reason `docs/perf/DIGEST.md` gives: the box
 has been observed at load 134 and no timing taken on it that day was worth

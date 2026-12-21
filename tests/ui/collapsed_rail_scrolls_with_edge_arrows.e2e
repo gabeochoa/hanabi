@@ -1,7 +1,7 @@
 # More dots than fit: the column scrolls by whole rows, and an arrow shows
 # only on a side with dots out of view; the slots are always reserved, so the
 # dots never move when an arrow comes or goes. One click pages a screenful
-# less one row, never past either end (D122996659). 20 mock threads plus 20
+# less one row, never past either end (D123456789). 20 mock threads plus 20
 # synthetic ones, the first 10 of those archived: 30 dots, 26 of which fit.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","sidebar_collapsed":true}
 # env: HANABI_STRESS_SESSIONS=20 HANABI_STRESS_ARCHIVED=10 HANABI_TIP_FIXED_CLOCK=1

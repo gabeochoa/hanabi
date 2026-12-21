@@ -27,9 +27,9 @@ expect_open t2
 wait_frames 12
 expect_no_text "Session archived"
 expect_no_text "Undo"
-expect_no_text "kicker-tick"
+expect_no_text "scheduler-tick"
 expect_input_text composer_reply_input "t2 draft survives the archive"
 assert_ui tab_t6 hidden=false
 click_text Archived
 wait_frames 8
-expect_text "kicker-tick"
+expect_text "scheduler-tick"

@@ -303,7 +303,7 @@ bool Settings::load_save_file() {
         deliveries_open_by_default_ =
             j.value("deliveries_open_by_default", false);
         {
-            // Fit to pane is the default (the reference, D122632847): only a
+            // Fit to pane is the default (the reference, D123456789): only a
             // width the reader CHOSE is kept. A choice made in Settings is
             // stored under transcript_width_choice. The older key was written
             // on every save, so its "comfortable" cannot tell a choice from

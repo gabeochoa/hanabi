@@ -73,8 +73,8 @@ through the async loader. It turns hanabi from browse-only into interactive.
   is unchanged.
 - No `git add -A`; stage only the listed files. Commit to branch `wt/phase-send`.
   Do NOT push, do NOT merge, do NOT touch the main worktree
-  (/Users/gabeochoa/projects/hanabi).
-- Foreground commands on cli:aspen time out at 5s (30s hard cap). Run make /
+  (~/projects/hanabi).
+- Foreground commands on cli:laptop time out at 5s (30s hard cap). Run make /
   make test in BACKGROUND (`( make -j4 >/tmp/send_b.log 2>&1; echo DONE=$? >>/tmp/send_b.log ) &`)
   and poll the log. NEVER foreground a build.
 
@@ -90,7 +90,7 @@ through the async loader. It turns hanabi from browse-only into interactive.
 - Files touched + commit hash(es).
 - Build (both TLS) + test results (name the new test) + perf number.
 - A screenshot of the transcript after a mock reply (User bubble + Assistant ack
-  appended live) — upload via `bash ~/.navi/SKILLS/file-transfer/navi-transfer.sh upload <png>`
+  appended live) — upload via `bash ~/.the HTTP backend/SKILLS/file-transfer/the HTTP backend-transfer.sh upload <png>`
   and give the manifold:// handle. To capture headlessly you can pre-seed a draft
   + fire the send in the HANABI screenshot path, OR add a small demo affordance
   (like HANABI_VIEW) — your call, but capture REAL rendered output, not a mock.

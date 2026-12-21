@@ -1,4 +1,4 @@
-# hanabi — feedback from Gabe, 2026-08-26
+# hanabi — feedback from the owner, 2026-08-26
 
 Reconciled against current `main` (`e249747`) on 2026-08-27. The live list had
 not been updated as its branches landed. The status below is code- and

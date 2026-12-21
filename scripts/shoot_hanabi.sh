@@ -4,7 +4,7 @@
 #
 #   scripts/shoot_hanabi.sh [out.png] [worktree_root]
 #
-# The reference (docs/visual-parity/ref/01_home.png) was shot at Puffin's own
+# The reference (docs/visual-parity/ref/01_home.png) was shot at the reference app's own
 # 1180x949 with TWO pinned tabs and the second one active. Shooting anything
 # else and comparing it to that reference measures the fixture, not the design:
 # a single unpinned tab scores the tab bar at 25.3% against 5.5% for the right
@@ -18,7 +18,7 @@
 # ---------------------------------------------------------------------------
 # 2x CAPTURE (HANABI_SHOOT_2X=1) -- opt-in, and off by default on purpose.
 #
-# The references are Puffin captured at 2x on a retina panel and downsampled to
+# The references are the reference app captured at 2x on a retina panel and downsampled to
 # 1x. hanabi's capture renders into a 1x offscreen texture, so every comparison
 # has been a 2x-downsampled glyph against a 1x-rasterized one, and the metric
 # carries an 8-12% floor in the text regions that no design change can reach

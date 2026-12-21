@@ -1,5 +1,5 @@
 // tests/unit/test_textinput.cpp
-// Deterministic test for the composer text-input bug Gabe hit on macOS:
+// Deterministic test for the composer text-input bug the owner hit on macOS:
 //   "hitting backspace adds a space, hitting space does nothing"
 //
 // ROOT CAUSE (traced, no guessing): the sokol macOS backend

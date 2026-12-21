@@ -16,7 +16,7 @@ namespace m = hanabi::faces;
 using G = ecs::model::StatusGlyph;
 
 int main() {
-    // The draft's mapping (D123162830): the rows waiting on you loop angry
+    // The draft's mapping (D123456789): the rows waiting on you loop angry
     // and keep their own faces still; a failed run is the still angry face.
     const auto asking = m::mark_for(G::Asking, false);
     CHECK(asking && asking->moves == m::Animation::Angry && asking->urgent && asking->still == m::Face::Wave);
@@ -30,7 +30,7 @@ int main() {
     CHECK(waiting && !waiting->moves && !waiting->urgent && waiting->still == m::Face::Neutral);
     const auto working = m::mark_for(G::Running, false);
     CHECK(working && working->moves == m::Animation::Blink && !working->urgent);
-    // As landed (D123167028, D123182666): review winks calmly; paused sleeps
+    // As landed (D123456789, D123456789): review winks calmly; paused sleeps
     // (a cycle); frozen is confused (calm); idle smiles, still.
     const auto review = m::mark_for(G::Done, false);
     CHECK(review && review->still == m::Face::Wink && review->moves == m::Animation::Wink && !review->urgent);

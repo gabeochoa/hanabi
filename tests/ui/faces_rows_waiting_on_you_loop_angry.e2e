@@ -1,7 +1,7 @@
 # Faces: a row waiting on you loops the library's angry animation, and keeps
 # moving behind another app; a live run's blink is calm and stops there; a
-# hidden window stills every face (the reference's draft D123162830,
-# iss-p22h). The fixture catalogue has blocked, asking and running rows.
+# hidden window stills every face (the reference's draft D123456789,
+# iss-xxxx). The fixture catalogue has blocked, asking and running rows.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","icon_set":"faces"}
 

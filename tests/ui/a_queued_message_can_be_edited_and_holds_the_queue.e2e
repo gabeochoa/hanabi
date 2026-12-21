@@ -1,5 +1,5 @@
 # A queued (not yet sent) message can be rewritten from the composer, and is
-# not sent while it is open (the reference's queued edit, and D122768095):
+# not sent while it is open (the reference's queued edit, and D123456789):
 # Up from the draft lands on the newest queued message; Return rewrites it in
 # place and the draft comes back; while it is open the thread's queue holds,
 # so the turn finishing does not send it out from under the edit.

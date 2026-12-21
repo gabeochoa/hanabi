@@ -100,7 +100,7 @@ data: {"type":"done"}
 - `s-tools` — rich thread **with `tool_call`/`tool_result` blocks**, pinned, in
   the **Stars** workspace (folders show).
 - `s-long` — 30-message thread for **pagination / newest-N** testing, in the
-  **Subscriptions** workspace.
+  **Orchards** workspace.
 - `s-short1`, `s-short2` — short threads (one `[P]` "waiting on you").
 - `s-running` — an `isProcessing` / `subSessionStatus:"running"` session.
 - `s-arch` — an `archived` session.

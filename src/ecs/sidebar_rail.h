@@ -2,7 +2,7 @@
 
 // ---------------------------------------------------------------------------
 // The collapsed sidebar's session dots (the reference's SidebarRailDots,
-// D122996657..D122996666), as arithmetic.
+// D123456789..D123456789), as arithmetic.
 //
 // The folded rail draws one dot per thread Home lists -- not archived, not a
 // thread an automation started (unless it is pinned or the reader asked to see

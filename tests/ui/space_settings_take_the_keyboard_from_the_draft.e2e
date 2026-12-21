@@ -2,7 +2,7 @@
 # field, typing never reaches the composer, and Enter sends nothing.
 # Red before the fix because this sheet was absent from overlay_up too.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
-# env: HANABI_MOCK_SPACE_FILING=t9:1593993452358360
+# env: HANABI_MOCK_SPACE_FILING=t9:1000000000000001
 require_thread t6
 wait_frames 20
 click_ui composer_reply_input

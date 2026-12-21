@@ -53,7 +53,7 @@
 #
 # First set, SUPERSEDED and kept only for provenance: home20, home2000 and
 # thread480 — tabs20 and draft6 are not in it. Measured 2026-08-25 on
-# gabeochoa-mac-GRQ7Y259H4, each figure the steady-state bucket of a 600-frame
+# the laptop, each figure the steady-state bucket of a 600-frame
 # run, reproduced across runs to the unit. The ceilings it set are the ones the
 # current set below replaces:
 #
@@ -62,7 +62,7 @@
 #   home2000            3535.0        1197.0           1450
 #   thread480           6687.0        2740.0           3300
 #
-# Current set, measured 2026-09-02 on boulder-KF74T3NW36, same 600-frame runs,
+# Current set, measured 2026-09-02 on the shared Mac, same 600-frame runs,
 # reproduced to the unit, against a frozen base binary built at 97c567e. What
 # moved is src/ui/div.h: the app's div now MOVES its ComponentConfig into
 # afterhours instead of handing it an lvalue for the by-value parameter to
@@ -75,7 +75,7 @@
 #   thread480      2707.0        2599.0      3120      +20%
 #   draft6         1044.0         955.0      1150      +20%
 #
-# Current set, measured 2026-09-02 on boulder-KF74T3NW36, same 600-frame runs,
+# Current set, measured 2026-09-02 on the shared Mac, same 600-frame runs,
 # reproduced to the unit over three repetitions, against main at 14312fe. What
 # moved is render_home: Home's four capped sections are now WINDOWED, so the
 # pane builds the cards a viewport holds instead of every card the cap allows
@@ -90,7 +90,7 @@
 #   thread480      2599.0        2599.0      3120      unchanged arm
 #   draft6          955.0         766.0       920      +20%
 #
-# The two FILTER arms, added 2026-09-02 on boulder-KF74T3NW36 against main at
+# The two FILTER arms, added 2026-09-02 on the shared Mac against main at
 # 1e3626c, same 600-frame runs, each figure reproduced to the tenth over three
 # repetitions. What moved is fmtutil::contains_lower: a case-insensitive
 # substring test that folds the haystack IN PLACE instead of building and
@@ -113,7 +113,7 @@
 # the defect restores the HAYSTACK copy only, while this branch also stopped
 # lowering the needle once per candidate. Same arm, two different defects.
 #
-# The search arm moved again on 2026-09-02 on boulder-KF74T3NW36, against
+# The search arm moved again on 2026-09-02 on the shared Mac, against
 # main at e26324e. The A/B evidence behind it is 800-frame runs, 12
 # interleaved repetitions per side, each figure reproduced to the tenth on
 # every run; the 943.0 the ceiling is set against is what THIS gate reads at

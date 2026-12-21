@@ -8,7 +8,7 @@
 // 0.8.4 Settings > Memory; its AgentMemoryStore / WebGraphQL).
 //
 // THE WIRE. POST http://<journal host>/api/graphql with the same
-// `hanabi_credential` cookie the inbox-state route takes (a CAT for
+// `hanabi_credential` cookie the inbox-state route takes (a credential for
 // the companion GraphQL route), body
 //   {"query_text": <document>, "variables": <variables as a JSON STRING>}
 // -- a string, not an object, because one reading of the route refuses an
@@ -179,7 +179,7 @@ inline bool unwrap(const std::string& raw, const char* field, json* out, std::st
 }
 
 // A refused memory call, read for the causes a retry cannot fix (the
-// reference's AgentMemoryError.classifyWrite, D122987004 + D123014515). The
+// reference's AgentMemoryError.classifyWrite, D123456789 + D123456789). The
 // failure arrives as Hanabi's own string ("memory HTTP <n>", or the service's
 // words in "no data.<field> (<message>)"). Status decides first; then the
 // service's words, spelled the way the web app's memory route reads them.

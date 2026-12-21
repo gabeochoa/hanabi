@@ -22,7 +22,7 @@
 
 namespace ecs::footer_status {
 
-// Puffin's footer is `.padding(.horizontal, 10)` on the whole HStack
+// The reference app's footer is `.padding(.horizontal, 10)` on the whole HStack
 // (`SidebarColumn.sidebarFooter`), so its version label's INK begins at x=10
 // and the reference confirms it to the pixel. Everything in this band that is
 // positioned from the sidebar's leading edge measures from here.

@@ -12,7 +12,7 @@ The reported symptom was "gets slower and slower until it freezes". A leak
 produces that. So does malloc traffic, and the two are indistinguishable from
 the outside.
 
-Everything below was measured on `gabeochoa-mac-GRQ7Y259H4` on 2026-08-25,
+Everything below was measured on `the laptop` on 2026-08-25,
 against `main` at `ddb391c`, on a box running four other agents' builds with
 load averages between 10 and 34. `main` moved four times during the work
 (`perf/scroll`, `perf/text`, `perf/retire`, `perf/stress`, `perf/gpu`) and
@@ -266,7 +266,7 @@ per frame by the caller rather than once per candidate, which is where
 `PaletteSystem::build_rows`'s second `to_lower` went.
 
 Frame CPU, thread clock, min-of-bucket over 600 frames, median of 5 to 7
-interleaved runs on `boulder-KF74T3NW36`:
+interleaved runs on `the shared Mac`:
 
 | | before | after | |
 | --- | ---: | ---: | --- |
@@ -333,7 +333,7 @@ so the other six `alloc_gate.sh` arms are untouched to the allocation.
 | …and the cut into a reused buffer | 1,009.8 | **943.0** | −6.6% |
 | both, against `e26324e` | 1,380.1 | **943.0** | −31.7% |
 
-Measured on `boulder-KF74T3NW36`, 2026-09-02, 800-frame runs at buckets of 200,
+Measured on `the shared Mac`, 2026-09-02, 800-frame runs at buckets of 200,
 each figure the median of the last three buckets, 12 interleaved repetitions per
 side. Every repetition read the same value to the tenth; the allocation counter
 is exact, which is the property entry 1 relies on too.
@@ -384,7 +384,7 @@ this started, where two thirds of it was hanabi's.
 
 Since that table was taken, `src/ui/div.h` removed the one copy in the #181 row
 that was ours. The two figures are on different bases and do not subtract: the
-2,740 above is the 2026-08-25 measurement on `GRQ7Y259H4`, while on the frozen
+2,740 above is the 2026-08-25 measurement on `the laptop`, while on the frozen
 base binary at `97c567e` this same arm reads 2,707. `src/ui/div.h` takes that
 2,707 to **2,599** — 108 allocations a frame, all of them off the #181 row,
 which leaves that row at **~360**.

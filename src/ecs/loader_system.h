@@ -422,7 +422,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     // replaces the open session. A just-sent optimistic user bubble
     // (sync == LocalOnly/Persisting/Failed) can vanish if the server refetch
     // lands before the backend has materialized that turn — the swap would
-    // replace the transcript with a version that doesn't contain it yet (Gabe:
+    // replace the transcript with a version that doesn't contain it yet (the owner:
     // "shows two checkmarks then disappears until the server responds"). Before
     // swapping, collect any pending-local messages from the CURRENT open
     // session that the incoming `fresh` transcript does NOT already contain (by
@@ -435,7 +435,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             // just-sent bubble is LocalOnly/Persisting/Failed, and even after
             // the server ACKs it (flipped to Synced) the backend may take up to
             // ~30s to include the turn in a refetch — dropping it here made it
-            // vanish for that whole window (Gabe: "disappears after 30 seconds
+            // vanish for that whole window (the owner: "disappears after 30 seconds
             // before the server sends it back"). Carry it forward until the
             // server transcript ACTUALLY contains it (matched by id OR
             // role+text).
@@ -981,7 +981,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     // switching to any open tab shows already-fresh content instantly. If the
     // dirty thread IS the focused one, ALSO swap the result into openSession
     // (the visible transcript updates live). Never blocks the UI thread
-    // (futures polled here). Subscriptions themselves are opened/reaped by
+    // (futures polled here). Orchards themselves are opened/reaped by
     // sync_subscriptions().
     // ---- Catalog liveness, warming and the backfill ------------------------
     //

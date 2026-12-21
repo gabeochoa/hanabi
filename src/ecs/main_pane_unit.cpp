@@ -102,7 +102,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
             .with_debug_name("main_pane");
     auto panel = div(ctx, mk(uiRoot, 2000), panelCfg);
 
-    // The composer ALWAYS renders (Gabe: "it should just always render …
+    // The composer ALWAYS renders (the owner: "it should just always render …
     // why would we hide it at any point"). It renders as its OWN absolute
     // strip at layout->composer — the SAME dedicated-rect pattern the
     // status bar uses to sit reliably at the bottom every frame — NOT as a
@@ -1211,7 +1211,7 @@ void MainPaneSystem::digest_card(UIContext<InputAction>& ctx, Entity& parent, in
     // Compute the sub-line ONCE up front so the layout can adapt to it.
     // On a real backend a card has no rich preview, so the sub-line is just
     // a bare relative age ("1h") — putting that alone on its own row wastes
-    // ~half the card and makes a preview-less list look empty (Gabe: "the
+    // ~half the card and makes a preview-less list look empty (the owner: "the
     // spacing is messed up"). So: a SPARSE sub-line (short, no " · " detail —
     // essentially just an age) rides INLINE on the title row, right-aligned,
     // and the card collapses to a single tight row. A RICH sub-line (mock
@@ -1442,7 +1442,7 @@ void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
     // COLD-CACHE LOADING STATE. On a true-cold launch (no on-disk cache yet)
     // over a slow network, the list fetch can take several seconds. Without
     // this the pane fell through to the "You're all caught up" empty state —
-    // a FALSE "nothing to do" flashed for the whole fetch (Gabe: slow to
+    // a FALSE "nothing to do" flashed for the whole fetch (the owner: slow to
     // open / looks frozen). Instead, while the list is genuinely loading and
     // we have nothing to show yet, render calm skeleton placeholder rows so
     // the app reads as "loading" rather than empty. (A WARM launch paints the
@@ -1456,7 +1456,7 @@ void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
     // A list that FAILED with nothing to show is not "all caught up" --
     // that sentence was the empty state lying about an error. It says
     // what happened, in words (signed out is never a status code), and
-    // offers the one move: try again (iss-qu8m).
+    // offers the one move: try again (iss-xxxx).
     if (noRows && app.listState == LoadState::Error) {
         list_failure_card(ctx, wrap, app, paneW - 48.0f);
         return;
@@ -2311,7 +2311,7 @@ void MainPaneSystem::shell_card(UIContext<InputAction>& ctx, Entity& uiRoot, int
     // the clock stay the window's, so a light conversation in a dark
     // window shows the same lamp in light colours rather than the
     // dark lamp under an 88% canvas wash -- that wash was the grey,
-    // nearly flat body Gabe was looking at. Settings is chrome
+    // nearly flat body the owner was looking at. Settings is chrome
     // furniture and takes the chrome palette, whatever thread its
     // pane came from. An empty mini cell draws no field at all: the
     // stage stands behind its card.
@@ -2940,7 +2940,7 @@ void MainPaneSystem::run_outcome_divider(UIContext<InputAction>& ctx, Entity& pa
                                       outcome.c_str(), caption_px(12.0f),
                                       1.0f)
                  .x;
-    constexpr float kGap = 8.0f;  // Puffin's HStack(spacing: 8)
+    constexpr float kGap = 8.0f;  // the reference app's HStack(spacing: 8)
 
     auto row = div(ctx, mk(parent, 8800 + id),
         ComponentConfig{}

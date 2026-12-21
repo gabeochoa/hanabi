@@ -44,15 +44,15 @@ F1 split-fragment id fix.
 12. **Font-sizing bug** (vague, from an old screenshot) — needs a concrete repro.
 13. **Scroll-direction toggle** — verified by math, not a live wheel feel-test.
 
-## ⛔ BLOCKED ON EXTERNAL (afterhours maintainer — fixes INCOMING per Gabe)
+## ⛔ BLOCKED ON EXTERNAL (afterhours maintainer — fixes INCOMING per the owner)
 - **V3 — tabs round only on top** (`top_round()`) — gap #25 patch (proven, in
   vendor_patches/) → apply upstream + bump submodule pointer.
 - **Inline code pills / bold / italic** in message body — gap #22 patch (proven) →
   same. App-side wiring plan already documented in vendor_patches/22-*.patch.
 
-## ⛔ BLOCKED ON EXTERNAL (navi API)
+## ⛔ BLOCKED ON EXTERNAL (HTTP API)
 - **Backward/cursor pagination** for /messages — "load older" is a full refetch until added.
 - **AI "waiting-on"/attentionState summary** per session — wire into Blocked view when it ships.
 - **Settings/config read endpoint** — for deeper "verify setup" than /whoami.
 - **AUTH 401 auto-refresh** — retry-on-401 handler (proactive token-refresh exists; this is the reactive path).
-- **REST /messages envelope confirmation** + per-session workspaceId filter (par-msl/navi#4081 deploy re-verify).
+- **REST /messages envelope confirmation** + per-session workspaceId filter (the HTTP API change deploy re-verify).

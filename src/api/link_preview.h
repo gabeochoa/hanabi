@@ -1,12 +1,12 @@
 #pragma once
 
 // A diff, task or issue named in a message, drawn as a card under it (the
-// reference's LinkPreview / LinkPreviewCardView, iss-ghu5 + iss-lgsh;
-// puffin_gaps.md D53).
+// reference's LinkPreview / LinkPreviewCardView, iss-xxxx + iss-lgsh;
+// reference_gaps.md D53).
 //
 // WHERE A CARD COMES FROM. Diffs and tasks: the web app's /api/graphql root
 // field `link_preview(command: "getLinkPreview")` -- the
-// same server read GChat PowerTools makes, so the viewer's own entitlement
+// same server read the link-preview service makes, so the viewer's own entitlement
 // decides what can be shown (a diff they cannot see comes back "not found",
 // and draws no card). Issues: `metan issue locate` (which board the id is
 // on) then `metan issue get`, the CLI the issue filer already runs; the
@@ -14,7 +14,7 @@
 // digits matched here, never taken from the message: a link an agent wrote
 // could name any host.
 //
-// WHAT IT DRAWS: the PowerTools card, field for field -- an id row with the
+// WHAT IT DRAWS: the link-preview service card, field for field -- an id row with the
 // id and its badges (a task's or issue's priority before its status), the
 // title, then a footer (namespace, type, owner, "Created 3d ago").
 //
@@ -37,7 +37,7 @@ namespace api::link_preview {
 
 using json = nlohmann::json;
 
-// Which messages draw cards under them (iss-nede, the reference's b75af242561e:
+// Which messages draw cards under them (iss-xxxx, the reference's b75af242561e:
 // cards under session messages, not only replies). The reader's own messages
 // count -- a diff the reader pasted is the one they most want opened -- while
 // tool and system rows have their own rendering and never carry a strip. The
@@ -59,7 +59,7 @@ inline const char* kind_name(Kind k) {
 
 struct Ref {
     Kind kind = Kind::Diff;
-    std::string id;  // D117423523, T275363905, iss-lgsh
+    std::string id;  // D123456789, T123456789, iss-lgsh
     bool operator==(const Ref&) const = default;
     bool operator<(const Ref& o) const { return id < o.id; }
 
@@ -175,7 +175,7 @@ inline std::string title_words(std::string_view raw) {
 }
 }  // namespace detail
 
-// The words, ported from PowerTools' linkPreviewManager.js through the
+// The words, ported from the link-preview service's linkPreviewManager.js through the
 // reference's LinkPreviewText, so the same diff wears the same badge.
 inline std::string diff_status(std::string_view raw) {
     std::string v;
@@ -291,7 +291,7 @@ inline std::string age(std::int64_t created_unix, std::int64_t now) {
     return std::to_string(e / 86400) + "d ago";
 }
 
-// "hanabi/backend · feature · Gabe Ochoa · Created 3d ago", whichever parts
+// "hanabi/backend · feature · Ana Lopez · Created 3d ago", whichever parts
 // are known ("" when none).
 inline std::string footer(const Card& c, std::int64_t now) {
     std::vector<std::string> parts;

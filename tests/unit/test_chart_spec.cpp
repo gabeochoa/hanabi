@@ -26,14 +26,14 @@ int main() {
     // A good spec, both label forms and both axis-label forms.
     {
         const auto p = chart::parse(
-            R"({"type":"bar","title":"  Payouts  ","x":"Day","y":{"label":"USD"},)"
+            R"({"type":"bar","title":"  Harvest  ","x":"Day","y":{"label":"USD"},)"
             R"("series":[{"name":"Mismatched","points":[{"x":"Mon","y":12.4},{"x":2,"y":3.1}]},)"
             R"({"points":[{"x":"Mon","y":-1}]}]})");
         CHECK(p.ok());
         if (p.ok()) {
             const chart::Spec& s = *p.spec;
             CHECK(s.mark == chart::Mark::Bar);
-            CHECK(s.title == std::string("Payouts"));
+            CHECK(s.title == std::string("Harvest"));
             CHECK(s.xLabel == std::string("Day") && s.yLabel == std::string("USD"));
             CHECK(s.series.size() == 2 && s.series[0].name == "Mismatched" && s.series[1].name == "Series 2");
             CHECK(s.series[0].points[1].label == "2" && near(s.series[0].points[1].value, 3.1));
@@ -43,7 +43,7 @@ int main() {
             CHECK(near(lay.x_fraction("Mon", s.mark), 0.25) && near(lay.x_fraction("2", s.mark), 0.75));
             CHECK(near(lay.y_fraction(12.4), 1.0) && near(lay.y_fraction(-1.0), 0.0));
             CHECK(near(lay.tick_value(0.5), 5.7));
-            CHECK(chart::summary(s) == "Bar chart, Payouts: Mismatched, Mon 12.4, 2 3.1; Series 2, Mon -1");
+            CHECK(chart::summary(s) == "Bar chart, Harvest: Mismatched, Mon 12.4, 2 3.1; Series 2, Mon -1");
         }
     }
 

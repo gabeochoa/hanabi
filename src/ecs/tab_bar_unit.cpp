@@ -131,7 +131,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
         model::reopen_closed(strip, app);
     }
 
-    // ---- Workspaces (iss-4m8b Station layout) -------------------------
+    // ---- Workspaces (iss-xxxx Station layout) -------------------------
     // Seed once from Settings, then keep the model in sync with the
     // strip: open chats join the active workspace, closed chats leave.
     if (!app.workspacesSeeded) {
@@ -1045,7 +1045,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 ecs::model::status_shows_on_tab(status);
             // A SURFACE tab carries the surface's own glyph where a
             // conversation carries its status mark -- the reference's
-            // Settings chip wears a gear (PuffinSurface.icon, captured at
+            // Settings chip wears a gear (the reference appSurface.icon, captured at
             // bffecaf6). Same slot, same inset, so the title starts where it
             // would with a mark.
             const bool showSurfaceGlyph =
@@ -1061,7 +1061,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             const float kTextMarginPx = 5.0f;
             // 26 / 12, NOT the source's 28 / 10, and the difference is
             // measured rather than conceded -- see FRICTION_LOG.md,
-            // `## The tab strip, round four`. Moving both to Puffin's own
+            // `## The tab strip, round four`. Moving both to the reference app's own
             // constants took 01 2.81% -> 2.82% and 02 1.91% -> 1.97%.
             const bool showPreviewPin =
                 isPreview && !clipped && uniformW >= model::kTabGlyphShedW;

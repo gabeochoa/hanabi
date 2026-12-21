@@ -38,10 +38,10 @@ static void test_file_headers_are_not_changes() {
     std::printf("test_file_headers_are_not_changes\n");
     // "--- a/foo.rs" starts with three deletions if you read it carelessly,
     // and the whole header block would come out red.
-    CHECK(classify("--- a/worker/sync_loop.rs") == LineKind::Meta);
-    CHECK(classify("+++ b/worker/sync_loop.rs") == LineKind::Meta);
-    CHECK(classify("diff --git a/x.rs b/x.rs") == LineKind::Meta);
-    CHECK(classify("index 9a1b2c3..4d5e6f7 100644") == LineKind::Meta);
+    CHECK(classify("--- a/worker/sync_loop.rs") == LineKind::Marker);
+    CHECK(classify("+++ b/worker/sync_loop.rs") == LineKind::Marker);
+    CHECK(classify("diff --git a/x.rs b/x.rs") == LineKind::Marker);
+    CHECK(classify("index 9a1b2c3..4d5e6f7 100644") == LineKind::Marker);
     // A bare "---" is a horizontal rule, not a file header: no space after it.
     CHECK(classify("---") == LineKind::Removed);
 }
@@ -63,7 +63,7 @@ static void test_ordinary_output_is_not_a_diff() {
     CHECK(!looks_like_diff("- fix the retry loop\n- add a test\n- ship it"));
     CHECK(!looks_like_diff("usage: hanabi [-v] [--help]\n  -v  be loud"));
     CHECK(!looks_like_diff("+---------+--------+\n| attempt | delay  |"));
-    CHECK(!looks_like_diff("total 8\ndrwxr-xr-x  4 gabe  staff  128 Aug 23"));
+    CHECK(!looks_like_diff("total 8\ndrwxr-xr-x  4 the owner  staff  128 Aug 23"));
     CHECK(!looks_like_diff(""));
 }
 

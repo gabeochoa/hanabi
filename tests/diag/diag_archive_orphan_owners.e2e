@@ -21,10 +21,10 @@ expect_no_ui tab_menu
 expect_no_ui tab_menu_archive_close
 expect_no_text "Session archived"
 expect_open t2
-dump_text_owners "kicker-tick"
+dump_text_owners "scheduler-tick"
 assert_ui chat_row_id_t9 hidden=false
 click_text Archived
 wait_frames 8
-dump_text_owners "kicker-tick"
+dump_text_owners "scheduler-tick"
 dump_text_owners "oncall sweep"
-expect_no_text "kicker-tick"
+expect_no_text "scheduler-tick"

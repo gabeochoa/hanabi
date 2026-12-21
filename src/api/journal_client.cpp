@@ -522,7 +522,7 @@ SessionSummary summary_from_row(const json& s) {
     if (sum.id.empty()) return sum;
     sum.title_is_human = s.contains("title_is_human") && s["title_is_human"].is_boolean() &&
                          s["title_is_human"].get<bool>();
-    // The reference's ThreadTitle.named ladder (iss-jko9): a human title,
+    // The reference's ThreadTitle.named ladder (iss-xxxx): a human title,
     // then a stored title that is not the create-time placeholder, then
     // the agent's subject, then its headline. Before this the stored title
     // was taken as-is, so a row the web created untitled drew the literal
@@ -821,7 +821,7 @@ bool JournalClient::memory_post(const std::string& body, const char* field,
         return false;
     }
     // A refused credential (401) is dropped and the call made ONCE more with a
-    // fresh one (the reference's withRenewedCATOnce, D123014515): the cache
+    // fresh one (the reference's withRenewedCATOnce, D123456789): the cache
     // keeps a token for hours, so without this a refused token is reused on
     // every retry. A 403 is the reader's access; a new token changes nothing.
     if (res->status == 401) {
@@ -863,7 +863,7 @@ Result<nlohmann::json> JournalClient::graphql_field(const std::string& body, con
 }
 
 // A person's photo: a day-fresh copy on disk, else the graph's signed URL
-// (used once), fetched without a credential from an https fbcdn host through
+// (used once), fetched without a credential from an public HTTPS host through
 // the same proxy, capped at 2 MB, written atomically. The decode is the
 // texture cache's, from the file.
 Result<std::string> JournalClient::fetch_person_photo(const std::string& person_id, const std::string& cacheDir) {
@@ -2292,7 +2292,7 @@ Result<CreateOutcome> JournalClient::create_with_message(
     const OutgoingMessage& message, const StreamSink& sink) {
     // The typed name when there is one; else, with automatic naming on, no
     // title at all -- an empty title is omitted by create_command_json, and
-    // that omission is what lets the server name the thread (iss-jko9; the
+    // that omission is what lets the server name the thread (iss-xxxx; the
     // reference's ThreadTitle.createTitle). Off, the prompt's first line.
     const std::string title = api::create_title::for_create(
         message.title, message.text, message.auto_name_threads,
@@ -2607,7 +2607,7 @@ bool element_facts_from_value(const json& value, ElementFacts* out) {
     // The annotated tree, kept whole. Past the byte cap it stays off the row
     // and the projection draws, the way the reference bounds it.
     f.tree_json = elements::tree_bytes(obj_at(value, "tree"));
-    // A table's cells ride the tree's props (iss-nooi).
+    // A table's cells ride the tree's props (iss-xxxx).
     f.table_text = elements::table_text_from_props(f.element, obj_at(obj_at(value, "tree"), "p"));
     // A table nested in a Card (or any container) draws its rows in place of
     // the summary line the projection gave it.
@@ -2975,7 +2975,7 @@ std::string delivery_label_for(const std::string& kind, const std::string& task_
     if (kind == "task_cancel_notice") return "task cancelled";
     // The handoff brief that starts a receiving agent's first run, and a
     // hook whose re-issue ladder crossed its threshold with no outcome: each
-    // keeps a row of its own (the reference's InputSourceKind, D123323994).
+    // keeps a row of its own (the reference's InputSourceKind, D123456789).
     if (kind == "handoff") return "handoff brief";
     if (kind == "hook_delay_notice") return "hook delayed";
     return "";
@@ -4242,7 +4242,7 @@ std::string JournalClient::attach_and_page(const std::string& id, int limit,
     const std::string title = str_or(state, "title", "");
     // Adopt the server's title unless it is the create-time placeholder a
     // human never typed: that placeholder would bury the subject the list
-    // row already resolved (iss-jko9; ThreadTitle.named's second rung).
+    // row already resolved (iss-xxxx; ThreadTitle.named's second rung).
     if (!title.empty() &&
         (out->summary.title_is_human ||
          !api::create_title::is_placeholder(title)))
@@ -4959,7 +4959,7 @@ Result<bool> JournalClient::refile_session(const std::string& session_id,
         return fail("only the thread's owner can move it between Spaces");
     const int64_t boundary = int_or(hello, "boundary", 0);
     json payload = {{"cmd", "refile"}};
-    if (!space_id.empty()) payload["container"] = {{"namespace", "metamate_space"}, {"id", space_id}};
+    if (!space_id.empty()) payload["container"] = {{"namespace", "the server_space"}, {"id", space_id}};
     const json env = {{"sub", 1}, {"payload", payload}};
     const std::string wire = env.dump();
     if (!ws_send_text(conn, wire.data(), wire.size()))
@@ -4977,7 +4977,7 @@ Result<bool> JournalClient::refile_session(const std::string& session_id,
         const json& e = obj_at(msg, "event");
         if (str_or(e, "type", "") != "container_changed") continue;
         const json& c = obj_at(e, "container");
-        const std::string got = c.is_object() && str_or(c, "namespace", "") == "metamate_space"
+        const std::string got = c.is_object() && str_or(c, "namespace", "") == "the server_space"
                                     ? str_or(c, "id", "")
                                     : std::string();
         const bool absent = !c.is_object() || c.empty();

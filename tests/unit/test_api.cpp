@@ -154,7 +154,7 @@ static void test_http_defaults_are_calm() {
     CHECK(s.folder.empty());
 }
 
-// The server-reported attentionState (par-msl/navi#4091) must beat the title
+// The server-reported attentionState (the HTTP API change) must beat the title
 // heuristics when present, must NOT fire on the backend's settled/default
 // value, and must leave a signal-less backend exactly as it was.
 static void test_attention_state_field() {
@@ -305,7 +305,7 @@ static void test_attachment_caps_say_why() {
     std::filesystem::remove(over, ec);
 }
 
-// An archived thread wakes when it goes from not working to working (iss-vzgj).
+// An archived thread wakes when it goes from not working to working (iss-xxxx).
 static void test_an_archived_thread_wakes_when_it_starts_working() {
     std::printf("test_an_archived_thread_wakes_when_it_starts_working\n");
     api::SessionSummary before, after;

@@ -96,7 +96,7 @@ static void test_a_background_app_registers_nothing_and_catches_up_on_focus() {
     CHECK(native_hotkey_test_registered_mask() == 0u);
 }
 
-// The markup flatten (Issues iss-cimg): the marks are burned in at full pixel
+// The markup flatten (Issues iss-xxxx): the marks are burned in at full pixel
 // resolution, red ink where the stroke runs, the picture untouched elsewhere.
 static void test_markup_is_burned_into_the_pixels() {
     const char* src = "tests/fixtures/attachments/sample.png";
@@ -124,7 +124,7 @@ static void test_markup_is_burned_into_the_pixels() {
 }
 
 // A redaction is a solid black block at full resolution (the pixels under it
-// are gone, not covered), and a crop keeps only its region (iss-cimg).
+// are gone, not covered), and a crop keeps only its region (iss-xxxx).
 static void test_redact_and_crop_are_burned_in() {
     const char* src = "tests/fixtures/attachments/sample.png";
     const char* out = "/tmp/hanabi_test_markup_redact.png";
@@ -160,7 +160,7 @@ static void test_redact_and_crop_are_burned_in() {
     CHECK(std::filesystem::exists(out));
 }
 
-// The audio player reads a clip's length without playing it (iss-nmbp); a
+// The audio player reads a clip's length without playing it (iss-xxxx); a
 // file that is not audio reads 0. Nothing here makes a sound.
 static void test_an_audio_clip_probes_its_duration() {
     const double d = native_audio_probe("tests/fixtures/artifacts/clip.wav");
