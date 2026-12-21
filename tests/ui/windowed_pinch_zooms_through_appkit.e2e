@@ -1,20 +1,30 @@
-# The pinch in a real window, through AppKit.
+# The pinch in a real window, through AppKit, with nobody having turned
+# anything on.
 #
-# There's no hand on a trackpad in this gate, and the script says so rather
-# than implying one: native_pinch builds the CGEvent the window server would
-# have built for a magnification -- gesture type, magnification subtype,
-# amount, phase, location -- and posts it to this process. AppKit won't
-# construct a magnify event through any public NSEvent factory, which is why
-# the bridge measures the CG fields instead. From there nothing is synthetic.
-# The local monitor the app installs reads the anchor and the phase off the
-# event, the detent steps once, the old workspace is read back from the
-# presented Metal drawable, and the portal is checked in the pixels that
-# reached the screen. What stays unexercised is the trackpad itself, and the
-# window server's own choice of window for a gesture: a posted event arrives
-# windowless, so the bridge maps its screen point through the window frame,
-# which the monitor's log names.
+# Both halves of that sentence were learned the hard way. This script used
+# to switch the feature on in its settings and then state a whole gesture
+# as one event carrying 0.3, so it passed over a build where a person who
+# simply pinched the trackpad got nothing at all. Nothing here configures
+# the zoom now, and each gesture arrives the way fingers make one: twenty-
+# four ticks of 0.012, one every twelve milliseconds, began through changed
+# to ended. No single tick comes near the 0.22 threshold, so the zoom
+# happens only if the tracker really accumulates across phases and frames.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1,"experiments":{"pinchPaneZoom":true}}
+# There's still no hand on a trackpad in this gate, and the script says so
+# rather than implying one. AppKit won't construct a magnify event through
+# any public NSEvent factory, which is why the bridge measures the CG
+# fields instead: gesture type, magnification subtype, amount, phase,
+# timestamp, and the live window with the point inside it. Those events go
+# on NSApp's own queue, because a burst through the window server doesn't
+# keep its shape -- twenty ticks of 0.012 arrive coalesced as one 0.240,
+# and an event posted to the process arrives windowless and takes a
+# fallback a trackpad's event never takes. From the queue onward nothing
+# is synthetic. The local monitor the app installs reads the anchor, the
+# phase and the timestamp off each event, the detent steps once, the old
+# workspace is read back from the presented Metal drawable, and the portal
+# is checked in the pixels that reached the screen.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1}
 # timeout: 90s
 # env: HANABI_E2E_WINDOWED=1 HANABI_PINCH_LOG=1 HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
 wait_wall 1
@@ -22,30 +32,26 @@ native_mode on
 presented_begin
 expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t4,t5),tabs(t6))),t3))"
 
-# Into the Multiplex the fingers were over, with the rest of the gesture
-# latched out by the detent.
-native_pinch 700 300 0.1 began
-native_pinch 700 300 0.2 changed
+# Into the Multiplex the fingers were over. The ticks past the threshold
+# are the rest of the same hand, and the latch has to hold them.
+native_pinch_gesture 700 300 0.012 24
 expect_pane_zoom_portal
-native_pinch 700 300 0.5 changed
-native_pinch 700 300 0 ended
 wait_wall 0.8
 expect_pane_zoom g1
 expect_presented multiplex mini_tab_t4 mini_tab_t6 pane_zoom_minimap
 
-# The cooldown is real time here, so the script waits it out the way a hand
-# would before the next gesture takes the cell.
-native_pinch 450 300 0.3 began
+# The cooldown is real time here, so the script waited it out the way a
+# hand would before the next gesture takes the cell.
+native_pinch_gesture 450 300 0.012 24
 expect_pane_zoom_portal
-native_pinch 450 300 0 ended
 wait_wall 0.8
 expect_pane_zoom g1,p4
 expect_open t4
 
-# Pinch in returns to the parent through the same portal, shrinking.
-native_pinch 450 300 -0.3 began
+# Pinching back is the same shape with the sign turned over, and it returns
+# to the parent through the same portal, shrinking.
+native_pinch_gesture 450 300 -0.012 24
 expect_pane_zoom_portal
-native_pinch 450 300 0 ended
 wait_wall 0.8
 expect_pane_zoom g1
 expect_presented parent mini_tab_t4 mini_tab_t6

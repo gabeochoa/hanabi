@@ -213,7 +213,7 @@ static void test_hit_testing_and_tiles() {
 static void test_one_level_a_pinch() {
     using M::PinchPhase;
     M::PinchTracker tracker;
-    // Small movements accumulate, and the highlight reads the same number.
+    // Movements accumulate, and the highlight reads the same number.
     CHECK(!tracker.feed(0.1, PinchPhase::Began, 0.0));
     CHECK(std::abs(tracker.progress() - 0.1 / 0.22) < 1e-9);
     CHECK(!tracker.feed(0.1, PinchPhase::Changed, 0.02));
@@ -234,6 +234,59 @@ static void test_one_level_a_pinch() {
     CHECK(!quiet.feed(0.0, PinchPhase::Cancelled, 0.02));
     CHECK(quiet.progress() == 0.0);
     CHECK(!quiet.feed(0.2, PinchPhase::Began, 0.04));
+}
+
+// What a trackpad actually sends: a tick every twelve milliseconds or so,
+// each one about a hundredth, not the 0.3 a script used to state in one
+// event. Nineteen ticks of 0.012 is 0.228 against a 0.22 threshold, so
+// this steps only if every tick counted -- the began included, and the
+// still moment in the middle included. Dropping any one of them, or
+// resetting the sum at a phase, leaves the reader pinching at nothing.
+static void test_a_real_pinch_is_many_small_ticks() {
+    using M::PinchPhase;
+    M::PinchTracker tracker;
+    double time = 0.0;
+    for (int tick = 0; tick < 18; ++tick, time += 0.012) {
+        CHECK(!tracker.feed(0.012,
+                            tick == 0 ? PinchPhase::Began : PinchPhase::Changed,
+                            time));
+        if (tick == 8) {
+            // Fingers holding still mid-gesture. AppKit calls it stationary
+            // and the bridge reads that as changed carrying nothing.
+            time += 0.012;
+            CHECK(!tracker.feed(0.0, PinchPhase::Changed, time));
+        }
+    }
+    CHECK(std::abs(tracker.progress() - 18 * 0.012 / 0.22) < 1e-9);
+    CHECK(tracker.feed(0.012, PinchPhase::Changed, time) == M::PinchStep::In);
+    // The hand carries on past the threshold, and none of it steps again.
+    for (int tick = 0; tick < 10; ++tick) {
+        time += 0.012;
+        CHECK(!tracker.feed(0.012, PinchPhase::Changed, time));
+    }
+    CHECK(!tracker.feed(0.0, PinchPhase::Ended, time + 0.012));
+
+    // Pinching back is the same shape with the sign turned over, once the
+    // cooldown has passed.
+    time += 1.0;
+    for (int tick = 0; tick < 18; ++tick, time += 0.012)
+        CHECK(!tracker.feed(-0.012,
+                            tick == 0 ? PinchPhase::Began : PinchPhase::Changed,
+                            time));
+    CHECK(tracker.feed(-0.012, PinchPhase::Changed, time) ==
+          M::PinchStep::Out);
+
+    // The idle gap is the other half of it, and it's measured between ticks
+    // rather than across the gesture: a hand that stops for longer than the
+    // gap starts again from nothing, however far it had got.
+    M::PinchTracker hesitant;
+    time = 0.0;
+    for (int tick = 0; tick < 18; ++tick, time += 0.012)
+        CHECK(!hesitant.feed(0.012,
+                             tick == 0 ? PinchPhase::Began : PinchPhase::Changed,
+                             time));
+    CHECK(!hesitant.feed(0.012, PinchPhase::Changed, time + 0.2));
+    CHECK(std::abs(hesitant.progress() - 0.012 / 0.22) < 1e-9);
 }
 
 static void test_the_portal_and_the_stored_path() {
@@ -275,6 +328,7 @@ int main() {
     test_a_zoom_only_strip_still_gets_a_pane();
     test_hit_testing_and_tiles();
     test_one_level_a_pinch();
+    test_a_real_pinch_is_many_small_ticks();
     test_the_portal_and_the_stored_path();
     if (failures) {
         std::printf("%d failure(s)\n", failures);

@@ -8,10 +8,15 @@
 //                        library's `pinch <delta>` can't name a pane, which
 //                        is half of why the app has its own bridge (#657).
 //   native_pinch x y delta [phase]
-//                        the same event through AppKit, in a real window:
-//                        a CGEvent posted to this process, which the local
-//                        monitor reads exactly
-// as it reads a trackpad's.
+//                        the same event through AppKit, on the live window
+//   native_pinch_gesture x y delta-per-tick ticks
+//                        a whole gesture of small ticks through NSApp, at a
+//                        trackpad's cadence. One command a tick would space
+//                        the ticks by the harness instead, and a burst
+//                        through the window server coalesces into one large
+//                        delta -- either way the script stops resembling
+//                        fingers, which is how a threshold that only ever
+//                        saw 0.3 at once stayed unproven.
 //   zoom_clock_advance <seconds>
 //                        the test clock, so a script can wait out a cooldown
 //                        or a portal without waiting
@@ -44,17 +49,20 @@ struct HandlePanePinchCommand
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
         if (cmd.is_consumed()) return;
-        const bool native = cmd.is("native_pinch");
+        const bool gesture = cmd.is("native_pinch_gesture");
+        const bool native = gesture || cmd.is("native_pinch");
         if (!native && !cmd.is("pane_pinch")) return;
-        if (!cmd.has_args(3)) {
-            cmd.fail(
-                "pane_pinch requires x y delta "
-                "[began|changed|ended|cancelled]");
+        if (!cmd.has_args(gesture ? 4 : 3)) {
+            cmd.fail(gesture ? "native_pinch_gesture requires x y "
+                               "delta-per-tick ticks"
+                             : "pane_pinch requires x y delta "
+                               "[began|changed|ended|cancelled]");
             return;
         }
         bool ok = true;
         const int phase =
-            pinch_phase_of(cmd.has_args(4) ? cmd.arg(3) : "", &ok);
+            gesture ? 1
+                    : pinch_phase_of(cmd.has_args(4) ? cmd.arg(3) : "", &ok);
         if (!ok) {
             cmd.fail(
                 std::format("pane_pinch: '{}' is not a phase", cmd.arg(3)));
@@ -69,8 +77,22 @@ struct HandlePanePinchCommand
                     "native_pinch needs `native_mode on` in a windowed run");
                 return;
             }
-            if (!hanabi::pinch_bridge::post_synthetic(x, y, delta, phase,
-                                                      false)) {
+            const int ticks =
+                gesture ? (int) std::strtol(cmd.arg(3).c_str(), nullptr, 10)
+                        : 0;
+            if (gesture && (delta == 0.0 || ticks <= 0 || ticks > 200)) {
+                cmd.fail(std::format(
+                    "native_pinch_gesture: {} a tick for {} ticks isn't a "
+                    "gesture",
+                    delta, ticks));
+                return;
+            }
+            const int posted =
+                gesture ? hanabi::pinch_bridge::post_synthetic_gesture(
+                              x, y, delta, ticks)
+                        : hanabi::pinch_bridge::post_synthetic(x, y, delta,
+                                                               phase, false);
+            if (!posted) {
                 cmd.fail(
                     "native_pinch: no window to post a magnification event to");
                 return;

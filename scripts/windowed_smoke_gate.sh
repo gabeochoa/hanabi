@@ -35,13 +35,17 @@
 # That script reads the presented drawable's pixels and each frame's draw
 # counts instead.
 #
-# A trackpad pinch joined it for the same reason again. The library's gesture
-# is a bare drained delta nobody installs, so a headless script can only state
-# what the app's own queue does with an event somebody handed it. The windowed
-# script posts a real magnification CGEvent to the process -- there's no hand
-# on a trackpad in a gate, and the script says so -- which means AppKit, the
-# local monitor, the anchor, the phase, the snapshot read back from the
-# presented drawable and the portal in the pixels are all the shipped ones.
+# A trackpad pinch joined it for the same reason again, and then taught the
+# same lesson once more. The first version switched the zoom on in its own
+# settings and stated a whole gesture as one windowless event carrying 0.3,
+# so it stayed green over a build where simply pinching the trackpad did
+# nothing: both switches shipped off, and no event a hand would recognize
+# had ever been through the monitor. The script configures nothing now, and
+# it puts three gestures of small ticks on NSApp's queue for the live window
+# -- there's no hand on a trackpad in a gate, and the script says so. This
+# file counts those ticks in the monitor's log, because the shape of the
+# gesture is the part the script can't assert about itself, and one large
+# delta shouldn't be able to pass for it again.
 #
 # The work is the windowed_smoke, windowed_*_drag*, windowed_scroll* and
 # windowed_pinch*
@@ -180,11 +184,21 @@ if [ ! -f "$pinch_log" ]; then
 else
     grep -E '^\[pinch\]' "$pinch_log" | sed 's/^/  /' || true
     monitors=$(grep -c '^\[pinch\] monitor ' "$pinch_log" || true)
+    # Three gestures, twenty-four ticks of 0.012 each plus an ended. Every
+    # event has to name the live window the way a trackpad's does, and no
+    # tick may be large enough to reach the threshold on its own: the zoom
+    # below is only evidence about accumulation while that's true.
+    windowed=$(grep -cE '^\[pinch\] monitor .*window=1$' "$pinch_log" || true)
+    ticks=$(grep -cE '^\[pinch\] monitor mag=-?0\.0120 .*window=1$' "$pinch_log" || true)
+    began=$(grep -c '^\[pinch\] monitor .*phase=began ' "$pinch_log" || true)
+    ended=$(grep -c '^\[pinch\] monitor .*phase=ended ' "$pinch_log" || true)
     portals=$(grep -c '^\[pinch\] portal ' "$pinch_log" || true)
     snaps=$(grep -cE '^\[pinch\] zoom .*snapshot=[1-9]' "$pinch_log" || true)
-    echo "  pinch          $monitors monitor events, $snaps snapshots, $portals portals in the drawable"
-    [ "$monitors" -ge 6 ] && [ "$snaps" -eq 3 ] && [ "$portals" -eq 3 ] || {
-        echo "  FAIL AppKit didn't deliver the pinch, or a portal ran without its snapshot"; fail=1; }
+    echo "  pinch          $monitors monitor events ($ticks small ticks, $began began, $ended ended, $windowed on the live window), $snaps snapshots, $portals portals in the drawable"
+    [ "$monitors" -ge 75 ] && [ "$windowed" -eq "$monitors" ] && \
+        [ "$ticks" -ge 72 ] && [ "$began" -ge 3 ] && [ "$ended" -ge 3 ] && \
+        [ "$snaps" -eq 3 ] && [ "$portals" -eq 3 ] || {
+        echo "  FAIL AppKit didn't deliver three small-tick gestures on the live window, or a portal ran without its snapshot"; fail=1; }
     if grep -qiE 'assertion failed|sg_begin_pass|cur_pass' "$pinch_log"; then
         echo "  FAIL assertion in $PINCH"; fail=1
     fi
