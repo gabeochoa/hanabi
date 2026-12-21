@@ -1,6 +1,7 @@
 #pragma once
 
-// The remaining backdrop scenes, evaluated one CPU pixel at a time.
+// The CPU form of the backdrop fields: fallback, budget control, and
+// the arithmetic the fragment shader in sokol_impl.mm is held to.
 //
 // These are approximations, and they don't pretend otherwise. The
 // reference runs Metal programs with a uniform contract this renderer

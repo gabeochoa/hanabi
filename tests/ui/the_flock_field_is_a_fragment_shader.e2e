@@ -1,0 +1,6 @@
+# flock is a per-pixel field, so the GPU pass evaluates it on the CPU
+# field's own texel grid. HANABI_FIELD_GPU=0 brings the workers back
+# and this script fails there because no field pass runs.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","background":"flock","visual_migration":1}
+wait_frames 30
+expect_background flock balanced gpu

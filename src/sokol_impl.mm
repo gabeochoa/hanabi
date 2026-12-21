@@ -997,6 +997,371 @@ fragment float4 _main(FsIn in [[stage_in]], constant Params &p [[buffer(0)]]) {
                               "smoke-gpu", "the smoke's");
 }
 
+// The remaining fields, beside the smoke. One switched fragment body is
+// background_fields.h scene for scene, including sample_scene's ink,
+// picture and scrim composition. Column terms are cheap enough to redo
+// per texel here; figures the CPU prepared arrive in the uniform block.
+Pipeline& field_pipeline() {
+    static Pipeline p;
+    return p;
+}
+
+bool build_field_pipeline() {
+    Pipeline& p = field_pipeline();
+    if (p.ready) return true;
+    if (p.failed || !sg_isvalid()) return false;
+    static constexpr const char* kFragment = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct FsIn { float4 pos [[position]]; float2 uv; };
+struct Params {
+  float4 window; float4 clock; float4 input; float4 activity;
+  float4 base; float4 foreground; float4 accent; float4 highlight;
+  float4 success; float4 bubble;
+  float4 beach; float4 beach_sun; float4 beach_zenith; float4 beach_horizon;
+  float4 birds[18]; float4 deep_offsets[128];
+  float4 walkers[3]; float4 satellites[5];
+};
+constant float kTau = 6.2831853f;
+static float clamp01(float v) { return clamp(v, 0.0f, 1.0f); }
+static float smooth01(float a, float b, float v) {
+  float t = clamp01((v - a) / (b - a)); return t * t * (3.0f - 2.0f * t);
+}
+static float3 mixc(float3 a, float3 b, float t) { return mix(a, b, clamp01(t)); }
+static float hashf(float x, float y) {
+  uint n = uint(int(x)) * 374761393u + uint(int(y)) * 668265263u + 2246822519u;
+  n = (n ^ (n >> 13)) * 1274126177u;
+  return float((n ^ (n >> 16)) & 0xffffu) / 65535.0f;
+}
+static float exp_neg(float v) { return v < -12.0f ? 0.0f : exp(v); }
+static float wrapf(float v, float period) { return v - period * floor(v / period); }
+static float noisef(float x, float y) {
+  float ix = floor(x), iy = floor(y);
+  float fx = x - ix, fy = y - iy;
+  float ux = fx * fx * (3.0f - 2.0f * fx), uy = fy * fy * (3.0f - 2.0f * fy);
+  return mix(mix(hashf(ix, iy), hashf(ix + 1.0f, iy), ux),
+             mix(hashf(ix, iy + 1.0f), hashf(ix + 1.0f, iy + 1.0f), ux), uy);
+}
+static float fbmf(float x, float y) {
+  float sum = 0.0f, amp = 0.5f;
+  for (int i = 0; i < 3; ++i) {
+    sum += amp * noisef(x, y); x = x * 2.03f + 17.0f; y = y * 2.03f + 9.0f; amp *= 0.5f;
+  }
+  return sum;
+}
+static float bandf(float d, float w) { float q = d / w; return exp_neg(-q * q); }
+static float pointerf(constant Params &p, float x, float y, float reach) {
+  if (p.input.z == 0.0f) return 0.0f;
+  float dx = x - p.input.x, dy = y - p.input.y;
+  return exp_neg(-(dx * dx + dy * dy) / (reach * reach));
+}
+static float segmentf(float x, float y, float ax, float ay, float bx, float by) {
+  float dx = bx - ax, dy = by - ay;
+  float t = clamp01(((x - ax) * dx + (y - ay) * dy) / max(dx * dx + dy * dy, 0.001f));
+  float px = x - ax - dx * t, py = y - ay - dy * t;
+  return sqrt(px * px + py * py);
+}
+
+static float3 northlight(constant Params &p, float x, float y) {
+  float ph = p.clock.x;
+  float bend = pointerf(p, x, y, 160.0f) * 18.0f;
+  float3 col = p.accent.xyz * 0.012f;
+  for (int i = 0; i < 4; ++i) {
+    float lane = float(i);
+    float centre = 55.0f + lane * 115.0f +
+      62.0f * sin(x * 0.005f + ph + lane * 1.7f) +
+      23.0f * sin(x * 0.014f - ph * 2.0f + lane * 0.9f);
+    float w = 17.0f + 9.0f * (0.5f + 0.5f * sin(x * 0.009f + ph * 3.0f + lane));
+    float d = abs(wrapf(y - centre - bend + 280.0f, 560.0f) - 280.0f);
+    if (d > w * 10.0f) continue;
+    float3 ink = mixc(mixc(p.accent.xyz, p.highlight.xyz,
+        0.5f + 0.5f * sin(x * 0.003f - ph + lane * 1.3f)), p.bubble.xyz, lane * 0.16f);
+    float pleat = 0.65f + 0.35f * sin(x * 0.025f - ph * 3.0f + lane * 2.0f + y * 0.008f);
+    col += ink * (bandf(d, w) * (0.10f + 0.08f * pleat) + bandf(d, w * 2.8f) * 0.035f);
+  }
+  return col;
+}
+
+static float3 deep_current(constant Params &p, float x, float y) {
+  float ph = p.clock.x;
+  float surge = p.input.w != 0.0f ? 0.0f : clamp01(abs(p.activity.x) / 900.0f);
+  float near = pointerf(p, x, y, 120.0f);
+  float3 col = float3(0.0f);
+  for (int layer = 0; layer < 2; ++layer) {
+    float spacing = 132.0f - float(layer) * 28.0f;
+    float px = x / spacing + ph * 1.27f * (1.0f + float(layer));
+    float py = y / spacing + (layer == 0 ? p.activity.z : p.activity.w);
+    float3 ink = mixc(p.accent.xyz, p.highlight.xyz, 0.25f + float(layer) * 0.5f);
+    float3 dot = mixc(ink, p.foreground.xyz, 0.16f);
+    float weight = layer == 0 ? 0.85f - surge * 0.35f : 0.45f + surge * 0.35f;
+    float floor_x = floor(px), floor_y = floor(py);
+    col += ink * (0.02f + 0.025f * noisef(x / 300.0f + float(layer), y / 300.0f));
+    for (int j = -1; j <= 1; ++j)
+      for (int i = -1; i <= 1; ++i) {
+        float cx = floor_x + float(i), cy = floor_y + float(j);
+        int at = layer * 64 + ((int(cx) + 64) & 7) * 8 + ((int(cy) + 64) & 7);
+        float4 off = p.deep_offsets[at];
+        float dx = (px - cx - off.x) * spacing;
+        float dy = (py - cy - off.y) * spacing;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > 2640.0f) continue;
+        col += dot * (weight * (exp_neg(-d2 / (18.0f + float(layer) * 10.0f)) *
+                      (0.35f + near * 0.15f) + exp_neg(-d2 / 220.0f) * 0.05f));
+      }
+  }
+  return col;
+}
+
+static float3 fogline(constant Params &p, float x, float y) {
+  float ph = p.clock.x;
+  float scroll = p.input.w != 0.0f ? 0.0f : clamp(p.activity.x, -2000.0f, 2000.0f);
+  float3 col = p.accent.xyz * 0.03f;
+  for (int i = 0; i < 5; ++i) {
+    float lane = float(i);
+    float ridge = 195.0f + lane * 110.0f +
+      38.0f * sin(x * 0.004f + lane * 1.7f + ph) +
+      16.0f * sin(x * 0.011f - lane + ph * 2.0f);
+    float ry = wrapf(y + scroll * (0.006f + lane * 0.006f) + 160.0f, 840.0f);
+    float margin = smooth01(24.0f, 96.0f, ry) * (1.0f - smooth01(744.0f, 816.0f, ry));
+    float d = ry - ridge;
+    float3 ink = mixc(p.accent.xyz, p.bubble.xyz, lane * 0.2f);
+    col += ink * (smooth01(-3.0f, 5.0f, d) * margin * (0.06f + lane * 0.015f));
+    col += mixc(ink, p.highlight.xyz, 0.35f) * (exp_neg(-d * d / 180.0f) * margin * 0.07f);
+  }
+  float cleared = 1.0f - pointerf(p, x, y, 140.0f) * 0.65f;
+  for (int i = 0; i < 2; ++i) {
+    float centre = 255.0f + float(i) * 265.0f +
+      65.0f * sin(x * 0.003f + ph + float(i) * 2.0f) +
+      24.0f * sin(x * 0.008f - ph * 2.0f + float(i));
+    float ry = wrapf(y + scroll * (0.012f + float(i) * 0.010f) + 160.0f, 840.0f);
+    float d = ry - centre;
+    col += mixc(p.highlight.xyz, p.accent.xyz, 0.35f) *
+           (exp_neg(-d * d / 3600.0f) * cleared * 0.09f);
+  }
+  return col;
+}
+
+static float3 tidal(constant Params &p, float x, float y) {
+  float ph = p.clock.x, px = x, py = y;
+  if (p.input.z != 0.0f) {
+    float dx = x - p.input.x, dy = y - p.input.y;
+    float d = sqrt(dx * dx + dy * dy) + 0.001f;
+    float pull = exp_neg(-d / 300.0f) * 18.0f;
+    px += dx / d * pull; py += dy / d * pull;
+  }
+  float warp = noisef(px / 260.0f + ph * 2.0f, py / 260.0f - ph) * 0.65f +
+               noisef(px / 97.0f - ph, py / 97.0f - ph * 3.0f) * 0.35f;
+  float qx = px + (warp - 0.5f) * 46.0f, qy = py + (warp - 0.5f) * 46.0f;
+  float wave = sin(qx * 0.021f + ph * 6.0f + warp * 4.0f) * 0.34f +
+               sin((qx * 0.6f + qy) * 0.017f - ph * 4.0f) * 0.33f +
+               sin((qy - qx * 0.4f) * 0.013f + ph * 2.0f) * 0.33f;
+  float crest = 0.5f + 0.5f * wave;
+  float caustic = crest * crest * crest;
+  float deep = noisef(qx / 520.0f + 7.0f, qy / 520.0f + 7.0f);
+  return mixc(p.accent.xyz, p.highlight.xyz, deep) * (0.16f + 0.14f * deep) +
+         mixc(p.success.xyz, p.foreground.xyz, 0.25f) * (caustic * 0.30f);
+}
+
+static float3 silk(constant Params &p, float x, float y) {
+  float ph = p.clock.x;
+  float stream = clamp01(p.activity.y / 40.0f);
+  float bend = noisef(x / 360.0f + ph, y / 360.0f - ph * 2.0f) - 0.5f;
+  float weave = 0.0f, tone = 0.0f;
+  for (int i = 0; i < 4; ++i) {
+    float centre0 = (float(i) + 0.5f) * 150.0f +
+      sin(x * 0.004f + ph * (3.0f + float(i)) + float(i) * 1.7f) * 34.0f;
+    float strand0 = 0.72f + 0.28f * sin(x * 0.018f - ph * (5.0f + float(i) * 2.0f) + stream * 0.35f);
+    float centre = centre0 + bend * 90.0f;
+    float lane = wrapf(y + centre, 600.0f);
+    float d = abs(lane - 300.0f) / 52.0f;
+    float strand = exp_neg(-d * d) * strand0;
+    weave += strand; tone += strand * (float(i) / 3.0f);
+  }
+  float cross = 0.5f + 0.5f * sin((x + y) * 0.011f + ph * 4.0f + bend * 5.0f);
+  float3 low = mixc(p.accent.xyz, p.bubble.xyz, cross);
+  float3 high = mixc(p.highlight.xyz, p.success.xyz, tone / max(weave, 0.0001f));
+  return mixc(low, high, clamp01(weave)) * (weave * 0.27f * (1.0f + stream * 0.15f));
+}
+
+constant float kFlockScales[3] = {420.0f, 260.0f, 150.0f};
+constant float2 kFlockDrift[3] = {float2(3.0f, 0.4f), float2(5.5f, -0.6f), float2(8.0f, 0.9f)};
+constant float kFlockFloors[3] = {0.46f, 0.52f, 0.58f};
+constant float kFlockWeights[3] = {0.30f, 0.19f, 0.12f};
+static float3 flock(constant Params &p, float x, float y) {
+  float t = p.clock.x;
+  float down = clamp01(y / 900.0f);
+  float3 base = p.base.xyz;
+  float3 col = base + mixc(p.foreground.xyz, p.accent.xyz, 0.5f) *
+                      (0.18f * (1.0f - down) * (1.0f - down));
+  float3 cloud = mixc(base, mixc(p.foreground.xyz, p.highlight.xyz, 0.4f), 0.55f);
+  for (int i = 0; i < 3; ++i) {
+    float d = fbmf((x + kFlockDrift[i].x * t) / kFlockScales[i] + float(i) * 31.0f,
+                   (y + kFlockDrift[i].y * t) / kFlockScales[i] + float(i) * 17.0f);
+    col = mixc(col, cloud, smooth01(kFlockFloors[i], kFlockFloors[i] + 0.28f, d) *
+                           kFlockWeights[i] * 1.6f);
+  }
+  for (int i = 0; i < 18; ++i) {
+    float bx = p.birds[i].x, by = p.birds[i].y;
+    if (abs(x - bx) > 24.0f || abs(y - by) > 24.0f) continue;
+    float lift = p.birds[i].z;
+    float body = segmentf(x, y, bx - 8.0f, by, bx + 8.0f, by - 1.0f);
+    float wing = min(segmentf(x, y, bx, by, bx - 7.0f, by - 4.0f - lift),
+                     segmentf(x, y, bx + 1.0f, by, bx - 4.0f, by + 5.0f + lift * 0.6f));
+    float a = (1.0f - smooth01(1.2f, 2.8f, min(body, wing))) * 0.72f;
+    col = mixc(col, float3(0.04f, 0.04f, 0.06f), a);
+    float beak = segmentf(x, y, bx + 7.0f, by - 1.0f, bx + 11.0f, by);
+    col = mixc(col, float3(0.65f, 0.36f, 0.10f), (1.0f - smooth01(0.8f, 2.0f, beak)) * 0.8f);
+  }
+  return col;
+}
+
+static float3 beach(constant Params &p, float x, float y) {
+  float t = p.clock.z;
+  float horizon = p.beach.x, day = p.beach.y, dusk = p.beach.z, sun_h = p.beach.w;
+  float3 zenith = p.beach_zenith.xyz, horizon_c = p.beach_horizon.xyz;
+  float sun_x = p.beach_sun.x, sun_py = p.beach_sun.y;
+  float height = p.window.y, width = p.window.x;
+  float3 col;
+  if (y < horizon) {
+    col = mixc(horizon_c, zenith, clamp01((horizon - y) / max(horizon, 1.0f) * 1.4f));
+    float cloud = fbmf((x + t * 4.0f) / 260.0f, y / 180.0f);
+    col = mixc(col, mixc(horizon_c, float3(1.0f), 0.35f),
+               smooth01(0.52f, 0.78f, cloud) * (0.15f + day * 0.35f));
+    float d = sqrt((x - sun_x) * (x - sun_x) + (y - sun_py) * (y - sun_py));
+    col += mixc(float3(1.0f, 0.97f, 0.90f), float3(1.0f, 0.55f, 0.22f), dusk) *
+           (exp_neg(-d / 130.0f) * 0.35f * smooth01(-0.25f, 0.15f, sun_h));
+    col = mixc(col, float3(1.0f, 0.85f, 0.55f),
+               (1.0f - smooth01(24.0f, 30.0f, d)) * smooth01(-0.1f, 0.1f, sun_h));
+    float star = hashf(floor(x / 18.0f), floor(y / 18.0f));
+    if (star > 0.982f) col += float3(1.0f) * ((1.0f - day) * 0.5f);
+  } else if (y < height * 0.82f) {
+    float depth = (y - horizon) / (height * 0.48f);
+    col = mixc(mixc(float3(0.02f, 0.08f, 0.14f), float3(0.05f, 0.30f, 0.42f), day),
+               float3(0.02f, 0.18f, 0.24f), depth * 0.5f);
+    col = mixc(col, horizon_c, dusk * 0.25f);
+    float foam = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+      float line = horizon + 24.0f + float(i) * height * 0.10f +
+        10.0f * sin(t * 0.35f + float(i) * 1.8f + x * 0.004f) +
+        18.0f * (noisef(x / 140.0f + float(i), t * 0.02f) - 0.5f);
+      foam += exp_neg(-abs(y - line) / 4.0f) * (0.35f + float(i) * 0.15f);
+    }
+    float glint = exp_neg(-abs(x - sun_x) / 90.0f) *
+                  (0.4f + noisef(x / 22.0f, y / 8.0f - t * 0.2f));
+    col += mixc(float3(1.0f, 0.97f, 0.90f), float3(1.0f, 0.55f, 0.22f), dusk) *
+           (glint * 0.18f * (0.2f + day));
+    col = mixc(col, float3(0.85f, 0.88f, 0.88f), clamp01(foam) * (0.25f + day * 0.45f));
+  } else {
+    float wet = smooth01(height * 0.82f, height * 0.90f, y);
+    col = mixc(mixc(float3(0.10f, 0.09f, 0.07f), float3(0.55f, 0.48f, 0.36f), day),
+               mixc(float3(0.16f, 0.13f, 0.09f), float3(0.82f, 0.72f, 0.52f), day), wet);
+    col = mixc(col, horizon_c, dusk * 0.18f);
+    float swash = height * 0.82f + 12.0f * sin(t * 0.35f + x * 0.003f);
+    col = mixc(col, float3(0.9f, 0.9f, 0.88f),
+               exp_neg(-abs(y - swash) / 5.0f) * 0.45f * (0.3f + day * 0.7f));
+  }
+  if (x < width * 0.16f + height * 0.20f && y > height * 0.25f) {
+    float trunk = segmentf(x, y, width * 0.10f, height * 0.98f, width * 0.16f, height * 0.42f);
+    float palm = 1.0f - smooth01(3.0f, 7.0f, trunk);
+    for (int i = 0; i < 6; ++i) {
+      float a = -0.4f + float(i) * 0.55f;
+      float ex = width * 0.16f + cos(a) * height * 0.18f;
+      float ey = height * 0.42f - sin(a) * height * 0.10f + height * 0.05f;
+      palm = max(palm, 1.0f - smooth01(1.5f, 4.0f,
+          segmentf(x, y, width * 0.16f, height * 0.42f, ex, ey)));
+    }
+    col = mixc(col, float3(0.03f, 0.05f, 0.03f), palm * 0.9f);
+  }
+  if (y > height * 0.80f) for (int i = 0; i < 3; ++i) {
+    float wx = p.walkers[i].x, wy = p.walkers[i].y;
+    if (abs(x - wx) > 12.0f) continue;
+    float body = segmentf(x, y, wx, wy - 18.0f, wx, wy);
+    float head = sqrt((x - wx) * (x - wx) + (y - wy + 22.0f) * (y - wy + 22.0f));
+    float a = max(1.0f - smooth01(1.5f, 3.5f, body), 1.0f - smooth01(3.0f, 5.0f, head));
+    col = mixc(col, float3(0.05f, 0.04f, 0.04f), a * 0.85f);
+  }
+  return col;
+}
+
+static float3 orbit(constant Params &p, float x, float y) {
+  float t = p.clock.w;
+  float cx = p.window.x * 0.5f, cy = p.window.y + 1500.0f, radius = 1700.0f;
+  float d = sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+  float sun = sin((p.clock.x * 2.0f - 0.25f) * kTau / 2.0f + 1.5708f);
+  float daylight = clamp01(0.5f + sun * 0.8f - x / max(p.window.x, 1.0f) * 0.25f);
+  float3 col = mixc(p.base.xyz, float3(0.008f, 0.012f, 0.030f), 0.85f);
+  float cell = hashf(floor(x / 64.0f), floor(y / 64.0f));
+  float sx = (floor(x / 64.0f) + 0.2f + 0.6f * hashf(floor(x / 64.0f) + 7.0f, floor(y / 64.0f))) * 64.0f;
+  float sy = (floor(y / 64.0f) + 0.2f + 0.6f * hashf(floor(x / 64.0f), floor(y / 64.0f) + 13.0f)) * 64.0f;
+  if (cell > 0.58f)
+    col += float3(1.0f) * (exp_neg(-((x - sx) * (x - sx) + (y - sy) * (y - sy)) / 4.0f) * 0.7f);
+  if (d < radius) {
+    float sx2 = x + t * 3.0f, sy2 = y * 2.2f;
+    float land_f = noisef(sx2 / 800.0f, sy2 / 800.0f) * 0.62f +
+                   noisef(sx2 / 380.0f + 7.0f, sy2 / 380.0f) * 0.20f +
+                   noisef(sx2 / 520.0f + 3.0f, sy2 / 520.0f) * 0.14f +
+                   noisef(sx2 / 170.0f + 5.0f, sy2 / 170.0f) * 0.06f;
+    float land = smooth01(0.59f, 0.63f, land_f);
+    float3 surface = mixc(mixc(float3(0.015f, 0.05f, 0.11f), float3(0.04f, 0.22f, 0.42f), daylight),
+                          mixc(float3(0.03f, 0.05f, 0.025f), float3(0.16f, 0.30f, 0.13f), daylight), land);
+    float cloud = fbmf((x + t * 7.0f) / 240.0f, y / 160.0f);
+    surface = mixc(surface, mixc(float3(0.05f, 0.06f, 0.08f), float3(0.85f, 0.88f, 0.92f), daylight),
+                   smooth01(0.50f, 0.75f, cloud) * 0.45f);
+    float city = hashf(floor(sx2 / 18.0f), floor(sy2 / 18.0f));
+    if (city > 0.62f) surface += float3(1.0f, 0.75f, 0.35f) * (land * (1.0f - daylight) * 0.35f);
+    col = surface;
+  }
+  float limb = abs(d - radius);
+  col += float3(0.35f, 0.65f, 1.0f) * (exp_neg(-limb / 110.0f) * 0.18f + exp_neg(-limb / 5.0f) * 0.45f);
+  if (limb < 260.0f) for (int i = 0; i < 5; ++i) {
+    float px = p.satellites[i].x, py = p.satellites[i].y;
+    float dd = (x - px) * (x - px) + (y - py) * (y - py);
+    col += float3(1.0f) * (exp_neg(-dd / 18.0f) * 0.8f);
+  }
+  return col;
+}
+
+constant float3 kCard[8] = {
+  float3(1.0f, 0.08f, 0.58f), float3(0.0f, 1.0f, 1.0f), float3(1.0f), float3(1.0f, 0.95f, 0.0f),
+  float3(0.02f, 0.02f, 0.03f), float3(1.0f, 0.32f, 0.02f), float3(0.16f, 0.32f, 1.0f),
+  float3(0.18f, 0.9f, 0.32f)};
+static float3 test_card(constant Params &p, float x, float y) {
+  float drift = p.input.w != 0.0f ? 0.0f : p.clock.y * 16.0f;
+  float px = x + drift, py = y + drift * 0.5f;
+  int cx = int(floor(px / 64.0f)), cy = int(floor(py / 64.0f));
+  float3 col = kCard[((cx & 3) + ((cy & 1) << 2)) & 7];
+  if (abs(fmod(px, 64.0f)) < 3.0f || abs(fmod(py, 64.0f)) < 3.0f) col = float3(1.0f);
+  if (x < 6.0f || y < 6.0f || x > p.window.x - 6.0f || y > p.window.y - 6.0f)
+    col = float3(1.0f, 0.95f, 0.0f);
+  return col;
+}
+
+fragment float4 _main(FsIn in [[stage_in]], constant Params &p [[buffer(0)]]) {
+  float x = in.uv.x * p.window.x;
+  float y = in.uv.y * p.window.y;
+  int scene = int(p.window.z);
+  float3 base = p.base.xyz;
+  float3 c = base;
+  if (scene == 8) return float4(clamp(test_card(p, x, y), 0.0f, 1.0f), 1.0f);
+  if (scene <= 4) {
+    float3 ink = scene == 0 ? northlight(p, x, y)
+               : scene == 1 ? deep_current(p, x, y)
+               : scene == 2 ? fogline(p, x, y)
+               : scene == 3 ? tidal(p, x, y) : silk(p, x, y);
+    c = clamp(base + ink, 0.0f, 1.0f);
+  } else if (scene == 5) c = flock(p, x, y);
+  else if (scene == 6) c = mixc(base, beach(p, x, y), 0.88f);
+  else c = orbit(p, x, y);
+  c = mixc(c, base, p.window.w);
+  return float4(clamp(c, 0.0f, 1.0f), 1.0f);
+}
+)MSL";
+    return build_pipeline_for(p, kFragment, sizeof(FieldParams),
+                              "hanabi-field-shader", "hanabi-field-pipeline",
+                              "field-gpu", "the backdrop fields'");
+}
+
+
 }  // namespace
 
 bool enabled() {
@@ -1104,6 +1469,22 @@ bool render_smoke(Target& t, int width, int height,
 }
 
 Stats smoke_stats() { return smoke_pipeline().stats; }
+
+bool field_enabled() {
+    static const bool on = [] {
+        const char* v = std::getenv("HANABI_FIELD_GPU");
+        return v == nullptr || *v == '\0' || std::strcmp(v, "0") != 0;
+    }();
+    return on && !field_pipeline().failed;
+}
+
+bool render_field(Target& t, int width, int height,
+                  const FieldParams& params) {
+    return render_with(field_pipeline(), build_field_pipeline(), t, width,
+                       height, &params, sizeof(params));
+}
+
+Stats field_stats() { return field_pipeline().stats; }
 
 Stats stats() { return pipeline().stats; }
 

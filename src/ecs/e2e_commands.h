@@ -4435,17 +4435,20 @@ struct HandleExpectBackgroundCommand
             // the CPU field's grid (lava_gpu.h says why each is right).
             const bool smoke =
                 bg::preset_from_key(have) == bg::Preset::Smoke;
+            const bool lava =
+                bg::preset_from_key(have) == bg::Preset::Lava;
             const auto st = smoke ? hanabi::lava_gpu::smoke_stats()
-                                  : hanabi::lava_gpu::stats();
+                            : lava ? hanabi::lava_gpu::stats()
+                                   : hanabi::lava_gpu::field_stats();
             const auto grid = bg::field_size(bg::preset_from_key(have),
                                              hanabi::viewport::width(),
                                              hanabi::viewport::height());
-            const int wantW = smoke ? grid.w
+            const int wantW = !lava ? grid.w
                                     : static_cast<int>(std::lround(
                                           hanabi::viewport::width() *
                                           afterhours::graphics::metal_detail::dpi_scale() *
                                           hanabi::viewport::scale()));
-            const int wantH = smoke ? grid.h
+            const int wantH = !lava ? grid.h
                                     : static_cast<int>(std::lround(
                                           hanabi::viewport::height() *
                                           afterhours::graphics::metal_detail::dpi_scale() *

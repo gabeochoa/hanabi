@@ -101,6 +101,39 @@ bool render_smoke(Target& target, int width, int height,
                   const SmokeParams& params);
 Stats smoke_stats();
 
+// The remaining per-pixel fields (northlight through the test card).
+// Their target keeps each CPU field's texel grid and rate, like the
+// smoke: the move changes who evaluates the scene, not its picture.
+// Prepared figures arrive here rather than being re-derived, because
+// birds, walkers and satellites landing somewhere else would make the
+// fallback a different backdrop.
+struct FieldParams {
+    float window[4] = {};    // points w, h, scene, scrim
+    float clock[4] = {};     // prepared phase, time, beach t, orbit t
+    float input[4] = {};     // mouse x, y, inside, reduced motion
+    float activity[4] = {};  // scroll, stream rate, deep drift y x2
+    float base[4] = {};
+    float foreground[4] = {};
+    float accent[4] = {};
+    float highlight[4] = {};
+    float success[4] = {};
+    float bubble[4] = {};
+    float beach[4] = {};      // horizon, day, dusk, sun height
+    float beach_sun[4] = {};  // x, y
+    float beach_zenith[4] = {};
+    float beach_horizon[4] = {};
+    float birds[18][4] = {};
+    float deep_offsets[128][4] = {};
+    float walkers[3][4] = {};
+    float satellites[5][4] = {};
+};
+
+// HANABI_FIELD_GPU=0 keeps the worker-pool fields for comparison.
+bool field_enabled();
+bool render_field(Target& target, int width, int height,
+                  const FieldParams& params);
+Stats field_stats();
+
 void destroy(Target& target);
 Stats stats();
 

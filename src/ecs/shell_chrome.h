@@ -155,6 +155,13 @@ inline void recycle_field(std::vector<unsigned char> buffer) {
     if (auto* worker = field_worker_slot()) worker->recycle(std::move(buffer));
 }
 
+inline bool shader_field(hanabi::background::Preset p) {
+    using P = hanabi::background::Preset;
+    return p == P::Northlight || p == P::DeepCurrent || p == P::Fogline ||
+           p == P::TidalReef || p == P::SilkLoom || p == P::Flock ||
+           p == P::Beach || p == P::Orbit || p == P::TestCard;
+}
+
 inline void install_field(FieldEntry& entry,
                           hanabi::background::FieldPixels made) {
     const hanabi::AutoreleaseFrame pool;
@@ -227,11 +234,11 @@ inline void prepare_frame(FieldCache& cache, std::uint32_t frame,
 }
 
 // One palette's backdrop field, moving at its own cadence. The
-// lava lamp and the smoke are fragment shaders in a pass of Hanabi's own
-// (src/lava_gpu.h), evaluated before the frame opens -- the lamp at the
-// window's backing size, the smoke on the CPU field's own texel grid.
-// Every other scene keeps the honest version #616 and
-// #617 left it: a field at the texel size it can afford, evaluated off
+// lava lamp, smoke and every other per-pixel field are fragment
+// shaders in a pass of Hanabi's own (src/lava_gpu.h), evaluated before
+// the frame opens -- the lamp at the window's backing size, the rest
+// on their CPU fields' own texel grids. Primitive scenes and shader
+// fallbacks keep a field at the texel size they can afford, evaluated off
 // the frame thread and bilinear-upscaled, with each texture rewritten
 // in place now that updates exist. A window holds one texture per palette in
 // use -- chrome, plus a themed pane's own where one differs -- and
@@ -416,7 +423,8 @@ inline FieldEntry* field_entry(float winW, float winH,
         ((chosen == hanabi::background::Preset::Lava &&
           hanabi::lava_gpu::enabled()) ||
          (chosen == hanabi::background::Preset::Smoke &&
-          hanabi::lava_gpu::smoke_enabled()))) {
+          hanabi::lava_gpu::smoke_enabled()) ||
+         (shader_field(chosen) && hanabi::lava_gpu::field_enabled()))) {
         // The pass that makes this runs before the next frame opens,
         // so this frame draws the field it already has. A palette that
         // appears out of nowhere gets one synchronous CPU field rather
@@ -509,16 +517,74 @@ inline hanabi::lava_gpu::SmokeParams smoke_params(
     return out;
 }
 
+
+inline hanabi::lava_gpu::FieldParams field_params(
+    const hanabi::background::FieldJob& job) {
+    using P = hanabi::background::Preset;
+    const auto in = hanabi::background::field_inputs(job.scene, {});
+    hanabi::lava_gpu::FieldParams out;
+    const int scene = job.preset == P::Northlight ? 0
+                    : job.preset == P::DeepCurrent ? 1
+                    : job.preset == P::Fogline ? 2
+                    : job.preset == P::TidalReef ? 3
+                    : job.preset == P::SilkLoom ? 4
+                    : job.preset == P::Flock ? 5
+                    : job.preset == P::Beach ? 6
+                    : job.preset == P::Orbit ? 7 : 8;
+    out.window[0] = in.width; out.window[1] = in.height;
+    out.window[2] = static_cast<float>(scene); out.window[3] = job.scrim;
+    out.clock[0] = in.ph; out.clock[1] = in.time;
+    out.clock[2] = in.beach_t; out.clock[3] = in.orbit_t;
+    out.input[0] = in.mouse_x; out.input[1] = in.mouse_y;
+    out.input[2] = in.mouse_inside ? 1.0f : 0.0f;
+    out.input[3] = in.reduced_motion ? 1.0f : 0.0f;
+    out.activity[0] = in.scroll; out.activity[1] = in.stream_rate;
+    out.activity[2] = in.deep_py[0]; out.activity[3] = in.deep_py[1];
+    const auto put = [](float* dst, hanabi::background::Rgba c) {
+        dst[0] = c.r; dst[1] = c.g; dst[2] = c.b; dst[3] = 1.0f;
+    };
+    put(out.base, job.base); put(out.foreground, in.foreground);
+    put(out.accent, in.accent); put(out.highlight, in.highlight);
+    put(out.success, in.success); put(out.bubble, in.bubble);
+    out.beach[0] = in.beach_horizon; out.beach[1] = in.beach_day;
+    out.beach[2] = in.beach_dusk; out.beach[3] = in.beach_sun_h;
+    out.beach_sun[0] = in.beach_sun_x; out.beach_sun[1] = in.beach_sun_y;
+    put(out.beach_zenith, in.beach_zenith);
+    put(out.beach_horizon, in.beach_horizon_c);
+    for (int i = 0; i < 18; ++i) {
+        out.birds[i][0] = in.birds[i].x; out.birds[i][1] = in.birds[i].y;
+        out.birds[i][2] = in.birds[i].lift;
+    }
+    for (int layer = 0; layer < 2; ++layer)
+        for (int mx = 0; mx < 8; ++mx)
+            for (int my = 0; my < 8; ++my) {
+                float* dst = out.deep_offsets[layer * 64 + mx * 8 + my];
+                dst[0] = in.deep_offsets[layer][mx][my].x;
+                dst[1] = in.deep_offsets[layer][mx][my].y;
+            }
+    for (int i = 0; i < 3; ++i) {
+        out.walkers[i][0] = in.beach_walkers[i].x;
+        out.walkers[i][1] = in.beach_walkers[i].y;
+    }
+    for (int i = 0; i < 5; ++i) {
+        out.satellites[i][0] = in.orbit_satellites[i].x;
+        out.satellites[i][1] = in.orbit_satellites[i].y;
+    }
+    return out;
+}
+
 inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
     if (!entry.gpu_job) return;
     const bool smoke =
         entry.gpu_job->preset == hanabi::background::Preset::Smoke;
+    const bool lava =
+        entry.gpu_job->preset == hanabi::background::Preset::Lava;
     if (moving &&
-        (!smoke || entry.gpu_dirty ||
+        (lava || entry.gpu_dirty ||
          hanabi::backdrop_field_due(now, entry.gpu_job->time))) {
         // The lamp advances on every frame, because a fragment shader
         // at the backing size is still cheap and its rims are the
-        // picture. The smoke keeps the field rate the CPU field had:
+        // picture. Fields keep the rate the CPU field had:
         // a scroll holding Active shouldn't buy sixty passes a second
         // for steps of a quarter of a texel, on any processor.
         entry.gpu_job->time = now;
@@ -538,7 +604,7 @@ inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
         }
     };
     hanabi::lava_gpu::Params params;
-    if (!smoke && !lava_params(*entry.gpu_job, params)) {
+    if (lava && !lava_params(*entry.gpu_job, params)) {
         refuse();
         return;
     }
@@ -554,10 +620,10 @@ inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
     // the move is about the core, not the picture.
     const auto grid = hanabi::background::field_size(
         entry.gpu_job->preset, entry.gpu_job->win_w, entry.gpu_job->win_h);
-    const int w = smoke ? grid.w
+    const int w = !lava ? grid.w
                         : std::max(1, static_cast<int>(std::lround(
                                           entry.gpu_job->win_w * scale)));
-    const int h = smoke ? grid.h
+    const int h = !lava ? grid.h
                         : std::max(1, static_cast<int>(std::lround(
                                           entry.gpu_job->win_h * scale)));
     const hanabi::AutoreleaseFrame pool;
@@ -565,7 +631,9 @@ inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
     const bool made =
         smoke ? hanabi::lava_gpu::render_smoke(entry.gpu, w, h,
                                                smoke_params(*entry.gpu_job))
-              : hanabi::lava_gpu::render(entry.gpu, w, h, params);
+        : lava ? hanabi::lava_gpu::render(entry.gpu, w, h, params)
+               : hanabi::lava_gpu::render_field(
+                     entry.gpu, w, h, field_params(*entry.gpu_job));
     if (!made) {
         refuse();
         return;
@@ -595,7 +663,8 @@ inline void render_gpu_fields() {
     if (!((preset() == hanabi::background::Preset::Lava &&
            hanabi::lava_gpu::enabled()) ||
           (preset() == hanabi::background::Preset::Smoke &&
-           hanabi::lava_gpu::smoke_enabled())))
+           hanabi::lava_gpu::smoke_enabled()) ||
+          (shader_field(preset()) && hanabi::lava_gpu::field_enabled())))
         return;
     FieldCache& cache = field_cache();
     const std::uint32_t frame =

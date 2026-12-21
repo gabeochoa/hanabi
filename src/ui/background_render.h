@@ -3,8 +3,9 @@
 // Rendering a backdrop field, and the workers that keep it off the frame
 // thread.
 //
-// There is no custom-shader path through afterhours to do this on the GPU
-// (afterhours_gaps.md #616 and #617), so the field is evaluated on the CPU
+// Per-pixel fields run in Hanabi's own shader pass now (lava_gpu.h).
+// This CPU renderer remains the first-frame and refused-shader fallback,
+// plus the home of primitive scenes, and it evaluates a field
 // at the texel size each scene can afford (background.h texel_points) and
 // the GPU bilinear-upscales it. What makes that honest at the display's
 // cadence is that the frame thread never evaluates it: a small pool of
