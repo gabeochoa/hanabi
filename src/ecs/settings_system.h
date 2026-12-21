@@ -2356,12 +2356,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                                    float px, float w) {
         std::vector<std::string> lines; std::string cur, word;
         const auto push_word = [&](std::string piece) {
-            while (theme::text_px(piece.c_str(), px) > w && piece.size() > 1) {
-                size_t cut = piece.size() - 1;
-                while (cut > 1 && theme::text_px(piece.substr(0, cut).c_str(), px) > w) --cut;
-                if (!cur.empty()) { lines.push_back(cur); cur.clear(); }
-                lines.push_back(piece.substr(0, cut)); piece = piece.substr(cut);
-            }
+            // Words never split; a long one takes its line.
             std::string trial = cur.empty() ? piece : cur + " " + piece;
             if (!cur.empty() && theme::text_px(trial.c_str(), px) > w) {
                 lines.push_back(cur); cur = piece;
