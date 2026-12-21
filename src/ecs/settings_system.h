@@ -1579,6 +1579,15 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             render_notify_kind_row(ctx, parent, 62, "element_table_tools",
                                    "settings_element_table_tools", Settings::get().get_element_table_tools(),
                                    [](bool v) { Settings::get().set_element_table_tools(v); });
+        else if (id == "pinch_pane_zoom")
+            render_notify_kind_row(ctx, parent, 63, "pinch_pane_zoom",
+                                   "settings_pinch_pane_zoom", Settings::get().get_pinch_pane_zoom(),
+                                   [](bool v) { Settings::get().set_pinch_pane_zoom(v); });
+        else if (id == "double_click_tab_handle_zoom")
+            render_notify_kind_row(ctx, parent, 64, "double_click_tab_handle_zoom",
+                                   "settings_double_click_tab_handle_zoom",
+                                   Settings::get().get_double_click_tab_handle_zoom(),
+                                   [](bool v) { Settings::get().set_double_click_tab_handle_zoom(v); });
         else if (id == "pane_ring_strength") render_ring_strength_row(ctx, parent, app);
         else if (id == "transcript_cache_threads") render_cache_count_row(ctx, parent, app, true);
         else if (id == "transcript_cache_messages") render_cache_count_row(ctx, parent, app, false);
@@ -1611,6 +1620,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "apply_mode") help = "Interrupt ends the current run.";
         else if (id == "preview_tabs")
             help = "Opening a conversation again makes its tab permanent.";
+        else if (id == "double_click_tab_handle_zoom")
+            help = "Double-click again to step back out.";
+        else if (id == "pinch_pane_zoom")
+            help = "One level a pinch; Escape steps out too.";
         else if (id == "chip_plan") help = "Hidden chips keep their last choice.";
         else if (id == "deliveries_open_by_default")
             help = "Applies to conversations you open next.";

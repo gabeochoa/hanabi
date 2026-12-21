@@ -276,7 +276,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 127> kRows{{
+inline constexpr std::array<Row, 129> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -288,6 +288,8 @@ inline constexpr std::array<Row, 127> kRows{{
      Origin::Device, "Windows"},
     {"preview_tabs", Pane::General, "Use preview tabs",
      "preview tabs kept open conversation", Origin::Device, "Tabs"},
+    {"double_click_tab_handle_zoom", Pane::General, "Double-click tab handle to zoom",
+     "double click tab handle zoom multiplex pane pinch", Origin::Device, "Tabs"},
     {"icon_set", Pane::Appearance, "Icon set",
      "icons status marks faces mm3 character set normal glyphs",
      Origin::Device, "Icons"},
@@ -579,6 +581,8 @@ inline constexpr std::array<Row, 127> kRows{{
      Origin::Device, "Hanabi experiments"},
     {"node_picker_kinds", Pane::Labs, "Node picker by kind",
      "node picker kinds experiment", Origin::Device, "Hanabi experiments"},
+    {"pinch_pane_zoom", Pane::Labs, "Pinch to zoom into panes",
+     "pinch zoom panes multiplex trackpad magnification gesture experiment", Origin::Device, "Hanabi experiments"},
     {"element_table_tools", Pane::Labs, "Sort, filter, copy tables",
      "element table tools sort filter copy experiment", Origin::Device, "Element experiments"},
     {"labs_web", Pane::Labs, "Web experiments",

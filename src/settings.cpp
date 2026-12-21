@@ -127,6 +127,9 @@ bool Settings::load_save_file() {
             hanabi::text_zoom::sanitize(j.value("assistant_text_scale", assistant_text_scale_));
         line_spacing_ = hanabi::line_spacing::clamp(j.value("line_spacing", line_spacing_));
         pane_focus_ring_ = j.value("pane_focus_ring", pane_focus_ring_);
+        double_click_tab_handle_zoom_ =
+            j.value("double_click_tab_handle_zoom", double_click_tab_handle_zoom_);
+        pane_zoom_path_ = j.value("pane_zoom_path", pane_zoom_path_);
         pane_ring_strength_ = hanabi::clamp_pane_ring_strength_percent(
             j.value("pane_ring_strength", pane_ring_strength_));
         load_earlier_automatically_ = j.value("load_earlier_automatically", load_earlier_automatically_);
@@ -541,6 +544,8 @@ void Settings::write_save_file() {
     j["assistant_text_scale"] = assistant_text_scale_;
     j["line_spacing"] = line_spacing_;
     j["pane_focus_ring"] = pane_focus_ring_;
+    j["double_click_tab_handle_zoom"] = double_click_tab_handle_zoom_;
+    if (!pane_zoom_path_.empty()) j["pane_zoom_path"] = pane_zoom_path_;
     j["pane_ring_strength"] = pane_ring_strength_;
     j["load_earlier_automatically"] = load_earlier_automatically_;
     j["jump_to_latest"] = jump_to_latest_;
@@ -1033,6 +1038,28 @@ bool Settings::get_element_table_tools() const {
 }
 void Settings::set_element_table_tools(bool on) {
     set_experiment_choice("elementTableTools", on);
+}
+bool Settings::get_pinch_pane_zoom() const {
+    const auto* c = hanabi::experiments::find("pinchPaneZoom");
+    return c != nullptr &&
+           hanabi::experiments::effective(*c, experiment_choice(c->key));
+}
+void Settings::set_pinch_pane_zoom(bool on) {
+    set_experiment_choice("pinchPaneZoom", on);
+}
+bool Settings::get_double_click_tab_handle_zoom() const {
+    return double_click_tab_handle_zoom_;
+}
+void Settings::set_double_click_tab_handle_zoom(bool on) {
+    if (on == double_click_tab_handle_zoom_) return;
+    double_click_tab_handle_zoom_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+const std::string& Settings::get_pane_zoom_path() const { return pane_zoom_path_; }
+void Settings::set_pane_zoom_path(const std::string& path) {
+    if (path == pane_zoom_path_) return;
+    pane_zoom_path_ = path;
+    if (auto_save_enabled) write_save_file();
 }
 bool Settings::get_inbox_triage() const {
     for (const auto& d : hanabi::triage::kDefinitions)

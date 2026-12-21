@@ -280,6 +280,24 @@ struct Settings {
     void set_node_picker_kinds(bool on);  // auto-persists
     bool get_element_table_tools() const;
     void set_element_table_tools(bool on);  // auto-persists
+    // Pinch to zoom into panes. Two switches arm one piece of machinery,
+    // the way the reference files them: the Labs row, and "Double-click
+    // tab handle to zoom" in General > Tabs, both off on a fresh install.
+    // Either one turns the zoom on, so the double-click works without the
+    // Labs row; the double-click itself still answers only to its own.
+    bool get_pinch_pane_zoom() const;
+    void set_pinch_pane_zoom(bool on);  // auto-persists
+    bool get_double_click_tab_handle_zoom() const;
+    void set_double_click_tab_handle_zoom(bool on);  // auto-persists
+    [[nodiscard]] bool pane_zoom_enabled() const {
+        return get_pinch_pane_zoom() || get_double_click_tab_handle_zoom();
+    }
+    // Where the reader was standing in the layout, in pane_zoom.h's
+    // spelling. The reference keeps this in memory and a relaunch returns
+    // to the top; here it survives, because a window that reopens somewhere
+    // else than where it closed is the thing restore exists to prevent.
+    const std::string& get_pane_zoom_path() const;
+    void set_pane_zoom_path(const std::string& path);  // auto-persists
     // Triage ships with every command off (ui/inbox_triage.h). The master
     // switch an older install may carry only says how to read that install:
     // the nine commands it had come back on, and the three it never had stay
@@ -916,6 +934,8 @@ struct Settings {
     double text_scale_ = 1.0;
     int line_spacing_ = 100;
     bool pane_focus_ring_ = true;
+    bool double_click_tab_handle_zoom_ = false;
+    std::string pane_zoom_path_;
     int pane_ring_strength_ = hanabi::kPaneRingStrengthDefaultPercent;
     bool load_earlier_automatically_ = true;
     bool jump_to_latest_ = true;
