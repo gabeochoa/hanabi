@@ -334,6 +334,19 @@ class TranscriptLedger {
             while (k < entries.size() && entries[k].base_revision != revision_) ++k;
             if (k == entries.size()) {
                 reset = true;  // history fell off the log
+            } else if (std::any_of(entries.begin() + static_cast<std::ptrdiff_t>(k),
+                                   entries.end(),
+                                   [](const TranscriptMutation& m) {
+                                       return m.kind ==
+                                              TranscriptMutationKind::Reset;
+                                   })) {
+                // A reset anywhere ahead makes every earlier note a
+                // description of a list that no longer exists. Applying an
+                // update for row 35 before reaching the reset that replaced
+                // 40 messages with a cached 20 would classify past the end
+                // of the current list, which is the anchor crash one step
+                // later. Rebuild from what is actually here.
+                reset = true;
             } else {
                 for (; k < entries.size() && !reset; ++k) {
                     const TranscriptMutation& m = entries[k];
@@ -508,6 +521,12 @@ class TranscriptLedger {
     // so its row N is a different message from the ledger's row N exactly
     // when the anchor matters most: labelling the old row with the new
     // list's id sent a load-older reader to the top of history.
+    // A shorter list is worse than a shifted one: closing a Settings tab
+    // restored a pane from the transcript cache's 20-message tail while its
+    // ledger still held 40 rows, the anchor landed on row 30, and copying
+    // messages[30].id turned freed memory into a std::string length. That is
+    // a bad_alloc or a length_error depending on what the memory held, with
+    // resident memory perfectly ordinary either way.
     Anchor anchor_at(float scrollY) const {
         Anchor a;
         if (rows_.empty()) return a;

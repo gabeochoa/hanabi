@@ -1093,6 +1093,54 @@ static void test_an_anchor_taken_before_sync_names_the_old_row() {
     CHECK(std::fabs(led.scroll_for(again, viewH) - (led.top_of(70) + 12.0f)) < 0.01f);
 }
 
+// Closing a tab can restore the pane underneath from the transcript
+// cache's 20-message tail while its ledger still describes the longer
+// copy it drew before. The anchor is read before sync, from last frame's
+// geometry, so asking the current list for that row's id reads past its
+// end -- measured as row 30 of 20 messages, with the freed memory read
+// as a std::string length. The ledger's own key is the identity, and it
+// still resolves to the same message in the shorter list.
+static void test_anchor_survives_a_shorter_transcript() {
+    std::printf("test_anchor_survives_a_shorter_transcript\n");
+    FakeThread t;
+    for (int i = 0; i < 40; ++i)
+        t.msgs.push_back({"m" + std::to_string(i), 1, 100.0f});
+    TranscriptLedger led;
+    LedgerFacts f = facts_at(700.0f);
+    Anchor a;
+    a.id = "m30";
+    a.row = 30;
+    LedgerWindow w;
+    frame(led, t, reset_mut(1), f, a, 600.0f, &w);
+    Anchor stale = led.anchor_at(led.top_of(30) + 10.0f);
+    CHECK(stale.row == 30);
+    CHECK(stale.id == "m30");
+    // The cache's tail: the same thread, twenty messages, m30 now at 10.
+    t.msgs.erase(t.msgs.begin(), t.msgs.begin() + 20);
+    frame(led, t, reset_mut(2), f, stale, 600.0f, &w);
+    CHECK(led.rows() == 20);
+    CHECK(led.resolve(stale) == 10);
+
+    // The same shrink with an update noted before the reset: sync must not
+    // classify the old row against the shorter list on its way there.
+    ecs::model::TranscriptMutationLog log;
+    log.push(TranscriptMutation{2, 3, TranscriptMutationKind::Update, 19, 1});
+    log.push(TranscriptMutation{3, 4, TranscriptMutationKind::Reset, 0, 0});
+    t.msgs.erase(t.msgs.begin(), t.msgs.begin() + 10);
+    bool pastEnd = false;
+    led.sync(t.msgs.size(), log, f,
+             [&](std::size_t i) {
+                 pastEnd = pastEnd || i >= t.msgs.size();
+                 return t.classify(std::min(i, t.msgs.size() - 1));
+             },
+             [&](std::size_t i) {
+                 pastEnd = pastEnd || i >= t.msgs.size();
+                 return t.id_of(std::min(i, t.msgs.size() - 1));
+             });
+    CHECK(!pastEnd);
+    CHECK(led.rows() == 10);
+}
+
 int main() {
     test_pinned_bottom_top_is_the_clamped_top_not_the_total();
     std::printf("=== test_transcript_ledger ===\n");
@@ -1114,6 +1162,7 @@ int main() {
     test_an_unchanged_frame_reuses_its_window();
     test_the_ledgers_hold_every_visible_pane();
     test_an_anchor_taken_before_sync_names_the_old_row();
+    test_anchor_survives_a_shorter_transcript();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

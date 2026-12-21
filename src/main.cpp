@@ -3985,6 +3985,16 @@ static int run_e2e(const std::string& path, int w, int h) {
     int g_content_ready_frame = 0;
 
     t::E2ERunner runner;
+    // A soak is thousands of rendered frames on purpose, and the runner's
+    // stock ten simulated seconds would stop it a few hundred tabs in. The
+    // gate that asks for that much work names its own budget; ordinary
+    // scripts keep the tight one, because a hang there should fail fast.
+    const double scriptBudget = [] {
+        const char* budget = std::getenv("HANABI_E2E_TIMEOUT_SECONDS");
+        return budget != nullptr && *budget != '\0' ? std::atof(budget) : 0.0;
+    }();
+    if (scriptBudget > 0.0)
+        runner.set_timeout(static_cast<float>(scriptBudget));
     if (std::filesystem::is_directory(path))
         runner.load_scripts_from_directory(path);
     else
@@ -4172,7 +4182,11 @@ static int run_e2e(const std::string& path, int w, int h) {
     // it a synthetic press stays pressed forever and every later click is
     // swallowed. It has to run before the frame's commands are dispatched.
     constexpr float kDt = 1.0f / 60.0f;
-    constexpr int kMaxFrames = 60 * 120;  // a script may not run over 2 minutes
+    // Two minutes ordinarily. A named budget raises this ceiling with the
+    // runner's, or the runner would allow a soak the loop then cut off and
+    // reported as a pass with its last commands never run.
+    const int kMaxFrames =
+        scriptBudget > 0.0 ? static_cast<int>(scriptBudget * 60.0) : 60 * 120;
     int frames = 0;
     int pending_streak = 0;
     while (!runner.is_finished() && frames++ < kMaxFrames) {
