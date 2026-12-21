@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -2441,6 +2442,9 @@ struct NativeFontEntry {
     NativeFontFace face{};
     NSFont* font = nil;  // retained for the process; the registry is static
     int weight_class = 0;
+    // A script fallback rather than a face anyone chooses, which is what
+    // earns it a normalised pixel height when it's built.
+    bool script = false;
 };
 
 int native_font_weight_class(const char* weight) {
@@ -2660,6 +2664,84 @@ const std::vector<NativeFontEntry>& native_font_entries() {
     return entries;
 }
 
+// The script fallbacks (ui/font_plan.h kScriptFallbacks), kept out of the
+// catalog above because nobody picks them: native_font_faces doesn't list
+// them, and native_font_data answers for them by key. Every one ships in a
+// container the rasteriser can't open at offset zero -- a .ttc for CJK, a
+// variable file for SF Hebrew and SF Arabic -- so all five come back through
+// the same rebuild Menlo uses, CFF outlines included. The rasteriser reads
+// CFF Type 2, CID-keyed or not; the collection was the whole obstacle, and
+// tests/unit/test_script_fallback_fonts.cpp is what holds that claim.
+//
+// CJK goes by PostScript name rather than through the system cascade, because
+// the cascade answers PingFang UI, whose glyphs CoreText won't hand over as
+// a table at all (no glyf, no CFF) and whose 47,000 outlines would have to
+// be rebuilt one CGPath at a time at boot. Hiragino and SD Gothic are the
+// faces macOS drew CJK in before PingFang, they still ship, and their CFF
+// copies across in one table. Hebrew and Arabic go the other way: SF Hebrew
+// and SF Arabic have no public names, so CoreText is asked which face draws
+// a sample, which is the supported way to reach them. Each script names a
+// second face for a machine that hasn't got the first, and a script with
+// neither simply doesn't register.
+bool native_font_has_script(const std::vector<NativeFontEntry>& out,
+                            const char* key) {
+    for (const NativeFontEntry& entry : out)
+        if (std::strcmp(entry.face.family, key) == 0) return true;
+    return false;
+}
+
+void native_font_add_script(std::vector<NativeFontEntry>& out, const char* key,
+                            const char* label, NSFont* font) {
+    if (native_font_has_script(out, key)) return;
+    const std::size_t before = out.size();
+    native_font_add_font(out, key, label, "regular", font);
+    if (out.size() > before) out.back().script = true;
+}
+
+void native_font_add_script_sample(std::vector<NativeFontEntry>& out,
+                                   const char* key, const char* label,
+                                   NSString* sample) {
+    NSFont* base = [NSFont systemFontOfSize:13.0];
+    CTFontRef matched = CTFontCreateForString((__bridge CTFontRef)base,
+                                              (__bridge CFStringRef)sample,
+                                              CFRangeMake(0, sample.length));
+    if (matched == nullptr) return;
+    // The cascade hands back the base face when it has nothing better, and
+    // registering that as a Hebrew fallback would only spend a fallback
+    // slot. A glyph for the sample's first letter is the real test.
+    UniChar first = [sample characterAtIndex:0];
+    CGGlyph glyph = 0;
+    if (CTFontGetGlyphsForCharacters(matched, &first, &glyph, 1) && glyph != 0)
+        native_font_add_script(out, key, label, (__bridge NSFont*)matched);
+    CFRelease(matched);
+}
+
+const std::vector<NativeFontEntry>& native_font_script_entries() {
+    static const std::vector<NativeFontEntry> entries = [] {
+        std::vector<NativeFontEntry> value;
+        const auto named = [&](const char* key, const char* label,
+                               std::initializer_list<NSString*> names) {
+            for (NSString* name : names)
+                native_font_add_script(value, key, label,
+                                       [NSFont fontWithName:name size:13.0]);
+        };
+        named("script_zh", "Chinese",
+              {@"HiraginoSansGB-W3", @"STHeitiSC-Light"});
+        named("script_ja", "Japanese",
+              {@"HiraginoSans-W3", @"HiraKakuProN-W3"});
+        named("script_ko", "Korean",
+              {@"AppleSDGothicNeo-Regular", @"AppleGothic"});
+        native_font_add_script_sample(value, "script_he", "Hebrew",
+                                      @"\u05E2\u05D1\u05E8\u05D9\u05EA");
+        named("script_he", "Hebrew", {@"ArialHebrew"});
+        native_font_add_script_sample(value, "script_ar", "Arabic",
+                                      @"\u0627\u0644\u0639\u0631\u0628\u064A\u0629");
+        named("script_ar", "Arabic", {@"GeezaPro"});
+        return value;
+    }();
+    return entries;
+}
+
 std::vector<hanabi::fonts::sfnt::Table> native_font_tables(NSFont* font) {
     using hanabi::fonts::sfnt::Bytes;
     using hanabi::fonts::sfnt::Table;
@@ -2762,6 +2844,9 @@ hanabi::fonts::sfnt::Bytes native_font_build(const NativeFontEntry& entry) {
         }
         if (!sfnt::instantiate(tables, glyphs, entry.weight_class)) return {};
     }
+    if (entry.script &&
+        !sfnt::normalize_pixel_height(tables, hanabi::fonts::kScriptPixelHeight))
+        return {};
     return sfnt::assemble(std::move(tables));
 }
 
@@ -2786,9 +2871,19 @@ int native_font_data(const char* family, const char* weight,
     *out = nullptr;
     *length = 0;
     @autoreleasepool {
-        for (const NativeFontEntry& entry : native_font_entries()) {
+        // Script fallbacks always come back as bytes, whatever container
+        // this machine keeps them in: their pixel height is normalised on
+        // the way through, and a file read straight off disk wouldn't be.
+        std::vector<const NativeFontEntry*> all;
+        for (const NativeFontEntry& entry : native_font_entries())
+            all.push_back(&entry);
+        for (const NativeFontEntry& entry : native_font_script_entries())
+            all.push_back(&entry);
+        for (const NativeFontEntry* found : all) {
+            const NativeFontEntry& entry = *found;
             if (std::strcmp(entry.face.family, family) != 0 ||
-                std::strcmp(entry.face.weight, weight) != 0 || entry.face.from_data == 0)
+                std::strcmp(entry.face.weight, weight) != 0 ||
+                (entry.face.from_data == 0 && !entry.script))
                 continue;
             const hanabi::fonts::sfnt::Bytes bytes = native_font_build(entry);
             if (bytes.empty()) return 0;

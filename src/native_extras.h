@@ -417,6 +417,13 @@ int native_font_faces(NativeFontFace* out, int cap);
 // caller caches the loaded face, so this runs once per face a reader
 // uses). Returns 1 and hands back a malloc'd buffer to free with
 // native_font_data_free, or 0 when the face isn't one this can build.
+//
+// The script fallbacks answer here too, by the keys in ui/font_plan.h
+// ("script_zh", "script_ja", "script_ko", "script_he", "script_ar", all at
+// "regular"), and native_font_faces doesn't list them because nobody picks
+// one. They always come back as bytes: CJK ships in .ttc collections, SF
+// Hebrew and SF Arabic are variable, and their pixel height is normalised
+// on the way through either way.
 int native_font_data(const char* family, const char* weight,
                      unsigned char** out, int* length);
 void native_font_data_free(unsigned char* data);

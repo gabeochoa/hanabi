@@ -1,0 +1,24 @@
+# CJK, Hebrew and Arabic came out as tofu diamonds in the sidebar, Home and
+# the transcript, because every loaded face was Latin and the fallback mesh
+# had nowhere to go. The script faces aren't in the catalog, so this is the
+# probe that catches preload quietly stopping loading them; whether their
+# outlines paint ink is tests/unit/test_script_fallback_fonts.cpp.
+#
+# Colour emoji stays tofu on purpose. Its outlines are empty, so a face that
+# claimed U+1F600 would draw blank space where the diamond is now, and the
+# last row holds that line.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+
+wait_frames 10
+expect_drawable_glyph 6C49 yes
+expect_drawable_glyph 6F22 yes
+expect_drawable_glyph 3042 yes
+expect_drawable_glyph 30A2 yes
+expect_drawable_glyph FF71 yes
+expect_drawable_glyph D55C yes
+expect_drawable_glyph 05D0 yes
+expect_drawable_glyph 0627 yes
+expect_drawable_glyph FE91 yes
+expect_drawable_glyph 1F600 no
