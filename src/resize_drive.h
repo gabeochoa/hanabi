@@ -204,6 +204,35 @@ int hanabi_native_file_source_ready(void);
 int hanabi_native_file_source_finished(char* out, int cap);
 void hanabi_native_file_source_stop(void);
 int hanabi_native_drag_source_main(int argc, char* argv[]);
+
+// A sheet on a real window, read and pressed as AppKit has it.
+//
+// Nothing the app draws can say whether Cmd+Q asked anything, and the
+// app's own flag for the confirmation couldn't say it either: the defect
+// was a focused free-floating alert the reader couldn't see, which every
+// in-process flag reported as present. So the state comes from AppKit --
+// how many windows carry an attached sheet, whether that sheet is
+// visible, and the buttons and text actually in it -- which is also what
+// makes the probe fail on the old presentation instead of describing the
+// new one. A modal panel is counted separately, so a failure can name
+// the thing that was up in the sheet's place.
+//
+// The heartbeat is what lets a script look at all. A modal session can
+// starve MTKView's display link the way a menu's tracking loop does:
+// without a timer in the modal mode driving frames, a script facing a
+// blocking panel may never run the command that would report it, and
+// the run dies as a timeout instead. Armed before the chord,
+// it keeps frames coming whichever presentation answers.
+void hanabi_native_modal_heartbeat(int on);
+// How many windows carry an attached sheet; `out` gets one line naming
+// that count, any modal panel, and the first sheet's buttons and text.
+int hanabi_native_sheet_state(char* out, int cap);
+// Press the sheet button with exactly this title, through AppKit.
+int hanabi_native_sheet_press(const char* title);
+// Test teardown after a failed modal assertion: a request to quit can't
+// escape a modal session, so the process would hang under the very panel
+// the assertion just reported.
+void hanabi_native_abort_modal(void);
 // One log line naming the real window, its content view, who is registered
 // for file URLs and who a hit test finds, so a failed drop can be read
 // against the destination that was actually installed.

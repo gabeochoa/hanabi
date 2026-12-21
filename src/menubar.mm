@@ -81,8 +81,7 @@ static NSString* const kGlyph = @"\u2726";
 }
 - (void)onQuit:(id)sender {
     (void)sender;
-    if (!menubar_confirm_quit_if_asked()) return;
-    [NSApp terminate:nil];
+    menubar_request_quit();
 }
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
     if (item.action != @selector(onCommand:)) return YES;
@@ -478,8 +477,51 @@ void menubar_push_edit_verb(int verb) {
 
 bool menubar_take_edit_verb(int* verb) { return g_edit_verbs.take(verb); }
 
-bool menubar_confirm_quit_if_asked(void) {
+// The confirmation, while it's up. Retained here because the sheet
+// outlives the call that presented it, and its presence is also the
+// guard: a second Cmd+Q while the reader is already being asked doesn't
+// stack a second question behind the first.
+static NSAlert* g_quit_alert = nil;
+
+// The window a sheet can attach to. Panels and sheets keep theirs, the
+// way the edit bridges do; a visible ordinary window beats a hidden one,
+// and the key window beats both, because that's the one the chord was
+// pressed in. Nil only when the process has no ordinary window at all.
+static NSWindow* quit_host_window(void) {
+    const auto usable = [](NSWindow* w) {
+        return w != nil && ![w isKindOfClass:[NSPanel class]] && w.sheetParent == nil;
+    };
+    if (usable([NSApp keyWindow])) return [NSApp keyWindow];
+    if (usable([NSApp mainWindow])) return [NSApp mainWindow];
+    NSWindow* hidden = nil;
+    for (NSWindow* w in [NSApp windows]) {
+        if (!usable(w)) continue;
+        if ([w isVisible]) return w;
+        if (hidden == nil) hidden = w;
+    }
+    return hidden;
+}
+
+// One ending for both presentations. The guard clears first, so the next
+// Cmd+Q can ask again; "Don't ask again" and termination both belong to
+// Quit alone, and an aborted modal reads as Cancel through
+// answer_for_button rather than quitting on a response nobody chose.
+static void settle_quit_confirmation(NSModalResponse response) {
     namespace qc = hanabi::quit_confirmation;
+    NSAlert* alert = g_quit_alert;
+    g_quit_alert = nil;
+    if (alert == nil) return;
+    const qc::Answer answer =
+        qc::answer_for_button(static_cast<int>(response - NSAlertFirstButtonReturn));
+    if (qc::should_disable(answer, alert.suppressionButton.state == NSControlStateValueOn))
+        Settings::get().set_confirm_quit(false);
+    [alert release];
+    if (answer == qc::Answer::Quit) [NSApp terminate:nil];
+}
+
+void menubar_request_quit(void) {
+    namespace qc = hanabi::quit_confirmation;
+    if (g_quit_alert != nil) return;
     NSEvent* event = [NSApp currentEvent];
     const bool keyDown = event != nil && event.type == NSEventTypeKeyDown;
     const bool commandDown = event != nil && (event.modifierFlags & NSEventModifierFlagCommand) != 0;
@@ -487,33 +529,39 @@ bool menubar_confirm_quit_if_asked(void) {
     if (keyDown && event.charactersIgnoringModifiers != nil)
         chars = event.charactersIgnoringModifiers.UTF8String;
     const qc::Invocation invocation = qc::invocation(keyDown, commandDown, chars);
-    if (!qc::should_ask(Settings::get().get_confirm_quit(), invocation)) return true;
-    NSAlert* alert = [[[NSAlert alloc] init] autorelease];
+    if (!qc::should_ask(Settings::get().get_confirm_quit(), invocation)) {
+        [NSApp terminate:nil];
+        return;
+    }
+    NSAlert* alert = [[NSAlert alloc] init];
     alert.messageText = [NSString stringWithUTF8String:qc::title(product_branding::kAppName).c_str()];
     alert.informativeText = [NSString stringWithUTF8String:qc::body(product_branding::kAppName).c_str()];
     [alert addButtonWithTitle:[NSString stringWithUTF8String:std::string(qc::kQuitButton).c_str()]];
     [alert addButtonWithTitle:[NSString stringWithUTF8String:std::string(qc::kCancelButton).c_str()]];
     alert.showsSuppressionButton = YES;
     alert.suppressionButton.title = [NSString stringWithUTF8String:std::string(qc::kSuppressionTitle).c_str()];
-    // Put the alert on the window the reader is looking at. runModal on its
-    // own centers on the main display, so Cmd+Q in a window on another
-    // display -- or under a pile of other windows -- opened a modal nobody
-    // could see, and the app read as ignoring the chord while every click
-    // after it beeped against a modal session.
-    if (NSWindow* host = NSApp.keyWindow != nil ? NSApp.keyWindow : NSApp.mainWindow) {
-        const NSRect hostFrame = host.frame;
-        [alert layout];
-        NSRect frame = alert.window.frame;
-        frame.origin.x = NSMidX(hostFrame) - frame.size.width / 2;
-        frame.origin.y = NSMidY(hostFrame) - frame.size.height / 2;
-        [alert.window setFrame:frame display:NO];
+    g_quit_alert = alert;
+    // A sheet on the window, not a panel of its own. Centering a free
+    // alert on the key window still left AppKit free to put it behind
+    // another window or on a display nobody was looking at -- measured
+    // as a focused alert the reader couldn't see, so Cmd+Q read as doing
+    // nothing while a modal session beeped at every click after it. A
+    // sheet can't be anywhere but on its window. Activating first is what
+    // the pickers in native_extras.mm do, for the same reason: a bare
+    // executable isn't a foreground app until it says so.
+    [NSApp activateIgnoringOtherApps:YES];
+    NSWindow* host = quit_host_window();
+    if (host == nil) {
+        // Genuinely no window to attach to, so the panel is all there is.
+        settle_quit_confirmation([alert runModal]);
+        return;
     }
-    const NSModalResponse response = [alert runModal];
-    const qc::Answer answer =
-        qc::answer_for_button(static_cast<int>(response - NSAlertFirstButtonReturn));
-    if (qc::should_disable(answer, alert.suppressionButton.state == NSControlStateValueOn))
-        Settings::get().set_confirm_quit(false);
-    return answer == qc::Answer::Quit;
+    if ([host isMiniaturized]) [host deminiaturize:nil];
+    [host makeKeyAndOrderFront:nil];
+    [alert beginSheetModalForWindow:host
+                  completionHandler:^(NSModalResponse response) {
+                      settle_quit_confirmation(response);
+                  }];
 }
 
 void menubar_set_command_enabled(int command, bool enabled) {

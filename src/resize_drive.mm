@@ -27,6 +27,7 @@
 #include <thread>
 
 extern "C" unsigned metal_sync_draw_count(void);
+extern "C" int metal_drive_one_frame(void);
 extern "C" const void* sg_mtl_command_queue(void);
 
 namespace {
@@ -1177,6 +1178,94 @@ extern "C" void hanabi_native_key_flags_only(unsigned short key_code,
                                        keyCode:key_code];
         [NSApp postEvent:e atStart:NO];
     }
+}
+
+// ---------------------------------------------------------------------------
+// Sheets and modal panels (see resize_drive.h).
+namespace {
+NSTimer* g_modal_heartbeat = nil;
+
+void collect_sheet_views(NSView* view, NSMutableArray<NSButton*>* buttons,
+                         NSMutableArray<NSString*>* texts) {
+    if ([view isKindOfClass:[NSButton class]]) {
+        NSButton* button = (NSButton*)view;
+        if (button.title.length > 0) [buttons addObject:button];
+    } else if ([view isKindOfClass:[NSTextField class]]) {
+        NSString* text = ((NSTextField*)view).stringValue;
+        if (text.length > 0) [texts addObject:text];
+    }
+    for (NSView* child in view.subviews) collect_sheet_views(child, buttons, texts);
+}
+
+NSWindow* attached_sheet(int* count) {
+    NSWindow* first = nil;
+    int seen = 0;
+    for (NSWindow* w in [NSApp windows]) {
+        if (w.attachedSheet == nil) continue;
+        if (first == nil) first = w.attachedSheet;
+        ++seen;
+    }
+    if (count != nullptr) *count = seen;
+    return first;
+}
+}  // namespace
+
+extern "C" void hanabi_native_modal_heartbeat(int on) {
+    if (!on) {
+        [g_modal_heartbeat invalidate];
+        g_modal_heartbeat = nil;
+        return;
+    }
+    if (g_modal_heartbeat != nil) return;
+    g_modal_heartbeat = [NSTimer timerWithTimeInterval:(1.0 / 60.0)
+                                                repeats:YES
+                                                  block:^(NSTimer*) {
+                                                      metal_drive_one_frame();
+                                                  }];
+    NSRunLoop* loop = [NSRunLoop mainRunLoop];
+    [loop addTimer:g_modal_heartbeat forMode:NSModalPanelRunLoopMode];
+    [loop addTimer:g_modal_heartbeat forMode:NSDefaultRunLoopMode];
+}
+
+extern "C" int hanabi_native_sheet_state(char* out, int cap) {
+    int sheets = 0;
+    NSWindow* sheet = attached_sheet(&sheets);
+    NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
+    NSMutableArray<NSString*>* texts = [NSMutableArray array];
+    if (sheet != nil) collect_sheet_views(sheet.contentView, buttons, texts);
+    NSMutableArray<NSString*>* titles = [NSMutableArray array];
+    for (NSButton* b in buttons) [titles addObject:b.title];
+    NSString* line = [NSString
+        stringWithFormat:@"sheets=%d modal_window=%d sheet_visible=%d buttons=[%@] texts=[%@]",
+                         sheets, [NSApp modalWindow] != nil ? 1 : 0,
+                         sheet != nil && [sheet isVisible] ? 1 : 0,
+                         [titles componentsJoinedByString:@"|"],
+                         [texts componentsJoinedByString:@"|"]];
+    if (out != nullptr && cap > 0) {
+        std::strncpy(out, line.UTF8String, static_cast<std::size_t>(cap - 1));
+        out[cap - 1] = '\0';
+    }
+    return sheets;
+}
+
+extern "C" int hanabi_native_sheet_press(const char* title) {
+    if (title == nullptr) return 0;
+    NSWindow* sheet = attached_sheet(nullptr);
+    if (sheet == nil) return 0;
+    NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
+    NSMutableArray<NSString*>* texts = [NSMutableArray array];
+    collect_sheet_views(sheet.contentView, buttons, texts);
+    NSString* want = [NSString stringWithUTF8String:title];
+    for (NSButton* b in buttons) {
+        if (![b.title isEqualToString:want] || !b.enabled) continue;
+        [b performClick:nil];
+        return 1;
+    }
+    return 0;
+}
+
+extern "C" void hanabi_native_abort_modal(void) {
+    if ([NSApp modalWindow] != nil) [NSApp abortModal];
 }
 
 // ---------------------------------------------------------------------------

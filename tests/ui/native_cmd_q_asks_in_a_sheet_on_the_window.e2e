@@ -1,0 +1,65 @@
+# NATIVE ARM, real input: Cmd+Q with the confirmation on asks in a sheet
+# attached to the window, and Cancel leaves the draft and the app exactly
+# where they were, ready to be asked again.
+#
+# The dispatch was never broken -- measured before the fix, confirm-off
+# quit and confirm-on created a focused alert. The alert was the
+# problem: a free-floating runModal panel, even centered on the key
+# window, can land behind another window or on a display nobody is
+# looking at, so the chord read as doing nothing while a modal session
+# beeped at everything after it. That's why this script asserts AppKit's
+# own state through quit_sheet_expect rather than anything the app
+# remembers: an attached, visible sheet holding the quit question is the
+# one presentation that can't be somewhere else.
+#
+# The heartbeat goes on before the chord because a blocking panel can
+# starve the display link; frames keep coming from the modal run-loop
+# mode either way, so a regression to the panel fails here by name
+# instead of timing the run out under it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","confirm_quit":true}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 10
+native_mode on
+wait_frames 4
+expect_confirm_quit on
+quit_sheet_expect closed
+
+# A draft worth not losing, typed through the real window.
+native_click_ui composer_reply_input
+wait_frames 6
+native_key 0 a
+native_key 11 b
+native_key 8 c
+wait_frames 6
+expect_input_text composer_reply_input "abc"
+
+# The real chord (kVK_ANSI_Q = 12): NSApplication dispatches it to the
+# main menu's Quit row, the only path a Cmd key equivalent has.
+native_modal_heartbeat on
+native_key 12 q cmd
+quit_sheet_expect open
+
+# Asking again while the question is up doesn't stack a second one.
+native_key 12 q cmd
+wait_wall 0.4
+quit_sheet_expect open
+
+# Cancel is the real button in the real sheet. The sheet goes, the
+# setting stays on, and the draft and the open thread never moved.
+quit_sheet_press Cancel
+quit_sheet_expect closed
+expect_confirm_quit on
+expect_open t2
+expect_input_text composer_reply_input "abc"
+
+# The guard cleared with the sheet, so the next Cmd+Q asks again rather
+# than remembering a question nobody is looking at.
+native_key 12 q cmd
+quit_sheet_expect open
+quit_sheet_press Cancel
+quit_sheet_expect closed
+expect_open t2
+expect_input_text composer_reply_input "abc"
+native_modal_heartbeat off
