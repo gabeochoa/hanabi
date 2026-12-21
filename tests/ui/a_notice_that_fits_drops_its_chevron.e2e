@@ -1,0 +1,11 @@
+# The same notice fits whole at 1100pt, so the disclosure goes: keeping
+# it pushed the words right to offer the reader what they were already
+# reading.
+#
+# settings: {"window_width":1404,"window_height":2217,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}
+# env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_WIN_W=1404 HANABI_WIN_H=2217
+require_thread rmessages
+wait_frames 30
+expect_no_ui notice_chev
+assert_ui notice_summary x=359 w=956 h=13
+expect_text "fresh conversation."

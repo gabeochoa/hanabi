@@ -114,6 +114,20 @@ static void test_the_reserve_tool_reads_as_itself() {
     CHECK(api::tool_kinds::display_name("node__reserve").find("__") == std::string::npos);
 }
 
+static void test_a_notice_earns_its_chevron_only_where_it_leads_somewhere() {
+    using api::notice_kinds::needs_disclosure;
+    // Whole and inside the room: no control.
+    CHECK(!needs_disclosure("the host went away", "", 300.0f, 600.0f));
+    // Wider than the row, a second line, detail behind it, or a line the
+    // 120-character fold cut: the chevron is the only way to the rest.
+    CHECK(needs_disclosure("the host went away", "", 700.0f, 600.0f));
+    CHECK(needs_disclosure("first line\nsecond line", "", 100.0f, 600.0f));
+    CHECK(needs_disclosure("short", "the detail", 100.0f, 600.0f));
+    CHECK(needs_disclosure(std::string(200, 'x'), "", 100.0f, 600.0f));
+    // Surrounding whitespace isn't a second line.
+    CHECK(!needs_disclosure("  short  \n", " \n", 100.0f, 600.0f));
+}
+
 int main() {
     std::printf("=== test_notice_kinds ===\n");
     test_the_new_kinds_are_known_words();
@@ -122,6 +136,7 @@ int main() {
     test_a_notice_line_names_its_kind_then_the_message();
     test_an_unruled_kind_is_the_generic_notice();
     test_the_reserve_tool_reads_as_itself();
+    test_a_notice_earns_its_chevron_only_where_it_leads_somewhere();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

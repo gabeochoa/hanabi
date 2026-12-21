@@ -678,21 +678,31 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_custom_background(theme::header())
                 .with_roundness(0.0f)
                 .with_render_layer(2)
+                // The banner and the header under it share the header
+                // ground, so without this hairline they read as one 71pt
+                // band and the connection state loses its edge.
+                .with_on_draw_fg([](RectangleType r) {
+                    afterhours::draw_rectangle(
+                        {r.x, r.y + r.height - 1.0f, r.width, 1.0f},
+                        theme::hairline_on(theme::header()));
+                })
                 .with_debug_name("connecting_banner"));
         div(ctx, mk(band.ent(), 1), ComponentConfig{}.with_label(" ")
-            .with_size(ComponentSize{pixels(16), pixels(10)})
+            .with_size(ComponentSize{pixels(11), pixels(10)})
             .with_margin(Margin{.right = pixels(6)})
             .with_transparent_bg().with_roundness(0.0f)
             .with_on_draw_fg([](RectangleType r) {
-                hanabi::status_glyph::draw_ellipsis(
-                    r.x + r.width * 0.5f, r.y + r.height * 0.5f,
+                hanabi::status_glyph::draw_banner_ellipsis(
+                    r.x + r.width * 0.5f, r.y + r.height * 0.5f + 4.0f,
                     theme::over_opacity(theme::roles().stamp, theme::header(), 0.60),
                     capture_clock::anim_time(afterhours::graphics::get_time()),
                     hanabi::status_mark::mm3_motion().reduceMotion);
             })
             .with_debug_name("connecting_ellipsis"));
+        const float labelW = std::ceil(
+            theme::text_px("Your last copy", theme::type::CHROME_BODY));
         div(ctx, mk(band.ent(), 2), ComponentConfig{}.with_label("Your last copy")
-            .with_size(ComponentSize{children(), pixels(16)})
+            .with_size(ComponentSize{pixels(labelW), pixels(16)})
             .with_text_inset(0.0f, 0.0f).with_transparent_bg()
             .with_custom_text_color(stamp_ink())
             .with_font_size(theme::type::CHROME_BODY)
@@ -701,8 +711,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const std::string age =
             chrome::updated_label(at, capture_clock::display_now());
         if (!age.empty())
+            // Whatever the padding, ellipsis and label leave. Guessing
+            // 180 for that sum left the age 53pt in from the right at
+            // 720pt, and further in wherever the label measured less.
             div(ctx, mk(band.ent(), 3), ComponentConfig{}.with_label(age)
-                .with_size(ComponentSize{pixels(std::max(40.0f, paneW - 180.0f)), pixels(16)})
+                .with_size(ComponentSize{pixels(std::max(40.0f, paneW - 12.0f - 11.0f - 6.0f - labelW - 16.0f)), pixels(16)})
                 .with_text_inset(0.0f, 0.0f).with_transparent_bg()
                 .with_custom_text_color(stamp_ink())
                 .with_font_size(theme::type::CHROME_BODY)
@@ -4206,7 +4219,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (auto* fm = afterhours::EntityHelper::get_singleton_cmp<
                 afterhours::ui::FontManager>())
             lw = afterhours::measure_text(fm->get_active_font(),
-                                          outcome.c_str(), theme::type::MICRO,
+                                          outcome.c_str(), caption_px(12.0f),
                                           1.0f)
                      .x;
         constexpr float kGap = 8.0f;  // Puffin's HStack(spacing: 8)
@@ -4252,7 +4265,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                          pixels(kRunOutcomeH)})
                 .with_transparent_bg()
                 .with_custom_text_color(ink)
-                .with_font_size(theme::type::MICRO)
+                // Chrome body, not a caption. The reference's word measures
+                // 63x12 for "interrupted"; at the 10pt caption step
+                // Hanabi drew it 54x10, easy to miss between two rules
+                // that do run the full column. Its ink stays the stamp:
+                // the near-white the film shows is the backdrop treatment,
+                // and metadata_ink already moves this ink there whenever
+                // a backdrop is actually drawing.
+                .with_font_size(caption_px(12.0f))
+                .with_text_inset(0.0f, 0.0f)
                 .with_alignment(TextAlignment::Center)
                 .with_roundness(0.0f)
                 .with_debug_name("run_outcome_label")));
@@ -5334,6 +5355,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             theme::Color track = theme::color::to_color(theme::roles().tab_ink);
             track.a = static_cast<unsigned char>(std::lround(0.08 * 255.0));
             sv.scrollbar_track_color = track;
+            // The thumb is the stamp at less than half strength, here and
+            // in every split or Multiplex pane, because they all draw this
+            // one scroll view. At full strength it was the brightest
+            // object in a pane whose content only just overflowed, where
+            // the thumb stands nearly the whole height; the same thumb in
+            // a split only looked quieter because it was shorter.
+            theme::Color thumb = theme::color::to_color(theme::roles().stamp);
+            thumb.a = static_cast<unsigned char>(std::lround(0.45 * 255.0));
+            sv.scrollbar_thumb_color = thumb;
         }
 
         static const bool emptyTranscriptDemo = [] {
@@ -20286,6 +20316,21 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // transcript went missing.
         const theme::Color band =
             theme::over_opacity(st.tint, theme::canvas(), 0.12);
+        const std::string heading =
+            std::string(api::notice_kinds::title(
+                api::notice_kinds::from_wire(m.subtitle))) + "   ";
+        const std::string folded = api::notice_kinds::one_line(m.text);
+        const float lineW =
+            theme::text_px(heading, caption_px(), theme::type::EMPHASIS) +
+            theme::text_px(folded, caption_px());
+        // A chevron only where it leads somewhere. At a wide pane this
+        // notice fits whole, and keeping the control pushed its words
+        // 16pt right to offer the reader what they were already reading.
+        // An open notice keeps it, so the way back doesn't vanish when a
+        // resize makes the line fit.
+        const bool chevron = open || api::notice_kinds::needs_disclosure(
+                                         m.text, m.notice_info, lineW,
+                                         colW - 16.0f);
         auto wrap=div(ctx,mk(parent,3600+index*10),ComponentConfig{}
             .with_size(ComponentSize{pixels(colW),children()})
             .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
@@ -20298,22 +20343,26 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_align_items(AlignItems::Center)
             .with_padding(Padding{.top=pixels(5),.left=pixels(8),.right=pixels(8),.bottom=pixels(5)})
             .with_transparent_bg().with_custom_hover_bg(theme::hover_over(band))
-            .with_corner_radius(6.0f).with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_corner_radius(6.0f)
+            .with_cursor(chevron ? afterhours::ui::CursorType::Pointer
+                                 : afterhours::ui::CursorType::Default)
             .with_debug_name("event_row"));
-        head.ent().addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&){});
-        if(app&&head.ent().get<afterhours::ui::HasClickListener>().down){
-            if(open)app->expandedNotices.erase(key);else app->expandedNotices.insert(key);
-            invalidate_item_geometry(index);
+        if (chevron) {
+            head.ent().addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&){});
+            if(app&&head.ent().get<afterhours::ui::HasClickListener>().down){
+                if(open)app->expandedNotices.erase(key);else app->expandedNotices.insert(key);
+                invalidate_item_geometry(index);
+            }
+            div(ctx,mk(head.ent(),1),ComponentConfig{}.with_label(" ")
+                .with_size(ComponentSize{pixels(10),pixels(13)}).with_margin(Margin{.right=pixels(6)})
+                .with_transparent_bg()
+                .with_on_draw_fg([open, ink = st.tint](RectangleType r){hanabi::glyph::chevron(r,!open,ink,3.0f);})
+                .with_debug_name("notice_chev"));
         }
-        div(ctx,mk(head.ent(),1),ComponentConfig{}.with_label(" ")
-            .with_size(ComponentSize{pixels(10),pixels(13)}).with_margin(Margin{.right=pixels(6)})
-            .with_transparent_bg()
-            .with_on_draw_fg([open, ink = st.tint](RectangleType r){hanabi::glyph::chevron(r,!open,ink,3.0f);})
-            .with_debug_name("notice_chev"));
         div(ctx,mk(head.ent(),2),ComponentConfig{}
-            .with_styled_label({{std::string(api::notice_kinds::title(api::notice_kinds::from_wire(m.subtitle)))+"   ",st.tint,theme::type::EMPHASIS},
-                                {api::notice_kinds::one_line(m.text),st.tint}})
-            .with_size(ComponentSize{pixels(std::max(40.0f,colW-32.0f)),pixels(13)})
+            .with_styled_label({{heading,st.tint,theme::type::EMPHASIS},
+                                {folded,st.tint}})
+            .with_size(ComponentSize{pixels(std::max(40.0f,colW-(chevron?32.0f:16.0f))),pixels(13)})
             .with_text_inset(0.0f,0.0f)
             .with_transparent_bg().with_font_size(caption_px()).with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
