@@ -40,9 +40,10 @@ inline void ensure_registered() {
                 // the bilinear sample does the antialiasing, and a retina
                 // window still has more than it needs. The disc sits left
                 // in its box, because the box also holds the gap before
-                // the link's words.
+                // the link's words -- a real gap now, about 3.5pt at
+                // 15pt type, where a near-full-bleed disc left one.
                 constexpr int kSide = 64;
-                constexpr double kCx = 29.0, kCy = 32.0, kR = 29.5;
+                constexpr double kCx = 26.0, kCy = 32.0, kR = 25.0;
                 std::vector<unsigned char> px(
                     static_cast<std::size_t>(kSide) * kSide * 4, 0);
                 const auto lerp = [](double a, double b, double t) {

@@ -164,6 +164,8 @@ static void test_visible_text_drops_only_matched_markers() {
     for (const auto& sp : linked.spans)
         if (sp.object && sp.object->key == md::kLinkGlobeKey) ++globes;
     CHECK(globes == 2);
+    // The box has room for a smaller disc and a real gap before the words.
+    CHECK(md::kLinkGlobeWidthEm >= 1.15f);
     if (linked.links.size() == 2) {
         CHECK(linked.links[0].url == "https://example.com/a");
         CHECK(linked.visible.substr(linked.links[0].off, linked.links[0].len) == "the notes");

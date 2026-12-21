@@ -30,9 +30,10 @@
 # Row top 372 at the preview rhythm, 6 of it the two bubbles'
 # restored 9 padding: content at 57, a stacked 40 header,
 # the 12 top inset, 6 item spacing with 6 of bubble breathing, and a
-# reserved 28 footer under each bubble. The frozen capture above predates
+# reserved 28 footer under each bubble, plus the bare fence's 36 copy
+# header. The frozen capture above predates
 # all of it, so this now guards drift rather than that old row.
 require_thread r9
 
-assert_ui run_outcome_divider y=363 h=17
+assert_ui run_outcome_divider y=399 h=17
 assert_ui_text "failed" hidden=false

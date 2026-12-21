@@ -28,7 +28,7 @@ namespace hanabi::md {
 // library prices inline objects, and it carries the small gap before the
 // words. ui/link_globe.h draws it.
 inline constexpr const char* kLinkGlobeKey = "hanabi:link-globe";
-inline constexpr float kLinkGlobeWidthEm = 1.05f;
+inline constexpr float kLinkGlobeWidthEm = 1.18f;
 
 // Advance of text that may hold globes, for the paths that re-derive a
 // layout from plain text (underlines, selection, line counts). The

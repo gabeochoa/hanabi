@@ -1,0 +1,16 @@
+# A bare fence had no header at all, and a labelled one's Copy only
+# appeared on hover in a 28pt box. Both blocks show Copy at rest now,
+# and pressing the bare one's copies the code exactly as written.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_CODE_DEMO=bare HANABI_OPEN=rbarecode
+require_thread rbarecode
+mouse_move 650 650
+wait_frames 20
+expect_text "exit 65"
+expect_text "Copy"
+reset_clipboard_probe
+click 860 258
+wait_frames 6
+expect_clipboard_escaped "error: no member named 'settled' in 'Outcome'\nexit 65"
+expect_text "Copied"
+expect_text "the build log"

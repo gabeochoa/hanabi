@@ -4325,13 +4325,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // mock's `.block`. Heights are shared by render + measure so the
     // virtualization mirror stays exact.
     static constexpr float kCodeBarH = 36.0f;    // lang-bar header height
-    // An UNLABELLED fence's header carries only the copy affordance, which is
-    // invisible at rest, so it does not need a label's height. Puffin sizes
-    // its header to its content the same way and tightens the body's padding
-    // with it (`CodeBlockView`: `.padding(top: showsHeader ? 4 : 8)`), which
-    // is why the reference's bare fence stands 41px for two lines where
-    // hanabi's stood 63.
-    static constexpr float kCodeBarBareH = 0.0f;
+    // A bare fence gets the same header as a labelled one. It used to
+    // get none, which left its copy button nowhere to live and made
+    // the reader select the code by hand; the language is optional,
+    // copying the block isn't.
+    static constexpr float kCodeBarBareH = kCodeBarH;
     // The per-line chip's horizontal padding. Measured off the reference's
     // short line: "exit 65" is 7 mono glyphs and its chip runs x374..435.
     static constexpr float kCodeChipPadX = 6.0f;

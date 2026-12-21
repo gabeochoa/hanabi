@@ -1469,7 +1469,7 @@ void MainPaneSystem::render_chart_block(UIContext<InputAction>& ctx, Entity& par
             .with_transparent_bg()
             .with_roundness(0.0f)
             .with_debug_name("chart_block_bar"));
-    const float copyW = 42.0f;
+    const float copyW = 54.0f;
     div(ctx, mk(bar.ent(), 1),
         ComponentConfig{}
             .with_label(lang)
@@ -1483,12 +1483,11 @@ void MainPaneSystem::render_chart_block(UIContext<InputAction>& ctx, Entity& par
             .with_debug_name("chart_block_lang"));
     const std::string ckey = "chart:" + std::to_string(id);
     const bool copied = recently_copied(ckey);
-    const bool show = copied || ctx.mouse_was_in_subtree(block.ent().id);
     auto copy = button(ctx, mk(bar.ent(), 2),
         ComponentConfig{}
-            .with_label(show ? (copied ? "Copied" : "Copy") : " ")
-            .with_size(ComponentSize{pixels(copyW), pixels(15)})
-            .with_custom_background(show ? theme::panel_bg_2() : theme::code_bg())
+            .with_label(copied ? "Copied" : "Copy")
+            .with_size(ComponentSize{pixels(copyW), pixels(20)})
+            .with_custom_background(theme::panel_bg_2())
             .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
             .with_custom_text_color(copied ? theme::status_active() : theme::text_secondary())
             .with_font_size(caption_px(10.0f))
@@ -1639,33 +1638,22 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
             .with_custom_background(theme::code_bg())
             .with_corner_radius(8.0f)
             .with_debug_name(diffCard ? "diff_card" : "code_block"));
-    // Lang bar: uppercase language label on a slightly-raised strip with a
-    // hairline bottom divider.
-    //
-    // The label is drawn only when the fence DECLARED a language. A bare
-    // ``` fence used to be captioned "CODE", which is the renderer telling
-    // the reader what they can already see, in the one place a code block
-    // has nothing to say: Puffin's `CodeBlockView.header` emits its label
-    // `if !lang.isEmpty` and nothing otherwise, and `ref/02_thread.png`'s
-    // fence — a bare one — carries no caption at all. The strip itself
-    // stays, because the copy affordance lives in it and Puffin's header
-    // holds its own height for the same reason.
-    // The bar exists only for a LANGUAGE, and when there is none it is not
-    // emitted AT ALL -- not even at zero height.
-    //
-    // A zero-height div still paints its border, and this one's was
-    // `border_bottom(code_bg(), 1)`. That drew a 1px rule of the fence's
-    // own dark colour clean across the bubble at y190, above a block whose
-    // reference has nothing there: 656 pixels of surface the reference
-    // does not draw. It survived a rebuild that set out to remove exactly
-    // this strip, because that change removed the bar's CHILDREN and left
-    // the bar. The structural metric could not see it either -- a single
-    // row of (19,19,27) on (33,33,54) is 14/255, and the 0.8px blur takes
-    // it under the 12/255 tolerance before the comparison happens. It is
-    // visible to a reader and invisible to the score, which is the trap
-    // REFERENCE.md names from the other side.
+    // Every block gets this bar, labelled or not. A bare fence isn't
+    // captioned "CODE" -- the reader can see it's code -- but its copy
+    // and wrap controls still need somewhere to stand, and Copy is
+    // visible at rest rather than waiting for a hover the reader may
+    // never try.
     Entity* barEnt = nullptr;
-    if (!lang.empty()) {
+    {
+        const float barContentW =
+            (blockW > 0.0f ? blockW : 698.0f) - 10.0f - 20.0f;
+        const float copyW = 54.0f;
+        const float wrapW = (!diffCard && barContentW >= 300.0f) ? 92.0f : 0.0f;
+        const float auditW =
+            hanabi::test_hooks::syntax_audit() ? 160.0f : 0.0f;
+        const float langW = std::clamp(
+            barContentW - wrapW - (wrapW > 0.0f ? 4.0f : 0.0f) - copyW - auditW,
+            0.0f, diffCard ? 260.0f : 120.0f);
     auto bar = div(ctx, mk(block.ent(), 1),
         ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(kCodeBarH)})
@@ -1680,8 +1668,8 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
     barEnt = &bar.ent();
     div(ctx, mk(bar.ent(), 1),
         ComponentConfig{}
-            .with_label(diffCard ? lang : fmtutil::to_lower(lang))
-            .with_size(ComponentSize{pixels(diffCard ? 260 : 120), pixels(14)})
+            .with_label(lang.empty() ? " " : diffCard ? lang : fmtutil::to_lower(lang))
+            .with_size(ComponentSize{pixels(langW), pixels(14)})
             .with_transparent_bg()
             .with_custom_text_color(theme::text_secondary())
             .with_font_size(caption_px())
@@ -1700,15 +1688,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
         // FULL parent width and overflows, flooding the log). Bar content
         // box = blockW - (left 12 + right 10) pad; minus the 120px lang
         // label and the copyW button = the spacer that pins Copy flush-right.
-        const float copyW = 28.0f;
-        const float wrapW = diffCard ? 0.0f : 92.0f;
-        // The test-only audit caption sits after Copy, so the spacer has
-        // to give up its width — a child that overflows a NoWrap row warns
-        // every frame, and that spam is a real cost even in a test build.
-        const float auditW =
-            hanabi::test_hooks::syntax_audit() ? 160.0f : 0.0f;
-        const float barContent = (blockW > 0.0f ? blockW : 698.0f) - 10.0f - 20.0f;
-        float spacerW = barContent - (diffCard ? 260.0f : 120.0f) - wrapW -
+        float spacerW = barContentW - langW - wrapW -
                         (wrapW > 0.0f ? 4.0f : 0.0f) - copyW - auditW;
         if (spacerW < 0.0f) spacerW = 0.0f;
         div(ctx, mk(bar.ent(), 2),
@@ -1720,13 +1700,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
         // Same in-place confirmation as a message's Copy: a press that
         // changes nothing on screen reads as a press that did nothing.
         //
-        // Quiet at rest. Puffin's is the same affordance under the same
-        // rule — `CopyAffordance.opacity(hovering:focused:copied:)` is 0
-        // until the pointer arrives — and a fence in `ref/02_thread.png`
-        // shows nothing in that corner. The element is still emitted, so
-        // the strip's width arithmetic below does not move when the
-        // pointer does; only its label is.
-        if (!diffCard) {
+        if (wrapW > 0.0f) {
             AppComponent* wapp = app_singleton();
             const bool wraps = !wapp || wapp->wrapCodeLines;
             auto toggle = button(ctx, mk(bar.ent(), 5),
@@ -1752,13 +1726,11 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
         }
         const std::string ckey = "code:" + std::to_string(id);
         const bool ccopied = recently_copied(ckey);
-        const bool cshow = ccopied ||
-                           ctx.mouse_was_in_subtree(block.ent().id);
         auto copy = button(ctx, mk(bar.ent(), 3),
             ComponentConfig{}
-                .with_label(cshow ? (ccopied ? "Copied" : "Copy") : " ")
-                .with_size(ComponentSize{pixels(copyW), pixels(28)})
-                .with_transparent_bg()
+                .with_label(ccopied ? "Copied" : "Copy")
+                .with_size(ComponentSize{pixels(copyW), pixels(24)})
+                .with_custom_background(theme::panel_bg_2())
                 .with_custom_hover_bg(theme::hover_over(theme::code_bg()))
                 .with_custom_text_color(ccopied ? theme::status_active()
                                                 : theme::text_secondary())
@@ -1768,6 +1740,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
                 .with_click_activation(ClickActivationMode::Press)
                 .with_roundness(0.35f)
                 .with_debug_name("code_block_copy"));
+        hanabi::a11y::set_name(copy.ent(), "Copy this code block");
         if (copy) {
             std::string joined;
             // Wrapped rows rejoin without a newline: what is copied is
@@ -1783,7 +1756,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
             record_copied(ckey);
         }
     }
-    }  // if (!lang.empty()) -- the whole bar
+    }  // the whole bar
     // Code body: mono rows, no wrap (pre-formatted).
     //
     // The right padding is kLabelInsetX, not a design number: the block's

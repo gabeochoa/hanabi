@@ -5639,6 +5639,25 @@ class MockClient : public Client {
             v.push_back(std::move(s));
         }
         if (const char* cd = std::getenv("HANABI_CODE_DEMO");
+            cd && std::string(cd) == "bare") {
+            Session s;
+            s.summary = calm("rbarecode", "the exit code", hrs_ago(1), "active",
+                             ThreadState::Unknown, "bare fence fixture");
+            s.messages = {
+                {"bc1", Role::User, "what did the build say", hrs_ago(1), ""},
+                {"bc2", Role::Assistant,
+                 "It stopped here. See [the build log](https://example.com/builds/48270) for the whole run.\n\n"
+                 "```\n"
+                 "error: no member named 'settled' in 'Outcome'\n"
+                 "exit 65\n"
+                 "```\n\n"
+                 "```python\n"
+                 "print(outcome)\n"
+                 "```",
+                 hrs_ago(1), ""},
+            };
+            v.push_back(std::move(s));
+        } else if (const char* cd = std::getenv("HANABI_CODE_DEMO");
             cd && *cd && std::string(cd) != "0") {
             Session s;
             s.summary = calm("rcode", "show me the retry helper",
