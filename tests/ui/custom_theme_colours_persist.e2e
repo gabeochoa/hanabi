@@ -19,5 +19,5 @@ type "accent"
 wait_frames 8
 click_ui settings_result_0
 wait_frames 6
-expect_text "Accent   ·   Amber"
-expect_text "Find highlight   ·   Pink"
+assert_ui settings_accent_chosen text="Amber"
+assert_ui settings_highlight_chosen text="Pink"

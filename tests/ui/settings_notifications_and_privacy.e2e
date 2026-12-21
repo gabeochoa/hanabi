@@ -27,7 +27,8 @@ click_ui settings_nav_permissions
 wait_frames 10
 expect_text "Send settings to your account"
 expect_text "Screen Recording"
-expect_text "Hanabi sends no usage data"
+expect_text "Send usage data"
+expect_text "Hanabi sends none."
 
 click_ui settings_search
 wait_frames 6

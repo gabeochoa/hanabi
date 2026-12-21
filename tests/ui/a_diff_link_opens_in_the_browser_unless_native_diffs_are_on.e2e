@@ -21,4 +21,5 @@ click_ui settings_nav_companion
 wait_frames 10
 assert_ui settings_native_diffs hidden=false
 expect_text "Diffs in Hanabi"
-expect_text "Open items in"
+expect_text "Open items"
+expect_text "Diffs in Hanabi, off"

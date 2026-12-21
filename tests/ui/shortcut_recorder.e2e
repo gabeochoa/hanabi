@@ -4,10 +4,10 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"keyboard"}
 # env: HANABI_TEST_OVERLAY=settings
 wait_frames 12
-expect_text "Inbox triage keys"
+expect_text "Send message with"
 # The command rows sit under the globals; scroll them into reach.
 mouse_move 700 400
-scroll_wheel 0 -20
+scroll_wheel 0 -55
 wait_frames 12
 click_ui settings_chord_record_open_palette
 wait_frames 4

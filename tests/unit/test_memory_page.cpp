@@ -35,7 +35,7 @@ static void test_list_open_edit_save() {
     // A dirty draft holds the page: no listing, no other file.
     m.requestList = true;
     settle(m, c);
-    CHECK(m.error == "Save or discard this edit first." && m.doc && m.dirty());
+    CHECK(m.error == "Save or discard changes first." && m.doc && m.dirty());
     m.requestSave = true;
     settle(m, c);
     CHECK(m.notice == "Saved." && m.doc->version == "v4" && !m.dirty());

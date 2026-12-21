@@ -42,7 +42,7 @@ assert_ui settings_global_keys_global_new_task_cap2 text="J"
 
 # Command: scroll the command rows into reach.
 mouse_move 700 500
-scroll_wheel 0 -20
+scroll_wheel 0 -55
 wait_frames 14
 click_ui settings_chord_record_open_palette
 wait_frames 6
@@ -74,7 +74,10 @@ assert_ui settings_chord_keys_open_palette_cap1 text="J"
 assert_ui settings_chord_reset_open_palette hidden=false
 
 # A second row proves the binding is per row: recording Find leaves the
-# palette on Cmd J.
+# palette on Cmd J. Find sits a section above the palette, so scroll back.
+mouse_move 700 400
+scroll_wheel 0 30
+wait_frames 12
 click_ui settings_chord_record_find_in_thread
 wait_frames 6
 key CMD+U
@@ -83,6 +86,9 @@ assert_ui settings_chord_keys_find_in_thread_cap1 text="U"
 assert_ui settings_chord_keys_open_palette_cap1 text="J"
 
 # Escape cancels, and the row reset puts the shipped chord back.
+mouse_move 700 400
+scroll_wheel 0 -30
+wait_frames 12
 click_ui settings_chord_record_open_palette
 wait_frames 6
 expect_text "Press shortcut..."

@@ -8,7 +8,7 @@
 # env: HANABI_TEST_OVERLAY=settings
 wait_frames 16
 mouse_move 700 400
-scroll_wheel 0 -160
+scroll_wheel 0 -600
 wait_frames 14
 expect_text "Inbox triage"
 click_ui settings_triage_switch_select

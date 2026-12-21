@@ -12,13 +12,17 @@ expect_text "profiling the disk"
 click_ui sb_settings
 wait_frames 12
 expect_text "Connection"
-expect_text "Mock"
-expect_text "Dummy"
+# The endpoint is a picker now: closed it names only where this window is,
+# and the other endpoints appear when it's opened.
+assert_ui settings_endpoint_value text="Mock · offline sample data"
+expect_no_text "Dummy"
 click_ui settings_endpoint_picker
 wait_frames 6
+assert_ui settings_endpoint_label_0 text="Mock · offline sample data"
+assert_ui settings_endpoint_label_1 text="Dummy · agentcloud · default"
 click_ui settings_endpoint_1
 wait_frames 240
-expect_text "Dummy"
+assert_ui settings_endpoint_value text="Dummy · agentcloud · default"
 expect_no_text "profiling the disk"
 
 click_ui tab_close

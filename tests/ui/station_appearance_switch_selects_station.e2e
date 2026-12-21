@@ -22,7 +22,7 @@ wait_frames 10
 click_ui settings_nav_appearance
 wait_frames 10
 mouse_move 700 500
-scroll_wheel 0 -60
+scroll_wheel 0 -25
 wait_frames 10
 assert_ui settings_station_layout_1 hidden=false
 click_ui settings_station_layout_1

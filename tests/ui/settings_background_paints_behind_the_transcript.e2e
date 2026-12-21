@@ -9,17 +9,17 @@ hover_ui settings_pane_scroll
 wait_frames 2
 scroll_wheel 0 -900
 wait_frames 8
-expect_text "Background   ·   Lights in smoke"
+assert_ui settings_background_smoke text="Lights in smoke" hidden=false
 click_ui settings_background_aurora
 wait_frames 8
-expect_text "Background   ·   Aurora Veil"
+assert_ui settings_background_aurora text="Aurora Veil" hidden=false
 expect_background aurora balanced
 click_ui settings_background_dim_2
 wait_frames 8
 expect_background aurora vivid
 click_ui settings_background_glow
 wait_frames 8
-expect_text "Background   ·   Mouse Glow"
+assert_ui settings_background_glow text="Mouse Glow" hidden=false
 expect_background glow vivid
 key ESCAPE
 wait_frames 12
@@ -38,5 +38,5 @@ scroll_wheel 0 -900
 wait_frames 8
 click_ui settings_background_off
 wait_frames 8
-expect_text "Background   ·   Off"
+assert_ui settings_background_off text="Off" hidden=false
 expect_background off vivid

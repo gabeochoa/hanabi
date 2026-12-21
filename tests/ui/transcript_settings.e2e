@@ -22,12 +22,16 @@ click_ui settings_nav_chat
 wait_frames 8
 expect_text "Reasoning"
 expect_text "Date dividers"
-expect_text "Long messages"
+expect_text "Fold long messages"
 
 # Settings is a TAB now, so the transcript is not on screen while it is up:
 # each setting is changed in the Settings tab and read back in the
 # conversation's tab. The chip for the conversation is the way back; the
 # Settings chip is the way in again.
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -30
+wait_frames 8
 click_ui settings_reasoning
 wait_frames 10
 # By name, not by title: the tab, the sidebar row and the pane header all

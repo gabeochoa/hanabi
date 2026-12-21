@@ -128,12 +128,13 @@ static void test_rows_in_returns_catalogue_order() {
     // General is the app itself now. The eleven rows that used to sit here
     // are filed where a reader would look for them.
     const auto general = cat::rows_in(Pane::General);
-    CHECK(general.size() == 3);
+    CHECK(general.size() == 4);
     CHECK(std::string_view(general[0]->id) == "compress_runs");
     CHECK(std::string_view(general[1]->id) == "restore_tabs");
     CHECK(std::string_view(general[2]->id) == "confirm_quit");
+    CHECK(std::string_view(general[3]->id) == "preview_tabs");
     const auto filed = [](const char* id) { return cat::find_row(id)->pane; };
-    CHECK(filed("send_key") == Pane::Composer);
+    CHECK(filed("send_key") == Pane::Shortcuts);
     CHECK(filed("disclosure_chips") == Pane::Composer);
     CHECK(filed("timestamps") == Pane::Chat);
     CHECK(filed("escape_stops") == Pane::Chat);
@@ -156,7 +157,13 @@ static void test_gaps_admit_what_is_missing() {
     for (const cat::Gap& g : cat::kGaps) {
         CHECK(seen.insert(g.id).second);
         CHECK(cat::pane_info(g.pane).listed);
-        CHECK(std::string_view(g.detail).size() > 20);
+        // The title and badge carry the admission; a detail appears only
+        // where it tells the reader something they can do instead, and
+        // then it's a sentence rather than a fragment.
+        CHECK(std::string_view(g.title).size() > 0);
+        CHECK(std::string_view(g.keywords).size() > 0);
+        CHECK(std::string_view(g.detail).empty() ||
+              std::string_view(g.detail).back() == '.');
         CHECK(std::string_view(cat::badge_label(g.badge)).size() > 0);
         // A gap is never also a row.
         CHECK(cat::find_row(g.id) == nullptr);

@@ -24,7 +24,8 @@ wait_frames 4
 expect_text "Transcript width"
 key DOWN
 wait_frames 4
-expect_text "Send message with"
+# Send key moved to Keyboard; Composer opens on its chips.
+expect_text "Conversation chips"
 key DOWN
 wait_frames 4
 expect_text "Reasoning"
@@ -65,7 +66,7 @@ wait_frames 4
 key DOWN
 wait_frames 6
 # (the pane has no subtitle now; its first row says which pane is up)
-expect_text "Inbox triage keys"
+expect_text "Send message with"
 expect_text "Start a task from anywhere"
 
 key DOWN
@@ -82,18 +83,20 @@ wait_frames 4
 expect_text "Experiment gates"
 key DOWN
 wait_frames 4
-expect_text "hanabi 0.2.0"
+expect_text "Hanabi 0.2.0"
 
 key DOWN
 wait_frames 4
-expect_text "Export settings to another Mac"
+expect_text "Move to another Mac"
+expect_text "Export settings"
 
 # Escape no longer closes Settings: it is a TAB, and a tab closes by its x
 # (the reference's behaviour -- Escape there clears the search and drops
 # focus). The pane is still up afterwards; closing is the chip's job.
 key ESCAPE
 wait_frames 8
-expect_text "Export settings to another Mac"
+expect_text "Move to another Mac"
+expect_text "Export settings"
 click_ui tab_close
 wait_frames 12
-expect_no_text "Export settings to another Mac"
+expect_no_text "Move to another Mac"

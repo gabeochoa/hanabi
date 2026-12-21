@@ -22,14 +22,14 @@
 wait_frames 8
 click_ui settings_nav_storage
 wait_frames 8
-expect_text "Export threads to ~/hanabi/threads"
+assert_ui settings_export_usage text="~/hanabi/threads"
 
 click_ui settings_export_choose
 wait_frames 6
 
 # The row reads the chosen folder back — so the click reached Settings, and
 # Settings is what the row asks.
-expect_text "Export threads to /tmp/hanabi-export-choice"
+assert_ui settings_export_usage text="/tmp/hanabi-export-choice"
 
 # And the export goes to the chosen folder, not the default: the count is
 # reported against the destination the row just named.

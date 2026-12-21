@@ -26,11 +26,11 @@ assert_ui tab_t2 hidden=false
 expect_no_ui composer_reply_input
 expect_no_ui settings_backdrop
 
-# The sidebar is not covered, but it is not untouched either: the settings
-# pane list takes the lower half while the panels stay put. So the
-# conversation rows are gone for now -- the rows, not the word, which also
-# appears on the tab chip's accessible label.
-expect_no_ui chat_row
+# The pane list lives inside the Settings pane now, so the app sidebar
+# stays whole beside it: the conversation rows are still there, in reach,
+# while Settings is the active tab.
+assert_ui chat_row_id_t2 hidden=false
+assert_ui settings_nav_general hidden=false
 expect_text "Home"
 # There is no lit Settings panel to assert on a fresh install: Settings
 # isn't in the reference's panel set, and the footer gear opened this tab.
@@ -40,7 +40,7 @@ expect_no_text "Home (9), selected"
 
 # In Chat a panel click carves the list and leaves the main pane alone.
 # The conversation chip beside Settings is the ordinary way out here.
-# Settings stays open behind it, the thread list and Home selection return,
+# Settings stays open behind it, the Home selection returns,
 # and asking for Settings again focuses that same singleton tab.
 click_ui tab_t2
 wait_frames 20
@@ -55,14 +55,12 @@ assert_ui settings_search_row hidden=false
 expect_text "Tab: Settings, active"
 assert_ui tab_t2 hidden=false
 
-# The panels above the settings list still have to do something visible.
-# The reference keeps that shelf in place because it's how you get back,
-# but select_panel now only records the panel while showSettings suppresses
-# both its selection and the thread list it carves. This arm stays red
-# until a Home click in Settings brings the list (or Home) back; removing
-# it would hide a control that currently gives no feedback at all.
+# A panel click from Settings still brings the list it carves back in
+# front; the sidebar staying whole would mean little if its panels gave
+# no feedback while Settings was up.
 click_text "Home"
 wait_frames 20
+expect_open t2
 assert_ui chat_row_id_t2 hidden=false
 click_ui sb_settings
 wait_frames 20

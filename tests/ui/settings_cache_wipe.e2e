@@ -9,6 +9,6 @@ expect_text "On disk"
 expect_text "on disk"
 click_ui settings_cache_clear
 wait_frames 8
-expect_text "0 B on disk"
+expect_text "0 B ·"
 expect_text reclaimed
 expect_cache_wiped wipe-proof

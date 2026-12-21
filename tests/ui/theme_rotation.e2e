@@ -1,11 +1,16 @@
-# Rotation flips the palette by itself, and the Appearance row says which one
-# is up.
+# Rotation flips the palette by itself.
 #
-# The theme lives in COLOUR, which the text registry cannot see, so the row
-# name carries the current palette ("Rotate theme · showing Dark") and that is
-# what this asserts. Clicking a theme by hand restarts the interval, which is
-# what makes the wait below deterministic: the clock starts at the click, not
-# at whatever frame the loader settled on.
+# The row no longer names the palette that's up -- the app wearing it is
+# the answer -- so this reads the Theme card's own fill, which is the
+# grouped form's card colour over whichever palette is live: #30313c under
+# Dracula's dark, #e9ecee once the rotation has flipped to light. Those
+# are measured, and a token change that moves them should move this script
+# in the same edit. The stored theme can't stand in for them, because a
+# rotation deliberately doesn't persist the palette it lands on.
+#
+# Clicking a theme by hand restarts the interval, which is what makes the
+# wait below deterministic: the clock starts at the click, not at whatever
+# frame the loader settled on.
 #
 # The interval is two SECONDS here, set through settings.json — the sheet only
 # offers minutes, and the harness runs a fixed 1/60 per frame, so 150 frames is
@@ -23,12 +28,17 @@ expect_text "Rotate app theme"
 
 click_ui settings_palette_dracula
 wait_frames 10
-expect_text "showing Dark"
+expect_theme dracula
+assert_ui settings_card_theme bg=#30313c
 
 wait_frames 150
-expect_text "showing Light"
+assert_ui settings_card_theme bg=#e9ecee
+# Still Dracula in the store: the cycle doesn't rewrite the reader's pick.
+expect_theme dracula
 
 click_ui settings_theme_rotate_off
 wait_frames 10
-expect_no_text "showing Light"
 expect_text "Rotate app theme"
+# Off leaves the live palette up, and another interval doesn't move it.
+wait_frames 150
+assert_ui settings_card_theme bg=#e9ecee

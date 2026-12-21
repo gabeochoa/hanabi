@@ -13,8 +13,9 @@ scroll_wheel 0 -600
 wait_frames 8
 click_ui settings_nav_shortcuts
 wait_frames 10
-expect_text "Off — turn on to photograph the window in front into the composer, from any app."
+expect_text "Screenshot to composer, off"
+expect_text "Captures the front window."
 click_ui settings_capture_switch
 wait_frames 4
-expect_text "Photographs the window in front, from any app, into the composer. Held while the app is in the background."
+expect_text "Screenshot to composer, on"
 expect_text "Ctrl Shift 4"

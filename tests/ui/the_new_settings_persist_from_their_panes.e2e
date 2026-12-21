@@ -1,0 +1,22 @@
+# The controls Settings was hiding write their choice from the pane
+# that carries them: Search scope, composer chips, row marks.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"search"}
+# env: HANABI_TEST_OVERLAY=settings
+
+wait_frames 8
+click_ui settings_search_content
+wait_frames 6
+reload_settings
+click_ui settings_nav_composer
+wait_frames 8
+click_ui settings_chip_plan
+wait_frames 6
+reload_settings
+click_ui settings_nav_sidebar
+wait_frames 8
+hover_ui settings_pane_scroll
+scroll_wheel 0 -8
+wait_frames 8
+click_ui settings_mark_pin
+wait_frames 6
+reload_settings

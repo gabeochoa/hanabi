@@ -32,5 +32,4 @@ key ENTER
 wait_frames 12
 expect_text "Send chords"
 expect_text "Show QR code"
-expect_text "On for your account in agentcloud"
-expect_text "not in Hanabi yet"
+expect_text "Show QR code · On · Not in Hanabi yet"

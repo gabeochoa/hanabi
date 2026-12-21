@@ -1286,6 +1286,7 @@ static void test_load_earlier_automatically_round_trips() {
     s.set_load_earlier_automatically(true);
     s.load_save_file();
     CHECK(s.get_load_earlier_automatically());
+}
 
 // Every composer chip starts visible, and hiding one survives a reload
 // without taking the others with it. An install whose file predates the

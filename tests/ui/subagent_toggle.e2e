@@ -30,6 +30,10 @@ wait_frames 8
 click_ui settings_nav_chat
 wait_frames 8
 expect_text "Finished sub-agents"
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -35
+wait_frames 8
 click_ui settings_subagents
 wait_frames 8
 click_ui tab_close
