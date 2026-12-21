@@ -677,6 +677,15 @@ struct Settings {
     bool get_chip_plan() const;
     void set_chip_plan(bool on);  // auto-persists
 
+    // Rows open by default. Tools keep disclosure_chips_open above, whose
+    // per-conversation mode has an Auto answer these two don't share.
+    // Thinking and deliveries each start folded, as they do today; a row
+    // the reader opens or closes in a conversation wins over its default.
+    bool get_thinking_open_by_default() const;
+    void set_thinking_open_by_default(bool on);  // auto-persists
+    bool get_deliveries_open_by_default() const;
+    void set_deliveries_open_by_default(bool on);  // auto-persists
+
     // Rotate the theme automatically every N seconds; 0 (the default) is off.
     // ONE number rather than an enabled flag plus an interval, so "off" can
     // never disagree with "every 15 minutes". Seconds, though the sheet only
@@ -927,6 +936,8 @@ struct Settings {
     bool chip_skills_ = true;
     bool chip_changes_ = true;
     bool chip_plan_ = true;
+    bool thinking_open_by_default_ = false;
+    bool deliveries_open_by_default_ = false;
     std::string transcript_width_ = "fit";
     bool transcript_width_chosen_ = false;  // only a chosen width is saved
     int theme_rotate_secs_ = 0;

@@ -25,6 +25,7 @@
 #include "../../src/api/mock_client.h"  // pulls in client.h (Config + Client)
 #include "../../src/settings.h"
 #include "../../src/ui/effort_menu.h"
+#include "../../src/ui/fold_menu.h"
 #include "../../src/util/quiet_hours.h"
 
 static int g_failures = 0;
@@ -1182,6 +1183,47 @@ static void test_composer_chip_choices_round_trip() {
     load(R"({})");
 }
 
+
+// A row default isn't a seeded set. The reader's answer for a row has to
+// survive the default changing under it, in both directions.
+static void test_row_defaults_keep_the_readers_own_answers() {
+    std::printf("test_row_defaults_keep_the_readers_own_answers\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(!s.get_thinking_open_by_default());
+    CHECK(!s.get_deliveries_open_by_default());
+    load(R"({"thinking_open_by_default":true})");
+    CHECK(s.get_thinking_open_by_default());
+    CHECK(!s.get_deliveries_open_by_default());
+    s.set_thinking_open_by_default(false);
+    s.set_deliveries_open_by_default(true);
+    CHECK(s.load_save_file());
+    CHECK(!s.get_thinking_open_by_default());
+    CHECK(s.get_deliveries_open_by_default());
+
+    hanabi::fold::RowOverrides rows;
+    CHECK(!rows.is_open("untouched", false));
+    CHECK(rows.is_open("untouched", true));
+    rows.record("closed-by-hand", false);
+    rows.record("opened-by-hand", true);
+    CHECK(!rows.is_open("closed-by-hand", true));
+    CHECK(rows.is_open("opened-by-hand", false));
+    // Changing one's mind replaces the answer rather than leaving both.
+    rows.record("closed-by-hand", true);
+    CHECK(rows.is_open("closed-by-hand", false));
+    rows.clear();
+    CHECK(rows.is_open("closed-by-hand", true));
+    CHECK(!rows.is_open("opened-by-hand", false));
+    load(R"({})");
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1214,6 +1256,7 @@ int main() {
     test_tabs_and_pins_round_trip();
     test_tab_layout_round_trips_and_ignores_what_is_not_an_object();
     test_composer_chip_choices_round_trip();
+    test_row_defaults_keep_the_readers_own_answers();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();

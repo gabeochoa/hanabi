@@ -226,6 +226,9 @@ bool Settings::load_save_file() {
         chip_skills_ = j.value("chip_skills", true);
         chip_changes_ = j.value("chip_changes", true);
         chip_plan_ = j.value("chip_plan", true);
+        thinking_open_by_default_ = j.value("thinking_open_by_default", false);
+        deliveries_open_by_default_ =
+            j.value("deliveries_open_by_default", false);
         {
             // Fit to pane is the default (the reference, D122632847): only a
             // width the reader CHOSE is kept. A choice made in Settings is
@@ -583,6 +586,8 @@ void Settings::write_save_file() {
     j["chip_skills"] = chip_skills_;
     j["chip_changes"] = chip_changes_;
     j["chip_plan"] = chip_plan_;
+    j["thinking_open_by_default"] = thinking_open_by_default_;
+    j["deliveries_open_by_default"] = deliveries_open_by_default_;
     if (transcript_width_chosen_) j["transcript_width_choice"] = transcript_width_;
     j["theme_rotate_secs"] = theme_rotate_secs_;
     j["show_finished_subagents"] = show_finished_subagents_;
@@ -1856,6 +1861,24 @@ bool Settings::get_chip_plan() const { return chip_plan_; }
 void Settings::set_chip_plan(bool on) {
     if (on == chip_plan_) return;
     chip_plan_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_thinking_open_by_default() const {
+    return thinking_open_by_default_;
+}
+void Settings::set_thinking_open_by_default(bool on) {
+    if (on == thinking_open_by_default_) return;
+    thinking_open_by_default_ = on;
+    if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_deliveries_open_by_default() const {
+    return deliveries_open_by_default_;
+}
+void Settings::set_deliveries_open_by_default(bool on) {
+    if (on == deliveries_open_by_default_) return;
+    deliveries_open_by_default_ = on;
     if (auto_save_enabled) write_save_file();
 }
 

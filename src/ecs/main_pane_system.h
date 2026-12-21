@@ -5551,6 +5551,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         lf.fold_long_messages = fold_long_messages();
         lf.tool_fold_mode = hanabi::fold::to_int(fold_mode());
         lf.compress_runs = Settings::get().get_compress_runs();
+        lf.thinking_open_by_default =
+            Settings::get().get_thinking_open_by_default();
+        lf.deliveries_open_by_default =
+            Settings::get().get_deliveries_open_by_default();
         lf.stretch_epoch = app.stretchEpoch;
         lf.unread_first = firstUnread;
         lf.find_open = pane.findOpen;
@@ -20649,9 +20653,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static std::string delivery_key(const api::Message& m, int index) {
         return m.id.empty() ? ("deliv" + std::to_string(index)) : ("d" + m.id);
     }
+    // Measure and draw ask this one function, as they do for thinking.
+    static bool delivery_is_open(AppComponent& app, const std::string& key) {
+        return app.deliveryRows.is_open(
+            key, Settings::get().get_deliveries_open_by_default());
+    }
     static float delivery_height(AppComponent& app, const api::Message& m,
                                  int index, float colW) {
-        if (app.expandedThinking.count(delivery_key(m, index)) == 0)
+        if (!delivery_is_open(app, delivery_key(m, index)))
             return event_row_height();
         return event_row_height() +
                rich_body_h(strip_inline_md(m.text),
@@ -20663,7 +20672,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                              int index, const api::Message& m,
                              AppComponent& app, float colW) {
         const std::string key = delivery_key(m, index);
-        const bool open = app.expandedThinking.count(key) != 0;
+        const bool open = delivery_is_open(app, key);
         const EventStyle st = event_style(m);
 
         auto wrap = div(ctx, mk(parent, 3700 + index * 10),
@@ -20691,8 +20700,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         head.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
         if (head.ent().get<afterhours::ui::HasClickListener>().down) {
-            if (open) app.expandedThinking.erase(key);
-            else app.expandedThinking.insert(key);
+            app.deliveryRows.record(key, !open);
             invalidate_item_geometry(index);
         }
 
@@ -21493,6 +21501,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static std::string thinking_key(const api::Message& m, int index) {
         return m.id.empty() ? ("think" + std::to_string(index)) : m.id;
     }
+    static bool thinking_is_open(AppComponent& app, const std::string& key) {
+        return app.thinkingRows.is_open(
+            key, Settings::get().get_thinking_open_by_default());
+    }
 
     // Measure and draw read this one function, so a fold cannot desync the
     // virtualization spacers from what is painted.
@@ -21500,7 +21512,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                  int index, float colW) {
         const bool inRun = renderMessages_ && in_open_run(app, *renderMessages_, index);
         const float pad = inRun ? 2.0f : kThinkingPadBot;
-        if (app.expandedThinking.count(thinking_key(m, index)) == 0)
+        if (!thinking_is_open(app, thinking_key(m, index)))
             return kThinkingRowH + pad;
         // The draw indents an open run's rows 20 and pads them 2. Measuring
         // the expanded body at the unindented width with the other pad put
@@ -21531,7 +21543,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const float indent = inRun ? 20.0f : 0.0f;
         const float colW = work_lane(columnW) - indent;
         const std::string key = thinking_key(m, index);
-        const bool open = app.expandedThinking.count(key) != 0;
+        const bool open = thinking_is_open(app, key);
         const bool live = thinking_live(index);
 
         auto wrap = div(ctx, mk(parent, 3400 + index * 10),
@@ -21563,8 +21575,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         head.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
         if (head.ent().get<afterhours::ui::HasClickListener>().down) {
-            if (open) app.expandedThinking.erase(key);
-            else app.expandedThinking.insert(key);
+            app.thinkingRows.record(key, !open);
             invalidate_item_geometry(index);
         }
 

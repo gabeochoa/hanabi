@@ -71,6 +71,8 @@ CLASS = {
     "chip_skills": ("settings", "chip_skills"),
     "chip_changes": ("settings", "chip_changes"),
     "chip_plan": ("settings", "chip_plan"),
+    "thinking_open_by_default": ("settings", "thinking_open_by_default"),
+    "deliveries_open_by_default": ("settings", "deliveries_open_by_default"),
     "theme_rotate_secs": ("settings", "theme_rotate"),
     "restore_tabs": ("settings", "restore_tabs"),
     "confirm_quit": ("settings", "confirm_quit"),

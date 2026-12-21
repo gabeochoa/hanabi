@@ -43,6 +43,7 @@
 #include "../native_menu.h"
 #include "../ui/bulk_select.h"
 #include "../ui/composer_queue.h"
+#include "../ui/fold_menu.h"
 #include "../ui/send_chords.h"
 #include "../ui/menu_keys.h"
 #include "ask_card.h"
@@ -188,7 +189,7 @@ inline const std::string& more_key(std::string_view key, std::string& scratch) {
 //   * The session LIST, the tab strip, the sidebar, the overlays. One of each
 //     exists, and the tab strip is deliberately global -- one strip, and it
 //     opens into the focused pane.
-//   * Fold state (`expandedPiles`, `expandedMsgs`, `expandedThinking`). Keyed
+//   * Fold state (`expandedPiles`, `expandedMsgs`, `thinkingRows`). Keyed
 //     by MESSAGE id, not by pane: "I opened this tool call" is a fact about
 //     the message, and two panes showing one thread agreeing about it is the
 //     behaviour you want rather than a bug.
@@ -857,10 +858,12 @@ struct AppComponent : public afterhours::BaseComponent {
     std::set<std::string> expandedMsgs;
     std::uint64_t findFoldVersion = 1;
 
-    // Transcript: which THINKING blocks the reader has opened. Reasoning is
-    // real content but it is not the answer, so it arrives folded and is
-    // keyed by message id (index as a fallback for an id-less message).
-    std::set<std::string> expandedThinking;
+    // Transcript: the reader's own answers for thinking and delivery rows,
+    // over each kind's standing default. They used to share an expanded-only
+    // set, which couldn't say "closed" once a default opened a kind, and
+    // let a delivery key collide with a thinking message id.
+    hanabi::fold::RowOverrides thinkingRows;
+    hanabi::fold::RowOverrides deliveryRows;
     // Messages showing their markdown source instead of the drawn reply,
     // keyed by session and message. A reading choice for this showing,
     // never a setting.

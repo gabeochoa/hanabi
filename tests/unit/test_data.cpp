@@ -496,7 +496,7 @@ static void test_cache_wipe_keeps_visible_panes_and_rejects_old_reads() {
     app.panes[1].openSession = right;
     app.expandedPiles.insert("tool-pile");
     app.expandedMsgs.insert("long-message");
-    app.expandedThinking.insert("thinking-message");
+    app.thinkingRows.record("thinking-message", true);
     ecs::model::pane_states().clear();
     auto& state = ecs::model::pane_states().touch(
         ecs::model::pane_key(0, left.summary.id));
@@ -522,7 +522,7 @@ static void test_cache_wipe_keeps_visible_panes_and_rejects_old_reads() {
     CHECK(app.panes[0].findOpen && app.panes[0].findQuery == "draft");
     CHECK(app.expandedPiles.count("tool-pile") == 1);
     CHECK(app.expandedMsgs.count("long-message") == 1);
-    CHECK(app.expandedThinking.count("thinking-message") == 1);
+    CHECK(app.thinkingRows.is_open("thinking-message", false));
     const auto* kept = ecs::model::pane_states().peek(
         ecs::model::pane_key(0, left.summary.id));
     CHECK(kept != nullptr && kept->replyDraft == "unsent reply");
