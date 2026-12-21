@@ -10957,7 +10957,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // faces. Icon-only keeps the same 26pt side as Send.
     static float launch_chip_w(const std::string& label, bool effortBars = false) {
         return label.empty() ? 26.0f
-                             : 34.0f + numeric_text::width(label, theme::type::STRIP_LABEL_PT) +
+                             : 34.0f + numeric_text::width(label, theme::type::CHROME_BODY_PT, false,
+                                                        theme::type::EMPHASIS) +
                                    (effortBars ? 38.0f : 18.0f);
     }
     static ComponentConfig launch_chip_cfg(const std::string& label, const char* icon,
@@ -10980,7 +10981,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_border(theme::over_opacity(theme::roles().tab_ink, ground, 0.14),
                          pixels(1.0f))
             .with_custom_text_color(tint)
-            .with_font_size(theme::type::STRIP_LABEL)
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_font_weight(theme::type::EMPHASIS)
             .with_cursor(afterhours::ui::CursorType::Pointer)
             .with_alignment(TextAlignment::Left)
             .with_click_activation(ClickActivationMode::Press)
@@ -12276,7 +12278,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     auto text = div(ctx, mk(chip.ent(), 91),
                         ComponentConfig{}
                             .with_size(ComponentSize{
-                                pixels(std::ceil(numeric_text::width(shown, theme::type::STRIP_LABEL_PT))),
+                                pixels(std::ceil(numeric_text::width(shown, theme::type::CHROME_BODY_PT, false, theme::type::EMPHASIS))),
                                 pixels(26)})
                             .with_margin(Margin{.left = pixels(26)})
                             .with_flex_direction(FlexDirection::Row)
@@ -12285,7 +12287,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             .with_transparent_bg().with_roundness(0.0f)
                             .with_debug_name("launch_chip_label"));
                     numeric_text::render(ctx, text.ent(), shown, 26.0f,
-                                         theme::text_primary(), theme::type::STRIP_LABEL_PT);
+                                         theme::text_primary(), theme::type::CHROME_BODY_PT,
+                                         false, theme::type::EMPHASIS);
                 }
                 hanabi::a11y::set_name(chip.ent(), spoken);
                 return chip;
