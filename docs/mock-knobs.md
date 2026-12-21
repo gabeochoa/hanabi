@@ -75,6 +75,7 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_MOCK_COMPANION_RELATED_FAIL` | `src/api/mock_client.h:2219` | 1 |  |
 | `HANABI_MOCK_CREATE_FAIL` | `src/api/mock_client.h:972` | 4 |  |
 | `HANABI_MOCK_DRAFTS_FAIL` | `src/api/mock_client.h:341` | 0 |  |
+| `HANABI_MOCK_HISTORY_FAIL_ONCE` | `src/api/mock_faults.h:13` | 1 | <session id>[:<reason>]: the first full backward history read of that session fails with the reason; the opening window and the next history read succeed |
 | `HANABI_MOCK_HALT_REFUSE` | `src/api/mock_client.h:1932` | 1 |  |
 | `HANABI_MOCK_LINK_PREVIEW_FAIL` | `src/api/mock_client.h:2025` | 1 |  |
 | `HANABI_MOCK_LIST_FAIL_FROM` | `src/api/mock_client.h:478` | 2 |  |

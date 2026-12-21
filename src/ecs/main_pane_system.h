@@ -1310,33 +1310,77 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
-    static float refusal_banner(UIContext<InputAction>& ctx, Entity& parent,
-                                const std::string& why, float paneW) {
-        constexpr float kBannerH = 40.0f;
+    // A transcript fetch failed while a copy is on screen. Rows stay
+    // readable under it; an empty copy gets this instead of a claim that
+    // the conversation hasn't started. Retry repeats the read that
+    // failed and stays disabled while another read owns the pane, so the
+    // banner can't race the answer it's waiting for.
+    static float fetch_failure_banner(
+        UIContext<InputAction>& ctx, Entity& parent, Pane& pane,
+        const AppComponent::TranscriptFetchFailure& failure, float paneW) {
+        constexpr float kBannerH = 44.0f;
         constexpr float kBannerTop = 12.0f;
+        constexpr float kRetryW = 66.0f;
         const float cardW = std::max(200.0f, paneW - 48.0f);
+        const bool hasRows =
+            pane.openSession && !pane.openSession->messages.empty();
+        const bool pending = pane.transcriptPending || pane.diskReadPending ||
+                             pane.transcriptFetchWaitsForDisk ||
+                             !pane.requestOpenId.empty() ||
+                             pane.loadingOlder || pane.requestLoadOlder;
         auto card = div(ctx, mk(parent, 82),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(cardW), pixels(kBannerH)})
                 .with_margin(Margin{.top = pixels(kBannerTop),
                                     .right = pixels(24), .left = pixels(24)})
-                .with_padding(Padding{.top = pixels(10), .left = pixels(16),
-                                      .bottom = pixels(10), .right = pixels(16)})
+                .with_padding(Padding{.top = pixels(8), .left = pixels(12),
+                                      .bottom = pixels(8), .right = pixels(8)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
                 .with_custom_background(hanabi::surface::destructive_surface())
                 .with_border(theme::destructive(), pixels(1.0f))
                 .with_corner_radius(hanabi::surface::kControlCorner)
-                .with_debug_name("main_refusal_note"));
+                .with_debug_name("main_fetch_error"));
         auto text = div(ctx, mk(card.ent(), 1),
             ComponentConfig{}
-                .with_label(why + "  \xc2\xb7  showing the last copy hanabi saved")
-                .with_size(ComponentSize{percent(1.0f), pixels(20)})
+                .with_label(hasRows ? failure.why +
+                                          "  \xc2\xb7  showing the last copy hanabi saved"
+                                    : failure.why)
+                .with_size(ComponentSize{
+                    pixels(std::max(60.0f, cardW - 20.0f - kRetryW - 8.0f)),
+                    pixels(20)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::destructive())
                 .with_font_size(theme::type::SM)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_alignment(TextAlignment::Left)
-                .with_debug_name("main_refusal_note_text"));
-        hanabi::a11y::set_name(text.ent(), why, hanabi::a11y::Role::Row);
+                .with_debug_name("main_fetch_error_text"));
+        hanabi::a11y::set_name(text.ent(), failure.why, hanabi::a11y::Role::Row);
+        hanabi::control::State retryState;
+        retryState.disabled = pending;
+        auto retryCfg = hanabi::surface::action_button(kRetryW, false, 2,
+                                                        retryState);
+        retryCfg.with_size(ComponentSize{pixels(kRetryW), pixels(28)});
+        const bool retry = button(ctx, mk(card.ent(), 2),
+            retryCfg.with_label("Retry")
+                .with_margin(Margin{.left = pixels(8)})
+                .with_font_size(theme::type::SM)
+                .with_justify_content(JustifyContent::Center)
+                .with_debug_name("main_fetch_retry"));
+        if (retry && !pending && !pane.selectedId.empty()) {
+            if (failure.history && pane.openSession && pane.hasMoreOlder) {
+                pane.requestLoadOlder = true;
+            } else {
+                // A fresh window may still fold to an empty tail. Let the
+                // pane make its one automatic history ask again, because
+                // the reader explicitly retried the open.
+                pane.emptyTailHistoryId.clear();
+                pane.transcriptState = LoadState::Loading;
+                pane.requestOpenBypassesCache = true;
+                pane.requestOpenId = pane.selectedId;
+            }
+        }
         return kBannerH + kBannerTop;
     }
 
@@ -6048,8 +6092,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float refusalH = 0.0f;
         if (load == hanabi::transcript_chrome::Load::Connecting)
             refusalH += connecting_banner(ctx, parent, pane, paneW);
-        if (const std::string* why = app.attach_refusal_reason(pane.selectedId))
-            refusalH += refusal_banner(ctx, parent, *why, paneW);
+        const AppComponent::TranscriptFetchFailure* fetchFailure =
+            copyIsTarget ? app.transcript_fetch_failure(pane.selectedId)
+                         : nullptr;
+        if (fetchFailure != nullptr)
+            refusalH +=
+                fetch_failure_banner(ctx, parent, pane, *fetchFailure, paneW);
 
         // The composer is rendered ONCE at the pane level; paneH here is
         // already the CONTENT height (pane minus composer), so the transcript
@@ -6085,9 +6133,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // in the column, and where row 0 sits under it decides both the
         // anchor conversions and the rail's real extent.
         const float subH = sub_agent_panel_height(app, pane);
-        const float earlierH = hanabi::transcript_chrome::earlier_h(
-            hanabi::transcript_chrome::earlier_state(
-                pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder));
+        const bool pagingHistory = pane.loadingOlder || pane.requestLoadOlder;
+        const float earlierH =
+            fetchFailure != nullptr && !pagingHistory
+                ? 0.0f
+                : hanabi::transcript_chrome::earlier_h(
+                      hanabi::transcript_chrome::earlier_state(
+                          pane.hasMoreOlder, pane.loadingOlder,
+                          pane.requestLoadOlder));
         const float ledgerOriginY =
             kTranscriptScrollPadTop + findClearance + earlierH + subH;
         // The rail decision, made once for the frame from last frame's
@@ -6176,10 +6229,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             return v != nullptr && *v != '\0' && std::string_view(v) != "0";
         }();
         if (pane.openSession->messages.empty() && !emptyTranscriptDemo &&
+            fetchFailure != nullptr) {
+            // The banner above is the answer. Dots may join it while a
+            // history retry runs, but neither the empty state nor a
+            // second control for the same read gets to contradict it.
+            if (pagingHistory)
+                earlier_history_row(ctx, scroll.ent(), pane, colW);
+            return;
+        }
+        if (pane.openSession->messages.empty() && !emptyTranscriptDemo &&
             !hanabi::transcript_chrome::shows_empty_transcript(
                 pane.openSession->messages.empty(), pane.hasMoreOlder,
-                pane.loadingOlder,
-                pane.requestLoadOlder)) {
+                pane.loadingOlder, pane.requestLoadOlder,
+                fetchFailure != nullptr)) {
             // History exists behind an empty tail, so the row that owns
             // fetching it is the whole transcript for now -- the dots
             // while the page is on its way, the control if it didn't
@@ -6939,7 +7001,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // starts directly under the tab strip with the dead space BELOW. The
         // spacer is gone so a short thread top-anchors the way the reference
         // does. (Long threads are unaffected — they never had one.)
-        earlier_history_row(ctx, col, pane, colW);
+        if (fetchFailure == nullptr || pagingHistory)
+            earlier_history_row(ctx, col, pane, colW);
         sub_agent_panel(ctx, col, app, pane, colW);
         {
         hanabi::prof::Scope _p2("transcript.pass2_build");

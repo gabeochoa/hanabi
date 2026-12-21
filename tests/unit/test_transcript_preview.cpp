@@ -153,13 +153,15 @@ int main(){
  CHECK(!ch::empty_tail_should_page(true,true,false,true,false,false));
  CHECK(!ch::empty_tail_should_page(true,true,false,false,true,false));
  CHECK(!ch::empty_tail_should_page(true,true,false,false,false,true));
- // Only a session with nothing behind its empty rows earns the empty
- // state; the rest keep the paging dots or the control.
- CHECK(ch::shows_empty_transcript(true,false,false,false));
- CHECK(!ch::shows_empty_transcript(true,true,false,false));
- CHECK(!ch::shows_empty_transcript(true,false,true,false));
- CHECK(!ch::shows_empty_transcript(true,false,false,true));
- CHECK(!ch::shows_empty_transcript(false,false,false,false));
+ // Only a session with nothing behind its empty rows and no failed
+ // fetch earns the empty state. History keeps the paging dots or the
+ // control, while a refusal or transport failure keeps its banner.
+ CHECK(ch::shows_empty_transcript(true,false,false,false,false));
+ CHECK(!ch::shows_empty_transcript(true,true,false,false,false));
+ CHECK(!ch::shows_empty_transcript(true,false,true,false,false));
+ CHECK(!ch::shows_empty_transcript(true,false,false,true,false));
+ CHECK(!ch::shows_empty_transcript(true,false,false,false,true));
+ CHECK(!ch::shows_empty_transcript(false,false,false,false,false));
  // The header mark: idle nothing, working the dot, the rest shared.
  using G=ecs::model::StatusGlyph;
  CHECK(ch::header_mark(G::Idle)==ch::HeaderMark::None);

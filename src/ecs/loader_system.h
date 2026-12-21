@@ -372,11 +372,15 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             const std::string id = it->first;
             const std::uint64_t stamp = it->second.stamp;
             it = app.askRefreshes.erase(it);
-            if (r.refused) {
-                app.apply_attach_refusal(id, r.error);
+            if (!r.ok) {
+                app.note_transcript_fetch_failure(id, r.error, r.refused);
                 continue;
             }
-            if (r.ok && r.value.summary.id == id) {
+            if (r.value.summary.id == id) {
+                // The attach answered, so the row isn't refused any more.
+                // The fetch failure stays: this one-row read didn't land a
+                // transcript, and clearing it could dress an empty cached
+                // copy up as an empty conversation.
                 app.clear_attach_refusal(id);
                 adopt_attach_asks(app, r.value, /*authoritative=*/true, stamp);
                 adopt_pending_compaction(app, r.value);
@@ -700,6 +704,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         if (!pane.requestOpenId.empty() && !pane.transcriptPending) {
             std::string id = pane.requestOpenId;
             pane.requestOpenId.clear();
+            const bool bypassesCache = pane.requestOpenBypassesCache;
+            pane.requestOpenBypassesCache = false;
             pane.selectedId = id;
             // A surface tab (Settings) has no thread behind it: there is
             // nothing to fetch, nothing to cache, and the pane keeps the
@@ -736,7 +742,16 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                         app.transcriptCache.peek(id) ? "hit" : "miss",
                         disk_cache_enabled(app) ? (api::disk_cache::has_transcript(id) ? "held" : "absent") : "off",
                         hanabi::model::instant_threads_on() ? 1 : 0);
-            if (auto hit = app.transcriptCache.get(id)) {
+            if (bypassesCache) {
+                // Retry keeps the copy already on screen and asks the
+                // backend for a fresh window. The caches it could answer
+                // from are the reason the reader is pressing the button.
+                pane.supersede_disk_read();
+                pane.transcriptState = LoadState::Loading;
+                pane.transcriptLoadingId = id;
+                pane.transcriptError.clear();
+                start_transcript_fetch(app, pane, id, 0);
+            } else if (auto hit = app.transcriptCache.get(id)) {
                 apply_local_overlay(hit->summary);
                 adopt_attach_brakes(app, *hit, /*authoritative=*/false);
                 adopt_attach_asks(app, *hit, /*authoritative=*/false, 0);
@@ -897,7 +912,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             save_and_trim(app, merged);
                         }
                     }
-                    app.clear_attach_refusal(completedId);
+                    app.clear_transcript_fetch_failure(completedId);
                     // Only swap into the view if this is still the open thread
                     // (the user may have switched tabs during a slow fetch).
                     if (pane.selectedId == completedId &&
@@ -920,7 +935,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                             pane.transcriptLoadingId.clear();
                     }
                 } else {
-                    if (r.refused) app.apply_attach_refusal(completedId, r.error);
+                    app.note_transcript_fetch_failure(completedId, r.error,
+                                                      r.refused);
                     if (pane.selectedId == completedId) {
                         pane.transcriptError = r.error;
                         if (pane.openSession &&
@@ -2670,12 +2686,17 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             auto r = it->second.get();
             const std::string id = it->first;
             it = app.queueRefreshes.erase(it);
-            if (!r.ok) continue;
+            if (!r.ok) {
+                app.note_transcript_fetch_failure(id, r.error, r.refused);
+                continue;
+            }
+            bool landed = false;
             for (std::size_t i = 0; i < app.active_pane_count(); ++i) {
                 Pane& pane = app.panes[i];
                 if (pane.selectedId != id || !pane.openSession ||
                     pane.openSession->summary.id != id)
                     continue;
+                landed = true;
                 api::Session fresh = r.value;
                 prune_settled_stream(app, pane, fresh);
                 reconcile_optimistic(pane, fresh);
@@ -2685,6 +2706,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                 land_refetch(pane, std::move(fresh));
                 app.transcriptCache.put(*pane.openSession);
             }
+            if (landed) app.clear_transcript_fetch_failure(id);
         }
     }
 
@@ -2897,12 +2919,16 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         auto completion = model::take_load_older_completion(pane);
         if (!completion) return;
         if (!completion->result.ok) {
+            app.note_transcript_fetch_failure(
+                completion->sessionId, completion->result.error,
+                completion->result.refused, /*history=*/true);
             if (pane.selectedId == completion->sessionId)
                 pane.transcriptError = completion->result.error;
             return;
         }
 
         if (!model::load_older_completion_matches(pane, *completion)) return;
+        app.clear_transcript_fetch_failure(completion->sessionId);
         prune_settled_stream(app, pane, completion->result.value);
         reconcile_optimistic(pane, completion->result.value);
         app.transcriptCache.put(completion->result.value);
@@ -3479,6 +3505,17 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         if (!app.client) return;
         const auto now = std::chrono::steady_clock::now();
         for (auto& [id, ls] : app.liveSubs) {
+            if (!ls.refusalSeen) {
+                std::string why;
+                {
+                    std::lock_guard<std::mutex> lock(*ls.refusalMu);
+                    why = *ls.refusal;
+                }
+                if (!why.empty()) {
+                    ls.refusalSeen = true;
+                    app.note_transcript_fetch_failure(id, why, true);
+                }
+            }
             // Is a reader looking at it? (ecs LiveSub: what an event costs
             // depends on this.)
             ls.shown = false;
@@ -3540,12 +3577,13 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     std::future_status::ready) {
                 auto r = ls.future.get();
                 ls.pending = false;
-                if (r.refused) app.apply_attach_refusal(id, r.error);
+                if (!r.ok)
+                    app.note_transcript_fetch_failure(id, r.error, r.refused);
                 // Kicked before the send, landed during it: same rule as the
                 // kick above, and the thread stays dirty for the end.
                 if (streamingThis) ls.dirty->store(true);
                 if (r.ok && !streamingThis) {
-                    app.clear_attach_refusal(id);
+                    app.clear_transcript_fetch_failure(id);
                     bool landedOnPane = false;
                     for (std::size_t paneIndex = 0; paneIndex < app.active_pane_count(); ++paneIndex) {
                         const Pane& pane = app.panes[paneIndex];
@@ -3672,6 +3710,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             std::atomic<long long>* stamp = &app.lastEventMs;
             std::shared_ptr<std::atomic<bool>> shown = ls.shownFlag;
             std::shared_ptr<std::atomic<bool>> dead = ls.dead;
+            std::shared_ptr<std::mutex> refusalMu = ls.refusalMu;
+            std::shared_ptr<std::string> refusal = ls.refusal;
             api::EventSink sink;
             // Worker-thread callback: flip THIS thread's dirty flag, and stamp
             // the last-event time (which wakes a frame) only for a thread a
@@ -3685,6 +3725,18 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                         .count());
             };
             sink.on_error = [dead](const std::string&) { dead->store(true); };
+            sink.on_refusal = [dead, refusalMu, refusal, stamp](
+                                  const std::string& why) {
+                {
+                    std::lock_guard<std::mutex> lock(*refusalMu);
+                    *refusal = why;
+                }
+                dead->store(true);
+                stamp->store(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch())
+                        .count());
+            };
             ls.sub = app.client->subscribe_events(id, std::move(sink));
             // A hidden tab's first catch-up is 15 s out (it was just loaded);
             // a shown one's first event still refetches at once.

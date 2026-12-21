@@ -1806,7 +1806,7 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_events(
             }
             if (stopped->load()) return;
             if (live::terminal_refusal(code, message)) {
-                sink.emit_error(message);
+                sink.emit_refusal("attach refused: " + message);
                 return;
             }
             const bool planned = live::planned_move_code(code);
@@ -4298,7 +4298,14 @@ std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
             break;
         }
         if (str_or(page, "type", "") == "error") {
-            if (auto f = page_failure("page refused: " + str_or(page, "message", "(no message)"))) return *f;
+            if (auto f = page_failure("page refused: " + str_or(page, "message", "(no message)"))) {
+                // The hello may have carried the whole snapshot before
+                // this no arrived. It's still the server answering about
+                // the session, not transport weather, so the row and the
+                // pane have to read it as a refusal.
+                if (refused != nullptr) *refused = true;
+                return *f;
+            }
             break;
         }
         const json& frames = page.contains("frames") && page["frames"].is_array()

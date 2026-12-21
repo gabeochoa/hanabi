@@ -792,6 +792,21 @@ class MockClient : public Client {
         for (auto& s : hear)
             if (s.on_activity) s.on_activity("message");
     }
+    // A script's terminal live refusal, fired after the transcript it
+    // concerns has landed. Ordinary reads still answer, so Retry can
+    // prove it fetched rather than repainted the cache.
+    static void mock_live_refusal(const std::string& sid) {
+        std::vector<EventSink> hear;
+        {
+            std::lock_guard<std::mutex> lk(live_mu());
+            for (const auto& s : live_sinks())
+                if (s.id == sid && s.alive->load()) hear.push_back(s.sink);
+        }
+        for (auto& s : hear)
+            s.emit_refusal("attach refused: this backend does not accept "
+                           "Hanabi's app id for its internal socket "
+                           "(app_id_not_grandfathered)");
+    }
     static std::uint64_t live_newest(const std::string& sid) {
         std::lock_guard<std::mutex> lk(live_mu());
         const auto it = live_tail().find(sid);
@@ -942,6 +957,11 @@ class MockClient : public Client {
     }
 
     Result<Session> get_session(const std::string& id, int limit) override {
+        if (limit <= 0) {
+            if (std::string why;
+                mock_faults::consume_history_failure_from_env(id, &why))
+                return Result<Session>::failure(why);
+        }
         if (const int delay = mock_faults::page_delay_ms(); delay > 0)
             std::this_thread::sleep_for(std::chrono::milliseconds(delay));
         journal_attach(id, 0);

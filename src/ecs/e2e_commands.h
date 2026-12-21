@@ -5335,6 +5335,7 @@ struct HandleMockWebArchiveCommand
 
 // The scripted live stream (HANABI_MOCK_LIVE=manual):
 //   mock_live_event <sid>            one new row on that thread, heard by its subscribers
+//   mock_live_refusal <sid>          the live attach gets a terminal refusal
 //   mock_live_counts_reset           forget how often each thread was fetched
 //   expect_mock_live_fetches <sid> <min> <max>   fetches since the reset
 //   expect_live_caught_up <sid>      a pane shows that thread through its newest row
@@ -5344,6 +5345,12 @@ struct HandleMockLiveCommands : afterhours::System<afterhours::testing::PendingE
         if (cmd.is("mock_live_event")) {
             if (cmd.args.empty()) return cmd.fail("mock_live_event: needs a session id");
             api::MockClient::mock_live_event(cmd.args[0]);
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("mock_live_refusal")) {
+            if (cmd.args.empty()) return cmd.fail("mock_live_refusal: needs a session id");
+            api::MockClient::mock_live_refusal(cmd.args[0]);
             cmd.consume();
             return;
         }

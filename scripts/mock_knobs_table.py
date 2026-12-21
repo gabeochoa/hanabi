@@ -18,6 +18,7 @@ NAMED = {
     "HANABI_MOCK_OPEN_DELAY_MS": ("src/api/mock_faults.h", "every transcript read (a full open or a since-delta) sleeps this long first: a round trip's worth of latency for the perf probes"),
     "HANABI_MOCK_OPEN_ROW_US": ("src/api/mock_faults.h", "and this much more per message the read returns, so a full window costs more than a one-row delta"),
     "HANABI_MOCK_OPEN_FAIL_ONCE": ("src/api/mock_faults.h", "<session id>[:<reason>]: the first open of that session fails (a transport failure, not a refusal) with the reason; the next open succeeds"),
+    "HANABI_MOCK_HISTORY_FAIL_ONCE": ("src/api/mock_faults.h", "<session id>[:<reason>]: the first full backward history read of that session fails with the reason; the opening window and the next history read succeed"),
 }
 GROUPS = [
     ("Fixtures and seeds", re.compile(r"^HANABI_(?!MOCK_)")),

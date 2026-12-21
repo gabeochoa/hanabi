@@ -108,13 +108,16 @@ inline bool empty_tail_should_page(bool messages_empty, bool has_more,
 }
 
 // "Start this conversation" is a claim about the session, so only a
-// session with no rows and nothing older behind them gets to make it.
-// While history exists the earlier-history row stands instead: dots
-// while the page is on its way, and the reader's control if that page
-// failed or came back with nothing drawable.
+// session with no rows, nothing older behind them and no failed fetch
+// gets to make it. A refusal or a page that never answered says nothing
+// about whether the conversation is empty; its banner and Retry stand
+// instead. While history exists the earlier-history row does the same:
+// dots while the page is on its way, and the reader's control if that
+// page came back with nothing drawable.
 inline bool shows_empty_transcript(bool messages_empty, bool has_more,
-                                   bool loading, bool requested) {
-    return messages_empty &&
+                                   bool loading, bool requested,
+                                   bool fetch_failed) {
+    return messages_empty && !fetch_failed &&
            earlier_state(has_more, loading, requested) == Earlier::None;
 }
 

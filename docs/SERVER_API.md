@@ -936,6 +936,11 @@ window may draw none. That's expected and not something to compensate for
 server-side: the pane pages backward on its own when the tail is empty and
 `done` says history stands behind it.
 
+An error frame answering `page` is a refusal, even when `hello` already
+carried the session snapshot. The client keeps any copy it holds, names the
+failure in a banner and offers Retry; it won't present that copy's missing
+rows as a conversation that hasn't started.
+
 The client splices pages into one continuous history before folding, so a
 tool result can find an intent from an earlier page. It can't find one that
 was never fetched: a result whose intent is off-page is dropped quietly.

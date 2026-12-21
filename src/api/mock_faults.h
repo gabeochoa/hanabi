@@ -10,6 +10,7 @@ namespace api::mock_faults {
 
 inline constexpr const char* kPageDelayEnv = "HANABI_MOCK_PAGE_DELAY_MS";
 inline constexpr const char* kOpenFailOnceEnv = "HANABI_MOCK_OPEN_FAIL_ONCE";
+inline constexpr const char* kHistoryFailOnceEnv = "HANABI_MOCK_HISTORY_FAIL_ONCE";
 
 inline int page_delay_ms() {
     const char* v = std::getenv(kPageDelayEnv);
@@ -59,13 +60,29 @@ bool consume_open_failure(std::string_view id, std::string_view spec, Consumed& 
     return true;
 }
 
-inline bool consume_open_failure_from_env(const std::string& id, std::string* why) {
-    const char* v = std::getenv(kOpenFailOnceEnv);
+inline bool consume_failure_from_env(const char* name, const std::string& id,
+                                     std::string* why) {
+    const char* v = std::getenv(name);
     if (v == nullptr || *v == '\0') return false;
     static std::mutex m;
     static std::set<std::string> consumed;
     std::lock_guard<std::mutex> lock(m);
-    return consume_open_failure(id, std::string_view(v), consumed, why);
+    // The variable name joins the consumed key, so an open failure and a
+    // history failure with the same words still happen once each.
+    std::set<std::string> mine;
+    if (consumed.count(std::string(name) + "=" + v) != 0) return false;
+    if (!consume_open_failure(id, std::string_view(v), mine, why)) return false;
+    consumed.insert(std::string(name) + "=" + v);
+    return true;
+}
+
+inline bool consume_open_failure_from_env(const std::string& id, std::string* why) {
+    return consume_failure_from_env(kOpenFailOnceEnv, id, why);
+}
+
+inline bool consume_history_failure_from_env(const std::string& id,
+                                             std::string* why) {
+    return consume_failure_from_env(kHistoryFailOnceEnv, id, why);
 }
 
 }

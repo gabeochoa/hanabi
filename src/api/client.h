@@ -564,12 +564,22 @@ struct EventSink {
     std::function<void(const std::string& event_kind)> on_activity;
     // Called if the stream fails/closes so the caller can decide to reconnect.
     std::function<void(const std::string& error)> on_error;
+    // A terminal answer about this session, rather than transport weather:
+    // the server refused the attach and no redial will change that.
+    // Separate from on_error because the loader has to show the reason
+    // and offer another transcript read, not merely stop claiming the
+    // thread is live.
+    std::function<void(const std::string& why)> on_refusal;
 
     void emit_activity(const std::string& k) const {
         if (on_activity) on_activity(k);
     }
     void emit_error(const std::string& e) const {
         if (on_error) on_error(e);
+    }
+    void emit_refusal(const std::string& why) const {
+        if (on_refusal) on_refusal(why);
+        else if (on_error) on_error(why);
     }
 };
 
