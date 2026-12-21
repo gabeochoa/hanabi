@@ -1770,8 +1770,15 @@ static void app_frame_body() {
     hanabi::collect_ui_frame_signals(frameSignals);
     // A windowed e2e script drives the app at full cadence: the runner ticks
     // once per rendered frame, and an idle cadence would stretch a 60-line
-    // script past the harness's wall clock.
-    if (windowed_e2e_running()) frameSignals.pointer_input = true;
+    // script past the harness's wall clock. HANABI_E2E_REAL_CADENCE=1 leaves
+    // the policy alone, because that favour is also a blindfold: a drag that
+    // only works while something else keeps the frames coming is a drag the
+    // reader watches snap back, and no script could see it before.
+    static const bool realCadence = [] {
+        const char* v = std::getenv("HANABI_E2E_REAL_CADENCE");
+        return v != nullptr && *v != '\0' && std::string_view(v) != "0";
+    }();
+    if (windowed_e2e_running() && !realCadence) frameSignals.pointer_input = true;
 
     static const bool fixedTenFps = [] {
         const char* value = std::getenv("HANABI_IDLE_FIXED_10FPS");
@@ -4225,6 +4232,13 @@ static int run_e2e(const std::string& path, int w, int h) {
 #endif  // AFTER_HOURS_ENABLE_E2E_TESTING
 
 int main(int argc, char* argv[]) {
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+    // The drag source a windowed script drags files from, in its own process
+    // (resize_drive.h). Before anything else: it reads no settings and opens
+    // no store, and the launch policy below is about this app, not it.
+    if (argc > 1 && std::string(argv[1]) == "--hanabi-drag-source")
+        return hanabi_native_drag_source_main(argc, argv);
+#endif
     argh::parser cmdl;
     // --screenshot takes a path value. It MUST be pre-registered as a param;
     // otherwise argh parses the space-separated form ("--screenshot <path>")

@@ -1073,3 +1073,242 @@ extern "C" void hanabi_native_key(unsigned short key_code, const char* chars,
         [NSApp postEvent:e atStart:NO];
     }
 }
+
+// ---------------------------------------------------------------------------
+// Real drags (see resize_drive.h): the cursor through CGEvent, and a drag
+// source in another process.
+#include <spawn.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <mach-o/dyld.h>
+
+extern char** environ;
+
+namespace {
+NSPoint content_to_screen(NSWindow* win, float cx, float cy) {
+    const NSPoint base = content_to_base(win, cx, cy);
+    return NSMakePoint(win.frame.origin.x + base.x, win.frame.origin.y + base.y);
+}
+CGPoint screen_to_cg(NSPoint screen) {
+    // AppKit measures up from the primary screen's bottom-left corner;
+    // CoreGraphics measures down from its top-left. The primary screen is
+    // screens[0], not whichever one happens to hold the key window.
+    const CGFloat height = [NSScreen screens].firstObject.frame.size.height;
+    return CGPointMake(screen.x, height - screen.y);
+}
+bool g_cg_saved = false;
+NSPoint g_cg_cursor = {0, 0};
+void cg_post(int phase, NSPoint screen) {
+    if (!g_cg_saved) {
+        g_cg_saved = true;
+        g_cg_cursor = [NSEvent mouseLocation];
+    }
+    const CGEventType types[4] = {kCGEventMouseMoved, kCGEventLeftMouseDown,
+                                  kCGEventLeftMouseDragged, kCGEventLeftMouseUp};
+    CGEventRef e = CGEventCreateMouseEvent(nullptr, types[phase & 3],
+                                           screen_to_cg(screen), kCGMouseButtonLeft);
+    CGEventSetIntegerValueField(e, kCGMouseEventClickState, 1);
+    CGEventPost(kCGHIDEventTap, e);
+    CFRelease(e);
+}
+pid_t g_source_pid = 0;
+std::string g_source_ready, g_source_result;
+}  // namespace
+
+extern "C" void hanabi_native_raise_window(void) {
+    NSWindow* win = the_window();
+    if (!win) return;
+    win.level = NSFloatingWindowLevel - 1;
+    [NSApp activateIgnoringOtherApps:YES];
+    [win makeKeyAndOrderFront:nil];
+}
+extern "C" int hanabi_native_cg_can_post(void) {
+    return CGPreflightPostEventAccess() ? 1 : 0;
+}
+extern "C" void hanabi_native_cg_mouse(int phase, float cx, float cy) {
+    NSWindow* win = the_window();
+    if (!win) return;
+    if (getenv("HANABI_DRAG_LOG") && phase != 2)
+        std::printf("[native-drag] cg phase=%d at %.0f,%.0f key=%d main=%d active=%d "
+                    "front=%s\n", phase, cx, cy, (int)([NSApp keyWindow] == win),
+                    (int)([NSApp mainWindow] == win), (int)[NSApp isActive],
+                    [[[NSWorkspace sharedWorkspace] frontmostApplication] localizedName].UTF8String);
+    cg_post(phase, content_to_screen(win, cx, cy));
+}
+extern "C" void hanabi_native_cg_restore_cursor(void) {
+    if (!g_cg_saved) return;
+    cg_post(0, g_cg_cursor);
+    g_cg_saved = false;
+}
+
+extern "C" void hanabi_native_drop_destination_report(float cx, float cy) {
+    NSWindow* win = the_window();
+    if (!win) {
+        std::printf("[native-drag] destination: no window\n");
+        return;
+    }
+    NSView* cv = [win contentView];
+    // hitTest: takes superview coordinates. The content view's superview is
+    // the theme frame, whose coordinates are window base, so the point goes
+    // in as base -- the same space AppKit resolves a drag in.
+    const NSPoint base = content_to_base(win, cx, cy);
+    NSView* hit = [win.contentView.superview hitTest:base];
+    std::printf("[native-drag] destination window=%s key=%d main=%d active=%d "
+                "content=%s content_registered=%s window_registered=%s "
+                "hit_at_%.0f,%.0f=%s content_frame=%.0f,%.0f,%.0fx%.0f "
+                "window_frame=%.0f,%.0f,%.0fx%.0f entered=%p perform=%p\n",
+                [win.className UTF8String], (int)([NSApp keyWindow] == win),
+                (int)([NSApp mainWindow] == win), (int)[NSApp isActive],
+                [cv.className UTF8String],
+                [[cv.registeredDraggedTypes componentsJoinedByString:@","] UTF8String],
+                // NSWindow keeps its own registration private; the method
+                // still answers, and an empty answer is the point here.
+                [win respondsToSelector:@selector(registeredDraggedTypes)]
+                    ? [[[win performSelector:@selector(registeredDraggedTypes)]
+                           componentsJoinedByString:@","] UTF8String]
+                    : "(private)",
+                cx, cy, hit ? [hit.className UTF8String] : "(nil)",
+                cv.frame.origin.x, cv.frame.origin.y, cv.frame.size.width,
+                cv.frame.size.height, win.frame.origin.x, win.frame.origin.y,
+                win.frame.size.width, win.frame.size.height,
+                (void*)[cv methodForSelector:@selector(draggingEntered:)],
+                (void*)[cv methodForSelector:@selector(performDragOperation:)]);
+    std::fflush(stdout);
+}
+
+extern "C" int hanabi_native_file_source_start(const char* paths, float cx,
+                                               float cy) {
+    NSWindow* win = the_window();
+    if (!win || paths == nullptr || *paths == '\0') return 0;
+    char self[4096] = {};
+    uint32_t size = sizeof(self);
+    if (_NSGetExecutablePath(self, &size) != 0) return 0;
+    const std::string stem = "/tmp/hanabi-drag-source-" +
+                             std::to_string(getpid()) + "-" +
+                             std::to_string((long long)time(nullptr));
+    g_source_ready = stem + ".ready";
+    g_source_result = stem + ".result";
+    const NSPoint centre = content_to_screen(win, cx, cy);
+    std::vector<std::string> args = {self, "--hanabi-drag-source", g_source_ready,
+                                     g_source_result, std::to_string(centre.x),
+                                     std::to_string(centre.y)};
+    for (const char* at = paths; *at;) {
+        const char* end = std::strchr(at, '\n');
+        args.emplace_back(at, end ? end : at + std::strlen(at));
+        if (!end) break;
+        at = end + 1;
+    }
+    std::vector<char*> argv;
+    for (std::string& a : args) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    g_source_pid = 0;
+    return posix_spawn(&g_source_pid, self, nullptr, nullptr, argv.data(), environ) == 0;
+}
+extern "C" int hanabi_native_file_source_ready(void) {
+    return !g_source_ready.empty() && access(g_source_ready.c_str(), F_OK) == 0;
+}
+extern "C" int hanabi_native_file_source_finished(char* out, int cap) {
+    FILE* f = g_source_result.empty() ? nullptr : std::fopen(g_source_result.c_str(), "r");
+    if (!f) return 0;
+    const std::size_t n = out && cap > 1 ? std::fread(out, 1, (std::size_t)cap - 1, f) : 0;
+    std::fclose(f);
+    if (out && cap > 0) out[n] = '\0';
+    if (g_source_pid > 0) {
+        int status = 0;
+        if (waitpid(g_source_pid, &status, WNOHANG) == g_source_pid) g_source_pid = 0;
+    }
+    return 1;
+}
+extern "C" void hanabi_native_file_source_stop(void) {
+    if (g_source_pid > 0) {
+        kill(g_source_pid, SIGTERM);
+        int status = 0;
+        waitpid(g_source_pid, &status, 0);
+        g_source_pid = 0;
+    }
+    if (!g_source_ready.empty()) unlink(g_source_ready.c_str());
+    if (!g_source_result.empty()) unlink(g_source_result.c_str());
+    g_source_ready.clear();
+    g_source_result.clear();
+}
+
+// The other process. Deliberately plain: one small window, one view that
+// begins a dragging session with the files it was handed when a real press
+// lands on it, and one line of result when AppKit says the session ended.
+// It never touches a setting, a store or a backend, and it leaves on its own
+// if nobody drags it, so a failed gate doesn't strand a window on the box.
+@interface HanabiDragSourceView : NSView <NSDraggingSource>
+@property(nonatomic, strong) NSArray<NSURL*>* files;
+@property(nonatomic, strong) NSString* resultPath;
+@end
+@implementation HanabiDragSourceView
+- (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event; return YES; }
+- (void)drawRect:(NSRect)rect {
+    [[NSColor windowBackgroundColor] setFill];
+    NSRectFill(rect);
+    [@"files" drawAtPoint:NSMakePoint(12, 30)
+           withAttributes:@{NSForegroundColorAttributeName : [NSColor labelColor]}];
+}
+- (NSDragOperation)draggingSession:(NSDraggingSession*)session
+    sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    (void)session; (void)context;
+    return NSDragOperationCopy;
+}
+- (void)draggingSession:(NSDraggingSession*)session
+           endedAtPoint:(NSPoint)point
+              operation:(NSDragOperation)operation {
+    (void)session;
+    NSString* line = [NSString stringWithFormat:@"operation=%lu ended=%.0f,%.0f files=%lu\n",
+                                                (unsigned long)operation, point.x, point.y,
+                                                (unsigned long)self.files.count];
+    [line writeToFile:self.resultPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+}
+- (void)mouseDown:(NSEvent*)event {
+    NSMutableArray<NSDraggingItem*>* items = [NSMutableArray array];
+    for (NSURL* url in self.files) {
+        NSDraggingItem* item = [[NSDraggingItem alloc] initWithPasteboardWriter:url];
+        [item setDraggingFrame:NSMakeRect(0, 0, 64, 20) contents:nil];
+        [items addObject:item];
+    }
+    [self beginDraggingSessionWithItems:items event:event source:self];
+}
+@end
+
+extern "C" int hanabi_native_drag_source_main(int argc, char* argv[]) {
+    // --hanabi-drag-source <ready> <result> <screen x> <screen y> <path...>
+    if (argc < 7) return 2;
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        const CGFloat cx = atof(argv[4]), cy = atof(argv[5]);
+        NSWindow* win = [[NSWindow alloc]
+            initWithContentRect:NSMakeRect(cx - 70, cy - 40, 140, 80)
+                      styleMask:NSWindowStyleMaskBorderless
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
+        win.level = NSFloatingWindowLevel;
+        win.hasShadow = YES;
+        HanabiDragSourceView* view =
+            [[HanabiDragSourceView alloc] initWithFrame:NSMakeRect(0, 0, 140, 80)];
+        NSMutableArray<NSURL*>* files = [NSMutableArray array];
+        for (int i = 6; i < argc; ++i)
+            [files addObject:[NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[i]]]];
+        view.files = files;
+        view.resultPath = [NSString stringWithUTF8String:argv[3]];
+        win.contentView = view;
+        [win makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        NSString* ready = [NSString stringWithUTF8String:argv[2]];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+                           [@"ready\n" writeToFile:ready atomically:YES
+                                          encoding:NSUTF8StringEncoding error:nil];
+                       });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC),
+                       dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+        [NSApp run];
+    }
+    return 0;
+}
