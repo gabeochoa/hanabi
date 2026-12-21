@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -525,6 +526,35 @@ inline float device_pixel() {
     return 1.0f / scale;
 }
 
+// Where a selected tab meets its pane, noted by the tab strip for the ring
+// below it.
+//
+// The ring is built by the main pane and the tab by the strip, and the strip
+// is the only one of the two that knows where the selected tab landed after
+// scrolling, clipping and a drag. Draw closures run after every system has
+// built its frame, so the strip leaves the interval here and the ring's
+// closure reads it on the way to the screen. The seam travels with the
+// interval because one pane id can carry an outer stage tab and a mini strip
+// in the same frame, and only the tab standing on this body's top edge may
+// open this body's ring. The main pane clears the list before it builds the
+// shell, so a frame that draws no strip can't inherit last frame's join.
+struct TabJoin {
+    int pane = -1;
+    float seam = 0.0f, left = 0.0f, right = 0.0f;
+};
+inline std::vector<TabJoin>& tab_joins() {
+    static std::vector<TabJoin> joins;
+    return joins;
+}
+inline void clear_tab_joins() { tab_joins().clear(); }
+inline void note_tab_join(TabJoin join) { tab_joins().push_back(join); }
+inline std::optional<TabJoin> tab_join_for(int pane, float seam) {
+    for (const TabJoin& join : tab_joins())
+        if (join.pane == pane && std::abs(join.seam - seam) < 0.5f)
+            return join;
+    return std::nullopt;
+}
+
 // One outline on the focused panel, in its own stripe, at the silhouette's
 // radius. Drawn as four edges and four arcs' worth of short strokes,
 // because a rounded-lines primitive takes a roundness fraction this
@@ -533,41 +563,85 @@ inline float device_pixel() {
 // Strength is the caller's to pass, and only the pane ring passes the
 // reader's. A tab drop preview and a file-drag highlight borrow this
 // painter to say where something would land, so they keep the token's
-// strength whatever the focus ring is set to.
+// strength whatever the focus ring is set to. The ink travels the same way:
+// the pane ring resolves its own pane's stripe while that pane's scope is
+// up, because a draw closure runs long after the scope ended and whatever
+// it read from theme:: then would be the chrome palette.
+//
+// `opening` is the selected tab standing on the top edge, foot tip to foot
+// tip. The top run stops at each tip instead of cutting across the join,
+// and it stops cleanly there rather than nearly there: a concave foot's
+// tangent at its tip is horizontal (tab_shape.h), so the ring arriving
+// along the seam and the foot leaving along it are one curve. Painting the
+// tab's fill back over a finished ring would look the same in a still and
+// break the moment the header under it wasn't the tab's colour, which it
+// often isn't -- tab, header and transcript are three readable steps.
 inline void draw_focus_ring(
     RectangleType r, float radius,
-    double strength = theme::stroke::kPaneFocusStrengthDefault) {
+    double strength = theme::stroke::kPaneFocusStrengthDefault,
+    std::optional<TabJoin> opening = std::nullopt,
+    std::optional<theme::Color> stripe = std::nullopt) {
     const float width = theme::stroke::pane_focus_width(strength);
     // The pane stripe, not the authored accent slot.
-    theme::Color ink = theme::color::to_color(theme::roles().stripe);
+    theme::Color ink =
+        stripe.value_or(theme::color::to_color(theme::roles().stripe));
     ink.a = static_cast<unsigned char>(
         std::lround(theme::stroke::pane_focus_opacity(strength) * 255.0));
     const float inset = width * 0.5f;
     const RectangleType q{r.x + inset, r.y + inset, r.width - width,
                           r.height - width};
-    // Straight runs.
-    afterhours::draw_rectangle(
-        RectangleType{q.x + radius, r.y, q.width - 2 * radius, width}, ink);
-    afterhours::draw_rectangle(RectangleType{q.x + radius, r.y + r.height - width,
-                                             q.width - 2 * radius, width},
-                               ink);
-    afterhours::draw_rectangle(
-        RectangleType{r.x, q.y + radius, width, q.height - 2 * radius}, ink);
-    afterhours::draw_rectangle(RectangleType{r.x + r.width - width, q.y + radius,
-                                             width, q.height - 2 * radius},
-                               ink);
-    // Corners, a point every few degrees at the ring's own width.
+    if (opening) {
+        opening->left = std::clamp(opening->left, r.x, r.x + r.width);
+        opening->right = std::clamp(opening->right, r.x, r.x + r.width);
+        if (opening->right <= opening->left) opening.reset();
+    }
+    // Straight runs. The top one is whatever the tab isn't standing on.
+    const auto run = [&](float a, float b, float y) {
+        if (b > a)
+            afterhours::draw_rectangle(RectangleType{a, y, b - a, width}, ink);
+    };
+    if (opening) {
+        run(q.x + radius, std::min(opening->left, q.x + q.width - radius), r.y);
+        run(std::max(opening->right, q.x + radius), q.x + q.width - radius, r.y);
+    } else {
+        run(q.x + radius, q.x + q.width - radius, r.y);
+    }
+    run(q.x + radius, q.x + q.width - radius, r.y + r.height - width);
+    // A tab that reaches a side takes that top corner with it, and the side
+    // run then goes all the way to the seam: the straight seam a flush tab
+    // continues, rather than a rounded cut under a tab that shed its notch.
+    const bool left_straight = opening && opening->left <= r.x + inset;
+    const bool right_straight =
+        opening && opening->right >= r.x + r.width - inset;
+    const auto side = [&](float x, bool straight) {
+        const float top = straight ? r.y : q.y + radius;
+        const float bottom = q.y + q.height - radius;
+        if (bottom > top)
+            afterhours::draw_rectangle(
+                RectangleType{x, top, width, bottom - top}, ink);
+    };
+    side(r.x, left_straight);
+    side(r.x + r.width - width, right_straight);
+    // Corners, a point every few degrees at the ring's own width. Enough of
+    // them that the arc reads as a curve at retina scale instead of a row of
+    // beads, and a top corner only keeps the part the tab isn't covering.
+    constexpr int kSteps = 24;
     for (int corner = 0; corner < 4; ++corner) {
         const bool right = corner == 1 || corner == 2;
         const bool bottom = corner >= 2;
+        if (!bottom && (right ? right_straight : left_straight)) continue;
         const float cx = right ? r.x + r.width - radius : r.x + radius;
         const float cy = bottom ? r.y + r.height - radius : r.y + radius;
-        for (int i = 0; i <= 10; ++i) {
-            const double a = (static_cast<double>(i) / 10.0) * 1.5707963;
+        for (int i = 0; i <= kSteps; ++i) {
+            const double a =
+                (static_cast<double>(i) / kSteps) * 1.5707963;
             const float dx = static_cast<float>(std::cos(a)) * (radius - inset);
             const float dy = static_cast<float>(std::sin(a)) * (radius - inset);
             const float x = cx + (right ? dx : -dx);
             const float y = cy + (bottom ? dy : -dy);
+            if (!bottom && opening &&
+                (right ? x < opening->right : x > opening->left))
+                continue;
             afterhours::draw_circle_v(afterhours::vec2{x, y}, width * 0.5f, ink);
         }
     }

@@ -3583,6 +3583,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto* layout = find_singleton<LayoutComponent>();
         if (layout == nullptr) return;
         app.companionHost.valid = false;
+        // The strip builds after this system and notes where each selected
+        // tab joins its pane (shell_chrome.h); last frame's joins go now.
+        shell::clear_tab_joins();
         const float outerStrip = layout->tabStripHeight;
         const float miniStrip = shell::strip_height(true);
         // Stages first, so a mini window's shadow lands on its stage and
@@ -3759,6 +3762,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const RectangleType card{static_cast<float>(leaf->rect.x), static_cast<float>(leaf->rect.y),
                                      static_cast<float>(leaf->rect.width), static_cast<float>(leaf->rect.height)};
             const float radius = leaf->mini ? theme::radius::kTile : theme::radius::kWindowFrame;
+            // This pane's own stripe, resolved while its scope is up. The
+            // closure below runs after every scope ended, so reading the
+            // theme there gave every pane the chrome palette's blue.
+            const theme::Color ringInk = [&] {
+                const theme::PaneScope own = pane_theme_scope(
+                    leaf->pane >= 0 &&
+                            leaf->pane < static_cast<int>(app.panes.size())
+                        ? app.panes[static_cast<std::size_t>(leaf->pane)]
+                              .selectedId
+                        : leaf->selected);
+                return theme::color::to_color(theme::roles().stripe);
+            }();
             div(ctx, mk(uiRoot, 2790),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(card.width), pixels(card.height)})
@@ -3768,6 +3783,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_roundness(0.0f)
                     .with_render_layer(8)
                     .with_on_draw_fg([card, radius, outerStrip, miniStrip,
+                                      ringInk, pane = leaf->pane,
                                       mini = leaf->mini,
                                       strength = hanabi::pane_ring_strength_ratio(
                                           Settings::get().get_pane_ring_strength())](
@@ -3775,11 +3791,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         // The ring frames the pane BODY, below the tab
                         // strip, and it draws for a single pane too: the
                         // reference always shows where the keyboard is.
+                        // Its top edge leaves the selected tab's join out
+                        // (shell_chrome.h), so the tab merges into the
+                        // pane instead of being cut off from it by the
+                        // very line that's supposed to show focus. The
+                        // strip noted that join while building this
+                        // frame, after this closure was queued and
+                        // before it ran.
                         const float strip = mini ? miniStrip : outerStrip;
                         shell::draw_focus_ring(
                             RectangleType{card.x, card.y + strip, card.width,
                                           std::max(0.0f, card.height - strip)},
-                            radius, strength);
+                            radius, strength,
+                            shell::tab_join_for(pane, card.y + strip), ringInk);
                     })
                     .with_debug_name("pane_focus_ring"));
             // Which pane the ring is on, as a name a script can wait for.

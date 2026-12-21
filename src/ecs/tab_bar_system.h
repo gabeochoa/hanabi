@@ -202,6 +202,19 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             tab_shape::draw_stripe(shape, *stripe, shell::device_pixel(),
                                    unit);
     }
+    // Tell the pane below where this tab joins it, unless it's the tab
+    // being dragged: a lifted tab isn't standing on the seam, so the ring
+    // closes under the slot it left.
+    static void note_join(int pane, RectangleType box, bool shown,
+                          bool dragged, bool flush, float radius,
+                          float flush_radius, float foot) {
+        if (!shown || dragged) return;
+        const tab_shape::Interval seam = tab_shape::seam(
+            shape_for(box, shown, flush, radius, flush_radius, foot));
+        shell::note_tab_join(
+            shell::TabJoin{pane, box.y + box.height, seam.first, seam.second});
+    }
+
     // How far a wheel delta moves a tab rail, in the direction every
     // scroll view in the app uses. The rail used to subtract the delta
     // outright, so with natural scrolling on a swipe toward the
@@ -1439,6 +1452,14 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 // same reason the rail is: the closure draws later.
                 const auto stripeInk = stripe_ink(
                     tab.sessionId, tab_ground(shownInPane, hovered, bg));
+                note_join(run.group,
+                          RectangleType{tabX + tab_colors::kRasterGrow,
+                                        ownY + tab_colors::kRasterGrow,
+                                        tabW - tab_colors::kRasterGrow,
+                                        ownH - tab_colors::kRasterGrow},
+                          shownInPane, isDragged, flushFirst,
+                          tab_colors::kTabCorner, theme::radius::kWindowFrame,
+                          tab_colors::kTabFootReach);
                 auto tabBtn = button(
                     ctx, mk(uiRoot, 910 + static_cast<int>(i) + idBase),
                     ComponentConfig{}
@@ -1980,6 +2001,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 const std::string title = model::tab_label_for(app, id);
                 const auto stripeInk =
                     stripe_ink(id, tab_ground(shown, hovered, bg));
+                note_join(leaf.pane, RectangleType{drawX, drawY, tw, h},
+                          shown, isDragged, flush,
+                          theme::radius::kTabMini, theme::radius::kTile,
+                          mini::kFootReach);
                 auto btn = button(ctx, mk(uiRoot, 32000 + leaf.pane * 100 + static_cast<int>(i)),
                     ComponentConfig{}
                         .with_label(" ")
