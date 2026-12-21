@@ -28,6 +28,7 @@
 #include <deque>
 #include <future>
 #include <thread>
+#include <tuple>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -2277,14 +2278,33 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::Scope _p("sidebar.list_menu");
         const std::string active = hanabi::sidebar_query::last_active_value(app.searchQuery);
         const bool isDate = !active.empty() && active != "today" && active != "yesterday";
-        const auto tick = [](std::string label, bool on) {
-            return on ? label + "  \xe2\x9c\x93" : label;
+        // Checked is a menu state, not words in the label: AppKit puts
+        // the check in its gutter, and the drawn menu does the same.
+        bool ticked = false;
+        const auto tick = [&ticked](std::string label, bool on) {
+            ticked = on;
+            return label;
         };
         std::vector<hanabi::surface::MenuItem> items;
         const auto add = [&](std::string label, const char* dbg, const std::string& action,
                              bool disabled = false) {
             hanabi::surface::MenuItem m{std::move(label), dbg, false, disabled};
             m.action_id = action;
+            m.checked = ticked;
+            ticked = false;
+            items.push_back(std::move(m));
+        };
+        const auto addc = [&](std::string label, std::string dbg,
+                              const std::string& action, bool on,
+                              bool disabled = false) {
+            hanabi::surface::MenuItem m{std::move(label), std::move(dbg), false, disabled};
+            m.action_id = action;
+            m.checked = on;
+            items.push_back(std::move(m));
+        };
+        const auto section = [&](const char* label, const char* dbg) {
+            hanabi::surface::MenuItem m{label, dbg, false, true};
+            m.header = true;
             items.push_back(std::move(m));
         };
         const auto submenu = [&](const char* label, const char* dbg,
@@ -2304,42 +2324,49 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             "list_menu_select", "select");
         items.push_back(hanabi::surface::MenuItem::divider("list_menu_select_rule"));
         const std::string grouping = Settings::get().get_session_grouping();
-        submenu("Group by", "list_menu_group",
-                {{tick("Nothing (flat list)", grouping == "flat"), "group:flat"},
-                 {tick("Status", grouping == "status"), "group:status"},
-                 {tick("Folder (web app)", grouping == "folder"), "group:folder"},
-                 {tick("Space", grouping == "space"), "group:space"},
-                 {tick("Origin (where it started)", grouping == "origin"), "group:origin"},
-                 {tick("Node (attached machine)", grouping == "node"), "group:node"}});
+        section("Group by", "list_menu_group");
+        for (const auto& [label, value] :
+             std::vector<std::pair<const char*, const char*>>{
+                 {"Nothing (flat list)", "flat"}, {"Status", "status"},
+                 {"Folder (web app)", "folder"}, {"Space (Metamate)", "space"},
+                 {"Origin (where it started)", "origin"},
+                 {"Node (attached machine)", "node"}})
+            addc(label, std::string("list_menu_group_group:") + value, std::string("group:") + value,
+                 grouping == value);
+        items.push_back(hanabi::surface::MenuItem::divider("list_menu_group_rule"));
         const model::Grouping g = model::grouping_from(grouping);
         add(tick(g == model::Grouping::Folder ? "Only threads in no folder"
                  : g == model::Grouping::Node  ? "Only threads on no node"
-                                               : "Only threads in no Space (Personal)",
+                 : g == model::Grouping::Space ? "Only threads in no Space (Personal)"
+                 : g == model::Grouping::Status
+                       ? "Only ungrouped \xe2\x80\x94 every thread has a status"
+                 : g == model::Grouping::Origin
+                       ? "Only ungrouped \xe2\x80\x94 every thread has an origin"
+                       : "Only ungrouped \xe2\x80\x94 nothing is grouped",
                  Settings::get().get_only_ungrouped()),
             "list_menu_only_ungrouped", "only_ungrouped",
             !model::grouping_has_ungrouped(g));
         add(tick("Needs you first", Settings::get().get_needs_you_first()),
             "list_menu_needs_first", "needs_first");
         const std::string sort = Settings::get().get_sort_order();
-        submenu("Sort by", "list_menu_sort",
-                {{tick("Recent activity", sort == "activity"), "sort:activity"},
-                 {tick("Oldest first", sort == "oldest"), "sort:oldest"},
-                 {tick("Newest created first", sort == "newest"), "sort:newest"}});
+        section("Sort by", "list_menu_sort");
+        for (const auto& [label, value] :
+             std::vector<std::pair<const char*, const char*>>{
+                 {"Recent activity", "activity"}, {"Oldest first", "oldest"},
+                 {"Newest created first", "newest"}})
+            addc(label, std::string("list_menu_sort_sort:") + value, std::string("sort:") + value,
+                 sort == value);
         items.push_back(hanabi::surface::MenuItem::divider("list_menu_rule"));
         // Show only rows rewrite search tokens, so they light the count
         // pill and can be saved as a view. Choosing and typing are one act.
-        {
-            std::vector<std::pair<std::string, std::string>> leaves;
-            for (const auto& [label, token] :
-                 std::vector<std::pair<const char*, const char*>>{
-                     {"My sessions", "is:mine"}, {"Unread", "is:unread"},
-                     {"Running", "is:running"}, {"Needs me", "is:needs-me"},
-                     {"Pinned", "is:pinned"}})
-                leaves.emplace_back(
-                    tick(label, hanabi::sidebar_query::has_token(app.searchQuery, token)),
-                    std::string("token:") + token);
-            submenu("Show only", "list_menu_show_only", std::move(leaves));
-        }
+        section("Show only", "list_menu_show_only");
+        for (const auto& [label, token] :
+             std::vector<std::pair<const char*, const char*>>{
+                 {"My sessions", "is:mine"}, {"Unread", "is:unread"},
+                 {"Running", "is:running"}, {"Needs me", "is:needs-me"},
+                 {"Pinned", "is:pinned"}})
+            addc(label, std::string("list_menu_show_only_token:") + token, std::string("token:") + token,
+                 hanabi::sidebar_query::has_token(app.searchQuery, token));
         add(tick("Include sub-agents", Settings::get().get_search_include_subagents()),
             "list_menu_include_subagents", "include_subagents");
         add(tick("Search content", Settings::get().get_search_content()),
@@ -2348,19 +2375,24 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             "list_menu_include_settings", "include_settings");
         add(tick("Include archived", Settings::get().get_search_include_archived()),
             "list_menu_include_archived", "include_archived");
-        add(tick("Show hidden sessions", Settings::get().get_show_hidden_sessions()),
-            "list_menu_hidden", "hidden");
-        add(tick(app.automationCount == 0
-                     ? std::string("Automations \xc2\xb7 none")
-                     : "Automations \xc2\xb7 " + std::to_string(app.automationCount),
-                 app.showAutomation),
-            "list_menu_automations", "automations");
-        add(tick("Show sub-agents", app.subagentSidebarOpen), "list_menu_subagents",
-            "subagents");
+        section("Show on rows", "list_menu_show_on_rows");
         {
-            hanabi::surface::MenuItem head{"Last active", "list_menu_last_active", false, true};
-            items.push_back(std::move(head));
+            const Settings& marks = Settings::get();
+            for (const auto& [label, action, on] :
+                 std::vector<std::tuple<const char*, const char*, bool>>{
+                     {"Pin", "mark:pin", marks.get_mark_pin()},
+                     {"Sub-agent total", "mark:subagent_total",
+                      marks.get_mark_subagent_total()},
+                     {"Working sub-agents", "mark:working_subagents",
+                      marks.get_mark_working_subagents()},
+                     {"Last updated", "mark:last_updated",
+                      marks.get_mark_last_updated()},
+                     {"Status marks", "mark:status", marks.get_mark_status()},
+                     {"Muted bell", "mark:muted_bell", marks.get_mark_muted_bell()},
+                     {"Archive mark", "mark:archive", marks.get_mark_archive()}})
+                addc(label, std::string("list_menu_") + action, action, on);
         }
+        section("Last active", "list_menu_last_active");
         add(tick("Any time", active.empty()), "list_menu_any_time", "any");
         add(tick("Today", active == "today"), "list_menu_today", "today");
         add(tick("Yesterday", active == "yesterday"), "list_menu_yesterday", "yesterday");
@@ -2372,18 +2404,30 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                      : std::string("Choose date\xe2\x80\xa6"),
                  isDate && active.find('d') == std::string::npos),
             "list_menu_choose_date", "date");
+        // These three still live here because their reference homes -- the
+        // menu-bar chips for automations and sub-agents -- don't exist yet.
+        // They sit below the reference's own sections rather than breaking
+        // the order a reader sees first.
+        add(tick("Show hidden sessions", Settings::get().get_show_hidden_sessions()),
+            "list_menu_hidden", "hidden");
+        add(tick(app.automationCount == 0
+                     ? std::string("Automations \xc2\xb7 none")
+                     : "Automations \xc2\xb7 " + std::to_string(app.automationCount),
+                 app.showAutomation),
+            "list_menu_automations", "automations");
+        add(tick("Show sub-agents", app.subagentSidebarOpen), "list_menu_subagents",
+            "subagents");
         add("Open search panel", "list_menu_search_panel", "search_panel");
         auto& store = Settings::get().saved_views_mut();
+        add("Save Current Filter As\xe2\x80\xa6", "list_menu_save", "save");
+        if (store.has_deleted_built_ins())
+            add("Restore Default Views", "list_menu_restore", "restore");
         if (!store.hidden_panels().empty()) {
-            items.push_back(hanabi::surface::MenuItem::divider("list_menu_hidden_rule"));
             std::vector<std::pair<std::string, std::string>> leaves;
             for (const auto* def : store.hidden_panels())
                 leaves.emplace_back("Show " + def->name, "show:" + def->id);
             submenu("Hidden views", "list_menu_hidden_views", std::move(leaves));
         }
-        add("Save Current Filter As\xe2\x80\xa6", "list_menu_save", "save");
-        if (store.has_deleted_built_ins())
-            add("Restore Default Views", "list_menu_restore", "restore");
 
         const auto picked = run_simple_menu(ctx, uiRoot, app, "list", "list_menu",
                                             "FILTER", items, 8893);
@@ -2404,6 +2448,20 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             Settings::get().set_only_ungrouped(!Settings::get().get_only_ungrouped());
         } else if (a == "needs_first") {
             Settings::get().set_needs_you_first(!Settings::get().get_needs_you_first());
+        } else if (a.rfind("mark:", 0) == 0) {
+            Settings& marks = Settings::get();
+            const std::string mark = a.substr(5);
+            if (mark == "pin") marks.set_mark_pin(!marks.get_mark_pin());
+            else if (mark == "subagent_total")
+                marks.set_mark_subagent_total(!marks.get_mark_subagent_total());
+            else if (mark == "working_subagents")
+                marks.set_mark_working_subagents(!marks.get_mark_working_subagents());
+            else if (mark == "last_updated")
+                marks.set_mark_last_updated(!marks.get_mark_last_updated());
+            else if (mark == "status") marks.set_mark_status(!marks.get_mark_status());
+            else if (mark == "muted_bell")
+                marks.set_mark_muted_bell(!marks.get_mark_muted_bell());
+            else if (mark == "archive") marks.set_mark_archive(!marks.get_mark_archive());
         } else if (a.rfind("token:", 0) == 0) {
             app.searchQuery = sq::toggled_token(app.searchQuery, a.substr(6));
         } else if (a == "include_subagents") {

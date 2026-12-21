@@ -12,7 +12,7 @@ require_thread t2
 # its own 719; eighteen rows and seven hairlines did.)
 expect_no_text "TAB ACTIONS"
 expect_no_ui tab_menu_title
-assert_ui tab_menu w=184 h=755
+assert_ui tab_menu w=184 h=752
 assert_ui tab_menu_eater w=1100 h=760
 assert_ui tab_menu_close w=176 h=36
 assert_ui tab_menu_close_others w=176 h=36

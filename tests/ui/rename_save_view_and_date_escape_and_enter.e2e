@@ -1,6 +1,7 @@
 # Rename modes: save this filter as a view, and last active on. Escape
 # keeps the query, a bad date stays in the prompt, Enter confirms both.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
+# env: HANABI_INVERT_SCROLL=1
 require_thread t6
 wait_frames 16
 click_ui composer_reply_input
@@ -36,6 +37,9 @@ type "shard"
 wait_frames 6
 click_ui sb_search_filter
 wait_frames 6
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
 click_ui list_menu_choose_date
 wait_frames 8
 expect_text "Last active on"
@@ -45,6 +49,9 @@ wait_frames 10
 expect_no_ui rename_input
 expect_input_text sb_search_text "shard"
 click_ui sb_search_filter
+wait_frames 6
+mouse_move 300 300
+scroll_wheel 0 40
 wait_frames 6
 click_ui list_menu_choose_date
 wait_frames 8
