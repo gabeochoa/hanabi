@@ -930,16 +930,23 @@ features that read it.
 Pages walk backward. The client starts at `before = 2^64 - 1`, so your
 server has to accept that as "from the end" rather than overflowing into a
 negative. Each page is oldest-first within itself, `before` is exclusive, and
-the next page ends where this one began. `done` says there's nothing older;
-an absent `done` reads as true, so send it. An empty `frames` array also ends
-the walk.
+the next page ends where this one began. `done` says there's nothing older,
+and only `done` says it: an absent key reads as false, and an empty `frames`
+array ends the walk without changing that answer. Send `done` either way.
 
 Limits: a window request asks for the window, capped at 500 frames, in a
 single page. "Load older" asks for everything in pages of 500, up to 20 pages,
 and the client still reports that more exists when it stops early. Note that
 the limit counts journal frames, not drawn rows — a window of 40 frames may
-draw far fewer rows once bookkeeping is folded away, which is expected and
-not something to compensate for server-side.
+draw far fewer rows once bookkeeping is folded away, and a dormant session's
+window may draw none. That's expected and not something to compensate for
+server-side: the pane pages backward on its own when the tail is empty and
+`done` says history stands behind it.
+
+An error frame answering `page` is a refusal, even when `hello` already
+carried the session snapshot. The client keeps any copy it holds, names the
+failure in a banner and offers Retry; it won't present that copy's missing
+rows as a conversation that hasn't started.
 
 The client splices pages into one continuous history before folding, so a
 tool result can find an intent from an earlier page. It can't find one that

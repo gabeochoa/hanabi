@@ -47,6 +47,15 @@ int main() {
         CHECK(NEAR(caret.h, 33.6f) && NEAR(caret.w, 4.0f));
         CHECK(NEAR(caret.y + caret.h * 0.5f, 21.0f));
     }
+    // Paint over the field starts from the field's rect, so the top
+    // padding is back in the answer and the face's line centres in the
+    // line div. A taller face than the row starts above the padding
+    // rather than clamping to it, because that's where the renderer
+    // puts the typed glyphs the hint is standing in for.
+    CHECK(NEAR(g::area_glyphs_y(4.22f, 15.0f, 14.0f), 4.72f));
+    CHECK(NEAR(g::area_glyphs_y(6.21f, 15.0f, 15.4f), 6.01f));
+    CHECK(NEAR(g::area_glyphs_y(0.0f, 21.0f, 21.0f), 0.0f));
+
     // A short line keeps a caret a person can see.
     CHECK(NEAR(g::area_caret(5.0f, 0.0f, 0, 10.0f, 0.0f, 1.0f).h, 12.0f));
 

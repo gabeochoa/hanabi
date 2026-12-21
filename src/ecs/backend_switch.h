@@ -314,6 +314,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.attachPausedIds.clear();
     app.knownControlModes.clear();
     app.attachRefusals.clear();
+    app.transcriptFetchFailures.clear();
     app.settings = {};
     app.settingsState = LoadState::Idle;
     app.settingsError.clear();

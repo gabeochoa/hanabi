@@ -92,6 +92,24 @@ static void test_no_common_row_resets() {
     CHECK(empty.size() == 3);
 }
 
+static void test_an_empty_window_does_not_wipe_a_drawn_transcript() {
+    // A dormant session's newest frames can all be bookkeeping, so a
+    // refetch folds to no rows. It shares nothing with what's drawn,
+    // but it isn't a rival history and it retracts nothing.
+    auto mine = three();
+    const ReconcileOutcome out = ecs::model::reconcile_transcript(mine, {});
+    CHECK(out.kind == Kind::Unchanged);
+    CHECK(mine.size() == 3);
+    CHECK(mine[0].id == "10" && mine[2].id == "12");
+
+    // Over an empty pane the fresh answer resets, because the caller
+    // still has to take its has-more flag from somewhere.
+    std::vector<Message> empty;
+    const ReconcileOutcome first = ecs::model::reconcile_transcript(empty, {});
+    CHECK(first.kind == Kind::Reset);
+    CHECK(empty.empty());
+}
+
 static void test_a_local_row_keeps_its_sync_mark() {
     auto mine = three();
     mine[0].sync = api::SyncState::Synced;
@@ -187,6 +205,7 @@ int main() {
     test_a_settled_call_is_updated_in_place();
     test_the_same_window_changes_nothing();
     test_no_common_row_resets();
+    test_an_empty_window_does_not_wipe_a_drawn_transcript();
     test_a_local_row_keeps_its_sync_mark();
     test_the_cursor_is_the_newest_durable_seq();
     test_a_hidden_artifact_row_is_refreshed_and_keeps_its_adopted_bytes();

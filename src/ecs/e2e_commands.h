@@ -4181,6 +4181,20 @@ struct HandleReleaseCompactionCommand
     }
 };
 
+// `release_dormant_history`: let the mock's latched backward read
+// finish, so a script sees the loading row and then the history it was
+// fetching without a clock in the loop.
+struct HandleReleaseDormantHistoryCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("release_dormant_history")) return;
+        api::MockClient::release_dormant_history();
+        cmd.consume();
+    }
+};
+
 struct HandleReleaseHaltObserveCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -5321,6 +5335,7 @@ struct HandleMockWebArchiveCommand
 
 // The scripted live stream (HANABI_MOCK_LIVE=manual):
 //   mock_live_event <sid>            one new row on that thread, heard by its subscribers
+//   mock_live_refusal <sid>          the live attach gets a terminal refusal
 //   mock_live_counts_reset           forget how often each thread was fetched
 //   expect_mock_live_fetches <sid> <min> <max>   fetches since the reset
 //   expect_live_caught_up <sid>      a pane shows that thread through its newest row
@@ -5330,6 +5345,12 @@ struct HandleMockLiveCommands : afterhours::System<afterhours::testing::PendingE
         if (cmd.is("mock_live_event")) {
             if (cmd.args.empty()) return cmd.fail("mock_live_event: needs a session id");
             api::MockClient::mock_live_event(cmd.args[0]);
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("mock_live_refusal")) {
+            if (cmd.args.empty()) return cmd.fail("mock_live_refusal: needs a session id");
+            api::MockClient::mock_live_refusal(cmd.args[0]);
             cmd.consume();
             return;
         }
@@ -7026,6 +7047,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleSubmitThenFocusCommand>());
     sm.register_update_system(std::make_unique<HandleSubmitThenRetargetCommand>());
     sm.register_update_system(std::make_unique<HandleReleaseCompactionCommand>());
+    sm.register_update_system(std::make_unique<HandleReleaseDormantHistoryCommand>());
     sm.register_update_system(std::make_unique<HandleKickoffThenFocusCommand>());
     sm.register_update_system(std::make_unique<HandleExpectBackendMessageCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUploadCancelledCommand>());

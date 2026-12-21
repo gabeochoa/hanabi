@@ -41,6 +41,15 @@ inline float area_glyphs_x(float inset, float advance) {
     return inset + advance;
 }
 
+// The same glyphs from the field's own rect, rather than its content
+// origin, for paint that stands over the field instead of inside it.
+// The renderer centres the face's line in the line div, so the top
+// padding and half the room that line leaves are the whole offset --
+// no share of the font size, and no constant measured at one window.
+inline float area_glyphs_y(float padTop, float lineH, float glyphLineH) {
+    return padTop + (lineH - glyphLineH) * 0.5f;
+}
+
 inline Box area_caret(float inset, float advance, std::size_t row, float lineH,
                       float scrollY, float scale) {
     const float h = std::max(lineH * 0.8f, 12.0f * scale);

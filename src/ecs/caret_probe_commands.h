@@ -8,9 +8,10 @@
 //
 // The placeholder form is for an empty field whose hint is a sibling
 // overlay rather than the widget's own text (the composer). It holds the
-// hint's painted origin and font size to the line the typed glyphs will
-// use, because a hint placed by a constant can agree with the caret at
-// one window size and sit inside its own first letter at another.
+// hint's painted origin -- both axes -- and font size to the line the
+// typed glyphs will use, because a hint placed by a constant can agree
+// with the caret at one window size and sit inside its own first letter
+// at another, or a line above it at every size.
 // expect_input_caret keeps the selection's direction, which a start/end
 // range throws away: the caret is the moving end and the anchor the fixed
 // one, and those differ after a shift-left.
@@ -444,17 +445,23 @@ struct HandleExpectCaretAlignedCommand
                                             text));
                 return;
             }
-            // wantX is where byte 0's glyph starts, which is the number
-            // the hint has to share. Vertically it keeps its own measured
-            // baseline, so only x and the font size are held here.
+            // wantX and the line's painted y are where byte 0's glyph
+            // starts, which is the origin the hint has to share. This
+            // held x alone for a while, on the theory that the hint kept
+            // its own measured baseline; it didn't. The hint sat about
+            // eight pixels above the line, so a caret exactly on its
+            // glyphs read as a caret hanging below the placeholder, and
+            // every script stayed green because none of them was asked.
             const float hintDx = hint->rect.x - wantX;
+            const float hintDy = hint->rect.y - textCall->rect.y;
             const float hintDsize = hint->rect.height - size;
             ok = ok && std::fabs(hintDx) <= kTolerance &&
+                 std::fabs(hintDy) <= kTolerance &&
                  std::fabs(hintDsize) <= 0.25f;
             report += std::format(
-                " | placeholder dx={:+.2f} dsize={:+.2f} hint at "
+                " | placeholder dx={:+.2f} dy={:+.2f} dsize={:+.2f} hint at "
                 "{:.2f},{:.2f} size={:.2f} '{}'",
-                hintDx, hintDsize, hint->rect.x, hint->rect.y,
+                hintDx, hintDy, hintDsize, hint->rect.x, hint->rect.y,
                 hint->rect.height, hint->text);
         }
         finish(ok, report);

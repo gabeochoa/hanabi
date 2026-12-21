@@ -1,0 +1,25 @@
+# The live socket can refuse a session the pane already holds. That
+# terminal reason used to stop at a dead flag, so the tab simply stopped
+# calling itself live and nothing said why. A cached copy stays readable
+# under the refusal, and Retry has to bypass that cache: repainting the
+# same copy would leave the banner up, because no fetch contradicted it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t3"],"active_tab":"t3","theme":"dark"}
+# env: HANABI_MOCK_LIVE=manual
+
+wait_frames 40
+mock_live_refusal t3
+wait_frames 8
+expect_text "Wrote the style guide up from those three."
+assert_ui main_fetch_error hidden=false
+expect_text "attach refused"
+expect_text "showing the last copy hanabi saved"
+assert_ui main_fetch_retry hidden=false
+expect_no_a11y "Ready for review"
+
+click_ui main_fetch_retry
+wait_frames 30
+expect_text "Wrote the style guide up from those three."
+expect_no_ui main_fetch_error
+expect_no_text "attach refused"
+expect_a11y "Ready for review"

@@ -17,6 +17,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -251,6 +252,11 @@ struct Pane {
     // Set by the tab system (or a split-open request) when a transcript
     // needs fetching; consumed by the loader.
     std::string requestOpenId;
+    // Retry after a failed transcript fetch. An ordinary open may answer
+    // from the memory cache, which is the very copy the banner is already
+    // showing; this ask goes to the backend and keeps that copy on screen
+    // while it waits.
+    bool requestOpenBypassesCache = false;
 
     // Set to a session id ONLY when a thread is opened for the FIRST time (a
     // new tab) — NOT when switching to an already-open tab. The transcript
@@ -328,6 +334,7 @@ struct Pane {
         requestLoadOlder = false;
         loadingOlder = false;
         loadOlderPendingId.clear();
+        emptyTailHistoryId.clear();
         anchorPending.clear();
         anchorPrevMsgCount = 0;
     }
@@ -361,11 +368,19 @@ struct Pane {
     // affordance at the top of the transcript. requestLoadOlder is a one-shot
     // flag the render side sets when the user scrolls to the top: the loader
     // services it by re-fetching the FULL transcript (no limit) and replacing
-    // openSession->messages, preserving the open session. INTERIM: since the
-    // backend has no working backward cursor yet, "load older" = fetch the full
-    // transcript once (documented in loader_system.h).
+    // openSession->messages, preserving the open session. The socket
+    // client reaches that transcript by paging backward; the loader
+    // doesn't keep a cursor of its own (documented in loader_system.h).
     bool hasMoreOlder = false;
     bool requestLoadOlder = false;
+    // The session this pane already paged backward for on its own,
+    // because the opening window folded to no rows. One automatic ask
+    // per open: the read is bounded, so a failure leaves its banner and
+    // Retry on screen, and a history with nothing drawable leaves the
+    // reader's control, instead of asking the same question every frame.
+    // Switching the pane clears
+    // it through supersede_transcript_loads, so a reopen asks again.
+    std::string emptyTailHistoryId;
     // True while a full-transcript ("load older") fetch is in flight, so the
     // render side can show a spinner and the loader doesn't double-fire.
     bool loadingOlder = false;
@@ -596,6 +611,12 @@ struct AppComponent : public afterhours::BaseComponent {
         // session for good. The live dot must not keep claiming it.
         std::shared_ptr<std::atomic<bool>> dead =
             std::make_shared<std::atomic<bool>>(false);
+        // The terminal refusal itself, handed from the socket worker to
+        // the loader. `dead` alone could only stop the live dot; it threw
+        // away the server's reason, so a cached pane had nothing to show.
+        std::shared_ptr<std::mutex> refusalMu = std::make_shared<std::mutex>();
+        std::shared_ptr<std::string> refusal = std::make_shared<std::string>();
+        bool refusalSeen = false;
         std::chrono::steady_clock::time_point lastRefetch{};
         std::chrono::steady_clock::time_point subscribedAt{};
         bool pending = false;  // a background refetch for this id is in flight
@@ -3051,6 +3072,20 @@ struct AppComponent : public afterhours::BaseComponent {
     };
     std::map<std::string, AttachRefusal> attachRefusals;
 
+    // The last transcript fetch that failed for a session, whether it was
+    // the open, a refresh, the backward history page, or the live attach.
+    // This lives beside the refusal because it is also a fact about the
+    // session rather than whichever pane happened to ask: a hidden tab's
+    // failure still has to be on screen when somebody opens its cached
+    // copy. `history` remembers which read Retry owes. Only a transcript
+    // that actually lands clears it; an ask refresh answering, for
+    // instance, doesn't turn an empty cached copy into an empty session.
+    struct TranscriptFetchFailure {
+        std::string why;
+        bool history = false;
+    };
+    std::map<std::string, TranscriptFetchFailure> transcriptFetchFailures;
+
     static bool project_refusal(api::SessionSummary& s,
                                 const std::string& why) {
         const bool changed = !wears_refusal(s, why);
@@ -3089,6 +3124,11 @@ struct AppComponent : public afterhours::BaseComponent {
     }
 
     void apply_attach_refusal(const std::string& id, const std::string& why) {
+        // A refusal is always a failed transcript fetch too. Keeping the
+        // history flag lets a refused backward page retry that page,
+        // rather than asking for the window that already drew nothing.
+        transcriptFetchFailures[id].why =
+            why.empty() ? "The server refused this conversation." : why;
         AttachRefusal& refusal = attachRefusals[id];
         refusal.why = why;
         bool changed = false;
@@ -3137,6 +3177,26 @@ struct AppComponent : public afterhours::BaseComponent {
     const std::string* attach_refusal_reason(const std::string& id) const {
         auto it = attachRefusals.find(id);
         return it == attachRefusals.end() ? nullptr : &it->second.why;
+    }
+
+    void note_transcript_fetch_failure(const std::string& id,
+                                       const std::string& why, bool refused,
+                                       bool history = false) {
+        if (id.empty()) return;
+        transcriptFetchFailures[id] = {
+            why.empty() ? "The conversation didn't load." : why, history};
+        if (refused) apply_attach_refusal(id, transcriptFetchFailures[id].why);
+    }
+
+    void clear_transcript_fetch_failure(const std::string& id) {
+        transcriptFetchFailures.erase(id);
+        clear_attach_refusal(id);
+    }
+
+    const TranscriptFetchFailure* transcript_fetch_failure(
+        const std::string& id) const {
+        auto it = transcriptFetchFailures.find(id);
+        return it == transcriptFetchFailures.end() ? nullptr : &it->second;
     }
 
     void overlay_attach_refusals(std::vector<api::SessionSummary>& rows) {

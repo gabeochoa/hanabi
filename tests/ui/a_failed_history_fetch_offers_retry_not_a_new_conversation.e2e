@@ -1,0 +1,33 @@
+# A dormant thread pages backward on open, and that page can fail. The
+# pane still holds the attach snapshot and no rows, which is exactly the
+# shape that used to read as a brand-new conversation; a failed fetch
+# isn't evidence that a session is empty. The banner names the failure,
+# Retry asks for the history again, and only the successful page clears it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rdormant"],"active_tab":"rdormant","theme":"dark","load_earlier_automatically":false}
+# env: HANABI_DORMANT_HISTORY_DEMO=1 HANABI_OPEN=rdormant HANABI_MOCK_HISTORY_FAIL_ONCE='rdormant:the history page did not answer'
+
+wait_frames 30
+assert_ui main_fetch_error hidden=false
+expect_text "the history page did not answer"
+assert_ui main_fetch_retry hidden=false
+expect_text "Retry"
+expect_no_ui transcript_empty_anchor
+expect_no_text "Start this conversation"
+expect_no_ui earlier_history
+expect_no_ui earlier_history_paging
+
+click_ui main_fetch_retry
+wait_frames 8
+assert_any_ui earlier_history_paging hidden=false
+expect_no_ui transcript_empty_anchor
+expect_no_text "Start this conversation"
+
+release_dormant_history
+require_thread rdormant
+wait_frames 12
+expect_text "Can you close the orchard ledger for October?"
+expect_text "Closed. Every crate and invoice matches"
+expect_no_ui main_fetch_error
+expect_no_text "the history page did not answer"
+expect_no_ui transcript_empty_anchor

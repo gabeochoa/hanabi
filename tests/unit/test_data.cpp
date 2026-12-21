@@ -1414,6 +1414,38 @@ static void test_the_saved_catalog_never_carries_a_refusal() {
     CHECK(!restarted.is_refused("t3"));
 }
 
+static void test_a_failed_transcript_fetch_keeps_its_reason_and_retry() {
+    std::printf("test_a_failed_transcript_fetch_keeps_its_reason_and_retry\n");
+    ecs::AppComponent app;
+    app.replace_sessions(
+        {refusal_fixture_row("t3", api::ThreadTag::Done, "three variants")});
+
+    app.note_transcript_fetch_failure("t3", "the socket closed", false);
+    CHECK(app.transcript_fetch_failure("t3") != nullptr);
+    CHECK(app.transcript_fetch_failure("t3")->why == "the socket closed");
+    CHECK(!app.transcript_fetch_failure("t3")->history);
+    CHECK(!app.is_refused("t3"));
+
+    // A refused backward page is both facts at once. Projecting the
+    // refusal must not lose which read Retry owes.
+    app.note_transcript_fetch_failure("t3", "page refused: no", true,
+                                      /*history=*/true);
+    CHECK(app.is_refused("t3"));
+    CHECK(app.transcript_fetch_failure("t3")->why == "page refused: no");
+    CHECK(app.transcript_fetch_failure("t3")->history);
+
+    // An attach that merely answers lifts the row, not the missing
+    // transcript. Only landing that transcript clears the banner.
+    app.clear_attach_refusal("t3");
+    CHECK(!app.is_refused("t3"));
+    CHECK(app.transcript_fetch_failure("t3") != nullptr);
+    app.clear_transcript_fetch_failure("t3");
+    CHECK(app.transcript_fetch_failure("t3") == nullptr);
+
+    app.note_transcript_fetch_failure("t3", "", false);
+    CHECK(!app.transcript_fetch_failure("t3")->why.empty());
+}
+
 // COLD START, then a thaw that happened while the app was closed. The cache
 // remembers a freeze; the first live poll does not. The server wins: the mark
 // goes, the brake lifts, and the re-save must not write the freeze back --
@@ -2509,6 +2541,7 @@ int main() {
     test_a_poll_under_a_refusal_refreshes_what_the_lift_restores();
     test_a_refusal_reaches_a_child_row_and_survives_its_poll();
     test_the_saved_catalog_never_carries_a_refusal();
+    test_a_failed_transcript_fetch_keeps_its_reason_and_retry();
     test_the_mock_catalog_cannot_carry_paused();
     test_cache_wipe_keeps_visible_panes_and_rejects_old_reads();
     test_message_queue_ordering();

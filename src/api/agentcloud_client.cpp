@@ -1809,7 +1809,7 @@ std::unique_ptr<EventSubscription> AgentcloudClient::subscribe_events(
             }
             if (stopped->load()) return;
             if (live::terminal_refusal(code, message)) {
-                sink.emit_error(message);
+                sink.emit_refusal("attach refused: " + message);
                 return;
             }
             const bool planned = live::planned_move_code(code);
@@ -4306,17 +4306,29 @@ std::string AgentcloudClient::attach_and_page(const std::string& id, int limit,
             break;
         }
         if (str_or(page, "type", "") == "error") {
-            if (auto f = page_failure("page refused: " + str_or(page, "message", "(no message)"))) return *f;
+            if (auto f = page_failure("page refused: " + str_or(page, "message", "(no message)"))) {
+                // The hello may have carried the whole snapshot before
+                // this no arrived. It's still the server answering about
+                // the session, not transport weather, so the row and the
+                // pane have to read it as a refusal.
+                if (refused != nullptr) *refused = true;
+                return *f;
+            }
             break;
         }
         const json& frames = page.contains("frames") && page["frames"].is_array()
                                  ? page["frames"]
                                  : json::array();
-        if (frames.empty()) { done = true; break; }
+        // Only the server gets to say the journal starts here. An
+        // absent `done` isn't that answer, and neither is an empty
+        // page on its own -- the reference reads both the same way, so
+        // a filtered or bookkeeping-only tail keeps its older history
+        // on offer instead of closing the conversation.
+        serverDone = bool_or(page, "done", false);
+        if (frames.empty()) { done = serverDone; break; }
         const uint64_t oldest =
             static_cast<uint64_t>(int_or(frames.front(), "seq", 0));
         pages.push_back(frames);
-        serverDone = bool_or(page, "done", true);
         done = serverDone;
         switch (hanabi::api::resume_paging::after_page(resume, oldest, since_seq)) {
             case hanabi::api::resume_paging::Next::Reached: reached = true; done = true; break;

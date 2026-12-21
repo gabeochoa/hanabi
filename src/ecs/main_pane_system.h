@@ -1323,33 +1323,77 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
-    static float refusal_banner(UIContext<InputAction>& ctx, Entity& parent,
-                                const std::string& why, float paneW) {
-        constexpr float kBannerH = 40.0f;
+    // A transcript fetch failed while a copy is on screen. Rows stay
+    // readable under it; an empty copy gets this instead of a claim that
+    // the conversation hasn't started. Retry repeats the read that
+    // failed and stays disabled while another read owns the pane, so the
+    // banner can't race the answer it's waiting for.
+    static float fetch_failure_banner(
+        UIContext<InputAction>& ctx, Entity& parent, Pane& pane,
+        const AppComponent::TranscriptFetchFailure& failure, float paneW) {
+        constexpr float kBannerH = 44.0f;
         constexpr float kBannerTop = 12.0f;
+        constexpr float kRetryW = 66.0f;
         const float cardW = std::max(200.0f, paneW - 48.0f);
+        const bool hasRows =
+            pane.openSession && !pane.openSession->messages.empty();
+        const bool pending = pane.transcriptPending || pane.diskReadPending ||
+                             pane.transcriptFetchWaitsForDisk ||
+                             !pane.requestOpenId.empty() ||
+                             pane.loadingOlder || pane.requestLoadOlder;
         auto card = div(ctx, mk(parent, 82),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(cardW), pixels(kBannerH)})
                 .with_margin(Margin{.top = pixels(kBannerTop),
                                     .right = pixels(24), .left = pixels(24)})
-                .with_padding(Padding{.top = pixels(10), .left = pixels(16),
-                                      .bottom = pixels(10), .right = pixels(16)})
+                .with_padding(Padding{.top = pixels(8), .left = pixels(12),
+                                      .bottom = pixels(8), .right = pixels(8)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
                 .with_custom_background(hanabi::surface::destructive_surface())
                 .with_border(theme::destructive(), pixels(1.0f))
                 .with_corner_radius(hanabi::surface::kControlCorner)
-                .with_debug_name("main_refusal_note"));
+                .with_debug_name("main_fetch_error"));
         auto text = div(ctx, mk(card.ent(), 1),
             ComponentConfig{}
-                .with_label(why + "  \xc2\xb7  showing the last copy hanabi saved")
-                .with_size(ComponentSize{percent(1.0f), pixels(20)})
+                .with_label(hasRows ? failure.why +
+                                          "  \xc2\xb7  showing the last copy hanabi saved"
+                                    : failure.why)
+                .with_size(ComponentSize{
+                    pixels(std::max(60.0f, cardW - 20.0f - kRetryW - 8.0f)),
+                    pixels(20)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::destructive())
                 .with_font_size(theme::type::SM)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_alignment(TextAlignment::Left)
-                .with_debug_name("main_refusal_note_text"));
-        hanabi::a11y::set_name(text.ent(), why, hanabi::a11y::Role::Row);
+                .with_debug_name("main_fetch_error_text"));
+        hanabi::a11y::set_name(text.ent(), failure.why, hanabi::a11y::Role::Row);
+        hanabi::control::State retryState;
+        retryState.disabled = pending;
+        auto retryCfg = hanabi::surface::action_button(kRetryW, false, 2,
+                                                        retryState);
+        retryCfg.with_size(ComponentSize{pixels(kRetryW), pixels(28)});
+        const bool retry = button(ctx, mk(card.ent(), 2),
+            retryCfg.with_label("Retry")
+                .with_margin(Margin{.left = pixels(8)})
+                .with_font_size(theme::type::SM)
+                .with_justify_content(JustifyContent::Center)
+                .with_debug_name("main_fetch_retry"));
+        if (retry && !pending && !pane.selectedId.empty()) {
+            if (failure.history && pane.openSession && pane.hasMoreOlder) {
+                pane.requestLoadOlder = true;
+            } else {
+                // A fresh window may still fold to an empty tail. Let the
+                // pane make its one automatic history ask again, because
+                // the reader explicitly retried the open.
+                pane.emptyTailHistoryId.clear();
+                pane.transcriptState = LoadState::Loading;
+                pane.requestOpenBypassesCache = true;
+                pane.requestOpenId = pane.selectedId;
+            }
+        }
         return kBannerH + kBannerTop;
     }
 
@@ -6061,8 +6105,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float refusalH = 0.0f;
         if (load == hanabi::transcript_chrome::Load::Connecting)
             refusalH += connecting_banner(ctx, parent, pane, paneW);
-        if (const std::string* why = app.attach_refusal_reason(pane.selectedId))
-            refusalH += refusal_banner(ctx, parent, *why, paneW);
+        const AppComponent::TranscriptFetchFailure* fetchFailure =
+            copyIsTarget ? app.transcript_fetch_failure(pane.selectedId)
+                         : nullptr;
+        if (fetchFailure != nullptr)
+            refusalH +=
+                fetch_failure_banner(ctx, parent, pane, *fetchFailure, paneW);
 
         // The composer is rendered ONCE at the pane level; paneH here is
         // already the CONTENT height (pane minus composer), so the transcript
@@ -6098,9 +6146,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // in the column, and where row 0 sits under it decides both the
         // anchor conversions and the rail's real extent.
         const float subH = sub_agent_panel_height(app, pane);
-        const float earlierH = hanabi::transcript_chrome::earlier_h(
-            hanabi::transcript_chrome::earlier_state(
-                pane.hasMoreOlder, pane.loadingOlder, pane.requestLoadOlder));
+        const bool pagingHistory = pane.loadingOlder || pane.requestLoadOlder;
+        const float earlierH =
+            fetchFailure != nullptr && !pagingHistory
+                ? 0.0f
+                : hanabi::transcript_chrome::earlier_h(
+                      hanabi::transcript_chrome::earlier_state(
+                          pane.hasMoreOlder, pane.loadingOlder,
+                          pane.requestLoadOlder));
         const float ledgerOriginY =
             kTranscriptScrollPadTop + findClearance + earlierH + subH;
         // The rail decision, made once for the frame from last frame's
@@ -6178,10 +6231,37 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             sv.scrollbar_thumb_color = thumb;
         }
 
+        float colW = std::max(kReadCol, 120.0f);
+        // The floor doesn't get to put text under the scrollbar. Cells run
+        // narrower than their 140pt floor once the floors stop fitting, and
+        // a 120pt column behind a 16pt gutter was wider than some of them.
+        colW = std::min(colW, std::max(24.0f, paneW - gutter -
+                                                  hanabi::minimap::kScrollbarW));
         static const bool emptyTranscriptDemo = [] {
             const char* v = std::getenv("HANABI_EMPTY_TRANSCRIPT_DEMO");
             return v != nullptr && *v != '\0' && std::string_view(v) != "0";
         }();
+        if (pane.openSession->messages.empty() && !emptyTranscriptDemo &&
+            fetchFailure != nullptr) {
+            // The banner above is the answer. Dots may join it while a
+            // history retry runs, but neither the empty state nor a
+            // second control for the same read gets to contradict it.
+            if (pagingHistory)
+                earlier_history_row(ctx, scroll.ent(), pane, colW);
+            return;
+        }
+        if (pane.openSession->messages.empty() && !emptyTranscriptDemo &&
+            !hanabi::transcript_chrome::shows_empty_transcript(
+                pane.openSession->messages.empty(), pane.hasMoreOlder,
+                pane.loadingOlder, pane.requestLoadOlder,
+                fetchFailure != nullptr)) {
+            // History exists behind an empty tail, so the row that owns
+            // fetching it is the whole transcript for now -- the dots
+            // while the page is on its way, the control if it didn't
+            // land. The loader made the ask before this frame drew.
+            earlier_history_row(ctx, scroll.ent(), pane, colW);
+            return;
+        }
         if (pane.openSession->messages.empty() || emptyTranscriptDemo) {
             float emptyH = listH - 22.0f;
             if (emptyH < 96.0f) emptyH = 96.0f;
@@ -6235,12 +6315,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // The scroll's symmetric gutters (above) already center the reading
         // area to ~720px, so the message column just fills the padded content
         // width. centered_wrap here only stacks the messages (no re-centering).
-        float colW = std::max(kReadCol, 120.0f);
-        // The floor doesn't get to put text under the scrollbar. Cells run
-        // narrower than their 140pt floor once the floors stop fitting, and
-        // a 120pt column behind a 16pt gutter was wider than some of them.
-        colW = std::min(colW, std::max(24.0f, paneW - gutter -
-                                                  hanabi::minimap::kScrollbarW));
         Entity& col = centered_wrap(ctx, scroll.ent(), 7777, colW, colW);
 
         probe_drawn_turns();
@@ -6940,7 +7014,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // starts directly under the tab strip with the dead space BELOW. The
         // spacer is gone so a short thread top-anchors the way the reference
         // does. (Long threads are unaffected — they never had one.)
-        earlier_history_row(ctx, col, pane, colW);
+        if (fetchFailure == nullptr || pagingHistory)
+            earlier_history_row(ctx, col, pane, colW);
         sub_agent_panel(ctx, col, app, pane, colW);
         {
         hanabi::prof::Scope _p2("transcript.pass2_build");
@@ -13398,12 +13473,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // padding counted twice (afterhours_gaps.md #644).
         hanabi::ui::field_caret::align_text_area(inputRes.ent(), ctx.theme);
         // Where byte 0 will draw, for the hint overlay below. It used to
-        // state 12px, which agreed with the field's window-share padding
-        // only at the scripted suite's width and put the caret inside the
-        // hint's first letter on a wide window.
-        const float composerGlyphX =
-            hanabi::ui::field_caret::area_glyph_origin_x(inputRes.ent(),
-                                                         ctx.theme);
+        // state 12px across, which agreed with the field's window-share
+        // padding only at the scripted suite's width and put the caret
+        // inside the hint's first letter on a wide window, and it centred
+        // itself by hand down, which left it a line above the caret.
+        const auto composerGlyph =
+            hanabi::ui::field_caret::area_glyph_origin(inputRes.ent(),
+                                                       ctx.theme);
         ctx.theme.font_muted = savedMuted;
         // The two things text_area does to this field that text_input did
         // not, undone: it paints an opaque Theme::Usage::Secondary fill over
@@ -13507,17 +13583,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // uses, and the one this composer used before the widget grew a
         // placeholder of its own. Replaced by real glyphs the moment you type.
         //
-        // kComposerHintH, not kFieldH, and the difference is 495 pixels of the
-        // parity frame. The hint is centred in this box, so the box's height
-        // is where its baseline comes from -- and kFieldH now carries the
-        // widget's h720(4) padding, which resolves to 5.27 at the parity
-        // window's 949 and 4.22 at the scripted suite's 760. Following it
-        // would move the hint 1.3px down at one window size and not at
-        // another, against a reference measured at neither. 29 is the one-row
-        // field height in 720p reference units, which is the number this hint
-        // has always been centred in and the only one that does not depend on
-        // how tall the window is. The hint is only ever drawn on an EMPTY
-        // draft, so one row is the only case.
+        // The box only carries the paint. Where the words go is the
+        // field's own glyph origin, in both axes, because centring them
+        // in a box of some other height is what moved the baseline with
+        // the window and then left it above the caret at every size. The
+        // hint is only ever drawn on an EMPTY draft, so one row is the
+        // only case.
         const float kComposerHintH = composer_line_h() + 8.0f;
         if (replyDraft.empty()) {
             div(ctx, mk(inputWrap.ent(), 2),
@@ -13530,16 +13601,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(3)
-                    .with_on_draw_fg([placeholder, composerGlyphX,
+                    .with_on_draw_fg([placeholder, composerGlyph,
                                       px = composer_font_px()](
                                          RectangleType rect) {
                         // The field's size, zoom included, and its glyph
                         // origin: the hint stands in for the text, so the
                         // first keystroke shouldn't move or resize it.
-                        const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
                         afterhours::draw_text(placeholder,
-                                              rect.x + composerGlyphX,
-                                              ty - 6.0f, px,
+                                              rect.x + composerGlyph.x,
+                                              rect.y + composerGlyph.y, px,
                                               theme::color::to_color(theme::roles().placeholder));
                     })
                     .with_debug_name(cname("composer_placeholder")));
@@ -13947,17 +14017,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                         .with_transparent_bg()
                         .with_roundness(0.0f)
                         .with_render_layer(3)
-                        .with_on_draw_fg([shown, draftAt, composerGlyphX,
+                        .with_on_draw_fg([shown, draftAt, composerGlyph,
                                           px = composer_font_px()](
                                              RectangleType rect) {
                             // The field's origin and size, like the hint:
-                            // the ghost continues the draft's own glyphs.
-                            const float ty = rect.y + rect.height * 0.5f - px * 0.5f;
+                            // the ghost continues the draft's own glyphs,
+                            // so it stands on their line rather than above it.
                             afterhours::draw_text(
                                 shown.c_str(),
-                                rect.x + composerGlyphX +
+                                rect.x + composerGlyph.x +
                                     theme::text_px(draftAt, px),
-                                ty - 6.0f, px, theme::text_faint());
+                                rect.y + composerGlyph.y, px,
+                                theme::text_faint());
                         })
                         .with_debug_name(cname("composer_slash_ghost")));
             }
