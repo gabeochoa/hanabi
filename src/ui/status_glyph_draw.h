@@ -12,6 +12,8 @@
 // and link cards. Those four had four opinions about what "failed" looks
 // like, and two of them had none.
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 #include "icons.h"
@@ -169,8 +171,23 @@ inline void draw_dots(const DotCentre* centres, std::size_t n, float cx,
     const float u = viewport::px(1.0f);
     for (std::size_t i = 0; i < n; ++i) {
         const float r = radius * (0.78f + 0.44f * dot_pulse(centres[i], seconds, reduce_motion));
-        afterhours::draw_ring_segment(cx + centres[i].x * u, cy + centres[i].y * u,
-                                      0.0f, r * u, 0.0f, 360.0f, 16, c);
+        const float x = cx + centres[i].x * u;
+        const float y = cy + centres[i].y * u;
+        // A 2pt dot has no antialiasing to hide behind: the polygon came
+        // out as a 2x1 dash whenever its centre landed on a pixel edge,
+        // so the grid read as dashes in every 1x capture. Below a pixel
+        // and a half of radius the dot snaps to the whole pixels it
+        // covers; a retina window, where the same dot is 4px across,
+        // still gets the circle.
+        if (r * u <= 1.5f) {
+            const float d = std::max(2.0f, std::round(2.0f * r * u));
+            afterhours::draw_rectangle(
+                RectangleType{std::round(x - d * 0.5f),
+                              std::round(y - d * 0.5f), d, d},
+                c);
+            continue;
+        }
+        afterhours::draw_ring_segment(x, y, 0.0f, r * u, 0.0f, 360.0f, 16, c);
     }
 }
 inline void draw_dot_grid(float cx, float cy, theme::Color c, double seconds,
@@ -180,6 +197,11 @@ inline void draw_dot_grid(float cx, float cy, theme::Color c, double seconds,
 inline void draw_ellipsis(float cx, float cy, theme::Color c, double seconds,
                           bool reduce_motion = false) {
     draw_dots(kEllipsis, 3, cx, cy, kEllipsisRadius, c, seconds, reduce_motion);
+}
+inline void draw_banner_ellipsis(float cx, float cy, theme::Color c,
+                                 double seconds, bool reduce_motion = false) {
+    draw_dots(kBannerEllipsis, 3, cx, cy, kBannerEllipsisRadius, c, seconds,
+              reduce_motion);
 }
 
 // The one spinner: a quiet track with an accent arc travelling it. Frames

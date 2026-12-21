@@ -228,6 +228,10 @@ inline constexpr DotCentre kDotGrid[9] = {
 inline constexpr float kEllipsisPitch = 6.0f;
 inline constexpr float kEllipsisRadius = 2.0f;
 inline constexpr DotCentre kEllipsis[3] = {{-6, 0}, {0, 0}, {6, 0}};
+// The connecting banner's ellipsis is punctuation, not the paging row's
+// mark: 3pt dots on a 4pt pitch, down where a baseline would put them.
+inline constexpr float kBannerEllipsisRadius = 1.5f;
+inline constexpr DotCentre kBannerEllipsis[3] = {{-4, 0}, {0, 0}, {4, 0}};
 
 // One dot's share of the pulse, 0..1. The wave runs diagonally across
 // the grid (and along the ellipsis), and a frozen capture phase or

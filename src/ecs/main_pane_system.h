@@ -5625,7 +5625,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 return c;
             }
             if (lf.compress_runs && app.expandedStretches.count(id_of(idx)) != 0)
-                c.before += kStretchHeadH;
+                c.before += kStretchOpenHeadH;
             if (is_spawn_tool(m)) { c.kind = model::RowGeom::Spawn; return c; }
             const bool inRun = m.role == api::Role::Tool && run_bounds(i, lo, hi);
             if (inRun) {
@@ -19326,7 +19326,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const bool open = inRun || tool_is_open(app, key, pile_result_row(msgs, lo, hi));
         float h = inRun ? 0.0f : hanabi::transcript::kRunHeaderH;
         if (open) {
-            h += 2.0f;
+            // Its own header wants 2 before the rows. Inside an open run
+            // the header or the thinking row above already paid it.
+            if (!inRun) h += 2.0f;
             for (int k = lo; k < hi; ++k) {
                 h += kToolRowH + (k + 1 < hi ? hanabi::transcript::kRowCardSpacing : 0.0f);
                 if (tool_block_expandable(msgs[k]) && tool_is_open(app, tool_row_key(msgs[k], k), msgs[k]))
@@ -19409,11 +19411,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                              bool openChip = false) {
         const float clusterW = tool_status_width(dur, status, openChip);
         if (clusterW <= 0.0f) return;
+        // Absolute positions land inside the row's padding, so the row's
+        // own 6 and 4 come off again here. Without that the metadata sat
+        // flush with the row's right edge and the chip 4pt below centre,
+        // in a real pane and in Multiplex alike, because both draw this
+        // one cluster.
         auto cluster = div(ctx, mk(parent, 41),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(clusterW), pixels(kToolOpenChipH)})
-                .with_absolute_position(rowW - 6.0f - clusterW,
-                                        (kToolRowH - kToolOpenChipH) * 0.5f)
+                .with_absolute_position(rowW - 12.0f - clusterW,
+                                        (kToolRowH - kToolOpenChipH) * 0.5f - 4.0f)
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -19558,7 +19565,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(std::string("tool_outcome_") +
                                  hanabi::status_glyph::name_of(outcome)));
         // No per-tool type icon. The name already says what the call was,
-        // in mono and at full ink, and a list or pencil glyph between
+        // at full ink, and a list or pencil glyph between
         // the outcome and that name only shuffled every subject right.
         // A narration step keeps its mark, because its sentence has no
         // name in front of it to anchor it.
@@ -19582,28 +19589,34 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         float commandW = commandRight - 6.0f - leadW;
         if (commandW < 44.0f) commandW = 44.0f;
         if (msg != nullptr && narration_text(*msg).empty()) {
-            // The reference's header: the tool's name in semibold mono, its
-            // subject muted after a dot, then the node as a capsule.
+            // The reference's header: the tool's name at 12 semibold, its
+            // subject muted at 12 after a dot, 6 between the pieces, then
+            // the node as a capsule with 5 either side. The name wears the
+            // chrome face because the bundled mono has no semibold file:
+            // asking mono for emphasis silently drew regular, and a name
+            // nobody can pick out of its own row is worse than a name that
+            // isn't monospaced. The subject is a summary, not the copy
+            // source -- the expanded call still shows the command in mono
+            // -- and setting the summary in mono stretched every space in
+            // a shell command until the capsule sat 87pt from where the
+            // reference puts it.
             const std::string name = api::tool_kinds::display_name(msg->subtitle);
             const std::string shownName = name.empty() ? std::string("tool") : name;
-            const float nameW = theme::text_px_mono(shownName, caption_px(12.0f)) + 8.0f;
+            const float nameW = std::ceil(theme::text_px(
+                shownName, caption_px(12.0f), theme::type::EMPHASIS));
             const std::string node = tool_node(*msg);
-            const float chipW = node.empty() ? 0.0f : theme::text_px_mono(node, caption_px()) + 14.0f;
+            const float chipW = node.empty() ? 0.0f : std::ceil(theme::text_px_mono(node, caption_px())) + 10.0f;
             std::string subject = tool_command(*msg);
             if (subject == shownName) subject.clear();
-            // A command is code. In the sans face its hyphens touch, so
-            // "--field" reads with an en dash and a reader who types what
-            // they see gets a command that doesn't run.
-            const bool shell = kind == api::tool_kinds::Kind::Shell;
-            const float subjectW = std::max(24.0f, std::min(commandW - nameW - chipW - 6.0f,
+            const float subjectW = std::max(24.0f, std::min(commandW - nameW - 6.0f - chipW - (chipW > 0.0f ? 6.0f : 0.0f),
                 subject.empty() ? 0.0f
-                                : (shell ? theme::text_px_mono(" \xc2\xb7 " + subject, caption_px(12.0f))
-                                         : theme::text_px(" \xc2\xb7 " + subject, caption_px(12.0f))) + 10.0f));
+                                : std::ceil(theme::text_px("\xc2\xb7 " + subject, caption_px(12.0f)))));
             div(ctx, mk(head.ent(), 3), ComponentConfig{}.with_label(shownName)
                 .with_size(ComponentSize{pixels(nameW), pixels(15)})
                 .with_text_inset(0.0f,0.0f).with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
-                .with_font("mono", caption_px(12.0f)).with_font_weight(theme::type::EMPHASIS)
+                .with_margin(Margin{.right=pixels(subject.empty() ? 0.0f : 6.0f)})
+                .with_font_size(caption_px(12.0f)).with_font_weight(theme::type::EMPHASIS)
                 .with_alignment(TextAlignment::Left).with_roundness(0.0f)
                 .with_debug_name("tool_name"));
             if (!subject.empty()) {
@@ -19615,8 +19628,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_alignment(TextAlignment::Left).with_roundness(0.0f)
                     .with_debug_name("tool_cmd");
-                subjectCfg = shell ? subjectCfg.with_font("mono", caption_px(12.0f))
-                                   : subjectCfg.with_font_size(caption_px(12.0f));
+                subjectCfg = subjectCfg.with_font_size(caption_px(12.0f));
                 div(ctx, mk(head.ent(), 4), subjectCfg);
             }
             if (!node.empty())
@@ -19633,9 +19645,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label(fmtutil::ellipsize(command, 120))
                 .with_size(ComponentSize{pixels(commandW), pixels(15)})
+                .with_text_inset(0.0f, 0.0f)
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
-                .with_font("mono", caption_px(12.0f))
+                .with_font_size(caption_px(12.0f))
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
@@ -19698,6 +19711,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // expands to indented nested per-node sub-rows.
     // ---- Stretches of unattended work (ui/work_stretch.h) -------------------
     static constexpr float kStretchHeadH = hanabi::transcript::kRunHeaderH + kToolRowGap;
+    // An open run's header sits 2pt above its rows, not an item gap away:
+    // the rows are its contents, and spending 6 there pushed the whole
+    // run 4pt down the column.
+    static constexpr float kStretchOpenHeadH =
+        hanabi::transcript::kRunHeaderH + 2.0f;
 
     template <class KindAt>
     static hanabi::stretch::Facts stretch_facts(const std::vector<api::Message>& msgs, int lo,
@@ -19818,7 +19836,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_margin(Margin{.bottom=pixels(kToolRowGap)}).with_debug_name("stretch_open_" + key));
+                .with_margin(Margin{.bottom=pixels(2.0f)}).with_debug_name("stretch_open_" + key));
         Entity& head = run_header_row(ctx, wrap.ent(), 1, rowW, true, hanabi::stretch::line(f),
                                       msgs[keyIndex].created_at, f.streaming);
         hanabi::a11y::describe(head, {.value = hanabi::stretch::line(f),
@@ -19876,7 +19894,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             auto nest = div(ctx, mk(wrap.ent(), 2),
                 ComponentConfig{}.with_size(ComponentSize{pixels(rowW), children()})
                     .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
-                    .with_margin(Margin{.top=pixels(2)})
+                    .with_margin(Margin{.top=pixels(inRun ? 0.0f : 2.0f)})
                     .with_transparent_bg().with_roundness(0.0f).with_debug_name("tool_nest"));
             const float indent = 20.0f;
             const float cardW = rowW - indent;
@@ -21314,10 +21332,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 })
                 .with_debug_name(live ? "thinking_streaming_dot" : "thinking_chev"));
 
+        const float thinkingW =
+            std::ceil(theme::text_px("Thinking", caption_px()));
         div(ctx, mk(head.ent(), 2), ComponentConfig{}
                 .with_label("Thinking")
-                .with_size(ComponentSize{children(), pixels(13)})
+                .with_size(ComponentSize{pixels(thinkingW), pixels(13)})
                 .with_margin(Margin{.right=pixels(6)})
+                .with_text_inset(0.0f, 0.0f)
                 .with_transparent_bg().with_custom_text_color(stamp_ink())
                 .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f).with_debug_name("thinking_summary"));
@@ -21347,20 +21368,30 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const std::size_t nl = text.rfind('\n');
             if (nl != std::string::npos) text = text.substr(nl + 1);
             text = strip_inline_markers(strip_inline_md(text));
-            const float used = 6.0f + 16.0f +
-                               theme::text_px("Thinking", caption_px()) + 22.0f + 6.0f;
+            // Exactly what the row lays out: 6 of padding either side, the
+            // 10pt slot and its 6, the label as measured, and the 6 after
+            // it. The old sum invented another 16, so the tail gave up
+            // words the row had room for.
+            const float used = 6.0f + 16.0f + thinkingW + 6.0f + 6.0f;
             const float budget = std::max(30.0f, colW - used - timerW);
+            const std::string italic = hanabi::fonts::italic_face({});
             const std::string tail = hanabi::text::fit_tail_to_width(
-                text, budget, [](const char* t) {
-                    return theme::text_px(t, caption_px());
+                text, budget, [&italic](const char* t) {
+                    const float w = italic.empty()
+                                        ? 0.0f
+                                        : hanabi::fonts::measure_advance_in(
+                                              italic.c_str(), t, caption_px());
+                    return w > 0.0f ? w : theme::text_px(t, caption_px());
                 });
-            div(ctx, mk(head.ent(), 3), ComponentConfig{}.with_label(tail)
+            auto tailCfg = ComponentConfig{}.with_label(tail)
                 .with_size(ComponentSize{pixels(budget),pixels(13)})
                 .with_text_inset(0.0f, 0.0f)
                 .with_transparent_bg().with_custom_text_color(stamp_ink())
                 .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Clip).with_roundness(0.0f)
-                .with_debug_name("thinking_tail"));
+                .with_debug_name("thinking_tail");
+            if (!italic.empty()) tailCfg = tailCfg.with_font(italic, caption_px());
+            div(ctx, mk(head.ent(), 3), tailCfg);
         }
         if (!elapsed.empty() && open)
             div(ctx, mk(head.ent(), 3), ComponentConfig{}
