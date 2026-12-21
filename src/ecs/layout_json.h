@@ -378,30 +378,97 @@ struct LayoutLoad {
     return {std::move(*doc), false};
 }
 
-// Write the document, or write nothing. The backup is refreshed only from a
-// file that still parses as a document, so a corrupt file cannot take the
-// last good copy down with it, and the new bytes land by rename.
-inline bool save_layout_document(const std::filesystem::path& path, const LayoutDocument& doc) {
+// Whether any window still holds a tab the reader would miss. The closed
+// stack doesn't count, and neither do an empty cell or Settings standing
+// alone: a backend switch rebuilds the layout around Settings, and calling
+// that a layout would let the switch save straight over the conversations
+// it had just closed. A kind this build can't draw counts, because it kept
+// its place in the tree precisely so a later build could show it again.
+[[nodiscard]] inline bool layout_has_tabs(const LayoutDocument& doc) {
+    const std::function<bool(const LayoutNode&)> holds = [&](const LayoutNode& node) {
+        if (node.kind == LayoutNode::Kind::Unknown) return true;
+        if (node.kind == LayoutNode::Kind::Panel)
+            return !node.item.empty() && !is_empty_cell(node.item) &&
+                   !is_settings_tab(node.item);
+        return std::any_of(node.children.begin(), node.children.end(), holds);
+    };
+    return std::any_of(doc.windows.begin(), doc.windows.end(),
+                       [&](const LayoutWindow& window) { return holds(window.root); });
+}
+
+enum class LayoutSave {
+    Saved,
+    // Nothing was written, on purpose: the document in hand held no tabs
+    // and the file on disk still does. This isn't a failure to retry until
+    // something changes, so the caller may treat the state as settled.
+    KeptSavedTabs,
+    Failed,
+};
+
+// Write the document, or write nothing.
+//
+// An empty document may not overwrite tabs on disk unless the caller can
+// say the reader emptied it. That distinction is the whole lesson of the
+// December loss: attach failures never closed a tab, but an endpoint the
+// saved layout wasn't tagged for replaced the document in memory with an
+// empty one, and the ordinary periodic save -- then one more ordinary
+// save, which refreshed the backup from the empty file -- made the loss
+// permanent. The same empty shape arrives from a backend switch, from
+// restore switched off, and from any future repair that reads a strip
+// that isn't there back into the tree, so the guard lives at the file
+// rather than at each of those callers.
+//
+// The backup is the last document here that held tabs. It's refreshed
+// only from a file that parses and holds tabs, a save that can't make
+// that copy doesn't go on to overwrite the original, and a first save
+// with tabs leaves a backup behind rather than waiting for a second one.
+inline LayoutSave save_layout_document_outcome(const std::filesystem::path& path,
+                                               const LayoutDocument& doc,
+                                               bool emptyIsReaders = false) {
     const LayoutDocument out = layout_document_for_save(doc);
-    if (!validate_document(out)) return false;
+    if (!validate_document(out)) return LayoutSave::Failed;
+    const bool outHasTabs = layout_has_tabs(out);
+    const LayoutLoad existing = load_layout_document(path);
+    const bool existingHasTabs = existing.document && layout_has_tabs(*existing.document);
+    // A rejected file is kept too. It may be the only copy of whatever
+    // went wrong, and an empty document has nothing better to put there.
+    if (!outHasTabs && !emptyIsReaders && (existingHasTabs || existing.rejected))
+        return LayoutSave::KeptSavedTabs;
+
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
-    if (load_layout_document(path).document)
-        std::filesystem::copy_file(path, path.string() + ".bak",
+    const std::filesystem::path backup = path.string() + ".bak";
+    if (existingHasTabs) {
+        std::filesystem::copy_file(path, backup,
                                    std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) return LayoutSave::Failed;
+    }
     const std::filesystem::path temp = path.string() + ".tmp";
     {
         std::ofstream file(temp);
-        if (!file.good()) return false;
+        if (!file.good()) return LayoutSave::Failed;
         file << layout_document_json(out).dump(2) << '\n';
-        if (!file.good()) return false;
+        if (!file.good()) return LayoutSave::Failed;
     }
     std::filesystem::rename(temp, path, ec);
     if (ec) {
         std::filesystem::remove(temp, ec);
-        return false;
+        return LayoutSave::Failed;
     }
-    return true;
+    if (outHasTabs) {
+        const LayoutLoad held = load_layout_document(backup);
+        if (!held.document || !layout_has_tabs(*held.document)) {
+            std::filesystem::copy_file(path, backup,
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            if (ec) return LayoutSave::Failed;
+        }
+    }
+    return LayoutSave::Saved;
+}
+
+inline bool save_layout_document(const std::filesystem::path& path, const LayoutDocument& doc,
+                                 bool emptyIsReaders = false) {
+    return save_layout_document_outcome(path, doc, emptyIsReaders) == LayoutSave::Saved;
 }
 
 // --- Migration ------------------------------------------------------------

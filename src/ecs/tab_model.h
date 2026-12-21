@@ -1043,6 +1043,15 @@ inline bool reopen_closed(TabStripComponent& strip, AppComponent& app) {
 enum class CloseIntent { Aimed, Forced };
 enum class CloseOutcome { Closed, Refused, Absent };
 
+// A close the reader asked for just landed. If it took the last tab the
+// save would keep, say so: that provenance is the only thing that lets an
+// empty document replace tabs on disk, and the save clears it as soon as
+// the document holds tabs again.
+inline void note_reader_close(AppComponent& app) {
+    if (!layout_has_tabs(layout_document_for_save(app.layoutDocument)))
+        app.layoutEmptyIsReaders = true;
+}
+
 inline bool tab_host_is_key() {
     if (hanabi::ui_clock::headless_run()) return true;
     return hanabi_native_tab_host_is_key() != 0;
@@ -1089,6 +1098,7 @@ inline CloseOutcome request_close(TabStripComponent& strip, AppComponent& app,
         hanabi::tab_keep_flash::store().forget(sessionId);
         app.findStates.forget(sessionId);
         if (!layout_close(app.layoutDocument, sessionId)) return CloseOutcome::Absent;
+        note_reader_close(app);
         materialize_layout(strip, app);
         return CloseOutcome::Closed;
     }
@@ -1119,6 +1129,7 @@ inline CloseOutcome request_close(TabStripComponent& strip, AppComponent& app,
     // shows next, and collapses a pane that emptied. One close rule now, where
     // the flat model had one for a split and another for a single pane.
     if (!layout_close(app.layoutDocument, sessionId)) return CloseOutcome::Absent;
+    note_reader_close(app);
     materialize_layout(strip, app);
     reconcile_panes_with_tabs(strip, app, fallback);
     return CloseOutcome::Closed;
@@ -1187,6 +1198,7 @@ inline void close_bulk(TabStripComponent& strip, AppComponent& app,
         app.findStates.forget(id);
         layout_close(app.layoutDocument, id);
     }
+    note_reader_close(app);
     if (!landing.empty()) layout_select(app.layoutDocument, landing);
     materialize_layout(strip, app);
     reconcile_panes_with_tabs(strip, app, keepId);

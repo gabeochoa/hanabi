@@ -387,6 +387,9 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     app.layoutDocument.sidebar = sidebar;
     app.layoutDocument.extra["backend_endpoint"] = id;
     app.layoutDocumentPending = false;
+    // The switch emptied this, not the reader closing tabs, so the save
+    // may not put it over the layout the old endpoint left on disk.
+    app.layoutEmptyIsReaders = false;
     app.groupCount = 1;
     app.visiblePaneCount = 1;
     app.focusedPane = 0;

@@ -487,6 +487,11 @@ struct AppComponent : public afterhours::BaseComponent {
     // strip must not be read back into the tree as though the reader closed
     // everything.
     bool layoutDocumentPending = false;
+    // The reader closed the last tab themselves. Only that empty document
+    // may replace tabs on disk (layout_json.h); an empty one the app
+    // arrived at on its own -- a switch, a launch that couldn't use the
+    // saved layout -- is not an instruction to forget it.
+    bool layoutEmptyIsReaders = false;
     int groupCount = 1;
     int visiblePaneCount = 1;  // top leaves plus selected Multiplex cells
     // Where the reader is standing in the layout (pane_zoom.h). The document

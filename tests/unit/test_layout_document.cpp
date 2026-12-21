@@ -357,6 +357,65 @@ static void test_a_rejected_file_keeps_its_backup() {
     std::filesystem::remove_all(dir);
 }
 
+static void test_an_empty_document_never_takes_the_tabs_or_the_backup() {
+    const auto dir = std::filesystem::temp_directory_path() / "hanabi-layout-empty-test";
+    std::filesystem::remove_all(dir);
+    const auto path = dir / "layout-document.json";
+    const auto backup = path.string() + ".bak";
+
+    // A first save with tabs leaves the backup behind at once. Waiting for
+    // a second save is how a layout saved exactly once had no copy.
+    CHECK(M::save_layout_document(path, chats({"a", "b"})));
+    CHECK_EQ(panes(*M::load_layout_document(backup).document), "a,b");
+
+    // The December shape, twice: the app arrives at an empty document on
+    // its own and saves it, then something ordinary saves again. The
+    // first may not take the tabs, and the second may not refresh the
+    // backup from an empty file, which is what made that loss permanent.
+    CHECK(M::save_layout_document_outcome(path, M::empty_layout_document()) ==
+          M::LayoutSave::KeptSavedTabs);
+    CHECK(M::save_layout_document_outcome(path, M::empty_layout_document()) ==
+          M::LayoutSave::KeptSavedTabs);
+    CHECK_EQ(panes(*M::load_layout_document(path).document), "a,b");
+    CHECK_EQ(panes(*M::load_layout_document(backup).document), "a,b");
+
+    // Settings standing alone is the same empty document wearing a tab:
+    // a backend switch rebuilds the layout around it, so it may not save
+    // over the conversations the switch closed either.
+    M::LayoutDocument settingsOnly = M::empty_layout_document();
+    M::layout_open(settingsOnly, M::surface_tab_id(M::Surface::Settings));
+    CHECK(!M::layout_has_tabs(settingsOnly));
+    CHECK(M::save_layout_document_outcome(path, settingsOnly) ==
+          M::LayoutSave::KeptSavedTabs);
+    CHECK_EQ(panes(*M::load_layout_document(path).document), "a,b");
+
+    // A rejected file isn't an invitation to put nothing there.
+    { std::ofstream(path) << "{ not json"; }
+    CHECK(M::save_layout_document_outcome(path, M::empty_layout_document()) ==
+          M::LayoutSave::KeptSavedTabs);
+    CHECK(M::load_layout_document(path).rejected);
+    CHECK_EQ(panes(*M::load_layout_document(backup).document), "a,b");
+    CHECK(M::save_layout_document(path, chats({"a", "b"})));
+
+    // Closing the last tab is the reader's instruction, though, and it
+    // sticks. The backup still holds what they closed, and another empty
+    // save afterwards can't take that copy down with it.
+    CHECK(M::save_layout_document(path, M::empty_layout_document(), true));
+    CHECK(!M::layout_has_tabs(*M::load_layout_document(path).document));
+    CHECK_EQ(panes(*M::load_layout_document(backup).document), "a,b");
+    CHECK(M::save_layout_document(path, M::empty_layout_document()));
+    CHECK_EQ(panes(*M::load_layout_document(backup).document), "a,b");
+
+    // Nothing on disk is not a loss to protect: a fresh install may save
+    // its empty home, and tabs opened later replace it normally.
+    std::filesystem::remove_all(dir);
+    CHECK(M::save_layout_document(path, M::empty_layout_document()));
+    CHECK(M::save_layout_document(path, chats({"c"})));
+    CHECK_EQ(panes(*M::load_layout_document(path).document), "c");
+    CHECK_EQ(panes(*M::load_layout_document(backup).document), "c");
+    std::filesystem::remove_all(dir);
+}
+
 static void test_migration_from_the_flat_model() {
     M::LegacyLayout legacy;
     legacy.openTabs = {"t1", "t2", "t3", "t4"};
@@ -522,6 +581,7 @@ int main() {
     test_windows_the_client_cannot_draw_yet();
     test_the_codec_keeps_what_it_does_not_know();
     test_a_rejected_file_keeps_its_backup();
+    test_an_empty_document_never_takes_the_tabs_or_the_backup();
     test_migration_from_the_flat_model();
     test_geometry_and_drops();
     test_split_sessions();

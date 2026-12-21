@@ -312,8 +312,10 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                 if (close) {
                     strip.clear_drag();
                     model::sync_layout_from_ui(strip, app);
-                    if (model::layout_close(app.layoutDocument, id))
+                    if (model::layout_close(app.layoutDocument, id)) {
+                        model::note_reader_close(app);
                         model::materialize_layout(strip, app);
+                    }
                     return;
                 }
             }

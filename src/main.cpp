@@ -2101,6 +2101,11 @@ static void persist_app_state(bool onlyIfChanged = false) {
                 window->info.frame->height = winH;
             }
         }
+        // Tabs again means the next empty document needs its own
+        // provenance, however this one came to be empty before them.
+        if (ecs::model::layout_has_tabs(
+                ecs::model::layout_document_for_save(app.layoutDocument)))
+            app.layoutEmptyIsReaders = false;
         if (onlyIfChanged) {
             // Everything this call would write, workspaces included:
             // a signature that left one out would keep that change off
@@ -2111,16 +2116,23 @@ static void persist_app_state(bool onlyIfChanged = false) {
                     .dump();
             signature += "|" + std::to_string(winW) + "x" + std::to_string(winH) +
                          "|" + app.pane().selectedId + "|" +
-                         Settings::get().get_workspaces_json();
+                         Settings::get().get_workspaces_json() +
+                         (app.layoutEmptyIsReaders ? "|reader-emptied" : "");
             if (signature == lastPersisted) return;
         }
-        if (ecs::model::save_layout_document(
+        const ecs::model::LayoutSave saved =
+            ecs::model::save_layout_document_outcome(
                 ecs::model::layout_document_path(Settings::get().get_settings_path()),
-                app.layoutDocument)) {
-            // Only a write that landed counts as persisted. Stamping
-            // the signature first would make a failed write look done
-            // and lose the layout until something else changed.
+                app.layoutDocument, app.layoutEmptyIsReaders);
+        if (saved != ecs::model::LayoutSave::Failed) {
+            // Only a settled state counts as persisted. Stamping the
+            // signature first would make a failed write look done and
+            // lose the layout until something else changed; stamping a
+            // kept one is right, because nothing about retrying it in
+            // three seconds would make the empty document worth saving.
             lastPersisted = std::move(signature);
+        }
+        if (saved == ecs::model::LayoutSave::Saved) {
             Settings::get().set_open_tabs({}, "", {});
             Settings::get().set_tab_layout("");
             Settings::get().set_split(false, app.splitRatio, "", "", 0);
