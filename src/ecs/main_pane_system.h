@@ -440,7 +440,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static void empty_state(UIContext<InputAction>& ctx, Entity& parent,
-                            EmptyGlyph glyph, const std::string& msg,
+                            EmptyGlyph glyph, const std::string& title,
+                            const std::string& detail, float paneW,
                             float paneH);
 
     // Content wrapper capped so the reading column stays comfortable but fills
@@ -825,7 +826,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void render_digest(UIContext<InputAction>& ctx, Entity& parent,
                        AppComponent& app, const std::string& title,
                        float paneW, float paneH, Pred pred,
-                       const std::string& emptyMsg = "Nothing here right now.") {
+                       const std::string& emptyTitle,
+                       const std::string& emptyDetail) {
         // Reused across frames so the collection costs no allocation once the
         // catalog has been seen at its largest. clear() keeps the capacity;
         // the old local vector malloc'd a pointer per matching session on
@@ -856,7 +858,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("digest_sync_note"));
 
         if (rows.empty()) {
-            empty_state(ctx, parent, view_glyph(app.view), emptyMsg, paneH - noteH);
+            empty_state(ctx, parent, view_glyph(app.view), emptyTitle, emptyDetail, paneW, paneH - noteH);
             return;
         }
 

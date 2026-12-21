@@ -82,7 +82,11 @@ inline void render_spaces_pane(UIContext<InputAction>& ctx, Entity& parent,
         return;
     }
     if (boards.spaces.empty()) {
-        note(ctx, wrap, 2, "No Spaces.", paneW, "spaces_empty");
+        empty_state(ctx, wrap, 2, paneW, paneH - kHeaderH, "folder_grid",
+                    "No Spaces yet",
+                    "Spaces group related conversations and the people working "
+                    "on them. When you join or create one, it will appear here.",
+                    "spaces_empty");
         return;
     }
     const float bodyW = std::max(40.0f, paneW - 2.0f * kPad);
@@ -244,7 +248,11 @@ inline void render_space_pane(UIContext<InputAction>& ctx, Entity& parent,
         app.open_space_settings(s.id);
     if (card->chats.empty()) {
         // Only an answered list says this, and reaching here means it answered.
-        note(ctx, wrap, 3, "No chats", paneW, "space_empty");
+        empty_state(ctx, wrap, 3, paneW, paneH - kHeaderH - 40.0f,
+                    "folder_grid", "No chats in this Space",
+                    "File a conversation into this Space from its right-click "
+                    "menu, and everyone here will find it in this list.",
+                    "space_empty");
         return;
     }
     const float bodyW = std::max(40.0f, paneW - 2.0f * kPad);
@@ -309,11 +317,15 @@ inline void render_nodes_pane(UIContext<InputAction>& ctx, Entity& parent,
             std::async(std::launch::async, [c] { return c->list_nodes(); });
     }
     if (boards.nodes.empty()) {
-        note(ctx, wrap, 3,
-             reading ? "Looking for your nodes\xe2\x80\xa6"
-                     : "No node is announcing, and no thread in the catalog "
-                       "holds one.",
-             paneW, "nodes_empty");
+        if (reading)
+            note(ctx, wrap, 3, "Looking for your nodes\xe2\x80\xa6", paneW,
+                 "nodes_empty");
+        else
+            empty_state(ctx, wrap, 3, paneW, paneH - kHeaderH - 40.0f, "node",
+                        "No nodes to show",
+                        "No machine is announcing itself, and no thread in the "
+                        "catalog holds one. Refresh after a node comes online.",
+                        "nodes_empty");
         return;
     }
 
@@ -441,13 +453,19 @@ inline void render_roster_pane(UIContext<InputAction>& ctx, Entity& parent,
         ctx, parent, 89, paneW, paneH, "Sub-agents",
         owner != nullptr ? owner->title : std::string(), "roster_pane");
     if (state.roster.total() == 0) {
-        note(ctx, wrap, 2,
-             app.subagentListState == LoadState::Loading
-                 ? "Loading sub-agents\xe2\x80\xa6"
-             : app.subagentListState == LoadState::Error
-                 ? "Couldn\xe2\x80\x99t load the sub-agent catalog."
-                 : "No sub-agents in the catalog for this conversation.",
-             paneW, "roster_empty");
+        if (app.subagentListState == LoadState::Loaded ||
+            app.subagentListState == LoadState::Idle)
+            empty_state(ctx, wrap, 2, paneW, paneH - kHeaderH, "layers",
+                        "No sub-agents yet",
+                        "This conversation hasn't spawned any lanes. When it "
+                        "does, their status and transcripts will collect here.",
+                        "roster_empty");
+        else
+            note(ctx, wrap, 2,
+                 app.subagentListState == LoadState::Loading
+                     ? "Loading sub-agents\xe2\x80\xa6"
+                     : "Couldn\xe2\x80\x99t load the sub-agent catalog.",
+                 paneW, "roster_empty");
         return;
     }
     struct Item {

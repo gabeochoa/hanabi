@@ -651,7 +651,10 @@ class SidebarBuckets {
             }
             case Grouping::Folder: {
                 if (noQuery && !o.onlyUngrouped)
-                    for (const auto& key : o.folderKeys) bucket(key);
+                    for (const auto& key : o.folderKeys)
+                        bucket(key).emptyNote =
+                            "Nothing in this folder yet. Drag a thread here or file it "
+                            "from its right-click menu.";
                 ListSection ungrouped{"ungrouped", "Ungrouped"};
                 for (const auto* s : rows) {
                     const std::string& key = section_of(*s, g);
@@ -737,6 +740,10 @@ class SidebarBuckets {
                     "while it keeps working.";
             } else if (shelf == "automations") {
                 s.emptyNote = "No threads an automation started.";
+            } else if (shelf == "pinned") {
+                s.emptyNote =
+                    "Nothing pinned yet. Pin a thread from its tab or its "
+                    "right-click menu and it will stay here.";
             }
             finish(s, o);
             return;
@@ -806,6 +813,13 @@ class SidebarBuckets {
             finish(s, o);
         }
         // Home with nothing in it still has something to say.
+        if (sections_.empty() && shelf == "custom" && noQuery) {
+            ListSection& s = add("custom", "");
+            s.headerless = true;
+            s.emptyNote =
+                "Nothing in this view yet. Threads that match its filters "
+                "will appear here.";
+        }
         if (sections_.empty() && shelf == "home" && noQuery) {
             ListSection& s = add("recent", "Recents");
             s.emptyNote = "No conversations yet. Start one with New Conversation "

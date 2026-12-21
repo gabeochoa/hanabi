@@ -325,12 +325,16 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
         case SmartView::Blocked:
             render_digest(ctx, content.ent(), *app, "Blocked on you",
                           r.width, contentH, ecs::model::in_blocked_view,
-                          "Nothing is waiting on you.");
+                          "Nothing is waiting on you",
+                          "Threads that need a decision, an approval, or an "
+                          "answer will collect here instead of hiding in Home.");
             break;
         case SmartView::Review:
             render_digest(ctx, content.ent(), *app, "Ready for review",
                           r.width, contentH, ecs::model::in_review_view,
-                          "No threads are ready for review yet.");
+                          "Nothing to review yet",
+                          "Finished work that wants your eyes before it lands "
+                          "will appear here when a lane hands it back.");
             break;
         case SmartView::Starred:
             // Where the pins live, when that is not simply "synced"
@@ -338,15 +342,17 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
             digestNote_ = app->pinSync.note().value_or(std::string());
             render_digest(ctx, content.ent(), *app, "Pinned", r.width,
                           contentH, ecs::model::in_starred_view,
-                          "No starred conversations. Star a thread to pin "
-                          "it here.");
+                          "No pinned conversations",
+                          "Pin a thread from its tab or its right-click menu "
+                          "and it will stay within reach here.");
             digestNote_.clear();
             break;
         case SmartView::Archived:
             render_digest(ctx, content.ent(), *app, "Archived", r.width,
                           contentH, ecs::model::in_archived_view,
-                          "No archived conversations. Sending a message to "
-                          "an archived thread unarchives it.");
+                          "Nothing archived",
+                          "Archived threads rest here, out of Home. Sending a "
+                          "message to one brings it back.");
             break;
     }
 
@@ -1099,67 +1105,15 @@ float MainPaneSystem::fetch_failure_banner(
 }
 
 void MainPaneSystem::empty_state(UIContext<InputAction>& ctx, Entity& parent,
-                        EmptyGlyph glyph, const std::string& msg,
+                        EmptyGlyph glyph, const std::string& title,
+                        const std::string& detail, float paneW,
                         float paneH) {
-    float colH = paneH - kPageHeaderH;
-    if (colH < 80.0f) colH = 80.0f;
-    auto col = div(ctx, mk(parent, 80),
-        ComponentConfig{}
-            .with_size(ComponentSize{percent(1.0f), pixels(colH)})
-            .with_flex_direction(FlexDirection::Column)
-            .with_flex_wrap(FlexWrap::NoWrap)
-            .with_align_items(AlignItems::Center)
-            .with_justify_content(JustifyContent::Center)
-            .with_transparent_bg()
-            .with_roundness(0.0f)
-            .with_debug_name("empty_state"));
-    // Soft circular glyph badge.
-    div(ctx, mk(col.ent(), 1),
-        ComponentConfig{}
-            .with_label(" ")
-            .with_size(ComponentSize{pixels(46), pixels(46)})
-            .with_custom_background(theme::chrome::raised())
-            .with_roundness(0.5f)
-            .with_margin(Margin{.bottom = pixels(14)})
-            .with_on_draw_fg([glyph](RectangleType r) {
-                const float cx = r.x + r.width * 0.5f;
-                const float cy = r.y + r.height * 0.5f;
-                const theme::Color c = theme::text_faint();
-                switch (glyph) {
-                    case EmptyGlyph::Check:
-                        afterhours::draw_line_ex({cx - 8, cy},
-                            {cx - 2, cy + 6}, 2.2f, c);
-                        afterhours::draw_line_ex({cx - 2, cy + 6},
-                            {cx + 9, cy - 6}, 2.2f, c);
-                        break;
-                    case EmptyGlyph::Star:
-                        hanabi::icons::draw_at("star", cx, cy, 18.0f,
-                                               theme::text_faint());
-                        break;
-                    case EmptyGlyph::Archive:
-                        afterhours::draw_rectangle_outline(
-                            {cx - 10, cy - 7, 20, 14}, c);
-                        afterhours::draw_line_ex({cx - 10, cy - 2},
-                            {cx + 10, cy - 2}, 1.6f, c);
-                        break;
-                    default:  // includes EmptyGlyph::Inbox / None
-                        afterhours::draw_rectangle_outline(
-                            {cx - 10, cy - 8, 20, 16}, c);
-                        break;
-                }
-            })
-            .with_debug_name("empty_glyph"));
-    div(ctx, mk(col.ent(), 2),
-        ComponentConfig{}
-            .with_label(msg)
-            .with_size(ComponentSize{pixels(360), pixels(40)})
-            .with_transparent_bg()
-            .with_custom_text_color(theme::empty_state_text())
-            .with_font_size(theme::type::CHROME_BODY)
-            .with_text_overflow(TextOverflow::Wrap)
-            .with_alignment(TextAlignment::Center)
-            .with_roundness(0.0f)
-            .with_debug_name("empty_msg"));
+    const char* icon = glyph == EmptyGlyph::Check    ? "check"
+                       : glyph == EmptyGlyph::Star   ? "star"
+                       : glyph == EmptyGlyph::Archive ? "archive"
+                                                       : "layers";
+    board_ui::empty_state(ctx, parent, 80, paneW, paneH - kPageHeaderH, icon,
+                          title, detail, "empty_state");
 }
 
 void MainPaneSystem::home_cards(UIContext<InputAction>& ctx, Entity& wrap,
@@ -1576,7 +1530,16 @@ void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
                        homeTargetY);
     }
 
-    if (!anyAttention) {
+    if (!anyAttention && recent.empty()) {
+        list_extent(260.0f);
+        if (board_ui::empty_state(
+                ctx, wrap, 800, cardW, 260.0f, "check",
+                "You're all caught up",
+                "Nothing needs you and there's no recent work to revisit. "
+                "Start a conversation when the next piece of work is ready.",
+                "home_empty", "New conversation"))
+            app.requestNewThread = true;
+    } else if (!anyAttention) {
         list_extent(2.0f + 30.0f + 6.0f);
         div(ctx, mk(wrap, 800),
             preset::EmptyStateText("You're all caught up.")

@@ -30,6 +30,7 @@
 #include "../ui/edged_field.h"
 #include "../ui/icons.h"
 #include "../ui/secondary_surface.h"
+#include "catalog_board_ui.h"
 #include "components.h"
 #include "search_hooks.h"
 #include "sidebar_buckets.h"
@@ -505,19 +506,15 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
     if (hits.empty()) {
         const bool partial = app.searchIndex.reading() &&
                              Settings::get().get_search_content();
-        div(ctx, mk(scroll.ent(), rowId++),
-            ComponentConfig{}
-                .with_label(partial ? "Nothing matches \xe2\x80\x9c" + st.draft +
-                                          "\xe2\x80\x9d in what has been read so far"
-                                    : "No results for \xe2\x80\x9c" + st.draft + "\xe2\x80\x9d")
-                .with_size(ComponentSize{pixels(colW), pixels(28)})
-                .with_margin(Margin{.top = pixels(16)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::CHROME_BODY)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_debug_name("search_panel_no_results"));
+        board_ui::empty_state(
+            ctx, scroll.ent(), rowId++, colW, 220.0f, "search",
+            partial ? "Nothing in what's been read so far"
+                    : "No results for \xe2\x80\x9c" + st.draft + "\xe2\x80\x9d",
+            partial ? "The message index is still reading. Give it a moment, "
+                      "and the results will fill in as it goes."
+                    : "Try fewer filters, a shorter phrase, or a word from the "
+                      "conversation itself rather than its title.",
+            "search_panel_no_results");
     }
 }
 

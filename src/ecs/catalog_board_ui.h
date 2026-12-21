@@ -122,6 +122,83 @@ inline void note(UIContext<InputAction>& ctx, Entity& parent, int id,
           theme::type::CHROME_BODY, dbg);
 }
 
+
+// A real empty state, shared by boards, digests and Home: what isn't
+// here, why it would be, and the one useful move when there is one.
+// The words size to the pane they got, so a narrow board wraps its
+// explanation instead of clipping a fixed 360pt sentence.
+inline bool empty_state(UIContext<InputAction>& ctx, Entity& parent, int id,
+                        float w, float h, const std::string& icon,
+                        const std::string& title, const std::string& detail,
+                        const std::string& dbg,
+                        const std::string& action = "") {
+    const float colW = std::clamp(w - 32.0f, 24.0f, 420.0f);
+    const float detailLines = std::max(
+        1.0f, std::ceil(theme::text_px(detail, theme::type::CHROME_BODY) /
+                          std::max(24.0f, colW)));
+    auto col = div(ctx, mk(parent, id),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(w), pixels(std::max(80.0f, h))})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_justify_content(JustifyContent::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name(dbg));
+    div(ctx, mk(col.ent(), 1),
+        ComponentConfig{}
+            .with_label(" ")
+            .with_size(ComponentSize{pixels(46), pixels(46)})
+            .with_custom_background(theme::chrome::raised())
+            .with_roundness(0.5f)
+            .with_margin(Margin{.bottom = pixels(14)})
+            .with_on_draw_fg([icon](RectangleType r) {
+                const float cx = r.x + r.width * 0.5f;
+                const float cy = r.y + r.height * 0.5f;
+                if (icon == "check") {
+                    const theme::Color c = theme::text_faint();
+                    afterhours::draw_line_ex({cx - 8, cy}, {cx - 2, cy + 6}, 2.2f, c);
+                    afterhours::draw_line_ex({cx - 2, cy + 6}, {cx + 9, cy - 6}, 2.2f, c);
+                } else {
+                    hanabi::icons::draw_at(icon, cx, cy, 18.0f, theme::text_faint());
+                }
+            })
+            .with_debug_name(dbg + "_glyph"));
+    div(ctx, mk(col.ent(), 2),
+        ComponentConfig{}
+            .with_label(title)
+            .with_size(ComponentSize{pixels(colW), pixels(24)})
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::HEADING)
+            .with_font_weight(theme::type::EMPHASIS)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_alignment(TextAlignment::Center)
+            .with_roundness(0.0f)
+            .with_debug_name(dbg + "_title"));
+    div(ctx, mk(col.ent(), 3),
+        ComponentConfig{}
+            .with_label(detail)
+            .with_size(ComponentSize{pixels(colW), pixels(18.0f * detailLines + 6.0f)})
+            .with_margin(Margin{.top = pixels(6)})
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_secondary())
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_text_overflow(TextOverflow::Wrap)
+            .with_alignment(TextAlignment::Center)
+            .with_roundness(0.0f)
+            .with_debug_name(dbg + "_detail"));
+    if (action.empty()) return false;
+    div(ctx, mk(col.ent(), 4),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(1), pixels(14)})
+            .with_transparent_bg()
+            .with_debug_name(dbg + "_action_gap"));
+    return text_button(ctx, col.ent(), 5, action,
+                       std::min(colW, 190.0f), dbg + "_action", true);
+}
+
 inline void section(UIContext<InputAction>& ctx, Entity& parent, int id,
                     const std::string& title, float w, const std::string& dbg) {
     std::string shown = title;

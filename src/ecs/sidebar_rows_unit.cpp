@@ -252,11 +252,14 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
     const int total = static_cast<int>(members.size());
     rowsMatched_ += total;
     if (members.empty()) {
-        if (!headerless) {
-            const bool collapsed = render_group_header(
-                ctx, parent, base, name, key, folderState,
-                theme::text_secondary(), app, q, panelW);
-            listContentY_ += kSbSectionH;
+        {
+            bool collapsed = false;
+            if (!headerless) {
+                collapsed = render_group_header(
+                    ctx, parent, base, name, key, folderState,
+                    theme::text_secondary(), app, q, panelW);
+                listContentY_ += kSbSectionH;
+            }
             if (!collapsed && section != nullptr && !section->emptyNote.empty()) {
                 div(ctx, mk(parent, base + 195),
                     ComponentConfig{}
@@ -936,6 +939,20 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
                 theme::text_secondary());
         }
         listContentY_ += 32.0f;
+        if (rows.empty()) {
+            div(ctx, mk(parent, base++),
+                ComponentConfig{}
+                    .with_label("Nothing matches this view yet.")
+                    .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(28)})
+                    .with_margin(Margin{.left = pixels(8)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Wrap)
+                    .with_debug_name("sb_view_section_empty_" + v.id));
+            listContentY_ += 28.0f;
+        }
         const std::string key = "view:" + v.id;
         const bool all = sectionPages_[key] > 1;
         const std::size_t cap = all ? rows.size() : std::min<std::size_t>(rows.size(), 8);

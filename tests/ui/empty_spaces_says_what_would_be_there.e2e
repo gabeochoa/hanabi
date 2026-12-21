@@ -1,0 +1,8 @@
+# Spaces with no Spaces used to say "No Spaces." in a faint line.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["hanabi:surface/spaces"],"active_tab":"hanabi:surface/spaces","theme":"dark"}
+# env: HANABI_MOCK_SPACES=0
+wait_frames 30
+assert_ui spaces_empty hidden=false
+expect_text "No Spaces yet"
+expect_text "Spaces group related conversations"
+expect_no_text "No Spaces."

@@ -1,0 +1,5 @@
+# A custom view whose filters match nothing used to leave the sidebar
+# blank under its shelf, as if the list had failed to load.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","session_grouping":"flat","selected_view":"v-none","saved_views":[{"id":"home","name":"Home","built_in":true},{"id":"v-none","name":"Zebra work","glyph":"sliders","scope":"catalog","attention":"any","query":"zzqqnomatch","built_in":false}]}
+wait_frames 30
+expect_text "Nothing in this view yet. Threads that match its filters will appear here."

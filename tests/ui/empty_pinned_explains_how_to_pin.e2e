@@ -1,0 +1,5 @@
+# The pinned shelf was the one special panel with no empty note.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_VIEW=pinned
+wait_frames 30
+expect_text "Nothing pinned yet. Pin a thread from its tab or its right-click menu and it will stay here."
