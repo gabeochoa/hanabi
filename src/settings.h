@@ -45,6 +45,28 @@ inline std::string normalize_font_weight(std::string_view value) {
     return "regular";
 }
 
+// A code family by key, or empty for a reader who never chose. The list is
+// the reference's, but only as keys: whether this Mac has Source Code Pro
+// is the font loader's question, and a choice carried from a Mac that had
+// it stays stored here rather than being rewritten to whatever loaded.
+inline std::string normalize_code_font(std::string_view value) {
+    if (value == "source_code_pro" || value == "fira_code" ||
+        value == "jetbrains_mono" || value == "menlo" || value == "monaco" ||
+        value == "mac_mono")
+        return std::string(value);
+    return "";
+}
+
+// A side's body weight. Light belongs here and not in the emphasis
+// preference above, because this names the face prose draws in rather than
+// how much heavier emphasis gets.
+inline std::string normalize_side_font_weight(std::string_view value) {
+    if (value == "light" || value == "medium" || value == "semibold" ||
+        value == "bold")
+        return std::string(value);
+    return "regular";
+}
+
 // What an Enter keypress MEANS, given the configured send key and whether Cmd
 // was held at the moment of the press. This is the whole of the decision, in
 // one pure function, deliberately away from the composer: the composer's
@@ -214,6 +236,20 @@ struct Settings {
     void set_user_font(const std::string& key);        // auto-persists
     const std::string& get_assistant_font() const;
     void set_assistant_font(const std::string& key);   // auto-persists
+    // Each side's body weight, light through bold. The family beside it may
+    // not carry the weight -- the loader's ladder answers that, and the
+    // choice stays stored for a family that does.
+    const std::string& get_side_font_weight(bool user) const;
+    void set_side_font_weight(bool user, const std::string& weight);
+    // The code face and its explicit size. Both empty/zero until a reader
+    // chooses: hanabi has no code-viewer setting to match, so unset means
+    // the bundled face at the 13 reference size, and saying that plainly
+    // beats inventing an automatic choice. The size is a ratio rather
+    // than a drawn size, which is why the loader resolves it.
+    const std::string& get_code_font() const;
+    void set_code_font(const std::string& key);        // auto-persists
+    int get_code_font_size() const;                    // 0 when unset
+    void set_code_font_size(int points);               // held to 10-20, 0 clears
 
     // Custom colours: which NAMED swatch the accent family and the find
     // highlight use ("default" = the palette's own colour). A key, not a hex
@@ -294,6 +330,11 @@ struct Settings {
     void set_text_scale(double scale);
     double get_side_text_scale(bool user) const;
     void set_side_text_scale(bool user, double scale);
+    // The same side size in the points a reader picks, 10-24 in 1pt steps.
+    // The stored value stays a scale, so an older Smaller/Larger choice
+    // reads as its nearest point size and doesn't move until it's stepped.
+    int get_side_text_points(bool user) const;
+    void set_side_text_points(bool user, int points);
     int get_line_spacing() const;
     void set_line_spacing(int percent);
     // The outline on the pane that has the keyboard, and how strongly it
@@ -891,6 +932,10 @@ struct Settings {
     std::string font_weight_ = "semibold";
     std::string user_font_;
     std::string assistant_font_;
+    std::string user_font_weight_ = "regular";
+    std::string assistant_font_weight_ = "regular";
+    std::string code_font_;
+    int code_font_size_ = 0;
     double user_text_scale_ = 1.0;
     double assistant_text_scale_ = 1.0;
     std::string accent_choice_ = "default";

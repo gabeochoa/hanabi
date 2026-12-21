@@ -299,16 +299,25 @@ static void setup_app_state() {
         auto& fontMgr =
             afterhours::EntityHelper::get_singleton_cmp_enforce<
                 afterhours::ui::FontManager>();
-        hanabi::fonts::apply(fontMgr, Settings::get().get_font_choice(),
-                             Settings::get().get_font_weight());
+        auto& settings = Settings::get();
+        hanabi::fonts::apply(fontMgr, settings.get_font_choice(),
+                             settings.get_font_weight());
+        hanabi::fonts::apply_code(fontMgr, settings.get_code_font(),
+                                  settings.get_code_font_size());
+        hanabi::fonts::side_face(true, settings.get_user_font(),
+                                 settings.get_side_font_weight(true));
+        hanabi::fonts::side_face(false, settings.get_assistant_font(),
+                                 settings.get_side_font_weight(false));
     }
 
     ui_imm::initUIContext(Settings::get().get_window_width(),
                           Settings::get().get_window_height());
 
     auto& styling = afterhours::ui::imm::UIStylingDefaults::get();
-    styling.set_default_font(afterhours::ui::UIComponent::DEFAULT_FONT,
-                             afterhours::ui::pixels(14.0f));
+    // apply() above put the library default on the ramp's 12pt body step, in
+    // the chosen face's own pixel height, and it restates that on every swap.
+    // The raw 14 that stood here drew 10.9pt, so a label that forgot its size
+    // landed off the ramp rather than on it.
     styling.set_scaling_mode(afterhours::ui::ScalingMode::Adaptive);
 
     // Supersampled capture (HANABI_UI_SCALE, see src/test_hooks.h). Unset is a

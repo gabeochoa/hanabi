@@ -2,6 +2,7 @@
 #include "ui/experiments.h"
 #include "ui/inbox_triage.h"
 #include "ui/settings_transfer.h"
+#include "ui/font_plan.h"
 #include "text_zoom.h"
 #include "line_spacing.h"
 #include "util/acknowledged.h"
@@ -136,6 +137,30 @@ bool Settings::load_save_file() {
             j.value("minimap_hidden_marks", minimap_hidden_marks_);
         user_font_ = j.value("user_font", user_font_);
         assistant_font_ = j.value("assistant_font", assistant_font_);
+        // Absent means unset here, not "keep whatever is in memory", so
+        // undoing an import to a file that predates these rows restores
+        // the defaults those rows would have shown.
+        user_font_weight_ = hanabi::normalize_side_font_weight(
+            j.contains("user_font_weight") && j["user_font_weight"].is_string()
+                ? j["user_font_weight"].get<std::string>()
+                : std::string());
+        assistant_font_weight_ = hanabi::normalize_side_font_weight(
+            j.contains("assistant_font_weight") &&
+                    j["assistant_font_weight"].is_string()
+                ? j["assistant_font_weight"].get<std::string>()
+                : std::string());
+        code_font_ = hanabi::normalize_code_font(
+            j.contains("code_font") && j["code_font"].is_string()
+                ? j["code_font"].get<std::string>()
+                : std::string());
+        {
+            const int stored = j.contains("code_font_size") &&
+                                       j["code_font_size"].is_number_integer()
+                                   ? j["code_font_size"].get<int>()
+                                   : 0;
+            code_font_size_ =
+                stored <= 0 ? 0 : hanabi::fonts::resolve_code_points(stored);
+        }
         // This file existed, so this install did too. Kinds it does not
         // name keep the on they always had here; only a reader with no file
         // at all gets the fresh-install default (settings.h).
@@ -548,6 +573,10 @@ void Settings::write_save_file() {
     j["minimap_hidden_marks"] = minimap_hidden_marks_;
     j["user_font"] = user_font_;
     j["assistant_font"] = assistant_font_;
+    j["user_font_weight"] = user_font_weight_;
+    j["assistant_font_weight"] = assistant_font_weight_;
+    j["code_font"] = code_font_;
+    j["code_font_size"] = code_font_size_;
     j["notifications_enabled"] = notifications_enabled_;
     j["run_chime"] = run_chime_;
     j["notify_subagents"] = notify_subagents_;
@@ -1107,6 +1136,13 @@ void Settings::set_side_text_scale(bool user, double scale) {
     if (auto_save_enabled) write_save_file();
 }
 
+int Settings::get_side_text_points(bool user) const {
+    return hanabi::fonts::side_points_from_scale(get_side_text_scale(user));
+}
+void Settings::set_side_text_points(bool user, int points) {
+    set_side_text_scale(user, hanabi::fonts::side_scale_from_points(points));
+}
+
 int Settings::get_line_spacing() const { return line_spacing_; }
 void Settings::set_line_spacing(int percent) {
     const int next = hanabi::line_spacing::clamp(percent);
@@ -1312,6 +1348,7 @@ const std::string& Settings::get_user_font() const { return user_font_; }
 void Settings::set_user_font(const std::string& key) {
     if (key == user_font_) return;
     user_font_ = key;
+    ++font_revision_;
     if (auto_save_enabled) write_save_file();
 }
 
@@ -1321,6 +1358,36 @@ const std::string& Settings::get_assistant_font() const {
 void Settings::set_assistant_font(const std::string& key) {
     if (key == assistant_font_) return;
     assistant_font_ = key;
+    ++font_revision_;
+    if (auto_save_enabled) write_save_file();
+}
+
+const std::string& Settings::get_side_font_weight(bool user) const {
+    return user ? user_font_weight_ : assistant_font_weight_;
+}
+void Settings::set_side_font_weight(bool user, const std::string& weight) {
+    std::string& slot = user ? user_font_weight_ : assistant_font_weight_;
+    const std::string normalized = hanabi::normalize_side_font_weight(weight);
+    if (normalized == slot) return;
+    slot = normalized;
+    ++font_revision_;
+    if (auto_save_enabled) write_save_file();
+}
+
+const std::string& Settings::get_code_font() const { return code_font_; }
+void Settings::set_code_font(const std::string& key) {
+    const std::string normalized = hanabi::normalize_code_font(key);
+    if (normalized == code_font_) return;
+    code_font_ = normalized;
+    ++font_revision_;
+    if (auto_save_enabled) write_save_file();
+}
+int Settings::get_code_font_size() const { return code_font_size_; }
+void Settings::set_code_font_size(int points) {
+    const int next = points <= 0 ? 0 : hanabi::fonts::resolve_code_points(points);
+    if (next == code_font_size_) return;
+    code_font_size_ = next;
+    ++font_revision_;
     if (auto_save_enabled) write_save_file();
 }
 

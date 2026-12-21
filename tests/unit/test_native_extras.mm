@@ -240,9 +240,18 @@ int main() {
     for (const auto& face : faces) {
         CHECK(face.family[0] != '\0');
         CHECK(face.weight[0] != '\0');
-        CHECK(face.path[0] == '/');
+        // A collection member or variable face may have no path that
+        // opens it alone; those faces come back as standalone bytes.
+        CHECK(face.from_data || face.path[0] == '/');
         CHECK(face.point_scale > 1.0f && face.point_scale < 2.0f);
-        CHECK(std::filesystem::is_regular_file(face.path));
+        CHECK(face.path[0] == '\0' || std::filesystem::is_regular_file(face.path));
+        if (face.from_data) {
+            unsigned char* data = nullptr;
+            int bytes = 0;
+            CHECK(native_font_data(face.family, face.weight, &data, &bytes));
+            CHECK(bytes > 0 && data != nullptr);
+            native_font_data_free(data);
+        }
         CHECK(keys.insert(std::string(face.family) + "/" + face.weight).second);
         if (std::strcmp(face.family, "system") == 0 &&
             std::strcmp(face.weight, "regular") == 0)

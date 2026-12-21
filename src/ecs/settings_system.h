@@ -401,6 +401,18 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     };
     static float form_body_px() { return 13.0f * theme::type::point_scale(); }
     static float form_section_px() { return 13.0f * theme::type::point_scale(); }
+    // A section heading's type, in one place. The sheets leave grouped-Form
+    // type to the lane, and this lane's choice is 13 semibold; three paths
+    // drew it separately and two of them had drifted to bold, so Keyboard's
+    // cards and Appearance's didn't wear the same heading.
+    static ComponentConfig section_heading(ComponentConfig cfg) {
+        return cfg.with_transparent_bg()
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(form_section_px())
+            .with_font_weight(afterhours::colors::FontWeight::SemiBold)
+            .with_alignment(TextAlignment::Left)
+            .with_roundness(0.0f);
+    }
     static theme::Color card_color() {
         return theme::over_opacity(theme::text_primary(), theme::panel_bg(), 0.055);
     }
@@ -640,6 +652,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     static bool row_available(std::string_view id) {
         if (row_is_extra(id)) return false;
         if (id == "font_weight") return available_font_weight_count() > 1;
+        // A machine with only the bundled code face has no code choice to
+        // offer, though its size still means something.
+        if (id == "code_font") return hanabi::fonts::code_families().size() > 1;
         return true;
     }
 
@@ -1029,7 +1044,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::HEADING)
-                .with_font_weight(afterhours::colors::FontWeight::Bold)
+                .with_font_weight(afterhours::colors::FontWeight::SemiBold)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("settings_pane_title"));
@@ -1053,18 +1068,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 openSection = section;
                 if (!section.empty()) {
                     auto heading = div(ctx, mk(p, cardId++),
-                        ComponentConfig{}
+                        section_heading(ComponentConfig{}
                             .with_label(section)
                             .with_size(ComponentSize{pixels(inner), pixels(kSectionTitleH)})
-                            .with_transparent_bg()
-                            .with_custom_text_color(theme::text_primary())
-                            .with_font_size(form_section_px())
-                            .with_font_weight(afterhours::colors::FontWeight::Bold)
-                            .with_alignment(TextAlignment::Left)
                             .with_margin(Margin{.top = pixels(FormMetrics::sectionTop),
                                                 .bottom = pixels(FormMetrics::sectionBottom),
                                                 .left = pixels(kCardPad)})
-                            .with_debug_name("settings_section_" + slug(section)));
+                            .with_debug_name("settings_section_" + slug(section))));
                     // A heading to a screen reader, as the reference's
                     // Section title is.
                     hanabi::a11y::set_name(heading.ent(), section,
@@ -1289,8 +1299,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name(std::string("settings_gap_badge_") + g->id));
             const float held = active_col_w_;
             active_col_w_ = inner - 20.0f;
-            formRuled_ = false;
-            help_line(ctx, row.ent(), 2, g->detail,
+            gap_line(ctx, row.ent(), 2, g->detail,
                       std::string("settings_gap_detail_") + g->id);
             active_col_w_ = held;
         }
@@ -1348,6 +1357,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "assistant_text_size") render_side_size_row(ctx, parent, app, false);
         else if (id == "assistant_font")
             render_assistant_font_row(ctx, parent, app);
+        else if (id == "user_font_weight") render_side_weight_row(ctx, parent, app, true);
+        else if (id == "assistant_font_weight") render_side_weight_row(ctx, parent, app, false);
+        else if (id == "code_font") render_code_font_row(ctx, parent, app);
+        else if (id == "code_font_size") render_code_size_row(ctx, parent, app);
         else if (id == "minimap_marks")
             render_minimap_marks_row(ctx, parent, app);
         else if (id == "accent") render_accent_row(ctx, parent, app);
@@ -1639,18 +1652,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const float inner = content_w() + FormMetrics::cardPad * 2.0f;
         if (!title.empty()) {
             auto heading = div(ctx, mk(parent, id),
-                ComponentConfig{}
+                section_heading(ComponentConfig{}
                     .with_label(title)
                     .with_size(ComponentSize{pixels(inner), pixels(FormMetrics::sectionTitleH)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_primary())
-                    .with_font_size(form_section_px())
-                    .with_font_weight(afterhours::colors::FontWeight::Bold)
-                    .with_alignment(TextAlignment::Left)
                     .with_margin(Margin{.top = pixels(FormMetrics::sectionTop),
                                         .bottom = pixels(FormMetrics::sectionBottom),
                                         .left = pixels(FormMetrics::cardPad)})
-                    .with_debug_name("settings_section_" + slug(title)));
+                    .with_debug_name("settings_section_" + slug(title))));
             hanabi::a11y::set_name(heading.ent(), title, hanabi::a11y::Role::Heading);
         }
         auto card = div(ctx, mk(parent, id + 1),
@@ -2335,7 +2343,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void group_label(UIContext<InputAction>& ctx, Entity& parent, int id,
                      const std::string& text, const std::string& dbg) {
         div(ctx, mk(parent, id),
-            ComponentConfig{}
+            section_heading(ComponentConfig{}
                 .with_label(text)
                 .with_size(ComponentSize{percent(1.0f), pixels(kLabelH)})
                 .with_margin(Margin{.top = pixels(kGroupGap),
@@ -2343,13 +2351,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 // Vertically center the label in its box so ascenders don't clip
                 // against the box/scroll top edge (esp. the first group).
                 .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_primary())
-                .with_font_size(form_section_px())
-                .with_font_weight(theme::type::EMPHASIS)
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name(dbg));
+                .with_debug_name(dbg)));
     }
 
     static std::vector<std::string> wrap_form_text(const std::string& text,
@@ -2379,11 +2381,29 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // its last glyph in an exact box.
     void help_line(UIContext<InputAction>& ctx, Entity& parent, int id,
                    const std::string& text, const std::string& dbg) {
+        muted_lines(ctx, parent, id, text, dbg, theme::type::MD,
+                    FormMetrics::helpLineH, 36.0f, 20.0f, true);
+    }
+
+    // A gap row's detail, outside the form: 10 muted on the face's own
+    // caption line, with no rule of its own. It used to go through the help
+    // row at 12, which made the explanation bigger than the 10pt name it
+    // belonged to and ruled it off from that name besides.
+    void gap_line(UIContext<InputAction>& ctx, Entity& parent, int id,
+                  const std::string& text, const std::string& dbg) {
+        muted_lines(ctx, parent, id, text, dbg, theme::type::XS, 13.0f, 0.0f,
+                    2.0f, false);
+    }
+
+    void muted_lines(UIContext<InputAction>& ctx, Entity& parent, int id,
+                     const std::string& text, const std::string& dbg, float px,
+                     float line_h, float floor_h, float padding, bool separator) {
         if (text.empty()) return;
-        const float px = theme::type::MD; const float w = content_w();
+        const float w = content_w();
         const auto lines = wrap_form_text(text, px, w - 12.0f);
-        const bool ruled = formRuled_; formRuled_ = true;
-        const float h = std::max(36.0f, FormMetrics::helpLineH * static_cast<float>(lines.size()) + 20.0f);
+        const bool ruled = separator && formRuled_;
+        if (separator) formRuled_ = true;
+        const float h = std::max(floor_h, line_h * static_cast<float>(lines.size()) + padding);
         auto block = div(ctx, mk(parent, id), ComponentConfig{}
                 .with_size(ComponentSize{pixels(w), pixels(h + (ruled ? 1.0f : 0.0f))})
                 .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
@@ -2397,8 +2417,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             ++k;
             div(ctx, mk(block.ent(), k), ComponentConfig{}
                     .with_label(ln)
-                    .with_size(ComponentSize{pixels(w), pixels(FormMetrics::helpLineH)})
-                    .with_margin(Margin{.top = pixels(k == 1 ? (h - FormMetrics::helpLineH * static_cast<float>(lines.size())) * 0.5f : 0.0f)})
+                    .with_size(ComponentSize{pixels(w), pixels(line_h)})
+                    .with_margin(Margin{.top = pixels(k == 1 ? (h - line_h * static_cast<float>(lines.size())) * 0.5f : 0.0f)})
                     .with_transparent_bg().with_custom_text_color(theme::text_secondary())
                     .with_font_size(px).with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f).with_debug_name(dbg + "_" + std::to_string(k)));
@@ -2621,8 +2641,18 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         auto& fontMgr =
             afterhours::EntityHelper::get_singleton_cmp_enforce<
                 afterhours::ui::FontManager>();
-        hanabi::fonts::apply(fontMgr, Settings::get().get_font_choice(),
-                             Settings::get().get_font_weight());
+        auto& settings = Settings::get();
+        hanabi::fonts::apply(fontMgr, settings.get_font_choice(),
+                             settings.get_font_weight());
+        hanabi::fonts::apply_code(fontMgr, settings.get_code_font(),
+                                  settings.get_code_font_size());
+        // Warm both side bases at the frame edge too. The transcript asks
+        // for them every frame, and a design's weights shouldn't load in
+        // the middle of laying out a bubble.
+        hanabi::fonts::side_face(true, settings.get_user_font(),
+                                 settings.get_side_font_weight(true));
+        hanabi::fonts::side_face(false, settings.get_assistant_font(),
+                                 settings.get_side_font_weight(false));
     }
 
     static std::uint64_t& disk_usage_cache() {
@@ -3477,16 +3507,24 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     static_cast<int>(memoryEp.first.get().id),
                     memoryEp.first.get().get<afterhours::text_input::HasTextAreaState>(),
                     m.draft, edit_actions::app_clipboard());
+            // The reader's code face, because this edits a file rather than
+            // a sentence. Its size goes through the code ratio like every
+            // other code request, and the pitch is that face's own line
+            // rather than a pinned 15 that only suited the bundled one.
+            const float code_points = theme::type_scale::code_size(
+                theme::type_scale::kCode, hanabi::fonts::code_resolved_points());
+            const float code_line = std::max(
+                13.0f, std::round(theme::type::mono_chrome_points(code_points)));
             auto memoryField = afterhours::ui::imm::text_area(
                 ctx, memoryEp, m.draft,
                 ComponentConfig{}
-                    .with_line_height(pixels(15.0f))
+                    .with_line_height(pixels(code_line))
                     .with_max_lines(400)
                     .with_submit_on_enter(false)
                     .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_primary())
-                    .with_font_size(theme::type::SM)
+                    .with_font("mono", theme::type::mono_chrome_points(code_points))
                     .with_alignment(TextAlignment::Left)
                     .with_disabled(m.doc->linked || m.doc->version.empty())
                     .with_debug_name("settings_memory_editor"));
@@ -4894,19 +4932,26 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                             : theme::mode() == theme::Mode::Light ? "Day" : "Night";
     }
 
+    // One side's size in points, 10-24 in 1pt steps. The stepper reads the
+    // stored scale as its nearest point size, so a reader coming from
+    // Smaller or Larger sees 12 or 15 and their prose doesn't move until
+    // they step it.
     void render_side_size_row(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app, bool user) {
         (void)app;
-        row_name(ctx, parent, user ? 772 : 774, user ? "Your messages size" : "Replies size",
-                 user ? "settings_user_text_size" : "settings_assistant_text_size");
-        const double scale = Settings::get().get_side_text_scale(user);
-        const int sel = scale < 0.95 ? 0 : scale > 1.05 ? 2 : 1;
-        real_segmented(ctx, parent, user ? 773 : 775, {"Smaller", "Same", "Larger"}, sel,
-                       user ? "settings_user_text_size" : "settings_assistant_text_size",
-                       [user](int i) {
-                           static constexpr double kScales[] = {0.9, 1.0, 1.15};
-                           Settings::get().set_side_text_scale(user, kScales[i]);
-                       });
+        const std::string dbg =
+            user ? "settings_user_text_size" : "settings_assistant_text_size";
+        row_name(ctx, parent, user ? 772 : 774,
+                 user ? "Your messages size" : "Replies size", dbg);
+        const int points = Settings::get().get_side_text_points(user);
+        real_stepper(ctx, parent, user ? 773 : 775,
+                     std::to_string(points) + "pt",
+                     points > static_cast<int>(theme::type_scale::kSideMinPoints),
+                     points < static_cast<int>(theme::type_scale::kSideMaxPoints), dbg,
+                     [user](int dir) {
+                         auto& s = Settings::get();
+                         s.set_side_text_points(user, s.get_side_text_points(user) + dir);
+                     });
     }
 
     void render_user_font_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -4917,6 +4962,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                              Settings::get().get_user_font(),
                              [](const std::string& k) {
                                  Settings::get().set_user_font(k);
+                                 queue_font_apply();
                              });
     }
 
@@ -4928,32 +4974,120 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                              Settings::get().get_assistant_font(),
                              [](const std::string& k) {
                                  Settings::get().set_assistant_font(k);
+                                 queue_font_apply();
                              });
     }
 
-    // One side's message typeface. "App font" is the absence of a choice, not
-    // a family of its own, so a reader who never touches this keeps whatever
-    // the app font becomes.
+    // One side's message typeface: the app families, then this Mac's serif,
+    // rounded and monospaced designs. "App font" is the absence of a choice,
+    // not a family of its own, so a reader who never touches this keeps
+    // whatever the app font becomes. A stored family this Mac doesn't have
+    // selects "App font" too, because that's what will actually draw.
     template <typename Apply>
     void render_side_font_row(UIContext<InputAction>& ctx, Entity& parent,
                               int id, const std::string& title,
                               const std::string& dbg,
                               const std::string& current, Apply apply) {
         row_name(ctx, parent, id, title, dbg);
-        const auto& families = hanabi::fonts::families();
         std::vector<std::string> labels{"App font"};
         std::vector<std::string> keys{std::string{}};
-        for (const auto& choice : families) {
+        std::vector<std::string> suffixes{"0"};
+        int sel = 0;
+        for (const auto& choice : hanabi::fonts::side_families()) {
+            if (choice.key == current) sel = static_cast<int>(keys.size());
             labels.push_back(choice.label);
             keys.push_back(choice.key);
+            // The app families keep the positional names they always had;
+            // a design is named for itself, because how many of them a Mac
+            // loaded shouldn't change what a script clicks.
+            suffixes.push_back(keys.size() <= hanabi::fonts::families().size() + 1
+                                   ? std::to_string(keys.size() - 1)
+                                   : choice.key);
         }
-        int sel = 0;
-        for (size_t i = 0; i < keys.size(); ++i)
-            if (keys[i] == current) sel = static_cast<int>(i);
         real_segmented(ctx, parent, id + 1, labels, sel, dbg,
                        [keys, apply](int i) {
                            apply(keys[static_cast<size_t>(i)]);
-                       });
+                       },
+                       suffixes);
+    }
+
+    // A side's body weight. It names the face prose draws in, so light
+    // belongs here even though it isn't an emphasis; headings and bold runs
+    // keep their own weights, and a family without the chosen weight falls
+    // down the loader's ladder rather than the row hiding the choice.
+    void render_side_weight_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app, bool user) {
+        (void)app;
+        const std::string dbg =
+            user ? "settings_user_font_weight" : "settings_assistant_font_weight";
+        row_name(ctx, parent, user ? 786 : 788,
+                 user ? "Your messages weight" : "Replies weight", dbg);
+        std::vector<std::string> labels, keys;
+        int sel = 0;
+        for (const auto& choice : hanabi::fonts::side_weights()) {
+            if (choice.key == Settings::get().get_side_font_weight(user))
+                sel = static_cast<int>(keys.size());
+            labels.push_back(choice.label);
+            keys.push_back(choice.key);
+        }
+        real_segmented(ctx, parent, user ? 787 : 789, labels, sel, dbg,
+                       [keys, user](int i) {
+                           Settings::get().set_side_font_weight(
+                               user, keys[static_cast<size_t>(i)]);
+                           queue_font_apply();
+                       },
+                       keys);
+    }
+
+    // Code, from the families this Mac really loaded. There's no code viewer
+    // to match here, so an unset choice selects JetBrains Mono itself: the
+    // installed copy with its weights, or the bundled regular where that's
+    // all the machine has. A separate bundled segment would name the same
+    // effective face twice.
+    void render_code_font_row(UIContext<InputAction>& ctx, Entity& parent,
+                              AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 790, "Code font", "settings_code_font");
+        std::vector<std::string> labels;
+        std::vector<std::string> keys;
+        std::vector<std::string> suffixes;
+        const std::string chosen = hanabi::fonts::effective_code_family(
+            Settings::get().get_code_font());
+        int sel = 0;
+        for (const auto& choice : hanabi::fonts::code_families()) {
+            if (choice.key == chosen)
+                sel = static_cast<int>(keys.size());
+            labels.push_back(choice.label);
+            keys.push_back(choice.key);
+            suffixes.push_back(choice.key);
+        }
+        real_segmented(ctx, parent, 791, labels, sel, "settings_code_font",
+                       [keys](int i) {
+                           Settings::get().set_code_font(keys[static_cast<size_t>(i)]);
+                           queue_font_apply();
+                       },
+                       suffixes);
+    }
+
+    // The code size as the reference states it: 13 is the ratio, so this
+    // number scales every code request rather than being one. The readout
+    // shows the resolved value, which is 13 until a reader steps it.
+    void render_code_size_row(UIContext<InputAction>& ctx, Entity& parent,
+                              AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 792, "Code size", "settings_code_font_size");
+        const int points =
+            hanabi::fonts::resolve_code_points(Settings::get().get_code_font_size());
+        real_stepper(ctx, parent, 793, std::to_string(points) + "pt",
+                     points > static_cast<int>(theme::type_scale::kCodeExplicitMin),
+                     points < static_cast<int>(theme::type_scale::kCodeExplicitMax),
+                     "settings_code_font_size", [](int dir) {
+                         auto& s = Settings::get();
+                         s.set_code_font_size(
+                             hanabi::fonts::resolve_code_points(s.get_code_font_size()) +
+                             dir);
+                         queue_font_apply();
+                     });
     }
 
     // Which mark kinds the rail draws. Each is its own switch because hiding

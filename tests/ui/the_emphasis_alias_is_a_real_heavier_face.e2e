@@ -14,8 +14,8 @@ expect_font_face regular regular real
 expect_font_face semibold semibold real
 expect_font_face medium medium real
 expect_font_face bold bold real
-# Light has no face anywhere hanabi looks: it is regular, and says so.
-expect_font_face light regular fallback
+# Light is a real file now, not regular under another name.
+expect_font_face light light real
 
 # Emphasis OFF is a stored choice: every alias is regular and NOT a fallback.
 click_ui sb_settings

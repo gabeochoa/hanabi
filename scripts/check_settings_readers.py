@@ -39,6 +39,7 @@ EXEMPT = {
     "get_global_enabled": "read through get_global_requests (main.cpp)",
     "get_global_shortcut": "read through get_global_requests (main.cpp)",
     "get_shortcuts": "read through get_shortcut / validate",
+    "get_side_text_points": "the sheet's points view of the scale the transcript reads",
     # Where an export lands is chosen and used inside the export row itself.
     "get_export_dir": "the export row is both chooser and consumer",
     # Sidebar state that predates this gate and is read through its own model.
