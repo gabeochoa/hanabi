@@ -19,12 +19,12 @@ wait_frames 16
 # discriminates -- the tool-fold chip does. A disclosure toggle never
 # leaves for width; below the full rung it sheds its words and stays a glyph.
 #
-# FULL: the glyph in the right meta cluster, the worded fold chip beside it.
+# FULL: the paperclip in the right meta cluster, the layers glyph beside it.
 # Dock actions are 24x24 -- that is the reference's dock standard, not a
 # shrink below its 24 hit floor. The 26 standing is only for rows beside a
 # 26 model pill, and a conversation dock has no pill.
 assert_ui composer_attach w=24 h=24
-expect_text "Tools: Folded"
+expect_a11y "Tools: Folded"
 
 # NARROW: the same 24x24 dock action, and the tool-fold chip is a glyph
 # that's still there and still inside the dock.
@@ -34,13 +34,12 @@ assert_ui composer_attach w=24 h=24
 assert_ui composer_fold hidden=false w=24 h=24
 expect_ui_rel composer_fold inside composer_bar
 expect_ui_rel composer_send inside composer_bar
-expect_no_text "Tools: Folded"
 
 # And back up again. A ladder that only ever falls is half a rule.
 resize 1100 620
 wait_frames 24
 assert_ui composer_attach w=24 h=24
-expect_text "Tools: Folded"
+expect_a11y "Tools: Folded"
 
 # THE OUTBOX SAYS SO. The first send of the process is refused and the prompt
 # is held; the composer now has a slot for saying that rather than retrying in

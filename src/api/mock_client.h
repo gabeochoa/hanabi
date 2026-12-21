@@ -3431,7 +3431,7 @@ class MockClient : public Client {
         "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_STRESS_ARCHIVED_COUNT", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
         "HANABI_BRAKES_DEMO",      "HANABI_PLAN_DEMO",
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
-        "HANABI_MODEL_DEMO",       "HANABI_COMPACT_DEMO",
+        "HANABI_MODEL_DEMO",       "HANABI_COMPACT_DEMO", "HANABI_COMPOSER_DEMO",
         "HANABI_ARTIFACT_DEMO",    "HANABI_MOCK_ARTIFACT_FAIL_ONCE",
         "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
         "HANABI_ELEMENTS_DEMO", "HANABI_ELEMENTS_KINDS", "HANABI_ELEMENTS_CHART", "HANABI_ELEMENTS_TREE",
@@ -4259,6 +4259,42 @@ class MockClient : public Client {
                 ask && *ask) {
                 s.pending_asks =
                     mock_pending_asks(std::string_view(ask), s.summary.id);
+            }
+            // HANABI_COMPOSER_DEMO: every chip the bottom row can draw, on
+            // one thread. The hand-written catalog spreads them over three
+            // conversations, which is why no capture could show the row
+            // the reference screenshots show -- nodes, a long model with
+            // its effort, skills, files and a plan competing for one line.
+            // The plan and the token count keep their own knobs.
+            if (std::getenv("HANABI_COMPOSER_DEMO") != nullptr) {
+                s.attached_nodes = {"devvm-aspen", "boulder-mac"};
+                s.summary.attached_nodes = s.attached_nodes;
+                s.model.requested = "gpt-5.6-sol";
+                s.model.serving = "gpt-5.6-sol";
+                s.model.requested_effort = "high";
+                s.model.model_pinned = true;
+                for (const char* skill : {"presto-query", "meta-cli"}) {
+                    Message m = event_row(EventKind::Skill, skill, skill,
+                                          mins_ago(30));
+                    m.id = std::string("composer-skill-") + skill;
+                    s.messages.push_back(std::move(m));
+                }
+                for (int i = 0; i < 12; ++i) {
+                    Message t;
+                    t.id = "composer-edit-" + std::to_string(i);
+                    t.role = Role::Tool;
+                    t.kind = EventKind::ToolCall;
+                    t.subtitle = "edit";
+                    t.text = "src/billing/file_" + std::to_string(i) + ".ts";
+                    t.tool_status = "completed";
+                    t.tool_input =
+                        nlohmann::json{{"file_path", t.text},
+                                       {"old_string", "  return delta;\n"},
+                                       {"new_string", "  return share;\n"}}
+                            .dump();
+                    t.created_at = mins_ago(20 - i);
+                    s.messages.push_back(std::move(t));
+                }
             }
             // The wider accounting hello.state.tokens would carry for t2 (spec
             // 081): lifetime totals, cache split, last call, last compaction,

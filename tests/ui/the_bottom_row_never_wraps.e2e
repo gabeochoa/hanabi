@@ -1,0 +1,59 @@
+# The composer's bottom row is one row at every width.
+#
+# Wide, it says everything: nodes, the model with its effort, the context
+# bar and its figure, skills, files and the plan, then paperclip, layers
+# and the circular Send. Narrow, the same chips compact to counts and
+# glyphs. What it doesn't do any more is stack -- a long notice used to
+# shed every noun and then grow the dock by two rows, because the sentence
+# was priced into the toolbar. Notices stand on the shelf above the field
+# now, so this script makes one appear at the narrow width and holds the
+# toolbar at 38 through it.
+# settings: {"window_width":1420,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","chip_subagents":false}
+# env: HANABI_COMPOSER_DEMO=1 HANABI_PLAN_DEMO=1 HANABI_CONTEXT_USAGE=387000,stale HANABI_CONTEXT_BUDGET_TOKENS=786000 HANABI_WIN_W=1420 HANABI_WIN_H=760
+
+require_thread t2
+wait_frames 20
+assert_ui composer_toolbar h=38
+expect_children_inside composer_meta
+expect_text "2 nodes"
+expect_text "GPT-5.6 Sol (high)"
+expect_text "387k / 786k tokens"
+expect_text "2 skills"
+expect_text "12 files"
+expect_text "2 of 5"
+assert_ui composer_meter hidden=false
+assert_ui composer_attach hidden=false
+assert_ui composer_fold hidden=false
+assert_ui composer_send w=24 h=24 hidden=false
+expect_ui_rel composer_send inside composer_bar
+
+# Narrow: counts and glyphs, still one row, still inside the pane.
+resize 700 700
+wait_frames 24
+assert_ui composer_toolbar h=38
+expect_children_inside composer_meta
+expect_ui_rel composer_send inside composer_bar
+expect_ui_rel composer_attach inside composer_bar
+expect_no_text "2 nodes"
+expect_no_text "2 skills"
+expect_no_text "12 files"
+
+# Escape's sentence goes on the shelf. The dock grows by the sentence,
+# the toolbar doesn't move, and Send stays where it was.
+click_ui composer_reply_input
+type "a draft worth protecting"
+wait_frames 6
+key ESCAPE
+wait_frames 16
+assert_ui composer_toolbar h=38
+expect_children_inside composer_meta
+expect_ui_rel composer_send inside composer_bar
+assert_ui composer_status hidden=false
+expect_ui_rel composer_status inside composer_bar
+
+# And the narrowest pane the window can reach still holds its actions.
+resize 340 620
+wait_frames 24
+assert_ui composer_toolbar h=38
+expect_ui_rel composer_attach inside composer_bar
+expect_ui_rel composer_send inside composer_bar

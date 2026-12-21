@@ -11,5 +11,5 @@ require_thread rfold
 
 expect_text "182 cache/evict.rs"
 expect_text "lru_drops_the_oldest_entry_first"
-# The chip says which mode is in force, so the state is legible, not implicit.
-expect_text "Tools: Expanded"
+# The layers glyph names which mode is in force, so the state isn't implicit.
+expect_a11y "Tools: Expanded"

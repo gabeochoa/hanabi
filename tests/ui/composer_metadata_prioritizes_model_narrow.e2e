@@ -12,4 +12,3 @@ expect_no_ui composer_effort
 expect_text "Opus 5"
 assert_ui composer_fold hidden=false
 expect_ui_rel composer_fold inside composer_bar
-expect_no_text "Tools: Folded"
