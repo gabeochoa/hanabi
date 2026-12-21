@@ -9,7 +9,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = "src/ecs/main_pane_system.h"
+# The header and every unit defining part of the class, for the same reason
+# check_sidebar_scan.py reads its units: the catalog accesses moved with the
+# methods, and a header-only read would call that a cleanup.
+TARGETS = ("src/ecs/main_pane_system.h", "src/ecs/main_pane_unit.cpp",
+           "src/ecs/main_pane_popover_unit.cpp",
+           "src/ecs/main_pane_composer_unit.cpp",
+           "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp")
+TARGET = ", ".join(TARGETS)
 COMPONENTS = "src/ecs/components.h"
 # render_composer: the @ picker's one catalog read, memoised on the draft and
 # sessionCatalogRevision (ui/thread_mention.h) -- not a per-frame walk.
@@ -17,7 +24,7 @@ ACCESS_BASELINE = {"render_digest": 1, "render_home": 2, "render_composer": 1}
 WALK_BASELINE = {"render_digest": 1}
 
 SIGNATURE = re.compile(
-    r"^    (?:[A-Za-z_][\w:<>,*& ]*?[ *&])?([A-Za-z_]\w*)\(", re.M
+    r"^(?:    )?(?:[A-Za-z_][\w:<>,*& ]*?[ *&])?(?:\w+::)?([A-Za-z_]\w*)\(", re.M
 )
 CATALOG_ACCESS = re.compile(
     r"\b(?P<receiver>[A-Za-z_]\w*)\s*(?:\.|->)\s*sessions\b"
@@ -251,7 +258,7 @@ def compare_census(kind: str, seen: dict[str, int], baseline: dict[str, int]) ->
 
 
 def main() -> int:
-    text = (ROOT / TARGET).read_text()
+    text = "\n".join((ROOT / t).read_text() for t in TARGETS)
     code = blank_comments_and_literals(text)
     functions = function_spans(code)
     accesses, walks = catalog_census(text, code, functions)

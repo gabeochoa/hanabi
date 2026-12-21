@@ -4,6 +4,7 @@
 // Part of SettingsSystem, whose declarations and small helpers stay in
 // settings_system.h.
 #include "system_prelude.h"
+#include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
 #include "settings_system.h"
 

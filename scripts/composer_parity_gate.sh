@@ -36,12 +36,12 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # One allowed site per line: "<path>|<reason>". A site with no reason is a
 # failure even when the path is right -- "why is this allowed" has to survive
 # the person who added it.
-COMPOSER_FIELDS="src/ecs/main_pane_system.h|the one composer; every New Thread entry point reaches this field
-src/ecs/settings_system.h|Settings > Memory's file editor: edits a memory file, sends nothing, starts nothing
+COMPOSER_FIELDS="src/ecs/main_pane_composer_unit.cpp|the one composer; every New Thread entry point reaches this field
+src/ecs/settings_rows_unit.cpp|Settings > Memory's file editor: edits a memory file, sends nothing, starts nothing
 src/ecs/bug_report_system.h|Help > Report a Bug's text: files a Knots issue, sends nothing to an agent"
 
 STAGE_CALLERS="src/ecs/attachment_intake_system.h|the one intake: picker, paste and drop all drain here
-src/ecs/main_pane_system.h|HANABI_ATTACH_DEMO, a screenshot hook that stages a fixture and never runs unset
+src/ecs/main_pane_composer_unit.cpp|HANABI_ATTACH_DEMO, a screenshot hook that stages a fixture and never runs unset
 src/main.cpp|HANABI_MEMLADDER, the memory-ladder diagnostic
 src/api/ask_file.h|an agent's file QUESTION (not the composer): stages the picked file for the resolve's inline answer"
 
@@ -50,7 +50,8 @@ src/api/ask_file.h|an agent's file QUESTION (not the composer): stages the picke
 # three callers. The raw member write `requestKickoff =` is allowed ONLY
 # inside that setter, in components.h.
 KICKOFF_SETTERS="src/ecs/components.h|AppComponent::request_kickoff, the one setter
-src/ecs/main_pane_system.h|the composer's own submit and its slash router
+src/ecs/main_pane_composer_unit.cpp|the composer's own submit
+src/ecs/main_pane_unit.cpp|its slash router, in the frame that routes an early send
 src/ecs/e2e_commands.h|the scripted-UI harness, which drives the same submit
 src/main.cpp|HANABI_KICKOFF_DEMO, a screenshot hook"
 
@@ -62,7 +63,7 @@ NEW_THREAD_SERVICERS="src/ecs/new_thread.h|the one place that decides what New T
 # shut: the rule has to ASK about attachments, and the one call site has to
 # hand them over.
 ESCAPE_MODEL="src/ecs/composer_escape.h|the escape rule asks whether files are staged, not only whether text is"
-ESCAPE_CALLERS="src/ecs/main_pane_system.h|the one composer builds the one escape input"
+ESCAPE_CALLERS="src/ecs/main_pane_composer_unit.cpp|the one composer builds the one escape input"
 
 fail_count=0
 note() { printf '  %s\n' "$*"; }
@@ -142,13 +143,16 @@ scan() {
 plant_tree() {
     local dir="$1"
     mkdir -p "$dir/src/ecs"
-    cat > "$dir/src/ecs/main_pane_system.h" <<'EOF'
+    cat > "$dir/src/ecs/main_pane_composer_unit.cpp" <<'EOF'
 auto inputRes = afterhours::ui::imm::text_area(ctx, mk(row, 1), draft);
 auto staged = api::attachments::stage(a);
 app.request_kickoff(std::move(message));
 escapeIn.attachments.push_back(staged.name);
 EOF
-    cat > "$dir/src/ecs/settings_system.h" <<'EOF'
+    cat > "$dir/src/ecs/main_pane_unit.cpp" <<'EOF'
+app.request_kickoff(std::move(submitted.message));
+EOF
+    cat > "$dir/src/ecs/settings_rows_unit.cpp" <<'EOF'
 afterhours::ui::imm::text_area(ctx, mk(box.ent(), 1), m.draft, cfg);
 EOF
     cat > "$dir/src/ecs/bug_report_system.h" <<'EOF'
@@ -220,7 +224,7 @@ selftest() {
             5) echo 'if (!in.text.empty()) return ComposerEscapeStep::Armed;' \
                    > "$tmp/plant/src/ecs/composer_escape.h" ;;
             6) echo 'app.requestKickoff = std::move(m);' \
-                   > "$tmp/plant/src/ecs/main_pane_system.h" ;;
+                   > "$tmp/plant/src/ecs/main_pane_composer_unit.cpp" ;;
         esac
         plants=$((plants + 1))
         fail_count=0

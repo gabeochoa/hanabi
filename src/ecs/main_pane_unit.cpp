@@ -8,6 +8,7 @@
 // inside it. The declarations and small helpers stayed in the header; the
 // large render methods moved out, grouped by what they draw.
 #include "system_prelude.h"
+#include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
 
 #include "main_pane_system.h"

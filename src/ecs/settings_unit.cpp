@@ -5,6 +5,7 @@
 // only decides which of them compile together, and hands main.cpp a system
 // it can register without reading a line of them. See system_units.h.
 #include "system_prelude.h"
+#include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
 
 #include "settings_system.h"

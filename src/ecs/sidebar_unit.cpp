@@ -3,6 +3,7 @@
 // class defined whole in its header was the second-slowest compile in the
 // build, and any edit to a row rebuilt the menus with it.
 #include "system_prelude.h"
+#include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
 
 #include "sidebar_system.h"

@@ -5,6 +5,7 @@
 // can't balance the two units; it does keep a menu edit from rebuilding
 // that function.
 #include "system_prelude.h"
+#include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
 #include "tab_bar_system.h"
 

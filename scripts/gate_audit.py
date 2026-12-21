@@ -52,6 +52,12 @@ SBB = "src/ecs/sidebar_buckets.h"
 HB = "src/ecs/home_buckets.h"
 COMP = "src/ecs/components.h"
 MP = "src/ecs/main_pane_system.h"
+# The main pane's large methods live in units now, a level of indentation
+# out from where they sat in the header, so their anchors name the unit.
+MPU = "src/ecs/main_pane_unit.cpp"
+MPC = "src/ecs/main_pane_composer_unit.cpp"
+MPT = "src/ecs/main_pane_text_unit.cpp"
+SBR = "src/ecs/sidebar_rows_unit.cpp"
 WR = "src/ecs/widget_retire_system.h"
 TH = "src/ui/theme.h"
 FC = "src/ui/field_chrome.h"
@@ -126,15 +132,15 @@ DEFECTS = {
                   '        if (false && valid_ && revision_ == catalogRevision) {')]),
     "home.raw_rescan": dict(
         gate="home-source", build="none",
-        patches=[(MP, '        homeBuckets_.update(app.sessionCatalogRevision, app.sessions);',
-                  '        homeBuckets_.update(app.sessionCatalogRevision, app.sessions);\n'
-                  '        for (const auto& session : app.sessions)\n'
-                  '            if (session.id.empty()) homeMatched_ += 0;')]),
+        patches=[(MPU, '    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);',
+                  '    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);\n'
+                  '    for (const auto& session : app.sessions)\n'
+                  '        if (session.id.empty()) homeMatched_ += 0;')]),
     "home.inline_mutation": dict(
         gate="home-source", build="none",
-        patches=[(MP, '        homeBuckets_.update(app.sessionCatalogRevision, app.sessions);',
-                  '        homeBuckets_.update(app.sessionCatalogRevision, app.sessions);\n'
-                  '        app.replace_sessions(app.sessions);')]),
+        patches=[(MPU, '    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);',
+                  '    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);\n'
+                  '    app.replace_sessions(app.sessions);')]),
     "home.helper_alias_walk": dict(
         gate="home-source", build="none",
         patches=[(MP, '    // ---------------- Home digest ------------------------------------------',
@@ -143,9 +149,9 @@ DEFECTS = {
                   '        for (const auto& session : catalog) (void)session;\n'
                   '    }\n\n'
                   '    // ---------------- Home digest ------------------------------------------'),
-                 (MP, '        homeBuckets_.update(app.sessionCatalogRevision, app.sessions);',
-                  '        homeBuckets_.update(app.sessionCatalogRevision, app.sessions);\n'
-                  '        audit_home_catalog_helper(app);')]),
+                 (MPU, '    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);',
+                  '    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);\n'
+                  '    audit_home_catalog_helper(app);')]),
     "home.alias_new_mutator": dict(
         gate="home-source", build="none",
         patches=[(COMP, '    void replace_sessions(std::vector<api::SessionSummary> replacement) {',
@@ -154,10 +160,10 @@ DEFECTS = {
                   '        mark_session_catalog_changed();\n'
                   '    }\n\n'
                   '    void replace_sessions(std::vector<api::SessionSummary> replacement) {'),
-                 (MP, '        homeBuckets_.update(app.sessionCatalogRevision, app.sessions);',
-                  '        homeBuckets_.update(app.sessionCatalogRevision, app.sessions);\n'
-                  '        auto& owner = app;\n'
-                  '        owner.audit_touch_catalog();')]),
+                 (MPU, '    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);',
+                  '    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);\n'
+                  '    auto& owner = app;\n'
+                  '    owner.audit_touch_catalog();')]),
     "home.unversioned_mutator": dict(
         gate="home-source", build="none",
         patches=[(COMP, '    void replace_sessions(std::vector<api::SessionSummary> replacement) {',
@@ -167,24 +173,24 @@ DEFECTS = {
                   '    void replace_sessions(std::vector<api::SessionSummary> replacement) {')]),
     "digest.home_window": dict(
         gate="digest-gate", build="app",
-        patches=[(MP, """        const digest::CardWindow win = digest::section_window(""",
-                  """        digest::CardWindow win = digest::section_window(""")
-                 ,(MP, """        const int base = homeMatched_;""",
-                  """        win.first = 0;
-        win.last = static_cast<int>(n);
-        win.above = 0.0f;
-        win.below = 0.0f;
-        const int base = homeMatched_;""")]),
+        patches=[(MPU, """    const digest::CardWindow win = digest::section_window(""",
+                  """    digest::CardWindow win = digest::section_window(""")
+                 ,(MPU, """    const int base = homeMatched_;""",
+                  """    win.first = 0;
+    win.last = static_cast<int>(n);
+    win.above = 0.0f;
+    win.below = 0.0f;
+    const int base = homeMatched_;""")]),
     "alloc.home_window": dict(
         gate="alloc-gate", build="app",
-        patches=[(MP, """        const digest::CardWindow win = digest::section_window(
-            static_cast<int>(n),
-            [this](int k) { return pitches_[static_cast<size_t>(k)]; }, viewH,
-            offsetY, targetY, sectionY);""",
-                  """        const digest::CardWindow win = digest::card_window(
-            static_cast<int>(n),
-            [this](int k) { return pitches_[static_cast<size_t>(k)]; }, 0.0f,
-            0.0f, 0.0f);""")]),
+        patches=[(MPU, """    const digest::CardWindow win = digest::section_window(
+        static_cast<int>(n),
+        [this](int k) { return pitches_[static_cast<size_t>(k)]; }, viewH,
+        offsetY, targetY, sectionY);""",
+                  """    const digest::CardWindow win = digest::card_window(
+        static_cast<int>(n),
+        [this](int k) { return pitches_[static_cast<size_t>(k)]; }, 0.0f,
+        0.0f, 0.0f);""")]),
     # The case-insensitive substring scan put back the way it was spelled
     # everywhere before contains_lower: build a lowercased copy of the
     # HAYSTACK, then find() in it. One malloc per candidate per frame, which
@@ -303,8 +309,8 @@ DEFECTS = {
                   "        rowsRendered_ = win.last - win.first;")]),
     "scroll.blocks": dict(
         gate="scroll-gate", build="app",
-        patches=[(SB, "            const int rowId = base + 1 + (++i);",
-                  "            const int rowId = base + 1 + idx;")]),
+        patches=[(SBR, "        const int rowId = base + 1 + (++i);",
+                  "        const int rowId = base + 1 + idx;")]),
     # ---- retire_gate ----------------------------------------------------
     "retire.stale": dict(gate="retire-gate", build="app", env={"HANABI_RETIRE": "0"}),
     # ---- composer_chrome_gate -------------------------------------------
@@ -313,7 +319,7 @@ DEFECTS = {
     # point of the gate: nothing else in the suite can see either of them.
     "chrome.fill": dict(
         gate="chrome-gate", build="app",
-        patches=[(MP, "        hanabi::ui::field_chrome::clear_forced_fill(composerFieldId);\n",
+        patches=[(MPC, "    hanabi::ui::field_chrome::clear_forced_fill(composerFieldId);\n",
                   "")]),
     "chrome.focus_edge": dict(
         gate="chrome-gate", build="app",
@@ -329,8 +335,8 @@ DEFECTS = {
                   "    if (const float* hit = (const float*)nullptr) {")]),
     "text.memo_bound": dict(
         gate="text", build="app",
-        patches=[(MP, "        constexpr std::size_t kLineCountEntries = 512;",
-                  "        constexpr std::size_t kLineCountEntries = 4096;")]),
+        patches=[(MPT, "    constexpr std::size_t kLineCountEntries = 512;",
+                  "    constexpr std::size_t kLineCountEntries = 4096;")]),
     # ---- perf_transcript_slope ------------------------------------------
     "transcript.render_cache": dict(
         gate="slope", build="app",

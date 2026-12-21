@@ -91,6 +91,16 @@ def added_lines(root=ROOT, base_ref="origin/main"):
     require_work_tree(root)
     ref = merge_base(root, base_ref)
     diff = git(["diff", "-U0", ref, "--"], root)
+    # A line the diff also removes, whitespace aside, was moved rather than
+    # written: splitting a class out of its header reindents thousands of
+    # lines into new files, and the prose in them predates the branch in
+    # exactly the way this gate already excuses. Each removed line excuses
+    # one added copy, so duplicating a moved line still counts.
+    from collections import Counter
+
+    removed = Counter(
+        line[1:].strip() for line in diff.splitlines()
+        if line.startswith("-") and not line.startswith("---"))
     path = None
     for line in diff.splitlines():
         if line.startswith("+++ b/"):
@@ -99,6 +109,10 @@ def added_lines(root=ROOT, base_ref="origin/main"):
             path = None
         elif line.startswith("+") and not line.startswith("+++"):
             if path is not None:
+                key = line[1:].strip()
+                if removed[key]:
+                    removed[key] -= 1
+                    continue
                 yield path, 0, line[1:]
     untracked = git(["ls-files", "--others", "--exclude-standard", "-z"], root)
     for rel in untracked.split("\0"):

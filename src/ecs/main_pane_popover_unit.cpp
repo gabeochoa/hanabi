@@ -8,6 +8,7 @@
 // they draw. Small helpers deliberately didn't move, because they're called
 // per line and per row and the optimizer should still see through them.
 #include "system_prelude.h"
+#include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
 #include "main_pane_system.h"
 

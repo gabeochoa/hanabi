@@ -6,6 +6,7 @@
 // second-slowest unit in the build; its large render methods are in three
 // units now, grouped by what they draw.
 #include "system_prelude.h"
+#include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
 #include "sidebar_system.h"
 

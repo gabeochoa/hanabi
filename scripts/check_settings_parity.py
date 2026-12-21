@@ -245,8 +245,13 @@ EXTRAS = {"global_chords", "command_chords", "inbox_triage"}
 
 
 def dispatched_rows():
-    sheet = open(os.path.join(ROOT, "src/ecs/settings_system.h"),
-                 encoding="utf-8").read()
+    # The sheet's header plus the units defining its large methods: the row
+    # dispatch moved with render_row, and reading the header alone would
+    # report every row as undrawn.
+    sheet = "".join(
+        open(os.path.join(ROOT, name), encoding="utf-8").read()
+        for name in ("src/ecs/settings_system.h", "src/ecs/settings_unit.cpp",
+                     "src/ecs/settings_rows_unit.cpp"))
     return set(re.findall(r'id == "([a-z_0-9]+)"', sheet)) | EXTRAS
 
 
