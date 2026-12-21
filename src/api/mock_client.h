@@ -2420,7 +2420,7 @@ class MockClient : public Client {
         const json d = vars.contains("data") ? vars["data"] : json::object();
         if (const char* deny = std::getenv("HANABI_MOCK_SPACE_DENY"); deny != nullptr && *deny == '1')
             return refuse("Only admins of this Space can change it (permission denied)");
-        const std::string space = d.value("space_id", std::string());
+        const std::string space = d.value("space_id", d.value("role_space_id", std::string()));
         spaces::Space* s = nullptr;
         for (auto& x : m.list)
             if (x.id == space) s = &x;
@@ -2464,7 +2464,7 @@ class MockClient : public Client {
             return R::success(json{{"space", {{"id", space}}}});
         }
         if (f == "set_space_membership") {
-            const std::string person_id = d.value("member", std::string());
+            const std::string person_id = d.value("role_member_id", std::string());
             const std::string role = d.value("role", std::string());
             for (auto& x : roster)
                 if (x.person_id == person_id) x.role = role;

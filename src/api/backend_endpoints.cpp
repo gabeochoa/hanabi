@@ -126,6 +126,10 @@ journal::AuthConfig BackendEndpoint::auth_config() const {
           std::pair{&error_code_header, &cfg.error_code_header},
           std::pair{&mint_path, &cfg.mint_path}})
         if (!value->empty()) *field = *value;
+    cfg.wire_names = wire_names;
+    cfg.wire_queries = wire_queries;
+    cfg.link_preview_urls = link_preview_urls;
+    if (!file_image_path.empty()) cfg.file_image_path = file_image_path;
     journal::resolve_web_origin(cfg, web_origin, web_verifier);
     return cfg;
 }
@@ -276,7 +280,8 @@ BackendSettings parse_backend_settings(const std::string& text,
         "proxy_port", "validity_secs", "web_origin", "web_verifier",
         "credential_kind", "credential_header", "auth_cookie",
         "csrf_header", "app_id_header", "app_id_state_header",
-        "error_code_header", "mint_path"};
+        "error_code_header", "mint_path", "wire_names", "wire_queries",
+        "link_preview_urls", "file_image_path"};
     static const std::set<std::string> kHttp = {"base_url", "token"};
 
     std::set<std::string> seen;
@@ -326,12 +331,31 @@ BackendSettings parse_backend_settings(const std::string& text,
             return fail(bad);
         if (e.name.size() > 80)
             return fail(at + ".\"name\" is longer than 80 characters");
-        e.type = "journal";
+        e.type.clear();
         if (const std::string bad = string_field("type", e.type, false);
             !bad.empty())
             return fail(bad);
-        if (e.type != "journal" && e.type != "http")
-            return fail(at + ".\"type\" must be \"journal\" or \"http\"");
+        // Older files used other spellings for the same two transports.
+        // The fields settle it without keeping those names in the program:
+        // a host with the journal credential fields is a journal endpoint,
+        // and a base URL is HTTP. A recognized type still wins, so a
+        // genuinely mixed row gets the wrong-type key refusal below.
+        if (e.type != "journal" && e.type != "http") {
+            const bool journal_shape = row.contains("host") &&
+                                       row.contains("mint_host") &&
+                                       row.contains("verifier");
+            const bool http_shape = row.contains("base_url");
+            if (journal_shape && !http_shape)
+                e.type = "journal";
+            else if (http_shape && !journal_shape)
+                e.type = "http";
+            else
+                return fail(at +
+                            " doesn't describe a usable endpoint; set "
+                            "\"type\" to \"journal\" with \"host\", "
+                            "\"mint_host\" and \"verifier\", or to "
+                            "\"http\" with \"base_url\"");
+        }
         if (const std::string bad =
                 string_field("web_base_url", e.web_base_url, false);
             !bad.empty())
@@ -426,6 +450,33 @@ BackendSettings parse_backend_settings(const std::string& text,
                 return fail(at + ".\"mint_path\" must be an absolute path "
                                  "carrying {verifier} and {validity}, or empty "
                                  "for the default");
+            for (const auto& [key, dst] :
+                 {std::pair{"wire_names", &e.wire_names},
+                  std::pair{"wire_queries", &e.wire_queries},
+                  std::pair{"link_preview_urls", &e.link_preview_urls}}) {
+                if (!row.contains(key)) continue;
+                if (!row.at(key).is_object())
+                    return fail(at + ".\"" + key +
+                                "\" must be an object of Hanabi's name to "
+                                "your server's spelling");
+                for (const auto& [name, value] : row.at(key).items()) {
+                    if (name.empty() || name.size() > 128 || !value.is_string() ||
+                        value.get<std::string>().empty() ||
+                        value.get<std::string>().size() > 8192)
+                        return fail(at + ".\"" + key +
+                                    "\" has an entry that isn't a name and a "
+                                    "non-empty string");
+                    (*dst)[name] = value.get<std::string>();
+                }
+            }
+            if (const std::string bad =
+                    string_field("file_image_path", e.file_image_path, false);
+                !bad.empty())
+                return fail(bad);
+            if (!e.file_image_path.empty() &&
+                (e.file_image_path.front() != '/' || has_space(e.file_image_path)))
+                return fail(at + ".\"file_image_path\" must be an absolute "
+                                 "path on the web companion, or empty");
         }
         out.endpoints.push_back(std::move(e));
     }
@@ -516,6 +567,8 @@ std::optional<BackendEndpoint> environment_endpoint(const Config& cfg) {
         e.app_id_state_header = auth.app_id_state_header;
         e.error_code_header = auth.error_code_header;
         e.mint_path = auth.mint_path;
+        e.wire_names = auth.wire_names; e.wire_queries = auth.wire_queries;
+        e.link_preview_urls = auth.link_preview_urls; e.file_image_path = auth.file_image_path;
         e.web_base_url = cfg.web_base_url;
         return e;
     }

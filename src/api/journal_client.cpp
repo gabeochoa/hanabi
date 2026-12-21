@@ -14,6 +14,7 @@
 #include "element_rows.h"
 #include "tool_kinds.h"
 #include "wire_envelope.h"
+#include "wire_names.h"
 #include "wire_vocabulary.h"
 #include "wake_detail.h"
 #include "live_socket_policy.h"
@@ -148,6 +149,7 @@ struct FrameQueue {
     std::vector<std::string> connection_capabilities;
     bool connection_hello_seen = false;
     std::string app_id_state;
+    wire_names::Map names;  // the endpoint vocabulary, set at dial time
 
     // One deliverable message off the queue, with the lock held. The
     // connection hello is recorded and skipped, and a `detached` on the
@@ -165,6 +167,9 @@ struct FrameQueue {
         }
         while (next_ < frames.size()) {
             wire_envelope::Envelope env = wire_envelope::read(frames[next_++]);
+            if (env.msg.is_object() && !names.empty())
+                env.msg = wire_names::translate(
+                    env.msg, wire_names::reversed(names), false);
             switch (env.kind) {
                 case wire_envelope::Kind::ConnectionHello:
                     connection_capabilities = std::move(env.capabilities);
@@ -254,6 +259,7 @@ void fq_close_cb(void* user, const char* reason) {
 ws_conn* open_chat_socket(const journal::AuthConfig& cfg,
                           const std::string& url,
                           const std::shared_ptr<FrameQueue>& q) {
+    q->names = cfg.wire_names;
     const std::string agent = journal::user_agent();
     const char* keys[] = {"User-Agent"};
     const char* values[] = {agent.c_str()};
@@ -791,13 +797,24 @@ Result<InboxStateWrite> JournalClient::post_inbox_patch(const std::string& sessi
     return Result<InboxStateWrite>::success(std::move(out));
 }
 
-bool JournalClient::memory_post(const std::string& body, const char* field,
+bool JournalClient::memory_post(const std::string& generic_body, const char* generic_field,
                                    nlohmann::json* out, std::string* error) {
     if (!supports_memory()) {
         *error = "Agent memory is not reachable from this journal server.";
         return false;
     }
     const auto& cfg = web_auth_.config();
+    // The one GraphQL door, so the one place a deployment's spellings
+    // are applied: document, variables and root field on the way out,
+    // and the answer's keys back to Hanabi's names on the way in.
+    const std::string body =
+        wire_names::graphql_body(generic_body, cfg.wire_names, cfg.wire_queries);
+    std::string field_name;
+    const char* field = generic_field;
+    if (generic_field != nullptr) {
+        const auto it = cfg.wire_names.find(generic_field);
+        if (it != cfg.wire_names.end()) { field_name = it->second; field = field_name.c_str(); }
+    }
     std::string auth_error;
     const auto token = web_auth_.get(&auth_error);
     if (token.empty()) {
@@ -844,8 +861,11 @@ bool JournalClient::memory_post(const std::string& body, const char* field,
         *error = "memory HTTP " + std::to_string(res->status);
         return false;
     }
-    if (field == nullptr) return memory::unwrap_data(res->body, out, error);
-    return memory::unwrap(res->body, field, out, error);
+    const bool ok = field == nullptr ? memory::unwrap_data(res->body, out, error)
+                                     : memory::unwrap(res->body, field, out, error);
+    if (ok && !cfg.wire_names.empty())
+        *out = wire_names::translate(*out, wire_names::reversed(cfg.wire_names), false);
+    return ok;
 }
 
 Result<nlohmann::json> JournalClient::graphql(const std::string& body) {
@@ -879,7 +899,7 @@ Result<std::string> JournalClient::fetch_person_photo(const std::string& person_
         const auto age = std::filesystem::file_time_type::clock::now() - t;
         if (age >= std::chrono::seconds(0) && age < std::chrono::hours(24)) return R::success(file.string());
     }
-    auto person = graphql_field(sm::photo_body(person_id), "user_for_id");
+    auto person = graphql_field(sm::photo_body(person_id), "person");
     if (!person.ok) return R::failure(person.error);
     const std::string uri = sm::parse_photo_uri(person.value);
     if (uri.empty()) return R::failure("no picture");
@@ -942,7 +962,21 @@ Result<std::optional<link_preview::Card>> JournalClient::fetch_link_preview(
     }
     nlohmann::json v;
     std::string error;
-    if (!memory_post(lp::request_body(r), "link_preview", &v, &error))
+    std::string body = lp::request_body(r);
+    // A preview service that asks for an address instead of a kind and id
+    // gets one from the endpoint's template, where {id} is the reference.
+    if (const auto it = web_auth_.config().link_preview_urls.find(lp::kind_name(r.kind));
+        it != web_auth_.config().link_preview_urls.end()) {
+        std::string url = it->second;
+        const std::string number = r.id.size()>1 ? r.id.substr(1) : r.id;
+        for (const auto& [mark,value] : {std::pair{"{id}",r.id},std::pair{"{number}",number}})
+          for (size_t p = url.find(mark); p != std::string::npos; p = url.find(mark, p))
+            url.replace(p, std::string(mark).size(), value);
+        json root = json::parse(body);
+        root["variables"] = json{{"params", json{{"url", url}}.dump()}}.dump();
+        body = root.dump();
+    }
+    if (!memory_post(body, "link_preview", &v, &error))
         return R::failure(error);
     if (ttl) *ttl = lp::ttl_seconds(v, lp::kFallbackTtl);
     return R::success(lp::decode(v, r));
@@ -4810,10 +4844,10 @@ Result<Client::WebReply> JournalClient::web_call(const std::string& method,
 }
 
 Result<Client::WebReply> JournalClient::fetch_web_image(const std::string& path) {
-    if (path.rfind("/api/attachments/view",0)!=0 && path.rfind("/api/tracker-file-image",0)!=0)
-        return Result<WebReply>::failure("not a first-party picture route");
     if (!supports_inbox_state()) return Result<WebReply>::failure("the web app is not addressable");
     const auto& cfg = web_auth_.config();
+    if (path.rfind("/api/attachments/view",0)!=0 && path.rfind(cfg.file_image_path,0)!=0)
+        return Result<WebReply>::failure("not a first-party picture route");
     std::string auth_error; const auto token = web_auth_.get(&auth_error);
     if (token.empty()) return Result<WebReply>::failure(auth_error);
     httplib::Client client(("http://" + cfg.host).c_str());

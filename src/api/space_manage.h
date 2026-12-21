@@ -300,9 +300,10 @@ inline Request remove_member(const std::string& space, const std::string& person
     return {detail::with(kRemoveMemberDoc, {{"space_id", space}, {"member", person_id}}),
             "remove_space_member"};
 }
-// Every membership write uses the same space_id / member spelling.
+// The role write names its inputs distinctly, because deployments don't
+// all spell this one the way the other membership writes go.
 inline Request set_role(const std::string& space, const std::string& person_id, bool admin) {
-    return {detail::with(kRoleDoc, {{"space_id", space}, {"member", person_id}, {"role", admin ? "ADMIN" : "MEMBER"}}),
+    return {detail::with(kRoleDoc, {{"role_space_id", space}, {"role_member_id", person_id}, {"role", admin ? "ADMIN" : "MEMBER"}}),
             "set_space_membership"};
 }
 inline Request archive(const std::string& space) {

@@ -9,6 +9,7 @@
 // reader pastes into a bug report.
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -48,6 +49,10 @@ struct BackendEndpoint {
     std::string app_id_state_header;
     std::string error_code_header;
     std::string mint_path;
+    std::map<std::string, std::string> wire_names;
+    std::map<std::string, std::string> wire_queries;
+    std::map<std::string, std::string> link_preview_urls;
+    std::string file_image_path;
 
     // HTTP fields, in Config's own vocabulary.
     std::string base_url;

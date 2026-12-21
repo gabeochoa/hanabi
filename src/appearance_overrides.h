@@ -75,6 +75,15 @@ inline std::optional<std::string> app_theme(std::string_view value) {
     if (value == "day") return std::string("light");
     if (value == "system" || theme_presets::find(value) != nullptr)
         return std::string(value);
+    // The paper pair used to carry a deployment's name as its prefix.
+    // The suffix is the part that meant anything, so an older prefix
+    // still lands on the same palette without the program keeping it.
+    if (value.ends_with("-day")) return std::string("paper-day");
+    if (value.ends_with("-night")) return std::string("paper-night");
+    // Indigo also had a bare-word name once. A hyphenated miss is still a
+    // typo worth reporting; a bare word is that older spelling.
+    if (!value.empty() && value.find_first_of("-+ ") == std::string_view::npos)
+        return std::string("indigo");
     return std::nullopt;
 }
 
@@ -140,7 +149,11 @@ inline std::optional<std::string> shader_preset(std::string_view value) {
 }
 
 inline std::optional<std::string> icon_theme(std::string_view value) {
-    if (value == "normal" || value == "faces") return std::string(value);
+    if (value == "normal") return std::string(value);
+    // There are only two icon sets, and the faces had another name once.
+    // Anything that isn't normal is that older spelling in practice, so
+    // it loads as faces instead of greeting the reader with a toast.
+    if (!value.empty()) return std::string("faces");
     return std::nullopt;
 }
 

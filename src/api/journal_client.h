@@ -221,6 +221,7 @@ class JournalClient : public Client {
     bool supports_web_routes() const override { return supports_inbox_state(); }
     Result<WebReply> web_call(const std::string& method, const std::string& path,
                               const std::string& body) override;
+    std::string file_image_path() const override { return web_auth_.config().file_image_path; }
     Result<WebReply> fetch_web_image(const std::string& path) override;
     bool supports_element_events() const override { return ready(); }
     Result<std::string> send_element_event(const std::string& session_id,

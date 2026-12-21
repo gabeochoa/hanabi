@@ -33,21 +33,21 @@ ROWS = [
     # A multi-question form pages one question at a time: page one's
     # primary button is Next (it advances, so it is enabled with nothing
     # answered), not a disabled Submit.
-    ("55_ask_card_dark.png", 631, 661, 320, 1040,
+    ("55_ask_card_dark.png", 614, 644, 320, 1040,
      [("Next", False), ("Decline", False)]),
-    ("56_ask_card_light.png", 631, 661, 320, 1040,
+    ("56_ask_card_light.png", 614, 644, 320, 1040,
      [("Next", False), ("Decline", False)]),
-    ("59_ask_approval_dark.png", 631, 661, 320, 1040,
+    ("59_ask_approval_dark.png", 614, 644, 320, 1040,
      [("Approve", False), ("Deny", False)]),
-    ("61_ask_long_approval_dark.png", 631, 661, 320, 1040,
+    ("61_ask_long_approval_dark.png", 614, 644, 320, 1040,
      [("Approve", False), ("Deny", False)]),
-    ("63_ask_unanswerable_backend_dark.png", 631, 661, 320, 1040,
+    ("63_ask_unanswerable_backend_dark.png", 614, 644, 320, 1040,
      [("Approve", True), ("Deny", True)]),
-    ("57_ask_card_narrow_dark.png", 491, 521, 250, 740,
+    ("57_ask_card_narrow_dark.png", 474, 504, 290, 740,
      [("Next", False), ("Decline", False)]),
-    ("65_ask_two_questions_narrow_dark.png", 491, 521, 250, 470,
+    ("65_ask_two_questions_narrow_dark.png", 474, 504, 250, 470,
      [("Next", False), ("Next ask", False), ("Decline", False)]),
-    ("66_ask_two_questions_tiny_dark.png", 491, 521, 190, 325,
+    ("66_ask_two_questions_tiny_dark.png", 474, 504, 235, 325,
      [("Next", False), ("Next ask", False), ("Skip", False)]),
 ]
 
@@ -55,17 +55,17 @@ ROWS = [
 # their note band runs 314..1066; the narrow captures are under the floor
 # and did not move.
 NOTE_ROWS = [
-    ("55_ask_card_dark.png", 599, 617, 314, 1066, 1),
-    ("56_ask_card_light.png", 599, 617, 314, 1066, 1),
-    ("57_ask_card_narrow_dark.png", 459, 477, 254, 726, 1),
-    ("58_ask_card_split_dark.png", 581, 617, 314, 654, 2),
-    ("60_ask_full_form_narrow_dark.png", 459, 477, 254, 726, 1),
-    ("62_ask_with_attachment_narrow_dark.png", 399, 417, 254, 726, 1),
-    ("63_ask_unanswerable_backend_dark.png", 599, 617, 314, 1066, 1),
-    ("64_ask_wrapped_options_narrow_dark.png", 423, 477, 254, 453, 3),
-    ("65_ask_two_questions_narrow_dark.png", 423, 477, 254, 453, 3),
-    ("66_ask_two_questions_tiny_dark.png", 387, 477, 204, 306, 5),
-    ("69_ask_too_short_approval_dark.png", 140, 158, 314, 1066, 1),
+    ("55_ask_card_dark.png", 589, 607, 304, 1056, 1),
+    ("56_ask_card_light.png", 589, 607, 304, 1056, 1),
+    ("57_ask_card_narrow_dark.png", 449, 467, 244, 716, 1),
+    ("58_ask_card_split_dark.png", 571, 610, 240, 620, 2),
+    ("60_ask_full_form_narrow_dark.png", 449, 467, 244, 716, 1),
+    ("62_ask_with_attachment_narrow_dark.png", 389, 407, 244, 716, 1),
+    ("63_ask_unanswerable_backend_dark.png", 589, 607, 304, 1056, 1),
+    ("64_ask_wrapped_options_narrow_dark.png", 413, 467, 244, 443, 3),
+    ("65_ask_two_questions_narrow_dark.png", 413, 467, 244, 443, 3),
+    ("66_ask_two_questions_tiny_dark.png", 377, 467, 235, 290, 5),
+    ("69_ask_too_short_approval_dark.png", 130, 148, 304, 1056, 1),
 ]
 
 
@@ -103,28 +103,28 @@ BODY_LABELS = [
     # q2's "Pick any" is on page two, which no baseline opens. The tab row
     # above the question moves every band down.
     ("55_ask_card_dark.png", [
-        ("Pick one", 978, 1042, 444, 464),
-        ("Other", 328, 520, 552, 569)]),
+        ("Pick one", 978, 1042, 434, 454),
+        ("Other", 328, 520, 542, 559)]),
     ("56_ask_card_light.png", [
-        ("Pick one", 978, 1042, 444, 464),
-        ("Other", 328, 520, 552, 569)]),
+        ("Pick one", 978, 1042, 434, 454),
+        ("Other", 328, 520, 542, 559)]),
     ("57_ask_card_narrow_dark.png", [
-        ("Pick one", 652, 716, 304, 324),
-        ("Other", 254, 446, 412, 429)]),
-    ("58_ask_card_split_dark.png", [
-        ("Pick one", 580, 644, 426, 446),
-        ("Other", 314, 500, 534, 551)]),
-    ("60_ask_full_form_narrow_dark.png", [
         ("Pick one", 652, 716, 294, 314),
-        ("Other", 254, 446, 445, 462)]),
+        ("Other", 254, 446, 402, 419)]),
+    ("58_ask_card_split_dark.png", [
+        ("Pick one", 580, 644, 416, 436),
+        ("Other", 314, 500, 524, 541)]),
+    ("60_ask_full_form_narrow_dark.png", [
+        ("Pick one", 652, 716, 284, 304),
+        ("Other", 254, 446, 435, 452)]),
     ("62_ask_with_attachment_narrow_dark.png", [
-        ("Pick one", 652, 716, 294, 314)]),
+        ("Pick one", 652, 716, 284, 304)]),
     ("64_ask_wrapped_options_narrow_dark.png", [
-        ("Pick one", 379, 443, 294, 314)]),
+        ("Pick one", 379, 443, 284, 304)]),
     ("65_ask_two_questions_narrow_dark.png", [
-        ("Pick one", 379, 443, 294, 314)]),
+        ("Pick one", 379, 443, 284, 304)]),
     ("66_ask_two_questions_tiny_dark.png", [
-        ("Pick one", 195, 259, 364, 384)]),
+        ("Pick one", 195, 259, 354, 374)]),
 ]
 
 # What those labels actually measured, on these very baselines, when they were

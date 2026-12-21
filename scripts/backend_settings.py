@@ -85,15 +85,28 @@ def validate(path):
         at = f"endpoints[{i}]"
         if not isinstance(row, dict):
             return None, f"{at} must be an object"
-        kind = row.get("type", "journal")
+        kind = row.get("type", "")
         if kind not in ("journal", "http"):
-            return None, f'{at}."type" must be "journal" or "http"'
+            # Same rule as the app: older spellings settle by shape, and
+            # no old name needs to live here to recognize the fields.
+            journal_shape = {"host", "mint_host", "verifier"} <= set(row)
+            http_shape = "base_url" in row
+            if journal_shape and not http_shape:
+                kind = "journal"
+            elif http_shape and not journal_shape:
+                kind = "http"
+            else:
+                return None, (f'{at} doesn\'t describe a usable endpoint; set '
+                              '"type" to "journal" with "host", "mint_host" and '
+                              '"verifier", or to "http" with "base_url"')
+            row["type"] = kind
         own = ({"base_url", "token"} if kind == "http" else
                {"host", "mint_host", "verifier", "app_id", "proxy_host",
                 "proxy_port", "validity_secs", "web_origin", "web_verifier",
                 "credential_kind", "credential_header", "auth_cookie",
                 "csrf_header", "app_id_header", "app_id_state_header",
-                "error_code_header", "mint_path"})
+                "error_code_header", "mint_path", "wire_names", "wire_queries",
+                "link_preview_urls", "file_image_path"})
         if set(row) - {"id", "name", "type", "web_base_url"} - own:
             return None, f"{at} has an unknown or wrong-type key"
         ident, name = row.get("id"), row.get("name")
@@ -142,6 +155,16 @@ def validate(path):
                               and len(mint_path) <= 512 and not any(c.isspace() or c == "#" for c in mint_path)
                               and "{verifier}" in mint_path and "{validity}" in mint_path):
             return None, f'{at}."mint_path" must carry {{verifier}} and {{validity}}'
+        for key in ("wire_names", "wire_queries", "link_preview_urls"):
+            value = row.get(key, {})
+            if not isinstance(value, dict) or any(
+                    not name or len(name) > 128 or not isinstance(v, str)
+                    or not v or len(v) > 8192 for name, v in value.items()):
+                return None, f'{at}."{key}" must map names to non-empty strings'
+        image_path = row.get("file_image_path", "")
+        if image_path and not (isinstance(image_path, str) and image_path.startswith("/")
+                               and not any(c.isspace() for c in image_path)):
+            return None, f'{at}."file_image_path" must be an absolute path or empty'
         for key, lo, hi in (("proxy_port", 1, 65535), ("validity_secs", 1, 2147483647)):
             value = row.get(key)
             if value is not None and (not isinstance(value, int) or isinstance(value, bool)

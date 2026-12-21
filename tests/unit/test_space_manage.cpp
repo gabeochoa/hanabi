@@ -67,7 +67,7 @@ int main() {
     CHECK(vars_of(sm::rename("1", "New").body)["data"]["surface"] == "journal");
     CHECK(vars_of(sm::set_emoji("1", "").body)["data"]["emoji"].is_null());
     const json role = vars_of(sm::set_role("1", "2", true).body)["data"];
-    CHECK(role["space_id"] == "1" && role["member"] == "2" && role["role"] == "ADMIN");
+    CHECK(role["role_space_id"] == "1" && role["role_member_id"] == "2" && role["role"] == "ADMIN");
     CHECK(vars_of(sm::add_member("1", "2").body)["data"]["role"] == "MEMBER");
     CHECK(std::string(sm::archive("1").field) == "archive_space");
 

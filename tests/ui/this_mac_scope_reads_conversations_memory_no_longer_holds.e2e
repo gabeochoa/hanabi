@@ -5,7 +5,8 @@
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t6"],"active_tab":"t1","theme":"dark","transcript_cache_threads":1}
 # env: HANABI_ARTIFACT_DEMO=library HANABI_OPEN=t1 HANABI_MOCK_DISK_CACHE=1
 require_thread t1
-wait 2
+# The disk write is async; two seconds stopped being enough under a loaded gate.
+wait 5
 click_ui tab_t6
 expect_open t6
 wait_frames 20

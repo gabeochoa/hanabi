@@ -8,6 +8,7 @@
 #include <string>
 
 #include "../../src/api/backend_endpoints.h"
+#include "../../src/api/wire_names.h"
 
 static int g_failures = 0;
 #define CHECK(cond)                                                     \
@@ -197,7 +198,8 @@ int main() {
         R"({"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"},{"id":"a","name":"B","type":"http","base_url":"http://y.example"}]})",
         R"({"default_endpoint":"gone","endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
         R"({"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example","host":"h.example"}]})",
-        R"({"endpoints":[{"id":"a","name":"A","type":"carrier-pigeon","base_url":"http://x.example"}]})",
+        R"({"endpoints":[{"id":"a","name":"A","type":"carrier-pigeon"}]})",
+        R"({"endpoints":[{"id":"a","name":"A","type":"carrier-pigeon","host":"h.example","mint_host":"m.example","verifier":"v","base_url":"http://x.example"}]})",
         R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","proxy_port":70000}]})",
         R"({"endpoints":[{"id":"a","name":"A","type":"http","base_url":"127.0.0.1:8787","token":"secret-token"}]})",
         R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","web_origin":"web.example"}]})",
@@ -211,6 +213,44 @@ int main() {
         CHECK(bad.error.find("secret") == std::string::npos);
         CHECK(bad.error.find("12x34") == std::string::npos);
     }
+
+    // A legacy type spelling settles by the fields, in both directions,
+    // and the error for a shapeless row says how to fix it without
+    // repeating the spelling the reader wrote.
+    const auto legacy = parse_backend_settings(
+        R"({"endpoints":[{"id":"a","name":"A","type":"older-socket-name","host":"h.example","mint_host":"m.example","verifier":"v"},)"
+        R"({"id":"b","name":"B","type":"older-rest-name","base_url":"http://x.example"}]})",
+        "p");
+    CHECK(legacy.error.empty() && legacy.endpoints.size() == 2);
+    CHECK(legacy.endpoints[0].type == "journal" &&
+          legacy.endpoints[1].type == "http");
+    const auto shapeless = parse_backend_settings(
+        R"({"endpoints":[{"id":"a","name":"A","type":"older-socket-name"}]})", "p");
+    CHECK(shapeless.error.find("doesn't describe a usable endpoint") !=
+              std::string::npos &&
+          shapeless.error.find("mint_host") != std::string::npos &&
+          shapeless.error.find("older-socket-name") == std::string::npos);
+
+    // Deployment spellings ride the endpoint, and an older appearance
+    // loads without an error to toast.
+    const auto wired = parse_backend_settings(
+        R"({"theme":"older-night","icon_theme":"older-icons","per_thread_themes":{"t":"olderword"},)"
+        R"("endpoints":[{"id":"a","name":"A","type":"older","host":"h.example","mint_host":"m.example","verifier":"v",)"
+        R"("credential_kind":"example_auth","wire_names":{"viewer":"viewer_x","person_id":"uid"},)"
+        R"("wire_queries":{"HanabiViewerSpaces":"query Old { viewer_x { id } }"},)"
+        R"("link_preview_urls":{"diff":"https://tracker.example/{id}"},"file_image_path":"/api/picture"}]})","p");
+    CHECK(wired.error.empty() && wired.appearance_error.empty());
+    CHECK(wired.appearance.theme && *wired.appearance.theme == "paper-night");
+    CHECK(wired.appearance.icon_theme && *wired.appearance.icon_theme == "faces");
+    CHECK(wired.endpoints[0].auth_config().credential_kind == "example_auth");
+    CHECK(wired.endpoints[0].auth_config().wire_names.at("viewer") == "viewer_x");
+    const std::string sent = wire_names::graphql_body(
+        R"({"query_text":"query HanabiViewerSpaces { viewer { person_id } }","variables":"{\"person_id\":\"7\"}"})",
+        wired.endpoints[0].wire_names, wired.endpoints[0].wire_queries);
+    CHECK(sent.find("viewer_x") != std::string::npos && sent.find("uid") != std::string::npos);
+    const auto back = wire_names::translate(nlohmann::json::parse(R"({"viewer_x":{"uid":"7"}})"),
+        wire_names::reversed(wired.endpoints[0].wire_names), false);
+    CHECK(back["viewer"]["person_id"] == "7");
 
     // Search order on a real little tree: cwd, executable parent, then the
     // repo roots. An explicit path stands alone, missing or not.

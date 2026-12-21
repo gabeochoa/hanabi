@@ -4391,14 +4391,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // chip: Hanabi shouldn't send its credential around, and a gated
         // page isn't an image just because markdown called it one.
         std::string path;
+        const std::string image_route = app && app->client ? app->client->file_image_path() : "/api/tracker-file-image";
         if (im.source.rfind("/api/attachments/view",0)==0 ||
-            im.source.rfind("/api/tracker-file-image",0)==0) path=im.source;
+            im.source.rfind(image_route,0)==0) path=im.source;
         else if (t.kind==hanabi::md_image::Kind::Web &&
                  hanabi::md_image::host_of(t.where)==hanabi::md_image::host_of(base)) {
             const auto at=t.where.find("/api/");
             if(at!=std::string::npos) path=t.where.substr(at);
             if(path.rfind("/api/attachments/view",0)!=0 &&
-               path.rfind("/api/tracker-file-image",0)!=0) path.clear();
+               path.rfind(image_route,0)!=0) path.clear();
         }
         if (path.empty()) return t;
         const std::string local = web_image_local(path);

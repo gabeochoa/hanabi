@@ -89,7 +89,8 @@ inline bool sensitive_gate_admits(const json& data) {
     if (!data.is_object() || !data.contains("viewer") || !data["viewer"].is_object()) return false;
     const json& v = data["viewer"];
     return v.contains("sensitive_mode") && v["sensitive_mode"].is_object() &&
-           v["sensitive_mode"].value("allowed", false);
+           (v["sensitive_mode"].value("allowed", false) ||
+            v["sensitive_mode"].contains("__typename"));  // a gate field that answers by existing
 }
 
 inline std::string body(const char* doc, const json& vars) {

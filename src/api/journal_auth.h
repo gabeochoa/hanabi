@@ -37,6 +37,7 @@
 #include <cctype>
 #include <cstdint>
 #include <mutex>
+#include <map>
 #include <string>
 
 #include "../version.h"
@@ -73,6 +74,15 @@ struct AuthConfig {
     // puts it here, in local configuration, rather than in this repository.
     std::string mint_path =
         "/create?verifiers={verifier}&validity_period={validity}";
+    // The rest of a deployment's vocabulary (wire_names.h): Hanabi's
+    // GraphQL and journal names mapped to the server's, whole documents
+    // whose shape differs, the tracker picture route, and the address a
+    // link preview asks about for each kind. Empty is the generic
+    // contract exactly as documented.
+    std::map<std::string, std::string> wire_names;
+    std::map<std::string, std::string> wire_queries;
+    std::map<std::string, std::string> link_preview_urls;
+    std::string file_image_path = "/api/tracker-file-image";
 
     // Every required field present. False means "run the mock".
     [[nodiscard]] bool configured() const {

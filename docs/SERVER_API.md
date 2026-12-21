@@ -534,6 +534,10 @@ which of the file and a later in-app change wins.
 | `auth_cookie`, `csrf_header` | no | Companion cookie and cross-site-request header; defaults `hanabi_credential` and `x-hanabi-csrf` |
 | `app_id_header`, `app_id_state_header`, `error_code_header` | no | App identity and refusal headers; defaults `x-hanabi-app-id`, `x-hanabi-app-id-state`, and `x-hanabi-error-code` |
 | `mint_path` | no | Credential provider path carrying `{verifier}` and `{validity}`; default `/create?verifiers={verifier}&validity_period={validity}` |
+| `wire_names` | no | Object mapping Hanabi's GraphQL and journal names to your server's spellings: fields, input keys, enums, error codes, origins, and element types. Applied to documents, variables, and root fields on the way out, and reversed on answers and journal frames |
+| `wire_queries` | no | Object mapping a GraphQL operation name to a whole replacement document, for a server whose shape differs rather than only its names. Use aliases where a field needs Hanabi's name back |
+| `link_preview_urls` | no | Object mapping `diff` or `task` to an address template with `{id}` or `{number}`, for a preview service that asks for an address instead of a kind and id |
+| `file_image_path` | no | Tracker picture route on the companion; default `/api/tracker-file-image` |
 
 An HTTP endpoint instead requires `base_url`, an `http://` or `https://` URL,
 and may carry a string `token`. Its route paths and field mappings still come

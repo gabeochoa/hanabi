@@ -66,9 +66,11 @@ live:
 	@echo "make $@ -> $(ZIG) build $@ $(ZIG_FLAGS)"
 	@$(ZIG) build $@ $(ZIG_FLAGS)
 
-# Anything else is a build.zig step of the same name.
+# Anything else must be a build.zig step of the same name. The script reads
+# Zig's real step list before forwarding, so a renamed or mistyped target
+# gets Hanabi's launch guidance instead of a raw graph error. It doesn't
+# keep old names as aliases.
 %:
-	@echo "make $@ -> $(ZIG) build $@ $(ZIG_FLAGS)"
-	@$(ZIG) build $@ $(ZIG_FLAGS)
+	@/usr/bin/python3 scripts/make_step.py "$(ZIG)" "$@" $(ZIG_FLAGS)
 
 .PHONY: all output clean clean-all live

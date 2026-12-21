@@ -1066,6 +1066,7 @@ class Client {
     }
     // One first-party picture, capped before it reaches memory and never
     // following a redirect with the credential attached.
+    virtual std::string file_image_path() const { return "/api/tracker-file-image"; }
     virtual Result<WebReply> fetch_web_image(const std::string& path) {
         (void)path;
         return Result<WebReply>::failure("This backend serves no pictures.");
