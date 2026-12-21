@@ -8,16 +8,16 @@ expect_text "Backfills"
 expect_input_text sb_search_text ""
 expect_text "SKU backfill — my name for it"
 expect_no_text "needs a decision before it can go on"
-assert_ui sb_saved_label text="Backfills"
+assert_ui sb_saved_label text="BackfillsHome · backfill"
 # Home takes the filter off. Picking the view from the dropdown narrows the
 # list again, which is the current shelf's shape: custom views live in the
 # Saved views menu rather than as panel rows of their own.
-click_text "Home" under=sidebar
+click_text "Home" under=smart_views
 wait_frames 12
 expect_text "Saved views"
 click_ui sb_saved_views
 wait_frames 10
-click_text "Backfills"
+click_ui saved_menu_@VIEW_ID@
 wait_frames 12
 click_text "SKU backfill" under=sidebar
 wait_frames 12
