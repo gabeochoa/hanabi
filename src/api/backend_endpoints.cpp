@@ -175,14 +175,19 @@ BackendSettings parse_backend_settings(const std::string& text,
     const json root = json::parse(text, nullptr, /*allow_exceptions=*/false);
     if (root.is_discarded()) return fail("the file is not valid JSON");
     if (!root.is_object()) return fail("the top level must be an object");
+    // Noted, not refused yet. Returning here dropped the layout file and
+    // the look along with the endpoints, so one stray key from an edit
+    // cost the reader their windows as well as their backend -- the very
+    // thing reading those keys before the endpoints was meant to prevent.
+    std::string unknownKey;
     for (const auto& [key, value] : root.items()) {
         (void)value;
-        if (key != "default_endpoint" && key != "endpoints" &&
+        if (unknownKey.empty() && key != "default_endpoint" && key != "endpoints" &&
             key != "layout_file" && key != "theme" &&
             key != "background_kind" && key != "shader_preset" &&
             key != "text_scale" && key != "icon_theme" &&
             key != "per_thread_themes")
-            return fail("unknown top-level key \"" + key + "\"");
+            unknownKey = key;
     }
     if (root.contains("layout_file")) {
         if (!root.at("layout_file").is_string())
@@ -190,9 +195,9 @@ BackendSettings parse_backend_settings(const std::string& text,
         out.layout_file = root.at("layout_file").get<std::string>();
     }
 
-    // Appearance (appearance_overrides.h). Read before the endpoints, so
-    // it survives a refusal there, and dropped a key at a time rather
-    // than refusing the file: the reader gets their backend and the keys
+    // Appearance (appearance_overrides.h). Read before the endpoints and
+    // before the unknown-key refusal, so it survives either, and dropped
+    // a key at a time rather than refusing the file: the reader gets their backend and the keys
     // that made sense, plus one sentence about the one that didn't. No
     // sentence repeats a value, here or anywhere else in this parser.
     {
@@ -262,6 +267,8 @@ BackendSettings parse_backend_settings(const std::string& text,
             }
         }
     }
+    if (!unknownKey.empty())
+        return fail("unknown top-level key \"" + unknownKey + "\"");
     if (!root.contains("endpoints") || !root.at("endpoints").is_array())
         return fail("\"endpoints\" must be an array");
     if (root.at("endpoints").empty())

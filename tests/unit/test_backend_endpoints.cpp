@@ -104,6 +104,18 @@ int main() {
     CHECK(!layout_bad_endpoint.error.empty() &&
           layout_bad_endpoint.layout_file == "~/layouts/main.json");
     CHECK(good.layout_file.empty());
+    // A stray top-level key was the one refusal that arrived before the
+    // layout was read, so an edit that added one cost the windows too.
+    // The endpoints still refuse, and the error still names the key.
+    const auto layout_stray_key = parse_backend_settings(
+        R"({"layout_file":"~/layouts/main.json","theme":"night","wire_names":{},)"
+        R"("endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://127.0.0.1:1"}]})",
+        "p");
+    CHECK(layout_stray_key.error.find("unknown top-level key") != std::string::npos);
+    CHECK(layout_stray_key.endpoints.empty());
+    CHECK(layout_stray_key.layout_file == "~/layouts/main.json");
+    CHECK(layout_stray_key.appearance.theme &&
+          *layout_stray_key.appearance.theme == "dark");
 
 
     // Appearance in the same file. Aliases land on this store's spelling,

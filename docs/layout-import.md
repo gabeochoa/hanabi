@@ -32,7 +32,19 @@ directory. An empty value means no import.
 The file wins at startup, every startup, until you remove the line. Changes
 you make during a session save to Hanabi's own store as usual, and the next
 launch that names the file opens the file's layout again. Removing the line
-is how you go back to the saved one.
+is how you go back to the saved one. An empty store doesn't change that:
+the file is read on every launch that names it, which is how a lost layout
+comes back from the copy that still has it. A stray key elsewhere in
+`.settings.json` refuses the endpoints and says so, but it doesn't drop
+`layout_file` on the way.
+
+Hanabi's own store gets the same care. A launch whose endpoint isn't the
+one the tabs were saved for keeps them open and says they may not attach,
+rather than closing them over a settings edit, and an empty document the
+app arrived at on its own may not be saved over tabs on disk. Closing the
+last tab yourself still sticks. Beside the store, `layout-document.json.bak`
+holds the last document that had tabs; empty and unreadable saves can't
+refresh it, and a store that won't parse falls back to it.
 
 Hanabi reads the reference client's document, a document in its own spelling,
 and an export envelope that wraps the document under `layout_document` with

@@ -1,0 +1,16 @@
+# A settings edit renamed the endpoint, and this launch's catalog and
+# attaches fail against a dummy that refuses at once. The saved tabs open
+# anyway, an ordinary settings change still saves, and the gate checks
+# afterwards that the store and its backup never lost the conversations.
+# This used to empty the document at startup and let the periodic save
+# write that over the real layout.
+
+wait_frames 240
+expect_layout "row(tabs(t1),tabs(t2))" 0
+click_ui sb_settings
+wait_frames 16
+click_ui settings_nav_chat
+wait_frames 10
+expect_text "Show timestamps"
+click_ui settings_timestamps
+wait_frames 10

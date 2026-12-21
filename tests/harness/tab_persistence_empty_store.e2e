@@ -1,0 +1,8 @@
+# Hanabi's own store exists and is empty, while .settings.json still names
+# a layout file -- and carries a stray key beside it, which used to refuse
+# the file before the layout was even read. The windows come back from
+# that file, and the gate checks that the source never moved.
+
+wait_frames 240
+expect_layout "row(tabs(t1),tabs(t2))" 0
+expect_text "First imported"

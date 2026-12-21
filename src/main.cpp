@@ -548,20 +548,31 @@ static void setup_app_state() {
     }
 
     // The layout document. A file the reader asked this launch to import
-    // wins outright, because naming it is the instruction; otherwise this
-    // client's own store, loaded where there is one and migrated once from
-    // what the flat model persisted where there is not. A store that is not a
-    // document is refused whole and its backup is left alone; the legacy
-    // record beside it still says where the reader was, so that is what opens.
+    // wins outright, because naming it is the instruction -- over a store
+    // with tabs, and just as much over an empty one, which is how a layout
+    // that was lost comes back read-only from the file that still has it.
+    // Otherwise this client's own store, loaded where there is one and
+    // migrated once from what the flat model persisted where there is not.
+    // A store that is not a document falls back to the backup that held
+    // tabs, and only then to the legacy record beside it.
     {
         namespace M = ecs::model;
         const bool restoring = Settings::get().get_restore_tabs();
         const LaunchLayoutImport& imported = launch_layout_import_for_setup();
-        const M::LayoutLoad loaded =
-            restoring || imported.result.document
-                ? M::load_layout_document(
-                      M::layout_document_path(Settings::get().get_settings_path()))
-                : M::LayoutLoad{};
+        const std::filesystem::path ownStore =
+            M::layout_document_path(Settings::get().get_settings_path());
+        M::LayoutLoad loaded = restoring || imported.result.document
+                                   ? M::load_layout_document(ownStore)
+                                   : M::LayoutLoad{};
+        if (loaded.rejected && !imported.result.document) {
+            // Only a store that won't parse reaches for the backup. A
+            // valid empty one may be the reader closing everything, and
+            // resurrecting that would be its own kind of not listening.
+            M::LayoutLoad backup =
+                M::load_layout_document(ownStore.string() + ".bak");
+            if (backup.document && M::layout_has_tabs(*backup.document))
+                loaded = std::move(backup);
+        }
         if (imported.result.document) {
             app.layoutDocument = *imported.result.document;
             // A bare reference document doesn't carry the sidebar's width or
@@ -605,26 +616,38 @@ static void setup_app_state() {
             app.layoutDocument = M::layout_migrate_legacy(legacy);
         }
         // A layout saved against another endpoint names that endpoint's
-        // threads. Keep the sidebar, drop the tabs; a malformed endpoint
-        // file keeps the layout, because a typo shouldn't cost a window. An
-        // imported layout keeps its tabs too and is retagged for this
-        // endpoint: the reader pointed at that file on purpose, and the
-        // conversations in it are the whole reason they did.
+        // threads, and their attaches here may well fail. The tabs stay
+        // anyway. This used to drop them and keep the sidebar, on the
+        // theory that a malformed file was the typo worth protecting
+        // against -- but a renamed or repointed endpoint id is a valid
+        // file, so an ordinary settings edit produced an empty document
+        // that the periodic save then wrote over the real one. A pane
+        // saying why it can't attach is recoverable; a forgotten window
+        // isn't, and closing a tab stays the reader's move. The original
+        // tag stays too, since claiming these threads for this endpoint
+        // would only hide what happened. An imported layout is retagged,
+        // because the reader pointed at that file on purpose.
         if (app.backendError.empty()) {
             const std::string savedFor =
                 app.layoutDocument.extra.value("backend_endpoint", std::string{});
             if (!imported.result.document && !savedFor.empty() &&
-                savedFor != app.backendEndpointId) {
-                const auto sidebar = app.layoutDocument.sidebar;
-                app.layoutDocument = M::empty_layout_document();
-                app.layoutDocument.sidebar = sidebar;
+                savedFor != app.backendEndpointId &&
+                M::layout_has_tabs(app.layoutDocument)) {
+                std::fprintf(stderr,
+                             "[layout] kept the tabs saved for endpoint %s; "
+                             "this launch is %s\n",
+                             savedFor.c_str(), app.backendEndpointId.c_str());
+                app.raise_toast("These tabs were saved for another endpoint, so they "
+                                "may not attach here. Nothing was closed.",
+                                "", ecs::AppComponent::ToastUndo::None);
+            } else {
+                app.layoutDocument.extra["backend_endpoint"] = app.backendEndpointId;
             }
-            app.layoutDocument.extra["backend_endpoint"] = app.backendEndpointId;
         }
         app.layoutDocumentPending = true;
         // Where the reader was standing in that layout. Trimmed against the
-        // document on the first frame, so a path naming panes another
-        // endpoint's layout dropped lands on the nearest level that exists.
+        // document on the first frame, so a path naming panes this layout
+        // doesn't have lands on the nearest level that exists.
         app.paneZoomEnabled = Settings::get().pane_zoom_enabled();
         if (restoring)
             app.paneZoom.path =
