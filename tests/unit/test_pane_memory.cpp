@@ -290,9 +290,9 @@ static void test_render_cache_is_still_bounded() {
         cache.put("m1", "source-1", r);
         cache.put("m2", "source-2", r);
     }
-    CHECK(cache.threads() == ecs::model::TranscriptRenderCache::kMaxThreads);
+    CHECK(cache.threads() == ecs::model::TranscriptRenderCache::kMinThreads);
     CHECK(cache.total_size() ==
-          2 * ecs::model::TranscriptRenderCache::kMaxThreads);
+          2 * ecs::model::TranscriptRenderCache::kMinThreads);
 }
 
 // --- a thread keeps what is typed into it wherever its pane is --------------
@@ -498,6 +498,155 @@ static void test_every_thread_of_an_n_pane_window_keeps_its_own_state() {
     CHECK(store.size() == 24);
 }
 
+// A grid of transcripts is one working set, not a split that keeps missing.
+// Four flat slots meant the fifth visible thread evicted the first on every
+// frame, and the cycle then evicted all the others in turn.
+static void test_the_render_cache_holds_every_visible_pane() {
+    std::printf("test_the_render_cache_holds_every_visible_pane\n");
+    ecs::model::TranscriptRenderCache cache;
+    constexpr std::size_t kPanes = 6;
+    for (int frame = 0; frame < 5; ++frame)
+        for (std::size_t pane = 0; pane < kPanes; ++pane) {
+            cache.reset_for_thread("thread-" + std::to_string(pane), kPanes);
+            if (frame == 0) {
+                ecs::model::MsgRender r;
+                r.body = "pane " + std::to_string(pane);
+                r.wrap_w = 500.0f;
+                r.height = 40.0f + static_cast<float>(pane);
+                cache.put("m1", r.body, r);
+            } else {
+                const auto* hit = cache.get(
+                    "m1", 500.0f, 490.0f, "pane " + std::to_string(pane));
+                CHECK(hit != nullptr &&
+                      hit->height == 40.0f + static_cast<float>(pane));
+            }
+        }
+    CHECK(cache.threads() == kPanes);
+    // The layout shrinks back to a split: the bound shrinks with it, and the
+    // slot being measured into is never the one trimmed away.
+    cache.reset_for_thread("thread-0", 2);
+    CHECK(cache.threads() == ecs::model::TranscriptRenderCache::kMinThreads);
+    CHECK(cache.get("m1", 500.0f, 490.0f, "pane 0") != nullptr);
+}
+
+// One session in two panes is two views and one draft. The normal UI keeps
+// a tab unique, but an imported layout may allow duplicates, and the scroll
+// state used to ride the thread's key: one ledger at two widths, one latch
+// stepped with two offsets, one minimap drag between two rails.
+static void test_two_views_of_one_session_do_not_share_scroll_state() {
+    std::printf("test_two_views_of_one_session_do_not_share_scroll_state\n");
+    using ecs::model::transcript_view_key;
+    const std::string left = transcript_view_key("tb1", 0, "thread-a");
+    const std::string right = transcript_view_key("tb2", 1, "thread-a");
+    CHECK(left != right);
+    // A cell keeps its strip when a split shifts its index, so it keeps its
+    // view; a different thread in the same strip is a different view.
+    CHECK(transcript_view_key("tb1", 5, "thread-a") == left);
+    CHECK(transcript_view_key("tb1", 0, "thread-b") != left);
+    // No layout yet: the index stands in, and can't collide with a strip id.
+    CHECK(transcript_view_key("", 1, "thread-a") !=
+          transcript_view_key("", 0, "thread-a"));
+    CHECK(transcript_view_key("", 1, "thread-a") !=
+          transcript_view_key("1", 1, "thread-a"));
+
+    ecs::model::PaneStateStore store;
+    auto& a = store.touch(left);
+    auto& b = store.touch(right);
+    a.latch.follow = false;
+    a.minimapDrag.armed = true;
+    a.unreadFirst = 7;
+    CHECK(b.latch.follow);
+    CHECK(!b.minimapDrag.armed);
+    CHECK(b.unreadFirst == -1);
+    // The draft is still the thread's, whichever pane typed it.
+    store.touch(ecs::model::pane_key(0, "thread-a")).replyDraft = "half a reply";
+    CHECK(store.touch(ecs::model::pane_key(1, "thread-a")).replyDraft ==
+          "half a reply");
+
+    // The ledger and the render cache take the same view key, so a fold
+    // toggle dirties both views of the session and no other thread's.
+    ecs::model::TranscriptLedgers ledgers;
+    ledgers.slot(left, 2).set_slack_below(11.0f);
+    ledgers.slot(right, 2).set_slack_below(22.0f);
+    CHECK(ledgers.slots() == 2);
+    CHECK(ledgers.slot(left, 2).slack_below() == 11.0f);
+    CHECK(ledgers.slot(right, 2).slack_below() == 22.0f);
+}
+
+// A scroll view is keyed by pane index, so its offset is only this
+// thread's when nothing about the pane moved. Both halves have to be
+// checked: a tab switch keeps the entity and changes the thread, and a
+// Multiplex cell whose index shifted keeps the thread and changes the
+// entity.
+static void test_a_foreign_scroll_view_is_not_trusted() {
+    std::printf("test_a_foreign_scroll_view_is_not_trusted\n");
+    using ecs::model::scroll_view_is_foreign;
+    CHECK(!scroll_view_is_foreign(42, "thread-a", 42, "thread-a"));
+    CHECK(scroll_view_is_foreign(42, "thread-a", 42, "thread-b"));
+    CHECK(scroll_view_is_foreign(42, "thread-a", 43, "thread-a"));
+    CHECK(scroll_view_is_foreign(-1, "", 42, "thread-a"));
+
+    // What the view seeds from instead: its own parked row, by message id,
+    // untouched by the entry another view parked for the same session.
+    ecs::model::PaneStateStore store;
+    const std::string left = ecs::model::transcript_view_key("tb1", 0, "thread-a");
+    const std::string right = ecs::model::transcript_view_key("tb2", 1, "thread-a");
+    store.touch(left).parkedAnchor = {"m100", 100, 12.0f, false};
+    store.touch(left).haveParkedAnchor = true;
+    store.touch(right).parkedAnchor = {"m9", 9, 0.0f, false};
+    store.touch(right).haveParkedAnchor = true;
+    CHECK(store.touch(left).parkedAnchor.id == "m100");
+    CHECK(store.touch(left).parkedAnchor.offset == 12.0f);
+    CHECK(store.touch(right).parkedAnchor.id == "m9");
+    CHECK(!store.touch(ecs::model::transcript_view_key("tb1", 0, "thread-b"))
+               .haveParkedAnchor);
+
+    // The rollup above the rows is per view too: expanding it here doesn't
+    // move a reader in the pane next door, duplicate or neighbour.
+    using ecs::model::is_subagent_rollup_key;
+    using ecs::model::subagent_rollup_key;
+    CHECK(subagent_rollup_key("tb1", 0, "thread-a") !=
+          subagent_rollup_key("tb2", 1, "thread-a"));
+    CHECK(subagent_rollup_key("tb1", 0, "thread-a") !=
+          subagent_rollup_key("tb1", 0, "thread-b"));
+    CHECK(subagent_rollup_key("tb1", 5, "thread-a") ==
+          subagent_rollup_key("tb1", 0, "thread-a"));
+    CHECK(is_subagent_rollup_key(subagent_rollup_key("tb1", 0, "thread-a")));
+    CHECK(!is_subagent_rollup_key("__subagents__"));
+    CHECK(!is_subagent_rollup_key("m100"));
+}
+
+// Expanding a table changes a body's height without changing its source or
+// its width, so the measurements have to go -- in both panes, since a
+// duplicated session shares the table's state. The slots themselves stay,
+// because the click lands mid-build and the rest of the pane still files
+// its work under the thread it's drawing.
+static void test_body_state_drops_every_measurement() {
+    std::printf("test_body_state_drops_every_measurement\n");
+    ecs::model::TranscriptRenderCache cache;
+    ecs::model::MsgRender r;
+    r.body = "a table";
+    r.height = 100.0f;
+    r.wrap_w = 500.0f;
+    cache.reset_for_thread("left");
+    cache.put("m1", r.body, r);
+    cache.reset_for_thread("right");
+    cache.put("m1", r.body, r);
+
+    cache.invalidate_measurements();
+    CHECK(cache.threads() == 2);
+    CHECK(cache.total_size() == 0);
+    CHECK(cache.get("m1", 500.0f, 490.0f, r.body) == nullptr);
+    cache.reset_for_thread("left");
+    CHECK(cache.get("m1", 500.0f, 490.0f, r.body) == nullptr);
+
+    // The active slot still takes the new measurement.
+    r.height = 316.0f;
+    cache.put("m1", r.body, r);
+    const ecs::model::MsgRender* hit = cache.get("m1", 500.0f, 490.0f, r.body);
+    CHECK(hit != nullptr && hit->height == 316.0f);
+}
+
 int main() {
     std::printf("=== test_pane_memory ===\n");
     test_pane_state_is_bounded();
@@ -513,6 +662,10 @@ int main() {
     test_a_rich_natural_advance_covers_the_raw_line();
     test_a_wrapped_entry_serves_its_interval();
     test_render_cache_is_still_bounded();
+    test_the_render_cache_holds_every_visible_pane();
+    test_two_views_of_one_session_do_not_share_scroll_state();
+    test_a_foreign_scroll_view_is_not_trusted();
+    test_body_state_drops_every_measurement();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

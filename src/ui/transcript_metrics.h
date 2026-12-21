@@ -68,9 +68,14 @@ inline constexpr float kFoldInset = 6.0f;
 inline constexpr float kChevronSlot = 10.0f;
 inline constexpr float kFoldSpacing = 6.0f;
 inline constexpr float kToolHeaderPadY = 4.0f;
-inline constexpr float kToolHeaderLine = 15.0f;  // 12pt at the measured line
+// The film's rows, not the font's nominal line: a tool card stands 29pt
+// and a thinking card 27pt, each with the sheet's 4pt of padding above
+// and below. Pricing either row from its type size made the whole run
+// compress by 6pt a row.
+inline constexpr float kToolHeaderLine = 21.0f;
 inline constexpr float kToolHeaderH = kToolHeaderLine + 2.0f * kToolHeaderPadY;
-inline constexpr float kThinkingHeaderH = 13.0f + 2.0f * kToolHeaderPadY;
+inline constexpr float kThinkingHeaderH = 19.0f + 2.0f * kToolHeaderPadY;
+inline constexpr double kFoldRailOpacity = 0.20;  // stamp ink over the canvas
 inline constexpr float kRowCardSpacing = 2.0f;
 inline constexpr double kToolHeaderFill = 0.60;
 inline constexpr double kThinkingHeaderFill = 0.50;
@@ -82,6 +87,18 @@ inline constexpr float kHaloRadius = 1.5f;
 // pane's edge.
 inline float reading_band(float pane_w, float rail_w = 0.0f) {
     return std::max(0.0f, pane_w - kScrollerLane - rail_w);
+}
+
+// The jump button a small pane still has to hold inside itself. It took
+// a hand-copied 46pt for the transcript's top, so it sat 6pt low
+// normally and drifted further whenever a refusal banner moved that top.
+inline constexpr float kJumpButtonD = 30.0f;
+inline float jump_button_x(float pane_w) {
+    return std::max(4.0f, pane_w - kJumpButtonD - 24.0f);
+}
+inline float jump_button_y(float list_top, float list_h) {
+    return std::max(list_top + 4.0f,
+                    list_top + list_h - kJumpButtonD - 14.0f);
 }
 
 inline float lane(float column, double share) {

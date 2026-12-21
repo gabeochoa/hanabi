@@ -377,6 +377,21 @@ bool by_last_seq_desc(const json& a, const json& b) {
 // carries the model's own read. Prefer the rich one where present.
 void apply_state(const json& s, SessionSummary& out) {
     const bool running = bool_or(s, "running", false);
+    // A question really parked here, apart from what the run's testimony
+    // says. The attach greeting carries both ask lists; a catalog row may
+    // carry either one. Absence teaches nothing -- most rows can't know --
+    // so only a list that's actually present speaks, empty included.
+    {
+        bool spoke = false, asking = false;
+        for (const char* key : {"pending_elicitations",
+                                "child_pending_elicitations"}) {
+            if (!s.is_object() || !s.contains(key) || !s.at(key).is_array())
+                continue;
+            spoke = true;
+            asking = asking || !s.at(key).empty();
+        }
+        if (spoke) out.asking = asking;
+    }
 
     // status: {state, subject, headline, attention, updated_seq}. This is the
     // server-side attention signal hanabi has been asking its other backend

@@ -4929,10 +4929,10 @@ struct HandleMm3MovingCommand : afterhours::System<afterhours::testing::PendingE
     }
 };
 
-// set_session_state <sid> <running|idle|review|asking|blocked|paused|frozen> [quiet_seconds]
+// set_session_state <sid> <running|idle|review|asking|waiting|blocked|paused|frozen> [quiet_seconds]
 //   The catalog row says so now (and its last event was quiet_seconds ago,
 //   default 0) -- what the next list landing would bring.
-// expect_row_mm3 <sid> <animation|still> <face>
+// expect_row_mm3 / expect_header_mm3 <sid> <animation|still> <face>
 //   The sidebar row's MM3 mark last frame: moving with that animation, or
 //   still on that face (ui/mm3_marks.h names). Retries a while.
 struct HandleRowMm3Commands : afterhours::System<afterhours::testing::PendingE2ECommand> {
@@ -4952,9 +4952,11 @@ struct HandleRowMm3Commands : afterhours::System<afterhours::testing::PendingE2E
                 s.tag = api::ThreadTag::None;
                 s.frozen = false;
                 s.replies_paused = false;
+                s.asking = false;
                 if (want == "running") s.state = api::ThreadState::Running;
                 else if (want == "review") s.tag = api::ThreadTag::Review;
-                else if (want == "asking") s.tag = api::ThreadTag::Waiting;
+                else if (want == "asking") s.asking = true;
+                else if (want == "waiting") s.tag = api::ThreadTag::Waiting;
                 else if (want == "blocked") s.tag = api::ThreadTag::Blocked;
                 else if (want == "paused") s.replies_paused = true;
                 else if (want == "frozen") s.frozen = true;
@@ -4968,9 +4970,11 @@ struct HandleRowMm3Commands : afterhours::System<afterhours::testing::PendingE2E
             cmd.consume();
             return;
         }
-        if (!cmd.is("expect_row_mm3")) return;
+        const bool header = cmd.is("expect_header_mm3");
+        if (!header && !cmd.is("expect_row_mm3")) return;
         if (!cmd.has_args(3)) return cmd.fail("expect_row_mm3 <sid> <animation|still> <face>");
-        const auto& seen = hanabi::status_mark::row_marks_seen();
+        const auto& seen = header ? hanabi::status_mark::header_marks_seen()
+                                  : hanabi::status_mark::row_marks_seen();
         const auto it = seen.find(cmd.arg(0));
         std::string got = "nothing";
         if (it != seen.end()) {
@@ -4987,7 +4991,7 @@ struct HandleRowMm3Commands : afterhours::System<afterhours::testing::PendingE2E
             cmd.retry();
             return;
         }
-        cmd.fail(std::format("expect_row_mm3 {}: drew '{}', wanted '{} {}'", cmd.arg(0), got, cmd.arg(1), cmd.arg(2)));
+        cmd.fail(std::format("{} {}: drew '{}', wanted '{} {}'", header ? "expect_header_mm3" : "expect_row_mm3", cmd.arg(0), got, cmd.arg(1), cmd.arg(2)));
     }
 };
 
@@ -5102,7 +5106,29 @@ struct HandleExpectFontFaceCommand
     void for_each_with(afterhours::Entity&,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
-        if (cmd.is_consumed() || !cmd.is("expect_font_face")) return;
+        if (cmd.is_consumed()) return;
+        // expect_family_font_face <family> <weight>: the weighted base a
+        // message body draws in, which the default-family report above
+        // can't speak for.
+        if (cmd.is("expect_family_font_face")) {
+            if (!cmd.has_args(2)) {
+                cmd.fail("expect_family_font_face requires <family> <weight>");
+                return;
+            }
+            if (hanabi::fonts::family_weight_is_real(cmd.arg(0), cmd.arg(1))) {
+                cmd.consume();
+                return;
+            }
+            if (cmd.frames_alive < kGiveUpFrame) {
+                cmd.retry();
+                return;
+            }
+            cmd.fail(std::format(
+                "family {} has no real {} face beside its message base",
+                cmd.arg(0), cmd.arg(1)));
+            return;
+        }
+        if (!cmd.is("expect_font_face")) return;
         if (!cmd.has_args(3)) {
             cmd.fail("expect_font_face requires <alias> <weight> <real|fallback> [family]");
             return;
@@ -5135,6 +5161,27 @@ struct HandleExpectFontFaceCommand
         cmd.fail(std::format("font alias {} is [{}], expected {} {}{}", alias, got,
                              cmd.arg(1), cmd.arg(2),
                              cmd.args.size() >= 4 ? " from " + cmd.arg(3) : std::string()));
+    }
+};
+
+// expect_drawable_glyph <hex> <yes|no>: whether any loaded face can draw
+// the codepoint, which is the renderer's own fallback question.
+struct HandleExpectDrawableGlyphCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_drawable_glyph")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_drawable_glyph requires <hex> <yes|no>");
+            return;
+        }
+        const auto cp = static_cast<std::uint32_t>(
+            std::stoul(cmd.arg(0), nullptr, 16));
+        const bool have = hanabi::fonts::any_face_has_glyph(cp);
+        if (have == (cmd.arg(1) == "yes")) { cmd.consume(); return; }
+        cmd.fail(std::format("U+{:04X} drawable={}, wanted {}", cp, have,
+                             cmd.arg(1)));
     }
 };
 
@@ -6350,6 +6397,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectSavedViewsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectConfirmQuitCommand>());
     sm.register_update_system(std::make_unique<HandleExpectFontFaceCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectDrawableGlyphCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMockOutboundCallsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMockCreatedAtCallsCommand>());
     sm.register_update_system(std::make_unique<HandleRefreshListCommand>());

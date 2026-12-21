@@ -5,11 +5,12 @@
 
 namespace hanabi::run_outcome {
 
-inline constexpr std::string_view kInterrupted = "interrupted";
-inline constexpr std::string_view kStoppedByYou = "Stopped by you";
-
+// The divider prints the server's own word, lower case and all. An
+// interrupted run wasn't necessarily stopped by the reader -- an
+// ancestor, a brake or the platform can end one -- so "Stopped by you"
+// claimed an author the wire never named, beside a "completed" that
+// kept its own spelling.
 inline std::string label(std::string_view outcome) {
-    if (outcome == kInterrupted) return std::string(kStoppedByYou);
     if (outcome == "handed_off") return "Handed off";
     return std::string(outcome);
 }

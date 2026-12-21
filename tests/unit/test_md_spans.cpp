@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../../src/ui/md_spans.h"
+#include "../../src/ui/md_live.h"
 
 static unsigned long long g_allocs = 0;
 static bool g_counting = false;
@@ -153,13 +154,29 @@ static void test_visible_text_drops_only_matched_markers() {
     CHECK(md::inline_spans("``", kPalette).visible == "``");
     CHECK(md::inline_spans("snake_case_name", kPalette).visible == "snake_case_name");
     const md::Spans linked = md::inline_spans("see [the notes](https://example.com/a) and https://example.com/b.", kPalette);
-    CHECK(linked.visible == "see the notes and https://example.com/b.");
+    // Each web link carries a globe box before its words, with no space
+    // the wrapper could break at, and the link's own range still starts
+    // at the words so its underline doesn't run under the disc.
+    const std::string box = afterhours::ui::kInlineObjectText;
+    CHECK(linked.visible == "see " + box + "the notes and " + box + "https://example.com/b.");
     CHECK(linked.links.size() == 2);
+    int globes = 0;
+    for (const auto& sp : linked.spans)
+        if (sp.object && sp.object->key == md::kLinkGlobeKey) ++globes;
+    CHECK(globes == 2);
     if (linked.links.size() == 2) {
         CHECK(linked.links[0].url == "https://example.com/a");
         CHECK(linked.visible.substr(linked.links[0].off, linked.links[0].len) == "the notes");
         CHECK(linked.links[1].url == "https://example.com/b");
+        CHECK(linked.visible.substr(linked.links[1].off, linked.links[1].len) == "https://example.com/b");
     }
+    // A bold link keeps its globe, and plain-text measurement prices the
+    // box rather than a missing glyph.
+    const md::Spans bold_link = md::inline_spans("**[notes](https://example.com)**", kPalette);
+    CHECK(bold_link.spans.size() == 2 && bold_link.spans[0].object);
+    CHECK(md::advance_with_globes("a" + box + "b", 10.0f,
+                                  [](std::string_view v) { return static_cast<float>(v.size()); }) ==
+          2.0f + md::kLinkGlobeWidthEm * 10.0f);
     const md::Spans bold = md::inline_spans("a **b `c`** d", kPalette);
     CHECK(bold.visible == "a b c d");
     bool sawBold = false;
@@ -247,12 +264,73 @@ static void test_allocates_per_run_not_per_character() {
     CHECK(longRef >= 12.0);
 }
 
+// A reply that is still arriving never flashes its own punctuation.
+//
+// The settled reading above is right for a finished message -- "**unclosed"
+// is what the author wrote -- and it is also the bug: the transcript used it
+// for the live bubble too, so every bold phrase, code span and link showed
+// its markers until the closing half landed, and a table header stood as a
+// row of pipes until "|--" popped a grid in under it. Each case below is a
+// prefix a real stream passes through, and each one failed on the old bytes
+// because nothing rewrote the live source at all.
+static void test_a_live_body_holds_or_closes_its_dangling_marker() {
+    std::printf("-- live body\n");
+    using hanabi::md_live::live_body;
+    const auto visible = [](const std::string& body) {
+        return md::inline_spans(live_body(body), kPalette).visible;
+    };
+    CHECK(visible("The **settlement ") == "The settlement ");
+    CHECK(visible("The **settlement total") == "The settlement total");
+    CHECK(visible("run `backoff") == "run backoff");
+    CHECK(visible("an *aside") == "an aside");
+    CHECK(visible("see [the full ") == "see the full ");
+    CHECK(visible("see [the report](https://example.com/le") == "see the report");
+    CHECK(visible("see [the report]") == "see the report");
+    // A finished link keeps its address, and a link still arriving does not
+    // become one: there is nothing honest to click yet.
+    CHECK(md::inline_spans(live_body("see [the report](https://example.com/a) now"), kPalette).links.size() == 1);
+    CHECK(md::inline_spans(live_body("see [the report](https://example.com/le"), kPalette).links.empty());
+    // A marker on its own is held rather than drawn.
+    CHECK(live_body("The **") == "The ");
+    CHECK(live_body("run `") == "run ");
+    // Bold can hold a dangling code span of its own.
+    CHECK(visible("**the `cap") == "the cap");
+    // Only the last content line is rewritten. An earlier unclosed marker
+    // is what the author wrote, and arithmetic is not emphasis.
+    CHECK(live_body("**unclosed\n\nplain") == "**unclosed\n\nplain");
+    CHECK(live_body("a * b") == "a * b");
+    CHECK(live_body("snake_case_name") == "snake_case_name");
+    // A delta ending on a newline left its marker dangling above it.
+    CHECK(live_body("The **total\n") == "The **total**\n");
+
+    // A table earns its grid when its separator completes, not before.
+    const std::string header = "Done.\n\n| Check | Count |";
+    CHECK(live_body(header) == "Done.");
+    CHECK(live_body(header + "\n") == "Done.");
+    CHECK(live_body(header + "\n|--") == "Done.");
+    CHECK(live_body(header + "\n| --- |") == "Done.");
+    const std::string table = header + "\n| --- | --- |";
+    CHECK(live_body(table) == table);
+    CHECK(live_body(table + "\n| call sites | 3") == table + "\n| call sites | 3");
+    CHECK(live_body(table + "\n| retries | **12") ==
+          table + "\n| retries | **12**");
+    // Nothing above the held table is lost, and a header with nothing above
+    // it leaves an empty body for the thinking row to stand in for.
+    CHECK(live_body("| Check |") == "");
+    // Code arriving is code, markers and pipes included.
+    const std::string fence = "Here:\n\n```python\nx = a ** b  # | not a table";
+    CHECK(live_body(fence) == fence);
+    CHECK(live_body("") == "");
+}
+
+
 int main() {
     std::printf("=== inline markdown span tests ===\n");
     test_matches_the_reference_over_the_corpus();
     test_visible_text_drops_only_matched_markers();
     test_runs_carry_the_palette();
     test_allocates_per_run_not_per_character();
+    test_a_live_body_holds_or_closes_its_dangling_marker();
     if (g_failures == 0) {
         std::printf("ALL MD SPAN TESTS PASSED\n");
         return 0;

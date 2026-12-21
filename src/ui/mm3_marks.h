@@ -7,9 +7,11 @@
 //   working          the library's blink, playing calmly (a play, then a rest);
 //                    a live run with no news for 3 minutes is THINKING instead
 //                    (eyes up, three dots appearing; a cycle, no rest)
-//   asking (Waiting) the library's whole angry animation, looping end to end
-//                    (a row waiting on you draws the eye; owner, kt-p22h);
+//   asking           the library's whole angry animation, looping end to end
+//                    (a row holding a question draws the eye; owner, kt-p22h);
 //                    still, it is the wave
+//   waiting          the neutral face, still: the run said it's waiting,
+//                    but no question is parked, so nothing here is urgent
 //   blocked          the angry loop too; still, it is tired
 //   failed           the angry face, still -- whole (kt-gsa2), so a run that
 //                    failed is told from one blocked on you by motion AND shape
@@ -101,7 +103,8 @@ inline std::optional<Mark> mark_for(ecs::model::StatusGlyph g, bool failed, cons
         case G::Running:
             base = mo.thinking ? Mark{Face::Neutral, Animation::Thinking} : Mark{Face::Blink, Animation::Blink};
             break;
-        case G::Waiting: base = Mark{Face::Wave, Animation::Angry, true}; break;
+        case G::Asking: base = Mark{Face::Wave, Animation::Angry, true}; break;
+        case G::Waiting: base = Mark{Face::Neutral, std::nullopt}; break;
         case G::Blocked:
             base = failed ? Mark{Face::Angry, std::nullopt} : Mark{Face::Tired, Animation::Angry, true};
             break;

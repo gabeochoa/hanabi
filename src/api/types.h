@@ -425,6 +425,11 @@ struct Message {
     int64_t tool_duration_ms = 0;
     std::string tool_node;
     int64_t thinking_duration_ms = 0;
+    // The reasoning block is still open. Rows can land after it -- a call
+    // the model made while the block was still arriving -- so "nothing
+    // came after it" was never the fact, and inferring it from a running
+    // call would animate settled reasoning in an ordinary run.
+    bool thinking_streaming = false;
     bool tool_background = false;
     int64_t tool_timeout_ms = 0;
     int64_t tool_check_ms = 0;
@@ -677,6 +682,12 @@ struct SessionSummary {
     std::optional<int> parked_descendants;
     std::string parked_wait;
     std::optional<int64_t> parked_since_unix_ms;
+    // A question is really parked here: pending asks on the attach, or on
+    // a row that carried them. It is its own fact rather than a seventh
+    // ThreadTag, because testimony still says what the run thinks it's
+    // doing -- a thread can be working and asking at once, and folding
+    // that into one tag is how asking disappeared into Waiting.
+    bool asking = false;
 };
 
 // Whether a row's own modes name the sensitive policy. The latch in
@@ -1269,6 +1280,7 @@ inline bool session_may_halt(const Session& s) {
 struct UserSettings {
     bool ok = false;              // true once a real fetch populated this
     std::string user_id;          // account identity (e.g. userId)
+    std::string display_name;     // the reader's name, where the backend sends one
     std::string bank_id;          // memory/bank identity (e.g. bankId)
     int64_t session_count = -1;   // counts.sessions   (-1 = unknown)
     int64_t asset_count = -1;     // counts.assets

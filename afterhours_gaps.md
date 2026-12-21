@@ -972,6 +972,23 @@ brighter colour is not the library — it is that hanabi bundles no bold face
 one harmless. An app that loads `DEFAULT_FONT@bold` gets real bold runs today.
 Verified by reading the vendored source, not by running it.
 
+**RECHECKED 2026-12-20 at cc889090 — the face and the slant are still the
+ceiling.** `TextSpan` (`plugins/ui/ui_core_components.h:611`) is now
+`{text, color, weight, object}`, and the new field matters: an inline object
+is a priced box, so a link's globe can wrap with its label. Nothing beside it
+names a font or an oblique. The styled draw paths resolve only the weight
+against the label's base face (`rendering.h`, `resolve_weighted(base_font,
+run.weight)`), and `FontManager` has no per-run face to resolve to. Inline
+code therefore can't take the mono face the reference gives it, and italics
+and a block quote can't lean; Hanabi leaves all three in the prose face and
+ink rather than borrowing a colour that would make an identifier read as a
+link. What was wanted hasn't changed: an optional font name on the run, with
+the wrap, selection and draw paths measuring each stretch in its own face.
+True italics would then still need an oblique face registered, which is the
+app's half. This round also separated the ceiling from a capture mistake
+that was hiding behind it — bold was working in the windowed app all along,
+and only the headless comparison had lost the machine's faces.
+
 ## gap #28 RESOLVED (2026-08-03): nested custom-bg child + on_draw_fg now fires
 After the afterhours bump (edfe234 -> f24508a), a 2nd child of the custom-bg user bubble WITH
 on_draw_fg now renders (verified with a probe box, then the real glyph). This unblocked the true
@@ -8081,8 +8098,8 @@ share with the down/move/up trio.
   coordinate-only ones.
 - **`assert_ui <name> x=…` first, then use the number** — a script has no
   variables. The number has to be read by a human from a deliberately failing
-  assertion and pasted back in as a literal, which is how this test's `1089`
-  and `73` were obtained.
+  assertion and pasted back in as a literal, which is how this test's `1077`
+  was obtained.
 - **Give the rail a debug name and click it** — a click is not a drag. That is
   the gap.
 
@@ -8096,7 +8113,7 @@ nothing to do with what is under test, and every other pane's geometry is now
 load-bearing for a test about the minimap.
 
 
-**Hanabi reference.** `tests/ui/minimap_drag.e2e` (`mouse_down 1089 650`) — The minimap drag test still uses absolute coordinates because no element-addressed press/move exists. `src/ecs/main_pane_system.h` (`minimap_rail(UIContext<InputAction>& ctx`) — The app implements the minimap rail as an addressable UI element, but the script cannot drag it by name. Tests: `tests/ui/minimap_drag.e2e` (`expect_text "Follow-up question #0:"`) — The script asserts the drag moves the transcript while the button is held.
+**Hanabi reference.** `tests/ui/minimap_drag.e2e` (`mouse_down 1077 630`) — The minimap drag test still uses absolute coordinates because no element-addressed press/move exists. `src/ecs/main_pane_system.h` (`minimap_rail(UIContext<InputAction>& ctx`) — The app implements the minimap rail as an addressable UI element, but the script cannot drag it by name. Tests: `tests/ui/minimap_drag.e2e` (`expect_text "Follow-up question #0:"`) — The script asserts the drag moves the transcript while the button is held.
 
 
 **Minimal upstream fix.** `mouse_down_ui <name> [dx dy]` and `mouse_move_ui
@@ -8174,7 +8191,7 @@ will also have the parent-relative numbers in hand and no reason to distrust
 them.
 
 
-**Hanabi reference.** `src/ecs/main_pane_system.h` (`const auto railRect = rail.ent().get<afterhours::ui::UIComponent>().rect()`) — The minimap rail reads the laid-out retained rect rather than hit-testing against configured parent-relative translate values. Tests: `tests/ui/minimap_drag.e2e` (`The rail is at x=1084..1094, y=73..656`) — The UI test records the measured absolute rail rect used by coordinate gestures.
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`const auto railRect = rail.ent().get<afterhours::ui::UIComponent>().rect()`) — The minimap rail reads the laid-out retained rect rather than hit-testing against configured parent-relative translate values. Tests: `tests/ui/minimap_drag.e2e` (`The rail is at x=1072..1082`) — The UI test records the measured absolute rail rect used by coordinate gestures.
 
 
 **Minimal upstream fix.** Either resolve `with_translate` against the parent's

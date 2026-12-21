@@ -283,6 +283,34 @@ static void test_the_edges() {
     CHECK(utf8_floor(s, 99) == 4);       // clamped, and 4 is a boundary
 }
 
+static void test_a_tail_keeps_the_newest_words() {
+    std::printf("test_a_tail_keeps_the_newest_words\n");
+    using hanabi::text::fit_tail_to_width;
+    const std::string thought =
+        "the cap is probably the whole story and the retry budget is "
+        "already past it";
+    for (float w = 18.0f; w < uniform(thought.c_str()); w += 7.0f) {
+        const std::string tail = fit_tail_to_width(thought, w, uniform);
+        // It fits, it ends where the thought ends, and it says it was cut.
+        CHECK(uniform(tail.c_str()) <= w + 9.0f);  // the ellipsis, 3 bytes
+        CHECK(tail.size() >= 2 && tail.substr(tail.size() - 2) == "it");
+        CHECK(tail.rfind(hanabi::text::kEllipsis, 0) == 0);
+    }
+    CHECK(fit_tail_to_width(thought, 10000.0f, uniform) == thought);
+    CHECK(fit_tail_to_width(thought, 0.0f, uniform).empty());
+    // The byte cut this replaced could split a character. Every width
+    // here starts the tail on a boundary.
+    const std::string accents = "r\xc3\xa9" "conciling \xe2\x80\x94 d\xc3\xa9" "j\xc3\xa0 vu, again";
+    for (float w = 9.0f; w < uniform(accents.c_str()); w += 3.0f) {
+        const std::string tail = fit_tail_to_width(accents, w, uniform);
+        const std::string body = tail.substr(3);  // past the ellipsis
+        CHECK(body.empty() ||
+              (static_cast<unsigned char>(body[0]) & 0xC0) != 0x80);
+        CHECK(accents.size() >= body.size() &&
+              accents.substr(accents.size() - body.size()) == body);
+    }
+}
+
 int main() {
     std::printf("=== test_ellipsize ===\n");
     test_it_returns_what_the_linear_scan_returned();
@@ -290,6 +318,7 @@ int main() {
     test_a_backwards_kern_gets_a_prefix_that_still_fits();
     test_it_does_not_measure_more_than_it_needs_to();
     test_the_edges();
+    test_a_tail_keeps_the_newest_words();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

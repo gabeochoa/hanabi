@@ -1,0 +1,17 @@
+# A real transcript attachment arrives with a name, a media type and a
+# file_id. The chip ignored all three, so a sent screenshot degraded to
+# a paperclip with no thumbnail and no click, while markdown pictures
+# were already fetching through the same route.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rattach
+
+require_thread rattach
+wait_frames 30
+assert_ui message_attachment_picture_0 hidden=false
+assert_ui message_attachment_1 text="notes.pdf" hidden=false
+assert_ui message_attachment_icon_pdf hidden=false
+reset_link_opened
+click_ui message_attachment_chip_1
+wait_frames 6
+expect_link_opened https://agentcloud.internalmeta.com/api/attachments/view?file_id=fixture-pdf

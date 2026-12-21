@@ -16,7 +16,7 @@ expect_text "The budget is per-request"
 # says "Thinking" beside the thought's italic tail, in the 75% lane.
 expect_text "Thinking"
 expect_text "already past it"
-assert_ui thinking_head w=558 h=21
+assert_ui thinking_head w=558 h=27
 expect_no_text "The backoff doubles from 200ms"
 
 click_ui thinking_head

@@ -1,0 +1,75 @@
+{
+  "layout_document": {
+    "version": 1,
+    "settings": {
+      "allowDuplicateItems": true,
+      "maxDepth": 36,
+      "minFraction": 0.05
+    },
+    "sidebar": {
+      "sections": []
+    },
+    "items": {
+      "rbig": {
+        "kind": "session",
+        "session": "rbig"
+      }
+    },
+    "closed": [],
+    "windows": [
+      {
+        "type": "group",
+        "id": "w1",
+        "window": {
+          "focus": "p1",
+          "frame": [
+            0,
+            0,
+            1600,
+            900
+          ],
+          "sidebar": true
+        },
+        "child": {
+          "type": "split",
+          "id": "sp1",
+          "axis": "row",
+          "sizes": [
+            0.62,
+            0.38
+          ],
+          "children": [
+            {
+              "type": "tabs",
+              "id": "tb1",
+              "selected": "p1",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p1",
+                  "item": "rbig"
+                }
+              ]
+            },
+            {
+              "type": "tabs",
+              "id": "tb2",
+              "selected": "p2",
+              "children": [
+                {
+                  "type": "panel",
+                  "id": "p2",
+                  "item": "rbig"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "settings": {
+    "sidebarCollapsed": true,
+    "sidebarWidth": 283
+  }
+}

@@ -5,8 +5,10 @@
 #include "../../src/api/ask_history.h"
 #include "../../src/api/notice_kinds.h"
 #include "../../src/api/wake_detail.h"
+#include "../../src/ui/reader_name.h"
 #include "../../src/ui/reading_column.h"
 #include "../../src/ui/tool_clock.h"
+#include "../../src/ui/transcript_chrome.h"
 #include "../../src/ui/transcript_metrics.h"
 #include "../../src/ui/work_stretch.h"
 #include "../../src/util/format.h"
@@ -39,6 +41,16 @@ int main(){
  CHECK(tr::initials("Gabe Ochoa",16)=="G");
  CHECK(tr::initials("12345",20).empty());
  CHECK(theme::color::contrast(theme::color::kWhite,tr::avatar_fill("Gabe Ochoa"))>=4.5);
+ // The disc's name: an author the wire named, else the reader the
+ // backend named, else this Mac's owner. An ordinary thread names no
+ // author, which is why every own message drew a generic person.
+ CHECK(hanabi::reader::choose("Janet","Fixture","Gabe Ochoa")=="Janet");
+ CHECK(hanabi::reader::choose("","Fixture","Gabe Ochoa")=="Fixture");
+ CHECK(hanabi::reader::choose("","","Gabe Ochoa")=="Gabe Ochoa");
+ CHECK(hanabi::reader::choose("","","").empty());
+ CHECK(hanabi::reader::clean_gecos("Gabe Ochoa,,,")=="Gabe Ochoa");
+ CHECK(hanabi::reader::clean_gecos("  Gabe Ochoa ,room")=="Gabe Ochoa");
+ CHECK(tr::initials(hanabi::reader::choose("","Fixture",""),20)=="F");
 
  tc::Timing t; t.session_running=true;
  CHECK(tc::caption(t,1000)=="receiving arguments");
@@ -51,6 +63,18 @@ int main(){
  CHECK(!tc::failed("bash","failed","nope\n[exit code: 1]"));
  CHECK(tc::failed("bash","failed","[timed out]"));
  CHECK(tc::failed("read","failed","[exit code: 1]"));
+ // A settled call's trailing detail is the film's, character for
+ // character. The results here are the fixture's own, so a byte count
+ // or a duration-only row can't pass by accident.
+ CHECK(tc::settled_detail("north = 412\nsouth = 268",4000)=="23 chars \xc2\xb7 4s");
+ CHECK(tc::settled_detail("notes/harvest-ledger.md is read-only\n[exit code: 1]",2000)=="51 chars \xc2\xb7 2s");
+ CHECK(tc::settled_detail("",4000)=="4s");
+ CHECK(tc::settled_detail("abc",0)=="3 chars");
+ CHECK(tc::settled_detail("",0).empty());
+ CHECK(tc::settled_detail("x",240)=="1 char \xc2\xb7 240ms");
+ CHECK(tc::character_count("\xc3\xa9\xc3\xa9")==2);
+ CHECK(tc::grouped(1234567)=="1,234,567");
+ CHECK(tr::kToolHeaderH==29 && tr::kThinkingHeaderH==27);
 
  api::AskFacts a; a.kind="approval";
  CHECK(api::ask_history::head(a)=="Waiting for approval");
@@ -84,6 +108,43 @@ int main(){
  std::string many; for(int i=0;i<130;++i)many+="\xc3\xa9";
  const auto folded=api::notice_kinds::one_line(many);
  CHECK(folded.size()==119*2+3);
+ // The connecting banner keeps a copy of the thread being asked for,
+ // and only that copy. A switch with nothing held keeps the spinner.
+ namespace ch=hanabi::transcript_chrome;
+ CHECK(ch::load_state(true,true,true,false)==ch::Load::Connecting);
+ CHECK(ch::load_state(true,true,false,true)==ch::Load::Connecting);
+ CHECK(ch::load_state(true,true,false,false)==ch::Load::Copy);
+ CHECK(ch::load_state(true,false,true,false)==ch::Load::Spinner);
+ CHECK(ch::load_state(false,false,true,false)==ch::Load::Spinner);
+ // The film's own age: a Jun 15 copy read on Dec 20.
+ CHECK(ch::updated_label(1781514069,1797795030)=="updated 188d ago");
+ CHECK(ch::updated_label(1000,1030)=="updated just now");
+ CHECK(ch::updated_label(0,1030).empty());
+ // Earlier history: one row, one height. A thread taller than the pane
+ // prefetches on open, so Home has a start, and again near the top; one
+ // that fits leaves the resting row for the reader.
+ CHECK(ch::earlier_state(true,false,false)==ch::Earlier::Load);
+ CHECK(ch::earlier_state(true,true,false)==ch::Earlier::Paging);
+ CHECK(ch::earlier_state(false,false,false)==ch::Earlier::None);
+ CHECK(ch::earlier_h(ch::Earlier::Load)==ch::earlier_h(ch::Earlier::Paging));
+ CHECK(ch::earlier_h(ch::Earlier::None)==0);
+ CHECK(!ch::should_prefetch(true,false,false,false,true,0,600,2000));
+ CHECK(!ch::should_prefetch(true,false,false,false,false,0,600,500));
+ CHECK(ch::should_prefetch(true,false,false,false,false,0,600,2000));
+ CHECK(!ch::should_prefetch(true,false,false,false,false,1300,600,3000));
+ CHECK(!ch::should_prefetch(true,true,false,false,false,0,600,2000));
+ CHECK(ch::should_prefetch(true,false,false,false,true,1400,600,2000,true));
+ CHECK(!ch::should_prefetch(true,false,false,false,true,0,600,500,true));
+ // The header mark: idle nothing, working the dot, the rest shared.
+ using G=ecs::model::StatusGlyph;
+ CHECK(ch::header_mark(G::Idle)==ch::HeaderMark::None);
+ CHECK(ch::header_mark(G::Running)==ch::HeaderMark::WorkingDot);
+ CHECK(ch::header_mark(G::Asking)==ch::HeaderMark::Status);
+ CHECK(ch::header_mark(G::Blocked)==ch::HeaderMark::Status);
+ CHECK(tr::jump_button_y(40,557)==553);
+ CHECK(tr::jump_button_y(76,521)==553);  // a banner moves the top, not the foot
+ CHECK(tr::jump_button_y(40,30)==44);
+ CHECK(tr::jump_button_x(140)==86 && tr::jump_button_x(40)==4);
  if(failures==0){std::printf("OK\n");return 0;}
  return 1;
 }

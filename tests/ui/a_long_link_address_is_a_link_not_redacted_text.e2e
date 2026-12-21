@@ -17,8 +17,10 @@ expect_text "#689"
 expect_text "the install guide"
 expect_no_text "](https"
 
-# The table cell holds the link's label, not the raw markdown.
-assert_any_ui md_table_cell text="#689"
+# The table cell holds the link's label, not the raw markdown. The
+# object character in front is the globe every web link carries now:
+# the cell is that box and the label, nothing else.
+assert_any_ui md_table_cell text="￼#689"
 
 # The bare and query addresses render as their full text, unmasked.
 expect_text "https://example.com/getting-started/installation-guide"

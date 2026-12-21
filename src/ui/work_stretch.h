@@ -71,6 +71,16 @@ struct Facts {
     std::int64_t span_ms = 0;     // newest stamp minus oldest, wall clock
     std::int64_t waiting_ms = 0;  // age of an unfinished wait, 0 = not waiting
     bool streaming = false;
+    // The run's own clock, as stamps rather than a sum somebody already
+    // decided: where its first row stands, where its last call started,
+    // and whether a boundary after it closed the header. run_line reads
+    // these, because a live run and a settled one don't price time the
+    // same way.
+    std::int64_t first_ms = 0;
+    std::int64_t last_start_ms = 0;
+    std::int64_t now_ms = 0;
+    bool closed = false;
+    bool has_running = false;
 };
 
 inline std::string duration_label(std::int64_t ms) {
@@ -103,18 +113,40 @@ inline std::string trouble(const Facts& f) {
 // One run's header, in the tense it's actually in. A run inside an
 // unfinished wait says "Waiting" with the wait's age, because claiming
 // the run worked for that long would be a lie about a call that's asleep.
+//
+// Three clocks, and each one answers the question its state asks. A run
+// that's still the newest thing in the thread is working, and its clock
+// runs from its first row to now -- summing finished calls and the
+// running call's age left out the thinking and the gaps, so a run a
+// reader had watched for eighty seconds claimed seventy. A boundary
+// after the run closes the header even when a call inside it never
+// settled, the way the reference closes it once a reply lands below;
+// that header runs through the moment its last call started, rather
+// than inventing a duration for a call that has none. A run where
+// everything settled keeps the active sum, which is what stops a
+// stretch of hourly work claiming it worked all afternoon.
 inline std::string run_line(const Facts& f) {
-    if (f.waiting_ms > 0)
+    if (f.waiting_ms > 0 && !f.closed)
         return "Waiting \xc2\xb7 " + duration_label(f.waiting_ms) + " \xe2\x80\x94 " +
                count(f.steps, "step", "steps") + trouble(f);
-    std::string text = f.streaming ? "Working" : "Worked";
-    if (f.active_ms > 0) text += " for " + duration_label(f.active_ms);
-    else if (f.span_ms > 0) text += " for " + duration_label(f.span_ms);
+    const bool live = f.streaming && !f.closed;
+    std::int64_t ms = 0;
+    if (live && f.now_ms > f.first_ms && f.first_ms > 0)
+        ms = f.now_ms - f.first_ms;
+    else if (f.closed && f.has_running && f.last_start_ms > f.first_ms &&
+             f.first_ms > 0)
+        ms = f.last_start_ms - f.first_ms;
+    else if (f.active_ms > 0)
+        ms = f.active_ms;
+    else
+        ms = f.span_ms;
+    std::string text = live ? "Working" : "Worked";
+    if (ms > 0) text += " for " + duration_label(ms);
     return text + " \xe2\x80\x94 " + count(f.steps, "step", "steps") + trouble(f);
 }
 
 inline std::string summary(const Facts& f) {
-    std::string text = f.streaming ? "Working" : "Worked";
+    std::string text = f.streaming && !f.closed ? "Working" : "Worked";
     const bool haveActive = f.active_ms > 0;
     if (haveActive) text += " for " + duration_label(f.active_ms);
     if (f.span_ms > f.active_ms && f.span_ms > 0)
@@ -141,12 +173,12 @@ inline std::string wake_header(const Facts& f) {
         f.runs > 0 && f.attributed_wakes >= f.runs
             ? "Woke up for " + count(n, "subagent", "subagents")
             : "Woke up " + count(n, "time", "times");
-    if (!f.streaming && f.span_ms > 0) text += " across " + duration_label(f.span_ms);
+    if (!(f.streaming && !f.closed) && f.span_ms > 0) text += " across " + duration_label(f.span_ms);
     if (f.steps > 0)
         text += " \xe2\x80\x94 " + count(f.runs, "run", "runs") + " \xc2\xb7 " +
                 count(f.steps, "step", "steps");
     text += trouble(f);
-    if (f.streaming && f.active_ms > 0)
+    if (f.streaming && !f.closed && f.active_ms > 0)
         text += " \xc2\xb7 working for " + duration_label(f.active_ms);
     return text;
 }

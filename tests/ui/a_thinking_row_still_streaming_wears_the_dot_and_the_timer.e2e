@@ -1,0 +1,15 @@
+# A thinking row that lands through the live refetch while the turn is
+# still running used to draw as settled: a chevron, no dot, no elapsed,
+# and a tail with raw markdown markers in it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_THINKING_DEMO=live HANABI_OPEN=rthink HANABI_MOCK_NOW=0
+
+require_thread rthink
+wait_frames 12
+assert_ui thinking_streaming_dot hidden=false
+assert_ui thinking_elapsed hidden=false
+expect_no_ui thinking_chev
+# The tail keeps the newest words and drops the markers.
+expect_text "which one spends it"
+expect_no_text "**ceiling**"

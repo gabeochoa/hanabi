@@ -67,11 +67,17 @@
 
 namespace ecs::model {
 
-// The last N threads whose pane state is remembered. Sixty-four is well past
-// any session's real working set (the tab strip tops out far below it) and
-// small enough that the whole store is a few kilobytes.
-inline constexpr std::size_t kMaxPaneStates = 64;
+// The last N entries whose pane state is remembered -- a thread's composer
+// entry and each view's scroll entry alike, which is why this is twice the
+// sixty-four threads it used to name. Still a few kilobytes, and still well
+// past any session's real working set.
+inline constexpr std::size_t kMaxPaneStates = 128;
 
+// One entry is either a thread's or a view's, by the key it was touched
+// with (below): the scroll fields live only in view entries, the composer
+// fields only in thread entries. One bounded store for both is what keeps
+// eviction a single rule -- a scroll entry holds no draft, so it is always
+// the kind eviction may take.
 struct PaneState {
     // The draft the notice row's command slot was last checked against, for
     // THIS composer: a change here clears a notice this pane raised. It was
@@ -109,6 +115,17 @@ struct PaneState {
     // ---- Virtualiser scroll velocity --------------------------------------
     bool haveLastScrollY = false;  // a first sight has velocity 0, not -scrollY
     float lastScrollY = 0.0f;
+
+    // ---- Where this view's reader was -------------------------------------
+    // The anchor the last built frame ended on, by message id. The scroll
+    // view itself is keyed by pane index, so its offset belongs to whatever
+    // thread that index showed last: a tab switch handed the returning
+    // thread the outgoing one's pixels, and a split added beside a
+    // Multiplex shifted every cell onto its neighbour's scroll view. This is
+    // what a view seeds from when the pane finds a different entity or a
+    // different thread than it last built.
+    Anchor parkedAnchor;
+    bool haveParkedAnchor = false;
 
     // ---- The minimap drag -------------------------------------------------
     // A press-drag-release along the rail outlives the frame it started in and
@@ -249,24 +266,27 @@ void update_unread(PaneState& state, const Messages& messages,
     state.unreadLastCreatedAt = size == 0 ? 0 : messages.back().created_at;
 }
 
-// An LRU over PaneState, keyed by PANE AND session id.
+// Two keys, because a thread and a view of it aren't the same thing.
 //
-// The key used to be the session id alone, and for one pane that was the same
-// thing. It stopped being the same thing the moment a split could show ONE
-// thread in TWO panes -- which is what splitting does by default. Sharing the
-// entry then means the two panes share a follow-the-bottom latch (scroll one,
-// the other jumps), a scroll velocity, a minimap drag (press in one rail, both
-// scrub) and, worst, a DRAFT: type on the left, watch it appear on the right,
-// send it once and lose it in both.
+// `pane_key` is the THREAD's: the draft, its attachments and history, the
+// copied/retried feedback. A tab is unique in the normal UI, so that state
+// follows the thread when a split or a move gives it another pane, and the
+// composer lane depends on it staying that way. Pseudo-ids are the
+// exception -- a kickoff draft belongs to the pane offering it.
 //
-// So the key is `pane_key(index, id)`. What that costs: the two panes on one
-// thread hold two entries instead of one, and the bound is a count of entries,
-// so a split halves how many THREADS are remembered. kMaxPaneStates is 64 and
-// the tab strip tops out far below it, so this is a bound nobody reaches.
+// `transcript_view_key` is one VIEW's: the layout ledger, the render cache,
+// the unread mark, the follow latch, the minimap drag.
+// An imported layout may set `settings.duplicates`, and then one session
+// really does sit in two panes. Keyed by thread, those panes anchored
+// against each other's column width, took turns resetting one ledger with
+// their independent mutation revisions, stepped one latch twice a frame
+// with two offsets, and armed or cleared one minimap press depending on
+// render order. The comment this replaces described that bug as prevented;
+// the key underneath it ignored the pane for every real thread.
 //
-// (The pseudo-ids -- the composer's "__kickoff__", the empty id -- go through
-// the same helper, so a kickoff draft is per pane too. Two panes offering to
-// start two different new tasks is right for the same reason.)
+// The strip's node id names the view, not the pane index, because a cell
+// keeps its strip when a top-level split shifts its index. The index is only
+// the fallback for a pane no layout has materialised yet.
 inline std::string pane_key(int paneIndex, const std::string& id) {
     if (!api::draft_key::is_pseudo(id)) return api::draft_key::thread_key(id);
     std::string k = std::to_string(paneIndex < 0 ? 0 : paneIndex);
@@ -274,6 +294,41 @@ inline std::string pane_key(int paneIndex, const std::string& id) {
     k.push_back('\x1f');
     k.append(id);
     return k;
+}
+
+inline std::string transcript_view_key(const std::string& layoutTabs,
+                                       int paneIndex, const std::string& id) {
+    std::string k = layoutTabs.empty()
+                        ? "view\x1findex\x1f" +
+                              std::to_string(paneIndex < 0 ? 0 : paneIndex)
+                        : "view\x1fstrip\x1f" + layoutTabs;
+    k.push_back('\x1f');
+    k.append(id);
+    return k;
+}
+
+// The sub-agent rollup's disclosure, per view. Fold state is otherwise a
+// fact about a message and rightly shared, but the rollup sits above the
+// rows: one global flag meant expanding it in one pane moved scrolled-up
+// readers in every other pane, duplicates included.
+inline std::string subagent_rollup_key(const std::string& layoutTabs,
+                                       int paneIndex, const std::string& id) {
+    return transcript_view_key(layoutTabs, paneIndex, id) + "\x1f__subagents__";
+}
+inline bool is_subagent_rollup_key(const std::string& key) {
+    const std::string suffix = "\x1f__subagents__";
+    return key.size() >= suffix.size() &&
+           key.compare(key.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+// Whether a scroll view's offset can be trusted for the thread about to be
+// built into it. Either half moving makes it foreign: the same entity
+// showing another thread is a tab switch, and the same thread in another
+// entity is a cell whose index shifted.
+inline bool scroll_view_is_foreign(long long lastEntity,
+                                   const std::string& lastThread,
+                                   long long entity, const std::string& thread) {
+    return lastEntity != entity || lastThread != thread;
 }
 
 inline std::string persisted_reply_key(int paneIndex, const std::string& id) {

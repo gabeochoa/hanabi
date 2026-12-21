@@ -81,6 +81,16 @@ inline std::string to_tsv(const Rows& rows) {
     return out;
 }
 
+// One row's height from the most lines any cell in it takes. The header
+// pads 6 either side of a 15pt line and a body row 4 either side of 16,
+// which is the reference's 27 and 24 when nothing wraps -- and a header
+// that wraps grows instead of truncating its column's name away.
+inline float row_height(int lines, bool header) {
+    if (lines < 1) lines = 1;
+    return header ? 12.0f + 15.0f * static_cast<float>(lines)
+                  : 8.0f + 16.0f * static_cast<float>(lines);
+}
+
 inline float natural_width(const Rows& rows, float charPx, float cellPad) {
     std::size_t cols = 0;
     for (const auto& r : rows) cols = r.size() > cols ? r.size() : cols;
@@ -122,6 +132,57 @@ inline std::vector<std::size_t> sorted_rows(const Rows& rows, std::size_t col,
         return ascending ? c < 0 : c > 0;
     });
     return order;
+}
+
+inline std::string_view trim_cell(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
+    return s;
+}
+
+// A separator row of a settled table: every cell is dashes with an optional
+// alignment colon at either end. The old reading accepted any line of pipes,
+// dashes and colons with a dash in it, so "|||-" and "| - | :" both counted.
+// What a separator still arriving may show is ui/md_live.h's question, not
+// this one's.
+inline bool is_separator(std::string_view line) {
+    if (line.find('|') == std::string_view::npos) return false;
+    bool any = false;
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t bar = line.find('|', start);
+        std::string_view cell = trim_cell(
+            line.substr(start, bar == std::string_view::npos
+                                   ? std::string_view::npos
+                                   : bar - start));
+        const bool outer = start == 0 || bar == std::string_view::npos;
+        if (cell.empty()) {
+            if (!outer) return false;
+        } else {
+            if (cell.starts_with(":")) cell.remove_prefix(1);
+            if (cell.ends_with(":")) cell.remove_suffix(1);
+            if (cell.empty() ||
+                cell.find_first_not_of('-') != std::string_view::npos)
+                return false;
+            any = true;
+        }
+        if (bar == std::string_view::npos) break;
+        start = bar + 1;
+    }
+    return any;
+}
+
+// Which table a sort or an expansion belongs to: its place in the reply and
+// its whole header. The row count used to be in here, so every row that
+// arrived renamed the table and silently threw the reader's sort away.
+inline std::string table_key(const Rows& rows, int seg) {
+    std::string k = "t" + std::to_string(seg) + ":";
+    if (!rows.empty())
+        for (const std::string& cell : rows[0]) {
+            k += cell;
+            k += '\0';
+        }
+    return k;
 }
 
 }

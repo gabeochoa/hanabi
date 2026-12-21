@@ -1,0 +1,21 @@
+# The live run's rows, measured where they draw. A shell subject in the
+# mono face stretched its spaces until the node capsule sat far right of
+# the command, the status cluster forgot the row's padding and landed
+# flush with the edge and low, and the thinking tail gave up words to a
+# budget that invented 16pt. The row boxes were always right; this holds
+# what stands inside them.
+#
+# settings: {"window_width":1024,"window_height":947,"open_tabs":["rmessagelive"],"active_tab":"rmessagelive","theme":"dark","background":"off","visual_migration":1}
+# env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1 HANABI_MESSAGE_LIVE_DEMO=reply HANABI_OPEN=rmessagelive HANABI_MOCK_NOW=0 HANABI_WIN_W=1024 HANABI_WIN_H=947
+require_thread rmessagelive
+wait_frames 20
+# The bash command and the capsule close behind it.
+assert_any_ui tool_cmd w=232 h=15
+assert_any_ui tool_node_chip x=642 w=76 h=15
+# The Open chip centred, 6pt in from a row that ends at 983.
+assert_ui tool_open_chip x=929 y=281 w=48 h=15
+assert_any_ui tool_status_cluster x=839 w=138 h=15
+# Thinking starts where its slot ends, and the tail gets the room left.
+assert_ui thinking_summary x=354 w=43 h=13
+assert_ui thinking_tail x=403 w=364 h=13
+assert_ui thinking_head x=332 y=245 w=483 h=27

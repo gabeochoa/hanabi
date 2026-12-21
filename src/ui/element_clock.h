@@ -3,9 +3,11 @@
 // The one slow clock element cards read, and the per-second one their timers
 // read. Both run only while a card that needs them is on screen: drawing a
 // piece that holds an `ago` token, a live age, a timer or a running step
-// registers a holder for the frame, and the frame loop's idle pulse does the
-// rest -- a card scrolled away asks for nothing, which is the discipline the
-// thinking indicator already follows (kt-s4vb).
+// registers a holder for the frame, and the frame loop reads the fast ones
+// back at the periodic cadence -- a card scrolled away asks for nothing,
+// which is the discipline the thinking indicator already follows (kt-s4vb).
+// Nobody read the holders for a long time, so a spinner on screen got the
+// 2fps idle pulse and jumped instead of turning.
 //
 // `ago` quantises to the half minute so every card on screen agrees about
 // what "5 minutes ago" means and a redraw inside one tick changes no words.
@@ -39,6 +41,16 @@ inline void hold(std::uint64_t frame, bool fast) {
         h.fast = true;
     else
         h.slow = true;
+}
+
+// Whether a fast piece drew in the frame that just finished. The draw
+// registers the pointer frame it ran in and that counter moves on once the
+// frame ends, so the holder is current while the two are within one of
+// each other. Anything older scrolled away or closed, and it stops asking
+// for frames on its own.
+inline bool fast_due(std::uint64_t current_frame) {
+    const Holders& h = holders();
+    return h.fast && current_frame >= h.frame && current_frame - h.frame <= 1;
 }
 
 inline std::int64_t wall_now() { return capture_clock::inbox_now(); }

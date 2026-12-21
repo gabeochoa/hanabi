@@ -38,10 +38,13 @@
 // answer the other pane just wrote, every frame, forever -- the same negative
 // hit rate the WidthPair was introduced to kill, one level up.
 //
-// Four slots: two panes, each with the thread it is showing and the one it
-// just came from, so a tab switch while split evicts neither pane's work.
+// Two slots per visible pane, with a floor of four: each pane keeps the
+// thread it is showing and the one it just came from, so a tab switch evicts
+// no pane's work. Four slots flat was that same rule for a split, and a
+// Multiplex grid outgrew it -- the fifth transcript made every pane miss
+// every frame, exactly as the single-slot cache had done to a split.
 //
-// The bound is now: kMaxThreads maps, each holding one entry per MESSAGE of
+// The bound is now: that many maps, each holding one entry per MESSAGE of
 // that thread. That is proportional to the content those threads already have
 // in memory, not to the number of threads ever opened, which is what the old
 // clear-on-change was protecting against.
@@ -118,26 +121,32 @@ class TranscriptRenderCache {
     // It used to keep ONE, clearing on every thread change -- and in split
     // view that means it clears twice a frame and memoizes nothing at all.
     // Two 60-turn threads side by side: 10.90 ms -> 8.77 ms median.
-    static constexpr std::size_t kMaxThreads = 4;
+    static constexpr std::size_t kMinThreads = 4;
+    static constexpr std::size_t kSlotsPerVisiblePane = 2;
+    static constexpr std::size_t capacity_for(std::size_t visible_panes) {
+        return std::max(kMinThreads, kSlotsPerVisiblePane * visible_panes);
+    }
 
     // Select the thread the following get/put calls belong to. Replaces
     // reset_for_thread: same call site, same argument, and it no longer
     // throws away the other pane's work.
-    void reset_for_thread(const std::string& thread_id) {
-        if (thread_id == active_) return;
+    void reset_for_thread(const std::string& thread_id,
+                          std::size_t visible_panes = 2) {
         active_ = thread_id;
         auto it = threads_.find(thread_id);
         if (it == threads_.end()) {
-            if (threads_.size() >= kMaxThreads) evict_lru();
             order_.push_front(thread_id);
             Slot s;
             s.pos = order_.begin();
             threads_.emplace(thread_id, std::move(s));
-            return;
+        } else {
+            order_.erase(it->second.pos);
+            order_.push_front(thread_id);
+            it->second.pos = order_.begin();
         }
-        order_.erase(it->second.pos);
-        order_.push_front(thread_id);
-        it->second.pos = order_.begin();
+        // Trim AFTER the touch, so shrinking the layout can't evict the
+        // slot this frame is about to measure into.
+        while (threads_.size() > capacity_for(visible_panes)) evict_lru();
     }
 
     // Fetch the cached render for `key` at wrap width `w`, or nullptr on a
@@ -263,6 +272,18 @@ class TranscriptRenderCache {
         return n;
     }
     std::size_t threads() const { return threads_.size(); }
+
+    // Drop every measurement, in every slot, but keep the slots and the
+    // active one. A body's height also depends on state its source and
+    // width don't name -- whether a table is expanded or sorted, whether
+    // code wraps -- and that state is shared by duplicated panes, so
+    // clearing only the pane that took the click would leave its twin
+    // measuring the old body. Keeping the active slot matters because the
+    // click lands mid-build: the rest of this pane still has to file its
+    // measurements under the thread it is drawing.
+    void invalidate_measurements() {
+        for (auto& kv : threads_) kv.second.map.clear();
+    }
 
     void clear() {
         threads_.clear();

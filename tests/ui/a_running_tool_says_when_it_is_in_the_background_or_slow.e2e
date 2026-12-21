@@ -17,3 +17,10 @@ expect_text "cargo test --workspace"
 assert_any_ui tool_dur text="in the background"
 expect_text "taking a while"
 assert_any_ui tool_dur text="running"
+
+# A running call keeps its chevron and wears the dot grid where its
+# outcome will stand, and it opens: "Waiting for the call…" needs a row
+# that will expand before a result exists.
+assert_any_ui tool_chev hidden=false
+assert_any_ui tool_outcome_running hidden=false
+expect_text "Waiting for the call"

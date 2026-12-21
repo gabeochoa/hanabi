@@ -7,24 +7,11 @@
 #include "../ui/context_menu.h"
 #include "../ui/control_state.h"
 #include "components.h"
+#include "pointer_state.h"
 #include "ui_imports.h"
 #include <afterhours/src/plugins/ui/text_input/text_input.h>
 
 namespace ecs {
-
-struct PointerState {
-    afterhours::EntityID hot = -1;
-    std::string hot_name;
-    bool ever_moved = false;
-    bool edge_last_frame = false;
-    afterhours::EntityID edge_hot = -1;
-    unsigned long frame = 0;
-};
-
-inline PointerState& pointer_state() {
-    static PointerState value;
-    return value;
-}
 
 inline constexpr int kKeyPressFrames = 3;
 

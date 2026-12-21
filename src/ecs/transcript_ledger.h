@@ -38,8 +38,8 @@
 // the row clamped into the list.
 //
 // Pure: no afterhours, no api types. Messages reach it through callbacks
-// (classify, measure, id_of), so a test drives it with integers and a fake
-// ruler. The transcript system owns one ledger per pane slot.
+// (classify, measure, and id_of at sync time), so a test drives it with
+// integers and a fake ruler. The transcript system owns one ledger per pane slot.
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
@@ -498,8 +498,14 @@ class TranscriptLedger {
     // exactly where the gesture asked in exact space rather than where an
     // estimate happened to put a row. Bounded search: a jump into deep
     // history finds no exact row nearby and anchors on the estimate.
-    template <class IdOf>
-    Anchor anchor_at(float scrollY, IdOf&& id_of) const {
+    //
+    // The id comes from the ledger's own keys, never from the caller's
+    // message list. The caller anchors after the loader has already
+    // prepended or replaced that list and before sync() applies the change,
+    // so its row N is a different message from the ledger's row N exactly
+    // when the anchor matters most: labelling the old row with the new
+    // list's id sent a load-older reader to the top of history.
+    Anchor anchor_at(float scrollY) const {
         Anchor a;
         if (rows_.empty()) return a;
         a.row = visible_row_at(scrollY);
@@ -512,7 +518,7 @@ class TranscriptLedger {
             }
         }
         a.offset = scrollY - index_.prefix(a.row);
-        a.id = id_of(a.row);
+        if (a.row < keys_.size()) a.id = keys_[a.row];
         return a;
     }
     // Where `a` is now: by id, else by its remembered row shifted by what the
@@ -1094,25 +1100,48 @@ class TranscriptLedger {
 };
 
 // One ledger per pane slot, LRU-bounded like the render cache.
+//
+// The bound follows the panes on screen rather than naming a count of them.
+// Four slots was a split's working set, and a Multiplex grid beside split
+// leaves passes four transcripts without trying: the fifth one then missed
+// on every pane every frame, so each ledger came back empty, its anchor came
+// back as row 0, and a reader who scrolled up sat at the top of the thread
+// however much they wheeled. Two slots per visible pane keep the thread a
+// pane shows and the one it just came from, which is what four meant when
+// there were only ever two panes.
 class TranscriptLedgers {
   public:
-    static constexpr std::size_t kMaxSlots = 4;
-    TranscriptLedger& slot(const std::string& key) {
+    static constexpr std::size_t kMinSlots = 4;
+    static constexpr std::size_t kSlotsPerVisiblePane = 2;
+    static constexpr std::size_t capacity_for(std::size_t visible_panes) {
+        return std::max(kMinSlots, kSlotsPerVisiblePane * visible_panes);
+    }
+    TranscriptLedger& slot(const std::string& key,
+                           std::size_t visible_panes = 2) {
         auto found = slots_.find(key);
-        if (found != slots_.end()) {
+        if (found == slots_.end()) {
+            order_.push_front(key);
+            Slot s;
+            s.pos = order_.begin();
+            found = slots_.emplace(key, std::move(s)).first;
+        } else {
             order_.erase(found->second.pos);
             order_.push_front(key);
             found->second.pos = order_.begin();
-            return found->second.ledger;
         }
-        if (slots_.size() >= kMaxSlots) {
+        // Trim AFTER the touch, so shrinking the layout can't evict the
+        // ledger this frame is about to build from.
+        while (slots_.size() > capacity_for(visible_panes)) {
             slots_.erase(order_.back());
             order_.pop_back();
         }
-        order_.push_front(key);
-        Slot s;
-        s.pos = order_.begin();
-        return slots_.emplace(key, std::move(s)).first->second.ledger;
+        return found->second.ledger;
+    }
+    // Read without creating or promoting: the reading band asks what last
+    // frame's extent was before it knows whether this frame has a rail.
+    const TranscriptLedger* peek(const std::string& key) const {
+        auto found = slots_.find(key);
+        return found == slots_.end() ? nullptr : &found->second.ledger;
     }
     void mark_all_dirty() {
         for (auto& kv : slots_) kv.second.ledger.mark_all_dirty();
@@ -1120,6 +1149,17 @@ class TranscriptLedgers {
     void mark_dirty(const std::string& key, std::size_t row) {
         auto found = slots_.find(key);
         if (found != slots_.end()) found->second.ledger.mark_dirty(row);
+    }
+    // Every slot whose key ends with `suffix`: fold state is a fact about a
+    // message, so a row dirtied in one view of a session is dirty in the
+    // other view an imported duplicate may be showing. Slots are a handful
+    // per visible pane, so the walk is the cheap half of the toggle.
+    void mark_dirty_ending_with(const std::string& suffix, std::size_t row) {
+        for (auto& kv : slots_)
+            if (kv.first.size() >= suffix.size() &&
+                kv.first.compare(kv.first.size() - suffix.size(),
+                                 suffix.size(), suffix) == 0)
+                kv.second.ledger.mark_dirty(row);
     }
     std::size_t slots() const { return slots_.size(); }
     std::size_t total_rows() const {

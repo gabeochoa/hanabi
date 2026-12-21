@@ -34,7 +34,7 @@ expect_text "182 cache/evict.rs"
 expect_text "read"
 expect_text "sed -n '1,240p' cache/evict.rs"
 expect_text "bench"
-expect_text "failed"
+assert_any_ui tool_outcome_failed hidden=false
 expect_no_text "bench evict/lru  1.20 us"
 expect_text "lru_drops_the_oldest_entry_first"
 

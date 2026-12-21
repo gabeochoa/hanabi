@@ -1,0 +1,11 @@
+# The fallback mesh can only use faces somebody loaded, and the symbol
+# alias pointed at the text face itself. A sparkle no text face carries
+# became a replacement mark, while measurement priced the raw bytes and
+# drawing priced the mark.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+
+wait_frames 10
+expect_drawable_glyph 2726 yes
+expect_drawable_glyph 2713 yes

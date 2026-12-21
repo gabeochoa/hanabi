@@ -1,0 +1,20 @@
+# Loading used to blank the pane -- no header, no title, no messages, just
+# a centred spinner -- over a conversation the pane was already holding.
+# The copy stays now, under a connecting banner that says how old it is,
+# and earlier history is a row at the top rather than nothing at all.
+#
+# settings: {"window_width":1024,"window_height":700,"open_tabs":["rmessageshort"],"active_tab":"rmessageshort","theme":"dark","background":"off","visual_migration":1}
+# env: HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_LOADING_DEMO=1 HANABI_OPEN=rmessageshort
+
+require_thread rmessageshort
+wait_frames 20
+assert_any_ui connecting_banner hidden=false
+assert_any_ui connecting_ellipsis hidden=false
+expect_text "Your last copy"
+expect_text "updated"
+expect_no_ui transcript_loading
+expect_text "harvest numbers"
+expect_text "Can you check the harvest numbers?"
+expect_text "On it — I'll reconcile the crates first."
+assert_any_ui earlier_history_load hidden=false
+expect_text "Load earlier messages"

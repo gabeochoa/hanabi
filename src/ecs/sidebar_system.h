@@ -568,9 +568,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_margin(Margin{.left = pixels(8), .top = pixels(12)})
                         .with_transparent_bg()
                         .with_on_draw_fg([](RectangleType rc) {
-                            afterhours::draw_ring_segment(
-                                rc.x + 12.0f, rc.y + 12.0f, 5.0f, 7.0f, -49.0f, 240.0f,
-                                28, theme::text_secondary());
+                            hanabi::status_glyph::draw_spinner(
+                                rc.x + rc.width * 0.5f,
+                                rc.y + rc.height * 0.5f, 7.0f,
+                                theme::text_secondary(),
+                                theme::chrome::sidebar(),
+                                capture_clock::anim_time(
+                                    afterhours::graphics::get_time()),
+                                hanabi::status_mark::mm3_motion().reduceMotion);
                         })
                         .with_debug_name("sb_loading"));
                 hanabi::a11y::set_name(spin.ent(), "Loading conversations\xe2\x80\xa6");
@@ -1428,6 +1433,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             Resume,
             MoveSpace,
             MoveFolder,
+            Companion,
             Divider,  // a group hairline; never activates
         };
         std::vector<Action> actions;
@@ -1459,6 +1465,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         add("Open & Pin", "row_menu_open_pin", Action::OpenPinned, "open_pin");
         divider("row_menu_divider_open");
         add("Open in Split", "row_menu_open_split", Action::OpenSplit, "open_split", alreadyOpen);
+        // The Companion's roster lives here rather than as a fifth header
+        // glyph. It needs the conversation open, because the roster reads
+        // what that conversation produced.
+        add("Companion", "row_menu_companion", Action::Companion, "companion",
+            !alreadyOpen);
         divider("row_menu_divider_split");
         add("Rename\xe2\x80\xa6", "row_menu_rename", Action::Rename, "rename",
             !(app.client && app.client->supports_rename()));
@@ -1738,6 +1749,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     break;
                 case Action::OpenSplit:
                     app.requestSplitOpen = targetId;
+                    break;
+                case Action::Companion:
+                    app.companionRosterOpen = true;
                     break;
                 case Action::Rename:
                     app.renameOpen = true;
@@ -4521,16 +4535,30 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
         const theme::Color ink = active ? theme::text_primary() : theme::text_secondary();
         const std::string glyph = panel_glyph(v.id);
+        // The shelf faces, reconnected: draw_shelf_face had no caller after
+        // the panel rows were rebuilt, whatever the gaps file records.
+        // Home and Pinned blink calmly; Archived and Settings keep their
+        // marks, because no face says those.
+        hanabi::mm3::Face face{};
+        const bool wears_face = hanabi::status_mark::mm3_on() &&
+                                hanabi::mm3::shelf_face(glyph.c_str(), &face);
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{pixels(18), pixels(18)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_on_draw_fg([glyph, ink, ground](RectangleType rect) {
-                    draw_sidebar_glyph(glyph, rect, ink, ground, 15.0f);
+                .with_on_draw_fg([glyph, ink, ground, wears_face, face](RectangleType rect) {
+                    if (wears_face)
+                        hanabi::status_mark::draw_shelf_face(
+                            face, rect.x + rect.width * 0.5f,
+                            rect.y + rect.height * 0.5f,
+                            hanabi::viewport::px(10.0f), ink);
+                    else
+                        draw_sidebar_glyph(glyph, rect, ink, ground, 15.0f);
                 })
-                .with_debug_name("sv_icon"));
+                .with_debug_name(wears_face ? "sv_icon_mm3_" + v.id
+                                            : std::string("sv_icon")));
         if (folded) {
             // The attention pill hangs at the row's top trailing corner,
             // which is why folded content isn't clipped to the card.

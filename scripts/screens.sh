@@ -472,7 +472,15 @@ capture 23_skeleton_dark      "$NOTABS_DARK" HANABI_SKELETON_DEMO=1
 capture 24_thread_loading_dark "$TABS_DARK"  HANABI_LOADING_DEMO=1
 capture 25_load_older_dark    "$TABS_DARK"   HANABI_OLDER_DEMO=1
 capture 26_thinking_dark      "$TABS_DARK"   HANABI_THINK_DEMO=1
-capture 27_streaming_dark     "$TABS_DARK"   HANABI_STREAM_DEMO=1
+# 27 holds a rich reply mid-stream, inside its code fence, with the table
+# above it settled and the caret after the last word that arrived. Without
+# the token cap this state photographed a finished reply, footer and all,
+# so it could not catch a streaming regression of any kind. The same pair
+# is the capture knob for a mid-stream rich reply anywhere else:
+#   HANABI_STREAM_DEMO="show the rich stream" HANABI_STREAM_DEMO_MAXTOKENS=46
+# Smaller caps stop inside the bold phrase (4), the link (9), the table
+# separator (20) and a body row (36).
+capture 27_streaming_dark     "$TABS_DARK"   HANABI_STREAM_DEMO="show the rich stream" HANABI_STREAM_DEMO_MAXTOKENS=46
 
 # --- Composer focused (caret + focus ring).
 capture 28_composer_focus_dark "$TABS_DARK" HANABI_TEST_FOCUS_COMPOSER=1
@@ -721,19 +729,35 @@ capture_sized 166_companion_task_split_1440_dark "1440 x 900" '{"window_width":1
 # The message fixture (api/message_fixture.h) at a 720pt pane, tall enough
 # for the whole transcript: flat ground for shape, the backdrop for the
 # metadata halo, and runs uncompressed so the collapsed thinking and tool
-# rows are in frame.
-MSG_FLAT_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
-MSG_FLAT_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
-MSG_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","visual_migration":1,"fold_long_messages":false}'
-MSG_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","visual_migration":1,"fold_long_messages":false}'
-MSG_WORK_DARK='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
-MSG_WORK_LIGHT='{"window_width":1024,"window_height":1750,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
-capture_sized 167_messages_flat_dark "1024 x 1750" "$MSG_FLAT_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 168_messages_flat_light "1024 x 1750" "$MSG_FLAT_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 169_messages_backdrop_dark "1024 x 1750" "$MSG_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 170_messages_backdrop_light "1024 x 1750" "$MSG_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 171_messages_work_dark "1024 x 1750" "$MSG_WORK_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
-capture_sized 172_messages_work_light "1024 x 1750" "$MSG_WORK_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=1750 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages
+# rows are in frame. A 1024 window leaves the pane 720 wide (the 280 sidebar
+# and three 8pt insets take the rest), and 2417 leaves it 2250 tall below
+# the drag band, the tab strip and the composer -- the size the reference
+# filmed the same content at, so the two can be laid side by side.
+#
+# These six ask for the machine's faces, and ordinary states don't. A
+# headless run otherwise ignores installed fonts so baselines stay
+# deterministic, and the bundled faces are Regular only: without the flag
+# every heading and bold lead flattens to one weight and the body runs
+# about seven percent narrow, because it isn't the platform face a reader
+# actually gets. A comparison that starts there is comparing the capture
+# harness, not the app.
+MSG_FLAT_DARK='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_FLAT_LIGHT='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_DARK='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","visual_migration":1,"fold_long_messages":false}'
+MSG_LIGHT='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","visual_migration":1,"fold_long_messages":false}'
+MSG_WORK_DARK='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"dark","background":"off","visual_migration":1,"fold_long_messages":false}'
+MSG_WORK_LIGHT='{"window_width":1024,"window_height":2417,"open_tabs":["rmessages"],"active_tab":"rmessages","theme":"light","background":"off","visual_migration":1,"fold_long_messages":false}'
+capture_sized 167_messages_flat_dark "1024 x 2417" "$MSG_FLAT_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+capture_sized 168_messages_flat_light "1024 x 2417" "$MSG_FLAT_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+capture_sized 169_messages_backdrop_dark "1024 x 2417" "$MSG_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+capture_sized 170_messages_backdrop_light "1024 x 2417" "$MSG_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+capture_sized 171_messages_work_dark "1024 x 2417" "$MSG_WORK_DARK" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+capture_sized 172_messages_work_light "1024 x 2417" "$MSG_WORK_LIGHT" HANABI_WIN_W=1024 HANABI_WIN_H=2417 HANABI_EXPAND=1 HANABI_MESSAGE_FIXTURE_DEMO=1 HANABI_OPEN=rmessages HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+
+# Marks carry shapes: element badges and icons, and a durable screenshot
+# that shows itself in the bubble beside a PDF that wears its page.
+capture 173_element_marks_dark "$NOTABS_DARK" HANABI_ELEMENTS_TREE=icons HANABI_OPEN=relementtree
+capture 174_durable_attachments_dark "$NOTABS_DARK" HANABI_TOKEN_FIXTURE_DEMO=1 HANABI_OPEN=rattach
 
 listing && exit 0
 

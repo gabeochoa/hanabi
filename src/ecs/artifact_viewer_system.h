@@ -1103,6 +1103,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
             case hanabi::syntax::Tok::String: return theme::syntax_string();
             case hanabi::syntax::Tok::Comment: return theme::syntax_comment();
             case hanabi::syntax::Tok::Number: return theme::syntax_number();
+            case hanabi::syntax::Tok::Property: return theme::syntax_property();
             case hanabi::syntax::Tok::Punct: return theme::syntax_punct();
             case hanabi::syntax::Tok::Plain: break;
         }

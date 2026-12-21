@@ -25,7 +25,12 @@ expect_text "Reconcile batch should retry once"
 key ESCAPE
 wait_frames 10
 expect_no_ui companion_container
-click_ui pane_header_companion
+# The roster lives in the thread menu now; the header keeps the
+# reference's four actions.
+expect_no_ui pane_header_companion
+click_ui pane_header_menu
+wait_frames 8
+click_ui row_menu_companion
 wait_frames 10
 assert_ui companion_roster hidden=false
 expect_text "Artifacts from this conversation"

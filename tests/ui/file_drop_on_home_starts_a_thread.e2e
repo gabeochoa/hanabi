@@ -17,5 +17,9 @@ type "start from these two"
 click_ui composer_send
 wait_frames 60
 expect_text "start from these two"
-assert_ui message_attachment_0 text="sample.png" hidden=false
+# The sent picture stands in the bubble itself, with no filename drawn
+# beside it; the name remains its accessible name. The PDF keeps its
+# chip, the way composer_image_attach holds the same kickoff.
+assert_ui message_attachment_picture_0 hidden=false
+expect_a11y "sample.png"
 assert_ui message_attachment_1 text="sample.pdf" hidden=false

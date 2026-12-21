@@ -2374,10 +2374,16 @@ int native_font_faces(NativeFontFace* out, int cap) {
             native_font_add(value, "system", "System", "medium", @"SFProText-Medium");
             native_font_add(value, "system", "System", "semibold", @"SFProText-Semibold");
             native_font_add(value, "system", "System", "bold", @"SFProText-Bold");
+            native_font_add(value, "system", "System", "italic", @"SFProText-Italic");
+            native_font_add(value, "system", "System", "semibold_italic", @"SFProText-SemiboldItalic");
+            native_font_add(value, "system", "System", "bold_italic", @"SFProText-BoldItalic");
             native_font_add(value, "optimistic", "Optimistic", "regular", @"Optimistic-Regular");
             native_font_add(value, "optimistic", "Optimistic", "medium", @"Optimistic-Medium");
             native_font_add(value, "optimistic", "Optimistic", "semibold", @"Optimistic-SemiBold");
             native_font_add(value, "optimistic", "Optimistic", "bold", @"Optimistic-Bold");
+            native_font_add(value, "optimistic", "Optimistic", "italic", @"Optimistic-RegularIt");
+            native_font_add(value, "optimistic", "Optimistic", "semibold_italic", @"Optimistic-SemiBoldIt");
+            native_font_add(value, "optimistic", "Optimistic", "bold_italic", @"Optimistic-BoldIt");
             native_font_add(value, "default", "Standard", "medium", @"Roboto-Medium");
             native_font_add(value, "default", "Standard", "bold", @"Roboto-Bold");
             native_font_add(value, "hyperlegible", "Hyperlegible", "bold", @"AtkinsonHyperlegible-Bold");

@@ -3454,6 +3454,19 @@ static void test_a_fleet_row_carries_its_clock_and_its_tree() {
         {"session_id", "a"},
         {"tree", {{"root", "a"}, {"working_descendants", 5}, {"tree_working", 4}}}});
     CHECK(!bad.working_descendants);
+    // A parked question is its own fact: the run can still be working
+    // around it, and a row with no ask list teaches nothing either way.
+    const auto asking = api::agentcloud::summary_from_wire_row(nlohmann::json{
+        {"session_id", "q"},
+        {"running", true},
+        {"status", {{"state", "working"}}},
+        {"pending_elicitations", nlohmann::json::array({{{"elicitation", 7}}})}});
+    CHECK(asking.asking);
+    CHECK(asking.state == api::ThreadState::Running);
+    const auto answered = api::agentcloud::summary_from_wire_row(nlohmann::json{
+        {"session_id", "q"},
+        {"pending_elicitations", nlohmann::json::array()}});
+    CHECK(!answered.asking);
 }
 
 static void test_the_reconnect_budget_survives_a_success() {

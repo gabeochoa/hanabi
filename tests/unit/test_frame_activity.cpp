@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "../../src/frame_activity.h"
+#include "../../src/ui/element_clock.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                    \
@@ -487,6 +488,25 @@ static void callback_jitter_does_not_halve_the_active_cadence() {
     CHECK(frames >= 580);
 }
 
+// Nobody read the element holders, so a spinner on screen got the idle
+// pulse. A fast piece that drew last frame is due; one that stopped
+// drawing isn't, which is what keeps a scrolled-away card from holding
+// the loop awake.
+static void an_element_spinner_on_screen_earns_the_periodic_cadence() {
+    hanabi::element_clock::holders() = {};
+    CHECK(!hanabi::element_clock::fast_due(10));
+    hanabi::element_clock::hold(10, true);
+    CHECK(hanabi::element_clock::fast_due(10));
+    CHECK(hanabi::element_clock::fast_due(11));   // the counter moved on
+    CHECK(!hanabi::element_clock::fast_due(12));  // it didn't draw again
+    FrameSignals s;
+    s.timer = hanabi::element_clock::fast_due(11);
+    CHECK(run_for_one_second(s) >= 10);
+    hanabi::element_clock::holders() = {};
+    hanabi::element_clock::hold(20, false);  // an ago token isn't fast
+    CHECK(!hanabi::element_clock::fast_due(21));
+}
+
 int main() {
     startup_draws_immediately();
     fully_idle_draws_two_safety_frames_per_second();
@@ -498,6 +518,7 @@ int main() {
     fixed_ten_fps_prototype_adds_visible_input_latency();
     caret_scroll_and_stream_keep_their_cadence();
     thinking_does_not_wake_frames();
+    an_element_spinner_on_screen_earns_the_periodic_cadence();
     split_and_native_notification_wake_in_one_callback();
     lazy_cache_and_search_transitions_wake();
     lifecycle_transitions_wake_without_idle_delay();

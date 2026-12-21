@@ -1197,7 +1197,8 @@ static void post_frame_work() {
                         !ecs::model::is_archived(s)) {
                         if (ecs::model::in_blocked_view(s)) ++counts.blocked;
                         const auto g = ecs::model::status_glyph(s);
-                        if (g == ecs::model::StatusGlyph::Waiting ||
+                        if (g == ecs::model::StatusGlyph::Asking ||
+                            g == ecs::model::StatusGlyph::Waiting ||
                             g == ecs::model::StatusGlyph::Blocked ||
                             app.asks_for(s.id) != nullptr)
                             ++counts.needsYou;
@@ -2118,9 +2119,13 @@ static void request_test_opens(ecs::AppComponent* app) {
 }
 
 
-// HANABI_SHELL_DEMO=nested|multiplex builds that tree from the open tabs
-// through the document's own operations, so a capture photographs the real
-// renderer. HANABI_QUEUE_DEMO=1 seeds the server queue and a send in flight.
+// HANABI_SHELL_DEMO=nested|multiplex[:<first>[,<second>]] builds that tree
+// from the open tabs through the document's own operations, so a capture
+// photographs the real renderer. The threads default to t6 and t1, which is
+// what every shell state in scripts/screens.sh has always shown; naming
+// them is how a fixture thread gets a pane in context instead of only ever
+// standing alone. HANABI_QUEUE_DEMO=1 seeds the server queue and a send in
+// flight.
 static void apply_shell_demo(ecs::AppComponent* app) {
     if (app == nullptr) return;
     namespace M = ecs::model;
@@ -2157,21 +2162,32 @@ static void apply_shell_demo(ecs::AppComponent* app) {
     static bool done = false;
     if (done) return;
     done = true;
+    const std::string spec(demo);
+    const std::size_t colon = spec.find(':');
+    const std::string shape = spec.substr(0, colon);
+    std::string first = "t6", second = "t1";
+    if (colon != std::string::npos) {
+        const std::string named = spec.substr(colon + 1);
+        const std::size_t comma = named.find(',');
+        if (!named.substr(0, comma).empty()) first = named.substr(0, comma);
+        if (comma != std::string::npos && !named.substr(comma + 1).empty())
+            second = named.substr(comma + 1);
+    }
     M::sync_layout_from_ui(*strip, *app);
     auto panes = [&] { return M::layout_panes(*app->layoutDocument.live_window()); };
-    if (std::string(demo) == "nested") {
+    if (shape == "nested") {
         if (panes().size() == 1)
-            M::layout_split_beside(app->layoutDocument, "t6", panes()[0].tabs,
+            M::layout_split_beside(app->layoutDocument, first, panes()[0].tabs,
                                    M::LayoutDirection::Right);
         if (panes().size() >= 2)
-            M::layout_split_beside(app->layoutDocument, "t1", panes()[1].tabs,
+            M::layout_split_beside(app->layoutDocument, second, panes()[1].tabs,
                                    M::LayoutDirection::Down);
-    } else if (std::string(demo) == "multiplex") {
+    } else if (shape == "multiplex") {
         std::string group;
-        if (M::layout_convert_to_group(app->layoutDocument, "t6", "Multiplex view", &group)) {
+        if (M::layout_convert_to_group(app->layoutDocument, first, "Multiplex view", &group)) {
             const auto cells = M::shell_cell_leaves(app->layoutDocument.live_window()->root);
             if (!cells.empty())
-                M::layout_move_to_tabs(app->layoutDocument, "t1", cells.front()->id);
+                M::layout_move_to_tabs(app->layoutDocument, second, cells.front()->id);
             M::layout_select(app->layoutDocument, group);
             M::layout_set_grid(app->layoutDocument, group, 2, 2);
             M::layout_select(app->layoutDocument, group);
@@ -2190,8 +2206,51 @@ static void apply_shell_demo(ecs::AppComponent* app) {
 // — the 26_thinking_dark screenshot has been photographing a thread with no
 // indicator in it. Re-applying after the settle is what makes the knob honest,
 // so it must be safe to call twice.
+static bool stream_demo_wanted() {
+    return std::getenv("HANABI_THINK_DEMO") != nullptr ||
+           std::getenv("HANABI_MESSAGE_LIVE_DEMO") != nullptr;
+}
+
 static void apply_stream_demo(ecs::AppComponent* app) {
     if (app == nullptr || !app->pane().openSession) return;
+    // The message fixture's live run (api/message_fixture.h). The mock seeds
+    // the rows; the reader's side of the state lives here, because neither
+    // half is a fact about the data. The run stands open, the way it does
+    // for somebody who opened it -- untouched, the rows a comparison wants
+    // are behind a folded header. And the reply, when there is one, is
+    // pointed at by the real stream state under the same hold the thinking
+    // demo uses, so the half-written markdown and the caret are the ones a
+    // live turn draws rather than a settled likeness of them.
+    if (const char* lv = std::getenv("HANABI_MESSAGE_LIVE_DEMO");
+        lv && (std::string(lv) == "reply" || std::string(lv) == "work") &&
+        app->pane().openSession->summary.id == "rmessagelive") {
+        auto& msgs = app->pane().openSession->messages;
+        for (const auto& m : msgs)
+            if (m.kind == api::EventKind::Thinking ||
+                m.role == api::Role::Tool) {
+                if (app->expandedStretches.insert(m.id).second)
+                    ++app->stretchEpoch;
+                break;
+            }
+        if (std::string(lv) == "reply" && !msgs.empty() &&
+            msgs.back().role == api::Role::Assistant) {
+            app->streamActive = true;
+            app->streamSessionId = app->pane().openSession->summary.id;
+            app->streamPaneIndex = app->focusedPane;
+            app->streamMsgIndex = msgs.size() - 1;
+            app->streamLiveId = msgs.back().id;
+            app->streamBuffer = msgs.back().text;
+            app->streamHasText = true;
+            app->streamActivity.clear();
+            app->pane().selectedId = app->pane().openSession->summary.id;
+            app->streamPhase = ecs::AppComponent::StreamPhase::Streaming;
+            app->streamDemoHold = true;
+            // The run started seven seconds after the reader asked.
+            app->streamStartedAt = msgs.front().created_at + 7;
+        }
+        app->view = ecs::SmartView::Chat;
+        return;
+    }
     const char* th = std::getenv("HANABI_THINK_DEMO");
     if (!(th && *th && std::string(th) != "0")) return;
 
@@ -2228,7 +2287,12 @@ static void apply_loading_demo(ecs::AppComponent* app) {
     if (!(d && *d && std::string(d) != "0")) return;
     app->view = ecs::SmartView::Chat;
     app->pane().transcriptState = ecs::LoadState::Loading;
-    app->pane().transcriptLoadingId = "__loading_demo__";
+    // The thread on screen is the one loading, so the capture gets its
+    // last copy under the connecting banner. A mismatched id here used
+    // to force the blank spinner over a conversation the pane held.
+    app->pane().transcriptLoadingId =
+        app->pane().openSession ? app->pane().openSession->summary.id
+                                : std::string("__loading_demo__");
 }
 
 static void apply_test_knobs(ecs::AppComponent* app) {
@@ -2445,17 +2509,20 @@ static void apply_test_knobs(ecs::AppComponent* app) {
         app->pane().selectedId.clear();
     }
 
-    // Screenshot affordance: HANABI_LOADING_DEMO=1 forces the per-thread
-    // transcript switch spinner (transcriptState=Loading + a mismatched
-    // transcriptLoadingId, so the pane shows the "Loading conversation…"
-    // ring instead of stale/blank content). Render-only; no network.
+    // Screenshot affordance: HANABI_LOADING_DEMO=1 forces the open
+    // thread's connecting state, so the pane keeps its last copy under
+    // the banner rather than blanking. Render-only; no network.
     apply_loading_demo(app);
-    // Screenshot affordance: HANABI_OLDER_DEMO=1 forces the top
-    // "loading older messages…" pill (loadingOlder=true) over the open
-    // transcript, so a headless capture can photograph it. Render-only.
+    // Screenshot affordance: HANABI_OLDER_DEMO=1 forces the
+    // earlier-history row into its paging ellipsis (loadingOlder=true),
+    // so a headless capture can photograph it. Render-only.
     if (const char* d = std::getenv("HANABI_OLDER_DEMO"); d && *d &&
         std::string(d) != "0") {
         app->pane().loadingOlder = true;
+        // A page is in flight because the reader went to the top, so the
+        // capture stands there too rather than at the bottom with the row
+        // scrolled away.
+        app->pane().scrollTopPending = true;
     }
     // Screenshot affordance: HANABI_KICKOFF_DEMO=<text> fires the Home
     // landing composer's kickoff ONCE (create_session for a NEW thread),
@@ -2522,8 +2589,7 @@ static std::string hold_note(const ecs::AppComponent& app) {
                   findEntries, ecs::model::transcript_ledgers().slots(),
                   ecs::model::transcript_ledgers().total_rows(),
                   app.outboxRetry.size(), app.pendingSendQueue.size(),
-                  app.streamQueue.size() -
-                      std::min(app.streamCursor, app.streamQueue.size()),
+                  app.streamQueue ? app.streamQueue->pending() : 0,
                   app.streamBuffer.size(),
                   afterhours::EntityHelper::get_entities().size(),
                   hanabi::inline_image::cached_count(),
@@ -2632,7 +2698,10 @@ static int run_mem_ladder(afterhours::SystemManager& sm) {
         app->streamPhase = ecs::AppComponent::StreamPhase::Streaming;
         app->streamMsgIndex = app->panes[0].openSession->messages.size() - 1;
         app->streamBuffer.assign(64 * 1024, 's');
-        app->streamQueue.assign(128, std::string(256, 'q'));
+        app->streamQueue = std::make_shared<ecs::model::StreamQueue>();
+        for (int q = 0; q < 128; ++q)
+            app->streamQueue->push(
+                {ecs::model::StreamItem::Kind::Text, std::string(256, 'q'), "", 0});
     }
     app->searchQuery = "retry";
     pump(static_cast<int>(catalogSize / 8) + 4);
@@ -2649,7 +2718,7 @@ static int run_mem_ladder(afterhours::SystemManager& sm) {
     app->streamDemoHold = false;
     app->streamSessionId.clear();
     app->streamBuffer.clear();
-    app->streamQueue.clear();
+    app->streamQueue.reset();
     app->requestSplitClose = true;
     pump(8);
     ladder.mark("- transient holders released");
@@ -3296,7 +3365,7 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
             graphics::end_frame();
         }
         apply_stream_demo(appForWait);
-        if (std::getenv("HANABI_THINK_DEMO")) {
+        if (stream_demo_wanted()) {
             for (int p = 0; p < 4; ++p) {
                 const hanabi::AutoreleaseFrame framePool;
                 hanabi::gfx::begin_frame();
@@ -3311,9 +3380,11 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         // expandedPiles state the click path toggles; render-only.
         if (const char* ex = std::getenv("HANABI_EXPAND"); ex && *ex &&
             std::string(ex) != "0") {
-            appForWait->expandedPiles.insert("__subagents__");
             ++appForWait->stretchEpoch;
             if (appForWait->pane().openSession) {
+                appForWait->expandedPiles.insert(ecs::model::subagent_rollup_key(
+                    appForWait->pane().layoutTabs, appForWait->focusedPane,
+                    appForWait->pane().openSession->summary.id));
                 const auto& ms = appForWait->pane().openSession->messages;
                 for (size_t k = 0; k < ms.size(); ++k) {
                     const auto work = [](const api::Message& m) {
@@ -3634,7 +3705,7 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
             // session, so anything injected before them is gone by now. Put it
             // back and give it frames to lay out.
             apply_stream_demo(&app);
-            if (std::getenv("HANABI_THINK_DEMO")) {
+            if (stream_demo_wanted()) {
                 for (int p = 0; p < 6; ++p) {
                     const hanabi::AutoreleaseFrame framePool;
                     hanabi::gfx::begin_frame();
@@ -4062,7 +4133,7 @@ static int run_e2e(const std::string& path, int w, int h) {
         // The loader owns openSession and replaces it whenever a fetch lands,
         // which takes any injected demo state with it. A demo state has to be
         // re-asserted, not set once — this is a no-op unless its knob is set.
-        if (std::getenv("HANABI_THINK_DEMO")) {
+        if (stream_demo_wanted()) {
             auto q = EntityQuery({.force_merge = true})
                          .whereHasComponent<ecs::AppComponent>()
                          .gen();

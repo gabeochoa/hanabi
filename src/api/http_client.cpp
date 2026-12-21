@@ -900,6 +900,11 @@ Result<UserSettings> HttpClient::get_settings() {
         s.raw_json = raw.value;
         s.user_id = as_string(j, cfg_.field_settings_user_id);
         s.bank_id = as_string(j, cfg_.field_settings_bank_id);
+        // The reader's name, under whichever spelling a backend uses.
+        // Absent is ordinary; the avatar then stands on this Mac's owner.
+        s.display_name = as_string(j, "displayName");
+        if (s.display_name.empty()) s.display_name = as_string(j, "fullName");
+        if (s.display_name.empty()) s.display_name = as_string(j, "name");
         // Counts live under a nested object (…/whoami: "counts":{…}); fall back
         // to the top level so a flatter backend shape still populates them.
         const json& counts = (j.contains(cfg_.field_settings_counts) &&

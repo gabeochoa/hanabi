@@ -207,8 +207,17 @@ static void test_status_glyph_is_one_vocabulary() {
     CHECK(status_shows_on_tab(SG::Running));
     CHECK(status_shows_on_tab(SG::Done));
 
-    // Blocked and Waiting share a SHAPE and differ in what they say, which is
-    // the distinction the tab bar exists to draw.
+    // Asking outranks the live run around it, because the question is the
+    // one thing on the row the reader can settle right now.
+    api::SessionSummary asking = mk_sum(ThreadState::Running, ThreadTag::None);
+    asking.asking = true;
+    CHECK(status_glyph(asking) == SG::Asking);
+    CHECK(status_label(SG::Asking) == "Waiting for your answer");
+    CHECK(needs_you(asking));
+    asking.frozen = true;
+    CHECK(status_glyph(asking) == SG::Frozen);
+
+    // Blocked and Waiting differ in shape and in what they say.
     CHECK(status_label(SG::Blocked) == "Blocked");
     CHECK(status_label(SG::Waiting) == "Waiting on you");
 }

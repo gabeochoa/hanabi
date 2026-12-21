@@ -17,6 +17,9 @@
 #include "../ui/secondary_surface.h"
 #include "keyboard_focus.h"
 #include "../ui/edged_field.h"
+#include "../ui/status_glyph_draw.h"
+#include "../util/capture_clock.h"
+#include "ui_clock.h"
 #include "ui_imports.h"
 #include <afterhours/src/plugins/ui/text_input/text_input.h>
 #include "space_settings_system.h"
@@ -198,6 +201,14 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
                     .with_font_size(FontSize::Medium)
                     .with_alignment(TextAlignment::Right)
                     .with_roundness(0.0f)
+                    .with_on_draw_fg([](RectangleType r) {
+                        hanabi::status_glyph::draw_spinner(
+                            r.x + 14.0f, r.y + r.height * 0.5f, 7.0f,
+                            theme::accent(), theme::panel_bg(),
+                            capture_clock::anim_time(
+                                afterhours::graphics::get_time()),
+                            hanabi::ui_clock::reduce_motion());
+                    })
                     .with_debug_name("rename_spinner"));
             return;
         }

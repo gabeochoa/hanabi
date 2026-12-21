@@ -31,22 +31,23 @@ inline bool is_attention(api::ThreadState s) {
 // One function, because "the sidebar and the tab bar disagree about this
 // thread" is a bug the reader cannot resolve.
 //
-// The four-glyph vocabulary is deliberate (Reduce sidebar statuses to four
-// glyphs) and is not reopened here. What grows is the set of MEANINGS the wire
-// carries and hanabi dropped -- a freeze, a pause, and the half of `waiting`
-// that is not a review.
+// What grows is the set of MEANINGS the wire carries and hanabi dropped --
+// a freeze, a pause, the half of `waiting` that is not a review, and a
+// question really parked in the thread. Asking had no value here at all,
+// so a thread holding a question wore whatever its run's testimony said
+// and the reader found out by opening it.
 //
 // PRECEDENCE, top to bottom. Frozen leads because nothing the reader does
-// changes it and it can be true of a running thread at the same time; Paused
-// sits above Idle only, because a thread that is blocked AND not answering is
-// still blocked first. Puffin ranks `paused` above `working` (IconTable's
-// declaration order); hanabi ranks it below, because its Running glyph covers
-// both of Puffin's `working` and its dial, and demoting a live run to a pause
-// mark would lose the run.
-enum class StatusGlyph { Running, Blocked, Waiting, Done, Idle, Frozen, Paused };
+// changes it and it can be true of a running thread at the same time.
+// Asking follows: a pending question is the one thing on the row the
+// reader can settle right now, and it stays true while the run that asked
+// it is still live. Paused sits above Idle only, because a thread that is
+// blocked AND not answering is still blocked first.
+enum class StatusGlyph { Running, Asking, Blocked, Waiting, Done, Idle, Frozen, Paused };
 
 inline StatusGlyph status_glyph(const api::SessionSummary& s) {
     if (s.frozen) return StatusGlyph::Frozen;
+    if (s.asking) return StatusGlyph::Asking;
     if (s.tag == api::ThreadTag::Waiting) return StatusGlyph::Waiting;
     if (s.tag == api::ThreadTag::Blocked || s.tag == api::ThreadTag::Failed ||
         s.state == api::ThreadState::Attention)
@@ -75,6 +76,7 @@ inline bool status_shows_on_tab(StatusGlyph g) {
 inline std::string_view status_label(StatusGlyph g) {
     switch (g) {
         case StatusGlyph::Running: return "Working";
+        case StatusGlyph::Asking: return "Waiting for your answer";
         case StatusGlyph::Blocked: return "Blocked";
         case StatusGlyph::Waiting: return "Waiting on you";
         case StatusGlyph::Done: return "Ready for review";
@@ -202,6 +204,10 @@ inline bool sub_agents_live(const api::SessionSummary& s) {
 enum class AttentionKind { None, Blocked, Failed, Review };
 
 inline AttentionKind attention_kind(const api::SessionSummary& s) {
+    // A parked question wants the reader whether or not the run around it
+    // is still going. It rides with Blocked, the way the boards already
+    // put a really-asking row in Needs you.
+    if (s.asking) return AttentionKind::Blocked;
     const bool working = s.state == api::ThreadState::Running ||
                          s.state == api::ThreadState::Working;
     if (working)

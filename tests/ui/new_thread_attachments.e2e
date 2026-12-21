@@ -28,5 +28,5 @@ wait_frames 6
 click_ui composer_send
 wait_frames 45
 expect_text "start from the attached brief"
-# The sent bubble's name-only attachment chip (see attachment_reply_send.e2e).
+# The sent bubble's attachment chip (see attachment_reply_send.e2e).
 assert_ui message_attachment_0 text="sample.md" hidden=false

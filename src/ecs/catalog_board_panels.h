@@ -302,14 +302,15 @@ struct CatalogBoardPanelsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_render_layer(kLayer)
                         .with_debug_name(dbg + "_head"));
                 const auto glyph = model::status_glyph(s);
+                const bool failed = s.tag == api::ThreadTag::Failed || s.status == "failed";
                 div(ctx, mk(titleRow.ent(), 1),
                     ComponentConfig{}
                         .with_label(" ")
                         .with_size(ComponentSize{pixels(16), pixels(18)})
                         .with_transparent_bg()
                         .with_render_layer(kLayer)
-                        .with_on_draw_fg([glyph](RectangleType r) {
-                            hanabi::status_mark::draw(r, glyph, theme::header());
+                        .with_on_draw_fg([glyph, failed](RectangleType r) {
+                            hanabi::status_mark::draw(r, glyph, theme::header(), failed);
                         })
                         .with_debug_name(dbg + "_mark"));
                 const float answerW = live.asking ? 92.0f : 0.0f;

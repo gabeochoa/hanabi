@@ -1,0 +1,23 @@
+# Jump to Start works from the bottom of a thread, which is where readers
+# usually are when they reach for it.
+#
+# The header broke the follow latch and replaced the anchor with row 0, and
+# then the latch stepped against an offset still sitting at the end and
+# re-armed itself. The bottom pin didn't consult the explicit scroll, so it
+# replaced the anchor right back and the button did nothing at all.
+#
+# NOTE: expect_no_text takes a BARE single word.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig
+
+require_thread rbig
+wait_frames 15
+expect_no_text #0:
+click_ui pane_header_jump
+wait_frames 15
+expect_text "Follow-up question #0:"
+# And it stays there: the next frames don't read the jump as a gesture back
+# to the end.
+wait_frames 20
+expect_text "Follow-up question #0:"

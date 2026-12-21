@@ -10,9 +10,10 @@ type "review the image and report"
 key ENTER
 wait_frames 45
 expect_text "review the image and report"
-# The bubble draws one chip per file, named by the file alone with a
-# paperclip mark -- the old "Image · "/"File · " words are gone. The chips
-# are addressed by name so staged residue could not satisfy this.
+# The bubble draws one chip per file, named by the file alone. A PDF
+# wears its own page. The chips are addressed by name so staged residue
+# could not satisfy this.
 assert_ui message_attachment_0 text="sample.png" hidden=false
 assert_ui message_attachment_1 text="sample.pdf" hidden=false
+assert_ui message_attachment_icon_pdf hidden=false
 expect_no_text "Ready to send"

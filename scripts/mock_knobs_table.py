@@ -9,6 +9,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = ["src/api/mock_client.h", "src/api/mock_faults.h", "src/api/mock_journal.h", "src/api/mock_scale.h"]
 NAMED = {
+    "HANABI_MESSAGE_FIXTURE_DEMO": ("src/api/mock_client.h", "1: the synthetic harvest in api/message_fixture.h, settled -- attachments, a notice, folded work, a long reply, an element card and an unknown element in rmessages, plus the short first exchange in rmessageshort"),
+    "HANABI_MESSAGE_LIVE_DEMO": ("src/api/mock_client.h", "reply or work: the same harvest with a run in flight in rmessagelive, its rows offset before the mock's now -- thinking, a finished, a failed and a running tool with partial output, and (reply) a streaming answer stopped inside its fence; the headless paths also open the run and hold the real stream state on the reply"),
     "HANABI_MOCK_JOURNAL": ("src/api/mock_journal.h", "path of a JSONL file; every send the mock accepts appends one line {session_id, kind, text, attachments, at_unix_ms, local_id?}; every transcript read appends kind 'attach' with text 'full' or 'since N'; the e2e verb clear_mock_journal truncates it"),
     "HANABI_MOCK_PAGE_DELAY_MS": ("src/api/mock_faults.h", "sleep this long before answering a windowed or resumed transcript read, so a load-earlier state can be photographed"),
     "HANABI_MOCK_SCALE": ("src/api/mock_scale.h", "<n> (1..1000, default 1): every seeded session gains n-1 clones (<id>x<copy>), each carrying the base transcript n times over with numeric seq ids 1..N, last_seq=N, stepped timestamps; sessions, messages per thread, tool rows and attachments all scale by n, deterministically; the base rows are untouched, so every fixture that names them still holds"),

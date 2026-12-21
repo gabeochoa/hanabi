@@ -1,0 +1,20 @@
+# The same live run with no reply under it. Nothing here is streaming from
+# this client -- the run is the server's, and the durable rows are all
+# there is -- so the header has to say Working off the thread's own state
+# and the running tool, with no caret anywhere.
+#
+# settings: {"window_width":1024,"window_height":687,"open_tabs":["rmessagelive"],"active_tab":"rmessagelive","theme":"dark","background":"off","visual_migration":1}
+# env: HANABI_MESSAGE_LIVE_DEMO=work HANABI_OPEN=rmessagelive HANABI_MOCK_NOW=0
+
+require_thread rmessagelive
+wait_frames 20
+assert_any_ui pane_header_working hidden=false
+# The exact 1m 20s arithmetic is unit-tested; this live clock can cross
+# a second boundary while the full suite loads the machine.
+expect_text "Working for 1m 2"
+expect_text "4 steps"
+assert_any_ui tool_chev hidden=false
+assert_any_ui run_chev hidden=false
+expect_text "taking a while"
+expect_no_ui stream_caret
+expect_no_text "The recount is landing"

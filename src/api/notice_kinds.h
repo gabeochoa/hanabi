@@ -214,4 +214,26 @@ inline std::string one_line(std::string_view text) {
     return std::string(line.substr(0, cut)) + "\xe2\x80\xa6";
 }
 
+// Whether the row earns its chevron. A notice the reader can already
+// read whole -- one line, inside the room the row has without the
+// control, and nothing behind it -- doesn't need a disclosure pushing
+// its words right. Anything the folded line cut, a second line, extra
+// detail, or a line wider than the row keeps the chevron, because then
+// it's the only way to the rest.
+inline bool needs_disclosure(std::string_view text, std::string_view info,
+                             float line_w, float room) {
+    const auto trimmed = [](std::string_view v) {
+        while (!v.empty() && (v.front() == ' ' || v.front() == '\t' ||
+                              v.front() == '\r' || v.front() == '\n'))
+            v.remove_prefix(1);
+        while (!v.empty() && (v.back() == ' ' || v.back() == '\t' ||
+                              v.back() == '\r' || v.back() == '\n'))
+            v.remove_suffix(1);
+        return v;
+    };
+    if (!trimmed(info).empty()) return true;
+    if (one_line(text) != trimmed(text)) return true;
+    return line_w > room;
+}
+
 }  // namespace api::notice_kinds

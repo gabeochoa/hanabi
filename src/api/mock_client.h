@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <fstream>
 #include <future>
 #include <map>
 #include <memory>
@@ -1223,6 +1224,33 @@ class MockClient : public Client {
     bool supports_attachments() const override {
         return std::getenv("HANABI_MOCK_NO_ATTACHMENTS") == nullptr;
     }
+    // The durable files this mock accepted, served back through the same
+    // route the real backend uses. A sent screenshot's local copy is
+    // released on purpose, so the thumbnail has to come from here or
+    // nowhere -- which is exactly the path that went untested.
+    Result<WebReply> fetch_web_image(const std::string& path) override {
+        const std::string prefix = "/api/attachments/view?file_id=";
+        if (path.rfind(prefix, 0) != 0)
+            return Result<WebReply>::failure("not a mock picture route");
+        std::lock_guard<std::mutex> lock(stored_files_mutex());
+        const std::string id = path.substr(prefix.size());
+        if (id == "fixture-shot" && stored_files().count(id) == 0) {
+            std::ifstream in("tests/fixtures/attachments/sample.png",
+                             std::ios::binary);
+            stored_files()[id] = {std::istreambuf_iterator<char>(in),
+                                  std::istreambuf_iterator<char>()};
+        }
+        // The message fixture's picture, generated from its rectangle
+        // table (api/message_fixture.h) rather than read from a binary
+        // somebody would have to take on faith.
+        if (id == hanabi::message_fixture::kImageFileId &&
+            stored_files().count(id) == 0)
+            stored_files()[id] = hanabi::message_fixture::north_field_png();
+        const auto it = stored_files().find(id);
+        if (it == stored_files().end() || it->second.empty())
+            return Result<WebReply>::failure("no such mock file");
+        return Result<WebReply>::success(WebReply{200, it->second});
+    }
 
     // The mock supports steering unconditionally (offline demo) so the
     // steer-vs-send decision in the loader can be exercised without a network.
@@ -1236,6 +1264,7 @@ class MockClient : public Client {
         UserSettings s;
         s.ok = true;
         s.user_id = "mock-user@example.invalid";
+        s.display_name = "Fixture";
         s.bank_id = "mock-bank";
         s.session_count = static_cast<int64_t>(seed_ptr()->size());
         s.asset_count = 0;
@@ -1296,10 +1325,9 @@ class MockClient : public Client {
     //     it proves the chunks reassemble into the exact one-shot reply, with
     //     no timers and no network.
     //
-    //   * the LOADER wants to drain a few chunks PER FRAME so the bubble fills
-    //     over multiple ticks. It calls prepare_stream() to append the turn +
-    //     get the chunk vector up front, then feeds chunks to its own sink as
-    //     it ticks (no worker thread, no sleep). See loader_system.h.
+    //   * the LOADER drains whatever the sink has pushed into its shared
+    //     queue each frame, so the bubble fills as the worker delivers.
+    //     See loader_system.h.
     //
     // The reply text is identical to synth_reply() (the synchronous mock), so a
     // streamed and a non-streamed send read the same — only the DELIVERY
@@ -1401,6 +1429,8 @@ class MockClient : public Client {
             return;
         }
         sink.emit_event(StreamEvent{StreamEventKind::Thinking, ""});
+        if (prompt.rfind("show the rich stream", 0) == 0)
+            sink.emit_event(StreamEvent{StreamEventKind::ToolCall, "bash"});
         if (const char* ask = std::getenv("HANABI_ASK_DEMO");
             ask != nullptr && std::string_view(ask) == "child")
             sink.emit_event(
@@ -1473,7 +1503,21 @@ class MockClient : public Client {
                 compaction_marker_payload(
                     markerId, s ? compaction_summary_of(*s) : std::string())});
         }
-        for (const auto& c : plan.chunks) sink.emit_delta(c);
+        // HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=<K> holds the worker after K
+        // text deltas, with the turn still in flight. A cap on the drain
+        // cannot prove the transcript streams -- the old collect-then-replay
+        // satisfied one perfectly -- but words on screen while this worker
+        // is still waiting can only have arrived live.
+        const int holdAfter = [] {
+            const char* v = std::getenv("HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS");
+            return v && *v ? std::atoi(v) : -1;
+        }();
+        if (holdAfter == 0) wait_stream_release();
+        int sent = 0;
+        for (const auto& c : plan.chunks) {
+            sink.emit_delta(c);
+            if (++sent == holdAfter) wait_stream_release();
+        }
         sink.emit_done(plan.final);
     }
 
@@ -1492,6 +1536,10 @@ class MockClient : public Client {
         static bool b = false;
         return b;
     }
+    static void wait_stream_release() {
+        std::unique_lock<std::mutex> hl(stream_hold_mu());
+        stream_hold_cv().wait(hl, [] { return stream_released(); });
+    }
     static void release_streams() {
         {
             std::lock_guard<std::mutex> lk(stream_hold_mu());
@@ -1503,8 +1551,7 @@ class MockClient : public Client {
                                 const OutgoingMessage& message,
                                 const StreamSink& sink) override {
         if (const char* h = std::getenv("HANABI_MOCK_STREAM_HOLD"); h != nullptr && *h == '1') {
-            std::unique_lock<std::mutex> hl(stream_hold_mu());
-            stream_hold_cv().wait(hl, [] { return stream_released(); });
+            wait_stream_release();
         }
         if (message.interrupt()) {
             pendingFacts_ = OutgoingFacts{message.attachments.size(), message.local_id};
@@ -2918,10 +2965,33 @@ class MockClient : public Client {
     }
 
   private:
+    static std::map<std::string, std::string>& stored_files() {
+        static std::map<std::string, std::string> files;
+        return files;
+    }
+    static std::mutex& stored_files_mutex() {
+        static std::mutex mu;
+        return mu;
+    }
     static std::vector<Attachment> accepted_attachments(
         const OutgoingMessage& message) {
         std::vector<Attachment> stored = message.attachments;
-        for (auto& attachment : stored) attachment.path.clear();
+        static std::atomic<std::uint64_t> next{1};
+        for (auto& attachment : stored) {
+            if (attachment.file_id.empty())
+                attachment.file_id =
+                    "mock-" + std::to_string(next.fetch_add(1));
+            if (!attachment.path.empty()) {
+                std::ifstream in(attachment.path, std::ios::binary);
+                const std::string body{std::istreambuf_iterator<char>(in),
+                                       std::istreambuf_iterator<char>()};
+                if (!body.empty()) {
+                    std::lock_guard<std::mutex> lock(stored_files_mutex());
+                    stored_files()[attachment.file_id] = body;
+                }
+            }
+            attachment.path.clear();
+        }
         return stored;
     }
 
@@ -3087,6 +3157,20 @@ class MockClient : public Client {
         if (prompt.empty()) return "Got it \xe2\x80\x94 what would you like me to do?";
         if (prompt.rfind("show the python helper", 0) == 0)
             return "Here is the helper:\n\n```python\ndef backoff(attempt, cap_ms=5000):\n    # doubles from 200ms\n    return min(cap_ms, 200 * 2 ** attempt)\n```\n\nIt caps at five seconds.";
+        // One reply with every shape a stream has to survive arriving in
+        // pieces: a heading, bold, a link, a table and a fence. The demo
+        // token cap and the mock hold can both stop inside any of them,
+        // which is what makes a mid-stream capture -- and a test for one --
+        // possible at all.
+        if (prompt.rfind("show the rich stream", 0) == 0)
+            return "## Ledger check\n\nThe **settlement total** matches, and "
+                   "[the full report](https://example.com/ledger) names every row.\n\n"
+                   "| Check | Count | Status |\n| --- | --- | --- |\n"
+                   "| call sites | 3 | open |\n| retries | 12 | done |\n\n"
+                   "```python\ndef backoff(attempt, cap_ms=5000):\n"
+                   "    # doubles from 200ms\n"
+                   "    return min(cap_ms, 200 * 2 ** attempt)\n```\n\n"
+                   "Nothing else needs you.";
         std::string p = one_line(prompt);
         if (p.size() > 80) p = p.substr(0, 77) + "...";
         return "Got it \xe2\x80\x94 working on: " + p +
@@ -3324,7 +3408,7 @@ class MockClient : public Client {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
         "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO",   "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
-        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_DATES_DEMO",
+        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_FOLDER_DEMO",
@@ -3333,7 +3417,7 @@ class MockClient : public Client {
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
         "HANABI_MODEL_DEMO",       "HANABI_COMPACT_DEMO",
         "HANABI_ARTIFACT_DEMO",    "HANABI_MOCK_ARTIFACT_FAIL_ONCE",
-        "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
+        "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
         "HANABI_ELEMENTS_DEMO", "HANABI_ELEMENTS_KINDS", "HANABI_ELEMENTS_CHART", "HANABI_ELEMENTS_TREE",
         "HANABI_MOCK_SNOOZES",     "HANABI_MOCK_INBOX_GET", "HANABI_MOCK_INBOX_POST",
         "HANABI_MOCK_ROW_CLOCKS",    "HANABI_MOCK_JOURNAL",
@@ -4650,6 +4734,21 @@ class MockClient : public Client {
             reasoning.subtitle = "thinking";
             reasoning.thinking_duration_ms = 6000;
             if (std::string(tk) == "blank") reasoning.text.clear();
+            if (std::string(tk) == "live") {
+                // The durable thinking row the live refetch lands while the
+                // turn is still running, markers and all.
+                s.summary.state = ThreadState::Running;
+                reasoning.created_at = mock_now() - 32;
+                reasoning.text =
+                    "The backoff doubles from 200ms.\n"
+                    "Checking whether the **ceiling** is per-call or "
+                    "per-request before saying which one spends it";
+                s.messages = {
+                    {"tk1", Role::User, "why did the retry budget run out?",
+                     hrs_ago(2), ""},
+                    reasoning,
+                };
+            } else
             s.messages = {
                 {"tk1", Role::User, "why did the retry budget run out?",
                  hrs_ago(2), ""},
@@ -5084,6 +5183,26 @@ class MockClient : public Client {
                       {"t":"std/Progress","o":"progress","p":{"label":"Progress","value":"{row.pct}"}}]}]},
                   {"t":"meta/Diff","o":"D123456","p":{"id":"D123456","title":"the agent's stale title"}}
                 ]})JSON", 3);
+            } else if (which == "icons") {
+                add("marks", "std/Card", R"JSON({"t":"std/Card","i":"marks","o":"Marks","p":{"title":"Marks","subtitle":"badges and icons carry shapes"},"c":[
+                  {"t":"std/Stack","o":"Badges","p":{"direction":"row","gap":"sm"},"c":[
+                    {"t":"std/Badge","o":"Passed","p":{"tone":"ok"},"c":["Passed"]},
+                    {"t":"std/Badge","o":"Done","p":{"tone":"ok"},"c":["Done"]},
+                    {"t":"std/Badge","o":"Pending","p":{"tone":"info"},"c":["Pending"]},
+                    {"t":"std/Badge","o":"Failed","p":{"tone":"danger"},"c":["Failed"]},
+                    {"t":"std/Badge","o":"Cancelled","p":{"tone":"neutral"},"c":["Cancelled"]},
+                    {"t":"std/Badge","o":"Blocked","p":{"tone":"danger"},"c":["Blocked"]},
+                    {"t":"std/Badge","o":"Beta","p":{"tone":"neutral"},"c":["Beta"]}]},
+                  {"t":"std/Icon","o":"calendar","p":{"name":"calendar","size":"lg","label":"Calendar"}},
+                  {"t":"std/Icon","o":"person","p":{"name":"person","size":"lg","label":"Person"}},
+                  {"t":"std/Icon","o":"warning","p":{"name":"warning","size":"lg","label":"Warning"}},
+                  {"t":"std/Icon","o":"error","p":{"name":"error","size":"lg","label":"Error"}},
+                  {"t":"std/Icon","o":"delete","p":{"name":"delete","size":"lg","label":"Delete"}},
+                  {"t":"std/Icon","o":"edit","p":{"name":"edit","size":"lg","label":"Edit"}},
+                  {"t":"std/Icon","o":"undo","p":{"name":"undo","size":"lg","label":"Undo"}},
+                  {"t":"std/Icon","o":"reopen","p":{"name":"reopen","size":"lg","label":"Reopen"}},
+                  {"t":"std/Spinner","o":"Working","p":{"label":"Working"}}
+                ]})JSON", 3);
             } else {
                 // Ladder: an unknown kind with a filled layout, a fallen
                 // control, and the one door.
@@ -5399,50 +5518,193 @@ class MockClient : public Client {
                 {"rw8",Role::Assistant,"Nothing about the cap changed. The helper still stops at 30 seconds, and the narrow suite passed.",hrs_ago(1),""}};
             r.messages.back().run_outcome="completed";
             v.push_back(std::move(r));
+
+            // A durable attachment the way the wire sends one: a name, a
+            // media type and a file_id, with no local path anywhere.
+            Session shot;
+            shot.summary = calm("rattach", "the failing screen", hrs_ago(1),
+                                "active", ThreadState::Unknown,
+                                "attachment fixture");
+            Message sent{"ra1", Role::User, "this is what the gate drew",
+                         hrs_ago(2), ""};
+            sent.attachments.push_back(Attachment{"", "screenshot.png",
+                                                  "image/png", "fixture-shot", 0});
+            sent.attachments.push_back(Attachment{"", "notes.pdf",
+                                                  "application/pdf", "fixture-pdf", 0});
+            shot.messages = {sent,
+                             {"ra2", Role::Assistant,
+                              "The thumbnail came back through the file route.",
+                              hrs_ago(1), ""}};
+            v.push_back(std::move(shot));
         }
 
-        // MESSAGE FIXTURE: the one synthetic transcript in
-        // api/message_fixture.h, seeded only when a capture asks for it.
-        // Stamps walk forward from three hours ago in the capture's own
-        // frame, so footers and the run header read the same on every run.
-        if (const char* mf = std::getenv("HANABI_MESSAGE_FIXTURE_DEMO");
-            mf && *mf && std::string(mf) != "0") {
+        // MESSAGE FIXTURE: the synthetic harvest in
+        // api/message_fixture.h, in the shapes a panel comparison against
+        // the reference needs. HANABI_MESSAGE_FIXTURE_DEMO=1 seeds the
+        // settled thread and the short one a loading state stands over;
+        // HANABI_MESSAGE_LIVE_DEMO=reply|work seeds the run in flight,
+        // with the streaming reply or without it. The settled stamps are
+        // offsets from the fixture's pinned clock, and the live ones are
+        // offsets before the mock's now, because a working run ages
+        // against the capture clock and a settled one doesn't.
+        {
             namespace fix = hanabi::message_fixture;
-            const int64_t t0 = hrs_ago(3);
-            Session s;
-            s.summary = calm("rmessages", fix::kTitle, t0 + 5400, "active",
-                             ThreadState::Unknown, "message fixture");
-            Message think{"mf4", Role::Assistant, fix::kThinking, t0 + 1800,
-                          "thinking"};
-            think.kind = EventKind::Thinking;
-            think.thinking_duration_ms = 8000;
-            Message a{"mf5", Role::Tool, fix::kToolRead, t0 + 1860, "read"};
-            a.kind = EventKind::ToolCall;
-            a.tool_result = fix::kToolReadOut;
-            a.tool_status = "completed";
-            a.tool_duration_ms = 1200;
-            a.tool_node = "cli:harvest";
-            a.tool_intent_ms = a.created_at * 1000;
-            a.tool_settled_ms = a.tool_intent_ms + 1200;
-            Message b{"mf6", Role::Tool, fix::kToolBash, t0 + 1920, "bash"};
-            b.kind = EventKind::ToolCall;
-            b.tool_result = fix::kToolBashOut;
-            b.tool_status = "completed";
-            b.tool_duration_ms = 4200;
-            b.tool_node = "cli:harvest";
-            b.tool_intent_ms = b.created_at * 1000;
-            b.tool_settled_ms = b.tool_intent_ms + 4200;
-            s.messages = {
-                {"mf1", Role::User, fix::kUserShort, t0, ""},
-                {"mf2", Role::Assistant, fix::kReplyShort, t0 + 600, ""},
-                {"mf3", Role::User, fix::kUserQuote, t0 + 1200, ""},
-                think, a, b,
-                {"mf7", Role::Assistant, fix::kReplyLong, t0 + 3600, ""},
-                {"mf8", Role::User, fix::kUserThanks, t0 + 4800, ""},
-                {"mf9", Role::Assistant, fix::kReplyLast, t0 + 5400, ""},
+            const char* mf = std::getenv("HANABI_MESSAGE_FIXTURE_DEMO");
+            const char* lv = std::getenv("HANABI_MESSAGE_LIVE_DEMO");
+            const std::string live = lv != nullptr ? lv : "";
+            // One tool call, with the stamps the wire would have carried:
+            // the row belongs where the call was made, and a call that
+            // hasn't settled has no duration to invent.
+            const auto tool = [](const char* id, const char* name,
+                                 const char* subject, int64_t intent,
+                                 int64_t settled, const char* status,
+                                 const char* output) {
+                Message m{id, Role::Tool, subject, intent, name};
+                m.kind = EventKind::ToolCall;
+                m.tool_result = output;
+                m.tool_status = status;
+                m.tool_node = "cli:harvest";
+                m.tool_intent_ms = intent * 1000;
+                if (settled > 0) {
+                    m.tool_settled_ms = settled * 1000;
+                    m.tool_duration_ms = (settled - intent) * 1000;
+                }
+                return m;
             };
-            s.messages.back().run_outcome = "completed";
-            v.push_back(std::move(s));
+            const auto thinking = [](const char* id, const char* text,
+                                     int64_t at, int64_t duration_ms) {
+                Message m{id, Role::Assistant, text, at, "thinking"};
+                m.kind = EventKind::Thinking;
+                m.thinking_duration_ms = duration_ms;
+                return m;
+            };
+
+            if (mf && *mf && std::string(mf) != "0") {
+                const int64_t t0 = fix::kT0;
+                Session s;
+                s.summary = calm("rmessages", fix::kTitle, t0 + 126, "active",
+                                 ThreadState::Unknown, "message fixture");
+                Message first{"mf1", Role::User, fix::kUserShort, t0, ""};
+                first.attachments = {
+                    Attachment{"", fix::kImageName, "image/png",
+                               fix::kImageFileId, 0},
+                    Attachment{"", fix::kNotesName, "application/pdf",
+                               fix::kNotesFileId, 0},
+                };
+                Message notice = event_row(EventKind::Notice, fix::kNoticeKind,
+                                           fix::kNotice, t0 + 5);
+                notice.id = "mf2";
+                Message replyShort{"mf3", Role::Assistant, fix::kReplyShort,
+                                   t0 + 9, ""};
+                // The run that produced it ended a second later, and the
+                // terminal rides the last row that can carry it -- the
+                // same place the wire parser puts it.
+                replyShort.run_outcome = "interrupted";
+                s.messages = {
+                    first, notice, replyShort,
+                    {"mf4", Role::User, fix::kUserQuote, t0 + 60, ""},
+                    // Run two starts at +62. The tools are called a second
+                    // before they settle, which is all the fixture states
+                    // about their intents and enough for the folded header
+                    // to price the work rather than the wall clock.
+                    thinking("mf5", fix::kThinking, t0 + 64, 4000),
+                    tool("mf6", "read", fix::kToolRead, t0 + 65, t0 + 66,
+                         "completed", fix::kToolReadOut),
+                    tool("mf7", "bash", fix::kToolBash, t0 + 67, t0 + 68,
+                         "completed", fix::kToolBashOut),
+                    {"mf8", Role::Assistant, fix::kReplyLong, t0 + 70, ""},
+                };
+                // Elements go through the fold the wire runs, in place, so
+                // the rows are the ones an emit would have made rather
+                // than a hand-built likeness. Neither session advertises
+                // elements: the card's buttons are the not-live ones a
+                // capture of a settled thread shows.
+                const auto element = [&s](const char* kind,
+                                          const char* instance,
+                                          const char* title,
+                                          const char* projection,
+                                          const char* tree,
+                                          std::uint64_t seq, int64_t at) {
+                    ElementFacts f;
+                    f.instance = instance;
+                    f.revision = 1;
+                    f.placement = "inline";
+                    f.element = kind;
+                    f.title = title;
+                    f.projection = projection;
+                    f.run = 2;
+                    f.tree_json =
+                        elements::tree_bytes(nlohmann::json::parse(tree));
+                    elements::fold_element(s.messages, f, seq, at);
+                };
+                element("std/Card", fix::kCardInstance, fix::kCardTitle,
+                        fix::kCardProjection, fix::kCardTree, 9, t0 + 71);
+                element("acme/Widget", fix::kWidgetInstance, "",
+                        fix::kWidgetProjection, fix::kWidgetTree, 10,
+                        t0 + 71);
+                // Run two completes at +72 on the last row of the run. A
+                // completed run in the middle draws no divider, which is
+                // the rule, not a missing row.
+                s.messages.back().run_outcome = "completed";
+                Message last{"mf11", Role::Assistant, fix::kReplyLast,
+                             t0 + 125, ""};
+                last.run_outcome = "completed";
+                s.messages.push_back(
+                    {"mf10", Role::User, fix::kUserThanks, t0 + 120, ""});
+                s.messages.push_back(last);
+                // The reference's transcript offers earlier messages at
+                // the top of every one of these threads, so the fixture
+                // says more history exists rather than leaving the row
+                // nothing to stand on.
+                s.has_more_older = true;
+                v.push_back(std::move(s));
+
+                // The short settled thread a loading or loading-older
+                // state stands over: the same first exchange, completed,
+                // with nothing else to distract from the state itself.
+                Session brief;
+                brief.summary = calm("rmessageshort", fix::kTitle, t0 + 9,
+                                     "active", ThreadState::Unknown,
+                                     "message fixture, short");
+                Message briefReply{"mfs2", Role::Assistant, fix::kReplyShort,
+                                   t0 + 9, ""};
+                briefReply.run_outcome = "completed";
+                brief.messages = {
+                    {"mfs1", Role::User, fix::kUserShort, t0, ""},
+                    briefReply,
+                };
+                brief.has_more_older = true;
+                v.push_back(std::move(brief));
+            }
+
+            if (live == "reply" || live == "work") {
+                const int64_t now = mock_now();
+                Session s;
+                s.summary = calm("rmessagelive", fix::kTitle, now, "active",
+                                 ThreadState::Running,
+                                 "message fixture, live");
+                s.messages = {
+                    {"mfl1", Role::User, fix::kLiveUser, now - 90, ""},
+                    // The run starts at -83. Its thinking block is still
+                    // open even though calls have landed after it, which
+                    // the row itself says below.
+                    thinking("mfl2", fix::kLiveThinking, now - 80, 0),
+                    tool("mfl3", "read", fix::kToolRead, now - 76, now - 72,
+                         "completed", fix::kToolReadOut),
+                    tool("mfl4", "edit", fix::kToolRead, now - 70, now - 68,
+                         "failed", fix::kLiveEditOut),
+                    // Still running, with the output that had arrived by
+                    // -6. Partial output doesn't settle a call.
+                    tool("mfl5", "bash", fix::kLiveBash, now - 64, 0,
+                         "running", fix::kLiveBashOut),
+                };
+                s.messages[1].thinking_streaming = true;
+                s.has_more_older = true;
+                if (live == "reply")
+                    s.messages.push_back({"mfl6", Role::Assistant,
+                                          fix::kLiveReply, now - 4, ""});
+                v.push_back(std::move(s));
+            }
         }
 
         // DATE FIXTURE: a thread worked across three calendar days, seeded

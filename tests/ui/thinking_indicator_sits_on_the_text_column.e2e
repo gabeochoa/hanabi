@@ -28,7 +28,7 @@
 #   thinking_row   x=325   = 318 + kBubbleCfgPadX(7)
 #   thinking_dot   x=331   = 318 + kBubblePadX(13), the glyph column
 #   thinking_row   h=20    = body_text_h(1) = kLinePitch(16) + 2*kBodyPad(2)
-#   thinking_dot   w=14    = the halo's own max diameter (5 + 2), so the box
+#   thinking_dot   w=10    = the dot grid's own extent (2pt dots, 4pt pitch), so the box
 #                            IS the ink and the dot's extent is arithmetic
 #                            rather than something measured off a screenshot
 #                            (gap #114).
@@ -47,7 +47,7 @@
 #
 # -- the dot back on the bubble's raw content edge instead of the glyph column,
 # and the placeholder four pixels taller than the line it stands in for. (The
-# w=14 clause reports only the first mismatch per element, so the 18px slot is
+# width clause reports only the first mismatch per element, so the 18px slot is
 # named by the x it produces rather than by its own number.)
 #
 # (Pinned to the Comfortable column: the coordinates below are worked from
@@ -61,4 +61,10 @@ wait_frames 14
 
 assert_all_ui asst_bubble x=318
 assert_ui thinking_row x=324 h=20
-assert_ui thinking_dot x=330 w=14 h=14
+assert_ui thinking_dot x=330 w=10 h=10
+# And the row fits the bubble it sits in. The hug once priced the placeholder
+# word "thinking…" instead of the dot, label and timer, so this row's 122pt
+# of children painted through a 60pt bubble -- a failure the dot's x above
+# could never see.
+expect_children_inside thinking_row
+expect_ui_rel thinking_timer inside asst_bubble
