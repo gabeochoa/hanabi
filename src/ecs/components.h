@@ -3137,13 +3137,27 @@ struct TabStripComponent : public afterhours::BaseComponent {
     float dragStartY = 0.0f;    // cursor Y at press: a drag DOWN into a pane
     float dragCurY = 0.0f;      // splits it (TabBarSystem, the reference's)
     size_t dragFromIndex = 0;   // tabOrder index of the tab being dragged
+    // A Multiplex cell's tab has no entity: only the document knows it, so
+    // tabOrder can't name the candidate and the drag carries the tab id
+    // itself. Outer tabs fill it in too, which leaves the drop resolver one
+    // spelling for both. The pane and the selection are the press's, because
+    // a release that turns out to be a click has to focus and show what the
+    // reader pressed, not wherever the pointer ended up.
+    std::string dragTabId;
+    bool dragMini = false;
+    int dragSourcePane = -1;
+    bool dragWasShown = false;
 
     bool has_drag_candidate() const {
-        return dragCandidate !=
-               std::numeric_limits<afterhours::EntityID>::max();
+        return dragMini ||
+               dragCandidate != std::numeric_limits<afterhours::EntityID>::max();
     }
     void clear_drag() {
         dragCandidate = std::numeric_limits<afterhours::EntityID>::max();
+        dragTabId.clear();
+        dragMini = false;
+        dragSourcePane = -1;
+        dragWasShown = false;
         dragging = false;
         dragStartX = dragCurX = 0.0f;
         dragStartY = dragCurY = 0.0f;

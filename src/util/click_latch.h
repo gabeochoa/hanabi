@@ -21,9 +21,24 @@
 // the same frame it arrived), and a drag keeps every level it had. The
 // library should sample edges rather than levels; until it does, this
 // is the app-side guarantee that no completed click is dropped.
+//
+// The level alone is not enough, and reading it as enough is what made
+// tab drags snap back under load. A press that lands during a slow
+// frame is presented on the next rendered frame, by which time the
+// backend's pointer is wherever the hand has dragged it to -- so the
+// UI hit-tested the press hundreds of points from the tab, recorded no
+// candidate, and the rest of the gesture dragged nothing. Headless
+// scripts cannot show that: they hold the press at its own point for a
+// whole frame before they move. observe_edge() therefore carries the
+// point each real edge happened at, taken from the event itself, and
+// present() hands that point back for the frame that shows the edge.
+// The frame after it reads the live pointer again, which is what makes
+// the same gesture a drag rather than a click at a stale point.
 
 #include <array>
 #include <deque>
+#include <optional>
+#include <utility>
 
 namespace hanabi {
 
@@ -55,18 +70,39 @@ class ClickLatch {
                 // callback. Its direction follows from where the button
                 // started; a final level that disagrees with the pair
                 // is one more transition (the next click has begun).
-                queue_[i].push_back(!start);
-                queue_[i].push_back(start);
-                if (final != start) queue_[i].push_back(final);
+                queue_[i].push_back({!start});
+                queue_[i].push_back({start});
+                if (final != start) queue_[i].push_back({final});
             } else if (b.pressed) {
-                queue_[i].push_back(true);
+                queue_[i].push_back({true});
             } else if (b.released) {
-                queue_[i].push_back(false);
+                queue_[i].push_back({false});
             }
             physical_[i] = final;
             b.down = presented_[i];
             b.pressed = false;
             b.released = false;
+        }
+    }
+
+    // One real edge, at the point it happened. The native monitor
+    // filters to presses the content view would have taken, so an edge
+    // here is an edge sokol's view also saw; a repeat of the level the
+    // button already holds (a release whose press a menu took) is not
+    // a transition and queues nothing.
+    void observe_edge(int button, bool down, float x, float y) {
+        if (button < 0 || button >= kButtons || physical_[button] == down) return;
+        physical_[button] = down;
+        queue_[button].push_back({down, x, y, true});
+    }
+
+    // The buttons as the UI last saw them, for a callback whose edges
+    // arrived through observe_edge() rather than the backend's flags.
+    void hold(std::array<LatchedButton, kButtons>& buttons) const {
+        for (int i = 0; i < kButtons; ++i) {
+            buttons[i].down = presented_[i];
+            buttons[i].pressed = false;
+            buttons[i].released = false;
         }
     }
 
@@ -76,27 +112,39 @@ class ClickLatch {
         return false;
     }
 
-    // Release one transition per button into a frame that will render.
-    void present(std::array<LatchedButton, kButtons>& buttons) {
+    // Release one transition per button into a frame that will render,
+    // with the point the first of those transitions happened at. One
+    // pointer can only be in one place, and the left button's edge is
+    // the one a drag is made of, so it wins where two land together.
+    std::optional<std::pair<float, float>> present(
+        std::array<LatchedButton, kButtons>& buttons) {
+        std::optional<std::pair<float, float>> at;
         for (int i = 0; i < kButtons; ++i) {
             LatchedButton& b = buttons[i];
             b.pressed = false;
             b.released = false;
             if (!queue_[i].empty()) {
-                const bool next = queue_[i].front();
+                const Transition next = queue_[i].front();
                 queue_[i].pop_front();
-                if (next != presented_[i]) {
-                    b.pressed = next;
-                    b.released = !next;
-                    presented_[i] = next;
+                if (next.down != presented_[i]) {
+                    b.pressed = next.down;
+                    b.released = !next.down;
+                    presented_[i] = next.down;
+                    if (next.has_position && !at) at = {{next.x, next.y}};
                 }
             }
             b.down = presented_[i];
         }
+        return at;
     }
 
    private:
-    std::deque<bool> queue_[kButtons];
+    struct Transition {
+        bool down = false;
+        float x = 0.0f, y = 0.0f;
+        bool has_position = false;
+    };
+    std::deque<Transition> queue_[kButtons];
     bool physical_[kButtons] = {};
     bool presented_[kButtons] = {};
 };

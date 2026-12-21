@@ -17,6 +17,12 @@
 //
 // Each case runs in its own process: install is a once-per-process fact, and a
 // case that poisoned it would otherwise decide every case after it.
+//
+// This file is not the gate for a person dropping a file any more. It can't
+// see AppKit resolve a destination, an inactive window, or a quiet frame
+// loop, and it stayed green through exactly those. The windowed smoke drags
+// files in from another process with the cursor; what's left here are the
+// pasteboard spellings a cursor can't state as clearly.
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
 
@@ -359,6 +365,49 @@ static void case_hover_clears_when_the_drag_leaves() {
     CHECK(!native_dropped_image_pending());
 }
 
+// A lazy source declares the file type before it writes the files behind
+// it. The destination used to read the data at entered and answer None when
+// that came back empty, and None is final: AppKit never asks again, however
+// real the files are by the time the reader lets go.
+static void case_a_lazy_source_is_not_refused_at_entered() {
+    setup_app();
+    NSWindow* window = make_sokol_window();
+    native_filedrop_install();
+    NSString* name = [NSString stringWithFormat:@"hanabi-drop-bridge-%d", getpid()];
+    NSPasteboard* board = [NSPasteboard pasteboardWithName:name];
+    [board clearContents];
+    [board declareTypes:@[ NSPasteboardTypeFileURL ] owner:nil];
+    NSView* destination = destination_for(window, board, NSMakePoint(700, 110));
+    CHECK(destination != nil);
+    if (destination == nil) return;
+    HanabiTestDrag* drag = [[HanabiTestDrag alloc] init];
+    drag.board = board;
+    drag.window = window;
+    drag.location = NSMakePoint(700, 110);
+    CHECK([destination draggingEntered:drag] == NSDragOperationCopy);
+    CHECK(hover_now().active);
+    [destination draggingExited:drag];
+}
+
+// The files behind a filenames list, with no file URLs written at all.
+static void case_a_filenames_list_still_stages() {
+    setup_app();
+    NSWindow* window = make_sokol_window();
+    native_filedrop_install();
+    NSString* name = [NSString stringWithFormat:@"hanabi-drop-bridge-%d", getpid()];
+    NSPasteboard* board = [NSPasteboard pasteboardWithName:name];
+    [board clearContents];
+    [board declareTypes:@[ @"NSFilenamesPboardType" ] owner:nil];
+    [board setPropertyList:@[ [NSString stringWithUTF8String:fixture("sample.txt").c_str()] ]
+                   forType:@"NSFilenamesPboardType"];
+    Delivered d = deliver(window, board);
+    CHECK(d.hadDestination);
+    CHECK(d.entered == NSDragOperationCopy);
+    CHECK(d.performed);
+    CHECK(d.queued.size() == 1);
+    if (d.queued.size() == 1) CHECK(d.queued[0] == fixture("sample.txt"));
+}
+
 struct Case {
     const char* name;
     void (*run)();
@@ -372,6 +421,8 @@ static const Case kCases[] = {
     {"multi_file_order_survives", case_multi_file_order_survives},
     {"drop_carries_its_point_and_hover", case_drop_carries_its_point_and_hover},
     {"hover_clears_when_the_drag_leaves", case_hover_clears_when_the_drag_leaves},
+    {"a_lazy_source_is_not_refused_at_entered", case_a_lazy_source_is_not_refused_at_entered},
+    {"a_filenames_list_still_stages", case_a_filenames_list_still_stages},
 };
 
 int main(int argc, char** argv) {

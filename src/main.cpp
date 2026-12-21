@@ -133,6 +133,9 @@ extern "C" void metal_activate_app(void);
 extern "C" void metal_set_window_size(int width, int height);
 extern "C" void metal_constrain_window_to_screen(void);
 extern "C" void metal_frame_activity_install(void);
+extern "C" void metal_pointer_edges_install(void);
+extern "C" int metal_pointer_edges_installed(void);
+extern "C" int metal_take_pointer_edge(int* button, int* down, float* x, float* y);
 extern "C" void metal_configure_shell_window(void);
 extern "C" unsigned metal_take_window_activity(void);
 
@@ -1562,6 +1565,7 @@ static void app_frame_body() {
         // Windowed-only + install-once, same as the hotkey.
         native_openurl_install();
         metal_frame_activity_install();
+        metal_pointer_edges_install();
         hanabi::resize_drive::install();
         menubarInstalled = true;
         // Ensure the window fits ON-SCREEN: a restored/dragged frame taller
@@ -1744,7 +1748,17 @@ static void app_frame_body() {
         };
     {
         auto buttons = latched_buttons();
-        clickLatch.observe(buttons);
+        if (metal_pointer_edges_installed()) {
+            // The events' own points, not the backend's flags: see
+            // util/click_latch.h for the drag that distinction saves.
+            int button = 0, down = 0;
+            float x = 0.0f, y = 0.0f;
+            while (metal_take_pointer_edge(&button, &down, &x, &y))
+                clickLatch.observe_edge(button, down != 0, x, y);
+            clickLatch.hold(buttons);
+        } else {
+            clickLatch.observe(buttons);
+        }
         write_buttons(buttons);
     }
     hanabi::FrameSignals frameSignals;
@@ -1797,9 +1811,19 @@ static void app_frame_body() {
         hanabi::click_sweep::cancel();
         return;
     }
+    // The edge's own point for this frame alone. The live pointer comes
+    // back after the systems, because no event can dispatch while they run
+    // and the next frame has to see where the hand actually is -- that gap
+    // between the two points is what turns the press into a drag.
+    std::optional<std::pair<float, float>> livePointer;
     {
         auto buttons = latched_buttons();
-        clickLatch.present(buttons);
+        if (const auto at = clickLatch.present(buttons)) {
+            auto& input = afterhours::graphics::metal_detail::input_state();
+            livePointer = {{input.mouse_x, input.mouse_y}};
+            input.mouse_x = at->first;
+            input.mouse_y = at->second;
+        }
         write_buttons(buttons);
     }
 
@@ -1821,6 +1845,11 @@ static void app_frame_body() {
     afterhours::graphics::clear_background(theme::window_bg());
     ecs::drive_caret_clocks(dt);
     app_state::systemManager->run(dt);
+    if (livePointer) {
+        auto& input = afterhours::graphics::metal_detail::input_state();
+        input.mouse_x = livePointer->first;
+        input.mouse_y = livePointer->second;
+    }
     hanabi::click_sweep::systems_end();
     if (hanabi::resize_drive::armed()) {
         const auto* layout = ecs::find_singleton<ecs::LayoutComponent>();
