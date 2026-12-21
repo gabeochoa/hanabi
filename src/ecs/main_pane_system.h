@@ -3478,7 +3478,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const float nameW = std::min(
             form.w - 90.0f,
             theme::text_px(spaceName, theme::type::chrome_points(16.0f),
-                           theme::type::EMPHASIS) + 8.0f);
+                           theme::type::EMPHASIS) + 24.0f);
         const float pillW = 14.0f + 22.0f + 8.0f + std::max(30.0f, nameW) +
                             6.0f + 10.0f + 12.0f;
         const float pillX = (paneW - pillW) * 0.5f;
@@ -12547,8 +12547,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(kInputH)})
                 .with_margin(Margin{.top = pixels(capsule ? 15.0f : 3.0f)})
-                .with_padding(Padding{.right = pixels(capsule ? 8.0f : 2.0f),
-                                      .left = pixels(capsule ? 8.0f : 2.0f)})
+                .with_padding(Padding{.right = pixels(capsule ? 16.0f : 2.0f),
+                                      .left = pixels(capsule ? 16.0f : 2.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -12557,7 +12557,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(cname("composer_row")));
 
         const bool stopBeside = toolbarStop;
-        const float inputRoom = paneW - (capsule ? 16.0f : 4.0f); (void)stopBeside;
+        const float inputRoom = paneW - (capsule ? 32.0f : 4.0f); (void)stopBeside;
         float inputW = inputRoom < 1.0f ? 1.0f : inputRoom;
 
         auto inputWrap = div(ctx, mk(row.ent(), 1),
@@ -21726,7 +21726,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return colW - kEventInset - kThinkingInset;
     }
     static std::string element_body(const api::Message& m) {
-        return m.text.empty() ? api::elements::heading(m.element()) : m.text;
+        // An artifact card can arrive with a title and no words. The head
+        // already says the title, so repeating it as the body made every
+        // such card read its name twice.
+        return m.element().projection.empty() &&
+                       m.element().table_text.empty()
+                   ? std::string()
+                   : m.text;
     }
     // The fence chart entry for an element Chart's plot, when its data
     // parsed (api/element_chart.h carried it as fence JSON).
