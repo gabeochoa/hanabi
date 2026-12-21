@@ -1063,7 +1063,9 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             // measured rather than conceded -- see FRICTION_LOG.md,
             // `## The tab strip, round four`. Moving both to Puffin's own
             // constants took 01 2.81% -> 2.82% and 02 1.91% -> 1.97%.
-            const float padL = (tab.pinned ? 26.0f : 12.0f) - kTextMarginPx +
+            const bool showPreviewPin =
+                isPreview && !clipped && uniformW >= model::kTabGlyphShedW;
+            const float padL = ((tab.pinned || showPreviewPin) ? 26.0f : 12.0f) - kTextMarginPx +
                                ((showStatus || showSurfaceGlyph) ? kStatusSlotPx : 0.0f);
             float rightReserve =
                 showClose ? tab_colors::kChipPadPx + tab_colors::kCloseBoxPx
@@ -1227,6 +1229,42 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 hanabi::a11y::set_name(pin.ent(), "Pinned tab");
             }
 
+            if (showPreviewPin) {
+                // A preview used to say so only in italic, and pinning
+                // it lived in a right-click menu. The pin it would earn
+                // stands in its own slot at rest, quieter than a real
+                // one, and pressing it does the menu's one act.
+                auto pin = button(
+                    ctx, mk(uiRoot, 970 + static_cast<int>(i) + idBase),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(18), pixels(18)})
+                        .with_absolute_position()
+                        .with_translate(tabX + 7.0f,
+                                        ownY + (ownH - 18.0f) * 0.5f)
+                        .with_transparent_bg()
+                        .with_custom_hover_bg(theme::over_opacity(
+                            theme::roles().tab_ink, tab_ground(shownInPane, hovered, bg), 0.12))
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_corner_radius(5.0f)
+                        .with_render_layer(baseLayer + 2)
+                        .with_on_draw_fg([hovered](RectangleType rc) {
+                            afterhours::Color ink = tab_colors::pin_ink();
+                            ink.a = hovered ? 220 : 140;
+                            hanabi::glyph::pin(
+                                RectangleType{rc.x + 4.0f, rc.y + 3.0f, 10.0f, 12.0f},
+                                ink);
+                        })
+                        .with_debug_name("tab_preview_pin_" + tab.sessionId));
+                hanabi::a11y::set_name(pin.ent(), "Pin this preview");
+                if (pin) {
+                    strip.clear_drag();
+                    model::pin_thread_tab(strip, app, tabEntity, true);
+                    return;
+                }
+            }
+
             // The status mark, in the gutter after the pin. Same slot size and
             // same renderer as the sidebar's row glyph; `bg` is passed because
             // the bang composites its own fringe against what it sits on and
@@ -1238,7 +1276,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                             .with_label(" ")
                             .with_size(ComponentSize{pixels(12), pixels(16)})
                             .with_absolute_position()
-                            .with_translate(tabX + (tab.pinned ? 25.0f : 11.0f),
+                            .with_translate(tabX + ((tab.pinned || showPreviewPin) ? 25.0f : 11.0f),
                                             ownY + (ownH - 16.0f) * 0.5f)
                             .with_transparent_bg()
                             .with_roundness(0.0f)
@@ -1265,7 +1303,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                             .with_label(" ")
                             .with_size(ComponentSize{pixels(12), pixels(16)})
                             .with_absolute_position()
-                            .with_translate(tabX + (tab.pinned ? 25.0f : 11.0f),
+                            .with_translate(tabX + ((tab.pinned || showPreviewPin) ? 25.0f : 11.0f),
                                             ownY + (ownH - 16.0f) * 0.5f)
                             .with_transparent_bg()
                             .with_roundness(0.0f)

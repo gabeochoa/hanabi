@@ -35,6 +35,8 @@ inline std::string_view text_for(std::string_view control) {
     if (control == "split_close") return "Close this pane";
     if (control == "tab_close") return "Close this tab";
     if (control == "tab_pin") return "Keep this tab open";
+    if (control.starts_with("tab_preview_pin")) return "Pin this preview";
+    if (control.starts_with("mini_tab_preview_pin")) return "Pin this preview";
     if (control == "toast_close") return "Dismiss this notice";
     return {};
 }

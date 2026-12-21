@@ -195,8 +195,12 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                       mini::kFootReach);
             // A clipped mini tab can be a 2pt sliver; it can't carry
             // the whole tab's 24pt of padding (tab_model.h).
+            const auto* miniItemEarly = app.layoutDocument.item(id);
+            const bool showPreviewPin = miniItemEarly != nullptr &&
+                                        miniItemEarly->preview &&
+                                        !miniItemEarly->pinned && drawW > 64.0f;
             const model::TabPadding miniPad =
-                model::tab_padding(tw, 4.0f, 20.0f);
+                model::tab_padding(tw, showPreviewPin ? 20.0f : 4.0f, 20.0f);
             auto btn = button(ctx, mk(uiRoot, 32000 + leaf.pane * 100 + static_cast<int>(i)),
                 ComponentConfig{}
                     .with_label(" ")
@@ -256,6 +260,41 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                     app.focusedPane = leaf.pane;
                 }
                 return;
+            }
+            if (!isDragged && showPreviewPin) {
+                auto pin = button(ctx, mk(uiRoot, 33500 + leaf.pane * 100 + static_cast<int>(i)),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(16), pixels(16)})
+                        .with_absolute_position()
+                        .with_translate(tx + 3.0f, y + (h - 16.0f) * 0.5f)
+                        .with_transparent_bg()
+                        .with_custom_hover_bg(theme::over_opacity(
+                            theme::roles().tab_ink, tab_colors::strip_bg(), 0.12))
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_corner_radius(4.0f).with_render_layer(8)
+                        .with_on_draw_fg([hovered](RectangleType rc) {
+                            afterhours::Color ink = tab_colors::pin_ink();
+                            ink.a = hovered ? 220 : 140;
+                            hanabi::glyph::pin(
+                                RectangleType{rc.x + 3.0f, rc.y + 2.0f, 10.0f, 12.0f},
+                                ink);
+                        })
+                        .with_debug_name("mini_tab_preview_pin_" + id));
+                hanabi::a11y::set_name(pin.ent(), "Pin this preview");
+                if (pin) {
+                    strip.clear_drag();
+                    model::sync_layout_from_ui(strip, app);
+                    if (!model::is_surface_tab(id)) {
+                        app.apply_starred(id, true);
+                        Settings::get().set_starred(id, true);
+                        app.queue_pin_write(id, true);
+                    }
+                    model::layout_set_pinned(app.layoutDocument, id, true);
+                    model::materialize_layout(strip, app);
+                    return;
+                }
             }
             if (!isDragged && (shown || hovered) && drawW > 40.0f) {
                 auto close = button(ctx, mk(uiRoot, 33000 + leaf.pane * 100 + static_cast<int>(i)),

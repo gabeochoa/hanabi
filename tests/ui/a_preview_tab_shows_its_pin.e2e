@@ -1,0 +1,20 @@
+# A preview used to say so only in italic. Its pin stands in the tab
+# at rest now, and pressing it does the menu's one act: the thread
+# pins, the tab keeps, and the next glance opens beside it.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+mouse_move 650 400
+wait_frames 10
+click_ui chat_row_id_t1
+wait_frames 10
+expect_tab t1 preview
+assert_ui tab_preview_pin_t1 hidden=false
+expect_ui_rel tab_preview_pin_t1 inside tab_active
+click_ui tab_preview_pin_t1
+wait_frames 12
+expect_tab t1 pinned
+assert_ui tab_pin hidden=false
+click_ui chat_row_id_t2
+wait_frames 10
+expect_tab t1 pinned
+expect_tab t2 preview
+assert_ui tab_preview_pin_t2 hidden=false
