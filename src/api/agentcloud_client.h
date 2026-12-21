@@ -385,7 +385,12 @@ std::string fork_with_prompt_command_json(const std::string& source_session_id,
 Result<std::string> message_request_json(const OutgoingMessage& message,
                                          const std::string& apply);
 Result<std::uint64_t> parse_message_response(const std::string& body);
-SendFailure message_http_failure(int status, const std::string& body);
+// `code` and `app_id_state` are the refusal's response headers, when the
+// transport kept them: they turn an allowlist refusal into the blocker it
+// actually is instead of the body's one sentence for three causes.
+SendFailure message_http_failure(int status, const std::string& body,
+                                 const std::string& code = {},
+                                 const std::string& app_id_state = {});
 std::string parse_created_session_id(const std::string& msg_json);
 // The `nodes` reply -> the roster, newest announce first.
 std::vector<NodeInfo> parse_nodes_reply(const std::string& msg_json);

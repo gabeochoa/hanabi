@@ -300,8 +300,8 @@ json cat_auth(const std::string& token) {
 // read and memory routes did not.
 void add_app_id_header(httplib::Headers& headers,
                        const agentcloud::AuthConfig& cfg) {
-    if (agentcloud::is_app_id(cfg.app_id))
-        headers.emplace(agentcloud::kAppIdHeader, cfg.app_id);
+    if (const std::string id = agentcloud::configured_app_id(cfg); !id.empty())
+        headers.emplace(agentcloud::kAppIdHeader, id);
 }
 
 // One short-lived attached connection for a verb that waits for its own
@@ -1213,10 +1213,13 @@ Result<std::uint64_t> parse_message_response(const std::string& body) {
     return Result<std::uint64_t>::success(id);
 }
 
-SendFailure message_http_failure(int status, const std::string& body) {
+SendFailure message_http_failure(int status, const std::string& body,
+                                 const std::string& code,
+                                 const std::string& app_id_state) {
     const json response = json::parse(body, nullptr, false);
-    std::string detail;
-    if (!response.is_discarded()) {
+    std::string detail =
+        app_id_refusal_message(code, app_id_state, "sending files");
+    if (detail.empty() && !response.is_discarded()) {
         detail = str_or(response, "message", "");
         if (detail.empty()) detail = str_or(response, "error", "");
         if (detail.empty() && response.contains("error") &&
@@ -2139,12 +2142,17 @@ Result<agentcloud::EventsPage> read_events_page(agentcloud::TokenCache& auth,
     auto res = client.Get(agentcloud::events_path(id, cursor, limit).c_str(), headers);
     if (!res) return fail({"could not reach the events route", 0, false, false});
     if (res->status != 200) {
-        const std::string code = res->get_header_value("x-agentcloud-error-code");
+        const std::string code =
+            res->get_header_value(agentcloud::kErrorCodeHeader);
+        const std::string refused = agentcloud::app_id_refusal_message(
+            code, res->get_header_value(agentcloud::kAppIdStateHeader),
+            "reading conversation history");
         EventsFailure f;
         f.status = res->status;
         f.auth = code.empty() && (res->status == 401 || res->status == 403);
         f.barren = !code.empty() || res->status == 404;
-        f.message = res->status == 404
+        f.message = !refused.empty() ? refused
+                    : res->status == 404
                         ? "the server has no record of that conversation"
                         : "the events route refused the request (HTTP " +
                               std::to_string(res->status) +
@@ -4361,8 +4369,9 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
         std::vector<std::pair<std::string, std::string>> headers{
             {"crypto_auth_tokens", token.value},
             {"User-Agent", agentcloud::user_agent()}};
-        if (agentcloud::is_app_id(cfg.app_id))
-            headers.emplace_back(agentcloud::kAppIdHeader, cfg.app_id);
+        if (const std::string id = agentcloud::configured_app_id(cfg);
+            !id.empty())
+            headers.emplace_back(agentcloud::kAppIdHeader, id);
         const std::string path = "/sessions/" + agentcloud::percent_encode(session_id) +
                                  "/messages";
         std::size_t uploadedBytes = 0;
@@ -4415,7 +4424,12 @@ AgentcloudClient::MessagePost AgentcloudClient::post_message(
         }
         if (response.status != 202) {
             out.failure =
-                agentcloud::message_http_failure(response.status, response.body);
+                agentcloud::message_http_failure(
+                    response.status, response.body,
+                    upload_post::header_value(response,
+                                              agentcloud::kErrorCodeHeader),
+                    upload_post::header_value(response,
+                                              agentcloud::kAppIdStateHeader));
             return out;
         }
         auto accepted = agentcloud::parse_message_response(response.body);
