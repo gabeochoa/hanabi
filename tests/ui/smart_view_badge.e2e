@@ -2,8 +2,6 @@
 
 require_thread t2
 
-assert_ui_text "9" w=17
-assert_ui_text "9" h=17
-assert_ui_text "9" x=255
-assert_ui_text "9" hidden=false
+# Named, because a section tally now draws its 9 as its own mono run too.
+assert_any_ui sv_count text="9" w=17 h=17 x=255 hidden=false
 assert_all_ui sv_label x=53

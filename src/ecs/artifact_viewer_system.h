@@ -57,6 +57,10 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kBannerH = 34.0f;
     static constexpr float kFindH = 40.0f;
     static constexpr float kRowH = 22.0f;
+    // Code is 12 in the code face's own metrics, whose line is 16, so this
+    // pitch still holds it with a point either side. It stays a constant
+    // because the viewer is chrome: nothing here zooms, and page heights
+    // are cached against width alone.
     static constexpr float kCodePitch = 18.0f;
     static constexpr float kPad = 16.0f;
     static constexpr float kReadingW = 760.0f;
@@ -754,7 +758,10 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         float actionsW = 0.0f;
         std::vector<float> widths;
         for (const auto& a : actions) {
-            const float w = theme::text_px(a.text, theme::type::DESIGN_BUTTON) + (boxW < 470.0f ? 16.0f : 26.0f);
+            // Measured in the weight the design action draws.
+            const float w = theme::text_px(a.text, theme::type::DESIGN_BUTTON,
+                                           afterhours::colors::FontWeight::Medium) +
+                            (boxW < 470.0f ? 16.0f : 26.0f);
             widths.push_back(w);
             actionsW += w + 8.0f;
         }
@@ -870,7 +877,9 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         auto field = hanabi::ui::edged_text_input(
             ctx, mk(row.ent(), 2), p.find_query,
             hanabi::surface::field(220.0f, kLayer, 28.0f), "artifact_find_input",
-            28.0f * hanabi::surface::kFieldFontRatio, "Find in this file");
+            // The input face at 12, as every boxed field takes it. Half the
+            // field's height was a raw 14, which drew 10.9pt.
+            theme::type::chrome_points(theme::type::INPUT_PT), "Find in this file");
         if (app.viewerFindFocusPending) {
             app.viewerFindFocusPending = false;
             ctx.set_focus(focusable_field(field.ent()), afterhours::ui::FocusSource::Grab);
@@ -1148,7 +1157,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                                                 pixels(kCodePitch)})
                        .with_transparent_bg()
                        .with_custom_text_color(theme::syntax_plain())
-                       .with_font("mono", theme::type::CODE)
+                       .with_font("mono", theme::type::code_chrome_points(theme::type::CODE_PT))
                        .with_text_overflow(TextOverflow::Ellipsis)
                        .with_alignment(TextAlignment::Left)
                        .with_roundness(0.0f)
@@ -1397,7 +1406,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                                    .with_custom_text_color(output.kind == "error"
                                                                ? theme::destructive()
                                                                : theme::text_secondary())
-                                   .with_font("mono", theme::type::CODE)
+                                   .with_font("mono", theme::type::code_chrome_points(theme::type::CODE_PT))
                                    .with_text_overflow(TextOverflow::Ellipsis)
                                    .with_alignment(TextAlignment::Left)
                                    .with_roundness(0.0f)
@@ -1552,7 +1561,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                         .with_size(ComponentSize{pixels(w), pixels(16.0f)})
                         .with_custom_background(theme::code_bg())
                         .with_custom_text_color(theme::syntax_plain())
-                        .with_font("mono", theme::type::CAPTION)
+                        .with_font("mono", theme::type::code_chrome_points(theme::type::CAPTION_PT))
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_alignment(TextAlignment::Left)
                         .with_roundness(0.0f)

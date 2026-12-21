@@ -31,6 +31,7 @@
 #include "../palette_rank.h"
 #include "../palette_rows.h"
 #include "../settings.h"
+#include "../ui/accessibility.h"
 #include "../ui/icons.h"
 #include "../ui/keycaps.h"
 #include "../ui/link_detect.h"
@@ -41,7 +42,9 @@
 #include "../ui/settings_catalog.h"
 #include "command_system.h"
 #include "components.h"
+#include "keycap_row.h"
 #include "keyboard_focus.h"
+#include "numeric_text.h"
 #include "sidebar_buckets.h"
 #include "surface_tabs.h"
 #include "../ui/edged_field.h"
@@ -54,6 +57,46 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kPanelW = 620.0f;
     static constexpr float kRowH = 38.0f;
     static constexpr std::size_t kVisible = 9;
+
+    // One footer hint: its caps, then four points, then the 10pt muted word.
+    // Three of those four are the shared row's trailing gap. Hints stand
+    // ten apart, which the caller pays as a margin, since only it knows
+    // which hint is last.
+    static float hint_width(std::string_view caps, const char* label) {
+        return keycap_row::width(caps) + (4.0f - keycap_row::kCapGap) +
+               std::ceil(theme::text_px(label, theme::type::CAPTION));
+    }
+    static void render_hint(UIContext<InputAction>& ctx, Entity& parent, int id,
+                            std::string_view caps, const char* label,
+                            const std::string& name, float leading) {
+        auto hint = div(ctx, mk(parent, id),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(hint_width(caps, label)),
+                                         pixels(keycap_row::kCapH)})
+                .with_margin(Margin{.left = pixels(leading)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(name));
+        keycap_row::render(ctx, hint.ent(), 1, caps, name, true, 11, theme::header());
+        div(ctx, mk(hint.ent(), 20),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{
+                    pixels(std::ceil(theme::text_px(label, theme::type::CAPTION))),
+                    pixels(16)})
+                .with_margin(Margin{.left = pixels(4.0f - keycap_row::kCapGap)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_faint())
+                .with_font_size(theme::type::CAPTION)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_render_layer(11)
+                .with_debug_name(name + "_label"));
+    }
 
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
         hanabi::prof::Scope _sys("system.palette");
@@ -322,7 +365,15 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                             selected ? theme::accent() : theme::text_secondary());
                     })
                     .with_debug_name("palette_glyph"));
-            const float rightW = r.chord.empty() ? 96.0f : 110.0f;
+            // The title gives way to the chord rather than running under
+            // it, with the sheet's eight points at least between them. A
+            // chord nobody bound can be very long, so it still has a ceiling
+            // and the caps clip inside their own column past it.
+            const float rightW =
+                r.chord.empty()
+                    ? 96.0f
+                    : std::clamp(keycap_row::width(r.chord) + 8.0f, 40.0f,
+                                 std::max(40.0f, rect.width * 0.45f));
             auto words = div(ctx, mk(row.ent(), 2),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(rect.width - 12.0f - 16.0f - 10.0f - rightW - 12.0f),
@@ -360,30 +411,22 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                         .with_render_layer(11)
                         .with_debug_name("palette_detail"));
             if (!r.chord.empty()) {
+                // The shared keycap row, so a chord here is the same cap the
+                // shortcuts sheet draws: 12 mono, five points either side,
+                // radius four, three apart. This row used to hand-roll its
+                // own at 10 proportional, sized by byte count.
                 auto caps = div(ctx, mk(row.ent(), 3),
                     ComponentConfig{}
-                        .with_size(ComponentSize{pixels(rightW), pixels(20)})
+                        .with_size(ComponentSize{pixels(rightW),
+                                                 pixels(keycap_row::kCapH)})
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
                         .with_align_items(AlignItems::Center)
                         .with_justify_content(JustifyContent::FlexEnd)
                         .with_transparent_bg()
                         .with_debug_name("palette_chord"));
-                int capId = 1;
-                for (const auto& cap : hanabi::keycaps::split(r.chord))
-                    div(ctx, mk(caps.ent(), capId++),
-                        ComponentConfig{}
-                            .with_label(cap.text)
-                            .with_size(ComponentSize{pixels(std::max(20.0f, 10.0f + static_cast<float>(cap.text.size()) * 7.0f)), pixels(18)})
-                            .with_margin(Margin{.left = pixels(3)})
-                            .with_custom_background(theme::hover_over(theme::header()))
-                            .with_border(theme::hairline_on(theme::header()), pixels(1.0f))
-                            .with_custom_text_color(theme::text_secondary())
-                            .with_font_size(theme::type::CAPTION)
-                            .with_alignment(TextAlignment::Center)
-                            .with_corner_radius(4.0f)
-                            .with_render_layer(11)
-                            .with_debug_name("palette_keycap"));
+                keycap_row::render(ctx, caps.ent(), 1, r.chord, "palette_keycap",
+                                   true, 11, theme::header());
             } else {
                 div(ctx, mk(row.ent(), 3),
                     ComponentConfig{}
@@ -413,31 +456,100 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                 .with_padding(Padding{.left = pixels(14), .right = pixels(14)})
                 .with_transparent_bg()
                 .with_debug_name("palette_footer"));
-        std::string count = rows.size() > visible
-                                ? std::to_string(visible) + " of " +
-                                      std::to_string(rows.size())
-                                : std::to_string(rows.size());
-        if (app->paletteQuery.empty()) count += "   term:  chat:  file:  site:";
-        div(ctx, mk(footer.ent(), 1),
+        // The count's digits take the code face at 10, because the library
+        // has no tabular digits to ask the chrome face for; " of " and the
+        // prefix hint stay proportional, since neither is a number. The
+        // whole reading stays on the container, so a screen reader doesn't
+        // get the fragments.
+        const std::string shown = std::to_string(rows.size() > visible ? visible
+                                                                       : rows.size());
+        const std::string total = rows.size() > visible
+                                      ? std::to_string(rows.size())
+                                      : std::string();
+        const std::string prefixes =
+            app->paletteQuery.empty() ? "term:  chat:  file:  site:" : "";
+        const std::string reading =
+            shown + (total.empty() ? "" : " of " + total) +
+            (prefixes.empty() ? "" : "   " + prefixes);
+        const float hintsW = hint_width("Up Down", "move") + 10.0f +
+                             hint_width("Return", "run") + 10.0f +
+                             hint_width("Esc", "close");
+        const float countW =
+            std::max(40.0f, rect.width - 28.0f - hintsW - 8.0f);
+        auto count = div(ctx, mk(footer.ent(), 1),
             ComponentConfig{}
-                .with_label(count)
-                .with_size(ComponentSize{pixels(rect.width - 260.0f), pixels(16)})
+                .with_size(ComponentSize{pixels(countW), pixels(16)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
                 .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::CAPTION)
-                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
                 .with_render_layer(11)
                 .with_debug_name("palette_count"));
-        div(ctx, mk(footer.ent(), 2),
+        hanabi::a11y::set_name(count.ent(), reading, hanabi::a11y::Role::None);
+        {
+            // The label this replaces drew five points in from the footer's
+            // padding, so the count keeps that inset. The prefix hint is its
+            // own label eight points after it, exactly as the sheet spells
+            // it; numeric_text owns the run slots inside each row.
+            const std::string tally =
+                shown + (total.empty() ? "" : " of " + total);
+            auto tallyRow = div(ctx, mk(count.ent(), 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{
+                        // The renderer rounds each run up.
+                        pixels(std::ceil(numeric_text::width(
+                                   tally, theme::type::CAPTION_PT)) +
+                               2.0f),
+                        pixels(16)})
+                    .with_margin(Margin{.left = pixels(afterhours::ui::kTextInset)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(11)
+                    .with_debug_name("palette_tally"));
+            numeric_text::render(ctx, tallyRow.ent(), tally, 16.0f,
+                                 theme::text_faint(), theme::type::CAPTION_PT,
+                                 false, afterhours::colors::FontWeight::Regular,
+                                 0.0f, false, 11);
+            if (!prefixes.empty())
+                div(ctx, mk(count.ent(), 2),
+                    ComponentConfig{}
+                        .with_label(prefixes)
+                        .with_size(ComponentSize{
+                            pixels(std::ceil(theme::text_px(prefixes,
+                                                            theme::type::CAPTION))),
+                            pixels(16)})
+                        .with_margin(Margin{.left = pixels(8.0f)})
+                        .with_text_inset(0.0f, 0.0f)
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_faint())
+                        .with_font_size(theme::type::CAPTION)
+                        .with_alignment(TextAlignment::Left)
+                        .with_roundness(0.0f)
+                        .with_render_layer(11)
+                        .with_debug_name("palette_prefixes"));
+        }
+        // Real caps, where this used to be one plain 10pt string with the
+        // arrows typed into it. The spacer between the count and the hints
+        // is the footer's own arithmetic, so the hints stay at the trailing
+        // edge whatever the count says.
+        auto hints = div(ctx, mk(footer.ent(), 2),
             ComponentConfig{}
-                .with_label("\xe2\x86\x91\xe2\x86\x93 move   \xe2\x86\xa9 run   esc close")
-                .with_size(ComponentSize{pixels(220), pixels(16)})
+                .with_size(ComponentSize{pixels(hintsW), pixels(keycap_row::kCapH)})
+                .with_margin(Margin{.left = pixels(8.0f)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
                 .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::CAPTION)
-                .with_alignment(TextAlignment::Right)
+                .with_roundness(0.0f)
                 .with_render_layer(11)
                 .with_debug_name("palette_hints"));
+        render_hint(ctx, hints.ent(), 1, "Up Down", "move", "palette_hint_move", 0.0f);
+        render_hint(ctx, hints.ent(), 2, "Return", "run", "palette_hint_run", 10.0f);
+        render_hint(ctx, hints.ent(), 3, "Esc", "close", "palette_hint_close", 10.0f);
     }
 
    private:

@@ -180,21 +180,97 @@ struct TextStyle {
     bool mono = false;
 };
 
-// px is already the face's point-scaled pixel height, which sits within a
-// point of the ramp's line height at every step. Scaling it again gave a
-// 13pt body a 21pt line, and cards padded themselves out with the surplus.
-inline float line_h_for(float px) { return std::round(px); }
+// The face's own line, not a multiplier on the fontstash pixel height:
+// rounding that height directly ran 13pt body a point loose (17, where the
+// reference measures 16; 12 is 15 and 10 is 13). A ramp size recovers its
+// nominal points from the scope's scale and takes the measured line for
+// them, scaled by however far that scope moved the ramp off chrome -- so
+// the pitch follows the text factor inside the column and holds still
+// outside it. A size the table doesn't name -- a code face's, a stat's 24
+// -- keeps the old answer, because its pixel height already IS its own
+// face's ascender-to-descender line.
+inline float line_h_for(float px) {
+    const float scale = theme::type::point_scale();
+    const float chrome = theme::type::chrome_point_scale();
+    if (scale > 0.0f && chrome > 0.0f) {
+        const float pt = px / scale;
+        const float whole = std::round(pt);
+        if (std::fabs(pt - whole) < 0.02f)
+            if (const auto line = theme::type_scale::measured_line_height(
+                    theme::type_scale::MeasuredFace::Chrome, whole))
+                return std::round(*line * scale / chrome);
+    }
+    return std::round(px);
+}
 
+// How far the column's scope moved the ramp off chrome (1 outside it).
+// Geometry that only exists to hold type -- an avatar disc, a chart's
+// label band -- reads this rather than the text factor, so it can't
+// disagree with the sizes the ramp actually handed out.
+inline float card_scale() {
+    const float chrome = theme::type::chrome_point_scale();
+    return chrome > 0.0f ? theme::type::point_scale() / chrome
+                         : theme::type::text_factor();
+}
+
+// A style moved into the code face at a stated point size. Mono text used
+// to keep the chrome ratio it was built with, so it drew about 2.5% under
+// its nominal size; it now sizes in the code face's own metrics, and its
+// line follows.
+inline TextStyle in_mono(TextStyle s, float pt, bool code = false) {
+    s.px = code ? theme::type::code_points(pt) : theme::type::mono_points(pt);
+    s.line_h = line_h_for(s.px);
+    s.mono = true;
+    return s;
+}
+
+// The design action's height: 24 at the default scale, and taller only
+// when zoomed type needs the room. Pinning 24 clipped an 11pt label that
+// had scaled with its card.
+inline float action_h() {
+    return std::max(24.0f, line_h_for(theme::type::DESIGN_BUTTON) + 10.0f);
+}
+
+// An input field's height, on the same terms as action_h.
+inline float field_h(float floor_h) {
+    return std::max(floor_h, line_h_for(theme::type::INPUT) + 11.0f);
+}
+
+// A caption line, 2 either side. Callers that reserve room for a badge
+// read this rather than repeating 17 or 18, which is how a zoomed badge
+// would have clipped in a row that hadn't moved.
+inline float badge_h() { return line_h_for(theme::type::CAPTION) + 4.0f; }
+
+// A design action's width: its label measured at the size and weight it
+// draws, 12 either side, never under the floor the call site already had.
+// The fixed widths these replace only held their labels because a raw 11
+// was drawing 8.5pt.
+inline float action_w(const std::string& label, float floor_w = 0.0f) {
+    return std::max(floor_w,
+                    std::ceil(theme::text_px(label, theme::type::DESIGN_BUTTON,
+                                             Weight::Medium)) +
+                        24.0f);
+}
+
+// `mono` is part of the measurement and of the cache key: code used to
+// wrap in the chrome face and draw in the mono one, so the lines the
+// ledger counted weren't the lines on screen. The cache drops itself
+// when a face changes (text_cache.h), and px carries the zoom, so no
+// entry can be served at a size it wasn't measured at.
 inline const std::vector<std::string>& wrapped(const std::string& text, float w,
-                                               float px, Weight weight) {
+                                               float px, Weight weight,
+                                               bool mono = false) {
     static hanabi::text::TextKeyCache<std::vector<std::string>> memo(512);
-    const float key = px * 10.0f + static_cast<float>(static_cast<int>(weight));
+    const float sized =
+        px * 10.0f + static_cast<float>(static_cast<int>(weight));
+    const float key = mono ? -sized : sized;
     if (const auto* hit = memo.find(text, w, key)) return *hit;
     std::vector<std::pair<std::size_t, std::size_t>> spans;
     hanabi::text::wrapped_line_spans(
         text, std::max(24.0f, w),
-        [px, weight](const std::string& s) {
-            return theme::text_px(s, px, weight);
+        [px, weight, mono](const std::string& s) {
+            return mono ? theme::text_px_mono(s, px)
+                        : theme::text_px(s, px, weight);
         },
         spans);
     std::vector<std::string> lines;
@@ -293,7 +369,7 @@ class Renderer {
         const std::string text = words_of(raw);
         if (text.empty()) return 0.0f;
         const std::vector<std::string>& all =
-            wrapped(text, w, style.px, style.weight);
+            wrapped(text, w, style.px, style.weight, style.mono);
         const std::size_t count =
             style.max_lines > 0
                 ? std::min<std::size_t>(all.size(), style.max_lines)
@@ -322,8 +398,9 @@ class Renderer {
             if (style.mono) cfg = cfg.with_font("mono", style.px);
             if (style.strike) {
                 const Color ink = style.ink;
-                const float ink_w =
-                    std::min(w, theme::text_px(line, style.px, style.weight));
+                const float ink_w = std::min(
+                    w, style.mono ? theme::text_px_mono(line, style.px)
+                                  : theme::text_px(line, style.px, style.weight));
                 cfg = cfg.with_on_draw_fg([ink, ink_w](RectangleType r) {
                     afterhours::draw_line_ex(
                         afterhours::vec2{r.x, r.y + r.height * 0.55f},
@@ -572,7 +649,7 @@ inline float Renderer::badge(const std::string& label, const std::string& tone,
     const float text_w = std::ceil(theme::text_px(text, px, Weight::SemiBold));
     const float w = 7.0f + 10.0f + 4.0f + text_w + 7.0f;
     if (width_out) *width_out = w;
-    const float h = 17.0f;  // a 13pt caption line, 2 either side
+    const float h = badge_h();
     if (!drawing() || at.parent == nullptr) return h;
     const Color c = tone_color(tone);
     const Color fill = tint(c, 0.18f, ground);
@@ -796,6 +873,9 @@ inline float Renderer::link_text(const std::string& label,
                                       ? TextAlignment::Right
                                       : TextAlignment::Left)
                   .with_text_overflow(TextOverflow::Ellipsis);
+    // The block measured this line in the code face where the style asked
+    // for it; the button used to draw it in the chrome face anyway.
+    if (one_line && style.mono) cfg = cfg.with_font("mono", style.px);
     if (at.top || at.left)
         cfg = cfg.with_margin(
             Margin{.top = pixels(at.top), .left = pixels(at.left)});
@@ -1098,6 +1178,34 @@ inline std::optional<float> Renderer::intrinsic(const el::Planned& p,
             : t == "std/Kbd" ? el::prop_string(p.node, "keys") + "    "
                              : el::text_children(p.node);
         if (s.find('\n') != std::string::npos) return std::nullopt;
+        // In the face and at the size the piece draws, not in body text for
+        // everything: a heading was allocated a 13pt width for 20pt type,
+        // and code, timers and keycaps were measured proportionally.
+        const std::string type = el::prop_string(p.node, "type");
+        const bool mono = t == "std/Kbd" || t == "std/Timer" ||
+                          (t == "std/Text" &&
+                           (type == "code" || el::prop_bool(p.node, "numeric")));
+        if (mono) {
+            const float pt = t == "std/Kbd"    ? theme::type::KEYCAP_PT
+                             : t == "std/Timer" ? theme::type::BODY_PT
+                             : type == "large"  ? theme::type::HEADING_PT
+                             : type == "code" || type == "label" ||
+                                       type == "supporting"
+                                 ? theme::type::SM_PT
+                                 : theme::type::BODY_PT;
+            const bool code = t == "std/Kbd" || type == "code";
+            return std::ceil(theme::text_px_mono(
+                       words_of(s), code ? theme::type::code_points(pt)
+                                         : theme::type::mono_points(pt))) +
+                   18.0f;
+        }
+        if (t == "std/Heading") {
+            const int level = el::prop_int(p.node, "level", 1, 6, 3);
+            return std::ceil(theme::text_px(
+                       words_of(s), theme::type::transcript_heading(level),
+                       level <= 2 ? Weight::Bold : Weight::SemiBold)) +
+                   18.0f;
+        }
         return std::ceil(theme::text_px(words_of(s), theme::type::BODY)) +
                18.0f;
     }
@@ -1221,21 +1329,24 @@ inline float Renderer::text_kind(const el::Planned& p, float w, Place at,
     }
     if (t == "std/Text") {
         const std::string type = el::prop_string(p.node, "type");
-        float px = theme::type::BODY;
+        // Points until the face is known: code and numeric text size in the
+        // code face's own metrics, so converting early would hand the mono
+        // face the chrome ratio it used to draw small under.
+        float pt = theme::type::BODY_PT;
         Color ink = theme::text_primary();
         Weight weight = Weight::Regular;
         bool mono = false;
         if (type == "large")
-            px = theme::type::HEADING;
+            pt = theme::type::HEADING_PT;
         else if (type == "label") {
-            px = theme::type::SM;
+            pt = theme::type::SM_PT;
             ink = theme::text_secondary();
             weight = Weight::Medium;
         } else if (type == "supporting") {
-            px = theme::type::SM;
+            pt = theme::type::SM_PT;
             ink = theme::text_secondary();
         } else if (type == "code") {
-            px = theme::type::SM;
+            pt = theme::type::SM_PT;
             mono = true;
         }
         const std::string color = el::prop_string(p.node, "color");
@@ -1255,12 +1366,13 @@ inline float Renderer::text_kind(const el::Planned& p, float w, Place at,
             weight = Weight::SemiBold;
         else if (wgt == "bold")
             weight = Weight::Bold;
+        const float px = theme::type::points(pt);
         TextStyle s{px, dimmed(ink, ground, dim), weight, line_h_for(px)};
         s.max_lines = el::prop(p.node, "maxLines").is_null()
                           ? 0
                           : el::prop_int(p.node, "maxLines", 1, 10, 0);
         s.strike = el::prop_bool(p.node, "strike");
-        s.mono = mono || el::prop_bool(p.node, "numeric");
+        if (mono || el::prop_bool(p.node, "numeric")) s = in_mono(s, pt, mono);
         return text_block(el::text_children(p.node), w, s, at, "element_text");
     }
     if (t == "std/Markdown") {
@@ -1372,7 +1484,7 @@ inline float Renderer::text_kind(const el::Planned& p, float w, Place at,
                 TextStyle vs = body(ground, dim);
                 vs.weight = Weight::Medium;
                 float row_h = badge_is_value
-                                  ? 18.0f
+                                  ? badge_h() + 1.0f
                                   : text_block(shown, value_w, vs, {}, "x");
                 if (!detail.empty())
                     row_h +=
@@ -1399,7 +1511,7 @@ inline float Renderer::text_kind(const el::Planned& p, float w, Place at,
                     if (badge_is_value) {
                         badge(shown, el::field_string(badge_v, "tone"),
                               {cell, 0, 0}, ground);
-                        cy = 18.0f;
+                        cy = badge_h() + 1.0f;
                     } else if (person.is_object()) {
                         Entity* line =
                             box({cell, 0, 0}, value_w, 20.0f,
@@ -1477,15 +1589,16 @@ inline float Renderer::text_kind(const el::Planned& p, float w, Place at,
         badge(el::text_children(p.node), el::prop_string(p.node, "tone"), {},
               ground, &bw);
         const std::string info = detail_ui::info_text(p.node);
-        if (!drawing() || at.parent == nullptr) return 18.0f;
-        Entity* row = box(at, std::min(w, bw + (info.empty() ? 0.0f : 20.0f)),
-                          17.0f, FlexDirection::Row, "element_badge_row");
+        if (!drawing() || at.parent == nullptr) return badge_h() + 1.0f;
+        Entity* row =
+            box(at, std::min(w, bw + (info.empty() ? 0.0f : 20.0f)), badge_h(),
+                FlexDirection::Row, "element_badge_row");
         badge(el::text_children(p.node), el::prop_string(p.node, "tone"),
               {row, 0, 0}, ground);
         if (!info.empty())
             text_block("i", 18.0f, supporting(ground), {row, 0, 2.0f},
                        "element_info");
-        return 18.0f;
+        return badge_h() + 1.0f;
     }
     if (t == "std/Divider") {
         const std::string label = el::prop_string(p.node, "label");
@@ -1575,7 +1688,7 @@ inline float Renderer::button_row(const el::Planned& p,
                 ? 28.0f
                 : std::min(
                       w,
-                      std::ceil(theme::text_px(label, theme::type::DESIGN_BUTTON, Weight::SemiBold)) +
+                      std::ceil(theme::text_px(label, theme::type::DESIGN_BUTTON, Weight::Medium)) +
                           24.0f +
                           (!el::field_string(b, "icon").empty() ? 16 : 0));
         if (!line.empty() && used + 8 + bw > w) {
@@ -1587,7 +1700,7 @@ inline float Renderer::button_row(const el::Planned& p,
         line.push_back({b, bw});
     }
     if (!line.empty()) lines.push_back(line);
-    float h = lines.size() * 24.0f + (lines.size() - 1) * 8.0f;
+    float h = lines.size() * action_h() + (lines.size() - 1) * 8.0f;
     const el::Json* confirm_b = nullptr;
     for (auto& b : buttons)
         if (!pending.empty() && el::field_string(b, "id") == pending &&
@@ -1602,7 +1715,7 @@ inline float Renderer::button_row(const el::Planned& p,
                                    : el::field_string(c, "title") + "\n" +
                                          el::field_string(c, "text"),
                                w - 20, body(ground), {}, "x") +
-                    32 + 16;
+                    8 + action_h() + 16;
     }
     float note_h = press_note(state, w, {}, ground);
     float reason_h =
@@ -1638,7 +1751,7 @@ inline float Renderer::button_row(const el::Planned& p,
             st_.hidden.insert(facts_.instance);
     };
     for (auto& l : lines) {
-        Entity* row = box({root, first_line ? 0.0f : 8.0f, 0}, w, 24,
+        Entity* row = box({root, first_line ? 0.0f : 8.0f, 0}, w, action_h(),
                           FlexDirection::Row, "element_button_row");
         first_line = false;
         bool first = true;
@@ -1686,15 +1799,16 @@ inline float Renderer::button_row(const el::Planned& p,
             auto cfg =
                 ComponentConfig{}
                     .with_label(label)
-                    .with_size(ComponentSize{pixels(it.w), pixels(24.0f)})
+                    .with_size(ComponentSize{pixels(it.w), pixels(action_h())})
                     .with_text_inset(0, 0)
                     .with_custom_background(fill)
                     .with_custom_hover_bg(dis ? fill : theme::hover_over(fill))
                     .with_corner_radius(6)
                     .with_custom_text_color(ink)
                     .with_font_size(theme::type::DESIGN_BUTTON)
-                    .with_font_weight(filled ? Weight::SemiBold
-                                             : Weight::Medium)
+                    // The design action is 11 medium filled or not; the
+                    // measure above reads the same weight.
+                    .with_font_weight(Weight::Medium)
                     .with_alignment(TextAlignment::Center)
                     .with_cursor(dis ? afterhours::ui::CursorType::Default
                                      : afterhours::ui::CursorType::Pointer)
@@ -1729,23 +1843,24 @@ inline float Renderer::button_row(const el::Planned& p,
                                     el::field_string(c, "text");
         text_block(txt, w - 20, body(ground), {d, 8, 10},
                    "element_confirm_text");
-        Entity* row = box({d, 8, 10}, w - 20, 24, FlexDirection::Row,
+        Entity* row = box({d, 8, 10}, w - 20, action_h(), FlexDirection::Row,
                           "element_confirm_row");
         auto small = [&](std::string label, bool primary, float left,
                          const char* name) {
-            float bw =
-                std::ceil(theme::text_px(label, 11, Weight::Medium)) + 24;
+            float bw = std::ceil(theme::text_px(
+                           label, theme::type::DESIGN_BUTTON, Weight::Medium)) +
+                       24;
             auto cfg =
                 ComponentConfig{}
                     .with_label(label)
-                    .with_size(ComponentSize{pixels(bw), pixels(24.0f)})
+                    .with_size(ComponentSize{pixels(bw), pixels(action_h())})
                     .with_text_inset(0, 0)
                     .with_custom_background(primary ? theme::button_primary()
                                                     : ground)
                     .with_corner_radius(6)
                     .with_custom_text_color(primary ? Color{255, 255, 255, 255}
                                                     : theme::text_primary())
-                    .with_font_size(11)
+                    .with_font_size(theme::type::DESIGN_BUTTON)
                     .with_font_weight(Weight::Medium)
                     .with_alignment(TextAlignment::Center)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
@@ -1797,20 +1912,20 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
             if (declining) {
                 if (parent) {
                     Entity* root =
-                        box({parent, 8, 0}, w, 64, FlexDirection::Column,
+                        box({parent, 8, 0}, w, field_h(28.0f), FlexDirection::Column,
                             "element_decline");
                     hanabi::ui::edged_text_input(
                         *ctx_, mk(*root, next_id_++), st_.text[key + "|reason"],
                         ComponentConfig{}
-                            .with_size(ComponentSize{pixels(w), pixels(28.0f)})
+                            .with_size(ComponentSize{pixels(w), pixels(field_h(28.0f))})
                             .with_custom_background(theme::panel_bg_2())
                             .with_border(theme::border(), pixels(1))
                             .with_corner_radius(6),
-                        "element_decline_reason", 12, "Why not? (optional)");
+                        "element_decline_reason", theme::type::INPUT, "Why not? (optional)");
                     // buttons as local/teleport via Actions-like row below in
                     // parent
                 }
-                y += 8 + 28;
+                y += 8 + field_h(28.0f);
                 std::vector<el::Json> bs = {
                     el::Json{{"id", "_decline"},
                              {"label", "Send"},
@@ -1818,15 +1933,16 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                     el::Json{{"id", "_back"}, {"label", "Back"}}};
                 // Intercept by local state buttons drawn manually if parent
                 if (parent) {
-                    Entity* row = box({parent, 8, 0}, w, 24, FlexDirection::Row,
-                                      "element_decline_row");
+                    Entity* row = box({parent, 8, 0}, w, action_h(),
+                                      FlexDirection::Row, "element_decline_row");
                     auto mkb = [&](const char* label, bool pri, float left,
                                    const char* name) {
                         auto cfg =
                             ComponentConfig{}
                                 .with_label(label)
                                 .with_size(
-                                    ComponentSize{pixels(64.0f), pixels(24.0f)})
+                                    ComponentSize{pixels(action_w(label, 64.0f)),
+                                                  pixels(action_h())})
                                 .with_text_inset(0, 0)
                                 .with_custom_background(
                                     pri ? theme::button_primary() : ground)
@@ -1834,7 +1950,8 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                                 .with_custom_text_color(
                                     pri ? Color{255, 255, 255, 255}
                                         : theme::text_primary())
-                                .with_font_size(11)
+                                .with_font_size(theme::type::DESIGN_BUTTON)
+                                .with_font_weight(Weight::Medium)
                                 .with_alignment(TextAlignment::Center)
                                 .with_debug_name(name);
                         if (left)
@@ -1853,22 +1970,20 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                         changed();
                     }
                 }
-                y += 8 + 24;
+                y += 8 + action_h();
             } else if (parent) {
-                Entity* row = box({parent, 8, 0}, w, 24, FlexDirection::Row,
+                Entity* row = box({parent, 8, 0}, w, action_h(), FlexDirection::Row,
                                   "element_confirm_controls");
                 auto mkb = [&](std::string label, bool pri, float left,
                                const char* name) {
-                    float bw =
-                        std::ceil(theme::text_px(label, 11, Weight::Medium)) +
-                        24;
+                    const float bw = action_w(label);
                     bool dis =
                         !live_controls() || press_state(key + "|press").state ==
                                                 el::PressState::Sent;
                     auto cfg =
                         ComponentConfig{}
                             .with_label(label)
-                            .with_size(ComponentSize{pixels(bw), pixels(24.0f)})
+                            .with_size(ComponentSize{pixels(bw), pixels(action_h())})
                             .with_text_inset(0, 0)
                             .with_custom_background(
                                 pri ? theme::button_primary()
@@ -1877,7 +1992,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                             .with_custom_text_color(
                                 pri ? Color{255, 255, 255, 255}
                                     : theme::text_primary())
-                            .with_font_size(11)
+                            .with_font_size(theme::type::DESIGN_BUTTON)
                             .with_font_weight(Weight::Medium)
                             .with_alignment(TextAlignment::Center)
                             .with_disabled(dis)
@@ -1900,9 +2015,9 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                     st_.toggled[key + "|decline"] = true;
                     changed();
                 }
-                y += 8 + 24;
+                y += 8 + action_h();
             } else
-                y += 8 + 24;
+                y += 8 + action_h();
             float n = press_note(press_state(key + "|press"), w, {parent, 4, 0},
                                  ground);
             if (n) y += 4 + n;
@@ -1985,7 +2100,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                 y += 4 + rh;
             }
             if (parent) {
-                Entity* row = box({parent, 8, 0}, w, 24, FlexDirection::Row,
+                Entity* row = box({parent, 8, 0}, w, action_h(), FlexDirection::Row,
                                   "element_select_row");
                 bool dis =
                     chosen.empty() || !live_controls() ||
@@ -1993,12 +2108,13 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                 auto cfg =
                     ComponentConfig{}
                         .with_label("Submit")
-                        .with_size(ComponentSize{pixels(72.0f), pixels(24.0f)})
+                        .with_size(ComponentSize{pixels(action_w("Submit", 72.0f)),
+                                         pixels(action_h())})
                         .with_text_inset(0, 0)
                         .with_custom_background(theme::button_primary())
                         .with_corner_radius(6)
                         .with_custom_text_color(Color{255, 255, 255, 255})
-                        .with_font_size(11)
+                        .with_font_size(theme::type::DESIGN_BUTTON)
                         .with_font_weight(Weight::Medium)
                         .with_alignment(TextAlignment::Center)
                         .with_disabled(dis)
@@ -2014,7 +2130,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                           el::Json{{"ids", ids}});
                 }
             }
-            y += 8 + 24;
+            y += 8 + action_h();
             float n = press_note(press_state(key + "|press"), w, {parent, 4, 0},
                                  ground);
             if (n) y += 4 + n;
@@ -2166,9 +2282,8 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
                              ? ""
                              : el::prop_string(p.node, "label") + "  ") +
                         clock;
-        TextStyle st = body(ground, dim);
-        st.mono = true;
-        return text_block(s, w, st, at, "element_timer");
+        return text_block(s, w, in_mono(body(ground, dim), theme::type::BODY_PT),
+                          at, "element_timer");
     }
     if (t == "std/Steps") {
         auto steps = detail_ui::objects(el::prop(p.node, "steps"), 100);
@@ -2302,9 +2417,9 @@ inline float Renderer::status_kind(const el::Planned& p, float w, Place at,
                     text_block(el::field_string(s, "label"), inner, ls,
                                {head, 0, 0}, "element_step_label");
                     if (!m.empty()) {
-                        TextStyle ms = supporting(ground, dim);
+                        TextStyle ms =
+                            in_mono(supporting(ground, dim), theme::type::SM_PT);
                         ms.align = TextAlignment::Right;
-                        ms.mono = true;
                         text_block(m, 76, ms, {head, 0, 0},
                                    "element_step_time");
                     }
@@ -2446,15 +2561,20 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                 v = hanabi::element_formats::grouped(*n, 2);
             if (!el::prop_string(p.node, "unit").empty())
                 v += " " + el::prop_string(p.node, "unit");
-            TextStyle vs{24, theme::text_primary(), Weight::SemiBold, 28};
-            vs.mono = false;
+            // 24pt as points. The sheets don't name a stat's size, so the
+            // nominal number the code already spelled stands -- it was
+            // drawing 18.6pt raw, and its pinned 28 line wouldn't have
+            // held the real thing.
+            const float stat_px = theme::type::points(24.0f);
+            TextStyle vs{stat_px, theme::text_primary(), Weight::SemiBold,
+                         line_h_for(stat_px)};
             float vh = text_block(v, inner, vs, {}, "x");
             if (parent) {
                 Entity* row = box({parent, 2, 0}, inner, vh, FlexDirection::Row,
                                   "element_stat_value_row");
                 text_block(v,
                            std::min(inner, std::ceil(theme::text_px(
-                                               v, 24, Weight::SemiBold)) +
+                                               v, stat_px, Weight::SemiBold)) +
                                                4),
                            vs, {row, 0, 0}, "element_stat_value");
                 std::string delta = el::prop_string(p.node, "delta");
@@ -2498,7 +2618,7 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                     badge(el::field_string(el::prop(p.node, "badge"), "label"),
                           el::field_string(el::prop(p.node, "badge"), "tone"),
                           {parent, 4, 0}, ground);
-                y += 22;
+                y += 5 + badge_h();
             }
             return y;
         };
@@ -2538,16 +2658,22 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                        ? std::string(1, (char) (s[0] - 32))
                        : s;
         };
-        if (!drawing() || !at.parent) return 20;
-        Entity* row = box(at, w, 20, FlexDirection::Row, "element_kbd");
+        // 12 mono, and these caps sit inside a card, so they take the
+        // column's text factor with the card around them. The shared
+        // keycap row doesn't -- its callers are all chrome.
+        const float cap_px = theme::type::code_points(theme::type::KEYCAP_PT);
+        const float cap_h = std::max(20.0f, line_h_for(cap_px) + 4.0f);
+        if (!drawing() || !at.parent) return cap_h;
+        Entity* row = box(at, w, cap_h, FlexDirection::Row, "element_kbd");
         bool first = true;
         for (auto& c : caps) {
             std::string s = cap(c);
-            float cw = std::max(20.0f, std::ceil(theme::text_px(s, 12)) + 12);
+            float cw =
+                std::max(20.0f, std::ceil(theme::text_px_mono(s, cap_px)) + 12);
             auto cfg =
                 ComponentConfig{}
                     .with_label(s)
-                    .with_size(ComponentSize{pixels(cw), pixels(20.0f)})
+                    .with_size(ComponentSize{pixels(cw), pixels(cap_h)})
                     .with_text_inset(0, 0)
                     .with_custom_background(
                         tint(theme::text_primary(), .12f, ground))
@@ -2555,15 +2681,14 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                                  pixels(1))
                     .with_corner_radius(4)
                     .with_custom_text_color(theme::text_primary())
-                    .with_font_size(12)
-                    .with_font("mono", 12)
+                    .with_font("mono", cap_px)
                     .with_alignment(TextAlignment::Center)
                     .with_debug_name("element_keycap");
             if (!first) cfg = cfg.with_margin(Margin{.left = pixels(3.0f)});
             first = false;
             div(*ctx_, mk(*row, next_id_++), cfg);
         }
-        return 20;
+        return cap_h;
     }
     if (t == "std/Icon") {
         float px = el::prop_string(p.node, "size") == "lg"   ? 24
@@ -2627,9 +2752,11 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                 text_block("\xe2\x80\xba", 16, supporting(ground), {row, 0, 2},
                            "element_crumb_sep");
             std::string label = el::field_string(items[i], "label");
-            float lw =
-                std::ceil(theme::text_px(words_of(label), theme::type::SM)) + 4;
             bool last = i + 1 == items.size();
+            float lw = std::ceil(theme::text_px(
+                           words_of(label), theme::type::SM,
+                           last ? Weight::SemiBold : Weight::Regular)) +
+                       4;
             TextStyle s = supporting(ground, dim);
             if (last) {
                 s.ink = theme::text_primary();
@@ -2690,7 +2817,9 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
             line.push_back(i);
         }
         if (!line.empty()) lines.push_back(line);
-        float rh = t == "std/Tokens" ? 20 : 18,
+        float rh = t == "std/Tokens"
+                       ? std::max(20.0f, badge_h() + 3.0f)
+                       : std::max(18.0f, line_h_for(theme::type::SM) + 3.0f),
               h = lines.size() * rh +
                   (lines.empty() ? 0 : (lines.size() - 1) * 6);
         if (!drawing() || !at.parent) return h;
@@ -2774,8 +2903,14 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
         if (!cur.empty()) lines.push_back(cur);
         size_t total = lines.size();
         if (lines.size() > 400) lines.resize(400);
-        float lh = 16, th = el::prop_string(p.node, "title").empty() ? 0 : 20;
-        float h = th + lines.size() * lh + (total > 400 ? 18 : 0) + 8;
+        // Code at 12 in the code face's own metrics, on that face's line.
+        // The pinned 16 pitch happened to match at the default scale, and
+        // would have clipped every line above it.
+        const float code_px = theme::type::code_points(theme::type::CODE_PT);
+        const float lh = line_h_for(code_px);
+        const float note = line_h_for(theme::type::SM);
+        float th = el::prop_string(p.node, "title").empty() ? 0 : note + 5;
+        float h = th + lines.size() * lh + (total > 400 ? note + 3 : 0) + 8;
         if (!drawing() || !at.parent) return h;
         Entity* root = box(at, w, h, FlexDirection::Column, "element_diff",
                            theme::code_bg(), 6, hairline(ground));
@@ -2797,7 +2932,7 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
             }
             Entity* row = box({root, i == 0 ? 4.0f : 0, 0}, w, lh,
                               FlexDirection::Row, "element_diff_line", bg);
-            TextStyle s{11.5f, ink, Weight::Regular, lh};
+            TextStyle s{code_px, ink, Weight::Regular, lh};
             s.mono = true;
             s.max_lines = 1;
             text_block(l.empty() ? " " : l, w - 16, s, {row, 0, 8},
@@ -2878,10 +3013,15 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
         return h;
     }
     if (t == "std/Person" || t == "std/AvatarGroup") {
+        // Initials keep the nominal 10 the code spelled -- the sheets don't
+        // name a size for an element face -- and the disc scales with the
+        // card, or zoomed initials would outgrow it.
         if (t == "std/AvatarGroup") {
             auto people = detail_ui::objects(el::prop(p.node, "people"), 50);
             int maxn = el::prop_int(p.node, "max", 1, 20, 5);
-            float px = el::prop_string(p.node, "size") == "sm" ? 20 : 26;
+            float px = (el::prop_string(p.node, "size") == "sm" ? 20.0f
+                                                              : 26.0f) *
+                       card_scale();
             float h = std::max(px, 18.0f);
             if (!drawing() || !at.parent) return h;
             Entity* row = box(at, w, h, FlexDirection::Row, "element_avatars");
@@ -2898,7 +3038,7 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                                .with_border(ground, pixels(2))
                                .with_corner_radius(px / 2)
                                .with_custom_text_color(theme::text_primary())
-                               .with_font_size(10)
+                               .with_font_size(theme::type::points(10.0f))
                                .with_font_weight(Weight::SemiBold)
                                .with_alignment(TextAlignment::Center)
                                .with_debug_name("element_face");
@@ -2919,7 +3059,8 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
         std::string name = el::prop_string(p.node, "name");
         if (name.empty()) name = el::prop_string(p.node, "unix");
         bool quiet = el::prop_bool(p.node, "quiet");
-        float px = el::prop_string(p.node, "size") == "sm" ? 20 : 26;
+        float px = (el::prop_string(p.node, "size") == "sm" ? 20.0f : 26.0f) *
+                   card_scale();
         float h = std::max(
             px, text_block(name, w - px - 8, body(ground), {}, "x") +
                     (el::prop_string(p.node, "detail").empty()
@@ -2939,7 +3080,7 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                     el::prop_string(p.node, "shape") == "rounded" ? 6.0f
                                                                   : px / 2)
                 .with_custom_text_color(theme::text_primary())
-                .with_font_size(10)
+                .with_font_size(theme::type::points(10.0f))
                 .with_font_weight(Weight::SemiBold)
                 .with_alignment(TextAlignment::Center)
                 .with_debug_name("element_face");
@@ -3075,20 +3216,26 @@ inline float Renderer::layout_kind(const el::Planned& p, float w, Place at,
         };
         // Untagged always show? Reference filters tagged pieces; keep untagged.
         float body_h = column(p, w, nullptr, ground, 8, dim, admits);
-        float h = 28 + (body_h ? 8 + body_h : 0);
+        // The shared control label: 11 medium, as the reference's code
+        // preview segments wear. The track is the segment plus its inset,
+        // so zoomed labels don't clip against a pinned 28.
+        const float seg_h =
+            std::max(22.0f, line_h_for(theme::type::DESIGN_BUTTON) + 8.0f);
+        float h = seg_h + 6 + (body_h ? 8 + body_h : 0);
         if (!drawing() || !at.parent) return h;
         Entity* root = box(at, w, h, FlexDirection::Column,
                            t == "std/Tabs" ? "element_tabs" : "element_toggle");
         Entity* seg =
-            box({root, 0, 0}, w, 28, FlexDirection::Row, "element_segments",
+            box({root, 0, 0}, w, seg_h + 6, FlexDirection::Row, "element_segments",
                 tint(theme::text_primary(), .06f, ground), 7);
         auto segbtn = [&](std::string label, bool on, float left,
                           std::string name) {
-            float bw =
-                std::ceil(theme::text_px(label, 11.5f, Weight::Medium)) + 20;
+            float bw = std::ceil(theme::text_px(
+                           label, theme::type::DESIGN_BUTTON, Weight::Medium)) +
+                       20;
             auto cfg = ComponentConfig{}
                            .with_label(label)
-                           .with_size(ComponentSize{pixels(bw), pixels(22.0f)})
+                           .with_size(ComponentSize{pixels(bw), pixels(seg_h)})
                            .with_text_inset(0, 0)
                            .with_margin(Margin{.top = pixels(3.0f),
                                                .left = pixels(left)})
@@ -3099,7 +3246,7 @@ inline float Renderer::layout_kind(const el::Planned& p, float w, Place at,
                            .with_corner_radius(5)
                            .with_custom_text_color(on ? theme::text_primary()
                                                       : theme::text_secondary())
-                           .with_font_size(11.5f)
+                           .with_font_size(theme::type::DESIGN_BUTTON)
                            .with_font_weight(Weight::Medium)
                            .with_alignment(TextAlignment::Center)
                            .with_cursor(afterhours::ui::CursorType::Pointer)
@@ -3196,7 +3343,9 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                         el::field(it, "person").is_object() ||
                         el::prop_bool(p.node, "numbered") ||
                         el::prop_bool(p.node, "checkable");
-            float inner = w - (lead ? 34 : 0) - 90;  // reserve meta/badge
+            const float face = 26.0f * card_scale();
+            const float lead_w = lead ? std::max(34.0f, face + 8.0f) : 0.0f;
+            float inner = w - lead_w - 90;  // reserve meta/badge
             TextStyle ts = body(ground, dim);
             ts.weight = Weight::Medium;
             ts.max_lines = el::prop_int(p.node, "lines", 0, 6, 0);
@@ -3208,7 +3357,8 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                 rh += 2 + text_block(el::field_string(it, "description"), inner,
                                      s, {}, "x");
             }
-            rh = std::max(rh + 2 * pad, compact ? 30.0f : 38.0f);
+            rh = std::max({rh + 2 * pad, compact ? 30.0f : 38.0f,
+                           lead ? face + pad : 0.0f});
             if (parent) {
                 if (i && el::prop_bool(p.node, "dividers", true))
                     box({parent, 0, 0}, w, 1, FlexDirection::Column,
@@ -3216,7 +3366,7 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                 Entity* row = box({parent, 0, 0}, w, rh, FlexDirection::Row,
                                   "element_item");
                 if (lead) {
-                    Entity* l = box({row, pad, 0}, 34, 26, FlexDirection::Row,
+                    Entity* l = box({row, pad, 0}, lead_w, face, FlexDirection::Row,
                                     "element_item_lead");
                     if (el::prop_bool(p.node, "numbered"))
                         text_block(std::to_string(i + 1) + ".", 30,
@@ -3239,13 +3389,13 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                             ComponentConfig{}
                                 .with_label(detail_ui::initials(name))
                                 .with_size(
-                                    ComponentSize{pixels(26.0f), pixels(26.0f)})
+                                    ComponentSize{pixels(face), pixels(face)})
                                 .with_text_inset(0, 0)
                                 .with_custom_background(
                                     tint(theme::accent(), .28f, ground))
-                                .with_corner_radius(13)
+                                .with_corner_radius(face / 2)
                                 .with_custom_text_color(theme::text_primary())
-                                .with_font_size(10)
+                                .with_font_size(theme::type::points(10.0f))
                                 .with_alignment(TextAlignment::Center)
                                 .with_debug_name("element_face");
                         div(*ctx_, mk(*l, next_id_++), cfg);
@@ -3308,17 +3458,20 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
         }
         if (shown < items.size()) {
             if (parent) {
+                const std::string label =
+                    "Show all " + std::to_string(items.size());
                 auto cfg =
                     ComponentConfig{}
-                        .with_label("Show all " + std::to_string(items.size()))
-                        .with_size(ComponentSize{pixels(110.0f), pixels(24.0f)})
+                        .with_label(label)
+                        .with_size(ComponentSize{pixels(action_w(label, 110.0f)),
+                                                 pixels(action_h())})
                         .with_text_inset(0, 0)
                         .with_margin(Margin{.top = pixels(6.0f)})
                         .with_transparent_bg()
                         .with_custom_hover_bg(theme::hover_over(ground))
                         .with_corner_radius(6)
                         .with_custom_text_color(ink_on(theme::link(), ground))
-                        .with_font_size(11.5f)
+                        .with_font_size(theme::type::DESIGN_BUTTON)
                         .with_font_weight(Weight::Medium)
                         .with_debug_name("element_show_all");
                 if (button(*ctx_, mk(*parent, next_id_++), cfg)) {
@@ -3326,7 +3479,7 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                     changed();
                 }
             }
-            y += 30;
+            y += 6 + action_h();
         }
         return y;
     };
@@ -3427,9 +3580,9 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
     }
     bool has_action =
         el::prop(p.node, "rowAction").is_object() && !p.node.instance.empty();
-    float action_w = has_action ? 92 : 0;
+    float row_action_w = has_action ? 92 : 0;
     // column widths: natural capped, short columns hold one line
-    float avail = w - action_w;
+    float avail = w - row_action_w;
     std::vector<float> widths(ncols, 60);
     std::vector<bool> short_col(ncols, true);
     for (size_t c = 0; c < ncols; c++) {
@@ -3490,7 +3643,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
         if (v.is_object() && !el::field_string(v, "description").empty())
             h += 2 + text_block(el::field_string(v, "description"),
                                 widths[c] - 16, supporting(ground), {}, "x");
-        if (v.is_object() && v.contains("badge")) h = std::max(h, 18.0f);
+        if (v.is_object() && v.contains("badge")) h = std::max(h, badge_h() + 1.0f);
         return h;
     };
     const bool tools = filter_on || copy_on;
@@ -3503,8 +3656,10 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                             "element_table_caption") +
                  6;
         if (tools) {
+            const float tools_h = std::max({28.0f, field_h(26.0f) + 2.0f,
+                                            action_h() + 4.0f});
             if (parent) {
-                Entity* row = box({parent, y ? 0.0f : 0, 0}, w, 28,
+                Entity* row = box({parent, y ? 0.0f : 0, 0}, w, tools_h,
                                   FlexDirection::Row, "element_table_tools");
                 if (filter_on) {
                     std::string before = st_.text[key + "|filter"];
@@ -3512,11 +3667,11 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                         *ctx_, mk(*row, next_id_++), st_.text[key + "|filter"],
                         ComponentConfig{}
                             .with_size(
-                                ComponentSize{pixels(180.0f), pixels(26.0f)})
+                                ComponentSize{pixels(180.0f), pixels(field_h(26.0f))})
                             .with_custom_background(theme::panel_bg_2())
                             .with_border(theme::border(), pixels(1))
                             .with_corner_radius(6),
-                        "element_table_filter", 12, "Filter rows");
+                        "element_table_filter", theme::type::INPUT, "Filter rows");
                     if (st_.text[key + "|filter"] != before) {
                         st_.page[key] = 0;
                         changed();
@@ -3528,8 +3683,9 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                         auto cfg =
                             ComponentConfig{}
                                 .with_label(label)
-                                .with_size(ComponentSize{pixels(104.0f),
-                                                         pixels(24.0f)})
+                                .with_size(ComponentSize{
+                                    pixels(action_w(label, 104.0f)),
+                                    pixels(action_h())})
                                 .with_text_inset(0, 0)
                                 .with_margin(Margin{.left = pixels(8.0f),
                                                     .top = pixels(1.0f)})
@@ -3538,7 +3694,8 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                                 .with_border(hairline(ground), pixels(1))
                                 .with_corner_radius(6)
                                 .with_custom_text_color(theme::text_secondary())
-                                .with_font_size(11)
+                                .with_font_size(theme::type::DESIGN_BUTTON)
+                                .with_font_weight(Weight::Medium)
                                 .with_alignment(TextAlignment::Center)
                                 .with_debug_name(name);
                         if (button(*ctx_, mk(*row, next_id_++), cfg)) {
@@ -3569,7 +3726,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                     text_block(st_.note[key], 120, supporting(ground),
                                {row, 5, 8}, "element_table_note");
             }
-            y += 34;
+            y += tools_h + 6;
         }
         {
             if (parent) {
@@ -3731,7 +3888,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                             });
                     } else if (v.is_object() && v.contains("badge")) {
                         Entity* r =
-                            box({cell, 6, 8}, widths[c] - 16, 18,
+                            box({cell, 6, 8}, widths[c] - 16, badge_h() + 1.0f,
                                 FlexDirection::Row, "element_table_badge_row");
                         badge(text, el::field_string(v, "badge"),
                               {r, 0,
@@ -3801,7 +3958,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                     // per-row slot via row_key_ temporary
                     std::string saved = row_key_;
                     row_key_ = "table" + std::to_string(src_index);
-                    button_row(p, {b}, action_w - 8, {row, 4, 4}, ground,
+                    button_row(p, {b}, row_action_w - 8, {row, 4, 4}, ground,
                                "row_action");
                     row_key_ = saved;
                 }
@@ -3861,7 +4018,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                                 "element_table_more");
         if (pages > 1) {
             if (parent) {
-                Entity* row = box({parent, 6, 0}, w, 24, FlexDirection::Row,
+                Entity* row = box({parent, 6, 0}, w, action_h(), FlexDirection::Row,
                                   "element_table_pager");
                 auto pg = [&](const char* label, bool dis, float left,
                               const char* name) {
@@ -3869,7 +4026,8 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                         ComponentConfig{}
                             .with_label(label)
                             .with_size(
-                                ComponentSize{pixels(76.0f), pixels(24.0f)})
+                                ComponentSize{pixels(action_w(label, 76.0f)),
+                                              pixels(action_h())})
                             .with_text_inset(0, 0)
                             .with_margin(Margin{.left = pixels(left)})
                             .with_transparent_bg()
@@ -3879,7 +4037,8 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                             .with_custom_text_color(
                                 dis ? theme::text_faint()
                                     : theme::text_secondary())
-                            .with_font_size(11)
+                            .with_font_size(theme::type::DESIGN_BUTTON)
+                            .with_font_weight(Weight::Medium)
                             .with_alignment(TextAlignment::Center)
                             .with_disabled(dis)
                             .with_debug_name(name);
@@ -3890,16 +4049,22 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                     st_.page[key] = page - 1;
                     changed();
                 }
-                text_block("Page " + std::to_string(page + 1) + " of " +
-                               std::to_string(pages),
-                           110, supporting(ground), {row, 5, 8},
+                const std::string page_label = "Page " +
+                                               std::to_string(page + 1) +
+                                               " of " + std::to_string(pages);
+                text_block(page_label,
+                           std::max(110.0f,
+                                    std::ceil(theme::text_px(page_label,
+                                                             theme::type::SM)) +
+                                        4.0f),
+                           supporting(ground), {row, 5, 8},
                            "element_table_page");
                 if (pg("Next", page + 1 >= pages, 8, "element_table_next")) {
                     st_.page[key] = page + 1;
                     changed();
                 }
             }
-            y += 30;
+            y += 6 + action_h();
         }
         if (order.empty())
             y += text_block(
@@ -4003,12 +4168,22 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
             if (!s.empty() && seen.insert(s).second) legend.emplace_back(s, "");
         }
     }
-    float legend_h =
-        legend.size() > 1 || kind == "pie" || kind == "donut" ? 20 : 0;
+    float legend_h = legend.size() > 1 || kind == "pie" || kind == "donut"
+                         ? std::max(20.0f, line_h_for(theme::type::SM) + 5.0f)
+                         : 0;
     float axis_h = (!el::prop_string(p.node, "xLabel").empty() ||
                     !el::prop_string(p.node, "yLabel").empty())
-                       ? 18
+                       ? std::max(18.0f, line_h_for(theme::type::SM) + 3.0f)
                        : 0;
+    // Chart labels keep the nominal 10 and 10.5 the code already spelled:
+    // the sheets name no size for them, and inventing one wouldn't be a
+    // fix. They're read here, while the column's scope is still open, and
+    // captured below -- the draw callback runs long after it closed, so a
+    // points() call inside it would size every label as though the reader
+    // had never zoomed.
+    const float label_px = theme::type::points(10.0f);
+    const float big_label_px = theme::type::points(10.5f);
+    const float label_line = line_h_for(label_px);
     float notes_h = 0;
     for (auto& n : notes)
         notes_h += text_block(n, w, supporting(ground), {}, "x") + 2;
@@ -4019,8 +4194,8 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                               w, supporting(ground), {}, "x") +
                    2;
     float plot_h = 190;
-    float h = title_h + plot_h + 22 + axis_h + legend_h +
-              notes_h;  // 22 category labels
+    const float labels_h = std::max(22.0f, label_line + 9.0f);
+    float h = title_h + plot_h + labels_h + axis_h + legend_h + notes_h;
     if (!drawing() || !at.parent) return h;
     Entity* root = box(at, w, h, FlexDirection::Column, "element_chart");
     if (title_h)
@@ -4035,10 +4210,10 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
     bool zero = el::prop_bool(p.node, "zero", kind == "bar");
     bool logscale = el::prop_string(p.node, "yScale") == "log";
     auto conv = converted;
-    box({root, title_h ? 6.0f : 0, 0}, w, plot_h + 22, FlexDirection::Column,
+    box({root, title_h ? 6.0f : 0, 0}, w, plot_h + labels_h, FlexDirection::Column,
         "element_chart_plot", std::nullopt, 0, std::nullopt, 1,
-        [conv, props, kind, ground, orientation, stack, zero, logscale,
-         dim](RectangleType r) {
+        [conv, props, kind, ground, orientation, stack, zero, logscale, dim,
+         label_px, big_label_px, label_line](RectangleType r) {
             Color grid = tint(theme::text_secondary(), .18f, ground);
             Color axis = tint(theme::text_secondary(), .45f, ground);
             float left = r.x + 44, right = r.x + r.width - 8, top = r.y + 8,
@@ -4046,6 +4221,14 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
             auto text = [&](std::string s, float x, float y, float px,
                             Color c) {
                 afterhours::draw_text(s.c_str(), x, y, px, c);
+            };
+            // A label cut to the room it actually has, measured at the size
+            // it draws. Real points are about three tenths wider than the
+            // raw numbers these gutters were tuned against.
+            auto fit = [](const std::string& s, float max_w, float px) {
+                return hanabi::text::fit_to_width(
+                    s, max_w,
+                    [px](const char* c) { return theme::text_px(c, px); });
             };
             auto gridlines = [&](double lo, double hi) {
                 for (int i = 0; i <= 4; i++) {
@@ -4059,7 +4242,8 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                                                   i / 4)
                                    : lo + (hi - lo) * i / 4;
                     std::string s = detail_ui::figure(v);
-                    text(s, left - 6 - theme::text_px(s, 10), y - 6, 10,
+                    text(s, left - 6 - theme::text_px(s, label_px),
+                         y - label_line / 2, label_px,
                          theme::text_secondary());
                 }
             };
@@ -4104,9 +4288,11 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                                       "%";
                     if (sweep > .35)
                         text(pct,
-                             cx + (rad * .72f) * (float) std::cos(mid) - 12,
-                             cy + (rad * .72f) * (float) std::sin(mid) - 6,
-                             10.5f, Color{255, 255, 255, 255});
+                             cx + (rad * .72f) * (float) std::cos(mid) -
+                                 theme::text_px(pct, big_label_px) / 2,
+                             cy + (rad * .72f) * (float) std::sin(mid) -
+                                 label_line / 2,
+                             big_label_px, Color{255, 255, 255, 255});
                     a += sweep;
                 }
                 if (kind == "donut")
@@ -4141,7 +4327,10 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                 for (int i = 0; i <= 4; i++) {
                     double v = xlo + (xhi - xlo) * i / 4;
                     std::string s = detail_ui::figure(v);
-                    text(s, left + (right - left) * i / 4 - 10, bottom + 6, 10,
+                    text(s,
+                         left + (right - left) * i / 4 -
+                             theme::text_px(s, label_px) / 2,
+                         bottom + 6, label_px,
                          theme::text_secondary());
                 }
                 if (el::field_bool(props, "trendline") && pts.size() >= 2) {
@@ -4206,7 +4395,7 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                                      el::finite_number(
                                          el::field(bins[i], "start"))
                                          .value_or(0)),
-                                 left + i * bw, bottom + 6, 10,
+                                 left + i * bw, bottom + 6, label_px,
                                  theme::text_secondary());
                     }
                 } else {
@@ -4252,8 +4441,11 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                             afterhours::draw_circle_v(
                                 afterhours::vec2{cx, y_of(o, lo, hi)}, 2.5f,
                                 theme::destructive());
-                        std::string s = el::field_string(b, "label");
-                        text(s, cx - theme::text_px(s, 10) / 2, bottom + 6, 10,
+                        std::string s =
+                            fit(el::field_string(b, "label"),
+                                std::max(24.0f, bw - 4.0f), label_px);
+                        text(s, cx - theme::text_px(s, label_px) / 2, bottom + 6,
+                             label_px,
                              theme::text_secondary());
                     }
                 }
@@ -4319,11 +4511,14 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                             {x1 + (x2 - x1) * t2, yy2}, c);
                     }
                 }
-                for (auto& s : ls)
-                    text(s, x1 - 8 - theme::text_px(s, 10.5f), ly[s] + 4, 10.5f,
-                         theme::text_primary());
+                for (auto& s : ls) {
+                    const std::string shown = fit(s, x1 - r.x - 8, big_label_px);
+                    text(shown, x1 - 8 - theme::text_px(shown, big_label_px),
+                         ly[s] + 4, big_label_px, theme::text_primary());
+                }
                 for (auto& s : rs)
-                    text(s, x2 + 8, ry[s] + 4, 10.5f, theme::text_primary());
+                    text(fit(s, r.x + r.width - x2 - 8, big_label_px), x2 + 8,
+                         ry[s] + 4, big_label_px, theme::text_primary());
                 return;
             }
             if (!conv) return;
@@ -4376,14 +4571,16 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                 for (int i = 0; i <= 4; i++) {
                     float x = left + (right - left) * i / 4;
                     afterhours::draw_line_ex({x, top}, {x, bottom}, 1, grid);
-                    text(detail_ui::figure(lo + (hi - lo) * i / 4), x - 10,
-                         bottom + 6, 10, theme::text_secondary());
+                    const std::string s = detail_ui::figure(lo + (hi - lo) * i / 4);
+                    text(s, x - theme::text_px(s, label_px) / 2, bottom + 6,
+                         label_px, theme::text_secondary());
                 }
                 (void) n;
                 for (size_t c = 0; c < ncats; c++) {
-                    text(conv->categories[c],
-                         left - 8 - theme::text_px(conv->categories[c], 10.5f),
-                         top + rh * c + rh / 2 - 6, 10.5f,
+                    const std::string cat =
+                        fit(conv->categories[c], lab - 8, big_label_px);
+                    text(cat, left - 8 - theme::text_px(cat, big_label_px),
+                         top + rh * c + rh / 2 - label_line / 2, big_label_px,
                          theme::text_secondary());
                     if (!stack.empty()) {
                         double base = 0, total = 0;
@@ -4435,7 +4632,7 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                                 detail_ui::series_color(
                                     kind == "funnel" ? c : s2, ""));
                             text(detail_ui::figure(v), x1 + 5,
-                                 top + rh * c + 3 + s2 * bh, 10,
+                                 top + rh * c + 3 + s2 * bh, label_px,
                                  theme::text_secondary());
                         }
                 }
@@ -4454,20 +4651,23 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                         tone_color(el::field_string(ref, "tone").empty()
                                        ? "warning"
                                        : el::field_string(ref, "tone")));
-                if (!el::field_string(ref, "label").empty())
-                    text(el::field_string(ref, "label"),
-                         right -
-                             theme::text_px(el::field_string(ref, "label"), 10),
-                         y - 14, 10, theme::text_secondary());
+                if (!el::field_string(ref, "label").empty()) {
+                    const std::string s =
+                        fit(el::field_string(ref, "label"), right - left, label_px);
+                    text(s, right - theme::text_px(s, label_px),
+                         y - label_line - 1, label_px, theme::text_secondary());
+                }
             }
             float step = (right - left) / ncats;
             // category labels: at most ~8, never overlapping
             size_t every = std::max<size_t>(1, (ncats + 7) / 8);
             for (size_t c = 0; c < ncats; c += every) {
-                std::string s = conv->categories[c];
-                if (s.size() > 16) s = s.substr(0, 15) + "\xe2\x80\xa6";
-                text(s, left + step * (c + .5f) - theme::text_px(s, 10) / 2,
-                     bottom + 6, 10, theme::text_secondary());
+                // The room between drawn labels, not a byte count: 16 bytes
+                // of the old 7.8pt fitted a step that 10pt doesn't.
+                std::string s = fit(conv->categories[c],
+                                    std::max(24.0f, step * every - 4.0f), label_px);
+                text(s, left + step * (c + .5f) - theme::text_px(s, label_px) / 2,
+                     bottom + 6, label_px, theme::text_secondary());
             }
             if (kind == "bar") {
                 for (size_t c = 0; c < ncats; c++) {
@@ -4599,10 +4799,15 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
                     else
                         afterhours::draw_circle_v(afterhours::vec2{x, y}, 3.2f,
                                                   c);
-                    if (kind == "slope")
-                        text(detail_ui::figure(*se.points[c2].second),
-                             c2 == 0 ? x - 40 : x + 8, y - 6, 10.5f,
+                    if (kind == "slope") {
+                        const std::string s =
+                            detail_ui::figure(*se.points[c2].second);
+                        text(s,
+                             c2 == 0 ? x - 8 - theme::text_px(s, big_label_px)
+                                     : x + 8,
+                             y - label_line / 2, big_label_px,
                              theme::text_secondary());
+                    }
                     prev = {{x, y}};
                 }
             }
@@ -4620,7 +4825,7 @@ inline float Renderer::chart(const el::Planned& p, float w, Place at,
         text_block(s, w, st, {root, 0, 0}, "element_chart_axis");
     }
     if (legend_h) {
-        Entity* row = box({root, 2, 0}, w, 18, FlexDirection::Row,
+        Entity* row = box({root, 2, 0}, w, legend_h - 2, FlexDirection::Row,
                           "element_chart_legend");
         bool first = true;
         for (size_t i = 0; i < legend.size(); i++) {
@@ -4845,14 +5050,19 @@ inline float Renderer::live_kind(const el::Planned& p, float w, Place at,
     float fill_pad = 12, inner = w - 2 * fill_pad;
     Color fill = tint(theme::text_secondary(), .10f, ground);
     auto draw = [&](Entity* parent) {
-        float y = 18;  // id/badge row
+        // The id keeps its nominal 11 semibold; the sheets don't name it.
+        const float ident_px = theme::type::points(11.0f);
+        const float head_h =
+            std::max({18.0f, badge_h() + 1.0f, line_h_for(ident_px) + 4.0f});
+        float y = head_h;  // id/badge row
         if (parent) {
-            Entity* row = box({parent, 0, 0}, inner, 18, FlexDirection::Row,
+            Entity* row = box({parent, 0, 0}, inner, head_h, FlexDirection::Row,
                               "element_meta_head");
             std::string ident = type + (id.empty() ? "" : "  " + id);
             float iw =
-                std::ceil(theme::text_px(ident, 11, Weight::SemiBold)) + 8;
-            TextStyle s{11, theme::text_secondary(), Weight::SemiBold, 14};
+                std::ceil(theme::text_px(ident, ident_px, Weight::SemiBold)) + 8;
+            TextStyle s{ident_px, theme::text_secondary(), Weight::SemiBold,
+                        line_h_for(ident_px)};
             if (!url.empty())
                 link_text(ident, url, iw, {row, 2, 0}, fill, s);
             else

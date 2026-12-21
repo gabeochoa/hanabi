@@ -52,6 +52,7 @@
 #include "pointer_state_system.h"
 #include "../util/switch_probe.h"
 #include "../ui/icons.h"
+#include "../ui/read_cursor.h"
 #include "../ui/secondary_surface.h"
 #include "../ui/session_theme.h"
 #include "../ui/status_mark.h"
@@ -77,6 +78,59 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         bool groupSelected = false;
         bool firstTop = false;
     };
+
+    // What a tab title says in type, in one place so the outer strip and a
+    // mini one can't drift apart: semibold when the tab is shown or unread,
+    // and a preview in the chrome family's real italic where this machine
+    // has one. Unread is the sidebar row's own reading -- the read cursor
+    // behind the thread's last message, with a muted thread never counting
+    // -- rather than a second definition. A tab with no thread behind it (a
+    // surface, a group) has no cursor, so it isn't unread.
+    //
+    // `face` comes back empty for an upright title, which is also what a
+    // preview gets on a machine with no italic file: upright is honest, a
+    // sheared glyph wouldn't be a face at all. The italic base carries its
+    // own semibold beside it, so a shown preview doesn't fall back upright
+    // for its weight.
+    struct TitleFace {
+        std::string face;
+        afterhours::colors::FontWeight weight =
+            afterhours::colors::FontWeight::Regular;
+    };
+    static TitleFace title_face(const api::SessionSummary* summary,
+                                bool shown, bool preview) {
+        const bool unread =
+            summary != nullptr && !summary->muted &&
+            hanabi::read_cursor::unread_count(
+                summary->last_seq, Settings::get().get_read_seq(summary->id)) > 0;
+        TitleFace out;
+        if (preview) out.face = hanabi::fonts::italic_face("");
+        if (shown || unread) out.weight = theme::type::EMPHASIS;
+        return out;
+    }
+    // Measure a title in the face and weight it will draw in. Ellipsizing a
+    // semibold or italic title with regular upright advances keeps the
+    // wrong number of words, and unread tabs are exactly the ones whose
+    // titles got wider.
+    static float title_px(const char* text, float size, const TitleFace& type) {
+        if (!type.face.empty()) {
+            const std::string face =
+                type.weight == theme::type::EMPHASIS ? type.face + "@semibold"
+                                                     : type.face;
+            const float width =
+                hanabi::fonts::measure_advance_in(face.c_str(), text, size);
+            if (width > 0.0f) return width;
+        }
+        return theme::text_px(text, size, type.weight);
+    }
+    static ComponentConfig& wear_title_face(ComponentConfig& cfg, float size,
+                                            const TitleFace& type) {
+        if (type.face.empty())
+            cfg.with_font_size(size);
+        else
+            cfg.with_font(type.face, size);
+        return cfg.with_font_weight(type.weight);
+    }
 
     // One thread's own palette, for a strip or a stripe drawn while
     // another pane's is up.
@@ -590,7 +644,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                             .with_translate(ax, wsY)
                             .with_custom_background(tab_colors::tab_inactive())
                             .with_custom_text_color(tab_colors::tab_text())
-                            .with_font_size(theme::type::SM)
+                            .with_font_size(theme::type::DESIGN_BUTTON)
+                            .with_font_weight(afterhours::colors::FontWeight::Medium)
                             .with_alignment(TextAlignment::Center)
                             .with_justify_content(JustifyContent::Center)
                             .with_align_items(AlignItems::Center)
@@ -1112,7 +1167,6 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     app.panes[static_cast<std::size_t>(run.group)].selectedId == tab.sessionId;
                 bool isDragged = dragging && i == dragFrom;
                 const bool isPreview = !tab.keptOpen;
-                (void)isPreview;  // the slot behaves; it no longer looks different
                 // Bottom-aligned, and the shown tab is taller: it merges into
                 // the pane below rather than sitting on the strip as a chip.
                 const float ownH = shownInPane ? model::kTabSelectedH : model::kTabUnselectedH;
@@ -1254,17 +1308,17 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 // Measured, not characters at 7px each: that estimate
                 // kept about 60% of what a 212pt tab can actually hold,
                 // which is why every title read clipped with room beside it.
+                // The face comes first, because an unread title is wider in
+                // semibold and a preview's italic isn't the upright's width.
+                const TitleFace titleType =
+                    title_face(statusOf, shownInPane, isPreview);
                 const std::string labelText =
                     textRoom < kMinLabelRoomPx
                         ? std::string()
                         : hanabi::text::fit_to_width(
                               fullLabel, textRoom - kTextMarginPx,
-                              [shownInPane](const char* t) {
-                                  return theme::text_px(
-                                      t, theme::type::ROW,
-                                      shownInPane
-                                          ? theme::type::EMPHASIS
-                                          : afterhours::colors::FontWeight::Regular);
+                              [&titleType](const char* t) {
+                                  return title_px(t, theme::type::ROW, titleType);
                               });
 
                 // The stripe wears this thread's accent, not the selected
@@ -1330,8 +1384,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 // box (tabH), so the label's own vertical-centering lands the text
                 // on the tab's true center instead of fontstash ascent/descent
                 // pushing the glyphs low (same recipe as the sidebar chat rows).
-                div(ctx, mk(tabBtn.ent(), 1),
-                    ComponentConfig{}
+                ComponentConfig titleCfg = ComponentConfig{}
                         .with_label(labelText)
                         .with_size(ComponentSize{
                             percent(1.0f), pixels(ownH - tab_colors::kRasterGrow)})
@@ -1345,14 +1398,12 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                               .bottom = pixels(0),
                                               .right = pixels(0)})
                         .with_custom_text_color(txt)
-                        .with_font_size(theme::type::ROW)
-                        .with_font_weight(
-                            shownInPane ? theme::type::EMPHASIS
-                                     : afterhours::colors::FontWeight::Regular)
                         .with_alignment(TextAlignment::Left)
                         .with_roundness(0.0f)
                         .with_render_layer(baseLayer)
-                        .with_debug_name("tab_label"));
+                        .with_debug_name("tab_label");
+                div(ctx, mk(tabBtn.ent(), 1),
+                    wear_title_face(titleCfg, theme::type::ROW, titleType));
                 // Pin glyph, DRAWN: the font silently drops a pushpin codepoint
                 // (gap #48), so it is a shape in the tab's left gutter.
                 //
@@ -1462,11 +1513,6 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         smark.ent(),
                         std::string(ecs::model::status_label(status)));
                 }
-
-                // No accent bar, no theme stripe and no preview face. The
-                // shown tab's feet are the cue, and a preview tab in the
-                // reference's layout shell looks like the tab it is.
-
 
                 // Click-to-focus is now resolved on RELEASE (see the drag-input
                 // block above) so a press that turns into a drag doesn't also
@@ -1860,8 +1906,16 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                             }
                         })
                         .with_debug_name("mini_tab_" + id));
-                div(ctx, mk(btn.ent(), 1),
-                    ComponentConfig{}
+                // The mini ladder's own title size, not the outer strip's
+                // and not the mini window's text factor: this strip is
+                // chrome, so the factor the pane below takes doesn't reach
+                // it. The document carries the preview mark for a cell's
+                // tabs, which have no tab entity here.
+                const auto* miniItem = app.layoutDocument.item(id);
+                const TitleFace titleType = title_face(
+                    app.find_summary(id), shown,
+                    miniItem != nullptr && miniItem->preview);
+                ComponentConfig titleCfg = ComponentConfig{}
                         .with_label(title)
                         .with_size(ComponentSize{percent(1.0f), pixels(h)})
                         .with_transparent_bg()
@@ -1869,13 +1923,13 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                               .bottom = pixels(0), .right = pixels(0)})
                         .with_custom_text_color(shown ? tab_colors::tab_text_act()
                                                       : tab_colors::tab_text())
-                        .with_font_size(theme::type::CHROME_BODY)
-                        .with_font_weight(shown ? theme::type::EMPHASIS
-                                                : afterhours::colors::FontWeight::Regular)
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_roundness(0.0f).with_render_layer(6)
-                        .with_debug_name("mini_tab_label"));
+                        .with_debug_name("mini_tab_label");
+                div(ctx, mk(btn.ent(), 1),
+                    wear_title_face(titleCfg, theme::type::MINI_TAB_TITLE,
+                                    titleType));
                 if (btn && !(strip.dragMini && strip.dragTabId == id)) {
                     // No candidate means this press didn't come from the
                     // pointer -- an accessibility action or the keyboard --
@@ -2015,7 +2069,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::hover_over(theme::surface()))
                 .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_size(theme::type::DESIGN_BUTTON)
+                .with_font_weight(afterhours::colors::FontWeight::Medium)
                 .with_alignment(TextAlignment::Left)
                 .with_click_activation(ClickActivationMode::Press)
                 .with_corner_radius(6.0f).with_render_layer(13)

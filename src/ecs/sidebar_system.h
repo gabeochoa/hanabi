@@ -79,6 +79,7 @@
 #include "sidebar_hysteresis.h"
 #include "settings_pane_list.h"
 #include "layout_system.h"  // expanded_sidebar_width
+#include "numeric_text.h"
 #include "scroll_keep.h"
 #include "../build_stamp.h"  // display_version
 #include "../ui/transcript_copy.h"
@@ -828,19 +829,24 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                .with_font_size(theme::type::MICRO)
                .with_letter_spacing(0.8f)
                .with_alignment(TextAlignment::Left));
-       div(ctx, mk(head.ent(), 2),
-           ComponentConfig{}
-               .with_label("active " + std::to_string(active) +
-                           "  \xc2\xb7  completed " +
-                           std::to_string(completed) + "  \xc2\xb7  failed " +
-                           std::to_string(failed) + "  \xc2\xb7  blocked " +
-                           std::to_string(blocked))
-               .with_size(ComponentSize{percent(1.0f), pixels(18)})
-               .with_transparent_bg()
-               .with_custom_text_color(theme::text_secondary())
-               .with_font_size(theme::type::SM)
-               .with_alignment(TextAlignment::Left)
-               .with_debug_name("subagents_counts"));
+       {
+           const std::string reading =
+               "active " + std::to_string(active) + "  \xc2\xb7  completed " +
+               std::to_string(completed) + "  \xc2\xb7  failed " +
+               std::to_string(failed) + "  \xc2\xb7  blocked " +
+               std::to_string(blocked);
+           const float countsW =
+               std::max(40.0f, panelW - kSbInset - kCountRightPad);
+           auto counts = div(ctx, mk(head.ent(), 2),
+                             count_row(countsW, 18.0f)
+                                 .with_debug_name("subagents_counts"));
+           hanabi::a11y::set_name(counts.ent(), reading, hanabi::a11y::Role::None);
+           numeric_text::render(ctx, counts.ent(), reading, 18.0f,
+                                theme::text_secondary(),
+                                theme::type::CHROME_BODY_PT, false,
+                                afterhours::colors::FontWeight::Regular,
+                                std::max(1.0f, countsW - kAhTextInset));
+       }
 
        const int total = static_cast<int>(subagentMembers_.size());
        hanabi::prof::gauge("sidebar.subagent_matches", total);
@@ -1201,8 +1207,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const float textW = rail::kCardW - 2.0f * rail::kCardPad - rail::kCardArrowDepth;
         const float titlePx = theme::type::CHROME_BODY;
         const float msgPx = theme::type::SM;
-        const float titleLineH = std::round(titlePx * 1.35f);
-        const float msgLineH = std::round(msgPx * 1.4f);
+        // The face's own line for 12pt, from the measured table. The old
+        // multipliers ran on the converted pixel height, so they added a
+        // second conversion on top of the first one: 21 and 22 points
+        // between lines the reference pitches at 15, and a card a third
+        // taller than its words. The sizes themselves are unstated in the
+        // sheet, so only the pitch moves.
+        const float titleLineH =
+            theme::type_scale::measured_line_height(
+                theme::type_scale::MeasuredFace::Chrome,
+                theme::type::CHROME_BODY_PT)
+                .value_or(std::round(titlePx));
+        const float msgLineH = titleLineH;
         const auto lines_of = [&](const std::string& text, float px, int cap) {
             std::vector<std::string> ls = afterhours::ui::wrap_text(
                 text, textW - 2.0f * afterhours::ui::kTextInset,
@@ -2917,11 +2933,94 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kCountTextPad = 6.0f;
     // The library's own label inset, by its own name since upstream cc26cbc.
     static constexpr float kAhTextInset = afterhours::ui::kTextInset;
-    static float count_font_px() { return theme::type::CHROME_BODY; }
+    // Counts wear the code face, because the library has no tabular-digit
+    // feature to ask the chrome face for: a proportional 1 is narrower than
+    // a 4, so ages and tallies wobbled by a point or two down columns that
+    // should line up. The size goes through the mono face's own metrics, or
+    // a stated 12 would draw under 12, and the call sites below measure in
+    // this same face rather than reusing a proportional advance.
+    static float count_font_px() {
+        return theme::type::mono_chrome_points(theme::type::CHROME_BODY_PT);
+    }
     static constexpr float kBadgeD = 17.0f;
-    static float badge_font_px() { return theme::type::CHROME_BODY; }
+    static float badge_font_px() { return count_font_px(); }
     static constexpr float kBadgeLift = 2.0f;
     static constexpr float kBadgePadX = 5.0f;
+    // One attention pill, one size. The rail used to draw a smaller badge
+    // than the expanded row, which read as two designs for one count; both
+    // now price the same 12pt semibold mono digits in the same pill, so a
+    // digit is a 17pt circle and a longer count keeps its 5pt sides.
+    static float badge_width(const std::string& text) {
+        if (text.size() <= 1) return kBadgeD;
+        return std::max(kBadgeD, std::ceil(theme::text_px_mono(text, badge_font_px(),
+                                                              theme::type::EMPHASIS)) +
+                                     2.0f * kBadgePadX + 2.0f);
+    }
+
+    // A count with words around it, through numeric_text: only the number
+    // tokens take the code face, so "active 3" doesn't turn into code
+    // wholesale. The row's left padding is the inset the one label it
+    // replaces drew with, or splitting a count out would slide the line
+    // five points left of its neighbours. Callers keep the whole reading as
+    // the container's accessible name, because a screen reader shouldn't
+    // get the fragments either.
+    static ComponentConfig count_row(float width, float height) {
+        return ComponentConfig{}
+            .with_size(ComponentSize{pixels(width), pixels(height)})
+            .with_padding(Padding{.left = pixels(kAhTextInset)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f);
+    }
+    // A section header's name and tally. The name is the reader's own text,
+    // so it stays one chrome label whatever digits it holds, and it gives
+    // way first: a long folder name used to ellipsize the count away with
+    // it, which is the one part of the header a reader scans for. `tally`
+    // arrives whole (" (173 of 520)") or empty where a section shows none,
+    // in a row of its own so its runs can't collide with the name's slot.
+    static void render_section_title(UIContext<InputAction>& ctx, Entity& row,
+                                     const std::string& name,
+                                     const std::string& tally, float width,
+                                     float height, theme::Color ink) {
+        const float tallyW =
+            tally.empty() ? 0.0f
+                          : std::ceil(numeric_text::width(
+                                tally, theme::type::CHROME_BODY_PT, false,
+                                theme::type::EMPHASIS)) +
+                                4.0f;  // the renderer rounds each run up
+        const float nameW = std::min(
+            std::ceil(theme::text_px(name, theme::type::CHROME_BODY,
+                                     theme::type::EMPHASIS)),
+            std::max(1.0f, width - kAhTextInset - tallyW));
+        div(ctx, mk(row, 1),
+            ComponentConfig{}
+                .with_label(name)
+                .with_size(ComponentSize{pixels(nameW), pixels(height)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(ink)
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("sb_section_name"));
+        if (tally.empty()) return;
+        auto counts = div(ctx, mk(row, 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(tallyW), pixels(height)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("sb_section_tally"));
+        numeric_text::render(ctx, counts.ent(), tally, height, ink,
+                             theme::type::CHROME_BODY_PT, false,
+                             theme::type::EMPHASIS);
+    }
     static float view_label_px() { return theme::type::CHROME_BODY; }
     static constexpr float kViewIconPx = 14.0f;
     static constexpr float kViewLabelGap = 10.0f;
@@ -3668,7 +3767,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
                     .with_custom_text_color(theme::text_primary())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(theme::type::DESIGN_BUTTON)
+                    .with_font_weight(afterhours::colors::FontWeight::Medium)
                     .with_corner_radius(4.0f)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_render_layer(2)
@@ -3978,17 +4078,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                       : t.failed > 0 && b.phase == bulk::Phase::Idle ? theme::status_blocked()
                                                                                        : theme::text_primary();
         auto lbl = div(ctx, mk(wrap.ent(), 1),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(labelW), pixels(kSbFieldH)})
-                .with_transparent_bg()
-                .with_custom_text_color(labelInk)
-                .with_font_size(theme::type::SM)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("bulk_count"));
+                       count_row(labelW, kSbFieldH).with_debug_name("bulk_count"));
         hanabi::a11y::set_name(lbl.ent(), detail);
+        numeric_text::render(ctx, lbl.ent(), label, kSbFieldH, labelInk,
+                             theme::type::CHROME_BODY_PT, false,
+                             afterhours::colors::FontWeight::Regular,
+                             std::max(1.0f, labelW - kAhTextInset));
         const auto verb = [&](int slot, const char* dbg, const std::string& name, bulk::Action a,
                               auto&& drawGlyph) {
             auto btn = button(ctx, mk(wrap.ent(), slot),
@@ -4024,7 +4119,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(recheckW), pixels(kSbFieldH)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::accent())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(theme::type::DESIGN_BUTTON)
+                    .with_font_weight(afterhours::colors::FontWeight::Medium)
                     .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
@@ -4055,7 +4151,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_margin(Margin{.left = pixels(gap)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::accent())
-                .with_font_size(theme::type::SM)
+                .with_font_size(theme::type::DESIGN_BUTTON)
+                .with_font_weight(afterhours::colors::FontWeight::Medium)
                 .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
@@ -4577,19 +4674,23 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                             : std::string("sv_icon")));
         if (folded) {
             // The attention pill hangs at the row's top trailing corner,
-            // which is why folded content isn't clipped to the card.
+            // which is why folded content isn't clipped to the card. It's
+            // the expanded row's pill at the expanded row's size: the corner
+            // offset keeps its trailing edge eight points past the row, so
+            // a three-digit count grows left over the icon rather than off
+            // the rail's edge, and the 29pt row still shows the glyph under
+            // a 17pt pill.
             if (count > 0) {
                 const std::string text = std::to_string(count);
-                const float w = std::max(14.0f, std::ceil(theme::text_px(
-                                                    text.c_str(), theme::type::CAPTION)) + 8.0f);
+                const float w = badge_width(text);
                 div(ctx, mk(row.ent(), 3),
                     ComponentConfig{}
                         .with_label(text)
-                        .with_size(ComponentSize{pixels(w), pixels(14)})
+                        .with_size(ComponentSize{pixels(w), pixels(kBadgeD)})
                         .with_absolute_position(pixels(28.0f - w + 8.0f), pixels(-1.0f))
                         .with_custom_background(theme::attention_badge())
                         .with_custom_text_color(theme::on_fill(theme::attention_badge()))
-                        .with_font_size(theme::type::CAPTION)
+                        .with_font("mono", badge_font_px())
                         .with_font_weight(theme::type::EMPHASIS)
                         .with_alignment(TextAlignment::Center)
                         .with_roundness(1.0f)
@@ -4600,10 +4701,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         }
         spacer_x(ctx, row.ent(), 7, kViewLabelGap);
         const std::string countText = std::to_string(count);
-        float badgeW = kBadgeD;
-        if (count > 9)
-            badgeW = std::ceil(theme::text_px(countText.c_str(), badge_font_px())) +
-                     2.0f * kBadgePadX + 2.0f;
+        const float badgeW = badge_width(countText);
         const bool showCount = count > 0;
         const float labelW = std::max(
             16.0f, panelW - 16.0f - 9.0f - 18.0f - kViewLabelGap - 8.0f -
@@ -4630,7 +4728,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(badgeW), pixels(kBadgeD)})
                     .with_custom_background(badge)
                     .with_custom_text_color(theme::on_fill(badge))
-                    .with_font_size(badge_font_px())
+                    .with_font("mono", badge_font_px())
                     .with_font_weight(theme::type::EMPHASIS)
                     .with_alignment(TextAlignment::Center)
                     .with_roundness(1.0f)
@@ -4666,16 +4764,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         spacer_x(ctx, row.ent(), 7, 10.0f);
         const std::string manage = "Manage\xe2\x80\xa6";
         const float manageW = 58.0f;
-        div(ctx, mk(row.ent(), 2),
-            ComponentConfig{}
-                .with_label(std::to_string(hidden.size()) + " hidden")
-                .with_size(ComponentSize{pixels(std::max(30.0f, panelW - 17.0f - 18.0f - 10.0f - manageW - 8.0f)),
-                                         pixels(18)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::CHROME_BODY)
-                .with_alignment(TextAlignment::Left)
-                .with_debug_name("sb_hidden_count"));
+        {
+            const std::string count = std::to_string(hidden.size());
+            auto hiddenCount = div(ctx, mk(row.ent(), 2),
+                count_row(std::max(30.0f, panelW - 17.0f - 18.0f - 10.0f - manageW - 8.0f),
+                          18.0f)
+                    .with_debug_name("sb_hidden_count"));
+            hanabi::a11y::set_name(hiddenCount.ent(), count + " hidden",
+                                   hanabi::a11y::Role::None);
+            numeric_text::render(ctx, hiddenCount.ent(), count + " hidden",
+                                 18.0f, theme::text_secondary(),
+                                 theme::type::CHROME_BODY_PT);
+        }
         auto btn = button(ctx, mk(row.ent(), 3),
             ComponentConfig{}
                 .with_label(manage)
@@ -4740,17 +4840,19 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     draw_chevron(rect, false, theme::text_secondary());
                 })
                 .with_debug_name("folder_chevron"));
-        div(ctx, mk(head.ent(), 2),
-            ComponentConfig{}
-                .with_label("MULTIPLEXES (" + std::to_string(groups.size()) + ")")
-                .with_size(ComponentSize{pixels(panelW - 32.0f), pixels(18)})
-                .with_margin(Margin{.left = pixels(6)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::CHROME_BODY)
-                .with_font_weight(theme::type::EMPHASIS)
-                .with_alignment(TextAlignment::Left)
-                .with_debug_name("folder_name"));
+        {
+            const std::string count = std::to_string(groups.size());
+            auto title = div(ctx, mk(head.ent(), 2),
+                count_row(std::max(16.0f, panelW - 32.0f), 18.0f)
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_debug_name("folder_name"));
+            hanabi::a11y::set_name(title.ent(), "MULTIPLEXES (" + count + ")",
+                                   hanabi::a11y::Role::Heading);
+            render_section_title(ctx, title.ent(), "MULTIPLEXES",
+                                 " (" + count + ")",
+                                 std::max(16.0f, panelW - 32.0f), 18.0f,
+                                 theme::text_secondary());
+        }
         const float h = std::min(224.0f, static_cast<float>(groups.size()) * kRowHeight);
         auto scroll = div(ctx, mk(parent, 202),
             preset::ScrollPanel()
@@ -4917,13 +5019,26 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("sb_filter_icon"));
         if (filters > 0) {
             const std::string text = std::to_string(filters);
+            // The pill prices its own digits. The sheet doesn't state this
+            // count's size, so it stays at the caption it drew at; only the
+            // face changes, and a mono pair is wider than the fixed 22 the
+            // pill used to assume. The button around it keeps the widths
+            // the sheet does state (32/52/60).
+            const float pillW =
+                std::max(16.0f, std::ceil(theme::text_px_mono(
+                                    text,
+                                    theme::type::mono_chrome_points(
+                                        theme::type::CAPTION_PT),
+                                    theme::type::EMPHASIS)) +
+                                    8.0f);
             div(ctx, mk(filt.ent(), 2),
                 ComponentConfig{}
                     .with_label(text)
-                    .with_size(ComponentSize{pixels(filters < 10 ? 16.0f : 22.0f), pixels(16)})
+                    .with_size(ComponentSize{pixels(pillW), pixels(16)})
                     .with_custom_background(theme::accent_fill())
                     .with_custom_text_color(theme::on_fill(theme::accent_fill()))
-                    .with_font_size(theme::type::CAPTION)
+                    .with_font("mono", theme::type::mono_chrome_points(
+                                           theme::type::CAPTION_PT))
                     .with_font_weight(theme::type::EMPHASIS)
                     .with_alignment(TextAlignment::Center)
                     .with_roundness(1.0f)
@@ -4996,6 +5111,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::CHROME_BODY)
+                // A banner action, not a design button: body semibold.
+                .with_font_weight(theme::type::EMPHASIS)
                 .with_alignment(TextAlignment::Center)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
@@ -5465,26 +5582,24 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("folder_swatch"));
             used += 14.0f;
         }
-        const std::string label =
-            fmtutil::to_upper(name) + " (" + std::to_string(folderState.total) +
-            (sectionTotalBefore_ >= 0
-                 ? " of " + std::to_string(sectionTotalBefore_)
-                 : "") +
-            ")";
-        div(ctx, mk(head.ent(), 4),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(std::max(16.0f, panelW - 16.0f - used)),
-                                         pixels(18)})
+        const std::string title = fmtutil::to_upper(name);
+        const std::string total = std::to_string(folderState.total);
+        const std::string before = sectionTotalBefore_ >= 0
+                                       ? std::to_string(sectionTotalBefore_)
+                                       : std::string();
+        const float titleW = std::max(16.0f, panelW - 16.0f - used);
+        auto titleRow = div(ctx, mk(head.ent(), 4),
+            count_row(titleW, 18.0f)
                 .with_margin(Margin{.left = pixels(6)})
-                .with_transparent_bg()
-                .with_custom_text_color(headColor)
-                .with_font_size(theme::type::CHROME_BODY)
-                .with_font_weight(theme::type::EMPHASIS)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
                 .with_debug_name("folder_name"));
+        hanabi::a11y::set_name(
+            titleRow.ent(),
+            title + " (" + total + (before.empty() ? "" : " of " + before) + ")",
+            hanabi::a11y::Role::Heading);
+        render_section_title(
+            ctx, titleRow.ent(), title,
+            " (" + total + (before.empty() ? "" : " of " + before) + ")",
+            titleW, 18.0f, headColor);
         return collapsed;
     }
 
@@ -5688,12 +5803,15 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (limit < total) {
             const int hidden = total - limit;
             listContentY_ += kRowHeight;
+            const std::string hiddenText = std::to_string(hidden);
             auto more = div(ctx, mk(parent, base + kMoreRowIdOffset),
                 ComponentConfig{}
-                    .with_label("Show " + std::to_string(hidden) + " more")
                     .with_size(ComponentSize{
                         percent(1.0f),
                         pixels(kRowHeight)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
                     // Align the "Show N more" label with the thread-row
                     // TITLE text above it, not the row's left edge. A thread
                     // row's title begins after the row left inset (22px) PLUS
@@ -5702,18 +5820,24 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     // flush under the glyph column instead of under the titles;
                     // matching 22 + kGlyphW lands "Show N more…" directly under
                     // the thread titles so it reads as part of the same list.
+                    // The label this replaces drew five points in from its
+                    // own box, whatever its padding said, so the runs keep
+                    // that inset on top of the alignment above.
                     .with_padding(Padding{.top = pixels(2), .right = pixels(8),
                                           .bottom = pixels(2),
                                           .left = pixels(kRowLeftInset + kGlyphW +
-                                                         kRowTitlePad)})
+                                                         kRowTitlePad +
+                                                         kAhTextInset)})
                     .with_custom_background(theme::chrome::sidebar())
                     .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
-                    .with_custom_text_color(theme::text_faint())
-                    .with_font_size(theme::type::ROW)
-                    .with_alignment(TextAlignment::Left)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_roundness(0.3f)
                     .with_debug_name("sb_show_more"));
+            hanabi::a11y::set_name(more.ent(), "Show " + hiddenText + " more");
+            numeric_text::render(ctx, more.ent(),
+                                 "Show " + hiddenText + " more",
+                                 kRowHeight - 4.0f, theme::text_faint(),
+                                 theme::type::CHROME_BODY_PT);
             more.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
                 [](Entity&) {});
             if (more.ent().get<afterhours::ui::HasClickListener>().down)
@@ -5758,11 +5882,22 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                  : app.searchIndex.coverage_line(app.sessions.size()),
              theme::text_faint(), "sb_search_coverage");
         if (!buckets_.sections().empty() || !app.searchDrawnIds.empty()) {
-            std::string summary =
-                std::to_string(app.searchDrawnIds.size()) +
-                (app.searchDrawnIds.size() == 1 ? " match" : " matches");
-            if (!parsed.filters.empty()) summary += " \xc2\xb7 Clear filters";
-            line(summary, theme::text_faint(), "sb_search_summary");
+            // The match count is a tally, so its digits take the code face.
+            // The coverage and ignored lines above stay as they are: they're
+            // sentences that wrap, built somewhere else, and splitting a
+            // number out of one would stop it wrapping.
+            const std::string count = std::to_string(app.searchDrawnIds.size());
+            std::string words = app.searchDrawnIds.size() == 1 ? " match" : " matches";
+            if (!parsed.filters.empty()) words += " \xc2\xb7 Clear filters";
+            auto summary = div(ctx, mk(parent, at++),
+                count_row(std::max(16.0f, panelW - 16.0f), 28.0f)
+                    .with_margin(Margin{.left = pixels(8)})
+                    .with_debug_name("sb_search_summary"));
+            hanabi::a11y::set_name(summary.ent(), count + words,
+                                   hanabi::a11y::Role::None);
+            numeric_text::render(ctx, summary.ent(), count + words, 28.0f,
+                                 theme::text_faint(), theme::type::CAPTION_PT);
+            listContentY_ += 28.0f;
         }
     }
 
@@ -6002,19 +6137,23 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             const int unread = answer->unread;
             const int tally = v.badge == "unread" ? unread
                               : v.badge == "total" ? static_cast<int>(rows.size()) : 0;
-            div(ctx, mk(parent, base++),
-                ComponentConfig{}
-                    .with_label(fmtutil::to_upper(v.name) +
-                                (tally > 0 ? " (" + std::to_string(tally) + ")" : ""))
-                    .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(26)})
-                    .with_margin(Margin{.left = pixels(8), .top = pixels(6)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::CHROME_BODY)
-                    .with_font_weight(theme::type::EMPHASIS)
-                    .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_debug_name("sb_view_section_" + v.id));
+            {
+                const std::string title = fmtutil::to_upper(v.name);
+                const std::string count = tally > 0 ? std::to_string(tally) : "";
+                auto titleRow = div(ctx, mk(parent, base++),
+                    count_row(std::max(16.0f, panelW - 16.0f), 26.0f)
+                        .with_margin(Margin{.left = pixels(8), .top = pixels(6)})
+                        .with_debug_name("sb_view_section_" + v.id));
+                hanabi::a11y::set_name(
+                    titleRow.ent(),
+                    title + (count.empty() ? "" : " (" + count + ")"),
+                    hanabi::a11y::Role::Heading);
+                render_section_title(
+                    ctx, titleRow.ent(), title,
+                    count.empty() ? "" : " (" + count + ")",
+                    std::max(16.0f, panelW - 16.0f), 26.0f,
+                    theme::text_secondary());
+            }
             listContentY_ += 32.0f;
             const std::string key = "view:" + v.id;
             const bool all = sectionPages_[key] > 1;
@@ -6039,19 +6178,22 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 if (b) app.requestOpenTab = rows[i]->id;
             }
             if (rows.size() > 8) {
+                const std::string count = std::to_string(rows.size() - 8);
                 auto b = button(ctx, mk(parent, base++),
-                    ComponentConfig{}
-                        .with_label(all ? "Show less"
-                                        : "Show " + std::to_string(rows.size() - 8) + " more")
-                        .with_size(ComponentSize{pixels(150), pixels(24)})
+                    count_row(150.0f, 24.0f)
                         .with_margin(Margin{.left = pixels(8)})
-                        .with_transparent_bg()
-                        .with_custom_text_color(theme::text_secondary())
-                        .with_font_size(theme::type::SM)
-                        .with_alignment(TextAlignment::Left)
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_click_activation(ClickActivationMode::Press)
                         .with_debug_name("sb_view_section_more_" + v.id));
+                hanabi::a11y::set_name(b.ent(),
+                                       all ? "Show less"
+                                           : "Show " + count + " more");
+                // A control label, where the section expander above is a
+                // list row and keeps the row's size.
+                numeric_text::render(
+                    ctx, b.ent(), all ? "Show less" : "Show " + count + " more",
+                    24.0f, theme::text_secondary(), theme::type::DESIGN_BUTTON_PT,
+                    false, afterhours::colors::FontWeight::Medium);
                 listContentY_ += 24.0f;
                 if (b) sectionPages_[key] = all ? 1 : 2;
             }
@@ -6381,9 +6523,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                        ? ecs::model::sidebar_age(s.updated_at, capture_clock::inbox_now())
                        : std::string("\xe2\x80\x93"))
                 : std::string();
-        const float ageW = age.empty() ? 0.0f
-                                       : std::ceil(theme::text_px(age.c_str(), count_font_px())) +
-                                             kAhTextInset;
+        // The whole age takes the code face, unit and all -- "now" and
+        // "412d" are one column, and splitting the letter off would put
+        // two faces in a four-character reading.
+        const float ageW = age.empty()
+                               ? 0.0f
+                               : std::ceil(theme::text_px_mono(age, count_font_px())) +
+                                     kAhTextInset;
         const std::string& countLabel = marks.subagent_label;
         const float countW = model::row_marks_count_width(marks);
         // The thread's own theme mark, when the reader keeps thread
@@ -6521,17 +6667,22 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (marksFit && marks.archive) trailing_mark(6, "archive", "row_archived_mark");
         if (marksFit && !countLabel.empty()) {
             const bool live = marks.subagent_live;
+            // Measured in mono, which is wider: "12/34" is about 36 points
+            // and still fits the 52 column with its trailing ten, while a
+            // five-character count in the thousands gives up the spacer
+            // rather than the age beside it.
             const float textW =
-                std::ceil(theme::text_px(countLabel.c_str(), count_font_px())) + kAhTextInset;
+                std::ceil(theme::text_px_mono(countLabel, count_font_px())) + kAhTextInset;
             spacer_x(ctx, row.ent(), 7, std::max(0.0f, countW - textW - 10.0f));
             div(ctx, mk(row.ent(), 8),
                 ComponentConfig{}
                     .with_label(countLabel)
-                    .with_size(ComponentSize{pixels(textW + 10.0f), pixels(18)})
+                    .with_size(ComponentSize{pixels(std::min(textW + 10.0f, countW)),
+                                             pixels(18)})
                     .with_transparent_bg()
                     .with_custom_text_color(live && !archived ? theme::accent()
                                                               : theme::text_secondary())
-                    .with_font_size(count_font_px())
+                    .with_font("mono", count_font_px())
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
                     .with_debug_name("row_subagent_count"));
@@ -6545,7 +6696,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(ageW), pixels(18)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(count_font_px())
+                    .with_font("mono", count_font_px())
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
                     .with_debug_name("row_age"));

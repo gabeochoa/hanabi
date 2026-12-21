@@ -7,7 +7,9 @@
 
 wait_frames 30
 expect_text "SKU backfill — my name for it"
-expect_no_text "INFRA NOTES"
+# The empty Space already has an accessible heading below the fold;
+# the move below is what puts a thread under it.
+expect_text "INFRA NOTES (0)"
 # The carved list (Needs you, then Personal) puts this row below the fold
 # at 760pt, so scroll the list the way a reader does before reaching it.
 mouse_move 140 600

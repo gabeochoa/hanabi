@@ -97,7 +97,7 @@ struct ViewEditorSystem : afterhours::System<UIContext<InputAction>> {
         auto nameField = hanabi::ui::edged_text_input(
             ctx, mk(builder.ent(), id++), ed.name,
             hanabi::surface::field(builderW - 8.0f, 13), "view_editor_name",
-            theme::type::BODY);
+            theme::type::INPUT);
         if (ed.focusFrames > 0) {
             --ed.focusFrames;
             ctx.set_focus(focusable_field(nameField.ent()));
@@ -214,7 +214,8 @@ struct ViewEditorSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::ui::edged_text_input(
             ctx, mk(builder.ent(), 900), ed.query,
             hanabi::surface::field(builderW - 8.0f, 13), "view_editor_query",
-            theme::type::SM, "is:unread within:7d");
+            theme::type::code_chrome_points(theme::type::INPUT_PT),
+            "is:unread within:7d", true, "mono");
         if (!ed.nameTouched && !ed.query.empty())
             ed.name = hanabi::views::auto_name(
                 ed.query, static_cast<std::int64_t>(std::time(nullptr)));
