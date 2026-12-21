@@ -28,9 +28,8 @@ dump_text_owners "Here is the current"
 # where it is placed, which element it is, and that this is the second
 # revision; the body is the rev-2 projection (shard C is present) and the
 # rev-1 body is nowhere (one row, not two).
-expect_text "element"
 expect_text "Shard health"
-expect_text "pinned · std/Table · rev 2"
+expect_no_text "pinned · std/Table · rev 2"
 expect_text_drawn "| C | ok | 0s |" within=60
 expect_text "| A | ok | 0s |"
 expect_text "| B | ok | 1s |"
@@ -40,7 +39,8 @@ expect_text "| shard | status | lag |"
 
 # E8: no title -> the registry key is the heading; inline at rev 1 -> no
 # provenance line at all for this row.
-expect_text "std/Note"
+expect_text "Note"
+expect_no_text "std/Note"
 expect_no_text "inline"
 
 # E9: the projection is drawn as the bytes the model wrote. Markdown
@@ -55,7 +55,7 @@ expect_text "this</b>."
 # E7: artifact placement names the handle; an empty projection falls back
 # to the heading as the body. No dock, no artifact view, no opener.
 expect_text "Run summary"
-expect_text "artifact art_9 · std/Card"
+expect_no_text "artifact art_9 · std/Card"
 expect_no_text "Open artifact"
 expect_no_text "Open element"
 

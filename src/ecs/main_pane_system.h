@@ -20912,9 +20912,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                     nullptr, theme::panel_bg()) +
                    kThinkingPadBot;
         }
-        const std::string prov = api::elements::provenance(m.element());
-        float h = event_row_height() + (prov.empty() ? 0.0f : kElementProvenanceH) +
-                  kElementBodyGap + kThinkingPadBot;
+        float h = event_row_height() + kElementBodyGap + kThinkingPadBot;
         if (const auto ce = element_chart_entry(m)) return h + chart_block_h(*ce->parse.spec);
         const int lines = ask_wrap_lines(element_body(m), element_text_w(colW));
         return h + (lines > 0 ? prose_h(lines) : 0.0f);
@@ -20922,8 +20920,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_element_row(UIContext<InputAction>& ctx, Entity& parent,
                             int index, const api::Message& m, float colW) {
-        const std::string head_text = api::elements::heading(m.element());
-        const std::string prov = api::elements::provenance(m.element());
+        // A card without a tree still reads as a card: its title, then
+        // its words. The registry key, placement and revision are wire
+        // facts for export, not something to print at the reader.
+        std::string head_text = m.element().title;
+        if (head_text.empty()) {
+            head_text = m.element().element;
+            if (const auto slash = head_text.rfind('/'); slash != std::string::npos)
+                head_text = head_text.substr(slash + 1);
+        }
         const std::string body_text = element_body(m);
         const float textW = element_text_w(colW);
         {
@@ -20972,9 +20977,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
         div(ctx, mk(wrap.ent(), 1),
             ComponentConfig{}
-                .with_styled_label(
-                    {{std::string("element   "), theme::accent()},
-                     {fmtutil::ellipsize(head_text, 90), theme::text_secondary()}})
+                .with_label(fmtutil::ellipsize(head_text, 90))
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_weight(theme::type::EMPHASIS)
                 .with_size(ComponentSize{pixels(colW - kEventInset),
                                          pixels(event_row_height())})
                 .with_transparent_bg()
@@ -20983,20 +20988,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name("element_head"));
 
-        if (!prov.empty()) {
-            div(ctx, mk(wrap.ent(), 2),
-                ComponentConfig{}
-                    .with_label(fmtutil::ellipsize(prov, 110))
-                    .with_size(ComponentSize{pixels(textW), pixels(kElementProvenanceH)})
-                    .with_margin(Margin{.left = pixels(kThinkingInset)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_faint())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_roundness(0.0f)
-                    .with_debug_name("element_provenance"));
-        }
 
         auto body = div(ctx, mk(wrap.ent(), 3),
             ComponentConfig{}
