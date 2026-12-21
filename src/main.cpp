@@ -258,6 +258,27 @@ static std::pair<int, int> launch_window_size(int fallbackWidth = 1100,
                                           fallbackHeight);
 }
 
+// The real window opens where the reader left it. Nothing ever read the
+// saved geometry back -- launch_window_size only knew an imported layout,
+// and set_window_geometry had no caller at all -- so every relaunch was
+// 1100x760 whatever the reader had dragged it to. An imported layout still
+// wins, because naming that file is the instruction. Headless captures
+// keep launch_window_size(): their size is the harness's to state, and a
+// saved window shouldn't move a baseline.
+static std::pair<int, int> windowed_launch_size() {
+    if (launch_layout_import().result.document) return launch_window_size();
+    // The store's path needs the files plugin, which app_init initializes
+    // after the window exists. init() only ensures the singleton, so
+    // asking early is the same call made twice.
+    Preload::get().init(product_branding::kAppName);
+    Settings::get().auto_save_enabled = false;
+    Settings::get().load_save_file();
+    const int w = Settings::get().get_window_width();
+    const int h = Settings::get().get_window_height();
+    if (w < 480 || h < 360) return {1100, 760};
+    return {w, h};
+}
+
 // A headless capture's size. An imported layout opens at its own window size;
 // HANABI_WIN_W/H still wins, because a capture that names a size means it.
 static std::pair<int, int> headless_window_size() {
@@ -1093,6 +1114,7 @@ extern "C" void metal_live_resize_frame_end(void);
 // first (see sokol_impl.mm). This is the choke point every synchronous draw
 // goes through, including the library's resize draw.
 static void app_frame_body();
+static void persist_app_state_periodically();
 static void app_frame() {
     if (!metal_mark_frame_begin()) return;
     app_frame_body();
@@ -2012,12 +2034,15 @@ static void app_frame_body() {
 
     hanabi::click_sweep::plant_if_asked();
     post_frame_work();
+    persist_app_state_periodically();
     idle_diagnostic_frame_end();
     hanabi::resize_drive::post_end();
     hanabi::click_sweep::step_end();
 }
 
-static void persist_app_state() {
+static void persist_app_state(bool onlyIfChanged = false) {
+    static std::string lastPersisted;
+    std::string signature;
     using namespace afterhours;
     auto q = EntityQuery({.force_merge = true})
                  .whereHasComponent<ecs::AppComponent>()
@@ -2050,9 +2075,40 @@ static void persist_app_state() {
             app.layoutDocument.sidebar.collapsed = layout->sidebarCollapsed;
             app.layoutDocument.sidebar.width = layout->sidebarWidth;
         }
+        // The window's own size, in the settings store (where launch reads
+        // it) and in the document's frame (where an export would). Logical
+        // points, so a Retina panel doesn't save a window twice the size of
+        // the one on screen.
+        const int winW = static_cast<int>(std::lround(hanabi::viewport::width()));
+        const int winH = static_cast<int>(std::lround(hanabi::viewport::height()));
+        if (winW >= 480 && winH >= 360) {
+            Settings::get().set_window_geometry(winW, winH);
+            if (auto* window = app.layoutDocument.live_window()) {
+                if (!window->info.frame) window->info.frame = ecs::model::LayoutFrame{};
+                window->info.frame->width = winW;
+                window->info.frame->height = winH;
+            }
+        }
+        if (onlyIfChanged) {
+            // Everything this call would write, workspaces included:
+            // a signature that left one out would keep that change off
+            // disk until a layout change happened to carry it.
+            signature =
+                ecs::model::layout_document_json(
+                    ecs::model::layout_document_for_save(app.layoutDocument))
+                    .dump();
+            signature += "|" + std::to_string(winW) + "x" + std::to_string(winH) +
+                         "|" + app.pane().selectedId + "|" +
+                         Settings::get().get_workspaces_json();
+            if (signature == lastPersisted) return;
+        }
         if (ecs::model::save_layout_document(
                 ecs::model::layout_document_path(Settings::get().get_settings_path()),
                 app.layoutDocument)) {
+            // Only a write that landed counts as persisted. Stamping
+            // the signature first would make a failed write look done
+            // and lose the layout until something else changed.
+            lastPersisted = std::move(signature);
             Settings::get().set_open_tabs({}, "", {});
             Settings::get().set_tab_layout("");
             Settings::get().set_split(false, app.splitRatio, "", "", 0);
@@ -2061,6 +2117,21 @@ static void persist_app_state() {
     if (Settings::get().get_theme() != "system")
         Settings::get().set_theme(theme::choice_for_look(theme::look()));
     Settings::get().write_save_file();
+}
+
+// The layout reaches disk while the app runs, not only when it quits
+// cleanly. Quit was the one writer, and quit isn't always reachable: the
+// confirmation alert is a separate window a person can miss, a crash or a
+// kill skips cleanup entirely, and either way every tab and the window's
+// size went with the process. A few seconds apart and only when the saved
+// bytes would actually change, so a divider drag still isn't sixty writes
+// a second and an idle app writes nothing at all.
+static void persist_app_state_periodically() {
+    static auto last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last < std::chrono::seconds(3)) return;
+    last = now;
+    persist_app_state(true);
 }
 
 static void app_cleanup() {
@@ -4535,7 +4606,7 @@ int main(int argc, char* argv[]) {
     // An imported layout opens at the size its window had. The frame's origin
     // stays in the document: sokol's window has nowhere to put a position
     // (#620's backend), so claiming otherwise would be a lie in a config.
-    std::tie(cfg.width, cfg.height) = launch_window_size();
+    std::tie(cfg.width, cfg.height) = windowed_launch_size();
     // Include the build stamp in the title so a screenshot instantly reveals
     // WHICH binary is running (the "am I even on the new build?" blind spot).
     static std::string s_title =

@@ -495,6 +495,19 @@ bool menubar_confirm_quit_if_asked(void) {
     [alert addButtonWithTitle:[NSString stringWithUTF8String:std::string(qc::kCancelButton).c_str()]];
     alert.showsSuppressionButton = YES;
     alert.suppressionButton.title = [NSString stringWithUTF8String:std::string(qc::kSuppressionTitle).c_str()];
+    // Put the alert on the window the reader is looking at. runModal on its
+    // own centers on the main display, so Cmd+Q in a window on another
+    // display -- or under a pile of other windows -- opened a modal nobody
+    // could see, and the app read as ignoring the chord while every click
+    // after it beeped against a modal session.
+    if (NSWindow* host = NSApp.keyWindow != nil ? NSApp.keyWindow : NSApp.mainWindow) {
+        const NSRect hostFrame = host.frame;
+        [alert layout];
+        NSRect frame = alert.window.frame;
+        frame.origin.x = NSMidX(hostFrame) - frame.size.width / 2;
+        frame.origin.y = NSMidY(hostFrame) - frame.size.height / 2;
+        [alert.window setFrame:frame display:NO];
+    }
     const NSModalResponse response = [alert runModal];
     const qc::Answer answer =
         qc::answer_for_button(static_cast<int>(response - NSAlertFirstButtonReturn));
