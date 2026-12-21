@@ -3402,10 +3402,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // Whether this sidebar is wide enough to leave the sheet a readable
     // column beside it. Mirrors the sheet's own rule; below it the sheet draws
     // its own pane list and owns the window.
-    static bool hosts_settings(float sidebarW) {
-        const float beside = hanabi::viewport::width() - sidebarW;
-        return beside >= kSettingsMinSheetW +
-                             hanabi::surface::kWindowMargin * 2.0f;
+    static bool hosts_settings(float) {
+        // Settings keeps its pane list inside its own pane now, the way
+        // the reference's captures draw it. The sidebar stays whole
+        // beside an open Settings tab, shelf and list both, because
+        // that list is how a reader gets back to a conversation.
+        return false;
     }
 
     // "Search settings", in the sidebar under the shelf and above the pane

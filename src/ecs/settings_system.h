@@ -48,6 +48,7 @@
 #include <vector>
 #include <algorithm>
 #include <cctype>
+#include <regex>
 
 #include <afterhours/src/plugins/files.h>
 
@@ -180,21 +181,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // panel fills it. No scrim, no floating card, no close button of its
         // own -- the tab's × is how it closes, the way every other tab does.
         const bool hostedInTab = app->settingsHostW > 0.0f;
-        const bool rail = sw < kRailBelowWindowW;
-        const float navW = rail ? kNavRailW : kNavW;
-        const float wantedPh = kPadV * 2.0f + kHeaderH + kSearchRowH + kBodyH;
-        const RectangleType host = layout_sidebar_rect();
-        // Beside the host column, not on top of it -- but never at the cost of
-        // the sheet's own margin: on a narrow window the host takes most of the
-        // width, and a sheet squeezed into what is left is narrower than the
-        // window can afford. Below that point the host gives the space back.
-        const float beside = sw - host.width;
-        const bool besideFits =
-            beside >= kMinSheetW + hanabi::surface::kWindowMargin * 2.0f;
-        const float hostW = besideFits ? host.width : 0.0f;
-        hanabi::surface::Rect panelRect = hanabi::surface::centered(
-            sw - hostW, sh, kPanelW, wantedPh);
-        panelRect.x += hostW;
+        const float wantedPh = kHeaderH + kBodyH;
+        hanabi::surface::Rect panelRect =
+            hanabi::surface::centered(sw, sh, kPanelW, wantedPh);
         if (hostedInTab)
             panelRect = hanabi::surface::Rect{app->settingsHostX,
                                               app->settingsHostY,
@@ -202,18 +191,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                               app->settingsHostH};
         active_panel_w_ = panelRect.width;
         const float ph = panelRect.height;
-        // Hosted in a tab there is no title block and no search row in the
-        // pane (the sidebar owns the search), so the body gets that height.
-        // Decided by the SAME predicate the sidebar uses to host the pane
-        // list (the column beside it fits a sheet), not by whether the
-        // sidebar has published a field id yet: on the first frame the
-        // order of systems left that id unset, the sheet drew its own row,
-        // and a stale twin named "settings_search" lived on in the
-        // collection to be found first by every script asking for it.
-        const bool sidebarOwnsSearch = hostedInTab && besideFits;
+        // Settings keeps its own pane list inside the pane, the way the
+        // reference's captures draw it: app sidebar, pane list, form.
+        // Hosting the list in the app sidebar squashed it under the shelf
+        // and left the form a 700pt card in a 1100pt window. Below the
+        // width a list and a readable form can share, the list becomes
+        // the icon rail and search moves over the form.
+        const bool rail = panelRect.width < 600.0f;
+        const float navW = rail ? kNavRailW : nav_width();
         const float bodyViewH = std::max(
-            40.0f, ph - kPadV * 2.0f - (hostedInTab ? 0.0f : kHeaderH) -
-                       (sidebarOwnsSearch ? 0.0f : kSearchRowH));
+            40.0f, ph - (hostedInTab ? 0.0f : kHeaderH) -
+                       (rail ? kSearchRowH : 0.0f));
         const float px = panelRect.x;
         const float py = panelRect.y;
 
@@ -262,46 +250,62 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
         auto panelCfg = hanabi::surface::sheet(panelRect, hostedInTab ? 2 : 11)
                 .with_debug_name("settings_panel");
+        // No sheet padding in either host: the pane list owns its 8pt
+        // search inset and the form owns its 20pt, so a 24pt sheet pad
+        // underneath paid every inset twice.
+        panelCfg.with_padding(Padding{});
         if (hostedInTab)
-            // The card under it already drew Settings at 0.88 over the
-            // smoke; an opaque sheet here would bury that.
             panelCfg.with_transparent_bg()
                 .with_border(theme::Color{0, 0, 0, 0}, pixels(0.0f))
                 .with_roundness(0.0f);
         auto panel = div(ctx, mk(uiRoot, 8010), panelCfg);
 
         render_header(ctx, panel.ent(), *app);
-        const float bodyW = std::max(120.0f, panelRect.width - kPadH * 2.0f);
-        // Hosted: the sidebar drew the search field this frame (the
-        // reference's placement); the sheet keeps only its id. Otherwise
-        // the row is the sheet's, as it always was.
-        if (sidebarOwnsSearch) {
-            if (hosted_search_field() != 0) searchFieldId_ = hosted_search_field();
-            hosted_search_field() = 0;
-        } else {
-            render_search_field(ctx, panel.ent(), *app, navW, bodyW);
-        }
-
+        const float bodyW = panelRect.width;
+        if (rail) render_search_field(ctx, panel.ent(), *app, bodyW);
         auto body = div(ctx, mk(panel.ent(), 500),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(bodyViewH)})
+                .with_size(ComponentSize{pixels(bodyW), pixels(bodyViewH)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("settings_body"));
-
-        const bool hostedElsewhere = hostW > 0.0f;
-        (void)besideFits;
-        if (searching)
-            render_results(ctx, body.ent(), *app, hits, navW, bodyViewH, focus);
-        else if (!hostedElsewhere)
-            render_nav(ctx, body.ent(), *app, pane, navW, bodyViewH, rail,
-                       focus);
-
-        const float listW = (searching || !hostedElsewhere) ? navW : 0.0f;
+        if (rail) {
+            if (searching)
+                render_results(ctx, body.ent(), *app, hits,
+                               std::min(240.0f, bodyW * 0.55f), bodyViewH, focus);
+            else
+                render_nav(ctx, body.ent(), *app, pane, navW, bodyViewH, true, focus);
+        } else {
+            auto listCol = div(ctx, mk(body.ent(), 60),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(navW), pixels(bodyViewH)})
+                    .with_flex_direction(FlexDirection::Column)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_custom_background(theme::chrome::sidebar())
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_list_column"));
+            render_search_field(ctx, listCol.ent(), *app, navW);
+            if (searching)
+                render_results(ctx, listCol.ent(), *app, hits, navW,
+                               bodyViewH - kSearchRowH, focus);
+            else
+                render_nav(ctx, listCol.ent(), *app, pane, navW,
+                           bodyViewH - kSearchRowH, false, focus);
+            div(ctx, mk(body.ent(), 61),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(1), pixels(bodyViewH)})
+                    .with_custom_background(theme::hairline_on(theme::panel_bg()))
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_list_rule"));
+        }
+        const float listW = rail && searching
+                                ? std::min(240.0f, bodyW * 0.55f)
+                                : navW + (rail ? 0.0f : 1.0f);
         render_pane_column(ctx, body.ent(), *app, pane, paneRows,
-                           bodyW - listW, bodyViewH, focus, searching);
+                           std::max(80.0f, bodyW - listW), bodyViewH, focus,
+                           searching);
 
         if (focusAnchor_ == 0 && hosted_focus_anchor() != 0)
             focusAnchor_ = hosted_focus_anchor();
@@ -364,17 +368,49 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // (segmented-control gutters etc.) derives from content_w() so they can't
     // drift. Widened from 360 → 600 so the whole section set fits WITHOUT
     // vertical scrolling on a normal window (Task 1).
-    static constexpr float kPanelW = 720.0f;    // maximum panel width
-    static constexpr float kTwoColumnMinWindowW = 720.0f;
-    static constexpr float kNavW = 186.0f;
-    static constexpr float kNavRailW = 96.0f;
-    static constexpr float kRailBelowWindowW = 720.0f;
-    static constexpr float kNavRowH = 28.0f;
-    static constexpr float kNavGroupH = 15.0f;
+    static constexpr float kPanelW = 820.0f;
+    static constexpr float kNavRailW = 42.0f;
+    static constexpr float kNavRowH = 27.0f;
+    static constexpr float kNavGroupH = 16.0f;
     static constexpr float kNavGutter = 12.0f;
-    static constexpr float kSearchRowH = hanabi::surface::kFieldH + 10.0f;
-    static constexpr float kBodyH = 470.0f;
-    static constexpr float kResultRowH = 40.0f;
+    static constexpr float kSearchRowH = 45.0f;
+    static constexpr float kBodyH = 560.0f;
+    static constexpr float kResultRowH = 38.0f;
+
+    // The grouped form's metrics in one place. macOS owns the reference's
+    // section insets, card radius, row height, separators and control
+    // sizes, so these are measured off its captures (20pt pane inset,
+    // 10pt card padding, 44pt rows, 56pt card-to-card, 38x24 switch)
+    // with the source-stated numbers kept exact where source has them
+    // (16pt heading, 14pt origin column, legend spacing). Type doesn't
+    // shrink at 90% window zoom: chrome clamps to 100-150% before it
+    // picks an interface step, and Hanabi scopes text_scale to the
+    // transcript alone, so Settings at 0.9 is Settings at 1.0.
+    struct FormMetrics {
+        static constexpr float paneInset = 20.0f;
+        static constexpr float formMaxW = 704.0f;
+        static constexpr float cardPad = 10.0f;
+        static constexpr float cardRadius = 10.0f;
+        static constexpr float rowH = 44.0f;
+        static constexpr float helpLineH = 15.0f;
+        static constexpr float sectionTop = 30.0f;
+        static constexpr float sectionTitleH = 18.0f;
+        static constexpr float sectionBottom = 8.0f;
+        static constexpr float controlGap = 16.0f;
+    };
+    static float form_body_px() { return 13.0f * theme::type::point_scale(); }
+    static float form_section_px() { return 13.0f * theme::type::point_scale(); }
+    static theme::Color card_color() {
+        return theme::over_opacity(theme::text_primary(), theme::panel_bg(), 0.055);
+    }
+    static float nav_width() {
+        float widest = 0.0f;
+        for (const cat::PaneInfo& m : cat::kPanes)
+            if (m.listed)
+                widest = std::max(widest, theme::text_px(m.label, theme::type::MD,
+                                                         theme::type::EMPHASIS));
+        return std::clamp(std::ceil(widest) + 56.0f, 210.0f, 270.0f);
+    }
     // Below this the sheet cannot sit beside the host and still be read.
     static constexpr float kMinSheetW = kSettingsMinSheetW;
     static constexpr float kPaneFoot = 12.0f;
@@ -417,7 +453,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kRowNameGap = 3.0f;
     static constexpr float kRowNameFoot =
         kControlToNameGap + kRowNameH + kRowNameGap;
-    static constexpr float kThemeRowH = 30.0f;   // segmented control
+    static constexpr float kThemeRowH = 36.0f;   // a stacked control line
     // A segment button is exactly its row, and this constant is why there is
     // one number rather than two. Five builders (theme_choice, rotate_choice,
     // font_choice_btn, real_segmented, swatch_btn) each wrote `pixels(32)`
@@ -428,11 +464,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // (kRowNameFoot + kThemeRowH is a group's height); growing the button
     // would have moved every section under it.
     static constexpr float kSegBtnH = kThemeRowH;
-    static constexpr float kCacheRowH = 28.0f;   // usage + clear button
+    static constexpr float kCacheRowH = 36.0f;   // usage + clear button
     // The export row is two lines, not one: the destination is a PATH now
     // that the user can choose it, and a path plus two buttons does not fit
     // across one 264px column without truncating the path to uselessness.
-    static constexpr float kExportRowH = 52.0f;  // destination line + buttons
+    static constexpr float kExportRowH = 64.0f;  // destination line + buttons
     static constexpr float kLimitRowH = 30.0f;   // cache-limit segmented control
     static constexpr float kAccountRowH = 24.0f;
     static constexpr float kSoonRowH = 28.0f;
@@ -454,6 +490,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{percent(1.0f), pixels(kHeaderH)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
+                .with_padding(Padding{.top = pixels(10), .right = pixels(16),
+                                      .left = pixels(20)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name("settings_header"));
@@ -495,17 +533,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_on_draw_fg(hanabi::icons::draw_fg(
                     "close", "\xc3\x97", theme::text_secondary(), 14.0f))
                 .with_debug_name("settings_close"));
-        div(ctx, mk(header.ent(), 2),
-            ComponentConfig{}
-                .with_label("How the app looks, what it keeps, and where it points")
-                .with_size(ComponentSize{percent(1.0f), pixels(kSubtitleH)})
-                .with_margin(Margin{.top = pixels(4)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_subtitle"));
         if (closeBtn) app.requestCloseActiveTab = true;
     }
 
@@ -720,55 +747,31 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     void render_search_field(UIContext<InputAction>& ctx, Entity& parent,
-                             AppComponent& app, float navW, float bodyW) {
-        const float labelW = navW;
+                             AppComponent& app, float width) {
         auto row = div(ctx, mk(parent, 400),
             ComponentConfig{}
-                .with_size(ComponentSize{percent(1.0f), pixels(kSearchRowH)})
+                .with_size(ComponentSize{pixels(width), pixels(kSearchRowH)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
+                .with_padding(Padding{.top = pixels(10), .right = pixels(8),
+                                      .left = pixels(8)})
+                .with_transparent_bg().with_roundness(0.0f)
                 .with_debug_name("settings_search_row"));
-
-        div(ctx, mk(row.ent(), 1),
-            ComponentConfig{}
-                .with_label("Search settings")
-                .with_size(ComponentSize{pixels(labelW - kNavGutter),
-                                         pixels(kRowNameH)})
-                .with_margin(Margin{.left = pixels(4)})
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_search_label"));
-
-        (void)bodyW;
-        const float fieldW =
-            std::max(80.0f, full_content_w() - (labelW > 0.0f ? labelW : 0.0f));
-        auto chrome = hanabi::surface::field(fieldW, 11);
+        auto chrome = hanabi::surface::field(std::max(60.0f, width - 16.0f), 11, 27.0f);
+        chrome.with_corner_radius(6.0f);
         auto input = hanabi::ui::edged_text_input(
             ctx, mk(row.ent(), 2), app.settingsQuery, chrome,
-            "settings_search",
-            hanabi::surface::kFieldH * hanabi::surface::kFieldFontRatio);
+            "settings_search", theme::type::MD, "Search settings");
         hanabi::a11y::set_name(input.ent(), "Search settings");
         searchFieldId_ = focusable_field(input.ent());
-        const bool pressedInField =
-            ctx.mouse.just_pressed &&
+        const bool pressedInField = ctx.mouse.just_pressed &&
             input.ent().has<afterhours::ui::UIComponent>() &&
-            afterhours::ui::is_mouse_inside(
-                ctx.mouse.pos, input.ent()
-                                   .get<afterhours::ui::UIComponent>()
-                                   .rect());
+            afterhours::ui::is_mouse_inside(ctx.mouse.pos,
+                input.ent().get<afterhours::ui::UIComponent>().rect());
         if (pressedInField &&
             app.settingsFocusZone != static_cast<int>(cat::Zone::Search)) {
             app.settingsFocusZone = static_cast<int>(cat::Zone::Search);
-            app.settingsFocusIndex = 0;
-            searchFocusFrames_ = 2;
+            app.settingsFocusIndex = 0; searchFocusFrames_ = 2;
         }
     }
 
@@ -776,135 +779,89 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     AppComponent& app, cat::Pane selected, float navW,
                     float bodyH, bool rail, const cat::Focus& focus,
                     bool hosted = false) {
-        auto columnCfg =
-            ComponentConfig{}
+        auto columnCfg = ComponentConfig{}
                 .with_size(ComponentSize{pixels(navW),
-                                         hosted && bodyH <= 0.0f ? children()
-                                                                 : pixels(bodyH)})
+                                         hosted && bodyH <= 0.0f ? children() : pixels(bodyH)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_transparent_bg()
+                .with_padding(Padding{.top = pixels(rail ? 8.0f : 0.0f), .bottom = pixels(12)})
+                .with_custom_background(theme::chrome::sidebar())
                 .with_roundness(0.0f)
                 .with_debug_name(hosted ? "sb_settings_nav" : "settings_nav");
         if (!hosted || bodyH > 0.0f) columnCfg.with_overflow(Overflow::Scroll, Axis::Y);
         auto col = div(ctx, mk(parent, hosted ? 61 : 1), columnCfg);
-
-        int id = 1;
-        cat::Group heading = cat::Group::App;
-        bool first = true;
-        // The row to keep in view when the hosted list scrolls: the focused
-        // one, else the selected one -- revealed once each time it changes,
-        // so a reader's own scrolling is not fought every frame.
-        afterhours::EntityID revealRow = -1;
-        int listedAt = -1;
+        int id = 1; cat::Group heading = cat::Group::App; bool first = true;
+        afterhours::EntityID revealRow = -1; int listedAt = -1;
         for (size_t i = 0; i < cat::kPanes.size(); ++i) {
             const cat::PaneInfo& info = cat::kPanes[i];
             if (!info.listed) continue;
             ++listedAt;
             if (!rail && (first || info.group != heading)) {
-                heading = info.group;
-                first = false;
-                div(ctx, mk(col.ent(), id++),
-                    ComponentConfig{}
+                heading = info.group; first = false;
+                div(ctx, mk(col.ent(), id++), ComponentConfig{}
                         .with_label(cat::group_heading(info.group))
-                        .with_size(ComponentSize{pixels(navW - kNavGutter),
-                                                 pixels(kNavGroupH)})
-                        .with_margin(Margin{.top = pixels(listedAt == 0 ? 2 : 10),
+                        .with_size(ComponentSize{pixels(navW - 16.0f), pixels(kNavGroupH)})
+                        .with_margin(Margin{.top = pixels(listedAt == 0 ? 2.0f : 10.0f),
                                             .bottom = pixels(2), .left = pixels(8)})
-                        .with_align_items(AlignItems::Center)
-                        .with_transparent_bg()
+                        .with_align_items(AlignItems::Center).with_transparent_bg()
                         .with_custom_text_color(theme::text_secondary())
                         .with_font_size(theme::type::MD)
                         .with_font_weight(theme::type::EMPHASIS)
-                        .with_alignment(TextAlignment::Left)
-                        .with_roundness(0.0f)
-                        .with_debug_name(std::string("settings_navgrp_") +
-                                         cat::group_heading(info.group)));
+                        .with_alignment(TextAlignment::Left).with_roundness(0.0f)
+                        .with_debug_name(std::string("settings_navgrp_") + cat::group_heading(info.group)));
             }
-
             const bool isSelected = info.pane == selected;
-            const bool isFocused = focus.zone == cat::Zone::Nav &&
-                                   focus.index == listedAt;
-            // Hosted, the rows sit on the sidebar; in the sheet, on the panel.
-            const theme::Color rowSurface =
-                hosted ? theme::chrome::sidebar() : theme::panel_bg();
-            // The row's text is drawn by hand beside its glyph (below):
-            // a button's own label ignores padding (gap #75), so the label
-            // and the glyph landed on the same pixels. The button keeps a
-            // blank label for its hit box, focus and activation.
-            const theme::Color rowInk =
-                isSelected ? theme::text_primary() : theme::text_secondary();
+            const bool isFocused = focus.zone == cat::Zone::Nav && focus.index == listedAt;
+            const theme::Color rowSurface = theme::chrome::sidebar();
+            const theme::Color rowInk = isSelected ? theme::text_primary() : theme::text_secondary();
             const std::string rowText = info.label;
             const std::string rowIcon = info.icon;
-            auto cfg =
-                ComponentConfig{}
+            auto cfg = ComponentConfig{}
                     .with_label(" ")
-                    .with_size(ComponentSize{pixels(navW - kNavGutter),
-                                             pixels(kNavRowH)})
-                    .with_margin(Margin{.bottom = pixels(2), .left = pixels(4)})
-                    // The selected row is a WASH, not a filled button: the
-                    // reference lays its accent at 25% over the surface
-                    // (HoverHighlight.selectedOpacity) and lifts the text
-                    // to full, so the row reads as "you are here" without
-                    // shouting over the pane it names. `selected_on` is
-                    // that rule already -- the shelf uses it -- and the
-                    // pane list now says the same thing the same way.
-                    .with_custom_background(
-                        isSelected ? theme::chrome::selected_on(rowSurface)
-                                   : (isFocused ? theme::row_hover_on(rowSurface)
-                                                : rowSurface))
-                    .with_custom_hover_bg(isSelected
-                                              ? theme::chrome::selected_on(rowSurface)
+                    .with_size(ComponentSize{pixels(rail ? 30.0f : navW - 12.0f),
+                                             pixels(rail ? 26.0f : kNavRowH)})
+                    .with_margin(Margin{.bottom = pixels(2), .left = pixels(6.0f)})
+                    .with_custom_background(isSelected ? theme::chrome::selected_on(rowSurface)
+                                   : (isFocused ? theme::row_hover_on(rowSurface) : rowSurface))
+                    .with_custom_hover_bg(isSelected ? theme::chrome::selected_on(rowSurface)
                                               : theme::row_hover_on(rowSurface))
-                    .with_custom_text_color(isSelected ? theme::text_primary()
-                                                       : theme::text_secondary())
-                    .with_font_size(theme::type::MD)
-                    .with_alignment(TextAlignment::Left)
-                    .with_align_items(AlignItems::Center)
-                    // Room for the leading glyph: 10 in, a 16 glyph, 8 gap.
-                    // The reference's pane rows all carry one
-                    // (SettingsView.icon, captured at bffecaf6); a list of
-                    // bare words is not that list.
-                    .with_on_draw_fg([rowIcon, rowText, rowInk, isSelected](RectangleType rc) {
-                        // A 12 glyph centred in an 18 slot that starts 8 in,
-                        // then 10 of air before the label: the reference's
-                        // pane row, measured rather than approximated.
-                        hanabi::icons::draw_fg(rowIcon, "", rowInk, 12.0f, 0.0f,
-                                               /*x_anchor=*/11.0f)(rc);
-                        const float px = hanabi::viewport::px(theme::type::MD);
-                        (void)isSelected;
-                        afterhours::draw_text(
-                            rowText.c_str(), rc.x + hanabi::viewport::px(36.0f),
-                            rc.y + (rc.height - px) * 0.5f, px, rowInk);
+                    .with_custom_text_color(rowInk).with_font_size(theme::type::MD)
+                    .with_alignment(TextAlignment::Left).with_align_items(AlignItems::Center)
+                    .with_flex_direction(FlexDirection::Row).with_flex_wrap(FlexWrap::NoWrap)
+                    .with_padding(Padding{})
+                    .with_on_draw_fg([rowIcon, rowInk, rail](RectangleType rc) {
+                        if (rail) { hanabi::icons::draw_fg(rowIcon, "", rowInk, 13.0f)(rc); return; }
+                        hanabi::icons::draw_fg(rowIcon, "", rowInk, 12.0f, 0.0f, 11.0f)(rc);
                     })
-                    .with_text_overflow(TextOverflow::Ellipsis)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
-                    .with_corner_radius(3.0f)
-                    .with_debug_name((hosted ? std::string("sb_settings_nav_")
-                                             : std::string("settings_nav_")) +
-                                     info.slug);
+                    .with_corner_radius(6.0f)
+                    .with_debug_name((hosted ? std::string("sb_settings_nav_") : std::string("settings_nav_")) + info.slug);
             auto btn = button(ctx, mk(col.ent(), id++), cfg);
+            if (!rail)
+                div(ctx, mk(btn.ent(), 1), ComponentConfig{}
+                        .with_label(rowText)
+                        .with_size(ComponentSize{pixels(navW - 12.0f - 36.0f), pixels(kNavRowH)})
+                        .with_margin(Margin{.left = pixels(36)})
+                        .with_align_items(AlignItems::Center).with_transparent_bg()
+                        .with_custom_text_color(rowInk).with_font_size(theme::type::MD)
+                        .with_font_weight(isSelected ? theme::type::EMPHASIS : theme::type::REGULAR)
+                        .with_alignment(TextAlignment::Left)
+                        .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f)
+                        .with_ignore_pointer_events()
+                        .with_debug_name(std::string("settings_nav_label_") + info.slug));
             if (isFocused) focusAnchor_ = btn.ent().id;
-            if (isFocused || (isSelected && focus.zone != cat::Zone::Nav))
-                revealRow = btn.ent().id;
-            hanabi::a11y::set_name(
-                btn.ent(),
-                std::string(info.label) + (isSelected ? ", selected" : ""));
+            if (isFocused || (isSelected && focus.zone != cat::Zone::Nav)) revealRow = btn.ent().id;
+            hanabi::a11y::set_name(btn.ent(), std::string(info.label) + (isSelected ? ", selected" : ""));
             if (btn) {
                 select_pane(app, info.pane);
                 if (hosted) {
-                    if (std::getenv("HANABI_DUMP"))
-                        std::fprintf(stderr, "settings reopen: nav button %s (focus=%lld)\n",
-                                     info.slug, static_cast<long long>(ctx.focus_id));
-                    app.requestOpenTab =
-                        model::surface_tab_id(model::Surface::Settings);
+                    app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
                     app.requestOpenTabKeep = true;
                 }
             }
         }
-        if (hosted && bodyH > 0.0f && revealRow >= 0)
-            reveal_in(col.ent(), revealRow, bodyH);
+        if (bodyH > 0.0f && revealRow >= 0) reveal_in(col.ent(), revealRow, bodyH);
     }
 
     // Scroll `colEnt` so `rowId` is inside its `viewH`, using last frame's
@@ -954,9 +911,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(col.ent(), 1),
                 ComponentConfig{}
                     .with_label("No settings match \xe2\x80\x9c" + app.settingsQuery + "\xe2\x80\x9d")
-                    .with_size(ComponentSize{pixels(navW - kNavGutter),
-                                             pixels(kNavRowH)})
-                    .with_margin(Margin{.top = pixels(6), .left = pixels(4)})
+                    .with_size(ComponentSize{pixels(std::max(60.0f,navW-20.0f)), pixels(30)})
+                    .with_margin(Margin{.top = pixels(12), .left = pixels(10)})
                     .with_align_items(AlignItems::Center)
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
@@ -965,19 +921,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
                     .with_debug_name("settings_results_empty"));
-            div(ctx, mk(col.ent(), 2),
-                ComponentConfig{}
-                    .with_label("\xe2\x80\x9c" + app.settingsQuery + "\xe2\x80\x9d")
-                    .with_size(ComponentSize{pixels(navW - kNavGutter),
-                                             pixels(18)})
-                    .with_margin(Margin{.left = pixels(4)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_faint())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_roundness(0.0f)
-                    .with_debug_name("settings_results_echo"));
             return;
         }
 
@@ -986,7 +929,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             const bool isFocused = focus.zone == cat::Zone::Nav &&
                                    focus.index == static_cast<int>(i);
             auto cfg =
-                hanabi::surface::option_row(navW - kNavGutter, kResultRowH,
+                hanabi::surface::option_row(std::max(60.0f,navW-12.0f), kResultRowH,
                                             isFocused, 11)
                     .with_margin(Margin{.top = pixels(i == 0 ? 6 : 2),
                                         .left = pixels(4)})
@@ -1009,7 +952,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(res.ent(), 1),
                 ComponentConfig{}
                     .with_label(hit.title())
-                    .with_size(ComponentSize{pixels(navW - kNavGutter - 16.0f),
+                    .with_size(ComponentSize{pixels(std::max(40.0f,navW-28.0f)),
                                              pixels(17)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_primary())
@@ -1025,11 +968,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(std::string(cat::pane_info(hit.pane()).label) + "  \xc2\xb7  " +
                                 (hit.gap != nullptr ? cat::badge_label(hit.gap->badge)
                                                     : cat::origin_mark(hit.row->origin)))
-                    .with_size(ComponentSize{pixels(navW - kNavGutter - 16.0f),
+                    .with_size(ComponentSize{pixels(std::max(40.0f,navW-28.0f)),
                                              pixels(15)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_faint())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(theme::type::XS)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
@@ -1048,21 +991,19 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                             const std::vector<const cat::Row*>& rows,
                             float colW, float bodyH, const cat::Focus& focus,
                             bool searching) {
-        // A grouped form does not stretch: its content has a maximum width
-        // and sits centred in the pane (the reference's Form(.grouped),
-        // measured on its Appearance capture at a 1000-wide pane: cards 703
-        // wide, ~148 each side). Narrower panes use what they have.
-        constexpr float kFormMaxW = 704.0f;
-        const float avail = std::max(120.0f, colW - kPadH - kScrollbarW);
-        const float inner = std::min(avail, kFormMaxW);
-        const float sideGap = kPadH + std::max(0.0f, (avail - inner) * 0.5f);
+        // 20pt from each pane edge, capped and centred. The scrollbar
+        // sits inside the right 20 in the reference's captures.
+        const float inset = colW < 300.0f ? 12.0f : FormMetrics::paneInset;
+        const float avail = std::max(70.0f, colW - inset * 2.0f);
+        const float inner = std::min(avail, FormMetrics::formMaxW);
+        const float sideGap = inset + std::max(0.0f, (avail - inner) * 0.5f);
         auto col = div(ctx, mk(parent, 2),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(colW), pixels(bodyH)})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_overflow(Overflow::Scroll, Axis::Y)
-                .with_padding(Padding{.top = pixels(2),
+                .with_padding(Padding{.top = pixels(0),
                                       .left = pixels(sideGap),
                                       .bottom = pixels(kPaneFoot)})
                 .with_transparent_bg()
@@ -1096,15 +1037,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             render_notification_blocking(ctx, p, inner);
         render_origin_legend(ctx, p, pane, inner);
 
-        // One card per section, the section's title outside and above it.
-        // The reference's grouped form leaves its insets, card radius and
-        // row height to macOS, so these are Hanabi's explicit choices
-        // rather than numbers cited from source: 16 of card padding, a 12
-        // radius, 24 between groups. What source does state -- the heading
-        // above, the origin column, help as its own row -- is kept exact.
-        constexpr float kCardPad = 16.0f;
-        constexpr float kCardRadius = 12.0f;
-        constexpr float kSectionTitleH = 15.0f;
+        // One card per section, title outside and above it.
+        constexpr float kCardPad = FormMetrics::cardPad;
+        constexpr float kCardRadius = FormMetrics::cardRadius;
+        constexpr float kSectionTitleH = FormMetrics::sectionTitleH;
         active_col_w_ = inner - kCardPad * 2.0f;
         int cardId = 7;
         std::string openSection;
@@ -1121,11 +1057,12 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                             .with_size(ComponentSize{pixels(inner), pixels(kSectionTitleH)})
                             .with_transparent_bg()
                             .with_custom_text_color(theme::text_primary())
-                            .with_font_size(theme::type::MD)
+                            .with_font_size(form_section_px())
                             .with_font_weight(theme::type::EMPHASIS)
                             .with_alignment(TextAlignment::Left)
-                            .with_margin(Margin{.top = pixels(18), .bottom = pixels(6),
-                                                .left = pixels(4)})
+                            .with_margin(Margin{.top = pixels(FormMetrics::sectionTop),
+                                                .bottom = pixels(FormMetrics::sectionBottom),
+                                                .left = pixels(kCardPad)})
                             .with_debug_name("settings_section_" + slug(section)));
                     // A heading to a screen reader, as the reference's
                     // Section title is.
@@ -1137,19 +1074,16 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_size(ComponentSize{pixels(inner), children()})
                         .with_flex_direction(FlexDirection::Column)
                         .with_flex_wrap(FlexWrap::NoWrap)
-                        .with_padding(Padding{.top = pixels(6.0f),
-                                              .right = pixels(kCardPad),
-                                              .bottom = pixels(6.0f),
+                        .with_padding(Padding{.right = pixels(kCardPad),
                                               .left = pixels(kCardPad)})
-                        .with_margin(Margin{.bottom = pixels(6)})
-                        .with_custom_background(theme::panel_bg_2())
-                        .with_border(theme::border(), pixels(1.0f))
+                        .with_custom_background(card_color())
                         .with_corner_radius(kCardRadius)
                         .with_debug_name(section.empty()
                                              ? std::string("settings_card")
                                              : "settings_card_" + slug(section)));
                 cardEnt = &card.ent();
                 cardRowAt_ = 0;
+                formRuled_ = false;
             }
             const bool isFocused = !searching &&
                                    focus.zone == cat::Zone::Content &&
@@ -1241,15 +1175,14 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         if (origins.empty()) return;
         auto card = div(ctx, mk(parent, 5),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(inner), pixels(34)})
+                .with_size(ComponentSize{pixels(inner), pixels(36)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.right = pixels(16), .left = pixels(16)})
-                .with_margin(Margin{.top = pixels(10)})
-                .with_custom_background(theme::panel_bg_2())
-                .with_border(theme::border(), pixels(1.0f))
-                .with_corner_radius(12.0f)
+                .with_padding(Padding{.right = pixels(10), .left = pixels(10)})
+                .with_margin(Margin{.top = pixels(20)})
+                .with_custom_background(card_color())
+                .with_corner_radius(FormMetrics::cardRadius)
                 .with_debug_name("settings_origin_legend"));
         int k = 1;
         for (const cat::Origin o : origins) {
@@ -1290,10 +1223,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         if (gaps.empty()) return;
         div(ctx, mk(parent, 950),
             ComponentConfig{}
-                .with_label("NOT IN HANABI YET")
+                .with_label("Not yet")
                 .with_size(ComponentSize{pixels(inner), pixels(14)})
-                .with_margin(Margin{.top = pixels(20), .bottom = pixels(4),
-                                    .left = pixels(4)})
+                .with_margin(Margin{.top = pixels(30), .bottom = pixels(4),
+                                    .left = pixels(10)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
                 .with_font_size(theme::type::XS)
@@ -1309,10 +1242,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(inner), children()})
                     .with_flex_direction(FlexDirection::Column)
                     .with_flex_wrap(FlexWrap::NoWrap)
-                    .with_padding(Padding{.top = pixels(4), .left = pixels(4),
-                                          .bottom = pixels(4), .right = pixels(4)})
+                    .with_padding(Padding{.top = pixels(3), .left = pixels(10),
+                                          .bottom = pixels(3), .right = pixels(10)})
                     .with_custom_background(revealed ? theme::hover_bg()
-                                                     : theme::panel_bg())
+                                                     : theme::Color{0,0,0,0})
                     .with_corner_radius(6.0f)
                     .with_debug_name(std::string("settings_gap_") + g->id));
             if (revealed) focusAnchor_ = row.ent().id;
@@ -1320,7 +1253,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                    std::string(g->title) + ". " + g->detail);
             auto titleRow = div(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
-                    .with_size(ComponentSize{pixels(inner - 8.0f), pixels(16)})
+                    .with_size(ComponentSize{pixels(inner - 20.0f), pixels(15)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -1334,11 +1267,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(titleRow.ent(), 1),
                 ComponentConfig{}
                     .with_label(g->title)
-                    .with_size(ComponentSize{pixels(inner - 16.0f - badgeW), pixels(16)})
+                    .with_size(ComponentSize{pixels(std::max(40.0f,inner - 28.0f - badgeW)), pixels(15)})
                     .with_align_items(AlignItems::Center)
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::MD)
+                    .with_font_size(theme::type::XS)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
@@ -1347,15 +1280,15 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label(badge)
                     .with_size(ComponentSize{pixels(badgeW), pixels(16)})
-                    .with_custom_background(theme::panel_bg_2())
-                    .with_border(theme::border(), pixels(1.0f))
+                    .with_custom_background(card_color())
                     .with_custom_text_color(theme::text_secondary())
                     .with_font_size(theme::type::XS)
                     .with_alignment(TextAlignment::Center)
                     .with_corner_radius(8.0f)
                     .with_debug_name(std::string("settings_gap_badge_") + g->id));
             const float held = active_col_w_;
-            active_col_w_ = inner - 8.0f;
+            active_col_w_ = inner - 20.0f;
+            formRuled_ = false;
             help_line(ctx, row.ent(), 2, g->detail,
                       std::string("settings_gap_detail_") + g->id);
             active_col_w_ = held;
@@ -1369,8 +1302,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(parent, 9000 + cardRowAt_),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(content_w()), pixels(1)})
-                    .with_margin(Margin{.top = pixels(4), .bottom = pixels(4)})
-                    .with_custom_background(theme::border())
+                    .with_custom_background(theme::hairline_on(card_color()))
                     .with_roundness(0.0f)
                     .with_debug_name("settings_row_rule_" + std::to_string(cardRowAt_)));
         ++cardRowAt_;
@@ -1427,6 +1359,28 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             render_notify_kind_row(ctx, parent, 7, "Needs you first",
                                    "settings_needs_you_first", Settings::get().get_needs_you_first(),
                                    [](bool v) { Settings::get().set_needs_you_first(v); });
+        else if (id == "search_content")
+            render_notify_kind_row(ctx, parent, 31, "Search message content",
+                                   "settings_search_content", Settings::get().get_search_content(),
+                                   [](bool v) { Settings::get().set_search_content(v); });
+        else if (id == "search_subagents")
+            render_notify_kind_row(ctx, parent, 32, "Include sub-agents",
+                                   "settings_search_subagents", Settings::get().get_search_include_subagents(),
+                                   [](bool v) { Settings::get().set_search_include_subagents(v); });
+        else if (id == "search_archived")
+            render_notify_kind_row(ctx, parent, 33, "Archived chats in Cmd+K",
+                                   "settings_search_archived", Settings::get().get_search_include_archived(),
+                                   [](bool v) { Settings::get().set_search_include_archived(v); });
+        else if (id == "search_settings")
+            render_notify_kind_row(ctx, parent, 34, "Include settings",
+                                   "settings_search_settings", Settings::get().get_search_include_settings(),
+                                   [](bool v) { Settings::get().set_search_include_settings(v); });
+        else if (id == "search_live")
+            render_notify_kind_row(ctx, parent, 35, "Live results",
+                                   "settings_search_live", Settings::get().get_search_panel_live(),
+                                   [](bool v) { Settings::get().set_search_panel_live(v); });
+        else if (id == "hide_matching") render_hide_matching_row(ctx, parent, app);
+        else if (id == "search_index") render_search_index_row(ctx, parent, app);
         else if (id == "show_hidden")
             render_notify_kind_row(ctx, parent, 8, "Show hidden sessions",
                                    "settings_show_hidden", Settings::get().get_show_hidden_sessions(),
@@ -1614,16 +1568,98 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         rowOrigin_ = cat::Origin::Device;
     }
 
-    void render_global_rows(UIContext<InputAction>& ctx, Entity& parent,
+    // A section card for blocks the catalog doesn't draw row by row
+    // (Keyboard's chord lists). Same geometry as the catalog cards.
+    Entity& form_card(UIContext<InputAction>& ctx, Entity& parent, int id,
+                      const std::string& title) {
+        const float inner = content_w() + FormMetrics::cardPad * 2.0f;
+        if (!title.empty()) {
+            auto heading = div(ctx, mk(parent, id),
+                ComponentConfig{}
+                    .with_label(title)
+                    .with_size(ComponentSize{pixels(inner), pixels(FormMetrics::sectionTitleH)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(form_section_px())
+                    .with_font_weight(theme::type::EMPHASIS)
+                    .with_alignment(TextAlignment::Left)
+                    .with_margin(Margin{.top = pixels(FormMetrics::sectionTop),
+                                        .bottom = pixels(FormMetrics::sectionBottom),
+                                        .left = pixels(FormMetrics::cardPad)})
+                    .with_debug_name("settings_section_" + slug(title)));
+            hanabi::a11y::set_name(heading.ent(), title, hanabi::a11y::Role::Heading);
+        }
+        auto card = div(ctx, mk(parent, id + 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(inner), children()})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_padding(Padding{.right = pixels(FormMetrics::cardPad),
+                                      .left = pixels(FormMetrics::cardPad)})
+                .with_margin(Margin{.top = pixels(title.empty() ? 24.0f : 0.0f)})
+                .with_custom_background(card_color())
+                .with_corner_radius(FormMetrics::cardRadius)
+                .with_debug_name("settings_card_" + slug(title)));
+        formRuled_ = false;
+        return card.ent();
+    }
+
+    void form_rule(UIContext<InputAction>& ctx, Entity& parent, int id) {
+        if (!formRuled_) { formRuled_ = true; return; }
+        div(ctx, mk(parent, id),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), pixels(1)})
+                .with_custom_background(theme::hairline_on(card_color()))
+                .with_roundness(0.0f)
+                .with_debug_name("settings_form_rule_" + std::to_string(id)));
+    }
+
+    // The 38x24 switch as a standalone button, for rows that carry a
+    // recorder beside it.
+    bool switch_button(UIContext<InputAction>& ctx, Entity& parent, int id,
+                       bool on, const std::string& dbg, const std::string& name) {
+        const theme::Color trackC = on ? theme::accent_fill() : theme::switch_off_track();
+        auto btn = button(ctx, mk(parent, id),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(38), pixels(24)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::Color{0,0,0,0})
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_on_draw_fg([on, trackC](RectangleType rc) {
+                    const float u = hanabi::viewport::px(1.0f);
+                    afterhours::draw_rectangle_rounded(rc, 1.0f, 12, trackC);
+                    const float d = 20.0f * u;
+                    const float x = on ? rc.x + rc.width - d - 2*u : rc.x + 2*u;
+                    afterhours::draw_circle(static_cast<int>(x + d*0.5f),
+                        static_cast<int>(rc.y + rc.height*0.5f), d*0.5f,
+                        theme::Color{255,255,255,255});
+                })
+                .with_roundness(0.0f)
+                .with_debug_name(dbg));
+        hanabi::a11y::set_name(btn.ent(), name + (on ? ", on" : ", off"),
+                               hanabi::a11y::Role::Checkbox);
+        return static_cast<bool>(btn);
+    }
+
+    // A chord row's label column: what the recorder and switch leave.
+    float chord_label_w(float recorderW) const {
+        return std::max(50.0f, content_w() - recorderW - 38.0f - 24.0f);
+    }
+
+    void render_global_rows(UIContext<InputAction>& ctx, Entity& outer,
                             AppComponent& app) {
         int id = 860;
+        Entity& parent = form_card(ctx, outer, 850, "Global");
         for (const auto& item : hanabi::globals::kDefinitions) {
+            form_rule(ctx, parent, id + 400);
             const bool on = Settings::get().get_global_enabled(item.slot);
             const bool armed =
                 app.globalRecording == static_cast<int>(item.slot);
             auto row = div(ctx, mk(parent, id++),
                 ComponentConfig{}
-                    .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                    .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -1634,12 +1670,12 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
                     .with_label(std::string(item.title))
-                    .with_size(ComponentSize{pixels(content_w() - 190.0f),
+                    .with_size(ComponentSize{pixels(chord_label_w(110.0f)),
                                              pixels(22)})
                     .with_transparent_bg()
                     .with_custom_text_color(on ? theme::text_primary()
                                                : theme::text_faint())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(form_body_px())
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
@@ -1662,14 +1698,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_align_items(AlignItems::Center)
                     .with_padding(Padding{.left = pixels(6)})
                     .with_custom_background(armed ? theme::selected_bg()
-                                                  : theme::panel_bg_2())
+                                                  : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
                     .with_custom_hover_bg(
-                        theme::hover_over(theme::panel_bg_2()))
-                    .with_border(armed ? theme::accent() : theme::border(),
-                                 pixels(1.0f))
+                        theme::hover_over(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18)))
+                    .with_border(armed ? theme::accent() : theme::Color{0,0,0,0}, pixels(1.0f))
                     .with_custom_text_color(on ? theme::text_secondary()
                                                : theme::text_faint())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(form_body_px())
                     .with_corner_radius(hanabi::surface::kControlCorner)
                     .with_debug_name(std::string("settings_global_record_") +
                                      std::string(item.key)));
@@ -1685,55 +1720,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 ctx.set_focus(recorder.ent().id);
             }
 
-            auto toggle = button(ctx, mk(row.ent(), 3),
-                ComponentConfig{}
-                    .with_label(on ? "On" : "Off")
-                    .with_size(ComponentSize{pixels(58), pixels(26)})
-                    .with_custom_background(on ? theme::button_primary()
-                                               : theme::button_secondary())
-                    .with_custom_hover_bg(on ? theme::button_primary()
-                                             : theme::button_hover_on(theme::panel_bg_2()))
-                    .with_custom_text_color(on ? theme::on_accent()
-                                               : theme::text_primary())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
-                    .with_align_items(AlignItems::Center)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_corner_radius(hanabi::surface::kControlCorner)
-                    .with_debug_name(std::string("settings_global_switch_") +
-                                     std::string(item.key)));
-            hanabi::a11y::set_name(toggle.ent(),
-                                   std::string(item.title) + " shortcut " +
-                                       (on ? "on" : "off"));
+            const bool toggle = switch_button(ctx, row.ent(), 3, on, std::string("settings_global_switch_") +
+                                     std::string(item.key), std::string(item.title));
             if (toggle) {
                 Settings::get().set_global_enabled(item.slot, !on);
                 if (armed) app.globalRecording = -1;
                 apply_globals_or_revert(app, item.slot);
             }
 
-            const std::string note =
-                (!app.globalMessage.empty() && armed)
-                    ? app.globalMessage
-                    : (on ? std::string(item.help)
-                          : std::string("Off — these keys go back to every "
-                                        "other app."));
-            div(ctx, mk(parent, id++),
-                ComponentConfig{}
-                    .with_label(note)
-                    .with_size(ComponentSize{pixels(content_w()), pixels(16)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(
-                        (!app.globalMessage.empty() && armed)
-                            ? theme::tag_blocked_fg()
-                            : theme::text_faint())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_roundness(0.0f)
-                    .with_debug_name(std::string("settings_global_note_") +
-                                     std::string(item.key)));
+            if (!app.globalMessage.empty() && armed)
+                help_line(ctx, parent, id++, app.globalMessage,
+                          std::string("settings_global_note_") + std::string(item.key));
         }
         render_capture_hotkey_row(ctx, parent, app, id);
         if (app.globalRecording >= 0) capture_global(app);
@@ -1746,10 +1743,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         namespace sc = hanabi::screen_capture;
         const bool on = Settings::get().get_capture_hotkey_enabled();
+        form_rule(ctx, parent, id + 400);
         // Drawn like the global rows above it: label, the chord, the switch.
         auto row = div(ctx, mk(parent, id++),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -1759,10 +1757,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
                 .with_label("Screenshot to composer")
-                .with_size(ComponentSize{pixels(content_w() - 190.0f), pixels(22)})
+                .with_size(ComponentSize{pixels(chord_label_w(110.0f)), pixels(22)})
                 .with_transparent_bg()
                 .with_custom_text_color(on ? theme::text_primary() : theme::text_faint())
-                .with_font_size(theme::type::SM)
+                .with_font_size(form_body_px())
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
@@ -1773,47 +1771,19 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(sc::kChordLabel)
                 .with_size(ComponentSize{pixels(110), pixels(26)})
                 .with_margin(Margin{.right = pixels(8)})
-                .with_custom_background(theme::panel_bg_2())
-                .with_border(theme::border(), pixels(1.0f))
+                .with_custom_background(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
+                
                 .with_custom_text_color(on ? theme::text_secondary() : theme::text_faint())
-                .with_font_size(theme::type::SM)
+                .with_font_size(form_body_px())
                 .with_alignment(TextAlignment::Center)
                 .with_corner_radius(hanabi::surface::kControlCorner)
                 .with_debug_name("settings_capture_chord"));
-        auto toggle = button(ctx, mk(row.ent(), 3),
-            ComponentConfig{}
-                .with_label(on ? "On" : "Off")
-                .with_size(ComponentSize{pixels(58), pixels(26)})
-                .with_custom_background(on ? theme::button_primary() : theme::button_secondary())
-                .with_custom_hover_bg(on ? theme::button_primary() : theme::button_hover_on(theme::panel_bg_2()))
-                .with_custom_text_color(on ? theme::on_accent() : theme::text_primary())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Center)
-                .with_justify_content(JustifyContent::Center)
-                .with_align_items(AlignItems::Center)
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_corner_radius(hanabi::surface::kControlCorner)
-                .with_debug_name("settings_capture_switch"));
-        hanabi::a11y::set_name(toggle.ent(), std::string("Screenshot to composer shortcut ") + (on ? "on" : "off"));
+        const bool toggle = switch_button(ctx, row.ent(), 3, on, "settings_capture_switch", "Screenshot to composer");
         if (toggle) {
             Settings::get().set_capture_hotkey_enabled(!on);
             native_capture_hotkey_set(!on);
         }
-        div(ctx, mk(parent, id++),
-            ComponentConfig{}
-                .with_label(on ? "Photographs the window in front, from any app, into the composer. Held while the "
-                                 "app is in the background."
-                               : "Off \xe2\x80\x94 turn on to photograph the window in front into the composer, from "
-                                 "any app.")
-                .with_size(ComponentSize{pixels(content_w()), pixels(16)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_capture_note"));
+        help_line(ctx, parent, id++, "Captures the front window.", "settings_capture_note");
     }
 
     void capture_global(AppComponent& app) {
@@ -1905,23 +1875,27 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_shortcut_rows(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app) {
         capture_shortcut_recording(app);
-        help_line(ctx, parent, 19999,
-                  "Each switch turns one command's chord off without touching "
-                  "the command, and each recorder takes a new chord when you "
-                  "press it. Recording the keys a command ships with resets it.",
-                  "settings_shortcuts_explanation");
         int id = 20000;
+        bool explained = false;
         // Read off the menu and filed by purpose, so a new menu item lands
         // here, in the palette and in the cheat sheet in the same edit.
         // System conventions hide by selector; their chords stay reserved.
         for (const auto purpose : hanabi::menu_catalog::kPurposes) {
-        group_label(ctx, parent, id++, std::string(purpose),
-                    "settings_shortcut_group_" + slug(std::string(purpose)));
+        Entity& cardRef = form_card(ctx, parent, id, std::string(purpose));
+        id += 2;
+        Entity* cardPtr = &cardRef;
+        if (!explained) {
+            explained = true;
+            help_line(ctx, *cardPtr, id++, "Click a shortcut to change it.",
+                      "settings_shortcuts_explanation");
+        }
+        (void)cardPtr;
         for (const auto command : hanabi::menu_catalog::commands_for(purpose)) {
             const auto& item = hanabi::shortcuts::definition(command);
-            auto row = div(ctx, mk(parent, id++),
+            form_rule(ctx, cardRef, id + 4000);
+            auto row = div(ctx, mk(cardRef, id++),
                 ComponentConfig{}
-                    .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                    .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -1936,12 +1910,12 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
                     .with_label(std::string(item.title))
-                    .with_size(ComponentSize{pixels(content_w() - 190.0f),
+                    .with_size(ComponentSize{pixels(chord_label_w(110.0f)),
                                              pixels(22)})
                     .with_transparent_bg()
                     .with_custom_text_color(on ? theme::text_primary()
                                                : theme::text_faint())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(form_body_px())
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
@@ -1964,14 +1938,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_align_items(AlignItems::Center)
                     .with_padding(Padding{.left = pixels(6)})
                     .with_custom_background(armed ? theme::selected_bg()
-                                                  : theme::panel_bg_2())
+                                                  : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
                     .with_custom_hover_bg(
-                        theme::hover_over(theme::panel_bg_2()))
-                    .with_border(armed ? theme::accent() : theme::border(),
-                                 pixels(1.0f))
+                        theme::hover_over(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18)))
+                    .with_border(armed ? theme::accent() : theme::Color{0,0,0,0}, pixels(1.0f))
                     .with_custom_text_color(on ? theme::text_secondary()
                                                : theme::text_faint())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(form_body_px())
                     .with_corner_radius(hanabi::surface::kControlCorner)
                     .with_debug_name(std::string("settings_chord_record_") +
                                      std::string(item.key)));
@@ -1988,42 +1961,22 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 ctx.set_focus(recorder.ent().id);
             }
 
-            auto toggle = button(ctx, mk(row.ent(), 3),
-                ComponentConfig{}
-                    .with_label(on ? "On" : "Off")
-                    .with_size(ComponentSize{pixels(58), pixels(26)})
-                    .with_custom_background(on ? theme::button_primary()
-                                               : theme::button_secondary())
-                    .with_custom_hover_bg(on ? theme::button_primary()
-                                             : theme::button_hover_on(theme::panel_bg_2()))
-                    .with_custom_text_color(on ? theme::on_accent()
-                                               : theme::text_primary())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
-                    .with_align_items(AlignItems::Center)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_corner_radius(hanabi::surface::kControlCorner)
-                    .with_debug_name(std::string("settings_chord_switch_") +
-                                     std::string(item.key)));
-            hanabi::a11y::set_name(toggle.ent(),
-                                   std::string(item.title) + " shortcut " +
-                                       (on ? "on" : "off"));
+            const bool toggle = switch_button(ctx, row.ent(), 3, on, std::string("settings_chord_switch_") +
+                                     std::string(item.key), std::string(item.title));
             if (toggle) {
                 Settings::get().set_shortcut_enabled(item.command, !on);
                 if (armed) app.shortcutRecording = -1;
             }
 
             if (!app.shortcutMessage.empty() && armed) {
-                div(ctx, mk(parent, id++),
+                help_line(ctx, cardRef, id++, app.shortcutMessage, std::string("settings_chord_refusal_") + std::string(item.key)); if (false) div(ctx, mk(cardRef, id++),
                     ComponentConfig{}
                         .with_label(app.shortcutMessage)
                         .with_size(ComponentSize{pixels(content_w()),
                                                  pixels(16)})
                         .with_transparent_bg()
                         .with_custom_text_color(theme::tag_blocked_fg())
-                        .with_font_size(theme::type::SM)
+                        .with_font_size(form_body_px())
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_roundness(0.0f)
@@ -2031,7 +1984,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                             std::string("settings_chord_refusal_") +
                             std::string(item.key)));
             } else if (Settings::get().get_shortcut(item.command) != item.shortcut || !on) {
-                auto reset = button(ctx, mk(parent, id++),
+                auto reset = button(ctx, mk(cardRef, id++),
                     ComponentConfig{}
                         .with_label("Reset " + std::string(item.title) + " to " +
                                     hanabi::shortcuts::display(item.shortcut))
@@ -2039,7 +1992,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_transparent_bg()
                         .with_custom_hover_bg(theme::hover_bg())
                         .with_custom_text_color(theme::text_faint())
-                        .with_font_size(theme::type::SM)
+                        .with_font_size(form_body_px())
                         .with_alignment(TextAlignment::Left)
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_click_activation(ClickActivationMode::Press)
@@ -2120,22 +2073,22 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
-    void render_triage_rows(UIContext<InputAction>& ctx, Entity& parent,
+    void render_triage_rows(UIContext<InputAction>& ctx, Entity& outer,
                             AppComponent& app, float dt) {
         capture_triage_recording(app, dt);
         int id = 30000;
-        group_label(ctx, parent, id++, "Inbox triage", "settings_triage_group");
+        Entity& parent = form_card(ctx, outer, id, "Inbox triage");
+        id += 2;
         help_line(ctx, parent, id++,
-                  "Plain letters over the thread list. Every command ships off "
-                  "by itself; switch on the ones you want, and record one key "
-                  "or two for a sequence.",
+                  "Plain letters over the thread list. One key, or two for a sequence.",
                   "settings_triage_explanation");
         for (const auto& item : hanabi::triage::kDefinitions) {
             const bool on = Settings::get().get_triage_enabled(std::string(item.key));
             const bool armed = app.triageRecording == static_cast<int>(item.command);
+            form_rule(ctx, parent, id + 4000);
             auto row = div(ctx, mk(parent, id++),
                 ComponentConfig{}
-                    .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                    .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -2145,10 +2098,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
                     .with_label(std::string(item.label))
-                    .with_size(ComponentSize{pixels(content_w() - 220.0f), pixels(22)})
+                    .with_size(ComponentSize{pixels(chord_label_w(140.0f)), pixels(22)})
                     .with_transparent_bg()
                     .with_custom_text_color(on ? theme::text_primary() : theme::text_faint())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(form_body_px())
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
@@ -2163,11 +2116,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                       : on ? binding : "Off")
                     .with_size(ComponentSize{pixels(140), pixels(26)})
                     .with_margin(Margin{.right = pixels(8)})
-                    .with_custom_background(armed ? theme::selected_bg() : theme::panel_bg_2())
-                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_background(armed ? theme::selected_bg() : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
+                    .with_custom_hover_bg(theme::hover_over(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18)))
                     .with_border(armed ? theme::accent() : theme::border(), pixels(1.0f))
                     .with_custom_text_color(on ? theme::text_secondary() : theme::text_faint())
-                    .with_font_size(theme::type::SM)
+                    .with_font_size(form_body_px())
                     .with_alignment(TextAlignment::Center)
                     .with_corner_radius(hanabi::surface::kControlCorner)
                     .with_debug_name(std::string("settings_triage_record_") + std::string(item.key)));
@@ -2179,24 +2132,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 app.triageMessage.clear();
                 ctx.set_focus(recorder.ent().id);
             }
-            auto toggle = button(ctx, mk(row.ent(), 3),
-                ComponentConfig{}
-                    .with_label(on ? "On" : "Off")
-                    .with_size(ComponentSize{pixels(58), pixels(26)})
-                    .with_custom_background(on ? theme::button_primary() : theme::button_secondary())
-                    .with_custom_hover_bg(on ? theme::button_primary()
-                                             : theme::button_hover_on(theme::panel_bg_2()))
-                    .with_custom_text_color(on ? theme::on_accent() : theme::text_primary())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
-                    .with_align_items(AlignItems::Center)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_corner_radius(hanabi::surface::kControlCorner)
-                    .with_debug_name(std::string("settings_triage_switch_") + std::string(item.key)));
-            hanabi::a11y::set_name(toggle.ent(),
-                                   std::string(item.label) + " triage " + (on ? "on" : "off"));
+            const bool toggle = switch_button(ctx, row.ent(), 3, on, std::string("settings_triage_switch_") + std::string(item.key), std::string(item.label));
             if (toggle) {
                 Settings::get().set_triage_enabled(std::string(item.key), !on);
                 if (armed) app.triageRecording = -1;
@@ -2208,7 +2144,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_size(ComponentSize{pixels(content_w()), pixels(16)})
                         .with_transparent_bg()
                         .with_custom_text_color(theme::tag_blocked_fg())
-                        .with_font_size(theme::type::SM)
+                        .with_font_size(form_body_px())
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_roundness(0.0f)
@@ -2223,10 +2159,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         if (app.shortcutResetArmed && !clean) {
             div(ctx, mk(parent, 980),
                 ComponentConfig{}
-                    .with_label("Reset all keyboard shortcuts? Every command "
-                                "goes back to the keys it ships with, and any "
-                                "you switched off come back on. There is no "
-                                "undo.")
+                    .with_label("Reset all shortcuts? Defaults return, including switched-off commands. No undo.")
                     .with_size(ComponentSize{pixels(content_w()), pixels(32)})
                     .with_margin(Margin{.top = pixels(8)})
                     .with_transparent_bg()
@@ -2289,9 +2222,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         app.shortcutResetArmed = false;
         auto reset = button(ctx, mk(parent, 982),
             ComponentConfig{}
-                .with_label("Reset all to defaults")
-                .with_size(ComponentSize{pixels(content_w()), pixels(26)})
-                .with_margin(Margin{.top = pixels(10)})
+                .with_label("Reset all shortcuts")
+                .with_size(ComponentSize{pixels(170), pixels(24)})
+                .with_margin(Margin{.top = pixels(10), .bottom = pixels(10)})
                 .with_disabled(clean)
                 .with_custom_background(theme::panel_bg_2())
                 .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
@@ -2310,14 +2243,15 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             render_global_rows(ctx, parent, app);
             render_shortcut_rows(ctx, parent, app);
             render_triage_rows(ctx, parent, app, dt_);
-            render_shortcut_reset(ctx, parent, app);
-            render_shortcut_editor_row(ctx, parent, app);
+            Entity& foot = form_card(ctx, parent, 970, "");
+            render_shortcut_editor_row(ctx, foot, app);
+            form_rule(ctx, foot, 975);
+            render_shortcut_reset(ctx, foot, app);
             div(ctx, mk(parent, 940),
                 ComponentConfig{}
-                    .with_label("Standard editing and navigation chords are "
-                                "the system's and cannot be rebound here.")
-                    .with_size(ComponentSize{pixels(content_w()), pixels(34)})
-                    .with_margin(Margin{.top = pixels(10)})
+                    .with_label("Standard Mac shortcuts aren't here.")
+                    .with_size(ComponentSize{pixels(content_w()), pixels(20)})
+                    .with_margin(Margin{.top = pixels(12), .left = pixels(10)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_faint())
                     .with_font_size(theme::type::SM)
@@ -2347,63 +2281,68 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_size(form_section_px())
                 .with_font_weight(theme::type::EMPHASIS)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name(dbg));
     }
 
-    // A help paragraph under a row, in the secondary colour, wrapped by
-    // measured words to the card's column (the reference's caption Text
-    // under a control). One div per line so the layout knows the height.
-    void help_line(UIContext<InputAction>& ctx, Entity& parent, int id,
-                   const std::string& text, const std::string& dbg) {
-        const float px = theme::type::MD;
-        const float w = content_w();
-        std::vector<std::string> lines;
-        std::string cur, word;
-        auto flush_word = [&]() {
-            if (word.empty()) return;
-            std::string trial = cur.empty() ? word : cur + " " + word;
-            if (!cur.empty() && theme::text_px(trial.c_str(), px) > w) {
-                lines.push_back(cur);
-                cur = word;
-            } else {
-                cur = trial;
+    static std::vector<std::string> wrap_form_text(const std::string& text,
+                                                   float px, float w) {
+        std::vector<std::string> lines; std::string cur, word;
+        const auto push_word = [&](std::string piece) {
+            while (theme::text_px(piece.c_str(), px) > w && piece.size() > 1) {
+                size_t cut = piece.size() - 1;
+                while (cut > 1 && theme::text_px(piece.substr(0, cut).c_str(), px) > w) --cut;
+                if (!cur.empty()) { lines.push_back(cur); cur.clear(); }
+                lines.push_back(piece.substr(0, cut)); piece = piece.substr(cut);
             }
-            word.clear();
+            std::string trial = cur.empty() ? piece : cur + " " + piece;
+            if (!cur.empty() && theme::text_px(trial.c_str(), px) > w) {
+                lines.push_back(cur); cur = piece;
+            } else cur = trial;
         };
         for (char c : text) {
-            if (c == ' ') flush_word();
-            else word.push_back(c);
+            if (c == ' ' || c == '\n') {
+                if (!word.empty()) push_word(word);
+                word.clear();
+                if (c == '\n' && !cur.empty()) { lines.push_back(cur); cur.clear(); }
+            } else word.push_back(c);
         }
-        flush_word();
+        if (!word.empty()) push_word(word);
         if (!cur.empty()) lines.push_back(cur);
-        constexpr float kHelpLineH = 17.0f;
-        auto block = div(ctx, mk(parent, id),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(w),
-                                         pixels(kHelpLineH * static_cast<float>(lines.size()))})
-                .with_flex_direction(FlexDirection::Column)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_margin(Margin{.top = pixels(4), .bottom = pixels(6)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name(dbg));
+        return lines;
+    }
+
+    // Help as its own form row: a separator, then 12pt muted at a
+    // 15pt line. Wrapping leaves 12pt because measured text clips
+    // its last glyph in an exact box.
+    void help_line(UIContext<InputAction>& ctx, Entity& parent, int id,
+                   const std::string& text, const std::string& dbg) {
+        if (text.empty()) return;
+        const float px = theme::type::MD; const float w = content_w();
+        const auto lines = wrap_form_text(text, px, w - 12.0f);
+        const bool ruled = formRuled_; formRuled_ = true;
+        const float h = std::max(36.0f, FormMetrics::helpLineH * static_cast<float>(lines.size()) + 20.0f);
+        auto block = div(ctx, mk(parent, id), ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(h + (ruled ? 1.0f : 0.0f))})
+                .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg().with_roundness(0.0f).with_debug_name(dbg));
         int k = 0;
+        if (ruled) div(ctx, mk(block.ent(), 900), ComponentConfig{}
+                    .with_size(ComponentSize{pixels(w), pixels(1)})
+                    .with_custom_background(theme::hairline_on(card_color()))
+                    .with_roundness(0.0f).with_debug_name(dbg + "_rule"));
         for (const std::string& ln : lines) {
             ++k;
-            div(ctx, mk(block.ent(), k),
-                ComponentConfig{}
+            div(ctx, mk(block.ent(), k), ComponentConfig{}
                     .with_label(ln)
-                    .with_size(ComponentSize{pixels(w), pixels(kHelpLineH)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(px)
-                    .with_alignment(TextAlignment::Left)
-                    .with_roundness(0.0f)
-                    .with_debug_name(dbg + "_" + std::to_string(k)));
+                    .with_size(ComponentSize{pixels(w), pixels(FormMetrics::helpLineH)})
+                    .with_margin(Margin{.top = pixels(k == 1 ? (h - FormMetrics::helpLineH * static_cast<float>(lines.size())) * 0.5f : 0.0f)})
+                    .with_transparent_bg().with_custom_text_color(theme::text_secondary())
+                    .with_font_size(px).with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f).with_debug_name(dbg + "_" + std::to_string(k)));
         }
     }
 
@@ -2412,65 +2351,52 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         row_name_with(ctx, parent, id, text, std::string(), dbg);
     }
 
-    // One settings row: the origin mark in its fixed 14 column, 8 of air,
-    // the title at 12, and room kept on the right for the switch that
-    // follows. Hanabi used to draw a small grey name with the origin spelled
-    // out opposite it, then the control on a second line -- twice the height
-    // of the reference's row, and the mark a reader scans for was a sentence
-    // at the far edge. The help sentence stays its own row underneath.
     void row_name_with(UIContext<InputAction>& ctx, Entity& parent, int id,
                        const std::string& text, const std::string& suffix,
                        const std::string& dbg) {
-        constexpr float kRowLineH = 30.0f;
-        auto line = div(ctx, mk(parent, id),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kRowLineH)})
-                .with_margin(Margin{.top = pixels(2), .bottom = pixels(2)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_custom_background(revealRow_ ? theme::hover_bg()
-                                                   : theme::panel_bg_2())
-                .with_corner_radius(6.0f)
-                .with_debug_name(dbg + "_line"));
-        const cat::Origin origin = rowOrigin_;
-        auto mark = div(ctx, mk(line.ent(), 1),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(14), pixels(14)})
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_on_draw_fg([origin](RectangleType rc) {
-                    draw_origin_mark(rc, origin);
-                })
-                .with_debug_name(dbg + "_origin"));
-        hanabi::a11y::set_name(mark.ent(), cat::origin_mark(origin));
-        const bool revealed = revealRow_ && !text.empty();
+        formRuled_ = true;
         std::string shown = rowTitle_.empty() ? text : rowTitle_;
         shown += suffix;
-        div(ctx, mk(line.ent(), 2),
-            ComponentConfig{}
-                .with_label(shown)
-                .with_size(ComponentSize{
-                    pixels(std::clamp(
-                        std::ceil(theme::text_px(shown.c_str(), theme::type::MD)) + 12.0f,
-                        60.0f, std::max(60.0f, content_w() - 22.0f - 48.0f))),
-                    pixels(kRowLineH)})
-                .with_margin(Margin{.left = pixels(8)})
+        const float px = form_body_px();
+        const float labelAvail = std::max(60.0f, content_w() - 22.0f - 54.0f);
+        const auto lines = wrap_form_text(shown, px, labelAvail - 12.0f);
+        const float rowH = lines.size() <= 1 ? FormMetrics::rowH
+                               : 16.0f * static_cast<float>(lines.size()) + 16.0f;
+        pendingRowH_ = rowH;
+        auto line = div(ctx, mk(parent, id), ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), pixels(rowH)})
+                .with_flex_direction(FlexDirection::Row).with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::MD)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
+                .with_custom_background(revealRow_ ? theme::hover_bg() : card_color())
+                .with_corner_radius(6.0f).with_debug_name(dbg + "_line"));
+        const cat::Origin origin = rowOrigin_;
+        auto mark = div(ctx, mk(line.ent(), 1), ComponentConfig{}
+                .with_size(ComponentSize{pixels(14), pixels(14)})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_on_draw_fg([origin](RectangleType rc) { draw_origin_mark(rc, origin); })
+                .with_debug_name(dbg + "_origin"));
+        hanabi::a11y::set_name(mark.ent(), cat::origin_mark(origin));
+        float labelW = 0.0f;
+        for (const auto& ln : lines) labelW = std::max(labelW, std::ceil(theme::text_px(ln.c_str(), px)));
+        labelW = std::clamp(labelW + 12.0f, 40.0f, labelAvail);
+        auto words = div(ctx, mk(line.ent(), 2), ComponentConfig{}
+                .with_size(ComponentSize{pixels(labelW), pixels(rowH)})
+                .with_margin(Margin{.left = pixels(8)})
+                .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
+                .with_justify_content(JustifyContent::Center)
+                .with_transparent_bg().with_roundness(0.0f)
                 .with_debug_name(dbg + "_name"));
-        (void)revealed;
-        pendingRowLine_ = &line.ent();
-        rowLine_ = &line.ent();
-        pendingRowParent_ = &parent;
-        pendingTitleEnd_ =
-            22.0f + std::clamp(std::ceil(theme::text_px(shown.c_str(), theme::type::MD)) + 12.0f,
-                               60.0f, std::max(60.0f, content_w() - 22.0f - 48.0f));
+        hanabi::a11y::set_name(words.ent(), shown);
+        int k = 0;
+        for (const auto& ln : lines) { ++k;
+            div(ctx, mk(words.ent(), k), ComponentConfig{}
+                    .with_label(ln).with_size(ComponentSize{pixels(labelW), pixels(16)})
+                    .with_align_items(AlignItems::Center).with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary()).with_font_size(px)
+                    .with_alignment(TextAlignment::Left).with_roundness(0.0f)
+                    .with_debug_name(dbg + "_name_" + std::to_string(k))); }
+        pendingRowLine_ = &line.ent(); rowLine_ = &line.ent();
+        pendingRowParent_ = &parent; pendingTitleEnd_ = 22.0f + labelW;
     }
 
     void anchor_control(Entity& control) {
@@ -2496,59 +2422,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         return (std::max(0, selectedIdx) + 1) % n;
     }
 
-    void render_theme_row(UIContext<InputAction>& ctx, Entity& parent,
-                          AppComponent& app) {
-        // Appearance group -> Theme. NOTE: client-local only (not an API
-        // setting) — the web PUT /api/user/preferences has no theme field.
-        row_name(ctx, parent, 2, "Theme", "settings_theme_label");
-
-        auto row = div(ctx, mk(parent, 3),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("settings_theme_row"));
-        anchor_control(row.ent());
-
-        // Full-width segmented control (V8: hug both edges, don't float centered).
-        // afterhours has no flex-grow (gap #18) so size each segment from the
-        // real content width (content_w() = kPanelW − both pads), minus the
-        // inter-segment gaps, split N ways. No trailing margin so the group
-        // spans exactly left-inset → right-inset.
-        constexpr float kSegGap = 6.0f;
-        const float content = content_w();
-        const float segW = (content - kSegGap * 2.0f) / 3.0f;
-        theme_choice(ctx, row.ent(), 1, "Light", "light", app, segW, true);
-        theme_choice(ctx, row.ent(), 2, "Dark", "dark", app, segW, true);
-        theme_choice(ctx, row.ent(), 3, "System", "system", app, segW, false);
-
-        static const char* kThemeValues[3] = {"light", "dark", "system"};
-        int cur = 0;
-        for (int i = 0; i < 3; ++i)
-            if (app.themeChoice == kThemeValues[i]) cur = i;
-        if (const int stepped = activated_index(cur, 3); stepped >= 0)
-            apply_theme(app, kThemeValues[stepped]);
-    }
-
-    // Appearance group -> Rotate theme. Off / 15m / 30m / 1h, sharing the theme
-    // row's gutter math. Rotation is what the picker above could not do: leave
-    // the sheet and the palette keeps moving on its own.
-    // The row NAME carries which palette is up right now. Rotation moves the
-    // theme while the sheet is open, and the picker above says which one only
-    // in colour — which is not something a person glancing at the sheet can
-    // read off, nor anything a test can assert.
-    // The reference's Reading width section: Comfortable / Wide / Full width,
-    // with the help line under it. The transcript and the composer both
-    // centre on the chosen column (main_pane_system::read_column).
-    // Appearance -> Station layout (kt-4m8b, the reference 834d2fafb283):
-    // Classic keeps the single tab strip; Station adds the workspace bar and
-    // the session-chip row above the tabs and remaps Cmd+1-9 to workspaces
-    // (Alt+Cmd+1-9 keeps selecting tabs). This is the real switch point:
-    // LayoutSystem grows tabStripHeight from this flag, TabBarSystem draws
-    // the two rows only when it is on.
     void render_station_layout_row(UIContext<InputAction>& ctx, Entity& parent,
                                    AppComponent& app) {
         (void)app;
@@ -2619,119 +2492,35 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                  AppComponent& app) {
         (void)app;
         const int secs = Settings::get().get_theme_rotate_secs();
-        std::string name = "Rotate theme";
-        std::string suffix;
-        if (secs > 0) {
-            suffix += "   \xc2\xb7   showing ";
-            suffix += (theme::mode() == theme::Mode::Light) ? "Light" : "Dark";
-        }
-        row_name_with(ctx, parent, 150, name, suffix,
-                      "settings_theme_rotate_label");
-
-        auto row = div(ctx, mk(parent, 151),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("settings_theme_rotate_row"));
-        anchor_control(row.ent());
-
-        constexpr float kSegGap = 6.0f;
-        const float segW = (content_w() - kSegGap * 3.0f) / 4.0f;
-        rotate_choice(ctx, row.ent(), 1, "Off", "off", 0, segW, true);
-        rotate_choice(ctx, row.ent(), 2, "15m", "15m", 15 * 60, segW, true);
-        rotate_choice(ctx, row.ent(), 3, "30m", "30m", 30 * 60, segW, true);
-        rotate_choice(ctx, row.ent(), 4, "1h", "1h", 60 * 60, segW, false);
-
-        static const int kRotateSecs[4] = {0, 15 * 60, 30 * 60, 60 * 60};
-        int curIdx = 0;
-        for (int i = 0; i < 4; ++i)
-            if (kRotateSecs[i] == secs) curIdx = i;
-        if (const int stepped = activated_index(curIdx, 4); stepped >= 0) {
-            Settings::get().set_theme_rotate_secs(kRotateSecs[stepped]);
-            theme_rotation::restart();
-        }
-    }
-
-    // One segmented rotation-interval button. "Off" is the 0 case, so an
-    // interval and an enabled flag can never contradict each other.
-    void rotate_choice(UIContext<InputAction>& ctx, Entity& parent, int id,
-                       const std::string& label, const std::string& dbg,
-                       int secs, float segW, bool trailingGap) {
-        const int current = Settings::get().get_theme_rotate_secs();
-        // Any interval the sheet cannot express (a test's two seconds) still has
-        // to light SOMETHING other than Off, or the sheet would claim rotation
-        // is off while the theme is visibly moving.
-        const bool selected = secs == 0 ? current <= 0
-                              : current == secs ||
-                                    (current > 0 && current < 15 * 60 &&
-                                     secs == 15 * 60);
-        auto btn = button(ctx, mk(parent, id),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
-                .with_margin(Margin{.right = pixels(trailingGap ? 6.0f : 0.0f)})
-                .with_custom_background(selected ? theme::button_primary()
-                                                 : theme::button_secondary())
-                .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::button_hover_on(theme::panel_bg_2()))
-                .with_custom_text_color(selected ? theme::on_accent()
-                                                 : theme::text_primary())
-                .with_font_size(theme::type::MD)
-                .with_alignment(TextAlignment::Center)
-                .with_justify_content(JustifyContent::Center)
-                .with_align_items(AlignItems::Center)
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
-                .with_debug_name("settings_theme_rotate_" + dbg));
-        if (btn) {
-            Settings::get().set_theme_rotate_secs(secs);
-            // A fresh interval starts now, not part-way through the old one.
-            theme_rotation::restart();
-        }
+        row_name(ctx, parent, 150, "Rotate app theme", "settings_theme_rotate_label");
+        static const int kSecs[4] = {0, 15 * 60, 30 * 60, 60 * 60};
+        int cur = secs <= 0 ? 0 : secs < 15 * 60 ? 1 : 0;
+        for (int i = 0; i < 4; ++i) if (kSecs[i] == secs) cur = i;
+        real_segmented(ctx, parent, 151, {"Off", "15m", "30m", "1h"}, cur,
+                       "settings_theme_rotate",
+                       [](int i) {
+                           Settings::get().set_theme_rotate_secs(kSecs[i]);
+                           theme_rotation::restart();
+                       },
+                       {"off", "15m", "30m", "1h"});
     }
 
     void render_font_row(UIContext<InputAction>& ctx, Entity& parent,
                          AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 6, "App font", "settings_font_label");
-
-        auto row = div(ctx, mk(parent, 7),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("settings_font_row"));
-        anchor_control(row.ent());
-
+        row_name(ctx, parent, 6, "Font", "settings_font_label");
         const auto& options = hanabi::fonts::families();
-        constexpr float kSegGap = 6.0f;
-        const float segW = (content_w() - kSegGap *
-            static_cast<float>(options.size() > 0 ? options.size() - 1 : 0)) /
-            static_cast<float>(std::max<std::size_t>(options.size(), 1));
-        for (std::size_t i = 0; i < options.size(); ++i) {
-            const auto& option = options[i];
-            font_choice_btn(ctx, row.ent(), static_cast<int>(i) + 1,
-                            option.label, option.key, segW,
-                            i + 1 < options.size());
-        }
-
-        const std::string activeFamily = hanabi::fonts::effective_family(
+        std::vector<std::string> labels, keys;
+        const std::string active = hanabi::fonts::effective_family(
             Settings::get().get_font_choice());
-        int curFont = 0;
-        for (std::size_t i = 0; i < options.size(); ++i)
-            if (options[i].key == activeFamily) curFont = static_cast<int>(i);
-        if (const int stepped =
-                activated_index(curFont, static_cast<int>(options.size()));
-            stepped >= 0)
-            pick_font(options[static_cast<std::size_t>(stepped)].key);
+        int cur = 0;
+        for (size_t i = 0; i < options.size(); ++i) {
+            labels.push_back(options[i].label);
+            keys.push_back(options[i].key);
+            if (options[i].key == active) cur = static_cast<int>(i);
+        }
+        real_segmented(ctx, parent, 7, labels, cur, "settings_font",
+                       [keys](int i) { pick_font(keys[static_cast<size_t>(i)]); }, keys);
     }
 
     static std::size_t available_font_weight_count() {
@@ -2746,52 +2535,24 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_font_weight_row(UIContext<InputAction>& ctx, Entity& parent,
                                 AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 8, "Emphasis", "settings_font_weight_label");
-
-        auto row = div(ctx, mk(parent, 9),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("settings_font_weight_row"));
-        anchor_control(row.ent());
-
+        row_name(ctx, parent, 8, "Weight", "settings_font_weight_label");
         const std::string family = hanabi::fonts::effective_family(
             Settings::get().get_font_choice());
-        const std::size_t availableCount = available_font_weight_count();
-        constexpr float kSegGap = 6.0f;
-        const float segW = (content_w() - kSegGap *
-            static_cast<float>(availableCount > 0 ? availableCount - 1 : 0)) /
-            static_cast<float>(std::max<std::size_t>(availableCount, 1));
-        std::size_t shown = 0;
-        for (const auto& option : hanabi::fonts::weights()) {
-            if (!hanabi::fonts::weight_available(family, option.key)) continue;
-            const std::size_t index = shown++;
-            font_weight_btn(ctx, row.ent(), static_cast<int>(index) + 1,
-                            option.label, option.key, segW,
-                            index + 1 < availableCount);
+        const std::string active = hanabi::fonts::effective_weight(
+            family, Settings::get().get_font_weight());
+        std::vector<std::string> labels, keys;
+        int cur = 0;
+        for (const auto& o : hanabi::fonts::weights()) {
+            if (!hanabi::fonts::weight_available(family, o.key)) continue;
+            if (o.key == active) cur = static_cast<int>(keys.size());
+            labels.push_back(o.label);
+            keys.push_back(o.key);
         }
-
-        std::vector<std::string> weightKeys;
-        for (const auto& option : hanabi::fonts::weights())
-            if (hanabi::fonts::weight_available(family, option.key))
-                weightKeys.push_back(option.key);
-        const std::string activeWeight =
-            hanabi::fonts::effective_weight(family,
-                                            Settings::get().get_font_weight());
-        int curWeight = 0;
-        for (std::size_t i = 0; i < weightKeys.size(); ++i)
-            if (weightKeys[i] == activeWeight) curWeight = static_cast<int>(i);
-        if (const int stepped =
-                activated_index(curWeight, static_cast<int>(weightKeys.size()));
-            stepped >= 0) {
-            Settings::get().set_font_weight(
-                weightKeys[static_cast<std::size_t>(stepped)]);
-            queue_font_apply();
-        }
+        real_segmented(ctx, parent, 9, labels, cur, "settings_font_weight",
+                       [keys](int i) {
+                           Settings::get().set_font_weight(keys[static_cast<size_t>(i)]);
+                           queue_font_apply();
+                       }, keys);
     }
 
     static void pick_font(const std::string& value) {
@@ -2799,67 +2560,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         settings.set_font_choice(value);
         if (!hanabi::fonts::weight_available(value, settings.get_font_weight()))
             settings.set_font_weight("regular");
-        queue_font_apply();
-    }
-
-    void font_choice_btn(UIContext<InputAction>& ctx, Entity& parent, int id,
-                         const std::string& label, const std::string& value,
-                         float segW, bool trailingGap) {
-        const bool selected =
-            hanabi::fonts::effective_family(Settings::get().get_font_choice()) ==
-            value;
-        auto btn = button(ctx, mk(parent, id),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
-                .with_margin(Margin{.right = pixels(trailingGap ? 6.0f : 0.0f)})
-                .with_custom_background(selected ? theme::button_primary()
-                                                 : theme::button_secondary())
-                .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::button_hover_on(theme::panel_bg_2()))
-                .with_custom_text_color(selected ? theme::on_accent()
-                                                 : theme::text_primary())
-                .with_font_size(theme::type::MD)
-                .with_alignment(TextAlignment::Center)
-                .with_justify_content(JustifyContent::Center)
-                .with_align_items(AlignItems::Center)
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
-                .with_debug_name("settings_font_" + value));
-        if (!btn) return;
-        pick_font(value);
-    }
-
-    void font_weight_btn(UIContext<InputAction>& ctx, Entity& parent, int id,
-                         const std::string& label, const std::string& value,
-                         float segW, bool trailingGap) {
-        const std::string family = hanabi::fonts::effective_family(
-            Settings::get().get_font_choice());
-        const bool selected = hanabi::fonts::effective_weight(
-                                  family, Settings::get().get_font_weight()) ==
-                              value;
-        auto btn = button(ctx, mk(parent, id),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
-                .with_margin(Margin{.right = pixels(trailingGap ? 6.0f : 0.0f)})
-                .with_custom_background(selected ? theme::button_primary()
-                                                 : theme::button_secondary())
-                .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::button_hover_on(theme::panel_bg_2()))
-                .with_custom_text_color(selected ? theme::on_accent()
-                                                 : theme::text_primary())
-                .with_font_size(theme::type::MD)
-                .with_alignment(TextAlignment::Center)
-                .with_justify_content(JustifyContent::Center)
-                .with_align_items(AlignItems::Center)
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
-                .with_debug_name("settings_font_weight_" + value));
-        if (!btn) return;
-        Settings::get().set_font_weight(value);
         queue_font_apply();
     }
 
@@ -2952,7 +2652,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         auto clear = button(ctx, mk(row.ent(), 2),
             ComponentConfig{}
                 .with_label("Clear")
-                .with_size(ComponentSize{pixels(104), pixels(28)})
+                .with_size(ComponentSize{pixels(76), pixels(24)})
                 .with_custom_background(theme::button_secondary())
                 .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
                 .with_custom_text_color(theme::text_primary())
@@ -2962,7 +2662,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
+                .with_corner_radius(6.0f)
                 .with_debug_name("settings_cache_clear"));
         if (clear || rowActivate_) {
             app.clear_transcript_cache();
@@ -3039,7 +2739,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         auto choose = button(ctx, mk(buttons.ent(), 1),
             ComponentConfig{}
                 .with_label("Choose\xe2\x80\xa6")
-                .with_size(ComponentSize{pixels(84), pixels(28)})
+                .with_size(ComponentSize{pixels(84), pixels(24)})
                 .with_margin(Margin{.right = pixels(8)})
                 .with_custom_background(theme::button_secondary())
                 .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
@@ -3050,7 +2750,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
+                .with_corner_radius(6.0f)
                 .with_debug_name("settings_export_choose"));
         if (choose) {
             std::string picked;
@@ -3063,7 +2763,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         auto exp = button(ctx, mk(buttons.ent(), 2),
             ComponentConfig{}
                 .with_label("Export all")
-                .with_size(ComponentSize{pixels(104), pixels(28)})
+                .with_size(ComponentSize{pixels(76), pixels(24)})
                 .with_custom_background(theme::button_secondary())
                 .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
                 .with_custom_text_color(theme::text_primary())
@@ -3073,7 +2773,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
+                .with_corner_radius(6.0f)
                 .with_debug_name("settings_export_btn"));
         if (exp || rowActivate_)
             s_exported = api::disk_cache::export_all_markdown(dest);
@@ -3110,7 +2810,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
+                .with_corner_radius(6.0f)
                 .with_debug_name(dbg));
         out = static_cast<bool>(btn);
     }
@@ -3354,70 +3054,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_cache_limit_row(UIContext<InputAction>& ctx, Entity& parent,
                                 AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 40, "Cache limit", "settings_cache_limit_label");
-
-        auto row = div(ctx, mk(parent, 41),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kLimitRowH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("settings_cache_limit_row"));
-        anchor_control(row.ent());
-
-        div(ctx, mk(parent, 42),
-            ComponentConfig{}
-                .with_label("The cap covers cached conversations. Your "
-                            "settings, exports and logs are not counted and "
-                            "are never trimmed.")
-                .with_size(ComponentSize{pixels(content_w()), pixels(15)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::SM)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_cache_scope"));
+        row_name(ctx, parent, 40, "Maximum on disk", "settings_cache_limit_label");
         const std::uint64_t current = Settings::get().get_cache_cap_bytes();
-        // Full-width 4-segment control (V8: hug both edges). Size from the real
-        // content width (content_w()) minus 3 inter-segment gaps; no trailing
-        // margin so the group spans exactly left-inset → right-inset.
-        constexpr float kSegGap = 4.0f;
-        const float segW = (content_w() - kSegGap * 3.0f) / 4.0f;
-        int idx = 1;
-        for (int i = 0; i < 4; ++i) {
-            const auto& opt = kCapOptions[i];
-            const bool selected = (opt.bytes == current);
-            const bool last = (i == 3);
-            auto btn = button(ctx, mk(row.ent(), idx++),
-                ComponentConfig{}
-                    .with_label(opt.label)
-                    .with_size(ComponentSize{pixels(segW), pixels(30)})
-                    .with_margin(Margin{.right = pixels(last ? 0.0f : kSegGap)})
-                    .with_custom_background(selected ? theme::button_primary()
-                                                     : theme::button_secondary())
-                    .with_custom_hover_bg(selected ? theme::button_primary()
-                                                   : theme::button_hover_on(theme::panel_bg_2()))
-                    .with_custom_text_color(selected ? theme::on_accent()
-                                                     : theme::text_primary())
-                    .with_font_size(theme::type::MD)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
-                    .with_align_items(AlignItems::Center)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_roundness(0.35f)
-                    .with_debug_name(std::string("settings_cache_limit_") +
-                                     std::to_string(i)));
-            if (btn) apply_cache_cap(opt.bytes);
-        }
-        int curCap = 1;
-        for (int i = 0; i < 4; ++i)
-            if (kCapOptions[i].bytes == current) curCap = i;
-        if (const int stepped = activated_index(curCap, 4); stepped >= 0)
-            apply_cache_cap(kCapOptions[stepped].bytes);
+        int cur = 1;
+        for (int i = 0; i < 4; ++i) if (kCapOptions[i].bytes == current) cur = i;
+        real_segmented(ctx, parent, 41,
+                       {kCapOptions[0].label, kCapOptions[1].label,
+                        kCapOptions[2].label, kCapOptions[3].label},
+                       cur, "settings_cache_limit",
+                       [](int i) { apply_cache_cap(kCapOptions[i].bytes); });
+        help_line(ctx, parent, 42, "Cached conversations only.",
+                  "settings_cache_scope");
     }
 
     static void apply_cache_cap(std::uint64_t bytes) {
@@ -3434,208 +3081,129 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     template <typename Fn>
     void real_segmented(UIContext<InputAction>& ctx, Entity& parent,
                         int baseId, const std::vector<std::string>& labels,
-                        int selectedIdx, const std::string& dbg, Fn onPick) {
-        constexpr float kSegPadX = 12.0f;
-        constexpr float kSegH = hanabi::control::kComfortableHitTarget;
-        constexpr float kGroupPad = 2.0f;
+                        int selectedIdx, const std::string& dbg, Fn onPick,
+                        const std::vector<std::string>& suffixes = {}) {
+        // A real track: black 22% at radius 6, accent 35% selection,
+        // 11pt medium, 24pt hits, wrapping instead of overflowing.
+        constexpr float kSegH = 24.0f;
+        const float px = theme::type::DESIGN_BUTTON;
         const int n = static_cast<int>(labels.size());
-        float groupW = kGroupPad * 2.0f;
         std::vector<float> widths;
-        widths.reserve(static_cast<size_t>(n));
-        for (const std::string& l : labels) {
-            const float w = std::ceil(theme::text_px(l.c_str(), theme::type::SM)) +
-                            kSegPadX * 2.0f;
-            widths.push_back(w);
-            groupW += w;
-        }
-        // A picker sits beside its title when it fits there, the way a
-        // grouped form draws one. A group too wide for the line keeps its
-        // own, rather than squeezing the title into an ellipsis.
-        const bool beside = pendingRowLine_ != nullptr &&
-                            pendingRowParent_ == &parent &&
-                            pendingTitleEnd_ + 16.0f + groupW <= content_w();
-        Entity& host = beside ? *pendingRowLine_ : parent;
-        auto rowCfg =
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(beside ? groupW : content_w()),
-                                         pixels(kThemeRowH)})
-                .with_margin(Margin{.left = pixels(
-                    beside ? content_w() - pendingTitleEnd_ - groupW : 0.0f)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_justify_content(JustifyContent::FlexEnd)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name(dbg + "_row");
-        pendingRowLine_ = nullptr;
-        auto row = div(ctx, mk(host, beside ? 3 : baseId), rowCfg);
-        anchor_control(row.ent());
-        // The whole group is one hit-target-tall control; segments inside.
-        auto group = div(ctx, mk(row.ent(), 90),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(groupW), pixels(kSegH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_padding(Padding{.right = pixels(kGroupPad), .left = pixels(kGroupPad)})
-                .with_custom_background(theme::panel_bg_2())
-                .with_corner_radius(7.0f)
-                .with_debug_name(dbg + "_group"));
+        for (const std::string& l : labels)
+            widths.push_back(std::min(content_w() - 4.0f,
+                std::ceil(theme::text_px(l.c_str(), px, afterhours::colors::FontWeight::Medium)) + 16.0f));
+        std::vector<std::vector<int>> lines; std::vector<float> lineW;
         for (int i = 0; i < n; ++i) {
-            const bool sel = (i == selectedIdx);
-            auto btn = button(ctx, mk(group.ent(), i + 1),
-                ComponentConfig{}
-                    .with_label(labels[static_cast<size_t>(i)])
-                    .with_size(ComponentSize{pixels(widths[static_cast<size_t>(i)]),
-                                             pixels(kSegH)})
-                    .with_custom_background(sel ? theme::button_primary()
-                                                : theme::panel_bg_2())
-                    .with_custom_hover_bg(sel ? theme::button_primary() : theme::button_hover_on(theme::panel_bg_2()))
-                    .with_custom_text_color(sel ? theme::on_accent()
-                                                : theme::text_primary())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
+            if (lines.empty() || lineW.back() + widths[static_cast<size_t>(i)] > content_w() - 4.0f) {
+                lines.push_back({}); lineW.push_back(4.0f);
+            }
+            lines.back().push_back(i); lineW.back() += widths[static_cast<size_t>(i)];
+        }
+        const float groupW = lineW.empty() ? 0.0f : lineW[0];
+        const bool beside = lines.size() == 1 && pendingRowLine_ != nullptr &&
+                            pendingRowParent_ == &parent &&
+                            pendingTitleEnd_ + FormMetrics::controlGap + groupW <= content_w();
+        Entity& host = beside ? *pendingRowLine_ : parent;
+        const float stackedH = static_cast<float>(lines.size()) * kSegH +
+            static_cast<float>(lines.empty() ? 0 : lines.size() - 1) * 6.0f + 12.0f;
+        auto row = div(ctx, mk(host, beside ? 3 : baseId), ComponentConfig{}
+                .with_size(ComponentSize{pixels(beside ? groupW : content_w()),
+                                         pixels(beside ? pendingRowH_ : stackedH)})
+                .with_margin(Margin{.left = pixels(beside ? content_w() - pendingTitleEnd_ - groupW : 0.0f)})
+                .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
+                .with_justify_content(JustifyContent::Center)
+                .with_transparent_bg().with_roundness(0.0f).with_debug_name(dbg + "_row"));
+        pendingRowLine_ = nullptr; anchor_control(row.ent());
+        const theme::Color track = theme::over_opacity(theme::Color{0,0,0,255}, card_color(),
+                                                       theme::opacity::kSegmentTrackBlack);
+        for (size_t li = 0; li < lines.size(); ++li) {
+            auto lineRow = div(ctx, mk(row.ent(), 80 + static_cast<int>(li)), ComponentConfig{}
+                    .with_size(ComponentSize{pixels(beside ? groupW : content_w()), pixels(kSegH)})
+                    .with_margin(Margin{.top = pixels(li ? 6.0f : 0.0f)})
+                    .with_flex_direction(FlexDirection::Row).with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
+                    .with_justify_content(beside ? JustifyContent::FlexStart : JustifyContent::FlexEnd)
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name(dbg + "_line_" + std::to_string(li)));
+            auto group = div(ctx, mk(lineRow.ent(), 90), ComponentConfig{}
+                    .with_size(ComponentSize{pixels(lineW[li]), pixels(kSegH)})
+                    .with_flex_direction(FlexDirection::Row).with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_padding(Padding{.right = pixels(2), .left = pixels(2)})
+                    .with_transparent_bg()
+                    .with_on_draw_bg([track](RectangleType rc) {
+                        const float u = hanabi::viewport::px(1.0f);
+                        afterhours::draw_rectangle_rounded(
+                            RectangleType{rc.x, rc.y + u, rc.width, rc.height - 2*u}, 6.0f/11.0f, 8, track);
+                    })
+                    .with_debug_name(dbg + (li ? "_group_" + std::to_string(li) : "_group")));
+            for (int i : lines[li]) {
+                const bool sel = i == selectedIdx;
+                const theme::Color fill = theme::segment_selected_on(track);
+                auto cfg = ComponentConfig{}
+                    .with_label(labels[static_cast<size_t>(i)])
+                    .with_size(ComponentSize{pixels(widths[static_cast<size_t>(i)]), pixels(kSegH)})
+                    .with_transparent_bg().with_custom_hover_bg(theme::Color{0,0,0,0})
+                    .with_custom_text_color(theme::text_primary()).with_font_size(px)
+                    .with_font_weight(afterhours::colors::FontWeight::Medium)
+                    .with_alignment(TextAlignment::Center)
+                    .with_justify_content(JustifyContent::Center).with_align_items(AlignItems::Center)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
-                    .with_corner_radius(5.0f)
-                    .with_debug_name(dbg + "_" + std::to_string(i)));
-            if (btn) onPick(i);
+                    .with_text_overflow(TextOverflow::Ellipsis).with_corner_radius(5.0f)
+                    .with_debug_name(dbg + "_" + (suffixes.size() == labels.size() ? suffixes[static_cast<size_t>(i)] : std::to_string(i)));
+                if (sel) cfg.with_on_draw_bg([fill](RectangleType rc) {
+                        const float u = hanabi::viewport::px(1.0f);
+                        afterhours::draw_rectangle_rounded(
+                            RectangleType{rc.x, rc.y + 2*u, rc.width, rc.height - 4*u}, 0.5f, 8, fill);
+                    });
+                if (button(ctx, mk(group.ent(), i + 1), cfg)) onPick(i);
+            }
         }
         const int stepped = activated_index(selectedIdx, n);
         if (stepped >= 0) onPick(stepped);
     }
 
-    // ── Behavior group ─────────────────────────────────────────────────────
-    // Yap level / verbosity (0 = No yapping, 1 = A little, 2 = Full). WIRED:
-    // reads Settings::get_yap_level(), writes on click (auto-persists locally +
-    // marks the sync-dirty flag so the loader pushes it to the backend). Maps
-    // onto the web preferences yapLevel field.
-    // A BOOLEAN is a switch, not a pair of buttons. The reference draws every
-    // on/off setting as a switch at the right of its row (captured at
-    // bffecaf6); hanabi drew "Off" / "On" as a two-button segmented control
-    // filling the row's right half, which reads as a choice between two named
-    // options rather than a thing that is on or off. This is the library's
-    // own toggle_switch -- ONE control: a click anywhere on the track or
-    // knob toggles, keyboard activation toggles, and it carries one checked
-    // state -- sized to the row's right edge. Its debug name is `dbg` (the
-    // row is `dbg_row`); the old `_0` / `_1` halves are gone, because two
-    // targets that set false and true independently are a segmented control
-    // painted as a switch.
+    // 38x24, 20pt white knob. The library toggle hardcodes 52x28.
     template <typename Fn>
     void real_switch(UIContext<InputAction>& ctx, Entity& parent, int baseId,
                      bool on, const std::string& dbg, Fn onSet) {
-        // Beside its title when the title line is still waiting for it, the
-        // way a grouped form draws a toggle; on its own line otherwise.
         Entity& host = pendingRowLine_ != nullptr && pendingRowParent_ == &parent
-                           ? *pendingRowLine_
-                           : parent;
+                           ? *pendingRowLine_ : parent;
         const bool beside = &host != &parent;
         pendingRowLine_ = nullptr;
-        auto row = div(ctx, mk(host, beside ? 3 : baseId),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(beside ? 52.0f : content_w()),
-                                         pixels(kThemeRowH)})
-                .with_margin(Margin{.left = pixels(
-                    beside ? content_w() - pendingTitleEnd_ - 52.0f : 0.0f)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_justify_content(JustifyContent::FlexEnd)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name(dbg + "_row"));
-        // No anchor_control on the ROW: that would give a listener-less
-        // wrapper a no-op click, a "control" that says nothing and does
-        // nothing. The TRACK is the pressable, so the track is the focus
-        // anchor (set once it exists, below).
-        // The SETTING is the truth; the widget only draws it. toggle_switch
-        // seeds its HasToggleSwitchState from `value` once, on creation, and
-        // after that treats `value` as an OUTPUT -- so a change that did not
-        // come from a track press (Space/Enter through activated_index, a
-        // settings reload, reset to defaults) would leave the widget's state
-        // stale: the knob on the wrong side, and the next click flipping the
-        // stale state to the CURRENT value, which reads as a dead click.
-        // Resync BEFORE the call: HandleClicks has already set the track's
-        // `down` for this frame, and toggle_switch reads it inside the call,
-        // so a press cannot be erased by this -- it flips FROM the setting's
-        // value, which is what a switch does. (After the call would undo the
-        // press before `res` is acted on.) animation_progress goes with it
-        // so the knob does not slide in from a stale side on a reload.
-        // afterhours_gaps.md #H2 records the library shape this works around.
-        auto ep = mk(row.ent(), 1);
-        {
-            auto [sw, ignored] = afterhours::ui::imm::deref(ep);
-            (void)ignored;
-            if (sw.has<afterhours::ui::HasToggleSwitchState>()) {
-                auto& st = sw.get<afterhours::ui::HasToggleSwitchState>();
-                if (st.on != on) {
-                    st.on = on;
-                    st.animation_progress = on ? 1.0f : 0.0f;
-                }
-            }
-        }
-        bool value = on;
-        auto res = afterhours::ui::imm::toggle_switch(
-            ctx, ep, value,
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(52.0f), pixels(28.0f)})
+        auto row = div(ctx, mk(host, beside ? 3 : baseId), ComponentConfig{}
+                .with_size(ComponentSize{pixels(beside ? 38.0f : content_w()),
+                                         pixels(beside ? pendingRowH_ : 36.0f)})
+                .with_margin(Margin{.left = pixels(beside ? std::max(0.0f, content_w() - pendingTitleEnd_ - 38.0f) : 0.0f)})
+                .with_flex_direction(FlexDirection::Row).with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center).with_justify_content(JustifyContent::FlexEnd)
+                .with_transparent_bg().with_roundness(0.0f).with_debug_name(dbg + "_row"));
+        auto wrap = div(ctx, mk(row.ent(), 1), ComponentConfig{}
+                .with_size(ComponentSize{pixels(38), pixels(24)})
+                .with_transparent_bg().with_roundness(0.0f).with_debug_name(dbg));
+        const theme::Color trackC = on ? theme::accent_fill() : theme::switch_off_track();
+        auto track = button(ctx, mk(wrap.ent(), 1), ComponentConfig{}
+                .with_label(" ").with_size(ComponentSize{pixels(38), pixels(24)})
+                .with_transparent_bg().with_custom_hover_bg(theme::Color{0,0,0,0})
                 .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_debug_name(dbg));
-        // The accessible name, role and state go on the TRACK -- the child
-        // that carries the click listener -- not on the wrapper row the
-        // library hands back: the screen-reader press path refuses an
-        // entity with no listener, so naming the wrapper made "On"/"Off"
-        // announce and do nothing. Checkbox is the role a two-state control
-        // has; the name carries the state until the bridge grows a checked
-        // attribute.
-        if (res.ent().has<afterhours::ui::UIComponent>()) {
-            for (afterhours::EntityID cid :
-                 res.ent().get<afterhours::ui::UIComponent>().children) {
-                auto child = afterhours::EntityHelper::getEntityForID(cid);
-                if (child.valid() &&
-                    child->has<afterhours::ui::HasClickListener>()) {
-                    hanabi::a11y::set_name(child.asE(),
-                                           rowTitle_ + (value ? ", on" : ", off"),
-                                           hanabi::a11y::Role::Checkbox);
-                    if (rowFocused_) focusAnchor_ = cid;
-                    // The library derives its own grey and always paints a
-                    // white knob. Recolour the track and knob from the
-                    // tokens: off is the corrected muted track, whose knob
-                    // is black in the dark default.
-                    if (child->has<afterhours::HasColor>())
-                        child->get<afterhours::HasColor>().set(
-                            value ? theme::accent_fill()
-                                  : theme::switch_off_track());
-                    if (child->has<afterhours::ui::UIComponent>())
-                        for (afterhours::EntityID kid :
-                             child->get<afterhours::ui::UIComponent>().children) {
-                            auto knob = afterhours::EntityHelper::getEntityForID(kid);
-                            if (knob.valid() && knob->has<afterhours::HasColor>())
-                                knob->get<afterhours::HasColor>().set(
-                                    value ? theme::on_accent()
-                                          : theme::switch_off_knob());
-                        }
-                    // Named per setting, so a script (and a person reading
-                    // a focus dump) can tell one switch's track from
-                    // another's: every track the library makes is
-                    // "toggle_track".
-                    if (child->has<afterhours::ui::UIComponentDebug>())
-                        child->get<afterhours::ui::UIComponentDebug>().set(
-                            dbg + "_track");
-                    break;
-                }
-            }
-        }
-        if (res) onSet(value);
-        // Space / Enter on the focused row, the way every other settings
-        // control activates from the keyboard. Exactly one of the two paths
-        // fires in a frame: a press reports through `res`, a key through
-        // `stepped`, and the resync above brings the widget along next frame.
+                .with_click_activation(ClickActivationMode::Press)
+                .with_on_draw_fg([on, trackC](RectangleType rc) {
+                    const float u = hanabi::viewport::px(1.0f);
+                    afterhours::draw_rectangle_rounded(rc, 1.0f, 12, trackC);
+                    const float d = 20.0f * u;
+                    const float x = on ? rc.x + rc.width - d - 2*u : rc.x + 2*u;
+                    afterhours::draw_circle(static_cast<int>(x + d*0.5f),
+                        static_cast<int>(rc.y + rc.height*0.5f), d*0.5f,
+                        theme::Color{255,255,255,255});
+                })
+                .with_roundness(0.0f).with_debug_name(dbg + "_track"));
+        hanabi::a11y::set_name(track.ent(), rowTitle_ + (on ? ", on" : ", off"),
+                               hanabi::a11y::Role::Checkbox);
+        if (rowFocused_) focusAnchor_ = track.ent().id;
+        if (track) onSet(!on);
         const int stepped = activated_index(on ? 1 : 0, 2);
-        if (stepped >= 0 && !res) onSet(stepped == 1);
+        if (stepped >= 0 && !track) onSet(stepped == 1);
     }
 
     void render_yap_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -4104,57 +3672,138 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("settings_template_note"));
     }
 
+    // A picker: the chosen value at the trailing edge with a chevron,
+    // checkmark rows under it while it's open. Nine models as nine
+    // full-width pills was a wall; this is the grouped form's control.
     template <typename Fn>
     void radio_list(UIContext<InputAction>& ctx, Entity& parent, int baseId,
                     const std::vector<std::string>& labels, int selectedIdx,
                     const std::string& dbg, Fn onPick) {
         const int n = static_cast<int>(labels.size());
-        auto col = div(ctx, mk(parent, baseId),
+        if (n == 0) return;
+        const int cur = std::clamp(selectedIdx, 0, n - 1);
+        const std::string value = labels[static_cast<size_t>(cur)];
+        const float px = theme::type::MD;
+        const float w = std::min(280.0f, std::max(90.0f,
+            std::ceil(theme::text_px(value.c_str(), px)) + 42.0f));
+        const bool beside = pendingRowLine_ != nullptr && pendingRowParent_ == &parent &&
+                            pendingTitleEnd_ + FormMetrics::controlGap + w <= content_w();
+        Entity& host = beside ? *pendingRowLine_ : parent;
+        auto row = div(ctx, mk(host, beside ? 3 : baseId),
             ComponentConfig{}
-                .with_size(ComponentSize{
-                    pixels(content_w()),
-                    pixels((kSegBtnH + kRadioGap) * static_cast<float>(n))})
-                .with_flex_direction(FlexDirection::Column)
+                .with_size(ComponentSize{pixels(beside ? w : content_w()),
+                                         pixels(beside ? pendingRowH_ : 36.0f)})
+                .with_margin(Margin{.left = pixels(beside ? content_w() - pendingTitleEnd_ - w : 0.0f)})
+                .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::FlexEnd)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_debug_name(dbg + "_list"));
-        anchor_control(col.ent());
-        for (int i = 0; i < n; ++i) {
-            const bool sel = (i == selectedIdx);
-            auto btn = button(ctx, mk(col.ent(), i + 1),
+                .with_debug_name(dbg + "_picker_row"));
+        pendingRowLine_ = nullptr;
+        const bool open = openPicker_ == dbg;
+        auto btn = button(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(std::min(w, content_w())), pixels(26)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{})
+                .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.08))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_on_draw_fg([](RectangleType rc) {
+                    const float u = hanabi::viewport::px(1.0f);
+                    const float cx = rc.x + rc.width - 14.0f * u;
+                    const float cy = rc.y + rc.height * 0.5f;
+                    const theme::Color c = theme::text_secondary();
+                    afterhours::draw_line_ex(afterhours::vec2{cx - 4*u, cy - 2*u},
+                                             afterhours::vec2{cx, cy + 2*u}, 1.4f*u, c);
+                    afterhours::draw_line_ex(afterhours::vec2{cx, cy + 2*u},
+                                             afterhours::vec2{cx + 4*u, cy - 2*u}, 1.4f*u, c);
+                })
+                .with_corner_radius(6.0f)
+                .with_debug_name(dbg + "_picker"));
+        div(ctx, mk(btn.ent(), 1),
+            ComponentConfig{}
+                .with_label(value)
+                .with_size(ComponentSize{pixels(std::max(40.0f, std::min(w, content_w()) - 30.0f)), pixels(26)})
+                .with_margin(Margin{.left = pixels(10)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(px)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_ignore_pointer_events()
+                .with_debug_name(dbg + "_value"));
+        anchor_control(btn.ent());
+        hanabi::a11y::set_name(btn.ent(), rowTitle_ + ", " + value);
+        if (btn) openPicker_ = open ? std::string() : dbg;
+        if (open && !btn) {
+            auto col = div(ctx, mk(parent, baseId + 500),
                 ComponentConfig{}
-                    .with_label(labels[static_cast<size_t>(i)])
                     .with_size(ComponentSize{pixels(content_w()),
-                                             pixels(kSegBtnH)})
-                    .with_margin(Margin{.bottom = pixels(kRadioGap)})
-                    .with_padding(Padding{.left = pixels(10)})
-                    .with_custom_background(sel ? theme::button_primary()
-                                                : theme::button_secondary())
-                    .with_custom_hover_bg(sel ? theme::button_primary()
-                                              : theme::button_hover_on(theme::panel_bg_2()))
-                    .with_custom_text_color(sel ? theme::on_accent()
-                                                : theme::text_primary())
-                    .with_font_size(theme::type::MD)
-                    .with_alignment(TextAlignment::Left)
-                    .with_align_items(AlignItems::Center)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_roundness(0.35f)
-                    .with_debug_name(dbg + "_" + std::to_string(i)));
-            if (btn) onPick(i);
+                                             pixels(36.0f * static_cast<float>(n) + 8.0f)})
+                    .with_flex_direction(FlexDirection::Column)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_padding(Padding{.top = pixels(4), .bottom = pixels(4)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name(dbg + "_list"));
+            for (int i = 0; i < n; ++i) {
+                const bool sel = i == cur;
+                auto item = button(ctx, mk(col.ent(), i + 1),
+                    ComponentConfig{}
+                        .with_label(" ")
+                        .with_size(ComponentSize{pixels(content_w()), pixels(36)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_align_items(AlignItems::Center)
+                        .with_padding(Padding{})
+                        .with_custom_background(sel ? theme::over_opacity(theme::text_primary(), card_color(), 0.07)
+                                                    : card_color())
+                        .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_on_draw_fg([sel](RectangleType rc) {
+                            if (!sel) return;
+                            const float u = hanabi::viewport::px(1.0f);
+                            const float x = rc.x + 26.0f * u;
+                            const float cy = rc.y + rc.height * 0.5f;
+                            const theme::Color c = theme::accent();
+                            afterhours::draw_line_ex(afterhours::vec2{x - 5*u, cy},
+                                                     afterhours::vec2{x - 1.5f*u, cy + 4*u}, 1.8f*u, c);
+                            afterhours::draw_line_ex(afterhours::vec2{x - 1.5f*u, cy + 4*u},
+                                                     afterhours::vec2{x + 6*u, cy - 5*u}, 1.8f*u, c);
+                        })
+                        .with_corner_radius(6.0f)
+                        .with_debug_name(dbg + "_" + std::to_string(i)));
+                div(ctx, mk(item.ent(), 1),
+                    ComponentConfig{}
+                        .with_label(labels[static_cast<size_t>(i)])
+                        .with_size(ComponentSize{pixels(std::max(40.0f, content_w() - 48.0f)), pixels(36)})
+                        .with_margin(Margin{.left = pixels(42)})
+                        .with_align_items(AlignItems::Center)
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_primary())
+                        .with_font_size(px)
+                        .with_alignment(TextAlignment::Left)
+                        .with_text_overflow(TextOverflow::Ellipsis)
+                        .with_roundness(0.0f)
+                        .with_ignore_pointer_events()
+                        .with_debug_name(dbg + "_label_" + std::to_string(i)));
+                if (item) { openPicker_.clear(); onPick(i); }
+            }
         }
-        const int stepped = activated_index(selectedIdx, n);
+        const int stepped = activated_index(cur, n);
         if (stepped >= 0) onPick(stepped);
     }
 
-    static constexpr float kRadioGap = 4.0f;
-
-    // Timestamps on transcript rows: Off / On. Local to this machine, so it
-    // persists without going near the sync-dirty flag.
-    // The order inside every sidebar section. Oldest first needs creation
-    // times the catalog does not carry; choosing it starts the walk that
-    // learns them (loader_system), and rows not reached yet sit last.
     void render_sort_order_row(UIContext<InputAction>& ctx, Entity& parent,
                                AppComponent& app) {
         (void)app;
@@ -4312,21 +3961,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_shortcut_editor_row(UIContext<InputAction>& ctx, Entity& parent,
                                     AppComponent& app) {
-        row_name(ctx, parent, 140, "Keyboard shortcuts",
-                 "settings_shortcuts_label");
-        auto open = button(
-            ctx, mk(parent, 141),
-            ComponentConfig{}
-                .with_label("Customize shortcuts...")
-                .with_size(ComponentSize{pixels(content_w()), pixels(kSegBtnH)})
-                .with_custom_background(theme::panel_bg_2())
-                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
-                .with_border(theme::border(), pixels(1.0f))
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::SM)
-                .with_corner_radius(hanabi::surface::kControlCorner)
-                .with_debug_name("settings_open_shortcuts"));
-        if (open) {
+        row_name(ctx, parent, 140, "All shortcuts", "settings_shortcuts_label");
+        if (action_button(ctx, parent, 141, "Show\xe2\x80\xa6",
+                          "settings_open_shortcuts")) {
             app.requestCloseActiveTab = true;
             app.showSettings = false;
             app.showShortcuts = true;
@@ -4345,11 +3982,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         row_name(ctx, parent, 142, "Finished sub-agents",
                  "settings_subagents_label");
         const bool on = Settings::get().get_show_finished_subagents();
-        real_segmented(ctx, parent, 143, {"Hide", "Show"}, on ? 1 : 0,
-                       "settings_subagents",
-                       [](int i) {
-                           Settings::get().set_show_finished_subagents(i == 1);
-                       });
+        real_switch(ctx, parent, 143, on, "settings_subagents",
+                    [](bool v) { Settings::get().set_show_finished_subagents(v); });
     }
 
     // Date dividers: the day row above the first message of a new calendar
@@ -4372,11 +4006,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         row_name(ctx, parent, 146, "Reasoning", "settings_reasoning_label");
         const bool on = Settings::get().get_show_reasoning();
-        real_segmented(ctx, parent, 147, {"Hidden", "Shown"}, on ? 1 : 0,
-                       "settings_reasoning",
-                       [](int i) {
-                           Settings::get().set_show_reasoning(i == 1);
-                       });
+        real_switch(ctx, parent, 147, on, "settings_reasoning",
+                    [](bool v) { Settings::get().set_show_reasoning(v); });
     }
 
     // Long messages: fold a very long one behind a "Show more" button, or
@@ -4386,11 +4017,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         row_name(ctx, parent, 148, "Long messages", "settings_foldlong_label");
         const bool on = Settings::get().get_fold_long_messages();
-        real_segmented(ctx, parent, 149, {"Full", "Fold"}, on ? 1 : 0,
-                       "settings_foldlong",
-                       [](int i) {
-                           Settings::get().set_fold_long_messages(i == 1);
-                       });
+        real_switch(ctx, parent, 149, on, "settings_foldlong",
+                    [](bool v) { Settings::get().set_fold_long_messages(v); });
     }
 
     // ── Notifications group ────────────────────────────────────────────────
@@ -4405,12 +4033,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                              : std::string("   \xc2\xb7   notifications are off"),
                       "settings_notif_label");
         const bool on = Settings::get().get_notification_sound();
-        real_segmented(ctx, parent, 131, {"Off", "Ping"}, on ? 1 : 0,
-                       "settings_notif",
-                       [master](int i) {
-                           if (!master) return;
-                           Settings::get().set_notification_sound(i == 1);
-                       });
+        real_switch(ctx, parent, 131, on, "settings_notif",
+                    [master](bool v) {
+                        if (master) Settings::get().set_notification_sound(v);
+                    });
     }
 
     // Quiet hours: a window when nothing may fire. Presets rather than a time
@@ -4480,10 +4106,15 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void real_stepper(UIContext<InputAction>& ctx, Entity& parent, int baseId,
                       const std::string& readout, bool canDown, bool canUp,
                       const std::string& dbg, Fn onStep) {
-        pendingRowLine_ = nullptr;
-        auto row = div(ctx, mk(parent, baseId),
+        const float readW0 = std::ceil(theme::text_px(readout.c_str(), theme::type::MD)) + 16.0f;
+        const float groupW0 = 28.0f * 2 + readW0 + 4.0f;
+        const bool beside = pendingRowLine_ != nullptr && pendingRowParent_ == &parent &&
+                            pendingTitleEnd_ + FormMetrics::controlGap + groupW0 <= content_w();
+        Entity& host = beside ? *pendingRowLine_ : parent;
+        auto row = div(ctx, mk(host, beside ? 3 : baseId),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
+                .with_size(ComponentSize{pixels(beside ? groupW0 : content_w()), pixels(beside ? pendingRowH_ : 36.0f)})
+                .with_margin(Margin{.left = pixels(beside ? content_w() - pendingTitleEnd_ - groupW0 : 0.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
@@ -4491,11 +4122,12 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_debug_name(dbg + "_row"));
+        pendingRowLine_ = nullptr;
         anchor_control(row.ent());
-        constexpr float kBtnW = hanabi::control::kComfortableHitTarget;
-        constexpr float kH = hanabi::control::kComfortableHitTarget;
+        constexpr float kBtnW = 28.0f;
+        constexpr float kH = 24.0f;
         constexpr float kGroupPad = 2.0f;
-        const float readW = std::ceil(theme::text_px(readout.c_str(), theme::type::SM)) + 16.0f;
+        const float readW = readW0;
         auto group = div(ctx, mk(row.ent(), 90),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(kBtnW * 2.0f + readW + kGroupPad * 2.0f), pixels(kH)})
@@ -4503,7 +4135,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.right = pixels(kGroupPad), .left = pixels(kGroupPad)})
-                .with_custom_background(theme::panel_bg_2())
+                .with_custom_background(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), theme::opacity::kSegmentTrackBlack))
                 .with_corner_radius(7.0f)
                 .with_debug_name(dbg + "_group"));
         const auto step_button = [&](int id, const char* glyph, bool enabled, const std::string& name) {
@@ -4511,8 +4143,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label(glyph)
                     .with_size(ComponentSize{pixels(kBtnW), pixels(kH)})
-                    .with_custom_background(theme::panel_bg_2())
-                    .with_custom_hover_bg(enabled ? theme::button_hover_on(theme::panel_bg_2()) : theme::panel_bg_2())
+                    .with_custom_background(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), theme::opacity::kSegmentTrackBlack))
+                    .with_custom_hover_bg(enabled ? theme::button_hover_on(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), theme::opacity::kSegmentTrackBlack)) : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), theme::opacity::kSegmentTrackBlack))
                     .with_custom_text_color(enabled ? theme::text_primary() : theme::text_faint())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Center)
@@ -4601,32 +4233,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     }
 
-    void theme_choice(UIContext<InputAction>& ctx, Entity& parent, int id,
-                      const std::string& label, const std::string& value,
-                      AppComponent& app, float segW = 102.0f,
-                      bool trailingGap = true) {
-        bool selected = (app.themeChoice == value);
-        auto btn = button(ctx, mk(parent, id),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
-                .with_margin(Margin{.right = pixels(trailingGap ? 6.0f : 0.0f)})
-                .with_custom_background(selected ? theme::button_primary()
-                                                 : theme::button_secondary())
-                .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::button_hover_on(theme::panel_bg_2()))
-                .with_custom_text_color(selected ? theme::on_accent()
-                                                 : theme::text_primary())
-                .with_font_size(theme::type::MD)
-                .with_alignment(TextAlignment::Center)
-                .with_justify_content(JustifyContent::Center)
-                .with_align_items(AlignItems::Center)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
-                .with_debug_name("settings_theme_" + value));
-        if (btn) apply_theme(app, value);
-    }
-
     static void apply_theme(AppComponent& app, const std::string& value) {
         app.themeChoice = value;
         // "System" now tracks the real macOS appearance (macos_is_dark_mode,
@@ -4657,128 +4263,101 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_accent_row(UIContext<InputAction>& ctx, Entity& parent,
                            AppComponent& app) {
         (void)app;
-        row_name_with(ctx, parent, 160, "Accent",
-                      "   \xc2\xb7   " +
-                          swatch_label(theme::accent_choice(),
-                                       theme::kAccentSwatches,
-                                       std::size(theme::kAccentSwatches)),
-                      "settings_accent_label");
-        auto row = swatch_row(ctx, parent, 161, "settings_accent_row");
-        anchor_control(row.ent());
-        const float segW = swatch_seg_w(std::size(theme::kAccentSwatches) + 1);
-        swatch_btn(ctx, row.ent(), 1, "Default", theme::kDefaultChoice, segW,
-                   true, "settings_accent_", theme::accent_choice(),
-                   [](const std::string& k) { apply_accent(k); });
-        int id = 2;
-        for (const auto& sw : theme::kAccentSwatches) {
-            const bool last = (&sw == std::end(theme::kAccentSwatches) - 1);
-            swatch_btn(ctx, row.ent(), id++, sw.label, sw.key, segW, !last,
-                       "settings_accent_", theme::accent_choice(),
-                       [](const std::string& k) { apply_accent(k); });
-        }
-        if (const std::string next = stepped_swatch(
-                theme::accent_choice(), theme::kAccentSwatches,
-                std::size(theme::kAccentSwatches));
-            !next.empty())
-            apply_accent(next);
+        row_name(ctx, parent, 160, "Accent", "settings_accent_label");
+        swatch_discs(ctx, parent, 161, "settings_accent", theme::accent_choice(),
+                     theme::kAccentSwatches, std::size(theme::kAccentSwatches),
+                     theme::accent(), [](const std::string& k) { apply_accent(k); });
     }
 
     void render_highlight_row(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app) {
         (void)app;
-        row_name_with(ctx, parent, 162, "Find highlight",
-                      "   \xc2\xb7   " +
-                          swatch_label(theme::highlight_choice(),
-                                       theme::kHighlightSwatches,
-                                       std::size(theme::kHighlightSwatches)),
-                      "settings_highlight_label");
-        auto row = swatch_row(ctx, parent, 163, "settings_highlight_row");
-        anchor_control(row.ent());
-        const float segW = swatch_seg_w(std::size(theme::kHighlightSwatches) + 1);
-        swatch_btn(ctx, row.ent(), 1, "Default", theme::kDefaultChoice, segW,
-                   true, "settings_highlight_", theme::highlight_choice(),
-                   [](const std::string& k) { apply_highlight(k); });
-        int id = 2;
-        for (const auto& sw : theme::kHighlightSwatches) {
-            const bool last = (&sw == std::end(theme::kHighlightSwatches) - 1);
-            swatch_btn(ctx, row.ent(), id++, sw.label, sw.key, segW, !last,
-                       "settings_highlight_", theme::highlight_choice(),
-                       [](const std::string& k) { apply_highlight(k); });
-        }
-        if (const std::string next = stepped_swatch(
-                theme::highlight_choice(), theme::kHighlightSwatches,
-                std::size(theme::kHighlightSwatches));
-            !next.empty())
-            apply_highlight(next);
+        row_name(ctx, parent, 162, "Find highlight", "settings_highlight_label");
+        swatch_discs(ctx, parent, 163, "settings_highlight", theme::highlight_choice(),
+                     theme::kHighlightSwatches, std::size(theme::kHighlightSwatches),
+                     theme::find_match(), [](const std::string& k) { apply_highlight(k); });
     }
 
-    std::string stepped_swatch(const std::string& current,
-                               const theme::Swatch* list, size_t n) const {
-        const int count = static_cast<int>(n) + 1;
-        int cur = 0;
+    // Colour discs at the trailing edge, each disc its own colour with
+    // a ring on the chosen one. The chosen name rides beside them, so
+    // colour is never the only carrier.
+    template <typename Apply>
+    void swatch_discs(UIContext<InputAction>& ctx, Entity& parent, int baseId,
+                      const std::string& dbg, const std::string& current,
+                      const theme::Swatch* list, size_t n,
+                      theme::Color defaultColour, Apply apply) {
+        struct Entry { std::string key, label; theme::Color colour; };
+        std::vector<Entry> entries{{theme::kDefaultChoice, "Default", defaultColour}};
         for (size_t i = 0; i < n; ++i)
-            if (list[i].key == current) cur = static_cast<int>(i) + 1;
-        const int stepped = activated_index(cur, count);
-        if (stepped < 0) return {};
-        return stepped == 0 ? std::string(theme::kDefaultChoice)
-                            : list[static_cast<size_t>(stepped - 1)].key;
-    }
-
-    static std::string swatch_label(const std::string& key,
-                                    const theme::Swatch* list, size_t n) {
-        const theme::Swatch* sw = theme::find_swatch(list, n, key);
-        return sw ? sw->label : "Default";
-    }
-
-    afterhours::ui::imm::ElementResult swatch_row(
-        UIContext<InputAction>& ctx, Entity& parent, int id,
-        const std::string& dbg) {
-        return div(ctx, mk(parent, id),
+            entries.push_back({list[i].key, list[i].label,
+                               theme::mode() == theme::Mode::Light ? list[i].light
+                                                                   : list[i].dark});
+        int cur = 0;
+        for (size_t i = 0; i < entries.size(); ++i)
+            if (entries[i].key == current) cur = static_cast<int>(i);
+        const std::string chosen = entries[static_cast<size_t>(cur)].label;
+        const float nameW = std::ceil(theme::text_px(chosen.c_str(), theme::type::MD)) + 12.0f;
+        const float discsW = static_cast<float>(entries.size()) * 28.0f;
+        const float total = nameW + 8.0f + discsW;
+        const bool beside = pendingRowLine_ != nullptr && pendingRowParent_ == &parent &&
+                            pendingTitleEnd_ + FormMetrics::controlGap + total <= content_w();
+        Entity& host = beside ? *pendingRowLine_ : parent;
+        auto row = div(ctx, mk(host, beside ? 3 : baseId),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
+                .with_size(ComponentSize{pixels(beside ? total : content_w()),
+                                         pixels(beside ? pendingRowH_ : 36.0f)})
+                .with_margin(Margin{.left = pixels(beside ? content_w() - pendingTitleEnd_ - total : 0.0f)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::FlexEnd)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_debug_name(dbg));
-    }
-
-    float swatch_seg_w(size_t segments) const {
-        constexpr float kSegGap = 6.0f;
-        const float n = static_cast<float>(segments);
-        return (content_w() - kSegGap * (n - 1.0f)) / n;
-    }
-
-    // One swatch button. The chosen one is filled with the colour it selects
-    // (not the generic accent fill the other segmented controls use) so the row
-    // reads as a set of colours rather than a set of words.
-    template <typename Apply>
-    void swatch_btn(UIContext<InputAction>& ctx, Entity& parent, int id,
-                    const std::string& label, const std::string& key,
-                    float segW, bool trailingGap, const std::string& dbgPrefix,
-                    const std::string& current, Apply apply) {
-        const bool selected = (current == key);
-        auto btn = button(ctx, mk(parent, id),
+                .with_debug_name(dbg + "_row"));
+        pendingRowLine_ = nullptr;
+        anchor_control(row.ent());
+        div(ctx, mk(row.ent(), 90),
             ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
-                .with_margin(Margin{.right = pixels(trailingGap ? 6.0f : 0.0f)})
-                .with_custom_background(selected ? theme::button_primary()
-                                                 : theme::button_secondary())
-                .with_custom_hover_bg(selected ? theme::button_primary()
-                                               : theme::button_hover_on(theme::panel_bg_2()))
-                .with_custom_text_color(selected ? theme::on_accent()
-                                                 : theme::text_primary())
-                .with_font_size(theme::type::MD)
-                .with_alignment(TextAlignment::Center)
-                .with_justify_content(JustifyContent::Center)
+                .with_label(chosen)
+                .with_size(ComponentSize{pixels(nameW), pixels(20)})
+                .with_margin(Margin{.right = pixels(8)})
                 .with_align_items(AlignItems::Center)
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_roundness(0.35f)
-                .with_debug_name(dbgPrefix + key));
-        if (btn) apply(key);
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::MD)
+                .with_alignment(TextAlignment::Right)
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_chosen"));
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const Entry e = entries[i];
+            const bool sel = static_cast<int>(i) == cur;
+            auto btn = button(ctx, mk(row.ent(), static_cast<int>(i) + 1),
+                ComponentConfig{}
+                    .with_label(" ")
+                    .with_size(ComponentSize{pixels(28), pixels(28)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::Color{0,0,0,0})
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_on_draw_fg([e, sel](RectangleType rc) {
+                        const float u = hanabi::viewport::px(1.0f);
+                        const float cx = rc.x + rc.width * 0.5f;
+                        const float cy = rc.y + rc.height * 0.5f;
+                        if (sel)
+                            afterhours::draw_circle(static_cast<int>(cx), static_cast<int>(cy),
+                                                    12.0f * u, theme::text_primary());
+                        theme::Color c = e.colour; c.a = 255;
+                        afterhours::draw_circle(static_cast<int>(cx), static_cast<int>(cy),
+                                                (sel ? 9.5f : 10.0f) * u, c);
+                    })
+                    .with_roundness(0.0f)
+                    .with_debug_name(dbg + "_" + e.key));
+            hanabi::a11y::set_name(btn.ent(), e.label + (sel ? ", selected" : ""));
+            if (btn) apply(e.key);
+        }
+        if (const int stepped = activated_index(cur, static_cast<int>(entries.size()));
+            stepped >= 0)
+            apply(entries[static_cast<size_t>(stepped)].key);
     }
 
     // Apply + persist a colour choice. theme::set_*_choice re-layers the token
@@ -4790,29 +4369,6 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     static void apply_highlight(const std::string& key) {
         theme::set_highlight_choice(key);
         Settings::get().set_highlight_choice(key);  // auto-persists
-    }
-
-    void render_footnote(UIContext<InputAction>& ctx, Entity& parent,
-                         AppComponent& app) {
-        std::string note =
-            app.themeChoice == "system"
-                ? "System follows the OS soon; using Dark for now."
-                : "Persists across relaunch. Esc or click outside to close.";
-        // Append the app version (single source of truth: src/version.h) so the
-        // in-app About line and `--version` never drift.
-        note += "   \xc2\xb7   hanabi ";
-        note += hanabi::kVersion;
-        div(ctx, mk(parent, 4),
-            ComponentConfig{}
-                .with_label(note)
-                .with_size(ComponentSize{percent(1.0f), pixels(kFootnoteH)})
-                .with_margin(Margin{.top = pixels(kFootnoteGap)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(FontSize::Small)
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("settings_footnote"));
     }
 
     static float pw_title() { return 300.0f; }
@@ -4919,9 +4475,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         row_name(ctx, parent, 156, "Jump to the latest message when you return",
                  "settings_jump_latest");
         const bool on = Settings::get().get_jump_to_latest();
-        real_segmented(ctx, parent, 157, {"Stay put", "Jump"}, on ? 1 : 0,
-                       "settings_jump_latest",
-                       [](int i) { Settings::get().set_jump_to_latest(i == 1); });
+        real_switch(ctx, parent, 157, on, "settings_jump_latest",
+                    [](bool v) { Settings::get().set_jump_to_latest(v); });
     }
 
     void render_minimap_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -4929,9 +4484,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         row_name(ctx, parent, 158, "Chat minimap", "settings_minimap");
         const bool on = Settings::get().get_show_minimap();
-        real_segmented(ctx, parent, 159, {"Hidden", "Shown"}, on ? 1 : 0,
-                       "settings_minimap",
-                       [](int i) { Settings::get().set_show_minimap(i == 1); });
+        real_switch(ctx, parent, 159, on, "settings_minimap",
+                    [](bool v) { Settings::get().set_show_minimap(v); });
     }
 
     // Why macOS is blocking notifications, at the top of the pane that
@@ -4956,15 +4510,14 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_size(ComponentSize{pixels(inner), children()})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
-                .with_padding(Padding{.top = pixels(10), .right = pixels(16),
-                                      .bottom = pixels(10), .left = pixels(16)})
-                .with_margin(Margin{.top = pixels(10)})
-                .with_custom_background(theme::panel_bg_2())
-                .with_border(theme::border(), pixels(1.0f))
-                .with_corner_radius(12.0f)
+                .with_padding(Padding{.right = pixels(10), .left = pixels(10)})
+                .with_margin(Margin{.top = pixels(20)})
+                .with_custom_background(card_color())
+                .with_corner_radius(FormMetrics::cardRadius)
                 .with_debug_name("settings_notification_blocking"));
         const float held = active_col_w_;
-        active_col_w_ = inner - 32.0f;
+        active_col_w_ = inner - 20.0f;
+        formRuled_ = false;
         help_line(ctx, card.ent(), 1, words, "settings_notification_blocking_words");
         if (state == 2 &&
             action_button(ctx, card.ent(), 2, "Open System Settings",
@@ -5085,7 +4638,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_palette_row(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app) {
         const std::string current = current_palette(app);
-        row_name_with(ctx, parent, 190, "Palette", "   \xc2\xb7   " + current,
+        row_name(ctx, parent, 190, "Theme",
                       "settings_palette");
         // System, then every filed preset in its own canvas and ink. A
         // names-only list would make thirty-three themes thirty-three
@@ -5102,8 +4655,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             entries.push_back({p.key, p.label, paint(p.roles[0]), paint(p.roles[3])});
         }
         constexpr float kGap = 6.0f;
-        constexpr int kPerRow = 4;
-        const float segW = (content_w() - kGap * (kPerRow - 1)) / kPerRow;
+        const int kPerRow = std::clamp(static_cast<int>(content_w() / 118.0f), 2, 4);
+        const float segW = (content_w() - kGap * static_cast<float>(kPerRow - 1)) / static_cast<float>(kPerRow);
         const int n = static_cast<int>(entries.size());
         int cur = 0;
         for (int i = 0; i < n; ++i)
@@ -5142,7 +4695,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_click_activation(ClickActivationMode::Press)
                         .with_border(sel ? theme::button_primary() : theme::border(),
                                      pixels(sel ? 2.0f : 1.0f))
-                        .with_roundness(0.35f)
+                        .with_corner_radius(6.0f)
                         .with_debug_name("settings_palette_" + e.key));
                 if (btn) apply_theme(app, e.key);
             }
@@ -5155,11 +4708,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         namespace bg = hanabi::background;
         const bg::Preset current = bg::preset_from_key(Settings::get().get_background());
-        row_name_with(ctx, parent, 300, "Background",
-                      std::string("   \xc2\xb7   ") + bg::label_of(current), "settings_background");
+        row_name(ctx, parent, 300, "Background", "settings_background");
         constexpr float kGap = 6.0f;
-        constexpr int kPerRow = 4;
-        const float segW = (content_w() - kGap * (kPerRow - 1)) / static_cast<float>(kPerRow);
+        const int kPerRow = std::clamp(static_cast<int>(content_w() / 118.0f), 2, 4);
+        const float segW = (content_w() - kGap * static_cast<float>(kPerRow - 1)) / static_cast<float>(kPerRow);
         const int n = static_cast<int>(bg::kPresetCount);
         int cur = 0;
         for (int i = 0; i < n; ++i)
@@ -5186,16 +4738,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_label(entry.label)
                         .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
                         .with_margin(Margin{.right = pixels(j == kPerRow - 1 ? 0.0f : kGap)})
-                        .with_custom_background(sel ? theme::button_primary() : theme::panel_bg_2())
-                        .with_custom_hover_bg(sel ? theme::button_primary() : theme::button_hover_on(theme::panel_bg_2()))
-                        .with_custom_text_color(sel ? theme::on_accent() : theme::text_primary())
+                        .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), sel ? 0.14 : 0.06))
+                        .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                        .with_border(sel ? theme::accent() : theme::Color{0,0,0,0}, pixels(sel ? 2.0f : 0.0f))
+                        .with_custom_text_color(theme::text_primary())
                         .with_font_size(theme::type::SM)
                         .with_alignment(TextAlignment::Center)
                         .with_justify_content(JustifyContent::Center)
                         .with_align_items(AlignItems::Center)
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_click_activation(ClickActivationMode::Press)
-                        .with_roundness(0.35f)
+                        .with_corner_radius(6.0f)
                         .with_debug_name(std::string("settings_background_") + entry.key));
                 if (btn) Settings::get().set_background(entry.key);
             }
@@ -5244,7 +4797,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_click_activation(ClickActivationMode::Press)
                         .with_border(sel ? theme::button_primary() : theme::border(), pixels(sel ? 2.0f : 1.0f))
-                        .with_roundness(0.35f)
+                        .with_corner_radius(6.0f)
                         .with_debug_name(std::string("settings_background_colour_") + e.key));
                 if (btn) Settings::get().set_background_color(e.key);
             }
@@ -5288,7 +4841,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_align_items(AlignItems::Center)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
-                    .with_roundness(0.35f)
+                    .with_corner_radius(6.0f)
                     .with_debug_name("settings_background_photo_choose"));
             if (choose) {
                 std::string picked;
@@ -5308,23 +4861,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         .with_align_items(AlignItems::Center)
                         .with_cursor(afterhours::ui::CursorType::Pointer)
                         .with_click_activation(ClickActivationMode::Press)
-                        .with_roundness(0.35f)
+                        .with_corner_radius(6.0f)
                         .with_debug_name("settings_background_photo_clear"));
                 if (clear) Settings::get().set_background_photo("");
             }
         }
-        div(ctx, mk(parent, 305),
-            ComponentConfig{}
-                .with_label("My shaders (your own fragment programs) wait on the renderer's "
-                            "user-shader path.")
-                .with_size(ComponentSize{pixels(content_w()), pixels(kRowNameH)})
-                .with_margin(Margin{.top = pixels(4.0f)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_faint())
-                .with_font_size(theme::type::MICRO)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_debug_name("settings_background_note"));
     }
 
     void render_background_dim_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {
@@ -5414,72 +4955,70 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         const std::string hidden = Settings::get().get_minimap_hidden_marks();
         const bool railOn = Settings::get().get_show_minimap();
-        int shown = 0;
-        for (const auto mark : hanabi::minimap::kAllMarks)
-            if (!hanabi::minimap::mark_hidden(hidden, mark)) ++shown;
-        row_name_with(ctx, parent, 196, "Marks on the minimap",
-                      railOn ? "   \xc2\xb7   " + std::to_string(shown) +
-                                   " of " +
-                                   std::to_string(
-                                       hanabi::minimap::kAllMarks.size())
-                             : std::string("   \xc2\xb7   the minimap is off"),
-                      "settings_minimap_marks");
-        auto row = div(ctx, mk(parent, 197),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()),
-                                         pixels(kThemeRowH)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name("settings_minimap_marks_row"));
-        anchor_control(row.ent());
-
-        constexpr float kGap = 6.0f;
-        const int n = static_cast<int>(hanabi::minimap::kAllMarks.size());
-        const float segW = (content_w() - kGap * (n - 1)) / static_cast<float>(n);
+        row_name(ctx, parent, 196, "Marks on the minimap", "settings_minimap_marks");
+        pendingRowLine_ = nullptr;
         static const char* kLabels[6] = {"Starred", "Tools", "Replies", "Asks",
                                          "Events", "Quiet"};
+        const int n = static_cast<int>(hanabi::minimap::kAllMarks.size());
+        std::vector<float> widths;
+        for (int i = 0; i < n; ++i)
+            widths.push_back(std::ceil(theme::text_px(kLabels[i], theme::type::DESIGN_BUTTON,
+                                                      afterhours::colors::FontWeight::Medium)) + 24.0f);
+        std::vector<std::vector<int>> lines;
+        float used = 0.0f;
         for (int i = 0; i < n; ++i) {
-            const auto mark = hanabi::minimap::kAllMarks[static_cast<size_t>(i)];
-            const bool on = !hanabi::minimap::mark_hidden(hidden, mark);
-            auto btn = button(ctx, mk(row.ent(), i + 1),
+            const float need = widths[static_cast<size_t>(i)] + (lines.empty() || lines.back().empty() ? 0.0f : 6.0f);
+            if (lines.empty() || used + need > content_w()) { lines.push_back({}); used = 0.0f; }
+            used += widths[static_cast<size_t>(i)] + (lines.back().empty() ? 0.0f : 6.0f);
+            lines.back().push_back(i);
+        }
+        int id = 197;
+        for (const auto& line : lines) {
+            ++id;
+            auto row = div(ctx, mk(parent, id),
                 ComponentConfig{}
-                    .with_label(kLabels[i])
-                    .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
-                    .with_margin(Margin{.right =
-                                            pixels(i == n - 1 ? 0.0f : kGap)})
-                    .with_custom_background(on && railOn
-                                                ? theme::button_primary()
-                                                : theme::button_secondary())
-                    .with_custom_hover_bg(on && railOn
-                                              ? theme::button_primary()
-                                              : theme::button_hover_on(theme::panel_bg_2()))
-                    .with_custom_text_color(on && railOn ? theme::on_accent()
-                                            : railOn ? theme::text_primary()
-                                                     : theme::text_faint())
-                    .with_font_size(theme::type::MD)
-                    .with_alignment(TextAlignment::Center)
-                    .with_justify_content(JustifyContent::Center)
+                    .with_size(ComponentSize{pixels(content_w()), pixels(34)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_click_activation(ClickActivationMode::Press)
-                    .with_roundness(0.35f)
-                    .with_debug_name(std::string("settings_mark_") +
-                                     std::string(hanabi::minimap::mark_key(
-                                         mark))));
-            hanabi::a11y::set_name(btn.ent(),
-                                   std::string(kLabels[i]) + " marks " +
+                    .with_justify_content(JustifyContent::FlexEnd)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_minimap_marks_row_" + std::to_string(id)));
+            anchor_control(row.ent());
+            for (int i : line) {
+                const auto mark = hanabi::minimap::kAllMarks[static_cast<size_t>(i)];
+                const bool on = !hanabi::minimap::mark_hidden(hidden, mark);
+                auto btn = button(ctx, mk(row.ent(), i + 1),
+                    ComponentConfig{}
+                        .with_label(kLabels[i])
+                        .with_size(ComponentSize{pixels(widths[static_cast<size_t>(i)]), pixels(24)})
+                        .with_margin(Margin{.left = pixels(i == line[0] ? 0.0f : 6.0f)})
+                        .with_custom_background(on && railOn
+                                                    ? theme::segment_selected_on(card_color())
+                                                    : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), theme::opacity::kSegmentTrackBlack))
+                        .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                        .with_custom_text_color(railOn ? theme::text_primary() : theme::text_faint())
+                        .with_font_size(theme::type::DESIGN_BUTTON)
+                        .with_font_weight(afterhours::colors::FontWeight::Medium)
+                        .with_alignment(TextAlignment::Center)
+                        .with_justify_content(JustifyContent::Center)
+                        .with_align_items(AlignItems::Center)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(12.0f)
+                        .with_debug_name(std::string("settings_mark_") +
+                                         std::string(hanabi::minimap::mark_key(mark))));
+                hanabi::a11y::set_name(btn.ent(), std::string(kLabels[i]) + " marks " +
                                        (on ? "shown" : "hidden"));
-            if (btn && railOn)
-                Settings::get().set_minimap_hidden_marks(
-                    hanabi::minimap::toggle_mark(hidden, mark));
+                if (btn && railOn)
+                    Settings::get().set_minimap_hidden_marks(
+                        hanabi::minimap::toggle_mark(hidden, mark));
+            }
         }
         if (rowActivate_)
             Settings::get().set_minimap_hidden_marks(
-                hanabi::minimap::toggle_mark(hidden,
-                                             hanabi::minimap::kAllMarks[1]));
+                hanabi::minimap::toggle_mark(hidden, hanabi::minimap::kAllMarks[1]));
     }
 
     // ── Rows the registry gained with its panes ──────────────────────────
@@ -5490,59 +5029,126 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // its absence.
 
     void readout_line(UIContext<InputAction>& ctx, Entity& parent, int id,
-                      const std::string& text, const std::string& dbg,
-                      bool anchor = true) {
+                      const std::string& text, const std::string& dbg, bool anchor = true) {
+        if (text.empty()) return;
+        const float px = theme::type::MD;
+        const float tw = std::ceil(theme::text_px(text.c_str(), px)) + 12.0f;
+        if (pendingRowLine_ != nullptr && pendingRowParent_ == &parent &&
+            pendingTitleEnd_ + FormMetrics::controlGap + tw <= content_w()) {
+            Entity& host = *pendingRowLine_; pendingRowLine_ = nullptr;
+            auto line = div(ctx, mk(host, 3), ComponentConfig{}
+                    .with_label(text).with_size(ComponentSize{pixels(tw), pixels(pendingRowH_)})
+                    .with_margin(Margin{.left = pixels(content_w() - pendingTitleEnd_ - tw)})
+                    .with_align_items(AlignItems::Center).with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary()).with_font_size(px)
+                    .with_alignment(TextAlignment::Right).with_roundness(0.0f).with_debug_name(dbg));
+            if (anchor) anchor_control(line.ent());
+            return;
+        }
         pendingRowLine_ = nullptr;
-        auto line = div(ctx, mk(parent, id),
-            ComponentConfig{}
-                .with_label(text)
-                .with_size(ComponentSize{pixels(content_w()), pixels(20)})
-                .with_align_items(AlignItems::Center)
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font_size(theme::type::MD)
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
-                .with_roundness(0.0f)
-                .with_debug_name(dbg));
-        if (anchor) anchor_control(line.ent());
+        const auto lines = wrap_form_text(text, px, content_w() - 12.0f);
+        auto block = div(ctx, mk(parent, id), ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()),
+                                         pixels(std::max(28.0f, 15.0f * static_cast<float>(lines.size()) + 10.0f))})
+                .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
+                .with_justify_content(JustifyContent::Center)
+                .with_transparent_bg().with_roundness(0.0f).with_debug_name(dbg));
+        int k = 0;
+        for (const auto& ln : lines) { ++k;
+            div(ctx, mk(block.ent(), k), ComponentConfig{}
+                    .with_label(ln).with_size(ComponentSize{pixels(content_w()), pixels(15)})
+                    .with_transparent_bg().with_custom_text_color(theme::text_secondary())
+                    .with_font_size(px).with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f).with_debug_name(dbg + "_" + std::to_string(k))); }
+        if (anchor) anchor_control(block.ent());
     }
 
     bool action_button(UIContext<InputAction>& ctx, Entity& parent, int id,
-                       const std::string& label, const std::string& dbg,
-                       bool enabled = true) {
-        const float w =
-            std::ceil(theme::text_px(label.c_str(), theme::type::SM)) + 24.0f;
-        auto row = div(ctx, mk(parent, id),
-            ComponentConfig{}
-                .with_size(ComponentSize{pixels(content_w()), pixels(30)})
-                .with_flex_direction(FlexDirection::Row)
-                .with_flex_wrap(FlexWrap::NoWrap)
-                .with_align_items(AlignItems::Center)
-                .with_justify_content(JustifyContent::FlexEnd)
-                .with_transparent_bg()
-                .with_roundness(0.0f)
-                .with_debug_name(dbg + "_row"));
-        auto btn = button(ctx, mk(row.ent(), 1),
-            ComponentConfig{}
-                .with_label(label)
-                .with_size(ComponentSize{pixels(w), pixels(24)})
-                .with_custom_background(theme::button_secondary())
-                .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
-                .with_border(theme::border(), pixels(1.0f))
-                .with_custom_text_color(enabled ? theme::text_primary()
-                                                : theme::text_faint())
-                .with_font_size(theme::type::SM)
+                       const std::string& label, const std::string& dbg, bool enabled = true) {
+        const float w = std::min(content_w(),
+            std::ceil(theme::text_px(label.c_str(), theme::type::DESIGN_BUTTON,
+                                     afterhours::colors::FontWeight::Medium)) + 24.0f);
+        const bool beside = pendingRowLine_ != nullptr && pendingRowParent_ == &parent &&
+                            pendingTitleEnd_ + FormMetrics::controlGap + w <= content_w();
+        Entity& host = beside ? *pendingRowLine_ : parent;
+        auto row = div(ctx, mk(host, beside ? 3 : id), ComponentConfig{}
+                .with_size(ComponentSize{pixels(beside ? w : content_w()),
+                                         pixels(beside ? pendingRowH_ : 36.0f)})
+                .with_margin(Margin{.left = pixels(beside ? content_w() - pendingTitleEnd_ - w : 0.0f)})
+                .with_flex_direction(FlexDirection::Row).with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center).with_justify_content(JustifyContent::FlexEnd)
+                .with_transparent_bg().with_roundness(0.0f).with_debug_name(dbg + "_row"));
+        pendingRowLine_ = nullptr;
+        auto btn = button(ctx, mk(row.ent(), 1), ComponentConfig{}
+                .with_label(label).with_size(ComponentSize{pixels(w), pixels(24)})
+                .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.08))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                .with_custom_text_color(enabled ? theme::text_primary() : theme::text_faint())
+                .with_font_size(theme::type::DESIGN_BUTTON)
+                .with_font_weight(afterhours::colors::FontWeight::Medium)
                 .with_alignment(TextAlignment::Center)
-                .with_justify_content(JustifyContent::Center)
-                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::Center).with_align_items(AlignItems::Center)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_click_activation(ClickActivationMode::Press)
-                .with_disabled(!enabled)
-                .with_corner_radius(6.0f)
+                .with_click_activation(ClickActivationMode::Press).with_disabled(!enabled)
+                .with_text_overflow(TextOverflow::Ellipsis).with_corner_radius(6.0f)
                 .with_debug_name(dbg));
         anchor_control(btn.ent());
         return enabled && (static_cast<bool>(btn) || rowActivate_);
+    }
+
+
+    void render_hide_matching_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 880, "Hide sessions matching",
+                 "settings_hide_matching_label");
+        pendingRowLine_ = nullptr;
+        // The draft lives here so typing an invalid pattern doesn't
+        // fight the store; every edit still writes through, because
+        // an invalid pattern hides nothing.
+        static std::string draft;
+        draft = Settings::get().get_hide_sessions_matching();
+        auto chrome = hanabi::surface::field(content_w(), 11, 28.0f);
+        chrome.with_corner_radius(6.0f).with_margin(Margin{.bottom = pixels(8)});
+        auto field = hanabi::ui::edged_text_input(
+            ctx, mk(parent, 881), draft, chrome, "settings_hide_matching",
+            theme::type::MD);
+        hanabi::a11y::set_name(field.ent(), "Hide sessions matching");
+        anchor_control(field.ent());
+        if (draft != Settings::get().get_hide_sessions_matching())
+            Settings::get().set_hide_sessions_matching(draft);
+        bool valid = true;
+        if (!draft.empty()) {
+            try { (void)std::regex(draft); }
+            catch (const std::regex_error&) { valid = false; }
+        }
+        help_line(ctx, parent, 882,
+                  valid ? "Regex matched against titles, across sidebar, inbox, tabs and search."
+                        : "Not a valid regex. Nothing is hidden.",
+                  "settings_hide_matching_help");
+    }
+
+    void render_search_index_row(UIContext<InputAction>& ctx, Entity& parent,
+                                 AppComponent& app) {
+        row_name(ctx, parent, 885, "Searchable in memory",
+                 "settings_search_index_label");
+        const auto& index = app.searchIndex.index;
+        readout_line(ctx, parent, 886,
+                     std::to_string(index.content_docs()) + " conversations  \xc2\xb7  " +
+                         human_bytes(index.accounted_bytes()),
+                     "settings_search_index_value", false);
+        if (index.at_ceiling())
+            help_line(ctx, parent, 887,
+                      "Index full: oldest conversations are not searchable.",
+                      "settings_search_index_full");
+        if (index.truncated_docs() > 0)
+            help_line(ctx, parent, 888,
+                      std::to_string(index.truncated_docs()) +
+                          " long conversation(s) are only partly searchable.",
+                      "settings_search_index_truncated");
+        const std::string coverage = app.searchIndex.coverage_line(app.sessions.size());
+        if (!coverage.empty())
+            help_line(ctx, parent, 889, coverage, "settings_search_index_coverage");
     }
 
     void render_restore_views_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -5886,6 +5492,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     Entity* rowLine_ = nullptr;
     Entity* pendingRowParent_ = nullptr;
     float pendingTitleEnd_ = 0.0f;
+    float pendingRowH_ = 44.0f;
+    bool formRuled_ = false;
+    std::string openPicker_;
     int cardRowAt_ = 0;
     bool rowFocused_ = false;
     bool rowActivate_ = false;
