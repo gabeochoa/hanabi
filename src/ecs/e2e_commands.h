@@ -71,6 +71,7 @@
 
 #include <unistd.h>
 
+#include <afterhours/src/image.h>
 #include <afterhours/src/plugins/clipboard.h>
 #include "e2e_coord_args.h"
 #include "../lava_gpu.h"
@@ -2516,7 +2517,8 @@ struct HandleCaptureReceiptCommand
 };
 
 // presented_begin / expect_presented <label> <name>... /
-// expect_presented_flat_between <left> <right>: what the real drawable
+// expect_presented_flat_between <left> <right> / capture_presented <path>:
+// what the real drawable
 // holds, not what the app built.
 //
 // Sokol drops the rest of a frame that overruns its vertex buffer, and
@@ -2586,7 +2588,8 @@ struct HandlePresentedCommand
         const bool begin = cmd.is("presented_begin");
         const bool expect = cmd.is("expect_presented");
         const bool flat = cmd.is("expect_presented_flat_between");
-        if (!begin && !expect && !flat) return;
+        const bool capture = cmd.is("capture_presented");
+        if (!begin && !expect && !flat && !capture) return;
         const ecs::AppComponent* app = app_component();
         const std::string backend = app ? app->backend_label : std::string("none");
         if (backend != "mock") {
@@ -2622,6 +2625,27 @@ struct HandlePresentedCommand
         hanabi_native_content_size(&cw, &ch);
         if (cw <= 0 || ch <= 0) { cmd.fail("expect_presented: no content size"); return; }
         const double scale = px.w / static_cast<double>(cw);
+        if (capture) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("capture_presented requires <path>");
+                return;
+            }
+            const auto png = afterhours::encode_image(
+                afterhours::Image{px.w, px.h, px.rgba});
+            std::ofstream out(cmd.arg(0), std::ios::binary);
+            if (!png || !out) {
+                cmd.fail(std::format("capture_presented: couldn't write '{}'",
+                                     cmd.arg(0)));
+                return;
+            }
+            out.write(reinterpret_cast<const char*>(png->data()),
+                      static_cast<std::streamsize>(png->size()));
+            std::printf("[presented] capture %s drawable=%dx%d content=%.1fx%.1f scale=%.2f\n",
+                        cmd.arg(0).c_str(), px.w, px.h, cw, ch, scale);
+            std::fflush(stdout);
+            cmd.consume();
+            return;
+        }
         const auto& budget = hanabi::draw_budget::counts();
         if (flat) {
             if (!cmd.has_args(2)) {
