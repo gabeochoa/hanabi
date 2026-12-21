@@ -345,6 +345,42 @@ struct HandleTabFuzzCommand
                     break;
                 }
             }
+        } else if (op <= 95) {
+            // A pinch over a drawn leaf, in or out. The event times are the
+            // step's own, spaced past the cooldown, because the test clock
+            // doesn't move and a detent fed one instant would latch for the
+            // whole sequence.
+            const auto* layout = ecs::find_singleton<ecs::LayoutComponent>();
+            const auto* window = app.layoutDocument.live_window();
+            if (layout == nullptr || window == nullptr) {
+                last_ = "pinch (no layout)";
+            } else {
+                const auto& ws = layout->workspace;
+                const M::ShellFrame frame = M::shell_frame(
+                    app.layoutDocument, *window,
+                    M::LayoutRect{ws.x, ws.y, ws.width, ws.height},
+                    layout->tabStripHeight, 36.0, M::effective_pane_zoom(app));
+                if (frame.leaves.empty()) {
+                    last_ = "pinch (nothing drawn)";
+                } else {
+                    const M::ShellLeaf& leaf = frame.leaves[rng_.below(frame.leaves.size())];
+                    const bool in = rng_.chance(65);
+                    const double at = 1000.0 + static_cast<double>(step_) * 2.0;
+                    last_ = std::format("pinch {} over pane {}", in ? "in" : "out",
+                                        leaf.pane);
+                    for (const auto& [delta, phase] :
+                         {std::pair{in ? 0.3 : -0.3, hanabi::pinch_bridge::Phase::Began},
+                          std::pair{0.0, hanabi::pinch_bridge::Phase::Ended}}) {
+                        hanabi::pinch_bridge::Event event;
+                        event.delta = delta;
+                        event.phase = phase;
+                        event.x = leaf.rect.x + leaf.rect.width * 0.5;
+                        event.y = leaf.rect.y + leaf.rect.height * 0.5;
+                        event.time = at;
+                        ecs::pane_pinch_injected().push_back(event);
+                    }
+                }
+            }
         } else {
             open_thread(app);
             return;
@@ -427,7 +463,8 @@ struct HandleTabFuzzCommand
                     const ecs::model::ShellFrame frame = ecs::model::shell_frame(
                         app.layoutDocument, *window,
                         ecs::model::LayoutRect{ws.x, ws.y, ws.width, ws.height},
-                        layout->tabStripHeight);
+                        layout->tabStripHeight, 36.0,
+                        ecs::model::effective_pane_zoom(app));
                     if (!frame.leaves.empty() && rng_.chance(80)) {
                         const auto& leaf =
                             frame.leaves[rng_.below(frame.leaves.size())];
@@ -475,11 +512,9 @@ struct HandleTabFuzzCommand
         // numbers them. A selection that brings cells on screen without
         // materialising them is invisible to the sanitizers and fatal a few
         // clicks later, so it is stated here rather than hoped for.
-        std::vector<std::string> leaves;
-        for (const M::LayoutPane& pane : M::layout_panes(*window))
-            leaves.push_back(pane.tabs);
-        for (const M::LayoutNode* cell : M::shell_cell_leaves(window->root))
-            leaves.push_back(cell->id);
+        const std::vector<std::string> leaves =
+            M::shell_pane_order(app.layoutDocument, *window,
+                                M::effective_pane_zoom(app));
         if (app.visiblePaneCount != static_cast<int>(leaves.size()))
             return std::format(
                 "visiblePaneCount={} but the document shows {} leaves "
@@ -494,6 +529,27 @@ struct HandleTabFuzzCommand
                 return std::format("pane {} draws strip '{}', the document's "
                                    "leaf there is '{}'",
                                    i, app.panes[i].layoutTabs, leaves[i]);
+        // A zoomed window draws something, and the keyboard is in a pane
+        // it's drawing. Closing the zoomed cell, ungrouping its Multiplex
+        // and opening a thread from the sidebar all reach this.
+        if (const auto* layout = ecs::find_singleton<ecs::LayoutComponent>();
+            layout != nullptr && !M::effective_pane_zoom(app).nodes.empty()) {
+            const auto& ws = layout->workspace;
+            const M::ShellFrame frame = M::shell_frame(
+                app.layoutDocument, *window,
+                M::LayoutRect{ws.x, ws.y, ws.width, ws.height},
+                layout->tabStripHeight, 36.0, M::effective_pane_zoom(app));
+            bool drawn = false;
+            for (const M::ShellLeaf& leaf : frame.leaves)
+                if (leaf.pane == app.focusedPane && !leaf.group_selected)
+                    drawn = true;
+            if (frame.leaves.empty() || !drawn)
+                return std::format(
+                    "zoomed to {} level(s) with {} leaves and focus on pane {}, "
+                    "which isn't drawn",
+                    M::effective_pane_zoom(app).nodes.size(), frame.leaves.size(),
+                    app.focusedPane);
+        }
         for (const auto id : strip.tabOrder) {
             auto opt = afterhours::EntityHelper::getEntityForID(id);
             if (!opt.valid() || !opt->has<ecs::Tab>())

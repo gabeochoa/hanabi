@@ -1,0 +1,72 @@
+# Pinch to zoom into panes, opt-in: splits and strips aren't stops.
+#
+# A pinch over a Multiplex cell takes the Multiplex first, because that's
+# the window the reader was pointing into; the next one takes the cell, and
+# the cell still draws as its strip so its siblings are right there.
+# Switching to one of those siblings keeps the zoom, a pinch in steps back
+# to the parent, and an unclaimed Escape steps out one more level rather
+# than clearing the path.
+#
+# The latch gets its own say here. The reference learned on hardware that a
+# step re-roots the tree under the cursor and the rest of the finger
+# movement can arrive as an ended/began pair, so the extra deltas after the
+# first step are the ones that used to take a reader all the way down in one
+# gesture. They have to do nothing.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1,"experiments":{"pinchPaneZoom":true}}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
+wait_frames 60
+expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t4,t5),tabs(t6))),t3))"
+expect_pane_zoom -
+
+# The highlight names the tile before the threshold, then the step takes it.
+pane_pinch 700 300 0.1 began
+wait_frames 3
+assert_ui pane_zoom_preview hidden=false
+expect_text "Multiplex view"
+pane_pinch 700 300 0.2 changed
+pane_pinch 700 300 0.5 changed
+pane_pinch 700 300 0 ended
+pane_pinch 700 300 0.5 began
+wait_frames 5
+expect_pane_zoom g1
+assert_ui mini_tab_t4 hidden=false
+assert_ui mini_tab_t6 hidden=false
+expect_no_ui tab_t1
+
+# The minimap shows itself on the change, with the level and the way back.
+assert_ui pane_zoom_minimap hidden=false
+expect_text "L1/1"
+assert_ui pane_zoom_unzoom hidden=false
+
+# The next gesture, past the cooldown, takes the cell under the fingers.
+zoom_clock_advance 1
+pane_pinch 450 300 0.3 began
+pane_pinch 450 300 0 ended
+wait_frames 5
+expect_pane_zoom g1,p4
+expect_open t4
+expect_text "L2/2"
+
+# Switching tabs while zoomed stays zoomed: the root is the strip.
+click_ui mini_tab_t5
+wait_frames 10
+expect_pane_zoom g1,p4
+expect_open t5
+# The chords walk that same strip. A cell has no tab entities, and they
+# used to find an empty run and do nothing.
+key CMD+1
+wait_frames 10
+expect_pane_zoom g1,p4
+expect_open t4
+
+# Pinch in returns to the parent, Escape to the window.
+zoom_clock_advance 1
+pane_pinch 450 300 -0.3 began
+pane_pinch 450 300 0 ended
+wait_frames 5
+expect_pane_zoom g1
+key ESCAPE
+wait_frames 5
+expect_pane_zoom -
+assert_ui tab_t1 hidden=false

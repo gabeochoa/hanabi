@@ -1,0 +1,51 @@
+# The pinch in a real window, through AppKit.
+#
+# There's no hand on a trackpad in this gate, and the script says so rather
+# than implying one: native_pinch builds the CGEvent the window server would
+# have built for a magnification -- gesture type, magnification subtype,
+# amount, phase, location -- and posts it to this process. AppKit won't
+# construct a magnify event through any public NSEvent factory, which is why
+# the bridge measures the CG fields instead. From there nothing is synthetic.
+# The local monitor the app installs reads the anchor and the phase off the
+# event, the detent steps once, the old workspace is read back from the
+# presented Metal drawable, and the portal is checked in the pixels that
+# reached the screen. What stays unexercised is the trackpad itself, and the
+# window server's own choice of window for a gesture: a posted event arrives
+# windowless, so the bridge maps its screen point through the window frame,
+# which the monitor's log names.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1,"experiments":{"pinchPaneZoom":true}}
+# timeout: 90s
+# env: HANABI_E2E_WINDOWED=1 HANABI_PINCH_LOG=1 HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
+wait_wall 1
+native_mode on
+presented_begin
+expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t4,t5),tabs(t6))),t3))"
+
+# Into the Multiplex the fingers were over, with the rest of the gesture
+# latched out by the detent.
+native_pinch 700 300 0.1 began
+native_pinch 700 300 0.2 changed
+expect_pane_zoom_portal
+native_pinch 700 300 0.5 changed
+native_pinch 700 300 0 ended
+wait_wall 0.8
+expect_pane_zoom g1
+expect_presented multiplex mini_tab_t4 mini_tab_t6 pane_zoom_minimap
+
+# The cooldown is real time here, so the script waits it out the way a hand
+# would before the next gesture takes the cell.
+native_pinch 450 300 0.3 began
+expect_pane_zoom_portal
+native_pinch 450 300 0 ended
+wait_wall 0.8
+expect_pane_zoom g1,p4
+expect_open t4
+
+# Pinch in returns to the parent through the same portal, shrinking.
+native_pinch 450 300 -0.3 began
+expect_pane_zoom_portal
+native_pinch 450 300 0 ended
+wait_wall 0.8
+expect_pane_zoom g1
+expect_presented parent mini_tab_t4 mini_tab_t6

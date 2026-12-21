@@ -1,0 +1,27 @@
+# "Double-click tab handle to zoom" is its own switch in General > Tabs, off
+# on a fresh install, and it arms the whole zoom machinery without the Labs
+# pinch row. A Multiplex chip zooms to the group, a cell's handle to the
+# leaf, and the same handle again steps back out one level.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1,"double_click_tab_handle_zoom":true}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
+wait_frames 60
+expect_pane_zoom -
+double_click_ui tab_hanabi:group/g1
+wait_frames 10
+expect_pane_zoom g1
+zoom_clock_advance 1
+double_click_ui mini_tab_t4
+wait_frames 10
+expect_pane_zoom g1,p4
+zoom_clock_advance 1
+double_click_ui mini_tab_t4
+wait_frames 10
+expect_pane_zoom g1
+
+# The pinch is armed by this switch alone.
+zoom_clock_advance 1
+pane_pinch 450 300 -0.3 began
+pane_pinch 450 300 0 ended
+wait_frames 5
+expect_pane_zoom -

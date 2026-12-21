@@ -242,7 +242,12 @@ def run_seed(seed, args):
     (home / "cache").mkdir()
     (settings_dir / "settings.json").write_text(json.dumps({
         "window_width": width, "window_height": height,
-        "open_tabs": [], "active_tab": "", "theme": "dark"}))
+        "open_tabs": [], "active_tab": "", "theme": "dark",
+        # The zoom switches on, so gestures and double-clicked handles are
+        # part of the sequences rather than a state only their own scripts
+        # ever reach.
+        "experiments": {"pinchPaneZoom": True},
+        "double_click_tab_handle_zoom": True}))
     (settings_dir / "layout-document.json").write_text(json.dumps(doc, indent=1))
     script = home / "fuzz.e2e"
     script.write_text(
