@@ -1,0 +1,28 @@
+# A panel that was hidden while it was lit doesn't carve the list on the
+# next launch.
+#
+# The settings here are the stale pair that hiding Blocked used to leave
+# behind: Blocked is out of the view store, and `sidebar_panel` still names
+# it. Launch checked that a saved view still existed and never asked the
+# same question of the panel, so the app opened on a blocked-only list with
+# no row lit anywhere -- a filtered sidebar and nothing on screen saying
+# why, or how to get the rest of the conversations back. Home takes the
+# list instead, whole: what needs you, and what's running besides.
+#
+# A conversation is open so every title below is about the sidebar list.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t6"],"active_tab":"t6","theme":"dark","sidebar_panel":"blocked","removed_builtin_views":["blocked"]}
+require_thread t6
+wait_frames 16
+
+# Blocked really is hidden, and Home is the row that's lit.
+expect_text "4 hidden"
+assert_ui sb_panel_selected_home hidden=false
+expect_text "Home (9), selected"
+
+# The whole Home list, not the blocked carve of it. The blocked row is
+# here, and so are a review row and a running one that Blocked never held.
+expect_text "NEEDS YOU (9)"
+expect_text "needs a decision before it can go on"
+expect_text "finished, and wants you to read it"
+expect_text "PERSONAL (11)"
+expect_text "two workers still out"

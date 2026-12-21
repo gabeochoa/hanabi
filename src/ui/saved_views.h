@@ -549,6 +549,21 @@ class Store {
         return out;
     }
 
+    // The panel a stored name may carve the list with, or Home. A name the
+    // store no longer has is the usual case -- the panel was hidden while it
+    // was lit, and hiding removes its record -- and a saved view's id isn't
+    // a panel either, since views stand on panels rather than replacing
+    // them. Spaces is a board and Settings is a pane, so neither carves the
+    // list whatever an older build stored. Anything else would open the app
+    // on a filtered list with no row lit to explain it.
+    [[nodiscard]] std::string restored_panel(std::string_view id) const {
+        const SavedView* v = find(id);
+        return v != nullptr && v->builtIn && id != kSpacesId &&
+                       id != kSettingsId
+                   ? std::string(id)
+                   : std::string(kHomeId);
+    }
+
     // Show a hidden panel again, at its registry rank among the built-ins.
     bool show_panel(std::string_view id) { return restore_built_in(id); }
 

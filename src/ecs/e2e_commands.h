@@ -4803,11 +4803,15 @@ struct HandleReloadSettingsCommand
         }
         app->expandedParents = Settings::get().get_expanded_parents();
         ++app->expandedRevision;
-        // Same rule as startup: the lit view returns only if the store has it.
+        // Same rules as startup: the lit view returns only if the store has
+        // it, and the panel only if the store still offers it as one.
         app->savedViewId.clear();
         if (const std::string& sv = Settings::get().get_selected_view();
             !sv.empty() && Settings::get().saved_views().find(sv) != nullptr)
             app->savedViewId = sv;
+        app->sidebarPanel = Settings::get().saved_views().restored_panel(
+            Settings::get().get_sidebar_panel());
+        Settings::get().set_sidebar_panel(app->sidebarPanel);
         cmd.consume();
     }
 };

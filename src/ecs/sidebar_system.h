@@ -566,20 +566,27 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void render_view_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                           AppComponent& app);
 
-    // Delete a shelf, and move off it if it was the one being shown --
-    // resolved through the store rather than assumed to be Home, so this
-    // stays right if Home is gone too (the store's resolve already answers
-    // that case; there is no second opinion here). The selection is
-    // persisted with the store so a restart lands on the same shelf.
+    // Delete a shelf, and move off it if it was the one being shown. Home
+    // is where the list lands, and the selection is persisted with the
+    // store so a restart lands on the same shelf.
     void delete_view(AppComponent& app, hanabi::views::Store& store,
                      const std::string& viewId) {
         const hanabi::views::SavedView* v = store.find(viewId);
         if (v == nullptr) return;
-        const bool wasLit = v->builtIn ? (app.savedViewId.empty() && app.sidebarPanel == viewId)
-                                       : app.savedViewId == viewId;
+        const bool panelGone = v->builtIn && app.sidebarPanel == viewId;
+        const bool viewLit = !v->builtIn && app.savedViewId == viewId;
         if (!store.remove(viewId)) return;
         Settings::get().save_views();
-        if (wasLit) select_panel(app, "home");
+        if (viewLit || (panelGone && app.savedViewId.empty())) {
+            select_panel(app, "home");
+        } else if (panelGone) {
+            // A saved view stands on this panel, and it's still what's on
+            // screen, so the view stays lit. The panel under it can't stay
+            // named, though: this is the stale pair that a later launch
+            // would have to guess its way out of.
+            app.sidebarPanel = "home";
+            Settings::get().set_sidebar_panel("home");
+        }
     }
 
     // The built-in shelf rows are drawn by name; this is the one map from a
