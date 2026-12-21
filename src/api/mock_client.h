@@ -3531,7 +3531,7 @@ class MockClient : public Client {
     // rebuilding a 2000-row catalog on every get_session().
     static constexpr const char* kFixtureEnv[] = {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
-        "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO",   "HANABI_THINKING_DEMO",
+        "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO", "HANABI_PREVIEW_DEMO", "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
         "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
@@ -4879,6 +4879,103 @@ class MockClient : public Client {
                 };
                 v.push_back(std::move(l));
             }
+        }
+
+        // PREVIEW FIXTURE: the cards QA kept finding rendered wrong --
+        // ordinary long things a redactor shouldn't touch, markdown in a
+        // preview, right-to-left text in a preview -- seeded only under
+        // HANABI_PREVIEW_DEMO so the ordinary catalog doesn't move. The
+        // cards wait on you and are minutes old, because Home's first
+        // shelf is where a person actually meets them.
+        if (const char* pv = std::getenv("HANABI_PREVIEW_DEMO");
+            pv && *pv && std::string(pv) != "0") {
+            Session r;
+            r.summary = pf("rprevkeys", "the cache audit, with its keys", 6,
+                           "active", ThreadState::Attention,
+                           ThreadTag::Waiting,
+                           "cache_key=user_profile_settings_v2 "
+                           "token_count=1234567890");
+            r.messages = {
+                {"pv1", Role::User, "audit the cache and count the tokens",
+                 mins_ago(20), ""},
+                {"pv2", Role::Assistant,
+                 "Counted token_count=123456789012345678901234567890 in "
+                 "total.\n"
+                 "\n"
+                 "key: someVeryLongIdentifierNameThatKeepsGoingAndGoing123\n"
+                 "\n"
+                 "pwd: /Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs\n"
+                 "\n"
+                 "cache_key=user_profile_settings_v2 and "
+                 "550e8400-e29b-41d4-a716-446655440000\n"
+                 "\n"
+                 "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b, ask "
+                 "gabe.ochoa+longaddress@example.com\n"
+                 "\n"
+                 "The fake credentials stay masked: Authorization: Bearer "
+                 "abcdef0123456789abcdef0123456789 and "
+                 "\"api_key\": \"xyzfake123456789\" and "
+                 "sk-proj-fakefake1234567890fakefake1234567890.",
+                 mins_ago(6), ""},
+            };
+            v.push_back(std::move(r));
+            Session md;
+            md.summary = pf(
+                "rprevmd", "the install guide is ready", 4, "active",
+                ThreadState::Attention, ThreadTag::Waiting,
+                "**Shipped** the [install guide](https://example.com/"
+                "getting-started/installation-guide) and `deploy_notes`");
+            md.messages = {
+                {"pv3", Role::User, "ship the install guide", mins_ago(30),
+                 ""},
+                {"pv4", Role::Assistant,
+                 "**Shipped** the [install guide](https://example.com/"
+                 "getting-started/installation-guide) and `deploy_notes`.",
+                 mins_ago(4), ""},
+            };
+            v.push_back(std::move(md));
+            Session block;
+            block.summary = pf(
+                "rprevblock", "what the audit found", 5, "active",
+                ThreadState::Attention, ThreadTag::Waiting,
+                "## Findings\n- three call sites re-parse the payload\n"
+                "- ~~one~~ two of them run per event");
+            block.messages = {
+                {"pv5", Role::User, "audit the payload path", mins_ago(30),
+                 ""},
+                {"pv6", Role::Assistant,
+                 "## Findings\n\n- three call sites re-parse the payload\n"
+                 "- two of them run per event",
+                 mins_ago(5), ""},
+            };
+            v.push_back(std::move(block));
+            // Right-to-left previews in both paragraph directions, plus
+            // Hebrew, which the library doesn't order at all. The Latin
+            // words are the markers a script can aim at: where they land
+            // is the whole question.
+            const auto rtl = [&v](const char* id, const char* title,
+                                  double minutes, const char* preview) {
+                Session s;
+                s.summary = pf(id, title, minutes, "active",
+                               ThreadState::Attention, ThreadTag::Waiting,
+                               preview);
+                s.messages = {
+                    {"pv7", Role::User, "check the preview", mins_ago(30), ""},
+                    {"pv8", Role::Assistant, preview, mins_ago(minutes), ""},
+                };
+                v.push_back(std::move(s));
+            };
+            rtl("rprevar", "the greeting reaches everyone", 1,
+                "Deploy مرحبا بالعالم tonight");
+            rtl("rprevarrtl", "the same greeting, their way round", 2,
+                "مرحبا بالعالم 42 ملفاً");
+            rtl("rprevhe", "a greeting in Hebrew too", 3,
+                "Say שלום עולם aloud");
+            // Colour emoji can't draw yet (#627). The card is here so a
+            // capture shows the honest version: one replacement for the
+            // family, one for the flag, one for the hand.
+            rtl("rprevemoji", "the reactions are in", 7,
+                "Family 👨‍👩‍👧‍👦 and 🇨🇦 and 👍🏽, three reactions");
         }
 
         // THINKING FIXTURE: a reply whose reasoning arrives as its own block,

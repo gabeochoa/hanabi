@@ -1,0 +1,18 @@
+# Home showed an agent's markdown verbatim under a card's title, because
+# the digest returned the raw preview and a plain label drew it. A card is
+# a muted label rather than a document, so bold and links don't survive as
+# styling -- but their words do, and the markup doesn't.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_PREVIEW_DEMO=1
+
+wait_frames 20
+
+# The label, whole. A substring would pass against the raw preview too,
+# since the words were always in there between the markers.
+assert_any_ui dc_sub text="Shipped the install guide and deploy_notes"
+assert_any_ui dc_sub text="Findings three call sites re-parse the payload one two of them run per event"
+
+expect_no_text "**"
+expect_no_text "](https"
+expect_no_text "## Findings"

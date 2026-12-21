@@ -6,10 +6,15 @@
 // reference's recording). The redactor now masks only credential shapes
 // and treats link structure as sacred.
 //
-// Every case below is RED on the pre-fix bytes (the link assertions fail:
-// no link is found, or the URL carries the mask) and GREEN with the fix.
-// Secret cases are fake/example values throughout, and prose-adjacent
-// near-misses stay verbatim to prove the fix is narrow.
+// The link cases are RED on the bytes before 75d719c2 and GREEN with it.
+// That fix left its own overreach, though, and the last groups here are
+// for it: a bare `key`/`token`/`secret`/`pwd` masked whatever followed,
+// and a name with a credential word anywhere inside it masked too, so
+// `key: value`, `pwd: /Users/…` and `token_count=<forty digits>` rendered
+// as masks. Those cases fail on 84b6be1e. So does the opposite group --
+// the quoted JSON form, camel-case names, a bare `Bearer …` and
+// `sk-proj-…` all slipped through the same rules. Secret cases are
+// fake/example values throughout.
 
 #include <cstdio>
 #include <string>
@@ -227,12 +232,159 @@ static void test_near_misses_stay_verbatim() {
           "eyJhbGciOi is just a fragment");
 }
 
+// -- ordinary long unbreakable things render verbatim ----------------------
+//
+// The complaint behind this group, in QA's words, was that long
+// unbreakable tokens render as redacted, and it had been raised before.
+// Length wasn't the culprit this time; the label was. Each line below
+// masked on 84b6be1e.
+static void test_ordinary_text_is_not_redacted() {
+    std::printf("-- ordinary text is not redacted\n");
+    const char* verbatim[] = {
+        // A bare label in prose, whatever follows it.
+        "key: value",
+        "token: ready",
+        "secret: the recipe is patience",
+        "key: someVeryLongIdentifierNameThatKeepsGoingAndGoing123",
+        "key: user:12345:profile",
+        "token: 2026-12-21T09:16:25Z",
+        "--token ready",
+        "the bearer of bad news",
+        "basic settings123",
+        "well-known: value",
+        "key::someNamespaceValue",
+        // Paths, including the one a shell prints for `pwd`.
+        "pwd: /Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs",
+        "key: src/ecs/redact_secrets.h",
+        "PRIVATE_KEY=/Users/x/.ssh/id_rsa",
+        "credentials=/Users/x/creds.json",
+        "path /Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs/redact_secrets.h ok",
+        // Facts about a credential aren't the credential.
+        "token_count=1234567890123456789012345678901234567890 done",
+        "token_limit=200000 tokens_used=1234567",
+        "password_length=12 password_policy=strict secret_count=3 key_size=256",
+        "API_KEY_ID=550e8400-e29b-41d4-a716-446655440000",
+        "is_private=true private=true is_secret=true",
+        // Keys that identify or order things.
+        "cache_key=user_profile_settings_v2",
+        "sort_key=created_at_descending",
+        "config_key=database.host.primary",
+        "feature_key=subscriptions_v2_rollout",
+        // Identifiers, hashes and addresses, labelled or not.
+        "key: 550e8400-e29b-41d4-a716-446655440000",
+        "D123456789 T123456789 550e8400-e29b-41d4-a716-446655440000",
+        "sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "token: gabe.ochoa+longaddress@example.com",
+        "key: build-2026-12-21",
+        "sk-learn-pipeline-v2",
+        "sk-verylongordinarywordhere",
+        // Placeholders stand in for a secret; they aren't one.
+        "api_key = ${OPENAI_API_KEY}",
+        "password: <your-password>",
+        "Authorization: none",
+        // A readable passphrase under a bare label. This one is a
+        // stated limit rather than a triumph: nothing here separates it
+        // from `key: value`, and the header says so.
+        "secret: correcthorsebatterystaple",
+    };
+    for (const char* line : verbatim) {
+        const std::string r = redact_secrets(line);
+        if (r != line) {
+            std::printf("  FAIL: %s -> %s\n", line, r.c_str());
+            ++g_failures;
+        }
+    }
+    // The same names inside an address.
+    CHECK(redact_secrets(
+              "https://example.com/x?token_count=123&private=true&key=sort_order") ==
+          "https://example.com/x?token_count=123&private=true&key=sort_order");
+    CHECK(redact_secrets(
+              "https://e.com/f?auth=oauth&page_token=abc123def456abc123def456") ==
+          "https://e.com/f?auth=oauth&page_token=abc123def456abc123def456");
+}
+
+// -- and the strong cases didn't move ---------------------------------------
+//
+// Half of these already masked and have to keep masking; the rest are
+// holes the old rules had (JSON quotes, camel case, a bare scheme,
+// `sk-proj-`), which is why this group also fails on 84b6be1e. A weak
+// name appears here only where its value is credential material on its
+// own, which is the whole of the tier.
+static void test_credential_shapes_still_mask() {
+    std::printf("-- credential shapes still mask\n");
+    const std::string m = hanabi::redact::mask();
+    const auto masked = [](const std::string& line,
+                           const std::string& secret) {
+        const std::string r = redact_secrets(line);
+        return r.find(secret) == std::string::npos &&
+               r.find("[redacted]") != std::string::npos;
+    };
+    // Strong names, every spelling a transcript carries.
+    CHECK(redact_secrets("password=hunter2") == "password=" + m);
+    CHECK(redact_secrets("password : hunter2") == "password : " + m);
+    CHECK(masked("\"api_key\": \"xyzfake123456\"", "xyzfake123456"));
+    CHECK(masked("'password': 'hunter2hunter2'", "hunter2hunter2"));
+    CHECK(masked("apiKey=fakefake1234567890", "fakefake1234567890"));
+    CHECK(masked("accessToken=fakefake1234567890", "fakefake1234567890"));
+    CHECK(masked("clientSecret=fakefake123456", "fakefake123456"));
+    CHECK(masked("X-Api-Key: fake1234567890fake", "fake1234567890fake"));
+    CHECK(masked("--api-key fakefake1234567890", "fakefake1234567890"));
+    CHECK(masked("--password hunter2", "hunter2"));
+    CHECK(masked("credentials:=fakefake123456", "fakefake123456"));
+    CHECK(masked("export FOO_SECRET_2=fakefake1234", "fakefake1234"));
+    CHECK(masked("SECRET_VALUE=fakefake123456", "fakefake123456"));
+    CHECK(masked("db_pwd=hunter2", "hunter2"));
+    // A UUID is an identifier until a strong name claims it.
+    CHECK(masked("api_key=550e8400-e29b-41d4-a716-446655440000",
+                 "550e8400-e29b-41d4-a716-446655440000"));
+    // Auth schemes, labelled and bare. The scheme word stays.
+    std::string r =
+        redact_secrets("Authorization: Bearer abcdef0123456789abcdef0123456789");
+    CHECK(r.find("abcdef0123456789abcdef0123456789") == std::string::npos);
+    CHECK(r.find("Bearer ") != std::string::npos);
+    CHECK(masked("curl -H 'Bearer abcdef0123456789abcdef0123456789'",
+                 "abcdef0123456789abcdef0123456789"));
+    CHECK(masked("Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA"));
+    // Known prefixes and shapes, label or no label.
+    CHECK(masked("sk-proj-fakefake1234567890fakefake1234567890",
+                 "fakefake1234567890"));
+    CHECK(masked("sk-abcdefghijklmnopqrstuvwxyz1234", "abcdefghijklmnopqrstuvwxyz1234"));
+    CHECK(masked("pat ghp_fakevaluefakevalue1234567890 ok",
+                 "ghp_fakevaluefakevalue1234567890"));
+    CHECK(masked("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ."
+                 "fakefakefakefake1234 ok",
+                 "eyJhbGciOiJIUzI1NiJ9"));
+    // Weak names holding credential material: base64, a hash claimed as
+    // a key (the same hash renders bare, above), threaded digits, a
+    // password shape.
+    CHECK(masked("key: aGVsbG9Xb3JsZEhlbGxvV29ybGRIZWxsb1dvcmxkMTIzNA==",
+                 "aGVsbG9Xb3JsZEhlbGxv"));
+    CHECK(masked("key: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+                 "9f86d081884c7d659a2feaa0c55ad015"));
+    CHECK(masked("token=x7K9pQ2mZ4vL8nR3tW6y", "x7K9pQ2mZ4vL8nR3tW6y"));
+    CHECK(masked("pwd=Xk9mQ2vL8nR3", "Xk9mQ2vL8nR3"));
+    CHECK(masked("secret: p@ssw0rd123456", "p@ssw0rd123456"));
+    CHECK(masked("secret=abcd-1234-efgh-5678-ijkl-9012",
+                 "abcd-1234-efgh-5678"));
+    // Secret query parameters mask their value and keep the address.
+    r = redact_secrets(
+        "https://e.com/f?X-Amz-Signature=fakefake1234&token=abc123&"
+        "key=AIzaFake1234567890Fake123&page=2");
+    CHECK(r.find("fakefake1234") == std::string::npos);
+    CHECK(r.find("abc123") == std::string::npos);
+    CHECK(r.find("AIzaFake1234567890") == std::string::npos);
+    CHECK(r.find("page=2") != std::string::npos);
+}
+
+
 int main() {
     std::printf("=== redact/link regression tests ===\n");
     test_links_survive_redaction_byte_for_byte();
     test_redacted_text_still_renders_clickable_links();
     test_fake_secrets_still_redact();
     test_near_misses_stay_verbatim();
+    test_ordinary_text_is_not_redacted();
+    test_credential_shapes_still_mask();
     if (g_failures == 0) {
         std::printf("ALL REDACT LINK TESTS PASSED\n");
         return 0;

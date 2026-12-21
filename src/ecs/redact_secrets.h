@@ -29,8 +29,38 @@
 //     `xoxb-…`, …), JWTs (`eyJ….eyJ….…`), and PEM private-key blocks.
 //     Anything else — prose, hashes, file paths, ticket numbers — passes
 //     through untouched.
+//
+// That rule still masked ordinary text, because a bare `key`, `token`,
+// `secret` or `pwd` counted as a credential label whatever followed it,
+// and an environment-style name fired on any credential word anywhere
+// inside it. `key: value`, `pwd: /Users/…/src`, `cache_key=…`,
+// `is_private=true` and `token_count=<forty digits>` all rendered as
+// masks, which is the same complaint as the length rule in a new shape:
+// long unbreakable things a person needs to read kept coming back
+// redacted. Names therefore come in tiers now, and the value gets a say.
+//
+//   * The credential word has to be what the name ENDS in, aside from a
+//     trailing number or `value`/`material`. `token_count`, `key_size`,
+//     `api_key_id` and `password_length` name facts about a credential,
+//     not the credential, so they never mask. Camel case splits first,
+//     which closes the opposite hole: `accessToken=` and `clientSecret=`
+//     used to slip through, as did the quoted JSON form.
+//   * A strong name (`password`, `api_key`, `client_secret`,
+//     `access_token`, `authorization`, …) masks whatever it holds,
+//     unless the value plainly isn't credential material — a path in
+//     `PRIVATE_KEY=/…/id_rsa`, an address, a placeholder.
+//   * A weak name (a bare `key`/`token`/`secret`/`pwd`, `FOO_KEY`,
+//     `FOO_TOKEN`) masks only an opaque value: hex, base64, digits
+//     threaded through letters, symbol-bearing password shapes. Words,
+//     identifiers, UUIDs, emails, paths and numbers render. The cost is
+//     stated plainly: a readable passphrase under a bare `key:` passes,
+//     because nothing in that text separates it from `key: value`, and
+//     mangling the second to catch the first is what this file kept
+//     doing. Known shapes don't rely on a label at all, including a
+//     bare `Bearer …` or `Basic …` and `sk-proj-…`, none of which the
+//     old rules caught.
 
-#include <cctype>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -80,30 +110,295 @@ inline bool is_alnum(char c) {
            (c >= '0' && c <= '9');
 }
 
-// A query-parameter name whose VALUE is a credential: presigned-URL
-// signatures, tokens, keys, passwords, auth material. Matched on
-// underscore/dash-delimited segments so `author` does not match `auth`
-// and `monkey` does not match `key`.
-inline bool secret_param_name(std::string_view name) {
+// -- Does a name hold a credential, and does its value look like one? -----
+//
+// Two questions, kept apart because they fail differently. The name says
+// how much evidence the label is; the value only gets consulted where
+// the label alone isn't enough.
+
+enum class NameKind { None, Weak, Strong };
+
+// A name as lower-case words. Underscores, dashes, dots and digits all
+// separate (`FOO_SECRET_2` is foo/secret), and so do camel humps,
+// acronym included: `APIKey` is api/key, `accessToken` is access/token,
+// `tokenCount` is token/count -- which matters, because only the last
+// word gets to call a name a credential.
+inline std::vector<std::string> name_segments(std::string_view name) {
+    std::vector<std::string> out;
+    const auto alpha = [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    };
+    const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
     size_t i = 0;
     while (i < name.size()) {
-        while (i < name.size() && !std::isalpha(static_cast<unsigned char>(name[i]))) ++i;
+        while (i < name.size() && !alpha(name[i])) ++i;
         size_t j = i;
-        while (j < name.size() && std::isalpha(static_cast<unsigned char>(name[j]))) ++j;
-        if (j > i) {
+        while (j < name.size() && alpha(name[j])) ++j;
+        size_t start = i;
+        for (size_t k = i + 1; k <= j; ++k) {
+            const bool cut =
+                k == j ||
+                (!upper(name[k - 1]) && upper(name[k])) ||
+                (upper(name[k - 1]) && upper(name[k]) && k + 1 < j &&
+                 !upper(name[k + 1]));
+            if (!cut) continue;
             std::string seg;
-            seg.reserve(j - i);
-            for (size_t k = i; k < j; ++k) seg.push_back(lower(name[k]));
-            if (seg == "sig" || seg == "signature" || seg == "token" ||
-                seg == "secret" || seg == "passwd" || seg == "password" ||
-                seg == "pwd" || seg == "auth" || seg == "key" ||
-                seg == "apikey" || seg == "credential" ||
-                seg == "credentials" || seg == "private")
-                return true;
+            for (size_t m = start; m < k; ++m) seg.push_back(lower(name[m]));
+            if (!seg.empty()) out.push_back(std::move(seg));
+            start = k;
         }
         i = j;
     }
+    return out;
+}
+
+inline bool one_of(std::string_view word,
+                   std::initializer_list<std::string_view> words) {
+    for (const auto w : words)
+        if (word == w) return true;
     return false;
+}
+
+// How much a name proves on its own. The credential word has to end the
+// name: a name that goes on past it (`token_count`, `key_id`,
+// `secret_name`, `password_policy`, `private_key_path`, `tokens_used`)
+// describes something about a credential, and `private` on its own
+// describes visibility, not a secret. Only `value`, `material` and
+// `pem` may trail it, since those still name the bytes themselves.
+//
+// `query` promotes the names a presigned address uses. A `sig` or a
+// `token` inside a URL is there to be replayed, which a `signature:`
+// in prose usually isn't.
+inline NameKind classify_name(std::string_view name, bool query = false) {
+    std::vector<std::string> segs = name_segments(name);
+    if (segs.empty()) return NameKind::None;
+    // `is_secret`, `has_token`: a yes/no fact, whatever it ends in.
+    if (segs.size() > 1 && one_of(segs.front(), {"is", "has", "can"}))
+        return NameKind::None;
+    while (segs.size() > 1 &&
+           one_of(segs.back(), {"value", "material", "pem"}))
+        segs.pop_back();
+    const std::string& last = segs.back();
+    const std::string_view prev =
+        segs.size() > 1 ? std::string_view(segs[segs.size() - 2])
+                        : std::string_view{};
+    // Glued spellings no hump separates.
+    if (one_of(last, {"apikey", "accesstoken", "refreshtoken",
+                      "sessiontoken", "authtoken", "clientsecret",
+                      "privatekey", "secretkey"}))
+        return NameKind::Strong;
+    if (one_of(last, {"password", "passwd", "authorization", "credential",
+                      "credentials"}))
+        return NameKind::Strong;
+    if (one_of(last, {"secret", "secrets"}))
+        return segs.size() > 1 ? NameKind::Strong : NameKind::Weak;
+    if (one_of(last, {"token", "tokens"})) {
+        // A cursor is opaque on purpose and still isn't a credential.
+        if (one_of(prev, {"page", "next", "prev", "previous", "cursor",
+                          "pagination", "continuation", "sync"}))
+            return NameKind::None;
+        if (query) return NameKind::Strong;
+        if (one_of(prev, {"access", "refresh", "session", "id", "auth",
+                          "bearer", "csrf", "api", "security", "login",
+                          "oauth"}))
+            return NameKind::Strong;
+        return NameKind::Weak;
+    }
+    if (one_of(last, {"key", "keys"})) {
+        // Keys that identify or order things. `cache_key=` and
+        // `sort_key=` are everywhere in a transcript and hold nothing
+        // worth hiding.
+        if (one_of(prev, {"cache", "primary", "partition", "sort", "row",
+                          "idempotency", "dedupe", "dedup", "group",
+                          "grouping", "shard", "foreign", "unique",
+                          "lookup", "index", "map", "dict", "object",
+                          "join", "merge", "hot", "keyboard", "shortcut"}))
+            return NameKind::None;
+        if (one_of(prev, {"api", "private", "secret", "access",
+                          "encryption", "signing", "auth", "security",
+                          "license", "ssh", "gpg", "pgp", "master",
+                          "client", "app", "service", "consumer",
+                          "shared", "preshared", "session"}))
+            return NameKind::Strong;
+        return NameKind::Weak;
+    }
+    if (last == "pwd")
+        // `db_pwd` is a password. A bare `pwd` is at least as likely to
+        // be the working directory, so its value has to prove it.
+        return segs.size() > 1 ? NameKind::Strong : NameKind::Weak;
+    if (one_of(last, {"sig", "signature"}))
+        return query ? NameKind::Strong : NameKind::Weak;
+    if (last == "auth")
+        return prev == "basic" ? NameKind::Strong : NameKind::Weak;
+    if (last == "bearer") return NameKind::Weak;
+    return NameKind::None;
+}
+
+inline bool is_hex(std::string_view v) {
+    if (v.empty()) return false;
+    for (const char c : v)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+              (c >= 'A' && c <= 'F')))
+            return false;
+    return true;
+}
+
+// One run of letters and digits that nobody typed as a word: a hash, a
+// stretch of base64, digits threaded through letters. A word with a
+// number on the end (`settings2`, `identifier123`) is how people spell
+// identifiers, so one letter/digit boundary isn't enough, and a run of
+// letters alone is a word however long it gets -- that last line is the
+// one that keeps `someVeryLongIdentifierName` on screen.
+inline bool opaque_segment(std::string_view v) {
+    if (v.size() < 8) return false;
+    size_t digits = 0, letters = 0, transitions = 0;
+    bool upper = false, lower_seen = false, was_digit = false, first = true;
+    for (const char c : v) {
+        const bool digit = c >= '0' && c <= '9';
+        if (!digit && !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')))
+            return false;
+        if (!first && digit != was_digit) ++transitions;
+        first = false;
+        was_digit = digit;
+        if (digit) ++digits;
+        else {
+            ++letters;
+            upper = upper || (c >= 'A' && c <= 'Z');
+            lower_seen = lower_seen || (c >= 'a' && c <= 'z');
+        }
+    }
+    if (digits == 0 || letters == 0) return false;
+    if (is_hex(v) && v.size() >= 16 && digits >= 2) return true;
+    if (transitions >= 3) return true;
+    if (transitions >= 2 && digits >= 2 &&
+        (upper && lower_seen ? v.size() >= 8 : v.size() >= 10))
+        return true;
+    // `fakefake1234567890`: one boundary, but half of it is digits.
+    return v.size() >= 12 && digits >= 6 && letters >= 4;
+}
+
+inline bool is_uuid(std::string_view v) {
+    if (v.size() != 36) return false;
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (v[i] != '-') return false;
+        } else if (!is_hex(v.substr(i, 1))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool is_email(std::string_view v) {
+    const size_t at = v.find('@');
+    if (at == std::string_view::npos || at == 0 ||
+        v.find('@', at + 1) != std::string_view::npos ||
+        v.find('/') != std::string_view::npos)
+        return false;
+    const std::string_view domain = v.substr(at + 1);
+    const size_t dot = domain.rfind('.');
+    if (dot == std::string_view::npos || dot == 0 ||
+        domain.size() - dot - 1 < 2)
+        return false;
+    for (const char c : domain.substr(dot + 1))
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) return false;
+    for (const char c : v)
+        if (!is_alnum(c) && std::string_view("._%+-@").find(c) ==
+                                std::string_view::npos)
+            return false;
+    return true;
+}
+
+// A path is readable segments joined by slashes. Base64 uses the same
+// slash, so a segment nobody would name a directory disqualifies the
+// whole value rather than the prefix deciding.
+inline bool is_path(std::string_view v) {
+    if (v.find("://") != std::string_view::npos) return false;
+    if (v.find('/') == std::string_view::npos)
+        return v.size() > 2 && v[1] == ':' && v[2] == '\\';
+    size_t i = 0;
+    while (i <= v.size()) {
+        size_t j = v.find('/', i);
+        if (j == std::string_view::npos) j = v.size();
+        const std::string_view seg = v.substr(i, j - i);
+        size_t k = 0;
+        while (k < seg.size()) {
+            size_t m = k;
+            while (m < seg.size() && is_alnum(seg[m])) ++m;
+            if (opaque_segment(seg.substr(k, m - k))) return false;
+            k = m + 1;
+        }
+        for (const char c : seg)
+            if (!is_alnum(c) &&
+                std::string_view("._-~+@%").find(c) == std::string_view::npos)
+                return false;
+        if (j == v.size()) break;
+        i = j + 1;
+    }
+    return true;
+}
+
+// Text that stands in for a secret rather than being one: a variable
+// reference, a template hole, a row of stars, the word for absent.
+inline bool is_placeholder(std::string_view v) {
+    if (v.empty()) return true;
+    if (one_of(v.substr(0, 1), {"$", "<", "{"})) return true;
+    std::string low;
+    for (const char c : v) low.push_back(lower(c));
+    if (one_of(low, {"none", "null", "unset", "missing", "empty",
+                     "redacted", "changeme", "example", "placeholder",
+                     "todo", "n/a", "...", "true", "false"}))
+        return true;
+    bool same = true;
+    for (const char c : v) same = same && c == v.front();
+    return same && v.size() >= 3 && !is_alnum(v.front());
+}
+
+// Does this value look like credential material on its own? Only a weak
+// name asks. Numbers, words, identifiers, UUIDs and dates answer no,
+// however long they are, because length was the original mistake.
+inline bool opaque_value(std::string_view v) {
+    if (v.size() < 8 || is_placeholder(v) || is_uuid(v) || is_email(v) ||
+        is_path(v) || v.find("://") != std::string_view::npos)
+        return false;
+    size_t digits = 0, letters = 0, symbols = 0;
+    for (const char c : v) {
+        if (c >= '0' && c <= '9') ++digits;
+        else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) ++letters;
+        else if (std::string_view("_-.:").find(c) == std::string_view::npos)
+            ++symbols;
+    }
+    if (digits == 0 || letters == 0) return false;
+    // `p@ssw0rd123`, `…==`, `hunter2!`: a symbol among letters and
+    // digits is a password shape, not an identifier.
+    if (symbols > 0) return true;
+    // A hash written in groups is still a hash.
+    size_t hex = 0;
+    bool grouped_hex = true;
+    for (const char c : v) {
+        if (c == '-') continue;
+        if (!is_hex(std::string_view(&c, 1))) grouped_hex = false;
+        else ++hex;
+    }
+    if (grouped_hex && hex >= 32) return true;
+    size_t i = 0;
+    while (i < v.size()) {
+        size_t j = i;
+        while (j < v.size() && is_alnum(v[j])) ++j;
+        if (opaque_segment(v.substr(i, j - i))) return true;
+        i = j + 1;
+    }
+    // Digits spread over a long token's groups: `abcd-1234-efgh-5678`.
+    return v.size() >= 24 && digits >= 10;
+}
+
+inline bool should_mask(NameKind kind, std::string_view value) {
+    if (kind == NameKind::None || value.empty() ||
+        is_placeholder(value) || is_path(value) || is_email(value) ||
+        value.find("://") != std::string_view::npos)
+        return false;
+    if (kind == NameKind::Strong) return true;
+    return opaque_value(value);
 }
 
 // Mask secret-valued query parameters and a userinfo password inside an
@@ -135,7 +430,10 @@ inline std::string sanitize_url(std::string_view url) {
             while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.remove_prefix(1);
             std::string_view tail = name;
             while (!tail.empty() && (tail.back() == ' ' || tail.back() == '\t')) tail.remove_suffix(1);
-            if (!tail.empty() && secret_param_name(tail)) {
+            if (!tail.empty() &&
+                should_mask(classify_name(tail, /*query=*/true),
+                            std::string_view(out.data() + eq + 1,
+                                             amp - eq - 1))) {
                 out.replace(eq + 1, amp - eq - 1, mask());
                 // The mask holds no '&' '#' ';', so rescan past it.
                 const size_t nx =
@@ -176,15 +474,48 @@ inline size_t value_end(std::string_view s, size_t at) {
     return i;
 }
 
-// A `label`/`label`/`label` assignment: `password = hunter2`,
-// `Authorization: Bearer abc`, `"api_key": "xyz"`. Returns the span of the
-// VALUE to mask, or npos. A `Bearer`/`Basic`/`Token` scheme word stays so
-// the line still reads as an auth header.
-inline size_t labeled_value(std::string_view s, size_t pos, size_t label_len, size_t* val_end) {
-    size_t i = pos + label_len;
+// One assignment spelling, because a transcript carries all of them:
+// `password = hunter2`, `Authorization: Bearer abc`, `"api_key": "xyz"`,
+// `export FOO_KEY=…`, `--api-key xyz`, `credentials := …`, a Ruby hash's
+// `=>`. Returns the span of the VALUE to mask, or npos where the name and
+// value between them don't make a credential. A `Bearer`/`Basic`/`Token`
+// scheme word stays, so the line still reads as an auth header.
+//
+// The syntax gets read before the name gets classified, on purpose:
+// most words in prose aren't followed by a separator, and classifying
+// builds the name's segments, which is work only an assignment earns.
+inline size_t labeled_value(std::string_view s, size_t pos, size_t* val_end) {
+    const bool flag = pos >= 2 && s[pos - 1] == '-' && s[pos - 2] == '-' &&
+                      (pos == 2 || !word_char(s[pos - 3]));
+    if (pos > 0 && (word_char(s[pos - 1]) || (s[pos - 1] == '-' && !flag)))
+        return std::string::npos;
+    if (!((s[pos] >= 'A' && s[pos] <= 'Z') ||
+          (s[pos] >= 'a' && s[pos] <= 'z') || s[pos] == '_'))
+        return std::string::npos;
+    size_t j = pos;
+    while (j < s.size() && (word_char(s[j]) || s[j] == '-')) ++j;
+    while (j > pos && s[j - 1] == '-') --j;  // a dash before the separator
+    const std::string_view name = s.substr(pos, j - pos);
+    size_t i = j;
+    if (i < s.size() && (s[i] == '"' || s[i] == '\'')) ++i;  // JSON's quote
+    const size_t spaced = i;
     while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
-    if (i >= s.size() || (s[i] != ':' && s[i] != '=')) return std::string::npos;
-    ++i;
+    if (i < s.size() && (s[i] == ':' || s[i] == '=')) {
+        const char sep = s[i++];
+        // `:=`, `=>` and a comparison's `==`, which holds a real value
+        // often enough in a test somebody pasted.
+        if (i < s.size() &&
+            ((sep == ':' && s[i] == '=') ||
+             (sep == '=' && (s[i] == '=' || s[i] == '>'))))
+            ++i;
+        else if (i < s.size() && s[i] == ':' && sep == ':')
+            return std::string::npos;  // `key::value` is a namespace
+    } else if (flag && i > spaced && i < s.size() && s[i] != '-') {
+        // `--api-key xyz`: the space is the separator, and only a flag
+        // gets to say so. Prose keeps its words.
+    } else {
+        return std::string::npos;
+    }
     while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
     if (i < s.size() && (s[i] == '"' || s[i] == '\'')) ++i;
     for (const std::string_view scheme : {"bearer ", "basic ", "token "}) {
@@ -203,44 +534,10 @@ inline size_t labeled_value(std::string_view s, size_t pos, size_t label_len, si
     }
     const size_t end = value_end(s, i);
     if (end == i) return std::string::npos;
+    if (!should_mask(classify_name(name), s.substr(i, end - i)))
+        return std::string::npos;
     *val_end = end;
     return i;
-}
-
-// `export FOO_KEY=…` / `FOO-SECRET = …`: the keyword must be a whole
-// underscore/dash-delimited segment of the name, so `monkey=…` is safe.
-inline bool env_name_at(std::string_view s, size_t pos, size_t* name_len) {
-    size_t start = pos;
-    while (start > 0 && (word_char(s[start - 1]) || s[start - 1] == '-' ||
-                         s[start - 1] == '.' || s[start - 1] == '$' ||
-                         s[start - 1] == '{'))
-        --start;
-    size_t end = pos;
-    while (end < s.size() && (word_char(s[end]) || s[end] == '-')) ++end;
-    std::string_view name = s.substr(start, end - start);
-    size_t i = 0;
-    bool hit = false;
-    while (i < name.size()) {
-        while (i < name.size() && !std::isalpha(static_cast<unsigned char>(name[i]))) ++i;
-        size_t j = i;
-        while (j < name.size() && std::isalpha(static_cast<unsigned char>(name[j]))) ++j;
-        if (j > i) {
-            std::string seg;
-            for (size_t k = i; k < j; ++k) seg.push_back(lower(name[k]));
-            if (seg == "key" || seg == "keys" || seg == "secret" ||
-                seg == "secrets" || seg == "password" || seg == "passwd" ||
-                seg == "pwd" || seg == "token" || seg == "tokens" ||
-                seg == "private" || seg == "credentials" ||
-                seg == "credential") {
-                hit = true;
-                break;
-            }
-        }
-        i = j;
-    }
-    if (!hit) return false;
-    *name_len = end - start;
-    return true;
 }
 
 struct Hit {
@@ -345,7 +642,10 @@ inline Hit first_credential(std::string_view s) {
             while (j < s.size() && (is_alnum(s[j]) || s[j] == '-')) ++j;
             if (j - (i + 5) >= 8) return Hit{i, j - i};
         }
-        // Stripe / OpenAI style: sk-live-… / sk-test-… / sk-ant-….
+        // Stripe / OpenAI / Anthropic style: a named `sk-…-` family, or
+        // the bare `sk-` those families grew out of where what follows is
+        // long and carries a digit or a second case. `sk-learn` and a
+        // long lower-case word after `sk-` stay words.
         if ((i == 0 || !word_char(s[i - 1])) && s.substr(i, 3) == "sk-") {
             std::string_view rest = s.substr(i + 3);
             std::string_view pre;
@@ -355,61 +655,44 @@ inline Hit first_credential(std::string_view s) {
                 pre = rest.substr(0, 5);
             else if (rest.starts_with("ant-"))
                 pre = rest.substr(0, 4);
+            else if (rest.starts_with("proj-"))
+                pre = rest.substr(0, 5);
             if (!pre.empty()) {
                 size_t j = i + 3 + pre.size();
                 size_t k = j;
                 while (k < s.size() && (is_alnum(s[k]) || s[k] == '-' || s[k] == '_')) ++k;
                 if (k - j >= 8) return Hit{i, k - i};
+            } else {
+                size_t k = i + 3;
+                bool digit = false, upper = false;
+                while (k < s.size() && (is_alnum(s[k]) || s[k] == '-' || s[k] == '_')) {
+                    digit = digit || (s[k] >= '0' && s[k] <= '9');
+                    upper = upper || (s[k] >= 'A' && s[k] <= 'Z');
+                    ++k;
+                }
+                if (k - (i + 3) >= 20 && (digit || upper))
+                    return Hit{i, k - i};
             }
         }
-        // Labelled assignments: password=…, api_key: …, Authorization: ….
-        static const std::string_view kLabels[] = {
-            "authorization", "client_secret", "access_token", "refresh_token",
-            "session_token", "id_token",      "auth_token",   "api_key",
-            "apikey",        "api-key",       "password",     "passwd",
-            "secret",        "bearer",        "token",        "pwd",
-            "key",
-        };
-        if (i == 0 || !word_char(s[i - 1]) || s[i - 1] == '_') {
-            for (const auto& lab : kLabels) {
-                // `key`/`token`/… also match as the tail segment of
-                // `FOO_KEY`-style names (preceded by `_`/`-`); longer
-                // labels need a real boundary.
-                if (lab.size() <= 5) {
-                    if (s.size() - i < lab.size()) continue;
-                    bool ok = true;
-                    for (size_t k = 0; k < lab.size(); ++k)
-                        if (lower(s[i + k]) != lab[k]) {
-                            ok = false;
-                            break;
-                        }
-                    if (!ok) continue;
-                    if (i + lab.size() < s.size() && word_char(s[i + lab.size()])) continue;
-                    if (i > 0 && word_char(s[i - 1]) && s[i - 1] != '_') continue;
-                } else if (!word_at(s, i, lab)) {
-                    continue;
-                }
-                size_t vend = 0;
-                const size_t v = labeled_value(s, i, lab.size(), &vend);
-                if (v != std::string::npos) return Hit{v, vend - v};
-                break;
-            }
+        // A bare auth scheme: `Bearer …` off a curl line, `Basic …==`.
+        // The scheme is strong context but an ordinary word runs both
+        // spellings ("the bearer of bad news", "basic settings"), so the
+        // value still has to look like credential material.
+        for (const std::string_view scheme : {"bearer", "basic"}) {
+            if (!word_at(s, i, scheme)) continue;
+            size_t j = i + scheme.size();
+            if (j >= s.size() || (s[j] != ' ' && s[j] != '\t')) break;
+            while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
+            const size_t end = value_end(s, j);
+            if (end > j && opaque_value(s.substr(j, end - j)))
+                return Hit{j, end - j};
+            break;
         }
-        // ENV-style `NAME_KEY=…`: `=`-assignment to a name with a
-        // credential segment. Checked at the `=`.
-        if (s[i] == '=') {
-            size_t j = i;
-            while (j > 0 && (s[j - 1] == ' ' || s[j - 1] == '\t')) --j;
-            if (j > 0 && (word_char(s[j - 1]) || s[j - 1] == '-')) {
-                size_t nl = 0;
-                if (env_name_at(s, j - 1, &nl)) {
-                    size_t k = i + 1;
-                    while (k < s.size() && (s[k] == ' ' || s[k] == '\t')) ++k;
-                    if (k < s.size() && (s[k] == '"' || s[k] == '\'')) ++k;
-                    const size_t vend = value_end(s, k);
-                    if (vend > k) return Hit{k, vend - k};
-                }
-            }
+        // Labelled assignments, every spelling labeled_value knows.
+        {
+            size_t vend = 0;
+            const size_t v = labeled_value(s, i, &vend);
+            if (v != std::string::npos) return Hit{v, vend - v};
         }
     }
     return Hit{};

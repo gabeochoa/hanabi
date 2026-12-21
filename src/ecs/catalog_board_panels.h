@@ -31,6 +31,7 @@
 #include "catalog_board_ui.h"
 #include "components.h"
 #include "keyboard_focus.h"
+#include "plain_preview.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -187,8 +188,9 @@ struct CatalogBoardPanelsSystem : afterhours::System<UIContext<InputAction>> {
                   "catch_up_stop_title", TextAlignment::Left, true, kLayer);
             // The agent's own headline, unless the title already is it. No
             // summary is generated for a thread that didn't write one.
-            if (!s.preview.empty() && s.preview != s.title)
-                board_ui::label(ctx, body.ent(), 3, s.preview, w - 28.0f, 40.0f,
+            if (const std::string& headline = plain_preview(s.preview);
+                !headline.empty() && headline != s.title)
+                board_ui::label(ctx, body.ent(), 3, headline, w - 28.0f, 40.0f,
                       theme::text_secondary(), theme::type::CHROME_BODY,
                       "catch_up_headline", TextAlignment::Left, false, kLayer);
             hanabi::a11y::set_name(body.ent(), s.title + ", " + stop->reason,
@@ -345,8 +347,9 @@ struct CatalogBoardPanelsSystem : afterhours::System<UIContext<InputAction>> {
                     board_ui::text_button(ctx, titleRow.ent(), 3, "Answer", 84.0f,
                                 dbg + "_answer", true, true, kLayer))
                     open_thread(app, s.id);
-                if (!s.preview.empty() && s.preview != s.title)
-                    board_ui::label(ctx, card.ent(), 2, s.preview, w - 32.0f, 18.0f,
+                if (const std::string& headline = plain_preview(s.preview);
+                    !headline.empty() && headline != s.title)
+                    board_ui::label(ctx, card.ent(), 2, headline, w - 32.0f, 18.0f,
                           theme::text_secondary(), theme::type::CHROME_BODY,
                           dbg + "_headline", TextAlignment::Left, false, kLayer);
                 std::string facts = live.needs_you ? "Needs you" : "Running";
