@@ -3531,7 +3531,7 @@ class MockClient : public Client {
     // rebuilding a 2000-row catalog on every get_session().
     static constexpr const char* kFixtureEnv[] = {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
-        "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO",   "HANABI_THINKING_DEMO",
+        "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO", "HANABI_PREVIEW_DEMO", "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
         "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
@@ -4879,6 +4879,46 @@ class MockClient : public Client {
                 };
                 v.push_back(std::move(l));
             }
+        }
+
+        // PREVIEW FIXTURE: the cards QA kept finding rendered wrong --
+        // ordinary long things a redactor shouldn't touch, markdown in a
+        // preview, right-to-left text in a preview -- seeded only under
+        // HANABI_PREVIEW_DEMO so the ordinary catalog doesn't move. The
+        // cards wait on you and are minutes old, because Home's first
+        // shelf is where a person actually meets them.
+        if (const char* pv = std::getenv("HANABI_PREVIEW_DEMO");
+            pv && *pv && std::string(pv) != "0") {
+            Session r;
+            r.summary = pf("rprevkeys", "the cache audit, with its keys", 6,
+                           "active", ThreadState::Attention,
+                           ThreadTag::Waiting,
+                           "cache_key=user_profile_settings_v2 "
+                           "token_count=1234567890");
+            r.messages = {
+                {"pv1", Role::User, "audit the cache and count the tokens",
+                 mins_ago(20), ""},
+                {"pv2", Role::Assistant,
+                 "Counted token_count=123456789012345678901234567890 in "
+                 "total.\n"
+                 "\n"
+                 "key: someVeryLongIdentifierNameThatKeepsGoingAndGoing123\n"
+                 "\n"
+                 "pwd: /Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs\n"
+                 "\n"
+                 "cache_key=user_profile_settings_v2 and "
+                 "550e8400-e29b-41d4-a716-446655440000\n"
+                 "\n"
+                 "commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b, ask "
+                 "gabe.ochoa+longaddress@example.com\n"
+                 "\n"
+                 "The fake credentials stay masked: Authorization: Bearer "
+                 "abcdef0123456789abcdef0123456789 and "
+                 "\"api_key\": \"xyzfake123456789\" and "
+                 "sk-proj-fakefake1234567890fakefake1234567890.",
+                 mins_ago(6), ""},
+            };
+            v.push_back(std::move(r));
         }
 
         // THINKING FIXTURE: a reply whose reasoning arrives as its own block,

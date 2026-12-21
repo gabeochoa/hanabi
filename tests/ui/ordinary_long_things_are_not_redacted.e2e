@@ -1,0 +1,27 @@
+# Long unbreakable things kept rendering as masks. The length rule went in
+# 75d719c2, but a bare `key` or `pwd` still masked whatever followed it and
+# `token_count=` fired because a credential word sat anywhere in the name,
+# so the reply below came back with half its facts hidden. The fake
+# credentials on the same reply have to stay masked, which is the other
+# half of this script: a fix that simply stops redacting passes the first
+# group and fails the second.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_PREVIEW_DEMO=1 HANABI_OPEN=rprevkeys
+
+require_thread rprevkeys
+wait_frames 20
+
+expect_text "token_count=123456789012345678901234567890"
+expect_text "someVeryLongIdentifierNameThatKeepsGoingAndGoing123"
+expect_text "/Users/gabeochoa/w/hanabi-1219/qa2-text/src/ecs"
+expect_text "cache_key=user_profile_settings_v2"
+expect_text "550e8400-e29b-41d4-a716-446655440000"
+expect_text "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"
+expect_text "gabe.ochoa+longaddress@example.com"
+
+# The same reply's fake credentials, in three spellings.
+expect_text "Bearer"
+expect_no_text "abcdef0123456789abcdef0123456789"
+expect_no_text "xyzfake123456789"
+expect_no_text "sk-proj-fakefake1234567890"
