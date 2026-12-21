@@ -6,7 +6,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Account:
     id: str
-    tier: str
+    row: str
     cents: int
 
 

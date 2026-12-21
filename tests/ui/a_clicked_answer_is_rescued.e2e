@@ -10,4 +10,4 @@ wait_frames 10
 click_ui ask_decline
 wait_frames 30
 expect_text "your answer is in the composer"
-expect_input_text composer_reply_input "Which mismatch do we trust?: promo"
+expect_input_text composer_reply_input "Which mismatch do we trust?: rain"

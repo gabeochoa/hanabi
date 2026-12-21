@@ -1,5 +1,11 @@
 # The frozen reference set
 
+The reference captures themselves aren't in this public tree. They showed
+another app and real-looking session data, so they were removed during the
+public scrub; the measurements below are what remains useful, and
+`scripts/shoot_window.sh` can capture a named app locally when a fresh
+comparison is needed.
+
 `ref/*.png` are the ONLY reference. Do not re-shoot the reference app: five agents share
 one desktop and one app, and an agent that relaunches it (or one that flips its
 backend with `--args -mockBackend NO`, which already happened) moves the target

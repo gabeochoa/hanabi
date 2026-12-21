@@ -2,7 +2,7 @@
 #
 # return_intent returned Submit the moment the answer was unblocked, before it
 # looked at the cursor. Space on "ledger" unblocked it; the ring then moved to
-# "promo" and Enter sent "ledger" -- the row the reader was looking at was not
+# "rain" and Enter sent "ledger" -- the row the reader was looking at was not
 # the row that went out, and a resolved ask has no undo. Arrows and Tab both
 # move that ring, and ring-then-Enter is the main answering path, so the same
 # keystroke on the same visible state did two different things depending on

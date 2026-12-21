@@ -7,23 +7,23 @@
 require_thread t1
 wait_frames 12
 click_text "report.md"
-expect_text_drawn "Pricing shadow report" within=140
+expect_text_drawn "Orchard shadow report" within=140
 assert_ui artifact_viewer_backdrop hidden=false
 click_ui companion_posture_split
 wait_frames 12
 expect_no_ui artifact_viewer_backdrop
 assert_ui companion_container hidden=false
-expect_text "Pricing shadow report"
+expect_text "Orchard shadow report"
 click_ui companion_posture_stage
 wait_frames 12
 assert_ui companion_stage_detents hidden=false
 click_ui companion_stage_2
 wait_frames 12
-expect_text "Pricing shadow report"
+expect_text "Orchard shadow report"
 click_ui companion_posture_focus
 wait_frames 12
-expect_text "Pricing shadow report"
+expect_text "Orchard shadow report"
 click_ui companion_posture_overlay
 wait_frames 12
 assert_ui artifact_viewer_backdrop hidden=false
-expect_text "Pricing shadow report"
+expect_text "Orchard shadow report"

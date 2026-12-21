@@ -11,10 +11,10 @@ expect_text_drawn "unavailable: The artifact read answered 503." within=120
 expect_no_ui artifact_image
 click_ui tab_t2
 expect_open t2
-expect_no_text "price-tiers.png"
+expect_no_text "price-rows.png"
 click_ui chat_row_id_t1
 expect_open t1
-expect_text_drawn "price-tiers.png" within=120
+expect_text_drawn "price-rows.png" within=120
 assert_ui artifact_image hidden=false
 expect_no_text "unavailable: The artifact read answered 503."
 expect_text_drawn "0:00 / 0:02" within=60

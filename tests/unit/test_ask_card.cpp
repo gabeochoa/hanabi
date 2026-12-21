@@ -27,7 +27,7 @@ static PendingAsk demo_form() {
     a.message = "Which ledger do we trust?";
     a.questions = api::elicitation::parse_schema(
         R"({"properties":{
-            "q1":{"title":"Which?","oneOf":[{"const":"ledger"},{"const":"promo"}]},
+            "q1":{"title":"Which?","oneOf":[{"const":"ledger"},{"const":"rain"}]},
             "q1_other":{"type":"string","title":"Other"},
             "q2":{"type":"array","items":{"anyOf":[{"const":"rows"},
                                                    {"const":"credits"}]}},
@@ -57,7 +57,7 @@ static void test_cursor() {
     ask::move_cursor(a, &c, 1);
     CHECK(c.question == "q1" && c.option == "ledger");
     ask::move_cursor(a, &c, 1);
-    CHECK(c.option == "promo");
+    CHECK(c.option == "rain");
     ask::move_cursor(a, &c, 1);
     CHECK(c.question == "q2" && c.option == "rows");
     ask::move_cursor(a, &c, 1);
@@ -91,11 +91,11 @@ static void test_toggle() {
 
     ask::toggle(a, "q1", "ledger", &answer);
     CHECK(answer.picked("q1", "ledger"));
-    ask::toggle(a, "q1", "promo", &answer);
-    CHECK(answer.picked("q1", "promo"));
+    ask::toggle(a, "q1", "rain", &answer);
+    CHECK(answer.picked("q1", "rain"));
     CHECK(!answer.picked("q1", "ledger"));
-    ask::toggle(a, "q1", "promo", &answer);
-    CHECK(!answer.picked("q1", "promo"));
+    ask::toggle(a, "q1", "rain", &answer);
+    CHECK(!answer.picked("q1", "rain"));
 
     ask::toggle(a, "q2", "rows", &answer);
     ask::toggle(a, "q2", "credits", &answer);
@@ -167,11 +167,11 @@ static void test_return_intent() {
     CHECK(ask::return_intent(a, answer, cursor) == ask::ReturnIntent::Submit);
 
     ask::move_cursor(a, &cursor, 1);
-    CHECK(cursor.question == "q1" && cursor.option == "promo");
+    CHECK(cursor.question == "q1" && cursor.option == "rain");
     CHECK(ask::return_intent(a, answer, cursor) ==
           ask::ReturnIntent::PickAtCursor);
     ask::toggle_at_cursor(a, cursor, &answer);
-    CHECK(answer.picked("q1", "promo"));
+    CHECK(answer.picked("q1", "rain"));
     CHECK(!answer.picked("q1", "ledger"));
     CHECK(ask::return_intent(a, answer, cursor) == ask::ReturnIntent::Submit);
 
@@ -465,7 +465,7 @@ static void test_escape_never_throws_away_typing() {
     api::AskAnswer empty;
     CHECK(!ask::has_draft(a, empty));
     api::AskAnswer typed;
-    typed.text["q3"] = "check the promo ledger first";
+    typed.text["q3"] = "check the rain ledger first";
     CHECK(ask::has_draft(a, typed));
     api::AskAnswer picked;
     picked.picks["q1"].push_back("ledger");
@@ -630,9 +630,9 @@ static void test_an_ask_is_ranked_by_the_load_that_carried_it() {
 
 static void test_dropped_text_is_marked() {
     std::printf("a clamped block says it was cut\n");
-    const std::string cut = ask::with_ellipsis("the promo ledger row");
+    const std::string cut = ask::with_ellipsis("the rain ledger row");
     CHECK(cut.find("\u2026") != std::string::npos);
-    CHECK(cut.size() < std::string("the promo ledger row").size() + 4);
+    CHECK(cut.size() < std::string("the rain ledger row").size() + 4);
     CHECK(ask::with_ellipsis("one") == "one\u2026");
     CHECK(ask::with_ellipsis("trailing  ") == "trailing\u2026");
     CHECK(ask::with_ellipsis("").find("\u2026") != std::string::npos);
@@ -774,9 +774,9 @@ static void test_clicked_answers_are_rescued_too() {
     ask.questions.push_back(q);
 
     api::AskAnswer picked;
-    picked.picks["q1"] = {"promo", "ledger"};
+    picked.picks["q1"] = {"rain", "ledger"};
     const std::string clicked = ask::draft_text_of(ask, picked);
-    CHECK(clicked.find("promo") != std::string::npos);
+    CHECK(clicked.find("rain") != std::string::npos);
     CHECK(clicked.find("ledger") != std::string::npos);
     CHECK(clicked.find("Which mismatch?") != std::string::npos);
 

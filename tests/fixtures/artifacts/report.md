@@ -1,4 +1,4 @@
-# Pricing shadow report
+# Orchard shadow report
 
 The shadow run matched production on **4,812 accounts**, with a largest
 difference of 0.3%. Nothing in the run needs a second look before landing,
@@ -11,19 +11,19 @@ the claim rather than take it.
 - The retry batch runs once, then stops and says so in the log.
 - `reconcile --dry-run` prints the accounts it would touch.
 
-| Tier | Accounts | Largest delta | Moved |
+| Row | Accounts | Largest delta | Moved |
 | --- | ---: | ---: | ---: |
-| Supporter | 2,104 | 0.1% | 3 |
-| Insider | 1,928 | 0.3% | 7 |
-| Patron | 780 | 0.2% | 1 |
+| North row | 2,104 | 0.1% | 3 |
+| South | 1,928 | 0.3% | 7 |
+| East | 780 | 0.2% | 1 |
 
 ## The check
 
 ```sql
-select tier, count(*) as accounts, max(abs(delta)) as largest
+select row_name, count(*) as accounts, max(abs(delta)) as largest
 from shadow_compare
 where run_id = '2026-12-19'
-group by tier
+group by row_name
 order by largest desc;
 ```
 
@@ -36,4 +36,4 @@ matters, so this report leads with the largest difference instead.
 2. Watch the first real batch for the retry line in the log.
 3. Delete the shadow table after a week.
 
-The full per-account rows are in `tiers.csv`, beside this report.
+The full per-account rows are in `rows.csv`, beside this report.

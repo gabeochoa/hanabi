@@ -1388,7 +1388,7 @@ static void test_a_shown_artifact_is_a_row_with_its_file_and_size() {
                 "version":{"version_id":"v1","created_by":{"kind":"user","person_id":1},
                            "actor":{"kind":"agent","run":3},
                            "source":{"source_type":"stored_file",
-                                     "payload":{"files":[{"path":"price-tiers.png","mime":"image/png",
+                                     "payload":{"files":[{"path":"price-rows.png","mime":"image/png",
                                                           "bytes_len":4901,"storage_ref":"manifold://x"}]}}},
                 "title":"Price tiers"}},
       {"seq":5,"created_at_unix_ms":1700000100000,
@@ -1419,7 +1419,7 @@ static void test_a_shown_artifact_is_a_row_with_its_file_and_size() {
     CHECK(out[1].subtitle == "Price tiers");
     CHECK(out[1].artifact().id == "art-1");
     CHECK(out[1].artifact().version == "v1");
-    CHECK(out[1].artifact().file == "price-tiers.png");
+    CHECK(out[1].artifact().file == "price-rows.png");
     CHECK(out[1].artifact().media_type == "image/png");
     CHECK(out[1].artifact().size_bytes == 4901);
     CHECK(out[1].artifact().is_image());

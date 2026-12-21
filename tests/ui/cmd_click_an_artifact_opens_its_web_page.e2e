@@ -10,7 +10,7 @@
 # env: HANABI_ARTIFACT_DEMO=1 HANABI_OPEN=t1 HANABI_WEB_BASE_URL=https://web.example.test/chat
 
 require_thread t1
-expect_text "price-tiers.png"
+expect_text "price-rows.png"
 
 reset_link_opened
 click_top_ui artifact_head

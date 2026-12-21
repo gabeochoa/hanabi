@@ -36,4 +36,4 @@ assert_ui companion_roster hidden=false
 expect_text "Artifacts from this conversation"
 expect_text "report.md"
 click_ui companion_roster_artifact_art-report
-expect_text_drawn "Pricing shadow report" within=140
+expect_text_drawn "Orchard shadow report" within=140

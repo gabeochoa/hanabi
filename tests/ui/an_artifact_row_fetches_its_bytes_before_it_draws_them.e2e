@@ -7,7 +7,7 @@
 
 require_thread t1
 
-expect_text "price-tiers.png"
+expect_text "price-rows.png"
 expect_text "approval-note.wav"
 wait_frames 30
 assert_ui artifact_image hidden=false

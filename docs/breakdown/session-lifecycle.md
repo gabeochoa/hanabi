@@ -542,7 +542,7 @@ Click a child in the list to open it in a new tab.
 
 ## Summary: Chunks by Shipping Order
 
-**Tier 1 — Session Rename (highest value, simple, no dependencies)**
+**First — Session Rename (highest value, simple, no dependencies)**
 
 1. **1a. Context menu plumbing** (50 lines, handles both rename and archive)
 2. **1b. Rename modal UI** (70 lines, standalone)

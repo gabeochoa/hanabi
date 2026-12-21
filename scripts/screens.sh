@@ -717,7 +717,7 @@ ART_LIGHT='{"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_t
 capture 151_artifact_report_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=report HANABI_ARTIFACT_OPEN=report.md HANABI_OPEN=t1
 capture 152_artifact_report_light "$ART_LIGHT" HANABI_ARTIFACT_DEMO=report HANABI_ARTIFACT_OPEN=report.md HANABI_OPEN=t1
 capture 153_artifact_code_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=report HANABI_ARTIFACT_OPEN=reconcile.py HANABI_OPEN=t1
-capture 154_artifact_json_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=data HANABI_ARTIFACT_OPEN=tiers.json HANABI_OPEN=t1
+capture 154_artifact_json_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=data HANABI_ARTIFACT_OPEN=rows.json HANABI_OPEN=t1
 capture 155_artifact_notebook_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=data HANABI_ARTIFACT_OPEN=analysis.ipynb HANABI_OPEN=t1
 capture 156_artifact_decision_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=data HANABI_ARTIFACT_OPEN=decision.json HANABI_OPEN=t1
 capture 157_artifact_exits_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=exits HANABI_ARTIFACT_OPEN=shadow.db HANABI_OPEN=t1 HANABI_WEB_BASE_URL=https://web.example.test/chat

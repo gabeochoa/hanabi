@@ -6,14 +6,14 @@
 # env: HANABI_ARTIFACT_DEMO=data HANABI_OPEN=t1
 require_thread t1
 wait_frames 12
-click_text "tiers.json"
+click_text "rows.json"
 expect_text_drawn "7 properties" within=120
 expect_text "3 items"
-expect_text "Supporter"
+expect_text "North row"
 expect_text "one retry"
 click_ui json_container_4
 wait_frames 6
-expect_no_text "Supporter"
+expect_no_text "North row"
 expect_text "one retry"
 key ESCAPE
 wait_frames 6

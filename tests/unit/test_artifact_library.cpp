@@ -58,9 +58,9 @@ int main() {
         api::Message stale = shown("gone", "gone.png", "image/png", 10, 3);
         auto entries = L::collect(session(
             "t1", "Pricing",
-            {shown("chart", "tiers.png", "image/png", 10, 1, "v1"),
-             shown("chart", "tiers.png", "image/png", 50, 8, "v2", "Tier chart"),
-             shown("chart", "tiers.png", "image/png", 10, 1, "v1"),
+            {shown("chart", "rows.png", "image/png", 10, 1, "v1"),
+             shown("chart", "rows.png", "image/png", 50, 8, "v2", "Tier chart"),
+             shown("chart", "rows.png", "image/png", 10, 1, "v1"),
              shown("gone", "gone.png", "image/png", 20, 5), hidden, stale,
              shown("report", "report.md", "text/plain", 40, 7)}));
         CHECK(entries.size() == 2);
@@ -108,7 +108,7 @@ int main() {
         CHECK(kind("note.wav", "audio/wav") == L::Kind::Other);
         CHECK(kind("shadow.db", "application/octet-stream") == L::Kind::Other);
         api::ArtifactRef r;
-        r.file = "a/b/tiers.CSV";
+        r.file = "a/b/rows.CSV";
         CHECK(L::type_label(r) == "CSV");
         r.file.clear();
         r.media_type = "application/octet-stream";
@@ -135,9 +135,9 @@ int main() {
     {
         std::vector<L::Entry> entries;
         for (const auto& s :
-             {session("t1", "Pricing tiers",
-                      {shown("chart", "tiers.png", "image/png", 50, 1),
-                       shown("table", "tiers.csv", "text/csv", 40, 2),
+             {session("t1", "Orchard rows",
+                      {shown("chart", "rows.png", "image/png", 50, 1),
+                       shown("table", "rows.csv", "text/csv", 40, 2),
                        shown("code", "reconcile.py", "text/plain", 0, 3)}),
               session("t2", "Launch",
                       {shown("clip", "demo.mp4", "application/octet-stream", 60, 1),

@@ -611,10 +611,10 @@ int main() {
     }
 
     api::AskAnswer answer;
-    answer.picks["q1"] = {"promo"};
+    answer.picks["q1"] = {"rain"};
     answer.picks["q2"] = {"rows", "credits"};
     answer.text["q1_other"] = "  or the bank feed  ";
-    answer.text["q3"] = "check the promo ledger first";
+    answer.text["q3"] = "check the rain ledger first";
     answer.text["q4"] = "this must never reach the wire";
     const auto accepted =
         client.resolve_ask("ask-local", own, api::AskAction::Accept, answer);

@@ -599,7 +599,7 @@ def _serve(conn):
                             "properties": {
                                 "q1": {"type": "string", "title": "Which?",
                                        "oneOf": [{"const": "ledger"},
-                                                 {"const": "promo"}]}}}),
+                                                 {"const": "rain"}]}}}),
                         "timeout_ms": 600000}}})
                 continue
             if kind == "attach":
@@ -693,7 +693,7 @@ def _serve(conn):
                                     "type": "string",
                                     "title": "Which mismatch?",
                                     "oneOf": [{"const": "ledger"},
-                                              {"const": "promo"}],
+                                              {"const": "rain"}],
                                 },
                                 "q1_other": {"type": "string",
                                              "title": "Other"},
@@ -737,10 +737,10 @@ def _serve(conn):
                 require(command["action"] == "accept", command)
                 require("session" not in command, command)
                 require(command["content"] == {
-                    "q1": "promo",
+                    "q1": "rain",
                     "q1_other": "or the bank feed",
                     "q2": ["credits", "rows"],
-                    "q3": "check the promo ledger first",
+                    "q3": "check the rain ledger first",
                 }, command["content"])
                 send_frame(conn, {"sub": sub, "msg": {
                     "type": "frame", "frame": "durable", "seq": 90,

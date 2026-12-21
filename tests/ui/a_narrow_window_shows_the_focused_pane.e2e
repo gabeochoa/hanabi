@@ -26,7 +26,7 @@ expect_ui_rel composer_toolbar_other inside composer_bar_other
 assert_ui pane_focus_ring x=458 y=20 w=234 h=592
 # The task header ellipsises at this width by design, so the bodies are
 # the honest content anchors.
-expect_text "Both look like a rounding artifact in a promo credit"
+expect_text "Both look like a rounding artifact in a rain credit"
 expect_text "Backfill in progress - 61% through 2.1M rows."
 click_ui composer_reply_input
 wait_frames 8

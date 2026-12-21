@@ -48,7 +48,7 @@ int main() {
     CHECK(ad::from_bytes(fixture("demo.mp4"), "", "demo.mp4").kind == Kind::Video);
     CHECK(ad::from_bytes(fixture("chart.png"), "text/plain", "chart.png").kind == Kind::Image);
     CHECK(ad::from_bytes(fixture("bundle.zip"), "", "bundle.zip").kind == Kind::Archive);
-    CHECK(ad::from_bytes(fixture("tiers.csv"), "text/plain", "tiers.csv").kind == Kind::Csv);
+    CHECK(ad::from_bytes(fixture("rows.csv"), "text/plain", "rows.csv").kind == Kind::Csv);
 
     const auto db = ad::from_bytes(fixture("shadow.db"), "", "shadow.db");
     CHECK(db.kind == Kind::Binary && db.what == "a SQLite database");
@@ -56,12 +56,12 @@ int main() {
     CHECK(db.hex.size() <= ad::kHexBytes / 16);
 
     // JSON keeps the file's own order, and containers say how much they hold.
-    const auto json = ad::from_bytes(fixture("tiers.json"), "text/plain", "tiers.json");
+    const auto json = ad::from_bytes(fixture("rows.json"), "text/plain", "rows.json");
     CHECK(json.kind == Kind::Json && json.json_root == "7 properties");
     CHECK(json.json.front().key == "run" && json.json.front().value == "\"2026-12-19\"");
-    bool tiers = false, one = false, empty = false;
+    bool rows = false, one = false, empty = false;
     for (const auto& r : json.json) {
-        if (r.key == "tiers") tiers = r.container && r.value == "3 items";
+        if (r.key == "rows") rows = r.container && r.value == "3 items";
         if (r.value == "1 item" || r.value == "1 property") one = true;
         if (r.key == "notes") empty = r.value == "0 items";
     }
@@ -72,7 +72,7 @@ int main() {
     // Folding a container hides its children and nothing after them.
     int tiers_at = -1;
     for (int i = 0; i < static_cast<int>(json.json.size()); ++i)
-        if (json.json[static_cast<std::size_t>(i)].key == "tiers") tiers_at = i;
+        if (json.json[static_cast<std::size_t>(i)].key == "rows") tiers_at = i;
     const auto shown = ad::visible_json(json.json, {tiers_at});
     CHECK(shown.size() < json.json.size());
     CHECK(json.json[static_cast<std::size_t>(shown.back())].key == "notes");
@@ -81,7 +81,7 @@ int main() {
     // JSON that doesn't parse, and a read that stopped at the cap, both draw
     // as the text they are.
     CHECK(ad::from_bytes("{\"a\": ", "", "x.json").kind == Kind::Code);
-    CHECK(ad::from_bytes(fixture("tiers.json"), "", "tiers.json", true).kind == Kind::Code);
+    CHECK(ad::from_bytes(fixture("rows.json"), "", "rows.json", true).kind == Kind::Code);
 
     // A notebook is found inside JSON whatever it's called. Outputs are the
     // ones it already holds; HTML and pictures are named, never drawn.
@@ -92,7 +92,7 @@ int main() {
     bool text_out = false, html_named = false, png_named = false;
     for (const auto& c : nb.cells)
         for (const auto& o : c.outputs) {
-            if (o.text.find("Insider") != std::string::npos) text_out = true;
+            if (o.text.find("South") != std::string::npos) text_out = true;
             if (o.kind.find("HTML") == 0 && o.text.empty()) html_named = true;
             if (o.kind.find("image/png") == 0 && o.text.empty()) png_named = true;
         }

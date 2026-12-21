@@ -11,7 +11,7 @@ expect_text "report.md"
 expect_no_text "unsupported type"
 expect_no_text "fetching"
 click_text "report.md"
-expect_text_drawn "Pricing shadow report" within=120
+expect_text_drawn "Orchard shadow report" within=120
 assert_ui artifact_preview hidden=false
 expect_text "Markdown"
 expect_text "What changed"

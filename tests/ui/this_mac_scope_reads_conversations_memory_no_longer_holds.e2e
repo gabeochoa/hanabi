@@ -15,7 +15,7 @@ assert_ui artifacts_pane hidden=false
 expect_no_ui artifact_card_t1_art-chart
 click_ui artifacts_scope_mac
 wait_frames 30
-expect_text_drawn "price-tiers.png" within=180
+expect_text_drawn "price-rows.png" within=180
 assert_ui artifact_card_t1_art-chart hidden=false
 assert_ui artifact_card_t1_art-report hidden=false
 expect_text "Every cached conversation on this Mac. One nobody has read here isn't in this library."

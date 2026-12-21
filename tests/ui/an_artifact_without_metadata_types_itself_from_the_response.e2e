@@ -7,7 +7,7 @@
 # env: HANABI_ARTIFACT_DEMO=typeless HANABI_OPEN=t1
 require_thread t1
 expect_text_drawn "approval-note.wav" within=120
-expect_text_drawn "price-tiers.png" within=120
+expect_text_drawn "price-rows.png" within=120
 expect_text_drawn "image/png" within=60
 assert_ui artifact_image hidden=false
 # The audio row types itself too (audio/wav from the response) and then

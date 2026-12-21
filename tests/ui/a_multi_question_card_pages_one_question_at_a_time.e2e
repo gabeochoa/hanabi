@@ -31,7 +31,7 @@ expect_no_text "Which mismatch do we trust?"
 click_ui ask_tab_q3
 wait_frames 8
 click_ui ask_text_q3
-type "check the promo ledger first"
+type "check the rain ledger first"
 wait_frames 6
 
 # Back to page one: the pick is still there.
@@ -44,7 +44,7 @@ expect_text "Which mismatch do we…  ✓"
 click_ui ask_tab_submit
 wait_frames 10
 expect_text "Which mismatch do we trust?"
-expect_text "check the promo ledger first"
+expect_text "check the rain ledger first"
 expect_text "No answer"
 expect_no_ui ask_page_next
 assert_ui ask_submit hidden=false

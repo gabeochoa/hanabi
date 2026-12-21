@@ -72,7 +72,7 @@ objs = [
     None,
     b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 ]
-stream = b"BT /F1 18 Tf 72 720 Td (Pricing shadow report) Tj ET"
+stream = b"BT /F1 18 Tf 72 720 Td (Orchard shadow report) Tj ET"
 objs[3] = b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream)
 out = bytearray(b"%PDF-1.4\n")
 offsets = []
@@ -89,10 +89,10 @@ out += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref
 db = HERE / "shadow.db"
 db.unlink(missing_ok=True)
 conn = sqlite3.connect(db)
-conn.execute("create table shadow (tier text, accounts integer)")
+conn.execute("create table shadow (row text, accounts integer)")
 conn.executemany(
     "insert into shadow values (?,?)",
-    [("Supporter", 2104), ("Insider", 1928), ("Patron", 780)],
+    [("North row", 2104), ("South", 1928), ("East", 780)],
 )
 conn.commit()
 conn.close()

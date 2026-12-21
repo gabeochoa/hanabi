@@ -2707,14 +2707,14 @@ class MockClient : public Client {
     };
     static const ArtifactFixture* artifact_fixture(const std::string& id) {
         static constexpr ArtifactFixture kFixtures[] = {
-            {"art-chart", kArtifactDemoImage, "image/png", "price-tiers.png"},
+            {"art-chart", kArtifactDemoImage, "image/png", "price-rows.png"},
             {"art-clip", kArtifactDemoAudio, "audio/wav", "approval-note.wav"},
-            {"art-table", kArtifactDemoTable, "text/csv", "tiers.csv"},
+            {"art-table", kArtifactDemoTable, "text/csv", "rows.csv"},
             {"art-bundle", kArtifactDemoArchive, "application/zip", "bundle.zip"},
             {"art-report", kArtifactDemoReport, "text/plain", "report.md"},
             {"art-code", kArtifactDemoCode, "text/plain", "reconcile.py"},
             {"art-notes", kArtifactDemoNotes, "text/plain", "notes.txt"},
-            {"art-json", kArtifactDemoJson, "text/plain", "tiers.json"},
+            {"art-json", kArtifactDemoJson, "text/plain", "rows.json"},
             {"art-notebook", kArtifactDemoNotebook, "text/plain", "analysis.ipynb"},
             {"art-decision", kArtifactDemoDecision, "text/plain", "decision.json"},
             {"art-page", kArtifactDemoPage, "application/octet-stream", "page.html"},
@@ -3115,13 +3115,13 @@ class MockClient : public Client {
     static constexpr const char* kArtifactDemoAudio =
         "tests/fixtures/artifacts/clip.wav";
     static constexpr const char* kArtifactDemoTable =
-        "tests/fixtures/artifacts/tiers.csv";
+        "tests/fixtures/artifacts/rows.csv";
     static constexpr const char* kArtifactDemoArchive =
         "tests/fixtures/artifacts/bundle.zip";
     static constexpr const char* kArtifactDemoReport = "tests/fixtures/artifacts/report.md";
     static constexpr const char* kArtifactDemoCode = "tests/fixtures/artifacts/reconcile.py";
     static constexpr const char* kArtifactDemoNotes = "tests/fixtures/artifacts/notes.txt";
-    static constexpr const char* kArtifactDemoJson = "tests/fixtures/artifacts/tiers.json";
+    static constexpr const char* kArtifactDemoJson = "tests/fixtures/artifacts/rows.json";
     static constexpr const char* kArtifactDemoNotebook = "tests/fixtures/artifacts/analysis.ipynb";
     static constexpr const char* kArtifactDemoDecision = "tests/fixtures/artifacts/decision.json";
     static constexpr const char* kArtifactDemoPage = "tests/fixtures/artifacts/page.html";
@@ -3160,7 +3160,7 @@ class MockClient : public Client {
     }
 
     static constexpr const char* kCompactDemoSummary =
-        "Task: land the multi-tier pricing config once CI is green. The config "
+        "Task: land the orchard watering config once CI is green. The config "
         "diff D948120 adds Row 1/2/3 water levels; the shadow comparison over "
         "4,812 accounts matched within tolerance (max delta 0.3%). CI is green "
         "and nothing else blocks; landing waits on approval.";
@@ -3661,13 +3661,13 @@ class MockClient : public Client {
             R"("q1":{"type":"string","title":"Which mismatch do we trust?",)"
             R"("oneOf":[)"
             R"({"const":"ledger","title":"ledger \u2014 the bank's own figure"},)"
-            R"({"const":"promo","title":"promo \u2014 the promo-credit ledger"},)"
+            R"({"const":"rain","title":"rain \u2014 the rain-credit ledger"},)"
             R"({"const":"neither","title":"neither \u2014 hold the batch"}]},)"
             R"("q1_other":{"type":"string","title":"Other"},)"
             R"("q2":{"type":"array","title":"What may I touch to fix it?",)"
             R"("items":{"anyOf":[)"
             R"({"const":"ledger rows","title":"ledger rows"},)"
-            R"({"const":"promo credits","title":"promo credits"},)"
+            R"({"const":"rain credits","title":"rain credits"},)"
             R"({"const":"the export job","title":"the export job"}]}},)"
             R"("q3":{"type":"string","title":"Anything I should know first?"},)"
             R"("q4":{"type":"string","title":"The signed approval, if you have it"})"
@@ -3721,16 +3721,16 @@ class MockClient : public Client {
                 // One question, wrapped at the margin; the parentheses say so
                 // (-Wstring-concatenation reads a bare wrap in an array as a
                 // missing comma).
-                ("Which ledger should the reconciliation trust when the promo "
+                ("Which ledger should the reconciliation trust when the rain "
                  "credit and the bank feed disagree?"),
                 "What may I touch while fixing it?",
                 "Which cycle should the corrected batch be booked against?",
                 "Who signs off before the release runs?",
             };
             static const char* kOpts[][4] = {
-                {"the bank feed", "the promo ledger", "neither, hold it",
+                {"the bank feed", "the rain ledger", "neither, hold it",
                  "whichever reconciles more accounts this cycle"},
-                {"ledger rows", "promo credits", "the export job",
+                {"ledger rows", "rain credits", "the export job",
                  "the nightly reconciliation schedule itself"},
                 {"this cycle", "next cycle", "a correction cycle",
                  "whichever cycle the finance owner nominates"},
@@ -3754,7 +3754,7 @@ class MockClient : public Client {
                 {"tool", "AskUserRichForm"},
                 {"message",
                  "Four accounts disagree with the ledger and none of the "
-                 "reconciliation rules covers the promo-credit case, so I "
+                 "reconciliation rules covers the rain-credit case, so I "
                  "need you to settle all four before the batch can run."},
                 {"requested_schema",
                  nlohmann::json{{"type", "object"},
@@ -4071,8 +4071,8 @@ class MockClient : public Client {
                            "sweeping 412 rows for missing SKUs");
             s.messages = {
                 {"m1", Role::System,
-                 "Task: backfill the entitlement table for legacy "
-                 "subscribers.",
+                 "Task: backfill the inventory table for the old "
+                 "orchard.",
                  mins_ago(120), ""},
                 {"m2", Role::Assistant,
                  "Backfill in progress - 61% through 2.1M rows. No action "
@@ -4093,10 +4093,10 @@ class MockClient : public Client {
                            "needs a decision before landing");
             s.messages = {
                 {"m1", Role::System,
-                 "Task: land the multi-tier pricing config once CI is green.",
+                 "Task: land the orchard watering config once CI is green.",
                  hrs_ago(3), ""},
                 {"m2", Role::Assistant,
-                 "Built the config diff D948120 adding Tier 1/2/3 price "
+                 "Built the config diff D948120 adding Row 1/2/3 water "
                  "points. Running the shadow comparison against prod now.",
                  hrs_ago(2), ""},
                 {"m3", Role::Tool,
@@ -4119,7 +4119,7 @@ class MockClient : public Client {
                 const std::string mode = demo;
                 const bool resolved = mode != "fetch" && mode != "typeless";
                 Message chart = artifact_demo_row(
-                    "m6", "art-chart", "price-tiers.png", "image/png",
+                    "m6", "art-chart", "price-rows.png", "image/png",
                     kArtifactDemoImage, resolved, mins_ago(10));
                 const char* clipType = std::getenv("HANABI_ARTIFACT_DEMO_AUDIO_TYPE");
                 Message clip = artifact_demo_row(
@@ -4152,7 +4152,7 @@ class MockClient : public Client {
                                                            f->path, false, when));
                 };
                 if (mode == "files") {
-                    s.messages.push_back(artifact_demo_row("m8", "art-table", "tiers.csv", "text/csv",
+                    s.messages.push_back(artifact_demo_row("m8", "art-table", "rows.csv", "text/csv",
                                                            kArtifactDemoTable, true, mins_ago(8)));
                     s.messages.push_back(artifact_demo_row("m9", "art-bundle", "bundle.zip", "application/zip",
                                                            kArtifactDemoArchive, true, mins_ago(7)));
@@ -4174,7 +4174,7 @@ class MockClient : public Client {
                     // pane isn't photographed mid-fetch: a table and an
                     // archive beside the chart and clip above, then a
                     // report, code and a video whose header says nothing.
-                    s.messages.push_back(artifact_demo_row("m8", "art-table", "tiers.csv", "text/csv",
+                    s.messages.push_back(artifact_demo_row("m8", "art-table", "rows.csv", "text/csv",
                                                            kArtifactDemoTable, true, mins_ago(8)));
                     s.messages.push_back(artifact_demo_row("m9", "art-bundle", "bundle.zip", "application/zip",
                                                            kArtifactDemoArchive, true, mins_ago(7)));
@@ -4313,7 +4313,7 @@ class MockClient : public Client {
                  "  acct 1097 - ledger $54.10, computed $51.00 (delta $3.10)",
                  hrs_ago(0) - 2400, ""},
                 {"m3", Role::Assistant,
-                 "Both look like a rounding artifact in a promo credit, but "
+                 "Both look like a rounding artifact in a rain credit, but "
                  "proceeding commits the batch - it's irreversible for this "
                  "cycle. Hold, or proceed and I'll flag the two for manual "
                  "follow-up?",
@@ -4370,7 +4370,7 @@ class MockClient : public Client {
                          SessionPlanStep::Status::Completed},
                         {"s4-1", "Compare every account", "two mismatches remain",
                          SessionPlanStep::Status::Completed},
-                        {"s4-2", "Resolve the two mismatches", "checking promo credits",
+                        {"s4-2", "Resolve the two mismatches", "checking rain credits",
                          SessionPlanStep::Status::InProgress},
                         {"s4-3", "Release or hold the batch", "",
                          SessionPlanStep::Status::Pending},
@@ -4386,7 +4386,7 @@ class MockClient : public Client {
                             : (complete ? GoalPhase::Completed : GoalPhase::Active),
                     blocked ? "Waiting for the harvest owner to resolve the mismatch"
                             : (complete ? "Released after every account matched"
-                                        : "Two promo-credit mismatches still need a decision"),
+                                        : "Two rain-credit mismatches still need a decision"),
                     "user",
                     blocked || complete ? 3 : 2,
                 };

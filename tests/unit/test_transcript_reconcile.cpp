@@ -141,12 +141,12 @@ static void test_a_hidden_artifact_row_is_refreshed_and_keeps_its_adopted_bytes(
     auto mine = three();
     Message art = row("13", api::Role::System, "image/png  \xc2\xb7  4 KB");
     art.kind = api::EventKind::Artifact;
-    art.subtitle = "price-tiers.png";
+    art.subtitle = "price-rows.png";
     art.artifact_mut().id = "art-1";
     art.artifact_mut().version = "v1";
-    art.artifact_mut().file = "price-tiers.png";
+    art.artifact_mut().file = "price-rows.png";
     art.artifact_mut().media_type = "image/png";
-    art.artifact_mut().local_path = "/cache/artifacts/art-1-v1-price-tiers.png";
+    art.artifact_mut().local_path = "/cache/artifacts/art-1-v1-price-rows.png";
     art.artifact_mut().fetch = api::ArtifactFetch::Ready;
     art.image_path = art.artifact().local_path;
     mine.push_back(art);
@@ -159,7 +159,7 @@ static void test_a_hidden_artifact_row_is_refreshed_and_keeps_its_adopted_bytes(
     ReconcileOutcome out = ecs::model::reconcile_transcript(mine, {fresh_hidden});
     CHECK(out.kind == Kind::Updated);
     CHECK(mine[3].artifact().hidden);
-    CHECK(mine[3].artifact().local_path == "/cache/artifacts/art-1-v1-price-tiers.png");
+    CHECK(mine[3].artifact().local_path == "/cache/artifacts/art-1-v1-price-rows.png");
     CHECK(mine[3].artifact().fetch == api::ArtifactFetch::Ready);
     CHECK(mine[3].image_path == mine[3].artifact().local_path);
 

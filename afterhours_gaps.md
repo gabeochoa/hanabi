@@ -9955,7 +9955,7 @@ CLASS: PERFORMANCE
 
 ---
 
-**Re-read at c1d0e0b (2026-09-26).** Not landed. `text_area.h` :231 still calls `layout_cache.rebuild(...)` unconditionally every frame; `text_area_state.h` :56 gained `needs_layout_rebuild(version)` but nothing calls it. The five text_input commits between d90db15 and c1d0e0b (d24c5a4, efa6ca0, c5cfd35, 6931c61, ae46465) touch scrolling, carets, defaults and font tiers. The proof patch no longer applies (3-way conflict in `text_area_state.h`); the gap stands.
+**Re-read at c1d0e0b (2026-09-26).** Not landed. `text_area.h` :231 still calls `layout_cache.rebuild(...)` unconditionally every frame; `text_area_state.h` :56 gained `needs_layout_rebuild(version)` but nothing calls it. The five text_input commits between d90db15 and c1d0e0b (d24c5a4, efa6ca0, c5cfd35, 6931c61, ae46465) touch scrolling, carets, defaults and font rows. The proof patch no longer applies (3-way conflict in `text_area_state.h`); the gap stands.
 
 ### #306 — `text_area` knows how many rows it wraps to and will not tell the caller, so an app that draws the BOX around the field has to read the widget's private-by-convention state
 
