@@ -51,10 +51,11 @@ namespace hanabi::texbudget {
 // The app's own settings, here rather than beside the cache so a test can
 // assert against the REAL numbers instead of a copy of them that can drift.
 
-// GPU bytes held at once. Thirty-two megabytes is roughly one Retina screen
-// grab plus change; the protection window means a working set larger than
-// this is kept anyway rather than thrashed.
-inline constexpr std::size_t kDefaultMaxBytes = 32u * 1024 * 1024;
+// GPU bytes held at once. Images arrive decode-to-fit now, so a Retina
+// grab is about 8 MB resident rather than 31; sixteen megabytes keeps a
+// couple of those beside the chips, and the protection window means a
+// working set larger than this is kept anyway rather than thrashed.
+inline constexpr std::size_t kDefaultMaxBytes = 16u * 1024 * 1024;
 
 // Entries protected from eviction by recency of ACCESS, not of insertion. A
 // frame draws at most the composer's five chips plus the inline images in

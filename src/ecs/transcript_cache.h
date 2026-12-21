@@ -183,6 +183,10 @@ class TranscriptCache {
         auto& m = s.messages;
         if (m.size() <= max_messages_) return false;
         m.erase(m.begin(), m.end() - static_cast<long>(max_messages_));
+        // Erasing keeps the capacity, and a Message is about half a
+        // kilobyte: three long transcripts capped to sixty messages
+        // still held room for all 4,332 of them (docs/perf/RAM.md).
+        m.shrink_to_fit();
         return true;
     }
 
