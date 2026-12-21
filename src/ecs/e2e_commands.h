@@ -2046,6 +2046,65 @@ struct HandleExpectUiRelCommand
     }
 };
 
+// expect_label_fits <name>: every rendered widget carrying that debug name
+// drew its whole label. expect_text can't say this -- the registry holds the
+// label as written, so a clipped "Manage…" and one that fits register
+// the same string. The renderer already knows: it leaves the answer in
+// HasLabel::truncated for the tooltip, and this reads that flag from the
+// frame that just painted. A missing or clipped label retries to the
+// give-up frame, because a layout that's still settling may earn the room
+// on its next pass; one that never does fails with the words and the box.
+struct HandleExpectLabelFitsCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_label_fits")) return;
+        if (!cmd.has_args(1)) {
+            cmd.fail("expect_label_fits requires <name>");
+            return;
+        }
+        const std::string name = cmd.arg(0);
+        int labels = 0;
+        std::string clipped;
+        for (const auto& e :
+             afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
+            if (!e || !e->has<afterhours::ui::UIComponent>() ||
+                !e->has<afterhours::ui::UIComponentDebug>() ||
+                !e->has<afterhours::ui::HasLabel>())
+                continue;
+            if (e->get<afterhours::ui::UIComponentDebug>().name() != name)
+                continue;
+            if (!built_last_frame(e->id)) continue;
+            const auto& cmp = e->get<afterhours::ui::UIComponent>();
+            if (!cmp.was_rendered_to_screen || cmp.should_hide) continue;
+            const auto& label = e->get<afterhours::ui::HasLabel>();
+            ++labels;
+            if (!label.truncated) continue;
+            const auto r =
+                afterhours::testing::ui_commands::get_screen_rect(*e);
+            if (!clipped.empty()) clipped += ", ";
+            clipped += std::format("\"{}\" in {:.0f}x{:.0f}", label.label,
+                                   r.width, r.height);
+        }
+        if (labels > 0 && clipped.empty()) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        if (labels == 0) {
+            cmd.fail(std::format(
+                "expect_label_fits: no rendered label named '{}'", name));
+            return;
+        }
+        cmd.fail(std::format("expect_label_fits: '{}' clips {}", name,
+                             clipped));
+    }
+};
+
 // mark_ui <label> <name[#n]>... / expect_ui_mark <label> same
 // expect_ui_mark <label> <name[#n]> <x|y|w|h> <min-delta> <max-delta>
 // trace_ui_gap <frames> <a> <b> / trace_scroll <frames> <name> <min-steps>
@@ -7080,6 +7139,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleSnoozeStoreExpectCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUiRowsJoinCommand>());
     sm.register_update_system(std::make_unique<HandleExpectUiRelCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectLabelFitsCommand>());
     sm.register_update_system(std::make_unique<HandleUiMarkCommands>());
     sm.register_update_system(std::make_unique<HandleDoubleClickWordCommand>());
     sm.register_update_system(std::make_unique<HandleHoverUICommand>());

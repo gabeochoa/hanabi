@@ -29,6 +29,9 @@ wait_frames 10
 expect_saved_views "home=Home,settings=Settings,review=Review,pinned=Pinned,archived=Archived,v-1=Backfills,v-2=Decisions,snoozed=Snoozed,automations=Automations,spaces=Spaces" blocked
 assert_ui sb_saved_label text="Backfills"
 expect_text "1 hidden"
+# The way back has to be readable: the line used to give "Manage…" a fixed
+# 58px, and the word in its own face needs more, so its tail clipped.
+expect_label_fits sb_manage
 
 # The store on disk says the same after a reload.
 reload_settings
