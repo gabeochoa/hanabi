@@ -2,12 +2,12 @@
 
 // Pure, graphics-free LRU transcript cache (Phase X).
 //
-// Instant thread switching: keeps the transcript for the LAST 5 THREADS the
-// user interacted with, each capped to its LAST 20 MESSAGES (most-recent), so
+// Instant thread switching: keeps the transcript for the last few threads
+// the user interacted with, each capped to its most recent messages, so
 // re-opening a recently-viewed thread renders SYNCHRONOUSLY from memory with
-// no async round-trip and no Loading flash. Least-recently-used threads past
-// the cap of 5 are evicted, which is the ONLY growth point — memory is bounded
-// at <= 5 x 20 messages regardless of how many threads the user cycles through.
+// no async round-trip and no Loading flash. The reader chooses both counts
+// (transcript_cache_limits.h; five by twenty until they do). Least-recently-
+// used threads past the cap are evicted, which is the ONLY growth point.
 //
 // This lives in the APP layer, behind the api::Client abstraction: it caches
 // api::Session values whatever backend produced them, so the mock and the
@@ -30,15 +30,20 @@
 #include <vector>
 
 #include "../api/types.h"
+#include "../transcript_cache_limits.h"
 
 namespace ecs::model {
 
-// Bound constants (the RAM budget's only unbounded-ish growth point).
-inline constexpr std::size_t kCacheMaxThreads = 5;
-inline constexpr std::size_t kCacheMaxMessagesPerThread = 20;
+// The starting bound, for a cache nobody has sized yet. A live cache answers
+// max_threads() and max_messages_per_thread(); these names shouldn't be
+// read as the reader's current choice.
+inline constexpr std::size_t kCacheMaxThreads =
+    static_cast<std::size_t>(hanabi::transcript_cache_limits::kDefaultThreads);
+inline constexpr std::size_t kCacheMaxMessagesPerThread =
+    static_cast<std::size_t>(hanabi::transcript_cache_limits::kDefaultMessages);
 
 // LRU cache of transcripts. Move-to-front on every access (touch/get/put) so
-// the retained set is exactly "the last 5 threads you interacted with".
+// the retained set is exactly the last threads you interacted with.
 class TranscriptCache {
   public:
     // True if `id` is currently cached (does NOT change recency — for a pure
@@ -53,12 +58,12 @@ class TranscriptCache {
         auto it = map_.find(id);
         if (it == map_.end()) return std::nullopt;
         touch_locked(it);
-        return it->second.session;  // copy out (small: <=20 msgs)
+        return it->second.session;  // copy out, already capped
     }
 
-    // Insert / update a transcript, capping to the last 20 messages, and mark
-    // it most-recently-used. Evicts the LRU thread if inserting a new one would
-    // exceed the 5-thread capacity.
+    // Insert / update a transcript, capping it to the message bound, and
+    // mark it most-recently-used. Evicts least-recently-used threads until
+    // a new one fits.
     void put(api::Session session) {
         const std::string id = session.summary.id;
         const bool cut = cap_messages(session);
@@ -71,7 +76,7 @@ class TranscriptCache {
             return;
         }
         // New entry: evict LRU if at capacity.
-        if (map_.size() >= kCacheMaxThreads) evict_lru();
+        while (map_.size() >= max_threads_) evict_lru();
         order_.push_front(id);
         Entry e;
         e.session = std::move(session);
@@ -82,10 +87,10 @@ class TranscriptCache {
 
     // Was `id`'s copy CUT DOWN on the way in? A reader that treats what it
     // holds as the whole thread needs to know: the cross-session index called
-    // a 20-message tail of a 400-message thread "full text" and said so in the
+    // a capped tail of a 400-message thread "full text" and said so in the
     // sentence whose whole job is admitting what it could not read
     // (docs/SEARCH.md S2). A size check cannot answer this — a thread with
-    // exactly kCacheMaxMessagesPerThread messages is complete — so the answer
+    // exactly the message bound is complete — so the answer
     // is recorded at the cut.
     // Update ONE cached session in place without replacing its transcript
     // (the attach's slot facts change between refetches; a re-select restores
@@ -95,6 +100,7 @@ class TranscriptCache {
         auto it = map_.find(id);
         if (it == map_.end()) return false;
         fn(it->second.session);
+        it->second.truncated = cap_messages(it->second.session) || it->second.truncated;
         return true;
     }
 
@@ -113,7 +119,7 @@ class TranscriptCache {
     }
 
     // Mark an already-cached thread most-recently-used WITHOUT fetching (e.g.
-    // re-focusing an open tab). No-op on a miss. Keeps "last 5 interacted with"
+    // re-focusing an open tab). No-op on a miss. Keeps the retained set
     // accurate on every interaction, not just fresh opens.
     void touch(const std::string& id) {
         auto it = map_.find(id);
@@ -124,11 +130,11 @@ class TranscriptCache {
         const std::set<std::string>& open,
         const std::vector<std::string>& visible) const {
         std::vector<std::string> out;
-        out.reserve(kCacheMaxThreads);
+        out.reserve(max_threads_);
         const auto add = [&](const std::string& id) {
             if (id.empty() || open.count(id) == 0 ||
                 std::find(out.begin(), out.end(), id) != out.end() ||
-                out.size() >= kCacheMaxThreads)
+                out.size() >= max_threads_)
                 return;
             out.push_back(id);
         };
@@ -136,6 +142,27 @@ class TranscriptCache {
         for (const auto& id : order_) add(id);
         return out;
     }
+
+    // Apply the reader's counts to what the cache already holds. Shrinking
+    // the message bound cuts every kept transcript to its newest messages
+    // and records the cut; shrinking the thread bound evicts from the
+    // least-recently-used end. The loader calls this every frame, so an
+    // unchanged pair has to cost a comparison and nothing else.
+    void set_limits(int threads, int messages) {
+        const std::size_t nextThreads = static_cast<std::size_t>(
+            hanabi::transcript_cache_limits::clamp_threads(threads));
+        const std::size_t nextMessages = static_cast<std::size_t>(
+            hanabi::transcript_cache_limits::clamp_messages(messages));
+        if (nextThreads == max_threads_ && nextMessages == max_messages_)
+            return;
+        max_threads_ = nextThreads;
+        max_messages_ = nextMessages;
+        for (auto& [id, entry] : map_)
+            entry.truncated = cap_messages(entry.session) || entry.truncated;
+        while (map_.size() > max_threads_) evict_lru();
+    }
+    std::size_t max_threads() const { return max_threads_; }
+    std::size_t max_messages_per_thread() const { return max_messages_; }
 
     std::size_t size() const { return map_.size(); }
     bool empty() const { return map_.empty(); }
@@ -152,11 +179,10 @@ class TranscriptCache {
     };
 
     // Returns whether anything was dropped.
-    static bool cap_messages(api::Session& s) {
+    bool cap_messages(api::Session& s) const {
         auto& m = s.messages;
-        if (m.size() <= kCacheMaxMessagesPerThread) return false;
-        m.erase(m.begin(),
-                m.end() - static_cast<long>(kCacheMaxMessagesPerThread));
+        if (m.size() <= max_messages_) return false;
+        m.erase(m.begin(), m.end() - static_cast<long>(max_messages_));
         return true;
     }
 
@@ -174,6 +200,8 @@ class TranscriptCache {
         order_.pop_back();
     }
 
+    std::size_t max_threads_ = kCacheMaxThreads;
+    std::size_t max_messages_ = kCacheMaxMessagesPerThread;
     std::unordered_map<std::string, Entry> map_;
     std::list<std::string> order_;  // MRU front ... LRU back
 };

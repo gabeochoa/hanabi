@@ -620,13 +620,23 @@ struct AppComponent : public afterhours::BaseComponent {
     // What search says about its own coverage, written by the loader.
     std::string searchIndexingLine;
 
-    // Phase X: LRU transcript cache (last 20 msgs x last 5 threads). On a
-    // cache HIT the loader sets openSession synchronously (no fetch, no Loading
+    // Phase X: the LRU transcript cache, sized by the reader. On a cache
+    // HIT the loader sets openSession synchronously (no fetch, no Loading
     // flash); on a MISS it takes the async get_session path and inserts the
-    // result. Bounds RAM: the 20x5 cap is the only growth point.
+    // result. The two counts are the only growth point.
     model::TranscriptCache transcriptCache;
     bool cacheWipeReported = false;
     std::uint64_t cacheWipeReclaimedBytes = 0;
+
+    // The one road from the stored counts to the cache that holds the
+    // transcripts. Setup calls it before the warm open, and the loader
+    // calls it each frame, so a change in Settings shrinks the cache the
+    // reader already has instead of waiting for the next launch.
+    void sync_transcript_cache_limits() {
+        transcriptCache.set_limits(
+            Settings::get().get_transcript_cache_threads(),
+            Settings::get().get_transcript_cache_messages());
+    }
 
     void clear_transcript_cache() {
         transcriptCache.clear();

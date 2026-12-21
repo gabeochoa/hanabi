@@ -1224,6 +1224,38 @@ static void test_row_defaults_keep_the_readers_own_answers() {
     load(R"({})");
 }
 
+
+// Cache counts clamp on the way in from either door, because a hand-edited
+// file shouldn't be able to ask for a worker per tab or for no cache at all.
+static void test_transcript_cache_counts_round_trip_and_clamp() {
+    std::printf("test_transcript_cache_counts_round_trip_and_clamp\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(s.get_transcript_cache_threads() == 5);
+    CHECK(s.get_transcript_cache_messages() == 20);
+    load(R"({"transcript_cache_threads":0,"transcript_cache_messages":9999})");
+    CHECK(s.get_transcript_cache_threads() == 1);
+    CHECK(s.get_transcript_cache_messages() == 500);
+    s.set_transcript_cache_threads(999);
+    s.set_transcript_cache_messages(-2);
+    CHECK(s.load_save_file());
+    CHECK(s.get_transcript_cache_threads() == 20);
+    CHECK(s.get_transcript_cache_messages() == 1);
+    s.set_transcript_cache_threads(8);
+    s.set_transcript_cache_messages(60);
+    CHECK(s.load_save_file());
+    CHECK(s.get_transcript_cache_threads() == 8);
+    CHECK(s.get_transcript_cache_messages() == 60);
+    load(R"({})");
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1257,6 +1289,7 @@ int main() {
     test_tab_layout_round_trips_and_ignores_what_is_not_an_object();
     test_composer_chip_choices_round_trip();
     test_row_defaults_keep_the_readers_own_answers();
+    test_transcript_cache_counts_round_trip_and_clamp();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();

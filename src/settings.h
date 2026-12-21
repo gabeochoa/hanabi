@@ -4,6 +4,7 @@
 
 #include "appearance_overrides.h"
 #include "shortcuts.h"
+#include "transcript_cache_limits.h"
 #include "global_hotkeys.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
@@ -415,6 +416,15 @@ struct Settings {
     // relaunch. Auto-persists (mirrors set_theme).
     std::uint64_t get_cache_cap_bytes() const;
     void set_cache_cap_bytes(std::uint64_t bytes);  // auto-persists
+
+    // Closed conversations kept in memory, and messages kept for each one
+    // (transcript_cache_limits.h has the ranges). These are counts, not a
+    // byte budget, and the loader applies them to the cache it already
+    // holds: shrinking either one gives memory back at once.
+    int get_transcript_cache_threads() const;
+    void set_transcript_cache_threads(int threads);  // auto-persists
+    int get_transcript_cache_messages() const;
+    void set_transcript_cache_messages(int messages);  // auto-persists
 
     // Starred session ids (Phase I star toggle). Persisted so a user's stars
     // survive relaunch — otherwise a star flipped in the sidebar is lost on the
@@ -861,6 +871,9 @@ struct Settings {
     bool sidebar_collapsed_ = false;
     // 0 == unlimited; default 1 GiB. See get/set_cache_cap_bytes.
     std::uint64_t cache_cap_bytes_ = 1024ull * 1024 * 1024;
+    int transcript_cache_threads_ = hanabi::transcript_cache_limits::kDefaultThreads;
+    int transcript_cache_messages_ =
+        hanabi::transcript_cache_limits::kDefaultMessages;
     std::vector<std::string> starred_ids_;
     std::map<std::string, bool> archived_;
     std::vector<std::string> muted_ids_;

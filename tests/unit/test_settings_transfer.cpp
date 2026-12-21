@@ -22,7 +22,8 @@ int main() {
     CHECK(st::is_allowed("theme") && st::is_allowed("sound_override") && st::is_allowed("session_theme"));
     for (const char* chip : {"chip_subagents", "chip_nodes", "chip_model", "chip_context", "chip_skills",
                              "chip_changes", "chip_plan", "thinking_open_by_default",
-                             "deliveries_open_by_default"})
+                             "deliveries_open_by_default", "transcript_cache_threads",
+                             "transcript_cache_messages"})
         CHECK(st::is_allowed(chip));
     for (const char* state : {"open_tabs", "active_tab", "last_session", "last_read", "read_seq", "archived", "muted",
                               "starred", "starred_turns", "window_width", "window_height", "split_open", "split_ratio",

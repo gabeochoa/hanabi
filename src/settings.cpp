@@ -169,6 +169,12 @@ bool Settings::load_save_file() {
         export_dir_ = j.value("export_dir", export_dir_);
         sidebar_collapsed_ = j.value("sidebar_collapsed", sidebar_collapsed_);
         cache_cap_bytes_ = j.value("cache_cap_bytes", cache_cap_bytes_);
+        transcript_cache_threads_ = hanabi::transcript_cache_limits::clamp_threads(
+            j.value("transcript_cache_threads",
+                    hanabi::transcript_cache_limits::kDefaultThreads));
+        transcript_cache_messages_ = hanabi::transcript_cache_limits::clamp_messages(
+            j.value("transcript_cache_messages",
+                    hanabi::transcript_cache_limits::kDefaultMessages));
         yap_level_ = j.value("yap_level", yap_level_);
         auto_archive_days_ = j.value("auto_archive_days", auto_archive_days_);
         notification_sound_ =
@@ -548,6 +554,8 @@ void Settings::write_save_file() {
     j["export_dir"] = export_dir_;
     j["sidebar_collapsed"] = sidebar_collapsed_;
     j["cache_cap_bytes"] = cache_cap_bytes_;
+    j["transcript_cache_threads"] = transcript_cache_threads_;
+    j["transcript_cache_messages"] = transcript_cache_messages_;
     j["yap_level"] = yap_level_;
     j["auto_archive_days"] = auto_archive_days_;
     j["notification_sound"] = notification_sound_;
@@ -1271,6 +1279,26 @@ void Settings::set_cache_cap_bytes(std::uint64_t bytes) {
     if (bytes == cache_cap_bytes_) return;  // no change — skip the write
     cache_cap_bytes_ = bytes;
     // Persist immediately (mirrors set_theme) so the cap survives relaunch.
+    if (auto_save_enabled) write_save_file();
+}
+
+int Settings::get_transcript_cache_threads() const {
+    return transcript_cache_threads_;
+}
+void Settings::set_transcript_cache_threads(int threads) {
+    const int clamped = hanabi::transcript_cache_limits::clamp_threads(threads);
+    if (clamped == transcript_cache_threads_) return;
+    transcript_cache_threads_ = clamped;
+    if (auto_save_enabled) write_save_file();
+}
+
+int Settings::get_transcript_cache_messages() const {
+    return transcript_cache_messages_;
+}
+void Settings::set_transcript_cache_messages(int messages) {
+    const int clamped = hanabi::transcript_cache_limits::clamp_messages(messages);
+    if (clamped == transcript_cache_messages_) return;
+    transcript_cache_messages_ = clamped;
     if (auto_save_enabled) write_save_file();
 }
 

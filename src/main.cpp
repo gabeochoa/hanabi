@@ -323,6 +323,7 @@ static void setup_app_state() {
     // The choice as stored, not the look it resolved to: "system" has to
     // still say System in Settings after a relaunch on a light Mac.
     app.themeChoice = Settings::get().get_theme();
+    app.sync_transcript_cache_limits();
     if (!appearanceError.empty())
         app.raise_toast("Some of the appearance in .settings.json didn't "
                         "apply: " + appearanceError,

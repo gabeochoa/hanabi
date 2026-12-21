@@ -1428,6 +1428,57 @@ static void test_transcript_cache() {
     CHECK(std::find(hot.begin(), hot.end(), "hot-0") != hot.end());
     CHECK(std::find(hot.begin(), hot.end(), "hot-7") != hot.end());
     CHECK(std::find(hot.begin(), hot.end(), "hot-1") == hot.end());
+
+    // The reader's counts size the same LRU. A smaller bound cuts what the
+    // cache already holds, from the old end of each transcript and from
+    // the least-recently-used end of the thread list; a larger one admits
+    // more from then on without pretending the cut rows came back.
+    ecs::model::TranscriptCache sized;
+    CHECK(sized.max_threads() == ecs::model::kCacheMaxThreads);
+    CHECK(sized.max_messages_per_thread() ==
+          ecs::model::kCacheMaxMessagesPerThread);
+    const auto transcript = [](const char* id, int messages) {
+        api::Session s;
+        s.summary.id = id;
+        for (int i = 0; i < messages; ++i) {
+            api::Message m;
+            m.id = std::string(id) + "-" + std::to_string(i);
+            s.messages.push_back(m);
+        }
+        return s;
+    };
+    sized.set_limits(3, 4);
+    sized.put(transcript("a", 10));
+    sized.put(transcript("b", 10));
+    sized.put(transcript("c", 10));
+    CHECK(sized.get("a").has_value());  // b is now least recently used
+    sized.put(transcript("d", 10));
+    CHECK(sized.size() == 3 && !sized.contains("b"));
+    CHECK(sized.peek("d")->messages.size() == 4);
+    CHECK(sized.peek("d")->messages.front().id == "d-6");
+    CHECK(sized.truncated("d"));
+
+    sized.set_limits(3, 2);
+    CHECK(sized.peek("a")->messages.size() == 2);
+    CHECK(sized.peek("a")->messages.front().id == "a-8");
+    CHECK(sized.peek("d")->messages.size() == 2);
+    sized.set_limits(1, 2);
+    CHECK(sized.size() == 1 && sized.contains("d"));
+    CHECK(sized.live_hot_set({"a", "d"}, {"d"}).size() == 1);
+
+    sized.set_limits(10, 10);
+    sized.put(transcript("e", 10));
+    CHECK(sized.peek("e")->messages.size() == 10 && !sized.truncated("e"));
+    CHECK(sized.peek("d")->messages.size() == 2 && sized.truncated("d"));
+    // Even an in-place amendment can't grow an entry past the bound.
+    sized.set_limits(10, 3);
+    sized.amend("e", [&](api::Session& s) { s = transcript("e", 9); });
+    CHECK(sized.peek("e")->messages.size() == 3 && sized.truncated("e"));
+
+    sized.set_limits(0, -4);
+    CHECK(sized.max_threads() == 1 && sized.max_messages_per_thread() == 1);
+    sized.set_limits(999, 9999);
+    CHECK(sized.max_threads() == 20 && sized.max_messages_per_thread() == 500);
 }
 
 // ---------------------------------------------------------------------------
