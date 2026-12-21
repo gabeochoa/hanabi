@@ -979,9 +979,13 @@ void MainPaneSystem::panel_placeholder(UIContext<InputAction>& ctx, Entity& pare
 void MainPaneSystem::note(UIContext<InputAction>& ctx, Entity& parent,
                  const std::string& text, float paneW, Pane& pane) {
     const float cardW = std::max(40.0f, paneW - 48.0f);
+    // A multiplex cell can't hold the sentence and the button side by
+    // side: the body was left 24pt wide and drew two letters a line, so
+    // a refused pane said nothing a reader could use. Stack them there.
+    const bool narrow = cardW < 360.0f;
     auto card = div(ctx, mk(parent, 80),
         ComponentConfig{}
-            .with_size(ComponentSize{pixels(cardW), pixels(104)})
+            .with_size(ComponentSize{pixels(cardW), pixels(narrow ? 212.0f : 104.0f)})
             .with_margin(Margin{.top = pixels(24), .right = pixels(24),
                                 .left = pixels(24)})
             .with_padding(Padding{.top = pixels(14), .left = pixels(16),
@@ -995,26 +999,29 @@ void MainPaneSystem::note(UIContext<InputAction>& ctx, Entity& parent,
     div(ctx, mk(card.ent(), 1),
         ComponentConfig{}
             .with_label("Couldn\xe2\x80\x99t load this conversation")
-            .with_size(ComponentSize{percent(1.0f), pixels(24)})
+            .with_size(ComponentSize{percent(1.0f),
+                                     pixels(narrow ? 48.0f : 24.0f)})
             .with_transparent_bg()
             .with_custom_text_color(theme::destructive())
             .with_font_size(theme::type::LG)
+            .with_text_overflow(TextOverflow::Wrap)
             .with_alignment(TextAlignment::Left)
             .with_debug_name("main_error_title"));
     auto details = div(ctx, mk(card.ent(), 2),
         ComponentConfig{}
-            .with_size(ComponentSize{percent(1.0f), pixels(40)})
+            .with_size(ComponentSize{percent(1.0f), pixels(narrow ? 124.0f : 40.0f)})
             .with_margin(Margin{.top = pixels(6)})
-            .with_flex_direction(FlexDirection::Row)
+            .with_flex_direction(narrow ? FlexDirection::Column : FlexDirection::Row)
             .with_flex_wrap(FlexWrap::NoWrap)
-            .with_align_items(AlignItems::Center)
+            .with_align_items(narrow ? AlignItems::FlexStart : AlignItems::Center)
             .with_transparent_bg()
             .with_debug_name("main_error_details"));
     div(ctx, mk(details.ent(), 1),
         ComponentConfig{}
             .with_label(text.empty() ? "Try again in a moment." : text)
-            .with_size(ComponentSize{pixels(std::max(24.0f, cardW - 126.0f)),
-                                     pixels(40)})
+            .with_size(ComponentSize{
+                pixels(std::max(24.0f, cardW - (narrow ? 32.0f : 126.0f))),
+                pixels(narrow ? 84.0f : 40.0f)})
             .with_transparent_bg()
             .with_custom_text_color(theme::text_secondary())
             .with_font_size(theme::type::CHROME_BODY)
@@ -1024,7 +1031,8 @@ void MainPaneSystem::note(UIContext<InputAction>& ctx, Entity& parent,
     auto retry = button(ctx, mk(details.ent(), 2),
         hanabi::surface::action_button(78.0f, false, 2)
             .with_label("Try again")
-            .with_margin(Margin{.left = pixels(8)})
+            .with_margin(narrow ? Margin{.top = pixels(8)}
+                                : Margin{.left = pixels(8)})
             .with_font_size(theme::type::SM)
             .with_justify_content(JustifyContent::Center)
             .with_debug_name("main_error_retry"));

@@ -1,0 +1,13 @@
+# A refused conversation in a narrow pane keeps its sentence. The error
+# card used to hold the body and the retry side by side at every width,
+# which left a multiplex cell 24pt for the words and drew two letters a
+# line -- a pane that looked blank beside its shader.
+# settings: {"window_width":620,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WIN_W=620 HANABI_WIN_H=760 HANABI_OPEN=t2 HANABI_TRANSCRIPT_ERROR_DEMO='attach refused: this backend does not accept the app id for its socket, so its allowlist is the blocker.'
+
+require_thread t2
+expect_text "Couldn’t load this conversation"
+expect_text "attach refused: this backend does not accept the app id for its socket, so its allowlist is the blocker."
+assert_ui main_error_body hidden=false
+assert_ui main_error_retry hidden=false
+assert_ui main_error_body w=316 h=84
