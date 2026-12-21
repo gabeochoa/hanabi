@@ -1207,6 +1207,26 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         SideScale(const SideScale&) = delete;
         SideScale& operator=(const SideScale&) = delete;
     };
+    // A whole line in the real italic, where this machine has one. The
+    // scope moves the measure face with the drawn one, because a quote
+    // wrapped upright and drawn italic clips its last line; with no italic
+    // file it changes nothing.
+    struct ItalicLine {
+        std::string prev;
+        bool moved = false;
+        explicit ItalicLine(bool slanted) : prev(message_face_ref()) {
+            if (!slanted) return;
+            const std::string face = hanabi::fonts::italic_face(prev);
+            if (face.empty()) return;
+            message_face_ref() = face;
+            moved = true;
+        }
+        ~ItalicLine() {
+            if (moved) message_face_ref() = prev;
+        }
+        ItalicLine(const ItalicLine&) = delete;
+        ItalicLine& operator=(const ItalicLine&) = delete;
+    };
     static float zoomed(float px) { return std::round(px * static_cast<float>(text_zoom())); }
     static float composer_line_h() { return zoomed(kComposerLineHPt); }
     static std::string zoom_key() {
@@ -14969,12 +14989,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (next == Seg::Code || next == Seg::Table) return 16.0f;
         return 16.0f;
     }
-    // The width a block's text wraps in: its indent comes off, and a quote
-    // keeps the 64pt its copy pill reserves.
+    // The width a block's text wraps in: its indent comes off, and
+    // nothing else. A quote used to lose another 64pt for a corner copy
+    // pill this renderer never drew, which turned three lines at 380pt
+    // into five with an empty strip beside them; if that pill arrives,
+    // it can reserve its own line then.
     static float block_text_w(const hanabi::md::Block& b, float textW) {
-        float w = textW - hanabi::md::block_indent(b);
-        if (b.kind == hanabi::md::BlockKind::Quote) w -= 64.0f;
-        return std::max(40.0f, w);
+        return std::max(40.0f, textW - hanabi::md::block_indent(b));
     }
 
     static float rich_body_h(const std::string& bodyIn, float textW,
@@ -15115,6 +15136,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     prevSeg = Seg::Rule;
                 } else {
                     const InlineParse ip = md_to_spans(block.text);
+                    ItalicLine slanted(block.kind ==
+                                       hanabi::md::BlockKind::Quote);
                     const Seg mine = seg_of(body, start, line);
                     // Bullets breathe 2pt apart; numbered items and quote
                     // lines don't.
@@ -17607,6 +17630,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             // drive the styled draw below.
             const hanabi::md::Block block = hanabi::md::classify_block(line);
             const bool rule = !blank && block.kind == hanabi::md::BlockKind::Rule;
+            // A quote leans as a whole line, measured and drawn in the
+            // same italic face for the rest of this segment.
+            ItalicLine slanted(!blank &&
+                               block.kind == hanabi::md::BlockKind::Quote);
             InlineParse ip = md_to_spans(block.text);
             const std::size_t thisFindLine = findLine;
             if (!line.empty() && !rule) ++findLine;

@@ -252,6 +252,39 @@ void preload(afterhours::ui::FontManager& manager) {
         manager.load_font(base + "@light", regular);
         for (const char* w : {"medium", "semibold", "bold"})
             manager.load_font(base + "@" + w, ladder(w));
+        // The italic files as a base of their own, where this machine has
+        // them. Bold inside an italic line resolves against the semibold or
+        // bold italic rather than falling back upright mid-sentence; a
+        // family without italics registers nothing, which is how the caller
+        // knows to keep the upright face.
+        if (family.paths.contains("italic")) {
+            afterhours::Font italic = load_face(manager, family.choice.key,
+                                                "italic",
+                                                family.paths.at("italic"));
+            if (afterhours::is_font_loaded(italic)) {
+                const std::string slanted = base + ".italic";
+                manager.load_font(slanted, italic);
+                manager.load_font(slanted + "@light", italic);
+                manager.load_font(slanted + "@medium", italic);
+                for (const auto& [alias, wanted] :
+                     {std::pair{"semibold", "semibold_italic"},
+                      std::pair{"bold", "bold_italic"}}) {
+                    afterhours::Font face = italic;
+                    if (family.paths.contains(wanted)) {
+                        afterhours::Font real = load_face(
+                            manager, family.choice.key, wanted,
+                            family.paths.at(wanted));
+                        if (afterhours::is_font_loaded(real)) face = real;
+                    } else if (family.paths.contains("semibold_italic")) {
+                        afterhours::Font real = load_face(
+                            manager, family.choice.key, "semibold_italic",
+                            family.paths.at("semibold_italic"));
+                        if (afterhours::is_font_loaded(real)) face = real;
+                    }
+                    manager.load_font(slanted + "@" + alias, face);
+                }
+            }
+        }
     }
 
     for (const auto& choice : kFamilyChoices)
@@ -291,6 +324,23 @@ Face family_face(std::string_view family) {
     const Family* found = find_family(family);
     if (found == nullptr || !found->paths.contains("regular")) return {};
     return {"hanabi.family." + found->choice.key, found->point_scale};
+}
+
+std::string italic_face(std::string_view base) {
+    std::string upright(base);
+    if (upright.empty()) {
+        const std::string& applied = runtime().applied_family;
+        upright = "hanabi.family." +
+                  (applied.empty() ? std::string("default") : applied);
+    }
+    auto* manager = afterhours::EntityHelper::get_singleton_cmp<
+        afterhours::ui::FontManager>();
+    if (manager == nullptr) return {};
+    const std::string slanted = upright + ".italic";
+    const auto it = manager->fonts.find(slanted);
+    return it != manager->fonts.end() && afterhours::is_font_loaded(it->second)
+               ? slanted
+               : std::string();
 }
 
 bool family_weight_is_real(std::string_view family, std::string_view weight) {
