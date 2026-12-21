@@ -141,9 +141,14 @@ def parse_fixture(text):
             keys.append(key)
             declared.append(kv)
     m = re.search(r"^# settings:[ \t]*(.*)$", text, re.M)
-    settings = m.group(1) if m and m.group(1) else (
-        '{"window_width":1100,"window_height":760,"open_tabs":[],'
-        '"active_tab":"","theme":"dark"}')
+    # "none" is a home nobody has run the app in: no settings file at all,
+    # so the defaults a first launch actually gets are what's under test.
+    # The runner's own default file quietly gave every script a window size
+    # and an empty tab list somebody had already chosen.
+    settings = None if m and m.group(1).strip() == "none" else (
+        m.group(1) if m and m.group(1) else (
+            '{"window_width":1100,"window_height":760,"open_tabs":[],'
+            '"active_tab":"","theme":"dark"}'))
     return declared, " ".join(keys), refuse, settings
 
 
@@ -252,7 +257,8 @@ class Runner:
         home = self.suite_tmp / name
         settings_dir = home / "Library" / "Application Support" / "hanabi"
         settings_dir.mkdir(parents=True, exist_ok=True)
-        (settings_dir / "settings.json").write_text(job["settings"] + "\n")
+        if job["settings"] is not None:
+            (settings_dir / "settings.json").write_text(job["settings"] + "\n")
         # A FRESH on-disk cache per script, inside its own home. The
         # cache is where an unconfirmed local-first OUTBOX entry lives,
         # and the next launch restores and retries it by design.

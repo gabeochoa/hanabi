@@ -1577,6 +1577,12 @@ struct AppComponent : public afterhours::BaseComponent {
     struct ComposerSubmission {
         api::OutgoingMessage message;
         bool withCmd = false;
+        // Every modifier Return arrived with, not just Cmd: the router
+        // applies enter_sends to these, and a submission that dropped
+        // Shift on the way there would send what should have broken
+        // the line.
+        bool withShift = false;
+        bool withOption = false;
         SendChord chord = SendChord::None;
     };
     std::optional<ComposerSubmission> composerSubmit;
@@ -2133,6 +2139,20 @@ struct AppComponent : public afterhours::BaseComponent {
     // A set, because a refetch already in flight when the change landed
     // can't be the answer to it.
     std::set<std::string> queueRefreshOwed;
+    // Empty Return pressed while a queued send was still travelling.
+    // The press meant "deliver what I can see", so it's remembered
+    // until those sends settle rather than dropped -- interrupting
+    // straight away would deliver a queue the travelling row hadn't
+    // joined yet, and doing nothing read as Return being broken.
+    // `hadQueue` says a delivery is still owed once they settle: the
+    // snapshot already held rows, or a travelling send confirmed. A
+    // send that failed doesn't set it, so a press whose whole queue
+    // failed doesn't turn into a Stop.
+    struct DeferredDeliver {
+        int pane = 0;
+        bool hadQueue = false;
+    };
+    std::map<std::string, DeferredDeliver> deliverWhenQueued;
     std::map<std::string, std::future<api::Result<api::Session>>> queueRefreshes;
     // Confirmed local rows each in-flight refresh is late enough to
     // settle. A refresh that started before a confirmation can't retire
@@ -2467,6 +2487,12 @@ struct AppComponent : public afterhours::BaseComponent {
     // two, and a picker belongs to the chip that was pressed.
     int composerPopoverPane = 0;
     std::string requestInterruptId;
+    // Whose interrupt the future is carrying. Its own field, because
+    // interruptSettlingId is the list refresh's debt and a list that
+    // already shows the thread stopped clears it -- sometimes in the
+    // very pass before this future is handled, which owed the queue
+    // refresh to an empty id and left the delivered row on screen.
+    std::string interruptInFlightId;
     std::future<api::Result<std::string>> interruptFuture;
     bool interruptPending = false;
     struct HaltWrite {

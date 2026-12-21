@@ -1,0 +1,52 @@
+# A first launch, with a mouse. No settings file, so no seeded tabs, no
+# chosen window size and no theme somebody picked first: the state an
+# independent QA run booted into when it reported that nothing opened.
+#
+# The suite couldn't have caught that class of bug. `open_thread` writes
+# requestOpenTab itself, the runner wrote a settings file for scripts that
+# didn't declare one, and the closest native test started with t2 already
+# open. Here the only thing that opens a thread is a real NSEvent click on
+# a sidebar row, from Home, with an empty strip.
+#
+# settings: none
+# env: HANABI_E2E_WINDOWED=1
+wait_frames 60
+expect_open -
+expect_no_ui tab_active
+assert_ui tab_strip_surface hidden=false
+expect_text "Home"
+native_mode on
+
+# A tap on a press-activated nav row, both edges in one batch. The latch
+# presents the press and the release on consecutive frames, and the
+# release frame is the one that reads the click -- pointer_click used
+# to test that frame's hot entity, which doesn't exist yet while the
+# UI builds, so quick taps did nothing and held clicks worked.
+native_tap_text "Blocked"
+wait_frames 20
+assert_ui sb_panel_selected_blocked hidden=false
+native_tap 100 99
+wait_frames 20
+assert_ui sb_panel_selected_home hidden=false
+
+# The palette answers from the same fresh state (kVK_ANSI_K = 40).
+native_key 40 k cmd
+wait_frames 20
+expect_text "Search Hanabi or start a session"
+native_key 53
+wait_frames 20
+expect_no_text "Search Hanabi or start a session"
+
+# The row itself, one that is on screen without scrolling: kicker-tick
+# is t9 in the mock catalog.
+native_click_text "kicker-tick"
+wait_frames 40
+expect_open t9
+assert_ui tab_active hidden=false
+expect_no_ui tab_strip_surface
+
+# And the plus button, which reserves a New Conversation rather than
+# leaving the reader where they were.
+native_click_ui tab_new
+wait_frames 40
+expect_text "New Conversation"

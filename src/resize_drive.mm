@@ -1156,6 +1156,29 @@ extern "C" void hanabi_native_key(unsigned short key_code, const char* chars,
     }
 }
 
+extern "C" void hanabi_native_key_flags_only(unsigned short key_code,
+                                               const char* chars, unsigned mods) {
+    NSWindow* win = the_window();
+    if (!win) return;
+    NSString* c = chars ? [NSString stringWithUTF8String:chars] : @"";
+    NSEventModifierFlags flags = 0;
+    for (const Mod& m : kMods)
+        if (mods & m.bit) flags |= m.flag;
+    for (NSEventType t : {NSEventTypeKeyDown, NSEventTypeKeyUp}) {
+        NSEvent* e = [NSEvent keyEventWithType:t
+                                      location:NSZeroPoint
+                                 modifierFlags:flags
+                                     timestamp:[[NSProcessInfo processInfo] systemUptime]
+                                  windowNumber:[win windowNumber]
+                                       context:nil
+                                    characters:c
+                   charactersIgnoringModifiers:c
+                                     isARepeat:NO
+                                       keyCode:key_code];
+        [NSApp postEvent:e atStart:NO];
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Real drags (see resize_drive.h): the cursor through CGEvent, and a drag
 // source in another process.

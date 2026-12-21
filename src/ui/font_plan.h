@@ -208,6 +208,48 @@ inline double side_scale_from_points(int points) {
            static_cast<double>(theme::type_scale::kSideDefaultPoints);
 }
 
+// -- Script fallbacks --------------------------------------------------------
+// The faces that exist only so the renderer's fallback mesh has somewhere to
+// go. Nobody picks these in Settings and no call site names them; preload
+// loads them early, in this order, because fontstash holds twenty fallbacks
+// per face and a face loaded after the catalog's weights would not fit in
+// every list. Order is also precedence for a codepoint several faces carry:
+// the Chinese face goes first because it covers simplified and traditional
+// han plus kana, the Japanese face catches what it lacks (halfwidth kana,
+// Japanese-only kanji), and Hangul, Hebrew and Arabic barely overlap anyone.
+//
+// `probe` is a codepoint the face must cover before it registers. The
+// coverage parser answering nothing reads as covering everything in the
+// backend, which would disable replacement marks app-wide, so a face whose
+// cmap can't be read -- or doesn't hold its own script -- doesn't load.
+//
+// Colour emoji is deliberately absent. Apple Color Emoji's outlines are
+// empty (the pictures are sbix bitmaps), so loading it would turn a visible
+// replacement mark into blank space; a tofu diamond is the honest answer
+// until the renderer can draw colour glyphs.
+struct ScriptFallback {
+    const char* key;    // what native_font_data is asked for
+    const char* name;   // the registered font name
+    std::uint32_t probe;
+};
+inline constexpr ScriptFallback kScriptFallbacks[] = {
+    {"script_zh", "hanabi.script.zh", 0x6C49},  // 汉 han
+    {"script_ja", "hanabi.script.ja", 0x3042},  // あ hiragana
+    {"script_ko", "hanabi.script.ko", 0xD55C},  // 한 hangul
+    {"script_he", "hanabi.script.he", 0x05D0},  // א alef
+    {"script_ar", "hanabi.script.ar", 0x0627},  // ا alef
+};
+// The pixel height every script face is normalised to, as (ascender -
+// descender) / em. Fontstash sizes a fallback glyph by the fallback face's
+// own hhea, while the size it is handed already carries the base face's
+// point-to-pixel scale -- 1.29 for the reference chrome face, 1.19 for the
+// platform face the transcript wears, 1.17 for the bundled one. Hiragino's
+// hhea spans exactly one em, so left alone its glyphs would come out about a
+// quarter larger than the Latin beside them. 1.20 sits between the bases a
+// script glyph actually falls back from, which is as close as one number
+// gets when the base isn't known at load.
+inline constexpr float kScriptPixelHeight = 1.20f;
+
 // -- A standalone face out of a collection or a variation --------------------
 // The rasteriser initialises a font at offset zero and ignores variation
 // tables entirely, which rules out two of the faces a Mac actually ships.
@@ -287,6 +329,14 @@ inline std::uint32_t checksum(const std::uint8_t* data, std::size_t size) {
         sum += word;
     }
     return sum;
+}
+inline std::uint32_t read_u16(const Bytes& in, std::size_t at) {
+    return at + 2 <= in.size()
+               ? (static_cast<std::uint32_t>(in[at]) << 8) | in[at + 1]
+               : 0;
+}
+inline int read_i16(const Bytes& in, std::size_t at) {
+    return static_cast<std::int16_t>(read_u16(in, at));
 }
 inline Table* find_table(std::vector<Table>& tables, std::string_view tag) {
     for (Table& table : tables)
@@ -534,6 +584,33 @@ inline bool instantiate(std::vector<Table>& tables,
         if (Table* os2 = detail::find_table(tables, "OS/2"))
             detail::write_u16(os2->bytes, 4, static_cast<std::uint32_t>(weight_class));
     }
+    return true;
+}
+
+// Restate a face's hhea so (ascender - descender) / em is `ratio`, keeping
+// where the baseline sat between the two. The outlines don't move; what
+// changes is the scale fontstash derives from a pixel height, which is the
+// only size a fallback glyph is ever handed (kScriptPixelHeight). A face
+// somebody chose never goes through this, because its own metrics are what
+// its sizes mean. False when head/hhea can't be read.
+inline bool normalize_pixel_height(std::vector<Table>& tables, double ratio) {
+    const Table* head = detail::find_table(tables, "head");
+    Table* hhea = detail::find_table(tables, "hhea");
+    if (head == nullptr || hhea == nullptr || head->bytes.size() < 20 ||
+        hhea->bytes.size() < 8 || ratio <= 0.0)
+        return false;
+    const double units = detail::read_u16(head->bytes, 18);
+    const int ascender = detail::read_i16(hhea->bytes, 4);
+    const int descender = detail::read_i16(hhea->bytes, 6);
+    if (units <= 0.0 || ascender - descender <= 0) return false;
+    const double target = ratio * units;
+    const int scaled = static_cast<int>(
+        std::lround(ascender * target / (ascender - descender)));
+    detail::write_i16(hhea->bytes, 4, scaled);
+    // The descender takes the rounding, so the span is the ratio asked for
+    // rather than a unit either side of it.
+    detail::write_i16(hhea->bytes, 6,
+                      scaled - static_cast<int>(std::lround(target)));
     return true;
 }
 

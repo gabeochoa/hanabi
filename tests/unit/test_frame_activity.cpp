@@ -322,7 +322,7 @@ static void the_windowed_merge_carries_every_signal() {
         s.split_change = value; s.animation = value; s.streaming = value;
         s.thinking = value; s.scrolling = value; s.dragging = value;
         s.caret = value; s.timer = value; s.pending_future = value;
-        s.tooltip_dwell = value; s.backdrop = value;
+        s.tooltip_dwell = value; s.backdrop = value; s.pending_click = value;
         return s;
     };
     FrameSignals empty;
@@ -380,23 +380,171 @@ static void a_hovered_tooltip_reveals_on_the_windowed_cadence() {
     CHECK(dropped > 1500);
 }
 
-static void an_animated_backdrop_gets_the_active_cadence() {
-    // It had no signal at all, so lava rode the idle pulse: 1.90 presented
-    // fps measured in the windowed loop at 1709x1050, with every frame a
-    // fast one showing a field that hadn't moved.
+// Ten seconds of display callbacks at one rate, in counts: how many
+// frames the policy admitted, the widest gap between two of them, and
+// how many backdrop fields the shell would have asked the workers for
+// on those frames (hanabi::backdrop_field_due, the way field_entry
+// asks it -- a request stamps the clock, a frame that isn't due draws
+// the texture it has).
+struct CadenceRun { int frames; std::uint64_t worst_gap_us; int fields; };
+static CadenceRun run_callbacks(FrameSignals signals, std::uint64_t callback_us,
+                                std::uint64_t jitter_us = 0) {
+    FrameActivityPolicy policy;
+    CadenceRun out{0, 0, 0};
+    std::uint64_t last = 0;
+    double requested = -1.0;
+    for (std::uint64_t i = 0; i * callback_us < 10000000; ++i) {
+        const std::uint64_t now =
+            i * callback_us + (i * 7 % 3) * (jitter_us / 2);
+        if (!policy.decide(now, signals).render) continue;
+        if (out.frames > 0 && now - last > out.worst_gap_us)
+            out.worst_gap_us = now - last;
+        last = now;
+        ++out.frames;
+        policy.rendered(now);
+        const double seconds = static_cast<double>(now) / 1000000.0;
+        if (hanabi::backdrop_field_due(seconds, requested)) {
+            requested = seconds;
+            ++out.fields;
+        }
+    }
+    return out;
+}
+
+static void an_animated_backdrop_gets_its_own_cadence() {
+    // Both ends of this were shipped and both were wrong. With no
+    // signal the backdrop rode the idle pulse -- 1.90 presented fps
+    // measured in the windowed loop at 1709x1050, every frame a fast
+    // one showing a field that hadn't moved. At Active a frontmost
+    // window nobody was touching rebuilt the whole immediate-mode UI
+    // sixty times a second and evaluated a fresh CPU field a frame,
+    // which measured 32 seconds of CPU in 35 seconds of idle on the
+    // default smoke. 15 fps is what the scenes can show: no body in
+    // any of them moves more than one of its own texels a field
+    // (frame_activity.h has the arithmetic).
     FrameSignals backdrop;
     backdrop.backdrop = true;
-    const int frames = run_for_one_second(backdrop);
-    CHECK(frames >= 58);
-    CHECK(frames <= 62);
+    for (std::uint64_t callback : {8333u, 16667u}) {
+        const CadenceRun run = run_callbacks(backdrop, callback);
+        std::printf("backdrop alone, %llu us callbacks: %d frames, %d fields, "
+                    "worst gap %llu us in ten seconds\n",
+                    static_cast<unsigned long long>(callback), run.frames,
+                    run.fields,
+                    static_cast<unsigned long long>(run.worst_gap_us));
+        // Fifteen a second on both displays, evenly paced, and a field
+        // on every one of those frames -- a frame that redraws the same
+        // texture is the waste this cadence exists to stop.
+        CHECK(run.frames >= 148);
+        CHECK(run.frames <= 153);
+        CHECK(run.fields == run.frames);
+        CHECK(run.worst_gap_us <= 70000);
+    }
+    // Jitter doesn't unpace it. An interval of exactly eight callbacks
+    // would alternate 67 and 75 ms, which is the judder a slow cadence
+    // can least afford.
+    const CadenceRun jittered = run_callbacks(backdrop, 8333, 1200);
+    std::printf("  jittered 120 Hz: %d frames, worst gap %llu us\n",
+                jittered.frames,
+                static_cast<unsigned long long>(jittered.worst_gap_us));
+    CHECK(jittered.frames >= 148);
+    CHECK(jittered.frames <= 153);
+    CHECK(jittered.worst_gap_us <= 70000);
+
     FrameActivityPolicy policy;
     policy.rendered(0);
-    const auto d = policy.decide(16666, backdrop);
+    const auto early = policy.decide(16666, backdrop);
+    CHECK(!early.render);
+    CHECK(early.cadence == FrameCadence::Backdrop);
+    CHECK(hanabi::contains(early.activity, FrameActivity::Backdrop));
+    CHECK(policy.decide(66664, backdrop).render);
+
+    // Anything real on screen still gets the display's rate, and the
+    // field doesn't come with it: a scroll or a streaming turn holds
+    // sixty frames a second and fifteen fields, where the shipped
+    // shell requested one whenever the clock had moved.
+    for (int kind = 0; kind < 4; ++kind) {
+        FrameSignals busy = backdrop;
+        if (kind == 0) busy.animation = true;
+        if (kind == 1) busy.streaming = true;
+        if (kind == 2) busy.scrolling = true;
+        if (kind == 3) busy.dragging = true;
+        const CadenceRun run = run_callbacks(busy, 8333);
+        CHECK(run.frames >= 590);
+        CHECK(run.fields >= 148);
+        CHECK(run.fields <= 153);
+    }
+    // A caret or a timer beside the backdrop gets the backdrop's
+    // cadence rather than the slower Periodic, so a blink deadline
+    // isn't later than it was on a still window.
+    FrameSignals caret = backdrop;
+    caret.caret = true;
+    FrameActivityPolicy caretPolicy;
+    caretPolicy.rendered(0);
+    CHECK(caretPolicy.decide(8333, caret).cadence == FrameCadence::Backdrop);
+    // Sporadic immediate wakes can't talk the workers into more: input
+    // on every callback for ten seconds is still under seventeen
+    // fields a second per palette.
+    FrameSignals hammered = backdrop;
+    hammered.pointer_input = true;
+    const CadenceRun loud = run_callbacks(hammered, 8333);
+    std::printf("  input every callback: %d frames, %d fields\n", loud.frames,
+                loud.fields);
+    CHECK(loud.frames >= 1200);
+    CHECK(loud.fields <= 170);
+    // The controls, which are the two shipped defects: no signal is
+    // the slideshow, and Active is the core.
+    CHECK(run_callbacks({}, 8333).frames <= 25);
+    FrameSignals active;
+    active.animation = true;
+    CHECK(run_callbacks(active, 8333).frames >= 590);
+}
+
+static void a_pending_click_wakes_on_the_next_callback() {
+    // HandleClicks runs after layout, so the tap that landed in the
+    // last frame is only readable in the next one. With the backdrop
+    // still that frame used to be the idle pulse, up to half a second
+    // later, and rows and cards looked dead.
+    FrameSignals click;
+    click.pending_click = true;
+    FrameActivityPolicy policy;
+    policy.rendered(0);
+    const auto d = policy.decide(8333, click);
     CHECK(d.render);
-    CHECK(d.cadence == FrameCadence::Active);
-    CHECK(hanabi::contains(d.activity, FrameActivity::Backdrop));
-    // The control: without the signal the same second is the slideshow.
-    CHECK(run_for_one_second({}) <= 3);
+    CHECK(hanabi::contains(d.activity, FrameActivity::PendingClick));
+    policy.rendered(8333);
+    // That frame consumed it -- HandleClicks clears down on every
+    // entity it visits -- so the loop is idle again at once rather
+    // than held awake by a click that already happened.
+    CHECK(!policy.decide(16666, {}).render);
+    CHECK(run_callbacks({}, 8333).frames <= 25);
+
+    // The control is the shipped loop over the same second: the tap
+    // lands just after a frame and nothing draws until the pulse.
+    const auto first_frame_after = [](bool signal) {
+        FrameActivityPolicy idle;
+        idle.rendered(0);
+        for (std::uint64_t now = 8333; now <= 1000000; now += 8333) {
+            FrameSignals s;
+            s.pending_click = signal;
+            if (idle.decide(now, s).render) return static_cast<int>(now / 1000);
+        }
+        return -1;
+    };
+    std::printf("pending click: next frame at %d ms, %d ms without the signal\n",
+                first_frame_after(true), first_frame_after(false));
+    CHECK(first_frame_after(true) <= 9);
+    CHECK(first_frame_after(false) >= 490);
+
+    // A drag listener isn't this. Its down is a level for as long as
+    // the button is held, so the collector puts it in `dragging`:
+    // sixty frames a second while a hand holds still, not a frame on
+    // every display callback.
+    FrameSignals held;
+    held.dragging = true;
+    const CadenceRun drag = run_callbacks(held, 8333);
+    CHECK(drag.frames >= 590);
+    CHECK(drag.frames <= 610);
+    CHECK(run_callbacks(click, 8333).frames >= 1200);  // what immediate means
 }
 
 // A sidebar fold, driven the way the windowed loop drives it: the toggle
@@ -475,7 +623,7 @@ static void callback_jitter_does_not_halve_the_active_cadence() {
     FrameActivityPolicy policy;
     int frames = 0;
     FrameSignals s;
-    s.backdrop = true;
+    s.animation = true;  // the backdrop has its own cadence now
     for (int i = 0; i < 1200; ++i) {
         const std::uint64_t now = static_cast<std::uint64_t>(i) * 8333 +
                                   (i % 2 == 0 ? 1200 : 0);
@@ -526,7 +674,8 @@ int main() {
     a_tooltip_dwell_gets_frames_to_finish_counting();
     the_windowed_merge_carries_every_signal();
     a_hovered_tooltip_reveals_on_the_windowed_cadence();
-    an_animated_backdrop_gets_the_active_cadence();
+    an_animated_backdrop_gets_its_own_cadence();
+    a_pending_click_wakes_on_the_next_callback();
     a_sidebar_fold_starts_on_the_next_frame();
     callback_jitter_does_not_halve_the_active_cadence();
     if (failures == 0) {

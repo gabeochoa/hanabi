@@ -304,6 +304,37 @@ bool ensure_family_base(afterhours::ui::FontManager& manager, Family& family) {
     return family.base_registered;
 }
 
+// Register the script faces (font_plan.h kScriptFallbacks) while the
+// fallback lists still have room. A face only registers where the backend's
+// own cmap parser can read it and it covers its probe: a face with no
+// recorded coverage reports covering everything, which would stop
+// drawable_text substituting replacement marks for anything at all, emoji
+// included. The price of going early is five of fontstash's twenty fallback
+// slots, and what falls off the end is catalog weights whose coverage their
+// regular already carries.
+void load_script_fallbacks(afterhours::ui::FontManager& manager) {
+    for (const ScriptFallback& script : kScriptFallbacks) {
+        unsigned char* data = nullptr;
+        int length = 0;
+        if (native_font_data(script.key, "regular", &data, &length) == 0 ||
+            data == nullptr || length <= 0)
+            continue;
+        afterhours::font_coverage::Ranges ranges;
+        const bool usable = afterhours::font_coverage::parse_cmap(
+                                data, static_cast<std::size_t>(length), ranges) &&
+                            afterhours::font_coverage::covers(ranges, script.probe);
+        afterhours::Font face{};
+        if (usable)
+            face = afterhours::load_font_from_memory(data, length, script.name);
+        native_font_data_free(data);
+        if (!afterhours::is_font_loaded(face)) continue;
+        manager.load_font(script.name, face);
+        if (audit_enabled())
+            std::fprintf(stderr, "[font] script %s id=%d ranges=%zu\n", script.key,
+                         face.id, ranges.size());
+    }
+}
+
 void add_native_catalog() {
     const int count = native_font_faces(nullptr, 0);
     if (count <= 0) return;
@@ -413,13 +444,20 @@ void preload(afterhours::ui::FontManager& manager) {
     manager.load_font("mono", mono.c_str());
     // The renderer's fallback mesh can only use faces somebody loaded, and
     // nobody loaded a symbols face: SYMBOL_FONT aliased the text face
-    // itself, so \u2726 and friends became replacement marks. These two
-    // are single glyf faces with real cmaps, unlike the CJK collections
-    // (CFF outlines the rasteriser cannot draw, and a coverage parser that
-    // returns nothing for a .ttc -- an unknown face reports covering
-    // everything, which would disable substitution app-wide) and the
-    // colour emoji face (sbix bitmaps). They load after mono, so glyphs
-    // that already resolved keep the face they had.
+    // itself, so \u2726 and friends became replacement marks. CJK, Hebrew
+    // and Arabic were missing for a longer version of the same reason. This
+    // comment used to write the system faces off as collections with CFF
+    // outlines the rasteriser cannot draw, and only half of that was ever
+    // true: stb_truetype reads CFF Type 2, CID-keyed or not, while a .ttc at
+    // offset zero isn't a font and the coverage parser returns nothing for
+    // one. The collection rebuild Menlo already needed answers both, so the
+    // script faces load here too, from bytes, with real cmaps the loader
+    // checks before registering anything. Colour emoji stays out, because
+    // its pictures are sbix bitmaps and its outlines are empty.
+    //
+    // Symbols and scripts both load after mono, so glyphs that already
+    // resolved keep the face they had, and before the catalog, so they take
+    // fallback slots ahead of weights nobody has picked yet.
     if (allow_native()) {
         for (const auto& [name, path] :
              {std::pair{"hanabi.symbols", "/System/Library/Fonts/Apple Symbols.ttf"},
@@ -429,6 +467,7 @@ void preload(afterhours::ui::FontManager& manager) {
             std::fclose(f);
             manager.load_font(name, path);
         }
+        load_script_fallbacks(manager);
     }
     {
         const auto symbols = manager.fonts.find("hanabi.symbols");

@@ -117,6 +117,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_design_tokens", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_design_tokens.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_font_weights", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_font_weights.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_code_font", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_code_font.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_script_fallback_fonts", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_script_fallback_fonts.cpp", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents" } },
     .{ .name = "test_native_menu", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_native_menu.cpp", "src/native_menu.mm" }, .frameworks = &.{ "AppKit", "CoreGraphics" } },
     .{ .name = "test_native_menu_snapshot", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_menu_snapshot.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_halt_state", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_halt_state.cpp" }, .frameworks = &.{  } },
@@ -416,6 +417,7 @@ const run_by_default = [_][]const u8{
     "test_design_tokens",
     "test_font_weights",
     "test_code_font",
+    "test_script_fallback_fonts",
     "test_native_menu",
     "test_native_menu_snapshot",
     "test_halt_state",
@@ -491,7 +493,7 @@ const app_sources = [_][]const u8{
 // Compiled on its own with the commit hash as a define; see build_stamp.h.
 const app_stamp_source = [_][]const u8{"src/build_stamp.cpp"};
 const app_objc_sources = [_][]const u8{
-    "src/native_snooze_prompt.mm", "src/a11y_bridge.mm", "src/gpu_mem.mm", "src/menubar.mm", "src/native_capture_probe.mm", "src/native_extras.mm", "src/pointer_probe.mm", "src/resize_drive.mm", "src/pinch_bridge.mm", "src/sokol_impl.mm",
+    "src/native_snooze_prompt.mm", "src/a11y_bridge.mm", "src/gpu_mem.mm", "src/menubar.mm", "src/native_capture_probe.mm", "src/native_extras.mm", "src/pointer_probe.mm", "src/resize_drive.mm", "src/pinch_bridge.mm", "src/return_keys.mm", "src/sokol_impl.mm",
 };
 // The ObjC++ files compiled under ARC (native_menu.mm needs __weak).
 const app_arc_sources = [_][]const u8{ "src/native_menu.mm", "src/ws_socket.mm" };
@@ -534,7 +536,7 @@ const test_warnings = [_][]const u8{
 const e2e_sources = [_][]const u8{
     "src/api/agentcloud_client.cpp", "src/main.cpp",           "src/preload.cpp",
     "src/ui/font_system.cpp",        "src/native_extras.mm",   "src/pointer_probe.mm",
-    "src/pinch_bridge.mm",
+    "src/pinch_bridge.mm", "src/return_keys.mm",
     "src/ui_context.cpp",            "src/ecs/main_pane_unit.cpp", "src/ecs/sidebar_unit.cpp",
     "src/ecs/settings_unit.cpp",     "src/ecs/loader_unit.cpp",    "src/ecs/tab_bar_unit.cpp",
     "src/ecs/command_unit.cpp",      "src/ecs/companion_unit.cpp", "src/ecs/overlay_unit.cpp",

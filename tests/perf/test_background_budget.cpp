@@ -10,9 +10,12 @@
 // shared box can't make a cheap field look expensive in every reading.
 //
 // The ceiling is per field on one thread, and the pool renders on four.
-// A scene at the ceiling is therefore about a third of a 60 fps frame in
-// wall time, which leaves the frame thread its own work and the machine
-// its other lanes. The shipped evaluator fails this by a lot: at this
+// It isn't the whole budget on its own, though, and the shipped code is
+// why: every scene passed it while a frontmost idle window burned about
+// a core, because nothing here multiplied a field by how many of them a
+// second the policy and the shell asked for. The end of this file does,
+// from the real policy over ten seconds of callbacks rather than from a
+// rate written down twice. The shipped evaluator fails this by a lot: at this
 // size deep-current cost about 150 ms a field, flock 97, fogline 46 and
 // smoke 30, all of them at a blanket 3-point texel, and none of them
 // could have moved at the display's cadence however the frames were
@@ -99,18 +102,23 @@ int main() {
     }();
 
     int animated = 0;
+    double dearest = 0.0, smoke = 0.0;
+    const char* dearest_key = "-";
     for (const auto& entry : bg::kPresets) {
         if (!bg::animated(entry.preset)) {
-            CHECK(!bg::backdrop_animating(entry.preset, false, true, true, false));
+            CHECK(!bg::backdrop_animating(entry.preset, false, true, true, false, false));
             continue;
         }
         ++animated;
         // Moving only where a person can see it move.
-        CHECK(bg::backdrop_animating(entry.preset, false, true, true, false));
-        CHECK(!bg::backdrop_animating(entry.preset, true, true, true, false));
-        CHECK(!bg::backdrop_animating(entry.preset, false, false, true, false));
-        CHECK(!bg::backdrop_animating(entry.preset, false, true, false, false));
-        CHECK(!bg::backdrop_animating(entry.preset, false, true, true, true));
+        CHECK(bg::backdrop_animating(entry.preset, false, true, true, false, false));
+        CHECK(!bg::backdrop_animating(entry.preset, true, true, true, false, false));
+        CHECK(!bg::backdrop_animating(entry.preset, false, false, true, false, false));
+        CHECK(!bg::backdrop_animating(entry.preset, false, true, false, false, false));
+        CHECK(!bg::backdrop_animating(entry.preset, false, true, true, true, false));
+        // Including when the window is frontmost and nobody has touched
+        // the machine in a while, which is the state that cost a core.
+        CHECK(!bg::backdrop_animating(entry.preset, false, true, true, false, true));
 
         double best = 1e18;
         bg::FieldPixels field;
@@ -129,6 +137,8 @@ int main() {
         CHECK(field.pixels.size() ==
               static_cast<std::size_t>(field.w) * field.h * 4);
         CHECK(best < ceiling);
+        if (best > dearest) { dearest = best; dearest_key = entry.key; }
+        if (entry.preset == bg::Preset::Smoke) smoke = best;
         // A field that paints one flat colour would be very fast and
         // entirely wrong, so the budget never stands on its own.
         int low = 255, high = 0;
@@ -193,27 +203,63 @@ int main() {
         CHECK(landed <= 6);
     }
 
-    // The cadence the policy gives a moving backdrop, in counts: ten
-    // seconds of 120 Hz callbacks is about six hundred frames, where the
-    // shipped policy -- which had no signal to read -- gave twenty.
+    // What a second of it costs, which is the number this file didn't
+    // have. Ten seconds of 120 Hz callbacks through the real policy,
+    // with the shell's own field rate asked on every admitted frame:
+    // a backdrop on its own draws and evaluates about fifteen times a
+    // second, a busy UI still draws sixty and evaluates fifteen, and
+    // the dearest scene anywhere stays well under half a core of
+    // worker CPU per palette. The shipped policy gave the backdrop
+    // Active and the shell a field a frame, so the same arithmetic
+    // read about 600 fields here and over a core for the flock -- and
+    // the idle gates couldn't see any of it, because a headless run's
+    // clock is pinned and backdrop_moving() is false there by design.
     {
-        const auto frames_in = [](bool backdrop) {
+        struct Run { int frames; int fields; };
+        const auto run = [](bool backdrop, bool busy) {
             hanabi::FrameActivityPolicy policy;
-            int frames = 0;
+            Run out{0, 0};
+            double requested = -1.0;
             for (std::uint64_t now = 0; now < 10000000; now += 8333) {
                 hanabi::FrameSignals s;
                 s.backdrop = backdrop;
-                if (policy.decide(now, s).render) {
-                    ++frames;
-                    policy.rendered(now);
+                s.scrolling = busy;
+                if (!policy.decide(now, s).render) continue;
+                ++out.frames;
+                policy.rendered(now);
+                const double seconds = static_cast<double>(now) / 1000000.0;
+                if (backdrop && hanabi::backdrop_field_due(seconds, requested)) {
+                    requested = seconds;
+                    ++out.fields;
                 }
             }
-            return frames;
+            return out;
         };
-        std::printf("ten seconds: %d frames moving, %d still\n", frames_in(true),
-                    frames_in(false));
-        CHECK(frames_in(true) >= 580);
-        CHECK(frames_in(false) <= 25);
+        const Run moving = run(true, false), busy = run(true, true),
+                  still = run(false, false);
+        const double fields_a_second = moving.fields / 10.0;
+        std::printf("ten seconds: %d frames / %d fields moving, %d / %d while "
+                    "scrolling, %d still\n",
+                    moving.frames, moving.fields, busy.frames, busy.fields,
+                    still.frames);
+        std::printf("worker CPU per palette: smoke %.0f ms/s, dearest (%s) "
+                    "%.0f ms/s, at %.1f fields/s; the same fields at sixty "
+                    "a second would be %.0f and %.0f\n",
+                    smoke * fields_a_second, dearest_key,
+                    dearest * fields_a_second, fields_a_second, smoke * 60.0,
+                    dearest * 60.0);
+        CHECK(moving.frames >= 148 && moving.frames <= 153);
+        CHECK(moving.fields == moving.frames);
+        CHECK(busy.frames >= 590);
+        CHECK(busy.fields >= 148 && busy.fields <= 153);
+        CHECK(still.frames <= 25);
+        // Half a core of workers for the dearest scene there is, with
+        // the per-field ceiling above already bounding the other
+        // factor. A cadence that went back to Active, or a shell that
+        // went back to a field a frame, fails this by a lot on the
+        // flock and the smoke rather than by a rounding error.
+        CHECK(dearest * fields_a_second < 500.0);
+        CHECK(busy.fields / 10.0 * dearest < 500.0);
     }
 
     if (failures == 0) std::printf("OK\n");

@@ -11,8 +11,12 @@ key ENTER
 wait_frames 20
 expect_queued t1 held follow-up
 key ENTER
-wait_frames 30
-expect_queued t1 none
+# The follow-up may still be travelling when this Return lands --
+# under a loaded suite it usually is, since expect_queued above is
+# satisfied by the outgoing row alone. The press has to be remembered
+# and delivered once the send confirms, not dropped because the queue
+# it named hadn't been joined yet. Wall clock, not frames: the send,
+# the interrupt and the snapshot all settle on workers.
+wait_until_wall 10 expect_queued t1 none
 mock_release_stream
-wait_frames 40
-expect_backend_message t1 held follow-up
+wait_until_wall 10 expect_backend_message t1 held follow-up

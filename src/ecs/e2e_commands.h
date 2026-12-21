@@ -1746,14 +1746,23 @@ struct HandleNativeKeyCommand
             static_cast<unsigned short>(std::atoi(cmd.arg(0).c_str()));
         std::string chars;
         unsigned mods = 0;
+        bool flagsOnly = false;
         for (std::size_t i = 1; cmd.has_args(i + 1); ++i) {
             const std::string& a = cmd.arg(i);
             if (a == "shift") mods |= 1u;
             else if (a == "ctrl") mods |= 2u;
             else if (a == "alt") mods |= 4u;
             else if (a == "cmd") mods |= 8u;
+            else if (a == "flags-only") flagsOnly = true;
             else if (a == "minus") chars = "-";
             else chars = a == "-" ? std::string() : a;
+        }
+        // `flags-only` posts the press right away with its flags on
+        // the key event and nothing held, the way automation does.
+        if (flagsOnly) {
+            hanabi_native_key_flags_only(code, chars.c_str(), mods);
+            cmd.consume();
+            return;
         }
         // Three frames, because a modifier is STATE: the app polls "is Cmd
         // down" during a frame (keys.h cmd_down), so pressing and releasing

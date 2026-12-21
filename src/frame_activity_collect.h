@@ -222,6 +222,40 @@ inline void collect_ui_frame_signals(FrameSignals& s) {
                                            layout.sidebarAnimCollapsed,
                                            layout.sidebarAnimT);
         }
+        // A click nobody has read yet. HandleClicks runs after layout,
+        // at the end of the frame the tap landed in, and sets
+        // HasClickListener.down; the systems that build rows, cards,
+        // settings nav and the plus only read that flag while building
+        // the NEXT rendered frame. Nothing here said so, so with the
+        // backdrop still -- off, occluded, reduced motion, or now
+        // reader-idle -- that frame waited out the 500 ms idle pulse
+        // and the control looked dead. It's an edge, not a level:
+        // HandleClicks clears down on every entity it visits before
+        // setting it for a fresh press, release or WidgetPress, so
+        // this buys exactly the one frame that consumes it. The
+        // UIComponent and cleanup guards are what make that promise
+        // hold -- they're the entities HandleClicks actually visits,
+        // and a retired one holding a stale down would otherwise wake
+        // the loop forever.
+        //
+        // A drag listener is the same shape with different semantics.
+        // HandleDrags sets down for as long as the entity is active,
+        // which is as long as the button is held, so an immediate wake
+        // would redraw on every display callback for a hand that's
+        // holding still. It goes in `dragging` instead, which is what
+        // it is: the Active cadence, the same frames a scrollbar or a
+        // tab drag already gets, and pointer movement itself still
+        // wakes at once.
+        if (!entity->cleanup && entity->has<afterhours::ui::UIComponent>()) {
+            s.pending_click =
+                s.pending_click ||
+                (entity->has<afterhours::ui::HasClickListener>() &&
+                 entity->get<afterhours::ui::HasClickListener>().down);
+            s.dragging =
+                s.dragging ||
+                (entity->has<afterhours::ui::HasDragListener>() &&
+                 entity->get<afterhours::ui::HasDragListener>().down);
+        }
         if (entity->has<ecs::TabStripComponent>()) {
             const auto& tabs = entity->get<ecs::TabStripComponent>();
             // A candidate counts too: the press frame sits at the press

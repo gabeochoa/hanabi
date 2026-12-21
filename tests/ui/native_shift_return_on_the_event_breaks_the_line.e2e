@@ -1,0 +1,50 @@
+# Shift+Return breaks the line even when Shift rides only on the Return
+# event itself, with no modifier key held for the frame to poll.
+#
+# That's the event automation posts -- a CGEvent Return with the Shift
+# flag set has no flagsChanged in front of it (measured in a probe app)
+# -- and the real window sent the draft to the server for it. The older
+# scripts here never caught it because both hold Shift across frames,
+# which is the one shape a polled read can see. A fast hand can leave
+# the same shape behind, since Return's press is latched per frame and
+# the modifier isn't.
+#
+# `flags-only` is that shape on purpose. The draft has to survive with
+# its break inside it (byte counts, for composer_shift_enter's reason),
+# nothing may reach the backend, and bare Return afterwards still sends
+# -- a latch that never expired would pass the first half and fail this.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 10
+expect_open t2
+native_mode on
+native_click_ui composer_reply_input
+wait_frames 6
+native_key 0 a
+native_key 11 b
+native_key 8 c
+wait_frames 6
+expect_input_text composer_reply_input "abc"
+
+# Shift+Return, flags only: a newline, not a send.
+native_key 36 - shift flags-only
+wait_frames 30
+expect_backend_no_message t2 abc
+native_key 2 d
+native_key 14 e
+wait_frames 6
+# "abc" + break + "de" is 6 bytes; 5 would mean no break, and the
+# field would be empty if the press had sent.
+native_key 0 a cmd
+wait_frames 6
+expect_input_selection composer_reply_input 0 6
+
+# Bare Return still sends the whole draft.
+native_key 124 - cmd
+wait_frames 6
+native_key 36 -
+wait_frames 60
+expect_input_text composer_reply_input ""
+expect_text "de"

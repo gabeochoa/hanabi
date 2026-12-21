@@ -2,6 +2,8 @@
 
 #include <string>
 #include <string_view>
+#include <cstdio>
+#include <cstdlib>
 
 #include "../test_hooks.h"
 #include "../ui/context_menu.h"
@@ -102,12 +104,40 @@ struct PointerStateSystem : afterhours::System<UIContext<InputAction>> {
         state.edge_hot = state.edge_last_frame ? ctx.hot_id : -1;
         state.hot = ctx.hot_id;
         state.hot_name.clear();
-        if (ctx.hot_id == ctx.ROOT) return;
         auto opt = afterhours::ui::UICollectionHolder::getEntityForID(ctx.hot_id);
-        if (!opt.valid()) return;
-        const Entity& e = opt.asE();
-        if (e.has<afterhours::ui::UIComponentDebug>())
-            state.hot_name = e.get<afterhours::ui::UIComponentDebug>().name();
+        if (opt.valid() && opt.asE().has<afterhours::ui::UIComponentDebug>())
+            state.hot_name = opt.asE().get<afterhours::ui::UIComponentDebug>().name();
+        // HANABI_CLICK_LOG=1: what the pointer pipeline decided on every
+        // edge. A click that did nothing has two different causes with
+        // the same symptom -- the app never saw the edge, or it saw it
+        // and no listener took it -- and this line is what tells them
+        // apart, since a covered window produces no line at all.
+        if (state.edge_last_frame && std::getenv("HANABI_CLICK_LOG")) {
+            const auto name_of = [](afterhours::EntityID id) {
+                auto o = afterhours::ui::UICollectionHolder::getEntityForID(id);
+                if (!o.valid() || !o.asE().has<afterhours::ui::UIComponentDebug>())
+                    return std::string("-");
+                return o.asE().get<afterhours::ui::UIComponentDebug>().name();
+            };
+            std::string down;
+            for (const auto& ent :
+                 afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
+                if (!ent || !ent->has<afterhours::ui::HasClickListener>() ||
+                    !ent->get<afterhours::ui::HasClickListener>().down)
+                    continue;
+                if (!down.empty()) down += ",";
+                down += name_of(ent->id);
+            }
+            std::fprintf(stderr,
+                         "[click] f%lu %s pos=%.0f,%.0f hot=%lld:%s active=%lld:%s "
+                         "focus=%lld:%s moved=%d down=[%s]\n",
+                         state.frame, ctx.mouse.just_pressed ? "press" : "release",
+                         ctx.mouse.pos.x, ctx.mouse.pos.y,
+                         static_cast<long long>(ctx.hot_id), name_of(ctx.hot_id).c_str(),
+                         static_cast<long long>(ctx.active_id), name_of(ctx.active_id).c_str(),
+                         static_cast<long long>(ctx.focus_id), name_of(ctx.focus_id).c_str(),
+                         ctx.mouse.press_moved ? 1 : 0, down.c_str());
+        }
     }
 
     static void apply_press(afterhours::EntityID id) {

@@ -157,6 +157,14 @@ int hanabi_native_tab_host_is_key(void);
 // every poll reading false.
 void hanabi_native_mods_down(unsigned mods);
 void hanabi_native_mods_up(unsigned mods);
+// A key press whose modifiers ride ONLY on the key event itself -- no
+// flagsChanged before it, no modifier held across frames. That's the
+// event an automation client posts (a CGEvent Return with the Shift
+// flag set arrives exactly like this, measured), and it's also what a
+// fast hand leaves behind when Shift goes back up before the frame
+// runs: Return pressed, no modifier key down for a poll to see.
+void hanabi_native_key_flags_only(unsigned short key_code, const char* chars,
+                                  unsigned mods);
 
 // The pointer itself, through CGEvent at the HID tap.
 //
