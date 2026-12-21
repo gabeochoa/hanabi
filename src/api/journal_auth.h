@@ -80,6 +80,11 @@ struct AuthConfig {
     // link preview asks about for each kind. Empty is the generic
     // contract exactly as documented.
     std::map<std::string, std::string> wire_names;
+    // Extra server spellings for the way in, and prefixes for tokens
+    // whose tail is data (wire_names.h says why one map can't say both).
+    std::map<std::string, std::string> wire_aliases;
+    std::map<std::string, std::string> wire_prefixes;
+    std::map<std::string, std::string> wire_tokens;
     std::map<std::string, std::string> wire_queries;
     std::map<std::string, std::string> link_preview_urls;
     std::string file_image_path = "/api/tracker-file-image";

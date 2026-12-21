@@ -1126,7 +1126,7 @@ struct QueuedInput {
     std::string text;              // full words when known, else the preview
     bool full_text = false;
     Apply apply = Apply::AfterToolRound;
-    std::string principal;         // person id:<id> / USER:<name>, as served
+    std::string principal;         // PERSON_ID:<id> / USER:<name>, as served
     std::string author_id;
     std::string author_name;
     bool machine_staged = false;

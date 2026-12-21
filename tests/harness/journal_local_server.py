@@ -128,7 +128,9 @@ def fleet_rows():
         {"session_id": "child-local", "parent": "source-local", "last_seq": 1,
          "running": True, "last_activity_unix_ms": 1700000002000,
          "control_modes": []},
-        {"session_id": "quiet-local", "title": "quiet", "last_seq": 5,
+        {"session_id": "quiet-local", "title": "acme session",
+         "title_is_human": False, "origin_application": "acme",
+         "status": {"subject": "quiet"}, "last_seq": 5,
          "last_activity_unix_ms": 1700000001000, "control_modes": []},
         {"session_id": "old-local", "title": "old", "last_seq": 4,
          "last_activity_unix_ms": 1700000000000, "control_modes": []},
@@ -155,6 +157,31 @@ def catalog_page(command, kind):
     if start + page_size < len(rows):
         msg["cursor"] = {"after": start + page_size}
     return msg
+
+
+def wired_frames():
+    """One conversation in a deployment's own spellings, which the test's
+    endpoint maps back: author ids, an element's registry key under both
+    names, and a container namespace. The socket pages these and the
+    events route serves them again, because the two doors carrying the
+    same frames is exactly what a translator on only one of them misses."""
+    return [
+        {"seq": 1, "created_at_unix_ms": 1700000000000,
+         "event": {"type": "user_input", "text": "wired question",
+                   "author_uid": "1001",
+                   "author": {"uid": "1001", "name": "Ana Lopez"}}},
+        {"seq": 2, "created_at_unix_ms": 1700000002000,
+         "event": {"type": "block", "run": 1, "call": 1, "index": 0,
+                   "block": {"kind": "text", "text": "wired answer"}}},
+        {"seq": 3, "created_at_unix_ms": 1700000003000,
+         "event": {"type": "element_emitted", "element": {
+             "instance": "diff-card", "revision": 1, "placement": "inline",
+             "element": "acme/Diff", "projection": "Diff D101", "run": 1,
+             "tree": {"t": "acme/Diff", "p": {"id": "D101", "login": "ana"},
+                      "o": "Diff D101"}}}},
+        {"seq": 4, "created_at_unix_ms": 1700000004000,
+         "event": {"type": "user_input", "text": "queued wired follow-up"}},
+    ]
 
 
 def resume_page(command):
@@ -337,12 +364,24 @@ def _serve(conn):
             presented("events")
             from urllib.parse import urlparse, parse_qs
             parsed = urlparse(target)
-            require(parsed.path == "/sessions/quiet-local/events", target)
+            require(parsed.path in ("/sessions/quiet-local/events",
+                                    "/sessions/wired-local/events"), target)
             query = parse_qs(parsed.query)
             require(set(query) == {"cursor", "limit"}, query)
             cursor = int(query["cursor"][0])
             limit = int(query["limit"][0])
             require(1 <= limit <= 500, limit)
+            if parsed.path == "/sessions/wired-local/events":
+                events = [{"seq": f["seq"],
+                           "created_at_unix_ms": f["created_at_unix_ms"],
+                           "event": f["event"]} for f in wired_frames()]
+                body = json.dumps({"events": events, "next_cursor": 4,
+                                   "has_more": False},
+                                  separators=(",", ":")).encode()
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                             + f"Content-Length: {len(body)}\r\n".encode()
+                             + b"Connection: close\r\n\r\n" + body)
+                return
             events = []
             for seq in (10, 20, 30, 40, 50):
                 if seq <= cursor:
@@ -391,6 +430,13 @@ def _serve(conn):
                 payload, kind = b"png-bytes", "image/png"
             elif family == "graphql":
                 payload = b'{"success":true,"result":{"data":{}}}'
+                kind = "application/json"
+            elif target == "/api/elements/query":
+                # The broker asks in the deployment's id and answers with
+                # its handle spelling.
+                asked = json.loads(body[:length].decode())
+                require(asked.get("queryId") == "acme.diff", asked)
+                payload = b'{"result":{"login":"ana","title":"card"}}'
                 kind = "application/json"
             elif family.startswith("inbox"):
                 payload, kind = b'{"read":[]}', "application/json"
@@ -476,7 +522,7 @@ def _serve(conn):
                 conn.sendall(
                     b"HTTP/1.1 403 Forbidden\r\n"
                     b"Content-Type: application/json\r\n"
-                    b"x-hanabi-error-code: app_id_not_allowed\r\n"
+                    b"x-hanabi-error-code: app_id_not_listed\r\n"
                     b"x-hanabi-app-id-state: " + state.encode() + b"\r\n"
                     + f"Content-Length: {len(response)}\r\n".encode()
                     + b"Connection: close\r\n\r\n" + response)
@@ -719,8 +765,24 @@ def _serve(conn):
                             "requested_schema": "",
                         },
                     }]
-                msg = {"type": "hello", "capabilities": ["fork_with_prompt_v1"],
-                       "state": state}
+                if command.get("session_id") == "wired-local":
+                    state = {
+                        "title": "acme_run_" + "a" * 32, "running": False,
+                        "control_modes": [], "harness": "acme_code",
+                        "origin_application": "acme",
+                        "options": {"llm": {"model": "acme-spark-1.2"}},
+                        "queue": [{"input": 4, "preview": "queued wired follow-up",
+                                   "apply": "after_tool_round",
+                                   "principal": {"id_type": "UID",
+                                                 "id_data": "1001"}}],
+                        "pending_elicitations": [],
+                        "child_pending_elicitations": [], "elements": []}
+                    msg = {"type": "hello", "boundary": 4, "access": "owner",
+                           "capabilities": ["elements_v1", "refile_v1"],
+                           "state": state}
+                else:
+                    msg = {"type": "hello", "capabilities": ["fork_with_prompt_v1"],
+                           "state": state}
             elif kind == "resolve_elicitation":
                 require(command.get("session") != "gone-local", command)
                 require(command.get("elicitation") != 77, command)
@@ -750,13 +812,36 @@ def _serve(conn):
                               "by": {"by": "user"}}}})
                 continue
             elif kind == "page":
-                if session_of_sub.get(sub) == "resume-local":
+                if session_of_sub.get(sub) == "wired-local":
+                    msg = {"type": "page", "frames": wired_frames(), "done": True}
+                elif session_of_sub.get(sub) == "resume-local":
                     with _probe_lock:
                         page_requests.append({"before": command.get("before"),
                                               "limit": command.get("limit")})
                     msg = resume_page(command)
                 else:
                     msg = {"type": "page", "frames": [], "done": True}
+            elif kind == "models":
+                msg = {"type": "models", "harnesses": [{
+                    "harness": "acme_code", "offered": True, "models": [{
+                        "model_key": "acme-spark-1.2",
+                        "friendly_name": "Acme Spark", "default": True,
+                        "effort": {"default": "high", "supported": ["high"]}}]}]}
+            elif kind == "nodes":
+                msg = {"type": "nodes", "nodes": [{
+                    "node_id": "box-1",
+                    "attributes": {"os": "linux", "host_class": "box"},
+                    "last_seen_unix_ms": 1700000000000}]}
+            elif kind == "refile":
+                # The command has to arrive in the deployment's namespace;
+                # the echo carries it back the same way.
+                require(command.get("container") ==
+                        {"namespace": "acme_space", "id": "12345"}, command)
+                send_frame(conn, {"sub": sub, "msg": {
+                    "type": "frame", "frame": "durable", "seq": 20,
+                    "event": {"type": "container_changed",
+                              "container": command["container"]}}})
+                continue
             elif kind == "probe_pages":
                 with _probe_lock:
                     requests = list(page_requests)

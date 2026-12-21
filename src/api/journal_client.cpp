@@ -123,6 +123,11 @@ const json& obj_at(const json& j, const char* key) {
 // the caller wait for a named type -- the protocol has no request ids for
 // these commands, so "the next reply of type X" is the only correlation there
 // is (and why one request per type may be outstanding at a time).
+wire_names::Vocabulary vocabulary(const journal::AuthConfig& cfg) {
+    return {cfg.wire_names, cfg.wire_aliases, cfg.wire_prefixes,
+            cfg.wire_tokens};
+}
+
 struct FrameQueue {
     std::mutex m;
     std::condition_variable cv;
@@ -149,7 +154,7 @@ struct FrameQueue {
     std::vector<std::string> connection_capabilities;
     bool connection_hello_seen = false;
     std::string app_id_state;
-    wire_names::Map names;  // the endpoint vocabulary, set at dial time
+    wire_names::Vocabulary vocab;  // the endpoint vocabulary, set at dial time
 
     // One deliverable message off the queue, with the lock held. The
     // connection hello is recorded and skipped, and a `detached` on the
@@ -166,10 +171,15 @@ struct FrameQueue {
             next_ = 0;
         }
         while (next_ < frames.size()) {
-            wire_envelope::Envelope env = wire_envelope::read(frames[next_++]);
-            if (env.msg.is_object() && !names.empty())
-                env.msg = wire_names::translate(
-                    env.msg, wire_names::reversed(names), false);
+            // Translate before classifying, not after: the connection
+            // hello and a detach are decided by their type and reason,
+            // and a deployment that spells either differently would
+            // otherwise have both handed to a reader waiting for a turn.
+            json root = json::parse(frames[next_++], nullptr, false);
+            if (!vocab.empty() && root.is_object() && root.contains("msg") &&
+                root.at("msg").is_object())
+                root["msg"] = wire_names::inbound(root.at("msg"), vocab);
+            wire_envelope::Envelope env = wire_envelope::read_root(root);
             switch (env.kind) {
                 case wire_envelope::Kind::ConnectionHello:
                     connection_capabilities = std::move(env.capabilities);
@@ -259,7 +269,7 @@ void fq_close_cb(void* user, const char* reason) {
 ws_conn* open_chat_socket(const journal::AuthConfig& cfg,
                           const std::string& url,
                           const std::shared_ptr<FrameQueue>& q) {
-    q->names = cfg.wire_names;
+    q->vocab = vocabulary(cfg);
     const std::string agent = journal::user_agent();
     const char* keys[] = {"User-Agent"};
     const char* values[] = {agent.c_str()};
@@ -292,9 +302,17 @@ double jitter_between(double lo, double hi) {
     return std::uniform_real_distribution<double>(lo, hi)(rng);
 }
 
-bool send_envelope(ws_conn* conn, int sub, json payload) {
-    const std::string wire = json{{"sub", sub}, {"payload", std::move(payload)}}.dump();
+// Every command leaves through here, so the endpoint's vocabulary can't
+// apply to the frames coming back and miss the ones going out -- a
+// container namespace or a model the server spells differently has to
+// travel in its spelling, or the echo this client waits for never comes.
+bool send_wire(ws_conn* conn, const FrameQueue& q, const std::string& text) {
+    const std::string wire = wire_names::outbound_text(text, q.vocab);
     return ws_send_text(conn, wire.data(), wire.size());
+}
+bool send_envelope(ws_conn* conn, const FrameQueue& q, int sub, json payload) {
+    return send_wire(conn, q,
+                     json{{"sub", sub}, {"payload", std::move(payload)}}.dump());
 }
 
 json credential_auth(const journal::AuthConfig& cfg, const std::string& token) {
@@ -323,7 +341,7 @@ struct Attached {
     Attached() = default;
     Attached(const Attached&) = delete;
     Attached& operator=(const Attached&) = delete;
-    bool send(json payload) { return conn != nullptr && send_envelope(conn, 1, std::move(payload)); }
+    bool send(json payload) { return conn != nullptr && send_envelope(conn, *q, 1, std::move(payload)); }
 };
 
 std::unique_ptr<Attached> open_attached(const journal::AuthConfig& cfg,
@@ -731,7 +749,7 @@ Result<InboxStateRead> JournalClient::read_inbox_state() {
     if (!res) return Result<InboxStateRead>::failure("inbox state unreachable: " + httplib::to_string(res.error()));
     InboxStateRead out;
     out.http_status = res->status;
-    out.body = res->body;
+    out.body = wire_names::inbound_text(res->body, vocabulary(cfg));
     out.signed_out = looks_signed_out(*res);
     if (res->status == 401 || res->status == 403) {
         web_auth_.invalidate();
@@ -785,11 +803,13 @@ Result<InboxStateWrite> JournalClient::post_inbox_patch(const std::string& sessi
         {cfg.csrf_header, inbox_state::kCsrfHeaderValue},
         {"Accept", "application/json"}};
     add_app_id_header(headers, cfg);
-    auto res = client.Post(inbox_state::kRoutePath, headers, *body, "application/json");
+    auto res = client.Post(inbox_state::kRoutePath, headers,
+                           wire_names::outbound_text(*body, vocabulary(cfg)),
+                           "application/json");
     if (!res) return Result<InboxStateWrite>::failure("inbox state unreachable: " + httplib::to_string(res.error()));
     InboxStateWrite out;
     out.http_status = res->status;
-    out.body = res->body;
+    out.body = wire_names::inbound_text(res->body, vocabulary(cfg));
     if (res->status == 401 || res->status == 403) web_auth_.invalidate();
     if (res->status != 200)
         return Result<InboxStateWrite>{false, std::move(out),
@@ -808,7 +828,7 @@ bool JournalClient::memory_post(const std::string& generic_body, const char* gen
     // are applied: document, variables and root field on the way out,
     // and the answer's keys back to Hanabi's names on the way in.
     const std::string body =
-        wire_names::graphql_body(generic_body, cfg.wire_names, cfg.wire_queries);
+        wire_names::graphql_body(generic_body, vocabulary(cfg), cfg.wire_queries);
     std::string field_name;
     const char* field = generic_field;
     if (generic_field != nullptr) {
@@ -863,8 +883,7 @@ bool JournalClient::memory_post(const std::string& generic_body, const char* gen
     }
     const bool ok = field == nullptr ? memory::unwrap_data(res->body, out, error)
                                      : memory::unwrap(res->body, field, out, error);
-    if (ok && !cfg.wire_names.empty())
-        *out = wire_names::translate(*out, wire_names::reversed(cfg.wire_names), false);
+    if (ok) *out = wire_names::inbound(*out, vocabulary(cfg));
     return ok;
 }
 
@@ -889,7 +908,7 @@ Result<nlohmann::json> JournalClient::graphql_field(const std::string& body, con
 Result<std::string> JournalClient::fetch_person_photo(const std::string& person_id, const std::string& cacheDir) {
     using R = Result<std::string>;
     namespace sm = space_manage;
-    if (!spaces::valid_id(person_id)) return R::failure("not an person_id");
+    if (!spaces::valid_id(person_id)) return R::failure("not a person id");
     const std::string& dir = cacheDir;
     if (dir.empty()) return R::failure("no cache directory");
     std::error_code ec;
@@ -1069,7 +1088,7 @@ std::string JournalClient::round_trip(const std::string& payload_json,
     const json envelope = {{"sub", 0}, {"payload", cmd}};
     const std::string wire = envelope.dump();
 
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before the command was sent");
 
     const json msg = q.wait_for_type(expect_type, timeout_secs);
@@ -1343,7 +1362,7 @@ Result<fleet::Walk> JournalClient::walk_control(
                             {"auth", credential_auth(cfg, token.value)},
                             {"page", fleet::page_ask(fleet::kPageLimit, cursor,
                                                      is_fleet)}};
-            if (!send_envelope(conn, 0, std::move(payload)))
+            if (!send_envelope(conn, q, 0, std::move(payload)))
                 return Result<fleet::Page>::failure(
                     "socket closed before the catalog ask was sent");
             const json msg = q.wait_for_type(expect, fleet::kReplyTimeoutSecs);
@@ -1782,7 +1801,7 @@ std::unique_ptr<EventSubscription> JournalClient::subscribe_events(
                     message = auth_err.empty() ? "could not dial the chat socket"
                                                : auth_err;
                 } else if (!send_envelope(
-                               conn, 1,
+                               conn, q, 1,
                                json{{"cmd", "attach"},
                                     {"session_id", session_id},
                                     {"auth", credential_auth(cfg, token.value)}})) {
@@ -1914,7 +1933,7 @@ std::unique_ptr<EventSubscription> JournalClient::subscribe_catalog(
                                     : open_chat_socket(cfg, ws_chat_url(cfg), qOwned);
                 struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
                 if (conn != nullptr &&
-                    send_envelope(conn, 0,
+                    send_envelope(conn, q, 0,
                                   json{{"cmd", "fleet"},
                                        {"auth", credential_auth(cfg, token.value)},
                                        {"page", fleet::page_ask(
@@ -2177,8 +2196,11 @@ Result<journal::EventsPage> read_events_page(journal::TokenCache& auth,
     auto res = client.Get(journal::events_path(id, cursor, limit).c_str(), headers);
     if (!res) return fail({"could not reach the events route", 0, false, false});
     if (res->status != 200) {
-        const std::string code =
-            res->get_header_value(cfg.error_code_header);
+        // The code rides a header, so it never met the frame translator.
+        // Left in the server's spelling it matches nothing this client
+        // knows, and an allowlist refusal reads as generic weather.
+        const std::string code = wire_names::inbound_code(
+            res->get_header_value(cfg.error_code_header), vocabulary(cfg));
         const std::string refused = journal::app_id_refusal_message(
             code, res->get_header_value(cfg.app_id_state_header),
             "reading conversation history");
@@ -2194,7 +2216,11 @@ Result<journal::EventsPage> read_events_page(journal::TokenCache& auth,
                               (code.empty() ? ")" : ", " + code + ")");
         return fail(f);
     }
-    const json reply = json::parse(res->body, nullptr, false);
+    // The same frames the socket pages, over HTTP: they get the same
+    // vocabulary, or a warm transcript loses exactly the fields the
+    // socket kept.
+    const json reply = json::parse(
+        wire_names::inbound_text(res->body, vocabulary(cfg)), nullptr, false);
     if (reply.is_discarded() || !reply.is_object())
         return fail({"the events route sent a reply this build could not read",
                      200, false, false});
@@ -3524,7 +3550,7 @@ void parse_queue(const std::string& hello_json, Session& out) {
         const std::string data = str_or(who, "id_data", str_or(who, "unix", ""));
         if (!data.empty()) {
             row.principal = type.empty() ? data : type + ":" + data;
-            if (type == "person id") row.author_id = data;
+            if (type == "PERSON_ID") row.author_id = data;
             if (type == "USER") row.author_name = data;
         }
         if (q.contains("files") && q.at("files").is_array())
@@ -4042,7 +4068,7 @@ bool JournalClient::read_pending_asks(const std::string& id,
                          {"auth", credential_auth(cfg, token.value)}};
     const json env = {{"sub", 1}, {"payload", attach}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size())) return false;
+    if (!send_wire(conn, q, wire)) return false;
 
     const json hello = q.wait_for_type("hello", kProbeHelloTimeoutSecs);
     if (hello.is_discarded()) return false;
@@ -4180,7 +4206,7 @@ Result<int64_t> JournalClient::session_created_at(const std::string& id) {
           {"session_id", id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
     if (hello.is_discarded()) {
@@ -4194,7 +4220,7 @@ Result<int64_t> JournalClient::session_created_at(const std::string& id) {
         {"sub", 1},
         {"payload", {{"cmd", "page"}, {"before", 2}, {"limit", 1}}}};
     const std::string page_wire = page_env.dump();
-    if (!ws_send_text(conn, page_wire.data(), page_wire.size()))
+    if (!send_wire(conn, q, page_wire))
         return fail("socket closed before page was sent");
     const json page = q.wait_for_type("page", kReplyTimeoutSecs);
     if (page.is_discarded())
@@ -4246,7 +4272,7 @@ std::string JournalClient::attach_and_page(const std::string& id, int limit,
                    {"auth", credential_auth(cfg, token.value)}};
     const json attach_env = {{"sub", 1}, {"payload", attach}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
 
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
@@ -4330,7 +4356,7 @@ std::string JournalClient::attach_and_page(const std::string& id, int limit,
                                  {"before", before},
                                  {"limit", per_page}}}};
         const std::string page_wire = page_env.dump();
-        if (!ws_send_text(conn, page_wire.data(), page_wire.size())) {
+        if (!send_wire(conn, q, page_wire)) {
             if (auto f = page_failure("socket closed before page was sent")) return *f;
             break;
         }
@@ -4476,8 +4502,10 @@ JournalClient::MessagePost JournalClient::post_message(
             out.failure =
                 journal::message_http_failure(
                     response.status, response.body,
-                    upload_post::header_value(response,
-                                              cfg.error_code_header.c_str()),
+                    wire_names::inbound_code(
+                        upload_post::header_value(response,
+                                                  cfg.error_code_header.c_str()),
+                        vocabulary(cfg)),
                     upload_post::header_value(response,
                                               cfg.app_id_state_header.c_str()));
             return out;
@@ -4530,7 +4558,7 @@ void JournalClient::run_turn(const std::string& session_id,
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size())) {
+    if (!send_wire(conn, q, attach_wire)) {
         sink.emit_error("socket closed before attach was sent");
         return;
     }
@@ -4556,7 +4584,7 @@ void JournalClient::run_turn(const std::string& session_id,
                             message.text, apply, message.local_id,
                             wire::capabilities_from(hello).has("input_idempotency")))}};
         const std::string input_wire = input_env.dump();
-        if (!ws_send_text(conn, input_wire.data(), input_wire.size())) {
+        if (!send_wire(conn, q, input_wire)) {
             sink.emit_error("socket closed before input was sent");
             return;
         }
@@ -4697,7 +4725,7 @@ Result<std::string> JournalClient::rename_session(
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
 
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
@@ -4719,7 +4747,7 @@ Result<std::string> JournalClient::rename_session(
     const json rename_env = {{"sub", 1},
                              {"payload", {{"cmd", "rename"}, {"title", title}}}};
     const std::string rename_wire = rename_env.dump();
-    if (!ws_send_text(conn, rename_wire.data(), rename_wire.size()))
+    if (!send_wire(conn, q, rename_wire))
         return fail("socket closed before rename was sent");
 
     // The durable session_renamed frame IS the acknowledgement; there is no
@@ -4768,7 +4796,7 @@ Result<std::string> JournalClient::send_element_event(const std::string& session
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
     if (hello.is_discarded()) return fail("no hello for " + session_id + " (" + q.why_closed() + ")");
@@ -4790,7 +4818,7 @@ Result<std::string> JournalClient::send_element_event(const std::string& session
     tap.key = request.idempotency_key;
     const json env = {{"sub", 1}, {"payload", elements::input_command(tap)}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before the press was sent");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     for (;;) {
@@ -4831,16 +4859,21 @@ Result<Client::WebReply> JournalClient::web_call(const std::string& method,
         {cfg.csrf_header, inbox_state::kCsrfHeaderValue},
         {"Accept", "application/json"}};
     add_app_id_header(headers, cfg);
+    // Cards, folders, pins and preferences all come through here, and
+    // their query ids, handles and slugs are vocabulary just as much as
+    // a journal frame's are.
+    const std::string sent = wire_names::outbound_text(body, vocabulary(cfg));
     httplib::Result res;
     if (method == "GET") res = client.Get(path, headers);
-    else if (method == "POST") res = client.Post(path, headers, body, "application/json");
-    else if (method == "PATCH") res = client.Patch(path, headers, body, "application/json");
-    else if (method == "PUT") res = client.Put(path, headers, body, "application/json");
+    else if (method == "POST") res = client.Post(path, headers, sent, "application/json");
+    else if (method == "PATCH") res = client.Patch(path, headers, sent, "application/json");
+    else if (method == "PUT") res = client.Put(path, headers, sent, "application/json");
     else if (method == "DELETE") res = client.Delete(path, headers);
     else return Result<WebReply>::failure("unsupported method " + method);
     if (!res) return Result<WebReply>::failure("the web app was unreachable: " + httplib::to_string(res.error()));
     if (res->status == 401 || res->status == 403) web_auth_.invalidate();
-    return Result<WebReply>::success(WebReply{res->status, res->body});
+    return Result<WebReply>::success(
+        WebReply{res->status, wire_names::inbound_text(res->body, vocabulary(cfg))});
 }
 
 Result<Client::WebReply> JournalClient::fetch_web_image(const std::string& path) {
@@ -4925,7 +4958,7 @@ Result<bool> JournalClient::set_archived(const std::string& session_id, bool arc
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
     if (hello.is_discarded()) return fail("no hello for " + session_id + " (" + q.why_closed() + ")");
@@ -4935,7 +4968,7 @@ Result<bool> JournalClient::set_archived(const std::string& session_id, bool arc
         return fail("this journal server cannot archive sessions yet");
     const json env = {{"sub", 1}, {"payload", {{"cmd", "set_archived"}, {"archived", archived}}}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before the archive was sent");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(kReplyTimeoutSecs);
     for (;;) {
@@ -4959,7 +4992,7 @@ Result<bool> JournalClient::set_archived(const std::string& session_id, bool arc
 Result<bool> JournalClient::refile_session(const std::string& session_id,
                                               const std::string& space_id) {
     const auto fail = [](const std::string& why) { return Result<bool>::failure(why); };
-    if (!space_id.empty() && !spaces::valid_id(space_id)) return fail("that Space id is not an person_id");
+    if (!space_id.empty() && !spaces::valid_id(space_id)) return fail("that Space id is not a person id");
     const auto& cfg = auth_.config();
     std::string auth_err;
     const auto token = auth_.get(&auth_err);
@@ -4977,7 +5010,7 @@ Result<bool> JournalClient::refile_session(const std::string& session_id,
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
     if (hello.is_discarded()) return fail("no hello for " + session_id + " (" + q.why_closed() + ")");
@@ -4993,10 +5026,10 @@ Result<bool> JournalClient::refile_session(const std::string& session_id,
         return fail("only the thread's owner can move it between Spaces");
     const int64_t boundary = int_or(hello, "boundary", 0);
     json payload = {{"cmd", "refile"}};
-    if (!space_id.empty()) payload["container"] = {{"namespace", "the server_space"}, {"id", space_id}};
+    if (!space_id.empty()) payload["container"] = {{"namespace", "group_space"}, {"id", space_id}};
     const json env = {{"sub", 1}, {"payload", payload}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before the move was sent");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     for (;;) {
@@ -5011,7 +5044,7 @@ Result<bool> JournalClient::refile_session(const std::string& session_id,
         const json& e = obj_at(msg, "event");
         if (str_or(e, "type", "") != "container_changed") continue;
         const json& c = obj_at(e, "container");
-        const std::string got = c.is_object() && str_or(c, "namespace", "") == "the server_space"
+        const std::string got = c.is_object() && str_or(c, "namespace", "") == "group_space"
                                     ? str_or(c, "id", "")
                                     : std::string();
         const bool absent = !c.is_object() || c.empty();
@@ -5046,7 +5079,7 @@ Result<std::string> JournalClient::compact_session(const std::string& session_id
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
     if (hello.is_discarded())
@@ -5063,7 +5096,7 @@ Result<std::string> JournalClient::compact_session(const std::string& session_id
     const json env = {{"sub", 1},
                       {"payload", json::parse(journal::compact_command_json(request))}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before the compaction was sent");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     for (;;) {
@@ -5209,7 +5242,7 @@ Result<SessionOptionsEcho> JournalClient::patch_session_options(
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
 
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
@@ -5232,7 +5265,7 @@ Result<SessionOptionsEcho> JournalClient::patch_session_options(
                        {{"cmd", "patch_session_options"},
                         {"patch", journal::session_options_patch_json(patch)}}}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before the change was sent");
 
     const auto deadline = std::chrono::steady_clock::now() +
@@ -5274,7 +5307,7 @@ Result<std::string> JournalClient::interrupt_session(
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
     if (hello.is_discarded()) {
@@ -5287,7 +5320,7 @@ Result<std::string> JournalClient::interrupt_session(
     }
     const json env = {{"sub", 1}, {"payload", {{"cmd", "interrupt"}}}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before the interrupt was sent");
     return Result<std::string>::success("interrupt sent");
 }
@@ -5493,7 +5526,7 @@ hanabi::halt::Outcome JournalClient::set_halt_state(const std::string& session_i
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
 
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
@@ -5533,7 +5566,7 @@ hanabi::halt::Outcome JournalClient::set_halt_state(const std::string& session_i
     if (subtree(intent)) payload["subtree"] = true;
     const json env = {{"sub", 1}, {"payload", payload}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before the " + std::string(verb(intent)) + " was sent");
 
     const auto deadline = std::chrono::steady_clock::now() +
@@ -5587,7 +5620,7 @@ Result<std::string> JournalClient::attach_node(const std::string& session_id,
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
 
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
@@ -5608,7 +5641,7 @@ Result<std::string> JournalClient::attach_node(const std::string& session_id,
     const json env = {{"sub", 1},
                       {"payload", {{"cmd", "attach_node"}, {"node_id", node_id}}}};
     const std::string wire = env.dump();
-    if (!ws_send_text(conn, wire.data(), wire.size()))
+    if (!send_wire(conn, q, wire))
         return fail("socket closed before attach_node was sent");
 
     const auto deadline = std::chrono::steady_clock::now() +
@@ -5661,7 +5694,7 @@ Result<std::string> JournalClient::resolve_ask(const std::string& session_id,
           {"session_id", session_id},
           {"auth", credential_auth(cfg, token.value)}}}};
     const std::string attach_wire = attach_env.dump();
-    if (!ws_send_text(conn, attach_wire.data(), attach_wire.size()))
+    if (!send_wire(conn, q, attach_wire))
         return fail("socket closed before attach was sent");
 
     const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
@@ -5687,7 +5720,7 @@ Result<std::string> JournalClient::resolve_ask(const std::string& session_id,
         {"sub", 1},
         {"payload", json::parse(resolve_payload, nullptr, false)}};
     const std::string resolve_wire = resolve_env.dump();
-    if (!ws_send_text(conn, resolve_wire.data(), resolve_wire.size()))
+    if (!send_wire(conn, q, resolve_wire))
         return fail("socket closed before the answer was sent");
 
     const auto deadline =

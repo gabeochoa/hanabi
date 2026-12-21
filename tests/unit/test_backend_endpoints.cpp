@@ -224,6 +224,9 @@ int main() {
     CHECK(legacy.error.empty() && legacy.endpoints.size() == 2);
     CHECK(legacy.endpoints[0].type == "journal" &&
           legacy.endpoints[1].type == "http");
+    // The cache a launch wrote under the older spelling is still found.
+    CHECK(legacy.endpoints[0].cache_key() ==
+          "endpoint:a:older-socket-name:h.example");
     const auto shapeless = parse_backend_settings(
         R"({"endpoints":[{"id":"a","name":"A","type":"older-socket-name"}]})", "p");
     CHECK(shapeless.error.find("doesn't describe a usable endpoint") !=
@@ -251,6 +254,36 @@ int main() {
     const auto back = wire_names::translate(nlohmann::json::parse(R"({"viewer_x":{"uid":"7"}})"),
         wire_names::reversed(wired.endpoints[0].wire_names), false);
     CHECK(back["viewer"]["person_id"] == "7");
+
+    // A deployment's vocabulary beyond field names. Two server words can
+    // mean one state, a machine-run title carries its data in the tail,
+    // and one word can be both a node class and a field name -- the
+    // value-only map is what keeps that last pair from renaming each
+    // other. Prose that starts with a brace stays prose.
+    const wire_names::Vocabulary vocab{
+        {{"space_type", "group_type"}, {"automation", "acme_automation"},
+         {"group_space", "acme_space"}},
+        {{"acme", "automation"}},
+        {{"machine_run_", "acme_run_"}},
+        {{"container", "box"}}};
+    const auto in = wire_names::inbound(
+        nlohmann::json::parse(
+            R"({"group_type":"acme","origin_application":"acme",)"
+            R"("title":"acme_run_abc","host_class":"box",)"
+            R"("container":{"namespace":"acme_space","id":"1"},)"
+            R"("text":"{\"container\":\"box\"}"})"),
+        vocab);
+    CHECK(in["space_type"] == "automation");
+    CHECK(in["origin_application"] == "automation");
+    CHECK(in["title"] == "machine_run_abc");
+    CHECK(in["host_class"] == "container");
+    CHECK(in["container"]["namespace"] == "group_space");
+    CHECK(in["text"] == "{\"container\":\"box\"}");
+    const auto out = wire_names::outbound(in, vocab);
+    CHECK(out["host_class"] == "box");
+    CHECK(out["container"]["namespace"] == "acme_space");
+    CHECK(out["title"] == "acme_run_abc");
+    CHECK(wire_names::inbound_text("not json", vocab) == "not json");
 
     // Search order on a real little tree: cwd, executable parent, then the
     // repo roots. An explicit path stands alone, missing or not.

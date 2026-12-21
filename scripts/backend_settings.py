@@ -105,7 +105,8 @@ def validate(path):
                 "proxy_port", "validity_secs", "web_origin", "web_verifier",
                 "credential_kind", "credential_header", "auth_cookie",
                 "csrf_header", "app_id_header", "app_id_state_header",
-                "error_code_header", "mint_path", "wire_names", "wire_queries",
+                "error_code_header", "mint_path", "wire_names", "wire_aliases",
+                "wire_prefixes", "wire_tokens", "wire_queries",
                 "link_preview_urls", "file_image_path"})
         if set(row) - {"id", "name", "type", "web_base_url"} - own:
             return None, f"{at} has an unknown or wrong-type key"
@@ -155,7 +156,8 @@ def validate(path):
                               and len(mint_path) <= 512 and not any(c.isspace() or c == "#" for c in mint_path)
                               and "{verifier}" in mint_path and "{validity}" in mint_path):
             return None, f'{at}."mint_path" must carry {{verifier}} and {{validity}}'
-        for key in ("wire_names", "wire_queries", "link_preview_urls"):
+        for key in ("wire_names", "wire_aliases", "wire_prefixes", "wire_tokens",
+                    "wire_queries", "link_preview_urls"):
             value = row.get(key, {})
             if not isinstance(value, dict) or any(
                     not name or len(name) > 128 or not isinstance(v, str)
