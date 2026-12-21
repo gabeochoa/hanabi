@@ -1,0 +1,18 @@
+# A 140pt pane is a pane, not a window onto rows laid out at 160.
+# Tool, spawn and run rows used to floor their width, the timestamp
+# kept its natural width, and the pane edge clipped all of them
+# mid-word. Rows now take the column they're given, metadata sheds
+# before a call's name, and the footer keeps the clock whole.
+# settings: {"window_width":760,"window_height":760,"open_tabs":["r8","t2"],"active_tab":"r8","tab_layout":{"groups":[{"tabs":["r8"],"kept":[],"selected":"r8"},{"tabs":["t2"],"kept":[],"selected":"t2"}],"active":"r8","axis":"horizontal"},"theme":"dark","sidebar_collapsed":true}
+# env: HANABI_WIN_W=760 HANABI_WIN_H=760
+require_thread r8
+wait_frames 24
+mouse_down 401 400
+mouse_move 100 400
+mouse_up
+wait_frames 16
+assert_any_ui main_content x=50 w=140
+expect_ui_rel spawn_card inside main_content
+expect_ui_rel spawn_task inside spawn_card
+expect_text "11:36 AM"
+expect_no_text "11:36 A…"

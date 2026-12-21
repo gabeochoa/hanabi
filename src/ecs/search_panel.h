@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <ctime>
 #include <set>
@@ -49,7 +50,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
     }
     drive_search_index(app);
     const bool live = Settings::get().get_search_panel_live();
-    const float colW = std::max(320.0f, std::min(paneW - 32.0f, 760.0f));
+    const float colW = std::max(40.0f, std::min(paneW - 32.0f, 760.0f));
     auto wrap = div(ctx, mk(parent, 84),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(paneW), pixels(paneH)})
@@ -62,12 +63,22 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
             .with_debug_name("search_panel"));
 
     // The field, then the controls that answer to it.
+    // Controls wrap under the field rather than running off a narrow
+    // pane. The height follows the rows the wrap will make: five
+    // 70pt controls, plus the field's own row when they can't share it.
+    const float fieldW = colW >= 560.0f
+                             ? std::max(160.0f, colW - 390.0f)
+                             : std::max(24.0f, colW - 20.0f);
+    const int perRow = std::max(1, static_cast<int>(colW / 70.0f));
+    const int controlRows =
+        colW >= 560.0f ? 1 : 1 + (5 + perRow - 1) / perRow;
     auto head = div(ctx, mk(wrap.ent(), 1),
         ComponentConfig{}
-            .with_size(ComponentSize{pixels(colW), pixels(32)})
+            .with_size(ComponentSize{pixels(colW), pixels(controlRows == 1 ? 32.0f : 38.0f + 30.0f * (controlRows - 1))})
             .with_flex_direction(FlexDirection::Row)
-            .with_flex_wrap(FlexWrap::NoWrap)
-            .with_align_items(AlignItems::Center)
+            .with_flex_wrap(FlexWrap::Wrap)
+            .with_align_items(controlRows == 1 ? AlignItems::Center
+                                                : AlignItems::FlexStart)
             .with_transparent_bg()
             .with_debug_name("search_panel_head"));
     div(ctx, mk(head.ent(), 1),
@@ -84,7 +95,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
     const std::string draftWas = st.draft;
     hanabi::ui::edged_text_input(
         ctx, mk(head.ent(), 2), st.draft,
-        hanabi::surface::field(std::max(160.0f, colW - 390.0f), 3),
+        hanabi::surface::field(fieldW, 3),
         "search_panel_input", theme::type::INPUT, "Search");
     if (st.draft != draftWas) {
         st.frozenFor.clear();
@@ -190,6 +201,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                 .with_custom_text_color(theme::attention_badge())
                 .with_font_size(theme::type::CAPTION)
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_debug_name("search_panel_ignored"));
 
     if (st.draft.find_first_not_of(" \t") == std::string::npos) {
@@ -202,6 +214,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                 .with_custom_text_color(theme::text_secondary())
                 .with_font_size(theme::type::LG)
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_debug_name("search_panel_empty"));
         auto hints = div(ctx, mk(wrap.ent(), 9),
             ComponentConfig{}
@@ -308,10 +321,10 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
 
     auto tabs = div(ctx, mk(wrap.ent(), 10),
         ComponentConfig{}
-            .with_size(ComponentSize{pixels(colW), pixels(34)})
+            .with_size(ComponentSize{pixels(colW), pixels(34.0f * std::ceil(378.0f / colW))})
             .with_margin(Margin{.top = pixels(8)})
             .with_flex_direction(FlexDirection::Row)
-            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_flex_wrap(FlexWrap::Wrap)
             .with_transparent_bg()
             .with_debug_name("search_panel_tabs"));
     const std::vector<std::pair<std::string, int>> kinds = {
@@ -362,6 +375,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                 .with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::CAPTION)
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_debug_name("search_panel_coverage"));
 
     const auto group = [&](const char* name,
@@ -502,6 +516,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                 .with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::CHROME_BODY)
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_debug_name("search_panel_no_results"));
     }
 }

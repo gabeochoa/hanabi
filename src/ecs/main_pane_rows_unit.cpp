@@ -1226,7 +1226,7 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
                      const std::string& localId,
                      const std::vector<api::Attachment>& attachments,
                      const std::string& pending,
-                     bool live) {
+                     bool live, float paneWidth) {
     model::PaneState* state = message_action_state();
     AppComponent* app = app_singleton();
     Pane* pane = painting_pane();
@@ -1280,8 +1280,17 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
         std::string stamp = pending;
         if (stamp.empty() && show_times()) stamp = fmtutil::footer_time(sentAt);
         if (stamp.empty()) return;
-        const float stampW =
-            numeric_text::width(stamp, theme::type::CAPTION_PT, true) + 8.0f;
+        // The date divider already names the day, so a narrow footer
+        // keeps the clock whole instead of clipping "11:36 A" at the
+        // pane edge. Verbs on hover take their room first.
+        const float avail = paneWidth - ((verbs || starred) ? 116.0f : 0.0f) - 14.0f;
+        if (avail < 36.0f) return;
+        if (pending.empty() &&
+            numeric_text::width(stamp, theme::type::CAPTION_PT, true) > avail)
+            stamp = fmtutil::clock_time_12(sentAt);
+        const float stampW = std::min(
+            avail + 8.0f,
+            numeric_text::width(stamp, theme::type::CAPTION_PT, true) + 8.0f);
         auto stampRow = div(
             ctx, mk(bar.ent(), 2),
             ComponentConfig{}
@@ -1296,7 +1305,7 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
                 .with_roundness(0.0f)
                 .with_debug_name("msg_time"));
         numeric_row(ctx, stampRow.ent(), stamp, 28.0f, stamp_ink(),
-                    theme::type::CAPTION_PT);
+                    theme::type::CAPTION_PT, true, avail);
     };
     const auto verbs_row = [&]{
         if (!verbs && !starred) return;
@@ -1781,7 +1790,8 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
                             m.sync != api::SyncState::Persisting &&
                                 std::all_of(m.attachments.begin(), m.attachments.end(),
                                     [](const api::Attachment& a){ return !a.path.empty(); }),
-                            m.local_id, m.attachments, pending);
+                            m.local_id, m.attachments, pending, false,
+                            paneWidth);
             if (AppComponent* app = app_singleton())
                 render_link_strip(ctx, below.ent(), *app, m,
                                   m.id.empty() ? ("msg" + std::to_string(index)) : m.id,
@@ -2031,7 +2041,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         }
     }
     message_actions(ctx, turn.ent(), turn.ent(), false, index, mkey, m.text,
-                    m.created_at, false, {}, {}, {}, isLive);
+                    m.created_at, false, {}, {}, {}, isLive, paneWidth);
     if (app && !isLive) render_link_strip(ctx, turn.ent(), *app, m, mkey, asst_bubble_w(paneWidth));
 }
 
@@ -2215,12 +2225,22 @@ Entity& MainPaneSystem::tool_row(UIContext<InputAction>& ctx, Entity& parent, in
                 .with_debug_name("tool_icon" +
                                  api::tool_kinds::debug_suffix(kind)));
     const float leadW = narration ? 50.0f : 33.0f;  // slots and gaps
-    const float rightW = tool_status_width(dur, status, openChip);
-    const float commandRight = showCount
-        ? (rowW - 6.0f - rightW - 8.0f)
-        : (rowW - 6.0f - rightW - 8.0f);
-    float commandW = commandRight - 6.0f - leadW;
-    if (commandW < 44.0f) commandW = 44.0f;
+    // Metadata sheds before the call's name does. The old 44pt floor
+    // on the command simply ran the row past a narrow pane, with the
+    // absolute cluster painting over whatever survived.
+    std::string shownDur = dur, shownStatus = status;
+    bool shownChip = openChip;
+    const auto fits = [&] {
+        return rowW - 12.0f - leadW -
+                   tool_status_width(shownDur, shownStatus, shownChip) -
+                   8.0f >=
+               44.0f;
+    };
+    if (!fits()) shownChip = false;
+    if (!fits()) shownStatus.clear();
+    if (!fits()) shownDur.clear();
+    const float rightW = tool_status_width(shownDur, shownStatus, shownChip);
+    float commandW = std::max(12.0f, rowW - 12.0f - leadW - rightW - 8.0f);
     if (msg != nullptr && narration_text(*msg).empty()) {
         // The reference's header: the tool's name in the code face at
         // 12 semibold, its subject muted at 12 after a dot, 6 between
@@ -2295,7 +2315,7 @@ Entity& MainPaneSystem::tool_row(UIContext<InputAction>& ctx, Entity& parent, in
             .with_debug_name("tool_cmd"));
     }
     (void)count; (void)showCount;
-    tool_status_cluster(ctx, head.ent(), dur, status, rowW, openChip);
+    tool_status_cluster(ctx, head.ent(), shownDur, shownStatus, rowW, shownChip);
     return head.ent();
 }
 
@@ -2336,7 +2356,7 @@ Entity& MainPaneSystem::run_header_row(UIContext<InputAction>& ctx, Entity& pare
     // a film pixel: the stamp is already the quiet ink, and dimming it
     // again only spends legibility.
     const theme::Color ink = stamp_ink();
-    const float summaryW = std::max(40.0f, rowW - 28.0f);
+    const float summaryW = std::max(12.0f, rowW - 28.0f);
     auto summary = div(
         ctx, mk(head.ent(), 2),
         ComponentConfig{}
@@ -2367,7 +2387,6 @@ void MainPaneSystem::tool_pile(UIContext<InputAction>& ctx, Entity& parent, int 
         inRun || (app && tool_is_open(*app, key, pile_result_row(msgs, lo, hi)));
 
     float rowW = paneWidth;
-    if (rowW < 160.0f) rowW = 160.0f;
     auto wrap = div(ctx, mk(parent, 260 + keyIndex * 10),
         ComponentConfig{}.with_size(ComponentSize{pixels(rowW), children()})
             .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)
@@ -2461,7 +2480,8 @@ void MainPaneSystem::tool_sub_output(UIContext<InputAction>& ctx, Entity& parent
             .with_size(ComponentSize{percent(1.0f), pixels(code_line_pitch())})
             .with_transparent_bg().with_custom_text_color(theme::text_faint())
             .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
-            .with_roundness(0.0f).with_debug_name("sub_out_empty"));
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f).with_debug_name("sub_out_empty"));
         return;
     }
     const bool isDiff = hanabi::diff::looks_like_diff(m.tool_result);
@@ -2480,6 +2500,7 @@ void MainPaneSystem::tool_sub_output(UIContext<InputAction>& ctx, Entity& parent
                 .with_font("mono", code_font_px())
                 .with_line_height(pixels(code_line_pitch()))
                 .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
                 .with_debug_name(diff_line_name(kind, li, "sub_out"));
         const std::optional<theme::Color> band = diff_line_bg(kind);
@@ -2824,6 +2845,7 @@ void MainPaneSystem::render_artifact_row(UIContext<InputAction>& ctx, Entity& pa
             .with_transparent_bg()
             .with_font_size(theme::type::SM)
             .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
             .with_roundness(0.0f)
             .with_debug_name("artifact_head"));
     // A plain click opens the artifact here, whatever it turns out to
@@ -3273,7 +3295,6 @@ void MainPaneSystem::render_thinking_block(UIContext<InputAction>& ctx, Entity& 
 void MainPaneSystem::render_spawn_card(UIContext<InputAction>& ctx, Entity& parent,
                        int index, const api::Message& m, float paneWidth) {
     float rowW = paneWidth;
-    if (rowW < 160.0f) rowW = 160.0f;
     // A fold-recognized spawn (EventKind::SubAgent) knows the child's
     // TITLE — the name it was actually given, and the only thing that
     // tells one of six concurrent children from another. The prompt is
@@ -3339,6 +3360,7 @@ void MainPaneSystem::render_spawn_card(UIContext<InputAction>& ctx, Entity& pare
             .with_custom_text_color(theme::accent())
             .with_font_size(theme::type::SM)
             .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
             .with_roundness(0.0f)
             .with_debug_name("spawn_label"));
     div(ctx, mk(textCol.ent(), 2),
@@ -3349,6 +3371,7 @@ void MainPaneSystem::render_spawn_card(UIContext<InputAction>& ctx, Entity& pare
             .with_custom_text_color(theme::text_secondary())
             .with_font_size(theme::type::SM)
             .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
             .with_roundness(0.0f)
             .with_debug_name("spawn_task"));
 
@@ -3378,7 +3401,6 @@ void MainPaneSystem::render_spawn_card(UIContext<InputAction>& ctx, Entity& pare
 void MainPaneSystem::render_tool_block(UIContext<InputAction>& ctx, Entity& parent,
                        int index, const api::Message& m, float paneWidth) {
     float rowW = paneWidth;
-    if (rowW < 160.0f) rowW = 160.0f;
     AppComponent* app = app_singleton();
     const std::string key = m.id.empty() ? "" : m.id;
     const bool expandable = tool_block_expandable(m);
@@ -3453,7 +3475,7 @@ void MainPaneSystem::render_tool_block(UIContext<InputAction>& ctx, Entity& pare
                 .with_size(ComponentSize{percent(1.0f), pixels(code_line_pitch())})
                 .with_transparent_bg().with_custom_text_color(theme::text_faint())
                 .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f).with_debug_name("tool_out_empty"));
+                .with_text_overflow(TextOverflow::Ellipsis).with_roundness(0.0f).with_debug_name("tool_out_empty"));
         for (size_t li = 0; li < outLines.size(); ++li) {
             const std::string& ln = outLines[li];
             const hanabi::diff::LineKind kind =
@@ -3467,6 +3489,7 @@ void MainPaneSystem::render_tool_block(UIContext<InputAction>& ctx, Entity& pare
                     .with_font("mono", code_font_px())
                     .with_line_height(pixels(code_line_pitch()))
                     .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
                     // Named by what the line IS, so a scripted test can
                     // address "the second added line" — the classification

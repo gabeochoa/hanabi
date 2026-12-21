@@ -972,7 +972,7 @@ void MainPaneSystem::panel_placeholder(UIContext<InputAction>& ctx, Entity& pare
 
 void MainPaneSystem::note(UIContext<InputAction>& ctx, Entity& parent,
                  const std::string& text, float paneW, Pane& pane) {
-    const float cardW = std::max(200.0f, paneW - 48.0f);
+    const float cardW = std::max(40.0f, paneW - 48.0f);
     auto card = div(ctx, mk(parent, 80),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(cardW), pixels(104)})
@@ -1007,7 +1007,7 @@ void MainPaneSystem::note(UIContext<InputAction>& ctx, Entity& parent,
     div(ctx, mk(details.ent(), 1),
         ComponentConfig{}
             .with_label(text.empty() ? "Try again in a moment." : text)
-            .with_size(ComponentSize{pixels(std::max(60.0f, cardW - 126.0f)),
+            .with_size(ComponentSize{pixels(std::max(24.0f, cardW - 126.0f)),
                                      pixels(40)})
             .with_transparent_bg()
             .with_custom_text_color(theme::text_secondary())
@@ -1035,7 +1035,7 @@ float MainPaneSystem::fetch_failure_banner(
     constexpr float kBannerH = 44.0f;
     constexpr float kBannerTop = 12.0f;
     constexpr float kRetryW = 66.0f;
-    const float cardW = std::max(200.0f, paneW - 48.0f);
+    const float cardW = std::max(40.0f, paneW - 48.0f);
     const bool hasRows =
         pane.openSession && !pane.openSession->messages.empty();
     const bool pending = pane.transcriptPending || pane.diskReadPending ||
@@ -1062,7 +1062,7 @@ float MainPaneSystem::fetch_failure_banner(
                                       "  \xc2\xb7  showing the last copy hanabi saved"
                                 : failure.why)
             .with_size(ComponentSize{
-                pixels(std::max(60.0f, cardW - 20.0f - kRetryW - 8.0f)),
+                pixels(std::max(24.0f, cardW - 20.0f - kRetryW - 8.0f)),
                 pixels(20)})
             .with_transparent_bg()
             .with_custom_text_color(theme::destructive())
@@ -2838,9 +2838,10 @@ void MainPaneSystem::new_divider(UIContext<InputAction>& ctx, Entity& parent,
     // on_draw_fg: drawn text never reaches the visible-text registry, so a
     // divider drawn wholesale would be invisible to every assertion about
     // it. The rule is drawn, the words are a widget.
-    const float lw =
-        numeric_text::width(label, theme::type::CHROME_BODY_PT, true);
     constexpr float kGap = 10.0f;
+    const float lw = std::min(
+        std::max(12.0f, rowW - 2.0f),
+        numeric_text::width(label, theme::type::CHROME_BODY_PT, true));
 
     auto row = div(ctx, mk(parent, 8600 + id),
         ComponentConfig{}
@@ -2860,8 +2861,7 @@ void MainPaneSystem::new_divider(UIContext<InputAction>& ctx, Entity& parent,
     // resolves against the whole row, so it would take all of it, push the
     // label out, and get silently shrunk to fit — the exact trap in gap
     // #53, which cost an hour here before the label reappeared.
-    float ruleW = rowW - lw - kGap;
-    if (ruleW < 8.0f) ruleW = 8.0f;
+    float ruleW = std::max(0.0f, rowW - lw - kGap - 2.0f);
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
             .with_label(" ")
@@ -2888,7 +2888,7 @@ void MainPaneSystem::new_divider(UIContext<InputAction>& ctx, Entity& parent,
             .with_roundness(0.0f)
             .with_debug_name("new_divider_label"));
     numeric_row(ctx, labelRow.ent(), label, kNewDividerH,
-                theme::highlight(), theme::type::CHROME_BODY_PT);
+                theme::highlight(), theme::type::CHROME_BODY_PT, true, lw);
 }
 
 void MainPaneSystem::date_divider(UIContext<InputAction>& ctx, Entity& parent,
@@ -2908,8 +2908,10 @@ void MainPaneSystem::date_divider(UIContext<InputAction>& ctx, Entity& parent,
                 .with_debug_name("date_divider"));
         return;
     }
-    const float lw = numeric_text::width(label, theme::type::CAPTION_PT, true);
     constexpr float kGap = 12.0f;
+    const float lw = std::min(
+        std::max(12.0f, rowW - 2.0f * kGap),
+        numeric_text::width(label, theme::type::CAPTION_PT, true));
 
     auto row = div(ctx, mk(parent, 8700 + id),
         ComponentConfig{}
@@ -2925,9 +2927,8 @@ void MainPaneSystem::date_divider(UIContext<InputAction>& ctx, Entity& parent,
     // resolves against the whole row and shoves its siblings out (gap #53).
     // The label is centred, and each rule is capped so date metadata does
     // not visually divide the conversation as strongly as a run outcome.
-    float ruleW = std::min(72.0f,
-                           (rowW - lw - 2.0f * kGap) * 0.5f);
-    if (ruleW < 8.0f) ruleW = 8.0f;
+    float ruleW = std::max(0.0f, std::min(72.0f,
+                           (rowW - lw - 2.0f * kGap) * 0.5f));
     const auto rule = [&](int childId) {
         div(ctx, mk(row.ent(), childId),
             ComponentConfig{}
@@ -2959,7 +2960,7 @@ void MainPaneSystem::date_divider(UIContext<InputAction>& ctx, Entity& parent,
             .with_roundness(0.0f)
             .with_debug_name("date_divider_label"));
     numeric_row(ctx, labelRow.ent(), label, kDateDividerH, stamp_ink(),
-                theme::type::CAPTION_PT);
+                theme::type::CAPTION_PT, true, lw);
     rule(3);
 }
 
@@ -2992,8 +2993,8 @@ void MainPaneSystem::run_outcome_divider(UIContext<InputAction>& ctx, Entity& pa
     // Explicit widths, never percent(1.0): a percent child in a NoWrap row
     // resolves against the whole ROW and shoves its siblings out (gap #53).
     // The word is centred, so each rule takes half of what it leaves.
-    float ruleW = (rowW - lw - 2.0f * kGap) * 0.5f;
-    if (ruleW < 8.0f) ruleW = 8.0f;
+    lw = std::min(lw, std::max(12.0f, rowW - 2.0f * kGap));
+    float ruleW = std::max(0.0f, (rowW - lw - 2.0f * kGap) * 0.5f);
     const auto rule = [&](int childId) {
         div(ctx, mk(row.ent(), childId),
             ComponentConfig{}
@@ -3029,6 +3030,7 @@ void MainPaneSystem::run_outcome_divider(UIContext<InputAction>& ctx, Entity& pa
             .with_font_size(caption_px(12.0f))
             .with_text_inset(0.0f, 0.0f)
             .with_alignment(TextAlignment::Center)
+            .with_text_overflow(TextOverflow::Ellipsis)
             .with_roundness(0.0f)
             .with_debug_name("run_outcome_label")));
     rule(3);

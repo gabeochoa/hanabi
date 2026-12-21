@@ -85,7 +85,7 @@ inline void render_spaces_pane(UIContext<InputAction>& ctx, Entity& parent,
         note(ctx, wrap, 2, "No Spaces.", paneW, "spaces_empty");
         return;
     }
-    const float bodyW = std::max(200.0f, paneW - 2.0f * kPad);
+    const float bodyW = std::max(40.0f, paneW - 2.0f * kPad);
     const float bodyH = paneH - kHeaderH - 12.0f;
     Entity& scroll = scroller(ctx, wrap, 2, bodyW, bodyH, "spaces_scroll",
                               &boards.spacesScroll, 1);
@@ -247,7 +247,7 @@ inline void render_space_pane(UIContext<InputAction>& ctx, Entity& parent,
         note(ctx, wrap, 3, "No chats", paneW, "space_empty");
         return;
     }
-    const float bodyW = std::max(200.0f, paneW - 2.0f * kPad);
+    const float bodyW = std::max(40.0f, paneW - 2.0f * kPad);
     const float bodyH = paneH - kHeaderH - 40.0f - 12.0f;
     Entity& scroll = scroller(ctx, wrap, 3, bodyW, bodyH, "space_scroll",
                               &boards.spaceScroll, memory_key(id));
@@ -300,7 +300,7 @@ inline void render_nodes_pane(UIContext<InputAction>& ctx, Entity& parent,
             : app.nodeRosterReadAt > 0
                   ? "Read at " + fmtutil::clock_time_12(app.nodeRosterReadAt)
                   : "";
-    label(ctx, tools.ent(), 1, read, std::max(80.0f, paneW - 2.0f * kPad - 104.0f),
+    label(ctx, tools.ent(), 1, read, std::max(12.0f, paneW - 2.0f * kPad - 104.0f),
           18.0f, theme::text_faint(), theme::type::CHROME_BODY, "nodes_read_at");
     if (text_button(ctx, tools.ent(), 2, "Refresh", 96.0f, "nodes_refresh",
                     false, !reading && app.client != nullptr)) {
@@ -337,13 +337,13 @@ inline void render_nodes_pane(UIContext<InputAction>& ctx, Entity& parent,
             items.push_back({&n, n.holders[i], {}});
     }
     constexpr float kFootH = 36.0f;
-    const float bodyW = std::max(220.0f, paneW - 2.0f * kPad);
+    const float bodyW = std::max(40.0f, paneW - 2.0f * kPad);
     const float bodyH = paneH - kHeaderH - 40.0f - kFootH;
     Entity& scroll = scroller(ctx, wrap, 3, bodyW, bodyH, "nodes_scroll",
                               &boards.nodesScroll, 1);
     const Window w = window_for(scroll, items.size(), kRowH, bodyH);
     spacer(ctx, scroll, 1, w.first, kRowH, "nodes_spacer_above");
-    const float leftW = std::min(320.0f, std::max(140.0f, bodyW * 0.44f));
+    const float leftW = bodyW < 300.0f ? bodyW : std::min(320.0f, std::max(140.0f, bodyW * 0.44f));
     for (std::size_t i = w.first; i < w.last; ++i) {
         const Item& item = items[i];
         const int slot = 100 + static_cast<int>(i - w.first);
@@ -396,7 +396,10 @@ inline void render_nodes_pane(UIContext<InputAction>& ctx, Entity& parent,
               leftW - 34.0f, 18.0f, theme::text_primary(),
               theme::type::CHROME_BODY, "nodes_node_words_" + n.id,
               TextAlignment::Left, true);
-        if (n.holders.empty()) {
+        if (bodyW < 300.0f) {
+            // The node itself is the row at this width; holders return
+            // when there's room to name one whole.
+        } else if (n.holders.empty()) {
             label(ctx, row.ent(), 2, "No thread holds it", bodyW - leftW, 16.0f,
                   theme::text_faint(), theme::type::CAPTION,
                   "nodes_unheld_" + n.id);
@@ -468,7 +471,7 @@ inline void render_roster_pane(UIContext<InputAction>& ctx, Entity& parent,
     add("Working", state.roster.working, true, false);
     add("Finished", state.roster.finished, state.finishedOpen, true);
 
-    const float bodyW = std::max(200.0f, paneW - 2.0f * kPad);
+    const float bodyW = std::max(40.0f, paneW - 2.0f * kPad);
     const float bodyH = paneH - kHeaderH - 12.0f;
     Entity& scroll = scroller(ctx, wrap, 2, bodyW, bodyH, "roster_scroll",
                               &boards.rosterScroll, memory_key(id));

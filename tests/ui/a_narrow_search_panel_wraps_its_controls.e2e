@@ -1,0 +1,17 @@
+# The search column used to floor at 320 in whatever pane held it.
+# In a narrow window its controls wrap under the field instead.
+# env: HANABI_WIN_W=620 HANABI_WIN_H=700
+# settings: {"window_width":620,"window_height":700,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 20
+click_ui sb_search_text
+type "decision"
+wait_frames 10
+click_ui sb_open_search_panel
+wait_frames 20
+wait_frames 24
+assert_ui search_panel hidden=false
+expect_ui_rel search_panel_head inside search_panel
+expect_ui_rel search_panel_live inside search_panel_head
+expect_ui_rel search_panel_sort inside search_panel_head
+expect_ui_rel search_panel_tabs inside search_panel
+expect_ui_rel search_panel_live outside_below search_panel_input

@@ -5960,7 +5960,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                          const std::string& localId = {},
                          const std::vector<api::Attachment>& attachments = {},
                          const std::string& pending = {},
-                         bool live = false);
+                         bool live = false, float paneWidth = 100000.0f);
 
     // A conversational message (User / Assistant). Assistant = full-column
     // doc-feed turn (no bubble); User = compact right-aligned MUTED-GREY bubble.
@@ -6741,7 +6741,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const std::string key = stretch_key(msgs, lo);
         const hanabi::stretch::Facts f = stretch_facts(msgs, lo, hi, kind_at);
         float rowW = paneWidth;
-        if (rowW < 160.0f) rowW = 160.0f;
         auto wrap = div(ctx, mk(parent, 260 + keyIndex * 10),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(rowW), children()})
@@ -6772,7 +6771,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const hanabi::stretch::Facts f =
             stretch_facts(msgs, keyIndex, static_cast<int>(b.hi), kind_at);
         float rowW = paneWidth;
-        if (rowW < 160.0f) rowW = 160.0f;
         auto wrap = div(ctx, mk(parent, 265 + keyIndex * 10),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(rowW), children()})
@@ -7289,7 +7287,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                                 theme::Color ink, float rowW,
                                                 bool showGlyph, Glyph&& glyph,
                                                 const char* debugName) {
-        const float lw = numeric_text::width(label, theme::type::CAPTION_PT, true);
+        const float lw = std::min(
+            std::max(12.0f, rowW - 2.0f * afterhours::ui::kTextInset -
+                                (showGlyph ? kCompactionGlyphW : 0.0f) -
+                                2.0f * kCompactionLabelGap),
+            numeric_text::width(label, theme::type::CAPTION_PT, true));
         // The renderer insets a label kTextInset each side (gap #85, named
         // upstream in cc26cbc); the label box is sized to the words plus that
         // inset so the rules meet it at the reference's 8px gap rather than at
@@ -7309,8 +7311,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name(debugName));
         // Explicit widths, never percent(1.0): a percent child in a NoWrap row
         // resolves against the whole ROW and shoves its siblings out (gap #53).
-        float ruleW = (rowW - groupW - 2.0f * kCompactionLabelGap) * 0.5f;
-        if (ruleW < 8.0f) ruleW = 8.0f;
+        float ruleW = std::max(
+            0.0f, (rowW - groupW - 2.0f * kCompactionLabelGap) * 0.5f);
         const auto rule = [&](int childId) {
             div(ctx, mk(row.ent(), childId),
                 ComponentConfig{}
@@ -7363,7 +7365,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_debug_name("compaction_label"));
         numeric_row(ctx, labelRow.ent(), label, kCompactionRowH, ink,
-                    theme::type::CAPTION_PT);
+                    theme::type::CAPTION_PT, true, lw);
         rule(3);
         return group;
     }

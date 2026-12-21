@@ -91,13 +91,14 @@ inline Entity& pane(UIContext<InputAction>& ctx, Entity& parent, int id,
             .with_padding(Padding{.left = pixels(kPad), .right = pixels(kPad)})
             .with_transparent_bg()
             .with_debug_name(std::string(dbg) + "_head"));
-    const float titleW = std::min(
-        paneW - 2.0f * kPad - (detail.empty() ? 0.0f : 220.0f),
-        std::max(80.0f, theme::text_px(title, theme::type::HEADING) + 12.0f));
+    const bool showDetail = !detail.empty() && paneW >= 280.0f;
+    const float titleW = std::max(12.0f, std::min(
+        paneW - 2.0f * kPad - (showDetail ? 220.0f : 0.0f),
+        std::max(80.0f, theme::text_px(title, theme::type::HEADING) + 12.0f)));
     label(ctx, head.ent(), 1, title, titleW, 24.0f, theme::text_primary(),
           theme::type::HEADING, std::string(dbg) + "_title",
           TextAlignment::Left, true);
-    if (!detail.empty())
+    if (showDetail)
         label(ctx, head.ent(), 2, detail,
               std::max(40.0f, paneW - 2.0f * kPad - titleW - 8.0f), 18.0f,
               theme::text_faint(), theme::type::CHROME_BODY,
@@ -257,10 +258,10 @@ inline bool thread_row(UIContext<InputAction>& ctx, Entity& parent, int id,
                                 ? model::sidebar_age(s.updated_at,
                                                      capture_clock::inbox_now())
                                 : trailing;
-    const float ageW = age.empty() ? 0.0f : 56.0f;
+    const float ageW = age.empty() || w - indent < 190.0f ? 0.0f : 56.0f;
     const float wordsW = w > 420.0f ? 150.0f : 0.0f;
     const float titleW = std::max(
-        60.0f, w - 16.0f - indent - 16.0f - 6.0f - wordsW - ageW);
+        12.0f, w - 16.0f - indent - 16.0f - 6.0f - wordsW - ageW);
     div(ctx, mk(row.ent(), 7),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(6), pixels(1)})
@@ -274,7 +275,7 @@ inline bool thread_row(UIContext<InputAction>& ctx, Entity& parent, int id,
         label(ctx, row.ent(), 3, words, wordsW, 16.0f, theme::text_faint(),
               theme::type::CAPTION, dbg + "_status", TextAlignment::Left, false,
               layer);
-    if (!age.empty())
+    if (!age.empty() && ageW > 0.0f)
         label(ctx, row.ent(), 4, age, ageW, 16.0f, theme::text_faint(),
               theme::type::CAPTION, dbg + "_age", TextAlignment::Right, false,
               layer);
