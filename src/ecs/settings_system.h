@@ -1029,7 +1029,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::HEADING)
-                .with_font_weight(theme::type::EMPHASIS)
+                .with_font_weight(afterhours::colors::FontWeight::Bold)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("settings_pane_title"));
@@ -1059,7 +1059,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                             .with_transparent_bg()
                             .with_custom_text_color(theme::text_primary())
                             .with_font_size(form_section_px())
-                            .with_font_weight(theme::type::EMPHASIS)
+                            .with_font_weight(afterhours::colors::FontWeight::Bold)
                             .with_alignment(TextAlignment::Left)
                             .with_margin(Margin{.top = pixels(FormMetrics::sectionTop),
                                                 .bottom = pixels(FormMetrics::sectionBottom),
@@ -1125,7 +1125,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // arrow and a stand-in sprite would say the wrong thing at this size.
     static theme::Color origin_ink(cat::Origin o) {
         switch (o) {
-            case cat::Origin::Device: return theme::text_secondary();
+            case cat::Origin::Device: return theme::over_opacity(theme::text_secondary(), card_color(), 0.65);
             case cat::Origin::Account: return theme::status_active();
             case cat::Origin::Sent: return theme::accent();
             case cat::Origin::FromServer: return theme::accent();
@@ -1303,7 +1303,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             div(ctx, mk(parent, 9000 + cardRowAt_),
                 ComponentConfig{}
                     .with_size(ComponentSize{pixels(content_w()), pixels(1)})
-                    .with_custom_background(theme::hairline_on(card_color()))
+                    .with_custom_background(theme::over_opacity(theme::text_secondary(), card_color(), 0.10))
                     .with_roundness(0.0f)
                     .with_debug_name("settings_row_rule_" + std::to_string(cardRowAt_)));
         ++cardRowAt_;
@@ -1487,6 +1487,101 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "labs_web") render_labs_web_row(ctx, parent, app);
         else if (id == "debug_build") render_debug_build_row(ctx, parent, app);
         else if (id == "debug_gates") render_debug_gates_row(ctx, parent, app);
+        else if (id == "preview_tabs")
+            render_notify_kind_row(ctx, parent, 40, "preview_tabs",
+                                   "settings_preview_tabs", Settings::get().get_preview_tabs(),
+                                   [](bool v) { Settings::get().set_preview_tabs(v); });
+        else if (id == "pane_focus_ring")
+            render_notify_kind_row(ctx, parent, 41, "pane_focus_ring",
+                                   "settings_pane_focus_ring", Settings::get().get_pane_focus_ring(),
+                                   [](bool v) { Settings::get().set_pane_focus_ring(v); });
+        else if (id == "chip_subagents")
+            render_notify_kind_row(ctx, parent, 42, "chip_subagents",
+                                   "settings_chip_subagents", Settings::get().get_chip_subagents(),
+                                   [](bool v) { Settings::get().set_chip_subagents(v); });
+        else if (id == "chip_nodes")
+            render_notify_kind_row(ctx, parent, 43, "chip_nodes",
+                                   "settings_chip_nodes", Settings::get().get_chip_nodes(),
+                                   [](bool v) { Settings::get().set_chip_nodes(v); });
+        else if (id == "chip_model")
+            render_notify_kind_row(ctx, parent, 44, "chip_model",
+                                   "settings_chip_model", Settings::get().get_chip_model(),
+                                   [](bool v) { Settings::get().set_chip_model(v); });
+        else if (id == "chip_context")
+            render_notify_kind_row(ctx, parent, 45, "chip_context",
+                                   "settings_chip_context", Settings::get().get_chip_context(),
+                                   [](bool v) { Settings::get().set_chip_context(v); });
+        else if (id == "chip_skills")
+            render_notify_kind_row(ctx, parent, 46, "chip_skills",
+                                   "settings_chip_skills", Settings::get().get_chip_skills(),
+                                   [](bool v) { Settings::get().set_chip_skills(v); });
+        else if (id == "chip_changes")
+            render_notify_kind_row(ctx, parent, 47, "chip_changes",
+                                   "settings_chip_changes", Settings::get().get_chip_changes(),
+                                   [](bool v) { Settings::get().set_chip_changes(v); });
+        else if (id == "chip_plan")
+            render_notify_kind_row(ctx, parent, 48, "chip_plan",
+                                   "settings_chip_plan", Settings::get().get_chip_plan(),
+                                   [](bool v) { Settings::get().set_chip_plan(v); });
+        else if (id == "thinking_open_by_default")
+            render_notify_kind_row(ctx, parent, 49, "thinking_open_by_default",
+                                   "settings_thinking_open_by_default", Settings::get().get_thinking_open_by_default(),
+                                   [](bool v) { Settings::get().set_thinking_open_by_default(v); });
+        else if (id == "deliveries_open_by_default")
+            render_notify_kind_row(ctx, parent, 50, "deliveries_open_by_default",
+                                   "settings_deliveries_open_by_default", Settings::get().get_deliveries_open_by_default(),
+                                   [](bool v) { Settings::get().set_deliveries_open_by_default(v); });
+        else if (id == "load_earlier_automatically")
+            render_notify_kind_row(ctx, parent, 51, "load_earlier_automatically",
+                                   "settings_load_earlier_automatically", Settings::get().get_load_earlier_automatically(),
+                                   [](bool v) { Settings::get().set_load_earlier_automatically(v); });
+        else if (id == "mark_status")
+            render_notify_kind_row(ctx, parent, 52, "mark_status",
+                                   "settings_mark_status", Settings::get().get_mark_status(),
+                                   [](bool v) { Settings::get().set_mark_status(v); });
+        else if (id == "mark_pin")
+            render_notify_kind_row(ctx, parent, 53, "mark_pin",
+                                   "settings_mark_pin", Settings::get().get_mark_pin(),
+                                   [](bool v) { Settings::get().set_mark_pin(v); });
+        else if (id == "mark_subagent_total")
+            render_notify_kind_row(ctx, parent, 54, "mark_subagent_total",
+                                   "settings_mark_subagent_total", Settings::get().get_mark_subagent_total(),
+                                   [](bool v) { Settings::get().set_mark_subagent_total(v); });
+        else if (id == "mark_working_subagents")
+            render_notify_kind_row(ctx, parent, 55, "mark_working_subagents",
+                                   "settings_mark_working_subagents", Settings::get().get_mark_working_subagents(),
+                                   [](bool v) { Settings::get().set_mark_working_subagents(v); });
+        else if (id == "mark_last_updated")
+            render_notify_kind_row(ctx, parent, 56, "mark_last_updated",
+                                   "settings_mark_last_updated", Settings::get().get_mark_last_updated(),
+                                   [](bool v) { Settings::get().set_mark_last_updated(v); });
+        else if (id == "mark_muted_bell")
+            render_notify_kind_row(ctx, parent, 57, "mark_muted_bell",
+                                   "settings_mark_muted_bell", Settings::get().get_mark_muted_bell(),
+                                   [](bool v) { Settings::get().set_mark_muted_bell(v); });
+        else if (id == "mark_archive")
+            render_notify_kind_row(ctx, parent, 58, "mark_archive",
+                                   "settings_mark_archive", Settings::get().get_mark_archive(),
+                                   [](bool v) { Settings::get().set_mark_archive(v); });
+        else if (id == "spotlight_indexing")
+            render_notify_kind_row(ctx, parent, 59, "spotlight_indexing",
+                                   "settings_spotlight_indexing", Settings::get().get_spotlight_indexing(),
+                                   [](bool v) { Settings::get().set_spotlight_indexing(v); });
+        else if (id == "tasks_in_companion")
+            render_notify_kind_row(ctx, parent, 60, "tasks_in_companion",
+                                   "settings_tasks_in_companion", Settings::get().get_tasks_in_companion(),
+                                   [](bool v) { Settings::get().set_tasks_in_companion(v); });
+        else if (id == "node_picker_kinds")
+            render_notify_kind_row(ctx, parent, 61, "node_picker_kinds",
+                                   "settings_node_picker_kinds", Settings::get().get_node_picker_kinds(),
+                                   [](bool v) { Settings::get().set_node_picker_kinds(v); });
+        else if (id == "element_table_tools")
+            render_notify_kind_row(ctx, parent, 62, "element_table_tools",
+                                   "settings_element_table_tools", Settings::get().get_element_table_tools(),
+                                   [](bool v) { Settings::get().set_element_table_tools(v); });
+        else if (id == "pane_ring_strength") render_ring_strength_row(ctx, parent, app);
+        else if (id == "transcript_cache_threads") render_cache_count_row(ctx, parent, app, true);
+        else if (id == "transcript_cache_messages") render_cache_count_row(ctx, parent, app, false);
         else if (id == "version") render_version_row(ctx, parent, app);
 
         // The help sentence as its own row, where a switch needs one to be
@@ -1514,6 +1609,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         else if (id == "native_diffs") help = "Off, diffs open in your browser.";
         else if (id == "jump_latest") help = "Only if you left at the bottom.";
         else if (id == "apply_mode") help = "Interrupt ends the current run.";
+        else if (id == "preview_tabs")
+            help = "Opening a conversation again makes its tab permanent.";
+        else if (id == "chip_plan") help = "Hidden chips keep their last choice.";
+        else if (id == "deliveries_open_by_default")
+            help = "Applies to conversations you open next.";
+        else if (id == "spotlight_indexing")
+            help = "Titles and dates only. Turning it off clears the index.";
         if (*help != 0)
             help_line(ctx, parent, 9200 + cardRowAt_, help,
                       std::string("settings_help_") + std::string(id));
@@ -1543,7 +1645,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_primary())
                     .with_font_size(form_section_px())
-                    .with_font_weight(theme::type::EMPHASIS)
+                    .with_font_weight(afterhours::colors::FontWeight::Bold)
                     .with_alignment(TextAlignment::Left)
                     .with_margin(Margin{.top = pixels(FormMetrics::sectionTop),
                                         .bottom = pixels(FormMetrics::sectionBottom),
@@ -1571,7 +1673,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         div(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(content_w()), pixels(1)})
-                .with_custom_background(theme::hairline_on(card_color()))
+                .with_custom_background(theme::over_opacity(theme::text_secondary(), card_color(), 0.10))
                 .with_roundness(0.0f)
                 .with_debug_name("settings_form_rule_" + std::to_string(id)));
     }
@@ -1580,7 +1682,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // recorder beside it.
     bool switch_button(UIContext<InputAction>& ctx, Entity& parent, int id,
                        bool on, const std::string& dbg, const std::string& name) {
-        const theme::Color trackC = on ? theme::accent_fill() : theme::switch_off_track();
+        const theme::Color trackC = on ? theme::Color{52,120,246,255} : theme::switch_off_track();
         auto btn = button(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_label(" ")
@@ -2162,7 +2264,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label("Cancel")
                     .with_size(ComponentSize{pixels(90), pixels(26)})
-                    .with_custom_background(theme::button_secondary())
+                    .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.10))
                     .with_custom_hover_bg(theme::button_hover_on(theme::panel_bg_2()))
                     .with_custom_text_color(theme::text_primary())
                     .with_font_size(theme::type::SM)
@@ -2294,7 +2396,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         int k = 0;
         if (ruled) div(ctx, mk(block.ent(), 900), ComponentConfig{}
                     .with_size(ComponentSize{pixels(w), pixels(1)})
-                    .with_custom_background(theme::hairline_on(card_color()))
+                    .with_custom_background(theme::over_opacity(theme::text_secondary(), card_color(), 0.10))
                     .with_roundness(0.0f).with_debug_name(dbg + "_rule"));
         for (const std::string& ln : lines) {
             ++k;
@@ -2320,7 +2422,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         std::string shown = rowTitle_.empty() ? text : rowTitle_;
         shown += suffix;
         const float px = form_body_px();
-        const float labelAvail = std::max(60.0f, content_w() - 22.0f - 54.0f);
+        pendingStack_ = content_w() < 280.0f;
+        const float labelAvail = std::max(60.0f, content_w() - 22.0f - (pendingStack_ ? 0.0f : 54.0f));
         const auto lines = wrap_form_text(shown, px, labelAvail - 12.0f);
         const float rowH = lines.size() <= 1 ? FormMetrics::rowH
                                : 16.0f * static_cast<float>(lines.size()) + 16.0f;
@@ -2355,6 +2458,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(ln).with_size(ComponentSize{pixels(labelW), pixels(16)})
                     .with_align_items(AlignItems::Center).with_transparent_bg()
                     .with_custom_text_color(theme::text_primary()).with_font_size(px)
+                    .with_font_weight(afterhours::colors::FontWeight::Medium)
                     .with_alignment(TextAlignment::Left).with_roundness(0.0f)
                     .with_debug_name(dbg + "_name_" + std::to_string(k))); }
         pendingRowLine_ = &line.ent(); rowLine_ = &line.ent();
@@ -2599,8 +2703,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label("Clear")
                 .with_size(ComponentSize{pixels(76), pixels(24)})
-                .with_custom_background(theme::button_secondary())
-                .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
+                .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.10))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Center)
@@ -2687,8 +2791,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label("Choose\xe2\x80\xa6")
                 .with_size(ComponentSize{pixels(84), pixels(24)})
                 .with_margin(Margin{.right = pixels(8)})
-                .with_custom_background(theme::button_secondary())
-                .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
+                .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.10))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Center)
@@ -2710,8 +2814,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label("Export all")
                 .with_size(ComponentSize{pixels(76), pixels(24)})
-                .with_custom_background(theme::button_secondary())
-                .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
+                .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.10))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Center)
@@ -2747,8 +2851,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(label)
                 .with_size(ComponentSize{pixels(w), pixels(28)})
                 .with_margin(margin)
-                .with_custom_background(theme::button_secondary())
-                .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
+                .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.10))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Center)
@@ -3047,7 +3151,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const float groupW = lineW.empty() ? 0.0f : lineW[0];
         const bool beside = lines.size() == 1 && pendingRowLine_ != nullptr &&
                             pendingRowParent_ == &parent &&
-                            pendingTitleEnd_ + FormMetrics::controlGap + groupW <= content_w();
+                            !pendingStack_ && pendingTitleEnd_ + FormMetrics::controlGap + groupW <= content_w();
         Entity& host = beside ? *pendingRowLine_ : parent;
         const float stackedH = static_cast<float>(lines.size()) * kSegH +
             static_cast<float>(lines.empty() ? 0 : lines.size() - 1) * 6.0f + 12.0f;
@@ -3113,7 +3217,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     template <typename Fn>
     void real_switch(UIContext<InputAction>& ctx, Entity& parent, int baseId,
                      bool on, const std::string& dbg, Fn onSet) {
-        Entity& host = pendingRowLine_ != nullptr && pendingRowParent_ == &parent
+        Entity& host = !pendingStack_ && pendingRowLine_ != nullptr && pendingRowParent_ == &parent
                            ? *pendingRowLine_ : parent;
         const bool beside = &host != &parent;
         pendingRowLine_ = nullptr;
@@ -3127,7 +3231,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         auto wrap = div(ctx, mk(row.ent(), 1), ComponentConfig{}
                 .with_size(ComponentSize{pixels(38), pixels(24)})
                 .with_transparent_bg().with_roundness(0.0f).with_debug_name(dbg));
-        const theme::Color trackC = on ? theme::accent_fill() : theme::switch_off_track();
+        const theme::Color trackC = on ? theme::Color{52,120,246,255} : theme::switch_off_track();
         auto track = button(ctx, mk(wrap.ent(), 1), ComponentConfig{}
                 .with_label(" ").with_size(ComponentSize{pixels(38), pixels(24)})
                 .with_transparent_bg().with_custom_hover_bg(theme::Color{0,0,0,0})
@@ -3648,7 +3752,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const float w = std::min(280.0f, std::max(90.0f,
             std::ceil(theme::text_px(value.c_str(), px)) + 42.0f));
         const bool beside = pendingRowLine_ != nullptr && pendingRowParent_ == &parent &&
-                            pendingTitleEnd_ + FormMetrics::controlGap + w <= content_w();
+                            !pendingStack_ && pendingTitleEnd_ + FormMetrics::controlGap + w <= content_w();
         Entity& host = beside ? *pendingRowLine_ : parent;
         auto row = div(ctx, mk(host, beside ? 3 : baseId),
             ComponentConfig{}
@@ -4466,8 +4570,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(label)
                     .with_size(ComponentSize{pixels(w), pixels(24)})
                     .with_margin(Margin{.right = pixels(8)})
-                    .with_custom_background(theme::button_secondary())
-                    .with_custom_hover_bg(theme::hover_over(theme::button_secondary()))
+                    .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.10))
+                    .with_custom_hover_bg(theme::button_hover_on(card_color()))
                     .with_border(theme::border(), pixels(1.0f))
                     .with_custom_text_color(enabled ? theme::text_primary()
                                                     : theme::text_faint())
@@ -4979,7 +5083,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             std::ceil(theme::text_px(label.c_str(), theme::type::DESIGN_BUTTON,
                                      afterhours::colors::FontWeight::Medium)) + 24.0f);
         const bool beside = pendingRowLine_ != nullptr && pendingRowParent_ == &parent &&
-                            pendingTitleEnd_ + FormMetrics::controlGap + w <= content_w();
+                            !pendingStack_ && pendingTitleEnd_ + FormMetrics::controlGap + w <= content_w();
         Entity& host = beside ? *pendingRowLine_ : parent;
         auto row = div(ctx, mk(host, beside ? 3 : id), ComponentConfig{}
                 .with_size(ComponentSize{pixels(beside ? w : content_w()),
@@ -5059,6 +5163,42 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const std::string coverage = app.searchIndex.coverage_line(app.sessions.size());
         if (!coverage.empty())
             help_line(ctx, parent, 889, coverage, "settings_search_index_coverage");
+    }
+
+
+    void render_ring_strength_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 895, "Ring strength", "settings_pane_ring_strength");
+        const int v = Settings::get().get_pane_ring_strength();
+        real_stepper(ctx, parent, 896, std::to_string(v) + "%", v > 50, v < 150,
+                     "settings_pane_ring_strength", [](int dir) {
+                         auto& st = Settings::get();
+                         st.set_pane_ring_strength(st.get_pane_ring_strength() + dir * 10);
+                     });
+    }
+
+    void render_cache_count_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app, bool threads) {
+        (void)app;
+        row_name(ctx, parent, threads ? 815 : 817,
+                 threads ? "Conversations kept" : "Keep per conversation",
+                 threads ? "settings_cache_threads" : "settings_cache_messages");
+        const int v = threads ? Settings::get().get_transcript_cache_threads()
+                              : Settings::get().get_transcript_cache_messages();
+        real_stepper(ctx, parent, threads ? 816 : 818,
+                     std::to_string(v) + (threads ? "" : " messages"),
+                     v > 1, threads ? v < 20 : v < 500,
+                     threads ? "settings_cache_threads" : "settings_cache_messages",
+                     [threads](int dir) {
+                         auto& st = Settings::get();
+                         if (threads)
+                             st.set_transcript_cache_threads(
+                                 st.get_transcript_cache_threads() + dir);
+                         else
+                             st.set_transcript_cache_messages(
+                                 st.get_transcript_cache_messages() + dir * 10);
+                     });
     }
 
     void render_restore_views_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -5167,7 +5307,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         row_name(ctx, parent, 810, "Kept in memory", "settings_memory_usage_label");
         readout_line(ctx, parent, 811,
                      std::to_string(app.transcriptCache.size()) + " of " +
-                         std::to_string(model::kCacheMaxThreads) +
+                         std::to_string(app.transcriptCache.max_threads()) +
                          " transcripts",
                      "settings_memory_usage_value", false);
         if (action_button(ctx, parent, 813, "Clear chat cache",
@@ -5383,6 +5523,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     Entity* pendingRowLine_ = nullptr;
     Entity* rowLine_ = nullptr;
+    bool pendingStack_ = false;
     Entity* pendingRowParent_ = nullptr;
     float pendingTitleEnd_ = 0.0f;
     float pendingRowH_ = 44.0f;
