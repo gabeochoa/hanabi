@@ -95,6 +95,9 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseFoldPicker;
         else if (app->nodePopoverOpen)
             app->escape = EscapeIntent::CloseNodePicker;
+        else if (app->folderPopoverOpen || app->optionsPopoverOpen ||
+                 app->newChatSpacePickerOpen)
+            app->escape = EscapeIntent::CloseLaunchPicker;
         else if (app->serverDrafts.open)
             app->escape = EscapeIntent::CloseDraftsPicker;
         else if (Settings::get().get_escape_stops() && app->client &&

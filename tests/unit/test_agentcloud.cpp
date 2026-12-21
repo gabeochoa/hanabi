@@ -2715,6 +2715,17 @@ static void test_create_carries_the_launch_tuning_as_options_llm() {
         CHECK(!born.empty());
     }
     {
+        LaunchTuning staged;
+        staged.harness = "codex_faas";
+        staged.selection = "automatic";
+        staged.fast = true;
+        const auto j = json::parse(create_command_json("t", "od-1", staged));
+        CHECK(j["harness"] == "codex_faas");
+        CHECK(j["options"]["llm"]["selection"] == "automatic");
+        CHECK(j["options"]["llm"]["fast"] == true);
+        CHECK(!staged.empty());
+    }
+    {
         const auto j = json::parse(create_command_json("t", "od-1", LaunchTuning{}));
         CHECK(!j.contains("options"));
         CHECK(j["title"] == "t" && j["node"]["existing"]["node_id"] == "od-1");
@@ -2826,9 +2837,9 @@ static void test_hello_state_folds_the_session_tuning() {
     api::agentcloud::parse_serving_model(R"({"type":"hello","state":{"harness":null}})", hn);
     CHECK(hn.model.harness.empty());
     // And the label each state gets on the panel's Harness row.
-    CHECK(hanabi::harness::display_name("native") == "Native");
+    CHECK(hanabi::harness::display_name("native") == "agentcloud");
     CHECK(hanabi::harness::display_name("claude_code") == "Claude Code");
-    CHECK(hanabi::harness::display_name("codex") == "Codex");
+    CHECK(hanabi::harness::display_name("codex") == "Codex (tier)");
     CHECK(hanabi::harness::display_name("muse_code") == "Muse Code");
     CHECK(hanabi::harness::display_name("some_future_kind") == "some_future_kind");
     // Untuned: requested copies the harness default but is NOT a pin, and

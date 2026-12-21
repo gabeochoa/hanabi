@@ -11,10 +11,17 @@
 namespace hanabi::harness {
 
 inline std::string display_name(std::string_view token) {
-    if (token == "native") return "Native";
+    if (token == "native") return "agentcloud";
     if (token == "claude_code") return "Claude Code";
-    if (token == "codex") return "Codex";
+    if (token == "codex") return "Codex (tier)";
     if (token == "muse_code") return "Muse Code";
+    if (token == "mauie") return "MAUIE";
+    if (token == "codex_rc") return "Codex (development)";
+    if (token == "pi") return "Pi";
+    if (token == "codex_faas") return "Codex (FaaS)";
+    if (token == "symphony") return "Symphony";
+    if (token == "muse_code_tier") return "Muse Code (tier)";
+    if (token == "muse_code_faas") return "Muse Code (FaaS)";
     return std::string(token);
 }
 

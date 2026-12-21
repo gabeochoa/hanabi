@@ -776,6 +776,20 @@ struct Settings {
     bool get_only_ungrouped() const;
     void set_only_ungrouped(bool on);
 
+    // A saved New Chat setup: every staged launch choice, by name. The
+    // Options chip saves and reapplies these; a folder or Space that no
+    // longer exists simply doesn't stage when one is applied.
+    struct LaunchSetup {
+        std::string name, model, effort, harness, selection, space, folder;
+        std::vector<std::string> nodes;
+        bool fast = false;
+        int sensitive = 0;  // 0 standard, 1 ask, 2 born
+        bool operator==(const LaunchSetup&) const = default;
+    };
+    const std::vector<LaunchSetup>& get_launch_setups() const;
+    void add_launch_setup(LaunchSetup setup);
+    void remove_launch_setup(std::string_view name);
+
     // Saved templates for the composer's / menu (ui/composer_templates.h).
     // add_template answers why it refused, or "" when it saved; both
     // auto-persist. `builtins` is the menu's own verbs, which no template
@@ -1093,6 +1107,7 @@ struct Settings {
     std::string icon_set_ = "normal";
     bool only_ungrouped_ = false;
     std::vector<hanabi::templates::Template> templates_;
+    std::vector<LaunchSetup> launch_setups_;
     std::map<std::string, SlashUsage> slash_usage_;
     bool context_detail_ = false;
     bool disclosure_chips_open_ = false;

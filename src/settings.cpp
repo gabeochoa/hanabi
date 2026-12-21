@@ -261,6 +261,25 @@ bool Settings::load_save_file() {
                 if (hanabi::templates::refusal(t.name, t.text, templates_, {}).empty())
                     templates_.push_back(std::move(t));
             }
+        launch_setups_.clear();
+        if (j.contains("launch_setups") && j["launch_setups"].is_array())
+            for (const auto& e : j["launch_setups"]) {
+                if (!e.is_object() || e.value("name", std::string()).empty()) continue;
+                LaunchSetup x;
+                x.name = e.value("name", std::string());
+                x.model = e.value("model", std::string());
+                x.effort = e.value("effort", std::string());
+                x.harness = e.value("harness", std::string());
+                x.selection = e.value("selection", std::string());
+                x.space = e.value("space", std::string());
+                x.folder = e.value("folder", std::string());
+                if (e.contains("nodes") && e["nodes"].is_array())
+                    for (const auto& n : e["nodes"])
+                        if (n.is_string()) x.nodes.push_back(n.get<std::string>());
+                x.fast = e.value("fast", false);
+                x.sensitive = std::clamp(e.value("sensitive", 0), 0, 2);
+                launch_setups_.push_back(std::move(x));
+            }
         slash_usage_.clear();
         if (j.contains("slash_usage") && j["slash_usage"].is_object())
             for (const auto& [k, v] : j["slash_usage"].items())
@@ -641,6 +660,15 @@ void Settings::write_save_file() {
         for (const auto& t : templates_)
             arr.push_back({{"name", t.name}, {"text", t.text}});
         j["composer_templates"] = std::move(arr);
+    }
+    {
+        auto arr = nlohmann::json::array();
+        for (const auto& x : launch_setups_)
+            arr.push_back({{"name", x.name}, {"model", x.model}, {"effort", x.effort},
+                           {"harness", x.harness}, {"selection", x.selection},
+                           {"space", x.space}, {"folder", x.folder}, {"nodes", x.nodes},
+                           {"fast", x.fast}, {"sensitive", x.sensitive}});
+        j["launch_setups"] = std::move(arr);
     }
     {
         auto obj = nlohmann::json::object();
@@ -2507,4 +2535,21 @@ bool Settings::apply_imported_thread_themes(
     }
     if (moved) write_save_file();
     return moved;
+}
+
+const std::vector<Settings::LaunchSetup>& Settings::get_launch_setups() const {
+    return launch_setups_;
+}
+void Settings::add_launch_setup(LaunchSetup setup) {
+    for (auto& x : launch_setups_)
+        if (x.name == setup.name) { x = std::move(setup); if (auto_save_enabled) write_save_file(); return; }
+    launch_setups_.push_back(std::move(setup));
+    if (launch_setups_.size() > 20) launch_setups_.erase(launch_setups_.begin());
+    if (auto_save_enabled) write_save_file();
+}
+void Settings::remove_launch_setup(std::string_view name) {
+    launch_setups_.erase(std::remove_if(launch_setups_.begin(), launch_setups_.end(),
+                                        [&](const LaunchSetup& x) { return x.name == name; }),
+                         launch_setups_.end());
+    if (auto_save_enabled) write_save_file();
 }

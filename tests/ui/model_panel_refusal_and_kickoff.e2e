@@ -1,8 +1,8 @@
-# The panel tells the truth about what it cannot do. (1) With no conversation
-# yet (Home's kickoff composer) the rows are offered but cannot act, and the
-# restriction line says why -- nothing is written anywhere, not a Settings
-# default either. (2) A change the server refuses leaves the session as it
-# was and the footnote carries the server's words.
+# The panel works before a session exists and tells the truth after one
+# does. (1) On New Chat a model pick writes the standing choice the create
+# will carry, without asking the backend to change a session. (2) A change
+# the server refuses leaves the session as it was and the footnote carries
+# the server's words.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 # env: HANABI_TEST_OVERLAY=composer HANABI_MOCK_REFUSE_OPTIONS='not served by this harness'
@@ -11,19 +11,12 @@ expect_text "Only you"
 click_ui composer_model
 wait_frames 8
 assert_ui model_popover hidden=false
-expect_text "Start the conversation to change its model."
 click_ui model_family_GPT
 wait_frames 8
 click_ui model_row_gpt-5.5
 wait_frames 10
-# Still open, nothing asked of anyone -- the rows carry no listener here,
-# and the screen reader is refused the press too.
-assert_ui model_popover hidden=false
-expect_mock_outbound_calls 0
-expect_a11y "GPT-5.5, unavailable" role=AXButton
-expect_a11y_press_refused "GPT-5.5, unavailable"
-key ESCAPE
-wait_frames 8
+expect_no_ui model_popover
+expect_text "GPT-5.5"
 
 # Open a thread; the server (staged) refuses the change.
 # The row, by its session -- the title is drawn ellipsised at this width.

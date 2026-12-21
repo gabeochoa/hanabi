@@ -117,6 +117,7 @@ enum class EscapeIntent {
     CloseContextPopover,
     CloseFoldPicker,
     CloseNodePicker,
+    CloseLaunchPicker,
     CloseDraftsPicker,
     DeclineAsk,
     StopTurn,
@@ -947,6 +948,12 @@ struct AppComponent : public afterhours::BaseComponent {
     bool newChatSpacePickerOpen = false;
     int newChatSpacePickerPane = -1;
     std::string newChatSpaceQuery;
+    std::string newThreadHarness;
+    std::string newThreadSelection;
+    bool newThreadFast = false;
+    std::string newThreadFolderId;
+    bool folderPopoverOpen = false;
+    bool optionsPopoverOpen = false;
     // The transcript selection the composer's "Add to chat" chip would add
     // (kt-tlnb): a copy, because the press on the chip drops the selection.
     std::string chatSelection;
@@ -1489,7 +1496,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // empty. The reference reads its stored launch choice at the same point
     // (AgentcloudSessionList.createSession -> socket.create(model:effort:)).
     std::optional<api::OutgoingMessage> requestKickoff;
-    void request_kickoff(api::OutgoingMessage message) {
+    void request_kickoff(api::OutgoingMessage message, bool spendStaged = true) {
         const Settings& s = Settings::get();
         if (message.launch.model.empty()) {
             const std::string m = s.get_default_model();
@@ -1503,19 +1510,33 @@ struct AppComponent : public afterhours::BaseComponent {
         // while the gate admits; the next New Thread starts Standard again.
         // Born Sensitive wins over the reserve (the reference's
         // createTimeControl): a born thread has nothing left to reserve.
-        if (newThreadBornSensitive && sensitiveGate == Gate::Admitted)
+        if (spendStaged && newThreadBornSensitive && sensitiveGate == Gate::Admitted)
             message.launch.bornSensitive = true;
-        else if (newThreadSensitiveAsk && sensitiveGate == Gate::Admitted)
+        else if (spendStaged && newThreadSensitiveAsk && sensitiveGate == Gate::Admitted)
             message.launch.allowSensitiveSwitch = true;
-        newThreadSensitiveAsk = false;
-        newThreadBornSensitive = false;
-        message.title = api::create_title::explicit_title(newThreadName);
+        if (spendStaged) {
+            newThreadSensitiveAsk = false;
+            newThreadBornSensitive = false;
+            message.title = api::create_title::explicit_title(newThreadName);
+        }
         // Only a compose surface spends its Space choice. Home, voice and
         // launcher creates neither take it nor clear it. An unknown Space
         // falls back to Personal rather than filing into a stale id.
-        if (view == SmartView::Chat)
+        if (spendStaged) {
+            message.launch.harness = newThreadHarness;
+            message.launch.selection = newThreadSelection;
+            message.launch.fast = newThreadFast;
+            message.node_ids = pendingNodeIds;
+            if (message.node_ids.empty() && !pendingNodeId.empty())
+                message.node_ids.push_back(pendingNodeId);
+            if (!message.node_ids.empty()) message.node_id = message.node_ids.front();
+        }
+        if (spendStaged && view == SmartView::Chat) {
             for (const auto& sp : spaces)
                 if (sp.id == newThreadSpaceId) message.space_id = sp.id;
+            for (const auto& f : webFolders.folders)
+                if (f.id == newThreadFolderId) message.folder_id = f.id;
+        }
         // The automatic-naming choice, stamped here with the other launch
         // defaults so a change mid-flight cannot retune a create already
         // asked for (kt-jko9).
@@ -1646,6 +1667,8 @@ struct AppComponent : public afterhours::BaseComponent {
     };
     ServerDraftsPick serverDrafts;
     std::string pendingNodeId;
+    std::vector<std::string> pendingNodeIds;
+    std::vector<std::pair<std::string, std::string>> nodeAttachQueue;
     std::vector<api::NodeInfo> nodeRoster;
     bool nodeRosterLoaded = false;
     std::string nodeRosterError;
@@ -3349,7 +3372,8 @@ inline bool overlay_up(const AppComponent& app) {
 inline bool composer_strip_surface_up(const AppComponent& app) {
     return app.slashMenuOpen || app.modelPopoverOpen || app.contextPopoverOpen ||
            app.planPopoverOpen || app.foldPopoverOpen || app.nodePopoverOpen ||
-           app.changesPopoverOpen || app.serverDrafts.open;
+           app.changesPopoverOpen || app.serverDrafts.open || app.folderPopoverOpen ||
+           app.optionsPopoverOpen || app.newChatSpacePickerOpen;
 }
 
 inline hanabi::ask::KeyOwnership key_ownership(const AppComponent& app,

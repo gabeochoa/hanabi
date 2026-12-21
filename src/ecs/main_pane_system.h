@@ -6958,9 +6958,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // /effort, the capture overlay, a keyboard opener): ask the
         // deployment for its menu when the snapshot is missing or old --
         // off the frame loop, at most once per open, not inside the failure
-        // backoff -- and only for a conversation that exists: the kickoff
-        // composer has no session to serve, so it asks nothing.
-        if (!modelPopoverWasOpen_ && ownPane.openSession &&
+        // backoff. A compose surface asks too, because its choices have to
+        // come from what this deployment actually offers.
+        if (!modelPopoverWasOpen_ &&
             app.modelMenu.request_if_stale(app.client, std::chrono::steady_clock::now())) {
             std::shared_ptr<api::Client> c = app.client;
             app.modelMenu.launched(
@@ -6970,7 +6970,29 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
         const api::Session* session = ownPane.openSession ? &*ownPane.openSession : nullptr;
         const std::string sessionId = session ? session->summary.id : std::string();
-        const api::Session::ServingModel* tuning = session ? &session->model : nullptr;
+        // A compose surface has no session, but it has exactly the choices
+        // this panel edits. A local tuning record lets one drilled menu
+        // serve both: picks here write the standing model/effort and the
+        // staged harness, and the create carries them.
+        api::Session::ServingModel kickoffTuning;
+        if (!session) {
+            kickoffTuning.harness = app.newThreadHarness;
+            if (kickoffTuning.harness.empty()) {
+                for (const auto& h : app.modelMenu.menu.harnesses)
+                    if (h.offered && h.harness == "native") kickoffTuning.harness = "native";
+                if (kickoffTuning.harness.empty())
+                    for (const auto& h : app.modelMenu.menu.harnesses)
+                        if (h.offered) { kickoffTuning.harness = h.harness; break; }
+            }
+            const std::string model = Settings::get().get_default_model();
+            kickoffTuning.model_pinned = model != "default" && !model.empty();
+            kickoffTuning.requested = kickoffTuning.model_pinned ? model : std::string();
+            kickoffTuning.requested_effort = Settings::get().get_default_effort();
+            kickoffTuning.selection = app.newThreadSelection;
+            kickoffTuning.fast = app.newThreadFast;
+        }
+        const api::Session::ServingModel* tuning =
+            session ? &session->model : &kickoffTuning;
         const bool backendCan = app.client && app.client->supports_session_options();
         const bool inFlight = app.tuningInFlight.has_value() &&
                               app.tuningInFlight->sessionId == sessionId;
@@ -6980,11 +7002,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             outcomeHere && app.tuningOutcome == AppComponent::TuningOutcome::Unconfirmed;
         const bool refused =
             outcomeHere && app.tuningOutcome == AppComponent::TuningOutcome::Refused;
-        const bool canChange = session != nullptr && backendCan && !inFlight && !unconfirmed;
+        const bool canChange = session == nullptr ||
+                               (backendCan && !inFlight && !unconfirmed);
         std::string restriction;
-        if (session == nullptr)
-            restriction = "Start the conversation to change its model.";
-        else if (!backendCan)
+        if (session != nullptr && !backendCan)
             restriction = "This backend does not support changing a session's options.";
         else if (unconfirmed)
             restriction = "Last change unconfirmed; reopen the thread to see what the server holds.";
@@ -7076,7 +7097,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // token itself (never guessed at); an attach that did not carry one
         // -- "Not yet known" (ModelPopover.swift :483). No default to Native.
         const std::string harnessName =
-            tuning && !tuning->harness.empty()
+            !session && app.newThreadHarness.empty()
+                ? std::string("Server default")
+            : tuning && !tuning->harness.empty()
                 ? hanabi::harness::display_name(tuning->harness)
                 : std::string("Not yet known");
         const bool harnessKnown = tuning && !tuning->harness.empty();
@@ -7106,7 +7129,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         } else if (page=="Effort") {
             contentH = kHeadH + kRuleH + row_h(false)*static_cast<float>(effortTokens.size()+1);
         } else if (page=="Harness") {
-            int n=0; for(auto&h:app.modelMenu.menu.harnesses) if(h.offered)++n; if(n==0)n=1;
+            int n=session?0:1; for(auto&h:app.modelMenu.menu.harnesses) if(h.offered)++n; if(n==0)n=1;
             contentH = kHeadH + kRuleH + row_h(false)*static_cast<float>(n) + kNoteGap + kNoteLineH*2.0f;
         } else {
             int n=0; bool def=false;
@@ -7380,7 +7403,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const int paneAt = pane_index(app, ownPane);
             hanabi::ui::act_on_press(
                 row, [&app, current, sessionId, paneAt, patch] {
-                    if (current || sessionId.empty()) return;
+                    if (current) return;
+                    if (sessionId.empty()) {
+                        if (patch.model.has_value())
+                            Settings::get().set_default_model(
+                                patch.model->has_value() ? **patch.model : "default");
+                        if (patch.effort.has_value())
+                            Settings::get().set_default_effort(
+                                patch.effort->has_value() ? **patch.effort : "");
+                        app.newThreadSelection = patch.selection;
+                        if (patch.fast) app.newThreadFast = *patch.fast;
+                        app.modelPopoverOpen = false;
+                        return;
+                    }
                     app.requestSessionOptions =
                         AppComponent::SessionOptionsAsk{sessionId, paneAt, patch};
                     app.modelPopoverOpen = false;
@@ -7435,7 +7470,38 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 choice("Default", tuning&&effortPin.empty(), tuning?effortResolved:"", "effort_row_default", api::SessionOptionsPatch::unset_effort());
             } else if (page=="Harness") {
                 bool any=false;
-                for(auto&h:app.modelMenu.menu.harnesses) if(h.offered){
+                if (!session) {
+                    any = true;
+                    const auto harness_choice = [&](const std::string& label,
+                                                    const std::string& token,
+                                                    const std::string& name) {
+                        const bool cur = app.newThreadHarness == token;
+                        auto row=button(ctx,mk(col,key++),ComponentConfig{}
+                            .with_label(label)
+                            .with_size(ComponentSize{pixels(innerW),pixels(23)})
+                            .with_transparent_bg().with_custom_hover_bg(theme::hover_over(ground))
+                            .with_custom_text_color(cur?theme::text_primary():theme::text_secondary())
+                            .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                            .with_click_activation(ClickActivationMode::Press)
+                            .with_on_draw_fg([cur](RectangleType r){
+                                if(!cur)return; float x=r.x+10,cy=r.y+r.height*.5f;
+                                afterhours::draw_line_ex({x,cy},{x+3,cy+3},1.5f,theme::accent());
+                                afterhours::draw_line_ex({x+3,cy+3},{x+8,cy-4},1.5f,theme::accent());
+                            }).with_debug_name(name));
+                        row.ent().get<afterhours::ui::HasLabel>().set_text_inset(Vector2Type{kLabelX,0});
+                        row.ent().get<afterhours::ui::HasLabel>().text_x_offset=kLabelX-5.0f;
+                        hanabi::ui::act_on_press(row,[&app,token]{
+                            app.newThreadHarness=token;
+                            app.modelMenuPage.clear();
+                            app.modelMenuStayOpen=true;
+                        });
+                    };
+                    harness_choice("Server default", "", "harness_row_default");
+                    for(auto&h:app.modelMenu.menu.harnesses) if(h.offered)
+                        harness_choice(hanabi::harness::display_name(h.harness) +
+                                           (h.harness.rfind("codex",0)==0 ? "  ·  Experimental" : ""),
+                                       h.harness, "harness_row_"+h.harness);
+                } else for(auto&h:app.modelMenu.menu.harnesses) if(h.offered){
                     any=true;
                     // The session's harness is locked; offered kinds are the
                     // deployment's list, never a guessed pick list.
@@ -10485,6 +10551,153 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
+
+    void render_folder_popover(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app, Entity& anchorEnt) {
+        constexpr float kRowH = 30.0f;
+        const float popH = kRowH * static_cast<float>(app.webFolders.folders.size() + 1) + 8.0f;
+        const RectangleType anchor = anchorEnt.get<afterhours::ui::UIComponent>().rect();
+        auto pop = afterhours::ui::imm::popover(
+            ctx, mk(parent, 3650), anchor, app.folderPopoverOpen,
+            afterhours::ui::overlay::Placement::Above,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(260), pixels(popH)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_padding(Padding{.top = pixels(4), .bottom = pixels(4)})
+                .with_corner_radius(12.0f).with_render_layer(7)
+                .with_debug_name("folder_popover"));
+        if (!pop) return;
+        publish_popover_occluder(pop.ent());
+        int slot = 0;
+        const auto row = [&](const std::string& label, const std::string& id,
+                             const std::string& dbg) {
+            const bool selected = app.newThreadFolderId == id;
+            auto hit = button(ctx, mk(pop.ent(), slot++),
+                ComponentConfig{}
+                    .with_label(label)
+                    .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                    .with_custom_background(selected ? theme::selected_bg() : theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_text_color(selected ? theme::text_primary() : theme::text_secondary())
+                    .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_roundness(0.0f).with_render_layer(8)
+                    .with_on_draw_fg([selected](RectangleType r) {
+                        hanabi::glyph::radio(RectangleType{r.x + 8.0f, r.y, 12.0f, r.height},
+                                             selected, selected ? theme::accent() : theme::text_faint());
+                    })
+                    .with_debug_name(dbg));
+            hit.ent().get<afterhours::ui::HasLabel>().text_x_offset = 21.0f;
+            if (hit) { app.newThreadFolderId = id; app.folderPopoverOpen = false; }
+        };
+        row("None", "", "folder_row_none");
+        for (const auto& f : app.webFolders.folders) row(f.name, f.id, "folder_row_" + f.id);
+    }
+
+    void render_options_popover(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app, Entity& anchorEnt) {
+        constexpr float kRowH = 34.0f;
+        const auto setups = Settings::get().get_launch_setups();
+        const float popH = 42.0f + kRowH * static_cast<float>(setups.size() + 1) + 8.0f;
+        const RectangleType anchor = anchorEnt.get<afterhours::ui::UIComponent>().rect();
+        auto pop = afterhours::ui::imm::popover(
+            ctx, mk(parent, 3700), anchor, app.optionsPopoverOpen,
+            afterhours::ui::overlay::Placement::Above,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(320), pixels(popH)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_padding(Padding{.top = pixels(8), .bottom = pixels(8),
+                                      .left = pixels(8), .right = pixels(8)})
+                .with_corner_radius(12.0f).with_render_layer(7)
+                .with_debug_name("options_popover"));
+        if (!pop) return;
+        publish_popover_occluder(pop.ent());
+        div(ctx, mk(pop.ent(), 900),
+            ComponentConfig{}.with_label("Saved setups")
+                .with_size(ComponentSize{percent(1.0f), pixels(26)})
+                .with_transparent_bg().with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left).with_render_layer(8)
+                .with_debug_name("options_title"));
+        int slot = 0;
+        for (const auto& setup : setups) {
+            auto row = button(ctx, mk(pop.ent(), slot),
+                ComponentConfig{}
+                    .with_label(setup.name)
+                    .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_custom_background(theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(6.0f).with_render_layer(8)
+                    .with_debug_name("options_setup_" + std::to_string(slot)));
+            auto remove = button(ctx, mk(row.ent(), 1),
+                ComponentConfig{}.with_label("Remove")
+                    .with_size(ComponentSize{pixels(64), pixels(24)})
+                    .with_margin(Margin{.left = pixels(220)})
+                    .with_transparent_bg().with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::SM)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_render_layer(9)
+                    .with_debug_name("options_remove_" + std::to_string(slot)));
+            ++slot;
+            if (remove) { Settings::get().remove_launch_setup(setup.name); return; }
+            if (row) {
+                Settings::get().set_default_model(setup.model.empty() ? "default" : setup.model);
+                Settings::get().set_default_effort(setup.effort);
+                app.newThreadHarness = setup.harness;
+                app.newThreadSelection = setup.selection;
+                app.newThreadFast = setup.fast;
+                app.newThreadSpaceId.clear();
+                for (const auto& sp : app.spaces) if (sp.id == setup.space) app.newThreadSpaceId = sp.id;
+                app.newThreadFolderId.clear();
+                for (const auto& f : app.webFolders.folders) if (f.id == setup.folder) app.newThreadFolderId = f.id;
+                app.pendingNodeIds = setup.nodes;
+                app.pendingNodeId = setup.nodes.empty() ? std::string() : setup.nodes.front();
+                app.newThreadSensitiveAsk = setup.sensitive == 1;
+                app.newThreadBornSensitive = setup.sensitive == 2;
+                app.optionsPopoverOpen = false;
+            }
+        }
+        auto save = button(ctx, mk(pop.ent(), 901),
+            ComponentConfig{}.with_label("Save current setup")
+                .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f).with_render_layer(8)
+                .with_debug_name("options_save_setup"));
+        if (save) {
+            Settings::LaunchSetup x;
+            int n = 1;
+            const auto taken = [&](const std::string& name) {
+                for (const auto& y : setups) if (y.name == name) return true;
+                return false;
+            };
+            while (taken("Setup " + std::to_string(n))) ++n;
+            x.name = "Setup " + std::to_string(n);
+            x.model = Settings::get().get_default_model();
+            x.effort = Settings::get().get_default_effort();
+            x.harness = app.newThreadHarness;
+            x.selection = app.newThreadSelection;
+            x.space = app.newThreadSpaceId;
+            x.folder = app.newThreadFolderId;
+            x.nodes = app.pendingNodeIds;
+            x.fast = app.newThreadFast;
+            x.sensitive = app.newThreadBornSensitive ? 2 : app.newThreadSensitiveAsk ? 1 : 0;
+            Settings::get().add_launch_setup(std::move(x));
+        }
+    }
+
     void render_node_popover(UIContext<InputAction>& ctx, Entity& parent,
                              AppComponent& app, Entity& anchorEnt,
                              const api::Session* session) {
@@ -10500,7 +10713,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // node -- announcing, or held by a thread in the catalog.
         const bool boardDoor = nodes_hold_data(app);
         const size_t rows = roster.size() + (note.empty() ? 0 : 1) +
-                            (boardDoor ? 1 : 0);
+                            (boardDoor ? 1 : 0) + (session ? 0 : 1);
         const float popH = kRowH * static_cast<float>(rows) + 8.0f;
         const RectangleType anchor =
             anchorEnt.get<afterhours::ui::UIComponent>().rect();
@@ -10532,6 +10745,26 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             noteRow.ent().get<afterhours::ui::HasLabel>().text_x_offset = 7.0f;
         }
         const bool attaching = app.nodeAttachFuture.valid();
+        if (!session) {
+            const bool automatic = app.pendingNodeIds.empty() && app.pendingNodeId.empty();
+            auto row = button(ctx, mk(pop.ent(), 902),
+                ComponentConfig{}
+                    .with_label("Automatic")
+                    .with_size(ComponentSize{percent(1.0f), pixels(kRowH)})
+                    .with_custom_background(automatic ? theme::selected_bg() : theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_text_color(automatic ? theme::text_primary() : theme::text_secondary())
+                    .with_font_size(theme::type::SM).with_alignment(TextAlignment::Left)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_roundness(0.0f).with_render_layer(8)
+                    .with_on_draw_fg([automatic](RectangleType r) {
+                        hanabi::glyph::radio(RectangleType{r.x + 8.0f, r.y, 12.0f, r.height},
+                                             automatic, automatic ? theme::accent() : theme::text_faint());
+                    })
+                    .with_debug_name("node_row_automatic"));
+            row.ent().get<afterhours::ui::HasLabel>().text_x_offset = 21.0f;
+            if (row) { app.pendingNodeIds.clear(); app.pendingNodeId.clear(); }
+        }
         for (size_t i = 0; i < roster.size(); ++i) {
             const api::NodeInfo& n = roster[i];
             bool selected = false;
@@ -10540,7 +10773,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                      session->attached_nodes.end(),
                                      n.id) != session->attached_nodes.end();
             } else {
-                selected = n.id == app.pendingNodeId;
+                selected = n.id == app.pendingNodeId ||
+                           std::find(app.pendingNodeIds.begin(), app.pendingNodeIds.end(), n.id) !=
+                               app.pendingNodeIds.end();
             }
             std::string label = n.id;
             if (Settings::get().get_node_picker_kinds()) {
@@ -10590,8 +10825,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             [c, sid, nid] { return c->attach_node(sid, nid); });
                         app.nodePopoverOpen = false;
                     } else {
-                        app.pendingNodeId = selected ? std::string() : nid;
-                        app.nodePopoverOpen = false;
+                        // Several nodes can stage. The panel stays open so
+                        // the next one is one press away, not a reopen.
+                        if (selected) {
+                            app.pendingNodeIds.erase(
+                                std::remove(app.pendingNodeIds.begin(), app.pendingNodeIds.end(), nid),
+                                app.pendingNodeIds.end());
+                            if (app.pendingNodeId == nid) app.pendingNodeId.clear();
+                        } else {
+                            app.pendingNodeIds.push_back(nid);
+                        }
+                        app.pendingNodeId = app.pendingNodeIds.empty()
+                                                ? std::string()
+                                                : app.pendingNodeIds.front();
                     }
                 });
         }
@@ -10707,6 +10953,64 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_debug_name(debugName);
     }
     static constexpr float kStripChipTextX = 4.0f + 12.0f + 4.0f;
+    // New Chat's chips are real 26pt pills, unlike the dock's bare strip
+    // faces. Icon-only keeps the same 26pt side as Send.
+    static float launch_chip_w(const std::string& label, bool effortBars = false) {
+        return label.empty() ? 26.0f
+                             : 34.0f + numeric_text::width(label, theme::type::STRIP_LABEL_PT) +
+                                   (effortBars ? 38.0f : 18.0f);
+    }
+    static ComponentConfig launch_chip_cfg(const std::string& label, const char* icon,
+                                           theme::Color tint,
+                                           const std::string& debugName,
+                                           int effortFilled = 0, int effortTotal = 0) {
+        const std::string iconName = icon;
+        const bool glyphOnly = label.empty();
+        const theme::Color ground = theme::over_opacity(
+            theme::roles().tab_ink, theme::header(), 0.07);
+        return ComponentConfig{}
+            .with_size(ComponentSize{pixels(launch_chip_w(label, effortTotal > 0)), pixels(26)})
+            .with_padding(Padding{})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_margin(Margin{.right = pixels(6)})
+            .with_custom_background(ground)
+            .with_custom_hover_bg(theme::hover_over(ground))
+            .with_border(theme::over_opacity(theme::roles().tab_ink, ground, 0.14),
+                         pixels(1.0f))
+            .with_custom_text_color(tint)
+            .with_font_size(theme::type::STRIP_LABEL)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_alignment(TextAlignment::Left)
+            .with_click_activation(ClickActivationMode::Press)
+            .with_corner_radius(13.0f)
+            .with_on_draw_fg([iconName, tint, glyphOnly, effortFilled, effortTotal](RectangleType rr) {
+                hanabi::icons::draw_at(iconName,
+                                       glyphOnly ? rr.x + rr.width * 0.5f : rr.x + 15.0f,
+                                       rr.y + rr.height * 0.5f, 12.0f, tint);
+                if (glyphOnly) return;
+                const float cy = rr.y + rr.height * 0.5f;
+                if (effortTotal > 0) {
+                    theme::Color dim = tint;
+                    dim.a = static_cast<unsigned char>(dim.a * 0.28f);
+                    const float x = rr.x + rr.width - 10.0f -
+                                    static_cast<float>(effortTotal) * 5.0f + 2.0f;
+                    for (int i = 0; i < effortTotal; ++i)
+                        afterhours::draw_rectangle_rounded(
+                            RectangleType{x + static_cast<float>(i) * 5.0f, cy - 4.0f,
+                                          3.0f, 8.0f},
+                            0.3f, 4, i < effortFilled ? theme::accent() : dim);
+                    return;
+                }
+                const float cx = rr.x + rr.width - 10.0f;
+                afterhours::draw_line_ex({cx - 3.0f, cy - 1.0f}, {cx, cy - 4.0f}, 1.2f, tint);
+                afterhours::draw_line_ex({cx, cy - 4.0f}, {cx + 3.0f, cy - 1.0f}, 1.2f, tint);
+                afterhours::draw_line_ex({cx - 3.0f, cy + 1.0f}, {cx, cy + 4.0f}, 1.2f, tint);
+                afterhours::draw_line_ex({cx, cy + 4.0f}, {cx + 3.0f, cy + 1.0f}, 1.2f, tint);
+            })
+            .with_debug_name(debugName);
+    }
 
 
     // Opening a queued message for editing takes it off the server queue
@@ -11471,7 +11775,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const api::Session::ServingModel* tbServing =
             tbSession ? &tbSession->model : nullptr;
         const bool tbServingKnown = tbServing && !tbServing->serving.empty();
-        const std::string tbModelName = hanabi::models::display_name(
+        std::string tbModelName = hanabi::models::display_name(
             tbServingKnown ? tbServing->serving
                            : (tbServing && !tbServing->requested.empty()
                                   ? tbServing->requested
@@ -11510,6 +11814,53 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                tbSession->goal->phase != api::GoalPhase::Cleared;
         const bool tbShowPlan =
             tbSettings.get_chip_plan() && (tbHasPlan || tbHasGoal);
+        if (capsule && app.modelMenu.request_if_stale(
+                           app.client, std::chrono::steady_clock::now())) {
+            std::shared_ptr<api::Client> c = app.client;
+            app.modelMenu.launched(c, std::async(std::launch::async,
+                                                 [c] { return c->model_menu(); }));
+        }
+        const std::string launchFolderLabel = [&] {
+            for (const auto& f : app.webFolders.folders)
+                if (f.id == app.newThreadFolderId) return f.name;
+            return std::string("None");
+        }();
+        const std::string launchNodesLabel =
+            app.pendingNodeIds.empty() ? std::string("Nodes\xe2\x80\xa6")
+            : app.pendingNodeIds.size() == 1 ? std::string("1 node")
+                                             : std::to_string(app.pendingNodeIds.size()) + " nodes";
+        const std::string launchModeLabel = app.newThreadBornSensitive ? "Sensitive"
+            : app.newThreadSensitiveAsk ? "Ask to switch" : "Standard";
+        const bool tbShowFolder = capsule && !app.webFolders.folders.empty();
+        const bool tbShowMode = capsule && app.sensitiveGate == AppComponent::Gate::Admitted;
+        if (capsule && Settings::get().get_default_model() == "default") {
+            std::string harness = app.newThreadHarness;
+            if (harness.empty()) harness = "native";
+            const std::string resolved = app.modelMenu.resolved_model(harness, "");
+            if (!resolved.empty()) tbModelName = hanabi::models::display_name(resolved);
+        }
+        const std::string launchModelLabel = tbModelName;
+        int launchEffortFilled = 0;
+        int launchEffortTotal = 0;
+        if (capsule) {
+            std::string harness = app.newThreadHarness.empty() ? "native" : app.newThreadHarness;
+            std::string key = Settings::get().get_default_model();
+            if (key == "default") key = app.modelMenu.resolved_model(harness, "");
+            std::vector<std::string> efforts;
+            std::string effort = Settings::get().get_default_effort();
+            if (const auto* row = app.modelMenu.row_for(harness))
+                for (const auto& m : row->models)
+                    if (m.key == key) {
+                        efforts = m.efforts;
+                        if (effort.empty()) effort = m.effort_default;
+                    }
+            if (efforts.empty())
+                for (const auto& l : hanabi::effort::all()) efforts.emplace_back(l.id);
+            if (effort.empty()) effort = hanabi::effort::default_id();
+            launchEffortTotal = static_cast<int>(efforts.size());
+            for (int i = 0; i < launchEffortTotal; ++i)
+                if (efforts[static_cast<std::size_t>(i)] == effort) launchEffortFilled = i + 1;
+        }
         int64_t tbContextTok = 0;
         int64_t tbContextBudget = 0;
         bool tbContextCounted = false;
@@ -11626,6 +11977,20 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto tbChip = [&](auto labelAt) {
             tbItem([&](int rung) { return strip_chip_w(labelAt(rung)) + 10.0f; });
         };
+        if (capsule) {
+            const auto launchItem = [&](const std::string& label, bool keepWords = false,
+                                        bool effortBars = false) {
+                tbItem([&](int rung) {
+                    return launch_chip_w(keepWords || rung == 0 ? label : std::string(),
+                                         effortBars) + 6.0f;
+                });
+            };
+            if (tbShowModel) launchItem(launchModelLabel, true, true);
+            if (tbShowFolder) launchItem(launchFolderLabel);
+            if (tbShowNodes) launchItem(launchNodesLabel);
+            if (tbShowMode) launchItem(launchModeLabel);
+            launchItem("Options");
+        }
         if (tbShowSubagents)
             tbChip([&](int rung) {
                 return sub_agents_chip_label(
@@ -11633,14 +11998,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     tbSession->summary.sub_agent_running_count,
                     model::strip_fit_for_rung(rung));
             });
-        if (tbShowNodes) {
+        if (!capsule && tbShowNodes) {
             const std::size_t n = tbSession ? tbSession->attached_nodes.size()
                                             : (app.pendingNodeId.empty() ? 0 : 1);
             tbChip([&](int rung) {
                 return nodes_chip_label(n, model::strip_fit_for_rung(rung));
             });
         }
-        if (tbShowModel)
+        if (!capsule && tbShowModel)
             tbItem([&](int rung) {
                 if (rung == static_cast<int>(model::StripRung::Squeezed))
                     return 24.0f;
@@ -11688,7 +12053,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 return skills_chip_label(skills, model::strip_fit_for_rung(rung));
             });
         }
-        if (targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted)
+        if (!capsule && targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted)
             tbChip([&](int rung) {
                 if (rung >= static_cast<int>(model::StripRung::PlainModel))
                     return std::string();
@@ -11717,10 +12082,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                            : planText;
             });
         }
-        std::vector<float> tbActions = {24.0f};  // attach
-        if (uploadCancelable) tbActions.push_back(24.0f);
-        if (toolbarStopSlot) tbActions.push_back(24.0f);
-        tbActions.push_back(24.0f);  // Send, always
+        const float tbActionSide = capsule ? 26.0f : 24.0f;
+        std::vector<float> tbActions = {tbActionSide};  // attach
+        if (uploadCancelable) tbActions.push_back(tbActionSide);
+        if (toolbarStopSlot) tbActions.push_back(tbActionSide);
+        tbActions.push_back(tbActionSide);  // Send, always
         const model::StripPlan stripPlan = model::settle_strip(
             paneW, tbChips, tbActions,
             tbCaption ? std::max(model::kStripCaptionMin,
@@ -11890,6 +12256,100 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const api::Session* stripSession =
             ownPane.openSession ? &*ownPane.openSession : nullptr;
 
+
+        if (capsule) {
+            if (app.escape == EscapeIntent::CloseLaunchPicker) {
+                app.folderPopoverOpen = false;
+                app.optionsPopoverOpen = false;
+                app.newChatSpacePickerOpen = false;
+            }
+            const bool words = stripPlan.rung == 0;
+            const auto launch_chip = [&](int id, const std::string& label,
+                                         const char* icon, const std::string& dbg,
+                                         const std::string& spoken, bool keepWords = false,
+                                         int filled = 0, int total = 0) {
+                const std::string shown = keepWords || words ? label : std::string();
+                auto chip = button(ctx, mk(leftMeta.ent(), id),
+                    launch_chip_cfg(shown, icon, theme::text_primary(), cname(dbg.c_str()),
+                                    filled, total));
+                if (!shown.empty()) {
+                    auto text = div(ctx, mk(chip.ent(), 91),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{
+                                pixels(std::ceil(numeric_text::width(shown, theme::type::STRIP_LABEL_PT))),
+                                pixels(26)})
+                            .with_margin(Margin{.left = pixels(26)})
+                            .with_flex_direction(FlexDirection::Row)
+                            .with_flex_wrap(FlexWrap::NoWrap)
+                            .with_align_items(AlignItems::Center)
+                            .with_transparent_bg().with_roundness(0.0f)
+                            .with_debug_name("launch_chip_label"));
+                    numeric_text::render(ctx, text.ent(), shown, 26.0f,
+                                         theme::text_primary(), theme::type::STRIP_LABEL_PT);
+                }
+                hanabi::a11y::set_name(chip.ent(), spoken);
+                return chip;
+            };
+            if (tbShowModel) {
+                auto chip = launch_chip(1, launchModelLabel, "cpu", "composer_model",
+                                        "Model: " + launchModelLabel, true,
+                                        launchEffortFilled, launchEffortTotal);
+                if (chip) {
+                    app.modelPopoverOpen = !app.modelPopoverOpen;
+                    app.composerPopoverPane = paneIndex;
+                }
+                if (app.escape == EscapeIntent::CloseModelPicker) app.modelPopoverOpen = false;
+                if (ownsPopovers) render_model_popover(ctx, parent, app, chip.ent(), ownPane);
+            }
+            if (tbShowFolder) {
+                auto chip = launch_chip(26, launchFolderLabel, "folder_grid", "composer_folder",
+                                        "Folder: " + launchFolderLabel);
+                if (chip) {
+                    app.folderPopoverOpen = !app.folderPopoverOpen;
+                    app.composerPopoverPane = paneIndex;
+                }
+                if (ownsPopovers) render_folder_popover(ctx, parent, app, chip.ent());
+            }
+            if (tbShowNodes) {
+                auto chip = launch_chip(22, launchNodesLabel, "node", "composer_nodes",
+                                        "Nodes: " + launchNodesLabel);
+                if (chip) {
+                    app.nodePopoverOpen = !app.nodePopoverOpen;
+                    app.composerPopoverPane = paneIndex;
+                    if (app.nodePopoverOpen && !app.nodeRosterFuture.valid()) {
+                        app.nodeRosterLoaded = false;
+                        std::shared_ptr<api::Client> c = app.client;
+                        app.nodeRosterFuture = std::async(
+                            std::launch::async, [c] { return c->list_nodes(); });
+                    }
+                }
+                if (app.escape == EscapeIntent::CloseNodePicker) app.nodePopoverOpen = false;
+                if (ownsPopovers) render_node_popover(ctx, parent, app, chip.ent(), nullptr);
+            }
+            if (tbShowMode) {
+                auto chip = launch_chip(24, launchModeLabel, "hand", "composer_sensitive",
+                                        "Mode: " + launchModeLabel);
+                if (chip) {
+                    if (app.newThreadBornSensitive) {
+                        app.newThreadBornSensitive = false;
+                        app.newThreadSensitiveAsk = false;
+                    } else if (app.newThreadSensitiveAsk) {
+                        app.newThreadBornSensitive = true;
+                        app.newThreadSensitiveAsk = false;
+                    } else {
+                        app.newThreadSensitiveAsk = true;
+                    }
+                }
+            }
+            {
+                auto chip = launch_chip(27, "Options", "sliders", "composer_options", "Options");
+                if (chip) {
+                    app.optionsPopoverOpen = !app.optionsPopoverOpen;
+                    app.composerPopoverPane = paneIndex;
+                }
+                if (ownsPopovers) render_options_popover(ctx, parent, app, chip.ent());
+            }
+        }
         if (tbShowSubagents) {
             const int total = stripSession->summary.sub_agent_count;
             const int running = stripSession->summary.sub_agent_running_count;
@@ -11910,7 +12370,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 app.view = SmartView::Chat;
             }
         }
-        if (tbShowNodes) {
+        if (!capsule && tbShowNodes) {
             std::size_t n = 0;
             if (stripSession) n = stripSession->attached_nodes.size();
             else if (!app.pendingNodeId.empty()) n = 1;
@@ -11934,13 +12394,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (ownsPopovers)
                 render_node_popover(ctx, parent, app, nodeChip.ent(), stripSession);
         }
-        if (tbShowModel) {
+        if (!capsule && tbShowModel) {
             // ONE chip, the reference's: the session's model, with its effort
             // pin in parentheses when it has one (ChipSegments: name + effort).
             // No session yet (kickoff): the Settings default for new tasks is
             // what the next conversation will start with, so that is the name
-            // shown -- the panel then says the rows cannot act until the
-            // conversation exists.
+            // shown, and the panel writes the standing choice.
             // The chip names what RUNS (priced above, so the budget and
             // the paint read one spelling). The ladder sheds its detail,
             // then shortens it, and the squeezed rung sheds the name for
@@ -11992,7 +12451,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 ComponentConfig{}
                     .with_label("")
                     .with_size(ComponentSize{
-                        pixels(24), pixels(24)})
+                        pixels(capsule ? 26.0f : 24.0f), pixels(capsule ? 26.0f : 24.0f)})
                     .with_transparent_bg()
                     .with_custom_hover_bg(theme::hover_over(dockGround))
                     .with_cursor(afterhours::ui::CursorType::Pointer)
@@ -12428,7 +12887,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // override at all — at 45px that is a 15.75px left inset the caller
         // cannot change. So the field is given an explicit font size, and the
         // padding is what the widget decides.
-        constexpr float kSendDia = 24.0f;
+        const float kSendDia = capsule ? 26.0f : 24.0f;
         const float sendW = kSendDia;
         const float sendH = kSendDia;
         // 46, not 45: a 1px border draws ON the box edge, so a 45px box paints
@@ -12460,7 +12919,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // "start" is born Sensitive -- the first message already runs under
         // the policy, permanently (the reference's bornSensitiveLabel).
         // The chip cycles off -> may ask -> start -> off.
-        if (targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted) {
+        if (!capsule && targetKickoff && app.sensitiveGate == AppComponent::Gate::Admitted) {
             const bool born = app.newThreadBornSensitive;
             const bool ask = !born && app.newThreadSensitiveAsk;
             const bool on = born || ask;

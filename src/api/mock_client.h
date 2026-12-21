@@ -1017,6 +1017,9 @@ class MockClient : public Client {
                 fresh->model.fallback = false;
             }
             fresh->model.requested_effort = message.launch.effort;
+            if (!message.launch.harness.empty()) fresh->model.harness = message.launch.harness;
+            fresh->model.selection = message.launch.selection;
+            fresh->model.fast = message.launch.fast;
         }
         last_create_allowed_sensitive() = message.launch.allowSensitiveSwitch;
         last_create_born_sensitive() = message.launch.bornSensitive;
@@ -1824,6 +1827,21 @@ class MockClient : public Client {
             row.models.push_back(std::move(e));
         }
         menu.harnesses.push_back(std::move(row));
+        if (const char* v = std::getenv("HANABI_MOCK_HARNESSES"); v && *v) {
+            std::string cur;
+            for (const char* c = v;; ++c) {
+                if (*c == ',' || *c == '\0') {
+                    if (!cur.empty() && cur != "native") {
+                        ModelMenuHarness extra;
+                        extra.harness = cur;
+                        extra.models = menu.harnesses.front().models;
+                        menu.harnesses.push_back(std::move(extra));
+                    }
+                    cur.clear();
+                    if (*c == '\0') break;
+                } else cur.push_back(*c);
+            }
+        }
         return Result<ModelMenu>::success(std::move(menu));
     }
     static constexpr const char* kMockHarnessDefault = "claude-opus-5";

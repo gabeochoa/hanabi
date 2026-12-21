@@ -320,9 +320,15 @@ struct LaunchTuning {
     // thread compacts where theirs do on the web (the reference's kt-ltvd).
     // 0 = omitted: the harness's own rule applies.
     int autocompactPct = 0;
+    // The harness a compose surface chose ("" = the server's default), and
+    // the llm choices that only mean anything at birth. The dropdown lists
+    // only kinds the models reply offers this caller.
+    std::string harness = "";
+    std::string selection = "";
+    bool fast = false;
     [[nodiscard]] bool empty() const {
         return model.empty() && effort.empty() && !allowSensitiveSwitch && !bornSensitive &&
-               autocompactPct == 0;
+               autocompactPct == 0 && harness.empty() && selection.empty() && !fast;
     }
     bool operator==(const LaunchTuning&) const = default;
 };
@@ -364,6 +370,10 @@ struct OutgoingMessage {
     // loader files the returned session through the same refile write the
     // row menu uses, so a filing refusal can't lose the conversation.
     std::string space_id;
+    std::string folder_id;
+    // Every node the compose surface staged. The create frame carries the
+    // first; the loader attaches the rest to the returned session.
+    std::vector<std::string> node_ids;
     // Whether an unnamed create leaves the naming to the server (Knots
     // kt-jko9; the reference's ThreadTitle.createTitle with automatic naming
     // on). Stamped from Settings at the kickoff boundary

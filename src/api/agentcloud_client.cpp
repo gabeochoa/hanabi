@@ -2753,6 +2753,7 @@ std::string create_command_json(const std::string& title,
                                 const LaunchTuning& launch) {
     json command = {{"cmd", "create"}};
     if (!title.empty()) command["title"] = title;
+    if (!launch.harness.empty()) command["harness"] = launch.harness;
     if (!node_id.empty())
         command["node"] = {{"existing", {{"node_id", node_id}}}};
     // `options.llm` is the create seam's own launch-tuning field (additive,
@@ -2762,6 +2763,8 @@ std::string create_command_json(const std::string& title,
     json llm = json::object();
     if (!launch.model.empty()) llm["model"] = launch.model;
     if (!launch.effort.empty()) llm["effort"] = launch.effort;
+    if (!launch.selection.empty()) llm["selection"] = launch.selection;
+    if (launch.fast) llm["fast"] = true;
     // Only a boundary the wire admits (25..90, the orchestrator's
     // AUTOCOMPACT_PCT_RANGE); anything else is omitted, never sent.
     if (pins::admits_autocompact(launch.autocompactPct)) llm["autocompact_pct"] = launch.autocompactPct;
