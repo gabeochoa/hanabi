@@ -651,18 +651,16 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             // slotStride from baseX; only slots overlapping the visible strip
             // are pressable. (With scroll, tabs keep uniformW.)
             for (size_t i = 0; i < nTabs; ++i) {
-                float px = baseX + slotStride * static_cast<float>(i);
-                float w = uniformW;
-                // Skip slots entirely outside the visible viewport.
-                if (px + w <= runLeft || px >= stripRight) continue;
-                // Clamp the visible hit rect to the viewport so a press in the
-                // sidebar/beyond-strip gutter doesn't count.
-                float hitX = std::max(px, runLeft);
-                float hitR = std::min(px + w, stripRight);
+                const float px = baseX + slotStride * static_cast<float>(i);
+                // The same span the tab draws in, so a press in the
+                // sidebar or the beyond-strip gutter doesn't count and
+                // the close mark the reader sees is the one excluded.
+                const auto span = model::visible_tab_span(px, uniformW, runLeft, stripRight);
+                if (!span.visible) continue;
                 bool inside = afterhours::ui::is_mouse_inside(
                     ctx.mouse.pos,
-                    RectangleType{hitX, tabY, hitR - hitX, tabH});
-                if (inside && !over_close(px, w, tab_is_pinned(ids[i]))) {
+                    RectangleType{span.x, tabY, span.width, tabH});
+                if (inside && !over_close(span.x, span.width, tab_is_pinned(ids[i]))) {
                     if (auto o = EntityHelper::getEntityForID(ids[i]);
                         o.valid() && o->has<Tab>() &&
                         handle_double_click(app, strip, layout,
@@ -836,14 +834,12 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
         // below; dismissed on any left-click that isn't on a menu item.)
         if (ctx.mouse.right_just_pressed && nTabs > 0) {
             for (size_t i = 0; i < nTabs; ++i) {
-                float px = baseX + slotStride * static_cast<float>(i);
-                float w = uniformW;
-                if (px + w <= runLeft || px >= stripRight) continue;
-                float hitX = std::max(px, runLeft);
-                float hitR = std::min(px + w, stripRight);
+                const float px = baseX + slotStride * static_cast<float>(i);
+                const auto span = model::visible_tab_span(px, uniformW, runLeft, stripRight);
+                if (!span.visible) continue;
                 if (afterhours::ui::is_mouse_inside(
                         ctx.mouse.pos,
-                        RectangleType{hitX, tabY, hitR - hitX, tabH})) {
+                        RectangleType{span.x, tabY, span.width, tabH})) {
                     // A repeat press on the SAME tab while its native menu
                     // tracks is not a re-open (AppKit has the pointer; the
                     // press edge sokol sees is the one that opened it, or a
@@ -889,14 +885,12 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
         // tab closes THAT tab (not just the active one), like every browser.
         if (afterhours::input::is_mouse_button_pressed(2) && nTabs > 0) {
             for (size_t i = 0; i < nTabs; ++i) {
-                float px = baseX + slotStride * static_cast<float>(i);
-                float w = uniformW;
-                if (px + w <= runLeft || px >= stripRight) continue;
-                float hitX = std::max(px, runLeft);
-                float hitR = std::min(px + w, stripRight);
+                const float px = baseX + slotStride * static_cast<float>(i);
+                const auto span = model::visible_tab_span(px, uniformW, runLeft, stripRight);
+                if (!span.visible) continue;
                 if (afterhours::ui::is_mouse_inside(
                         ctx.mouse.pos,
-                        RectangleType{hitX, tabY, hitR - hitX, tabH})) {
+                        RectangleType{span.x, tabY, span.width, tabH})) {
                     auto o = EntityHelper::getEntityForID(ids[i]);
                     if (o.valid() && o->has<Tab>())
                         model::request_close(strip, app, o->get<Tab>().sessionId, model::CloseIntent::Aimed);
@@ -963,21 +957,20 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             // than as that thread's status.
             bool clipped = false;
 
-            // Overflow / scroll clipping: skip tabs that are ENTIRELY outside
-            // the visible strip (scrolled off either edge). For a tab that
-            // straddles the RIGHT edge, clamp its drawn width to the room left
-            // so its × never bleeds past the window frame (the ugly old
-            // behavior). A tab straddling the LEFT edge renders its right
-            // portion (its left is under the sidebar boundary). The dragged tab
-            // is already clamped fully inside the strip above, so it's never
-            // skipped/clamped here.
+            // Overflow clipping is an intersection, not a flag. Everything
+            // below measures from tabX and tabW -- hover, the fill, the
+            // title's padding and budget, the pin, the close -- so both
+            // have to be the visible span before any of it runs. Clamping
+            // the width on the right while leaving a left-straddling tabX
+            // where scrolling put it painted that tab's title over the
+            // sidebar. The dragged tab is already clamped fully inside
+            // the strip above, so it's never skipped or cut here.
             if (!isDragged) {
-                if (tabX + tabW <= runLeft || tabX >= stripRight) continue;
-                if (tabX + tabW > stripRight) {
-                    tabW = stripRight - tabX;
-                    clipped = true;
-                }
-                if (tabX < runLeft) clipped = true;
+                const auto span = model::visible_tab_span(tabX, tabW, runLeft, stripRight);
+                if (!span.visible) continue;
+                tabX = span.x;
+                tabW = span.width;
+                clipped = span.clipped();
             }
 
             const bool flushFirst = shownInPane && i == 0 && !isDragged &&
@@ -1451,6 +1444,50 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                         })
                         .with_debug_name("tab_strip_surface"));
                 hanabi::a11y::set_name(chip.ent(), surfaceName);
+            }
+        }
+
+        // ---- Edge fades, only where tabs continue past the edge ----------
+        // A hard cut looks like the last tab; the fade says the strip goes
+        // on. edge_fade::strength already knows the whole rule from the
+        // offset -- nothing when everything fits, the far edge alone at
+        // either end, both in the middle, easing in over the first few
+        // points -- with top/bottom reading left/right here. The ground is
+        // the rail's own colour under this pane's scope, taken now because
+        // the closure draws after the scope ends. Layer 8 puts a fade over
+        // the tabs and their marks and under a dragged tab, which floats.
+        {
+            const auto fade = hanabi::edge_fade::strength(
+                scrollOff, model::compute_content_width(nTabs, uniformW, gap), runW);
+            const float fadeW = std::min(hanabi::edge_fade::kFadeH, runW);
+            const std::string stripName =
+                runIndex == 0 ? std::string("tab_strip")
+                              : "tab_strip_" + std::to_string(runIndex + 1);
+            const struct { float strength; float x; bool left; } sides[2] = {
+                {fade.top, runLeft, true},
+                {fade.bottom, stripRight - fadeW, false}};
+            for (int side = 0; side < 2; ++side) {
+                if (sides[side].strength <= 0.0f || fadeW <= 0.0f) continue;
+                theme::Color ground = tab_colors::strip_bg();
+                ground.a = hanabi::edge_fade::alpha_for(sides[side].strength, ground.a);
+                const bool left = sides[side].left;
+                div(ctx, mk(uiRoot, 906 + side + idBase),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(fadeW), pixels(tabH)})
+                        .with_absolute_position()
+                        .with_translate(sides[side].x, tabY)
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_ignore_pointer_events()
+                        .with_skip_tabbing(true)
+                        .with_render_layer(8)
+                        .with_on_draw_fg([ground, left](RectangleType box) {
+                            theme::Color clear = ground;
+                            clear.a = 0;
+                            afterhours::draw_rectangle_gradient_h(
+                                box, left ? ground : clear, left ? clear : ground);
+                        })
+                        .with_debug_name(stripName + (left ? "_fade_left" : "_fade_right")));
             }
         }
 

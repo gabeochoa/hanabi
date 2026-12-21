@@ -1,0 +1,76 @@
+# Twelve tabs don't fit the 1100pt window, so the strip scrolls -- and
+# the tab straddling its left edge used to keep the left edge scrolling
+# gave it, under the sidebar, with its title painted across the sidebar
+# header. Only the width was clamped, and only on the right; the left
+# case just set a flag. Nothing said the strip continued past an edge,
+# either: the cut tab looked like the last one.
+#
+# The arms follow the offset through its three states. At rest only the
+# right edge fades and the partial tab ends at the + column. Scrolled
+# half a tab in, both edges fade, the pinned t2 straddles the left edge,
+# and its rect and its pin both start inside the run -- the pin stands
+# for everything that measures from the tab's left, the title included,
+# since the title's padding and budget read the same span. At the far
+# end the fades swap: left alone, the last tab whole, and the 18pt
+# sliver of t5 at the run's edge rather than across the sidebar.
+# Exact rects because "inside the strip" alone would pass a tab that
+# swallowed the + column; the relations say the invariant beside them.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3","t4","t5","t6","t7","t8","t9","t10","r1","r2"],"active_tab":"t1","pinned_tabs":["t1","t2"],"theme":"dark"}
+# env: HANABI_INVERT_SCROLL=1
+
+require_thread t1
+wait_frames 25
+assert_ui tab_strip x=296 y=20 w=796 h=37
+
+# At rest: content continues on the right only. t8 is the partial tab,
+# cut where the + column starts.
+expect_no_ui tab_strip_fade_left
+assert_ui tab_strip_fade_right x=1033 w=18
+expect_ui_rel tab_strip_fade_right inside tab_strip
+assert_ui tab_active x=297
+assert_ui tab_t8 x=1034 w=17
+expect_ui_rel tab_active inside tab_strip
+expect_ui_rel tab_t2 inside tab_strip
+expect_ui_rel tab_t5 inside tab_strip
+expect_ui_rel tab_t8 inside tab_strip
+expect_no_ui tab_t9
+
+# A tab and a half in (a notch is one 104pt slot): both edges have
+# content past them. t2 straddles the left edge pinned, so its rect
+# starts at the run and its pin sits 11pt inside that, not in the
+# sidebar.
+mouse_move 700 38
+scroll_wheel 1.5 0
+wait_frames 4
+assert_ui tab_strip_fade_left x=305 w=18
+assert_ui tab_strip_fade_right x=1033 w=18
+assert_ui tab_t2 x=306 w=45
+assert_ui tab_pin x=316 w=10 h=12
+expect_ui_rel tab_t2 inside tab_strip
+expect_ui_rel tab_pin inside tab_strip
+expect_ui_rel tab_t9 inside tab_strip
+expect_no_ui tab_active
+
+# The far end, and the fades swap sides. Far more scroll than the
+# content has clamps there; r2 is whole against the + column and t5 is
+# the 18pt sliver at the left edge.
+scroll_wheel 30 0
+wait_frames 4
+assert_ui tab_strip_fade_left x=305 w=18
+expect_no_ui tab_strip_fade_right
+assert_ui tab_t5 x=306 w=17
+assert_ui tab_r2 x=954 w=97
+expect_ui_rel tab_t5 inside tab_strip
+expect_ui_rel tab_r1 inside tab_strip
+expect_ui_rel tab_r2 inside tab_strip
+expect_no_ui tab_t4
+
+# Back to the start, the fades swap again, and scrolling didn't move
+# the selection.
+scroll_wheel -30 0
+wait_frames 4
+expect_no_ui tab_strip_fade_left
+assert_ui tab_strip_fade_right x=1033 w=18
+assert_ui tab_t8 x=1034 w=17
+require_thread t1

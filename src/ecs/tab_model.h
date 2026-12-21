@@ -446,6 +446,37 @@ inline TabPadding tab_padding(float width, float left, float right) {
     return {keptLeft, std::clamp(right, 0.0f, room - keptLeft)};
 }
 
+// The part of a tab the strip can actually show: its span intersected
+// with the run's own edges. The strip used to clamp only a tab's right
+// edge and merely flag one that straddled the left, so everything after
+// that flag -- the fill, the title inside it, the pin, the hover -- still
+// measured from a left edge under the sidebar, and a scrolled strip
+// painted a partial tab's title across the sidebar header. Hit-testing
+// and the mini strip each clamped their own way besides. This is the one
+// intersection they all read, so the tab a reader can see is exactly the
+// tab that's drawn and pressable. A tab that only touches an edge shows
+// nothing, and a degenerate tab or run doesn't invent a sliver.
+struct VisibleTabSpan {
+    float x = 0.0f;
+    float width = 0.0f;
+    bool visible = false;
+    bool clippedLeft = false;
+    bool clippedRight = false;
+    bool clipped() const { return clippedLeft || clippedRight; }
+};
+inline VisibleTabSpan visible_tab_span(float x, float width, float left,
+                                       float right) {
+    if (width <= 0.0f || right <= left) return {};
+    VisibleTabSpan span;
+    span.clippedLeft = x < left;
+    span.clippedRight = x + width > right;
+    span.x = std::max(x, left);
+    span.width = std::min(x + width, right) - span.x;
+    if (span.width <= 0.0f) return {};
+    span.visible = true;
+    return span;
+}
+
 // Clamp a proposed scroll offset into [0, maxScroll].
 inline float clamp_scroll(float offset, float maxScroll) {
     if (maxScroll <= 0.0f) return 0.0f;

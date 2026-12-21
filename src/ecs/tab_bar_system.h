@@ -49,6 +49,7 @@
 
 #include "../ui/accessibility.h"
 #include "../ui/context_menu.h"
+#include "../ui/edge_fade.h"
 #include "../ui/control_state.h"
 #include "../ui/design_buttons.h"
 #include "pointer_state_system.h"
