@@ -34,6 +34,7 @@
 
 #include "../api/types.h"
 #include "../util/format.h"
+#include "bidi_preview.h"
 #include "plain_preview.h"
 
 namespace ecs::digest {
@@ -178,9 +179,14 @@ inline std::string_view sub_line(const api::SessionSummary& s, bool grouped,
 // A "sparse" sub-line is short enough, and plain enough, to ride inline on the
 // title row instead of taking a second line of its own: six bytes and no
 // separator, which is an age ("22m", "3h", "12mo") and nothing else.
+// Right-to-left text isn't sparse at any length, since the inline label
+// takes the library's ordering and the second line is where the app can
+// order runs itself (ecs/bidi_preview.h). Counting bytes already made a
+// three-letter Hebrew preview look like an age.
 inline bool sub_is_sparse(std::string_view sub) {
     return sub.empty() ||
-           (sub.size() <= 6 && sub.find("\xc2\xb7") == std::string_view::npos);
+           (sub.size() <= 6 && sub.find("\xc2\xb7") == std::string_view::npos &&
+            !bidi::needs_bidi(sub));
 }
 
 inline constexpr float kCardMarginTop = 3.0f;

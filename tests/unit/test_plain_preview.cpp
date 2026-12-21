@@ -122,6 +122,10 @@ static void test_the_card_and_its_pitch_read_one_line() {
     // Nothing but markup falls back to the age rather than a blank line.
     s.preview = "```\n```";
     CHECK(ecs::digest::sub_line(s, true, scratch) == "1h");
+    // A short Hebrew preview isn't an age, so it keeps the second line
+    // where runs can order it.
+    CHECK(!ecs::digest::sub_is_sparse("של"));
+    CHECK(ecs::digest::sub_is_sparse("22m"));
     // The mock's grouped shape still splits at its separator.
     s.preview = "waiting on you \xc2\xb7 22m";
     CHECK(ecs::digest::sub_line(s, true, scratch) == "22m");

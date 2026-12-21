@@ -265,11 +265,21 @@ inline std::string encode(std::uint32_t cp) {
 // ASCII answers in one pass, and only a line with something beyond it
 // gets decoded.
 inline bool needs_bidi(std::string_view text) {
-    bool beyond = false;
-    for (const char c : text) beyond = beyond || static_cast<unsigned char>(c) >= 0x80;
-    if (!beyond) return false;
-    for (const auto& item : detail::clusters(text))
-        if (item.kind != Kind::Other) return true;
+    for (size_t i = 0; i < text.size();) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c < 0x80) {
+            ++i;
+            continue;
+        }
+        std::uint32_t cp = c & (c >= 0xF0 ? 7 : c >= 0xE0 ? 15 : 31);
+        size_t len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+        if (i + len > text.size()) len = text.size() - i;
+        for (size_t k = 1; k < len; ++k)
+            cp = (cp << 6) |
+                 (static_cast<unsigned char>(text[i + k]) & 0x3F);
+        if (detail::kind_of(cp) != Kind::Other) return true;
+        i += len;
+    }
     return false;
 }
 
