@@ -4493,16 +4493,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (app == nullptr) return;
         const std::string_view tp = hanabi::links::kThreadPrefix;
         // An item opens beside its conversation, in a tab of that
-        // conversation's Companion. "Open items in" governs the destination
-        // and a stored "Open diffs in Hanabi" off still wins; Cmd-click
-        // (Ctrl in scripts) always means the browser.
+        // conversation's Companion. "Open items in" governs the destination,
+        // a stored "Open diffs in Hanabi" off and tasks-out-of-the-Companion
+        // still win for their own kind, and Cmd-click (Ctrl in scripts) always
+        // means the browser. A browser answer falls through to the tracker
+        // url below, which is the fallback a diff has always taken.
         const char entityKind =
             id.rfind(hanabi::links::kProjectPrefix, 0) == 0 ? 'P' : id[0];
         if ((entityKind == 'T' || entityKind == 'D' || entityKind == 'P') && app->client &&
             app->client->supports_graphql()) {
             const auto where = companion_container::route(
                 entityKind, Settings::get().get_open_items_in(),
-                Settings::get().get_native_diffs_choice(), hanabi::keys::cmd_or_ctrl_down());
+                Settings::get().get_native_diffs_choice(),
+                Settings::get().get_tasks_in_companion(), hanabi::keys::cmd_or_ctrl_down());
             Pane* owner = painting_pane();
             if (where != companion_container::Destination::Browser && owner != nullptr &&
                 owner->openSession) {

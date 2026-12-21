@@ -1261,6 +1261,19 @@ static void test_the_pane_focus_ring_round_trips_and_clamps() {
     s.set_pane_ring_strength(100);
 }
 
+static void test_tasks_in_companion_round_trips() {
+    std::printf("test_tasks_in_companion_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_tasks_in_companion());
+    s.set_tasks_in_companion(false);
+    s.load_save_file();
+    CHECK(!s.get_tasks_in_companion());
+    s.set_tasks_in_companion(true);
+    s.load_save_file();
+    CHECK(s.get_tasks_in_companion());
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1275,6 +1288,7 @@ int main() {
     test_row_marks_round_trip_and_the_age_inherits_timestamps();
     test_spotlight_indexing_round_trips();
     test_the_pane_focus_ring_round_trips_and_clamps();
+    test_tasks_in_companion_round_trips();
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();

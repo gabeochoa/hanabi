@@ -114,6 +114,7 @@ CLASS = {
     "default_effort": ("settings", "default_effort"),
     "native_diff_companion": ("settings", "native_diffs"),
     "open_items_in": ("settings", "open_items_in"),
+    "tasks_in_companion": ("settings", "tasks_in_companion"),
     "companions_json": ("ui_state", "one Companion per conversation: its tabs and posture"),
     "composer_templates": ("settings", "templates"),
     "shortcuts": ("settings", "command_chords"),

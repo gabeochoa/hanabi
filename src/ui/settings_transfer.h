@@ -13,7 +13,7 @@ inline constexpr const char* kFileName = "hanabi-settings.json";
 inline constexpr int kFormat = 1;
 inline constexpr const char* kApp = "hanabi";
 
-inline constexpr std::array<std::string_view, 76> kAllowed{
+inline constexpr std::array<std::string_view, 77> kAllowed{
     "theme", "font", "font_weight", "theme_accent", "theme_highlight", "theme_rotate_secs", "icon_set",
     "text_scale", "user_text_scale", "assistant_text_scale", "user_font", "assistant_font", "line_spacing", "pane_focus_ring", "pane_ring_strength",
     "transcript_width_choice", "show_timestamps", "mark_status", "mark_pin", "mark_muted_bell",
@@ -21,7 +21,7 @@ inline constexpr std::array<std::string_view, 76> kAllowed{
     "show_date_dividers", "show_reasoning", "show_minimap",
     "minimap_hidden_marks", "show_finished_subagents", "fold_long_messages", "jump_to_latest",
     "find_newest_first", "context_detail", "disclosure_chips_open", "diff_cards", "changed_file_rows",
-    "send_chords", "send_key", "native_diff_companion", "yap_level", "restore_tabs", "preview_tabs", "confirm_quit",
+    "send_chords", "send_key", "native_diff_companion", "tasks_in_companion", "yap_level", "restore_tabs", "preview_tabs", "confirm_quit",
     "escape_stops", "inbox_triage", "triage_bindings", "session_grouping", "session_sort_order",
     "only_ungrouped", "notifications_enabled", "notify_finished", "notify_blocked", "notify_waiting",
     "notify_subagents", "notify_updates", "run_chime", "quiet_start_minutes", "quiet_end_minutes", "global_shortcuts",

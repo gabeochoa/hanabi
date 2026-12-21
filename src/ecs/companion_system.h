@@ -632,11 +632,13 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             section("Blocks", rel.blocks.rows, rel.blocks.total);
             section("Subtasks", rel.subtasks.rows, rel.subtasks.total);
             if (go) {
-                // A related diff follows the same rule as a diff link: the
-                // browser unless native diffs are on.
+                // A related item follows the same rule as a link to it, so a
+                // subtask leaves for the browser when tasks aren't allowed
+                // in here rather than sneaking in through its parent.
                 const auto where = companion_container::route(
                     go->first, Settings::get().get_open_items_in(),
-                    Settings::get().get_native_diffs_choice(), false);
+                    Settings::get().get_native_diffs_choice(),
+                    Settings::get().get_tasks_in_companion(), false);
                 if (where == companion_container::Destination::Browser) {
                     const std::string url = hanabi::links::url_for(
                         app->trackerBaseUrl, std::string(1, go->first) + go->second);

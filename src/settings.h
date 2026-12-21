@@ -669,6 +669,12 @@ struct Settings {
     // "Open items in": "split" (default), "overlay" or "browser". And the
     // Companions themselves, one record per conversation, as the JSON
     // ecs/companion_container.h writes -- Settings owns only the bytes.
+    // Whether a task may open in the Companion at all, the same exception
+    // a stored diffs-off already is. Off sends tasks to the browser; on
+    // doesn't overrule "open items in: browser", which stays a real
+    // destination for everything. Default on.
+    bool get_tasks_in_companion() const;
+    void set_tasks_in_companion(bool on);  // auto-persists
     const std::string& get_open_items_in() const;
     void set_open_items_in(std::string where);
     const std::string& get_companions_json() const;
@@ -958,6 +964,7 @@ struct Settings {
     bool capture_hotkey_enabled_ = false;
     bool native_diffs_ = false;
     bool native_diffs_chosen_ = false;
+    bool tasks_in_companion_ = true;
     std::string open_items_in_ = "split";
     std::string companions_json_;
     std::string session_grouping_ = "status";  // fresh; an existing file without the key reads "space"
