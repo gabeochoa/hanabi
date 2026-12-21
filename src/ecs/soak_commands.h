@@ -7,6 +7,8 @@
 // space where a control used to be.
 //
 //   soak_mark <label>              resident memory and its holders
+//   soak_ram <label>               phys footprint, GPU and accounted bytes
+//   soak_hold_file <path>          print ready, then wait for that file
 //   soak_wait_index                until the catalog index has read its queue
 //   soak_motion                    window and sidebar drags, folds, dividers,
 //                                  tab drags and scrolls, continuously
@@ -69,6 +71,179 @@ inline void print_soak_mark(const char* label, ecs::AppComponent& app) {
     std::fflush(stdout);
 }
 
+// Accounted bytes for the holders a RAM gate can name. These are not a
+// second heap walk: they charge each container for its capacity and for
+// string storage past the small-string buffer, so a change in one holder
+// can be judged beside the process numbers the kernel and Metal report.
+// Allocator rounding and everything nobody here owns stay in the gap
+// between these bytes and heap_bytes, which is why the gate prints both.
+inline std::size_t ram_string_bytes(const std::string& s) {
+    return s.capacity() > 22 ? s.capacity() + 1 : 0;
+}
+inline std::size_t ram_summary_heap(const ::api::SessionSummary& s) {
+    std::size_t n = 0;
+    for (const std::string* x : {&s.id, &s.title, &s.status, &s.preview,
+             &s.folder, &s.parent_id, &s.forked_from, &s.origin_application,
+             &s.space_group, &s.web_folder, &s.frozen_by, &s.frozen_reason,
+             &s.parked_wait})
+        n += ram_string_bytes(*x);
+    n += s.attached_nodes.capacity() * sizeof(std::string);
+    for (const auto& x : s.attached_nodes) n += ram_string_bytes(x);
+    if (s.control_modes) {
+        n += s.control_modes->capacity() * sizeof(std::string);
+        for (const auto& x : *s.control_modes) n += ram_string_bytes(x);
+    }
+    return n;
+}
+inline std::size_t ram_message_heap(const ::api::Message& m) {
+    std::size_t n = 0;
+    for (const std::string* x : {&m.id, &m.text, &m.subtitle, &m.tool_result,
+             &m.tool_status, &m.tool_node, &m.tool_input, &m.image_path,
+             &m.run_outcome, &m.run_note, &m.local_id, &m.author_id,
+             &m.author_name, &m.notice_info, &m.wake_detail})
+        n += ram_string_bytes(*x);
+    n += m.attachments.capacity() * sizeof(::api::Attachment);
+    return n;
+}
+inline std::size_t ram_session_bytes(const ::api::Session& s) {
+    std::size_t n = sizeof(::api::Session) + ram_summary_heap(s.summary) +
+                    s.messages.capacity() * sizeof(::api::Message) +
+                    s.sub_agents.capacity() * sizeof(::api::SubAgent) +
+                    s.queue.capacity() * sizeof(::api::QueuedInput);
+    for (const auto& m : s.messages) n += ram_message_heap(m);
+    return n;
+}
+inline task_vm_info_data_t ram_vm_info() {
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO,
+                  reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+        return info;
+    return info;
+}
+inline void print_ram_mark(const char* label, ecs::AppComponent& app) {
+    // Return free pages before reading RSS. The fixture reads hundreds of
+    // megabytes of digests on workers; without relief the resident number
+    // says how much transient text passed through, not how much the app
+    // keeps. Heap bytes are live either way.
+    malloc_zone_pressure_relief(nullptr, 0);
+    const auto heap = hanabi::soak::heap_in_use();
+    const auto summaries = [](const std::vector<::api::SessionSummary>& rows) {
+        std::size_t n = rows.capacity() * sizeof(::api::SessionSummary);
+        for (const auto& s : rows) n += ram_summary_heap(s);
+        return n;
+    };
+    std::size_t visible = 0, visible_messages = 0, visible_capacity = 0;
+    int held_panes = 0;
+    for (const auto& pane : app.panes)
+        if (pane.openSession) {
+            ++held_panes;
+            visible += ram_session_bytes(*pane.openSession);
+            visible_messages += pane.openSession->messages.size();
+            visible_capacity += pane.openSession->messages.capacity();
+        }
+    std::size_t cache = 0, cache_messages = 0, cache_capacity = 0;
+    for (const auto& id : app.transcriptCache.order())
+        if (const ::api::Session* s = app.transcriptCache.peek(id)) {
+            cache += ram_session_bytes(*s);
+            cache_messages += s->messages.size();
+            cache_capacity += s->messages.capacity();
+        }
+    const auto seed = ::api::mock_hooks::seed_footprint();
+    const auto vm = ram_vm_info();
+    std::printf(
+        "[ram] label=%s phys=%llu rss=%ld heap=%zu blocks=%u gpu=%llu "
+        "internal=%llu compressed=%llu device=%llu graphics=%lld gpu_ledger=%zu sessions=%zu children=%zu catalog=%zu "
+        "child_catalog=%zu search=%zu search_text=%zu search_docs=%zu "
+        "search_content=%zu search_queued=%zu visible=%zu "
+        "visible_messages=%zu visible_capacity=%zu held_panes=%d "
+        "panes=%zu visible_panes=%d tabs=%zu closed=%zu cache=%zu "
+        "cache_docs=%zu cache_messages=%zu cache_capacity=%zu live=%zu "
+        "seed_sessions=%zu seed_messages=%zu seed_text=%zu "
+        "seed_rss_delta_kb=%ld entities=%zu summary_size=%zu "
+        "message_size=%zu session_size=%zu\n",
+        label, (unsigned long long)vm.phys_footprint, hanabi::soak::rss_kb() * 1024L,
+        heap.bytes, heap.count, hanabi::gpu::device_bytes(),
+        (unsigned long long)vm.internal, (unsigned long long)vm.compressed,
+        (unsigned long long)vm.device, (long long)vm.ledger_tag_graphics_footprint,
+        hanabi::gpu::ledger_bytes(), app.sessions.size(),
+        app.subagentSessions.size(), summaries(app.sessions),
+        summaries(app.subagentSessions),
+        app.searchIndex.index.accounted_bytes(), app.searchIndex.index.bytes(),
+        app.searchIndex.index.size(), app.searchIndex.index.content_docs(),
+        app.searchIndex.queued(), visible, visible_messages, visible_capacity,
+        held_panes, app.panes.size(), app.visiblePaneCount,
+        soak_tab_count(app), app.layoutDocument.closed.size(), cache,
+        app.transcriptCache.size(), cache_messages, cache_capacity,
+        app.liveSubs.size(), seed.sessions, seed.messages, seed.text_bytes,
+        seed.rss_delta_kb,
+        afterhours::EntityHelper::get_entities_for_mod().size(),
+        sizeof(::api::SessionSummary), sizeof(::api::Message), sizeof(::api::Session));
+    std::fflush(stdout);
+}
+
+// The process's own VM regions, grouped the way vmmap groups them. The
+// external tool didn't answer on the machine this fixture was built on --
+// it hung on a sleep process too -- and a gate can't wait on that, so the
+// walk happens here through the same Mach call. Dirty private pages are
+// the column that matters; clean file-backed text isn't the app's RAM.
+inline void print_vm_regions() {
+    struct Row { unsigned long long vsize=0,resident=0,dirty=0,swapped=0; int regions=0; };
+    std::map<std::string, Row> rows;
+    const auto name = [](const vm_region_submap_info_data_64_t& i) -> std::string {
+        switch (i.user_tag) {
+            case 0: return i.share_mode == SM_COW ? "COW" : (i.protection & VM_PROT_WRITE) ? "anonymous" : "mapped_file";
+            case VM_MEMORY_MALLOC: case VM_MEMORY_MALLOC_SMALL: case VM_MEMORY_MALLOC_LARGE:
+            case VM_MEMORY_MALLOC_HUGE: case VM_MEMORY_MALLOC_TINY:
+            case VM_MEMORY_MALLOC_LARGE_REUSABLE: case VM_MEMORY_MALLOC_LARGE_REUSED:
+            case VM_MEMORY_MALLOC_NANO: case VM_MEMORY_MALLOC_MEDIUM: return "malloc";
+            case VM_MEMORY_IOKIT: return "IOKit";
+            case VM_MEMORY_STACK: return "stack";
+            case VM_MEMORY_DYLIB: return "dylib";
+            case VM_MEMORY_APPKIT: return "AppKit";
+            case VM_MEMORY_FOUNDATION: return "Foundation";
+            case VM_MEMORY_COREGRAPHICS: case VM_MEMORY_COREGRAPHICS_DATA:
+            case VM_MEMORY_COREGRAPHICS_SHARED: case VM_MEMORY_COREGRAPHICS_FRAMEBUFFERS:
+            case VM_MEMORY_COREGRAPHICS_BACKINGSTORES: return "CoreGraphics";
+            case VM_MEMORY_ATS: return "ATS";
+            case VM_MEMORY_LAYERKIT: return "LayerKit";
+            case VM_MEMORY_CGIMAGE: return "CGImage"; case VM_MEMORY_IOSURFACE: return "IOSurface";
+            case VM_MEMORY_GLSL: return "GLSL";
+            case VM_MEMORY_OPENCL: return "OpenCL";
+            case VM_MEMORY_COREIMAGE: return "CoreImage";
+            case VM_MEMORY_IOACCELERATOR: return "IOAccelerator";
+            default: return "tag" + std::to_string(i.user_tag);
+        }
+    };
+    vm_address_t address = 0;
+    natural_t depth = 0;
+    const vm_size_t page = vm_page_size;
+    while (true) {
+        vm_size_t size = 0;
+        vm_region_submap_info_data_64_t info{};
+        mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+        const kern_return_t kr = vm_region_recurse_64(
+            mach_task_self(), &address, &size, &depth,
+            reinterpret_cast<vm_region_recurse_info_t>(&info), &count);
+        if (kr != KERN_SUCCESS) break;
+        if (info.is_submap) { ++depth; continue; }
+        Row& r = rows[name(info)];
+        r.vsize += size;
+        r.resident += static_cast<unsigned long long>(info.pages_resident) * page;
+        // Swapped/compressed pages are still charged to the process.
+        r.dirty += static_cast<unsigned long long>(info.pages_dirtied) * page;
+        r.swapped += static_cast<unsigned long long>(info.pages_swapped_out) * page;
+        ++r.regions;
+        address += size;
+    }
+    for (const auto& [n, r] : rows)
+        if (r.dirty + r.swapped >= 1024 * 1024)
+            std::printf("[ram-vm] name=%s dirty=%llu swapped=%llu resident=%llu "
+                        "vsize=%llu regions=%d\n", n.c_str(), r.dirty, r.swapped,
+                        r.resident, r.vsize, r.regions);
+    std::fflush(stdout);
+}
+
 struct SoakWidget {
     std::string name;
     float x = 0, y = 0, width = 0, height = 0;
@@ -118,6 +293,33 @@ struct HandleSoakCommand
         }
         if (cmd.is("soak_mark")) {
             print_soak_mark(cmd.has_args(1) ? cmd.arg(0).c_str() : "mark", *app);
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("soak_ram")) {
+            print_ram_mark(cmd.has_args(1) ? cmd.arg(0).c_str() : "mark", *app);
+            print_vm_regions();
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("soak_load_older")) {
+            // The flag scrolling to the top sets, for every pane on screen.
+            for (auto& pane : app->panes)
+                if (pane.openSession && pane.hasMoreOlder) pane.requestLoadOlder = true;
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("soak_hold_file")) {
+            // The RAM gate needs this exact process still alive while it
+            // runs vmmap from outside. A fixed sleep would either race the
+            // tool or tax every run; the gate creates the file when its
+            // readings are done, and the timeout keeps a dead gate from
+            // leaving an app behind.
+            if (!cmd.has_args(1)) { cmd.fail("soak_hold_file requires a path"); return; }
+            std::printf("[ram] ready pid=%d\n", static_cast<int>(::getpid()));
+            std::fflush(stdout);
+            for (int i = 0; i < 2400 && !std::filesystem::exists(cmd.arg(0)); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
             cmd.consume();
             return;
         }
