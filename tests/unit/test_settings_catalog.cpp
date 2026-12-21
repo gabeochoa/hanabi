@@ -409,15 +409,23 @@ static void test_reveal_centres_a_row_and_clamps_at_the_top() {
 
 static void test_labs_hides_what_does_not_exist() {
     namespace ex = hanabi::experiments;
-    // One live switch, and it is the experiment Hanabi actually has.
+    // Three live switches, each with a feature that obeys it.
     const auto switches = ex::switches_in(ex::Place::Labs);
-    CHECK(switches.size() == 1);
+    CHECK(switches.size() == 3);
     CHECK(std::string_view(switches[0]->key) == "sendChords");
+    CHECK(std::string_view(switches[1]->key) == "nodePickerKinds");
+    CHECK(std::string_view(switches[2]->key) == "elementTableTools");
     CHECK(ex::switches_in(ex::Place::Debug).empty());
-    // The defaults-on four are registered with their keys and defaults, and
-    // none of them can turn a missing surface on.
-    for (const char* key : {"threadShaders", "nodePickerKinds",
-                            "managedUpdateRestart", "localTerminal"}) {
+    // Node kinds kept the key and the on default they were registered with,
+    // because the picker was already showing them. Table tools start off.
+    CHECK(ex::effective(*ex::find("nodePickerKinds"), std::nullopt));
+    CHECK(!ex::effective(*ex::find("nodePickerKinds"), false));
+    CHECK(!ex::effective(*ex::find("elementTableTools"), std::nullopt));
+    CHECK(ex::effective(*ex::find("elementTableTools"), true));
+    // The rest of the defaults-on four are registered with their keys and
+    // defaults, and none of them can turn a missing surface on.
+    for (const char* key : {"threadShaders", "managedUpdateRestart",
+                            "localTerminal"}) {
         const ex::Case* c = ex::find(key);
         CHECK(c != nullptr && c->defaultOn);
         CHECK(!ex::effective(*c, true));

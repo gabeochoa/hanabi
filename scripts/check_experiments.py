@@ -4,8 +4,8 @@
 Labs is the easiest pane in an app to fill with switches that move nothing:
 the registry is a list, the pane draws the list, and nobody notices that
 the feature behind a row was never built. The reference has 85 cases and
-Hanabi has one live experiment, so this gate is what keeps the other 84
-from arriving as decoration.
+Hanabi has a handful of live experiments, so this gate is what keeps the
+rest from arriving as decoration.
 
 The rule: every Live case in src/ui/experiments.h names what its call site
 looks like, and that text must appear outside the registry and the settings

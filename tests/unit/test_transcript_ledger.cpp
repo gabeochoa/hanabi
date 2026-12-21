@@ -470,6 +470,12 @@ static void test_dirty_and_epoch_are_lazy() {
              [&](std::size_t i) { return t.classify(i); },
              [&](std::size_t i) { return t.id_of(i); });
     CHECK(!led.is_exact(500));
+    frame(led, t, mut, f, a, 400.0f, &w);
+    f.element_table_tools = true;
+    led.sync(t.msgs.size(), mut, f,
+             [&](std::size_t i) { return t.classify(i); },
+             [&](std::size_t i) { return t.id_of(i); });
+    CHECK(!led.is_exact(500));
 }
 
 // ---- 5. giant pile, bottom follow, clamping, drift ---------------------------------

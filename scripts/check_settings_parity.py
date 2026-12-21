@@ -16,7 +16,9 @@ appear in CLASS below, with one of:
   settings   -- a real preference: CONTROL names the catalog row id in
                 src/ui/settings_catalog.h that owns it, and the row must
                 be dispatched in src/ecs/settings_system.h (a catalog row
-                that exists but never renders is not a control).
+                that exists but never renders is not a control). A key
+                that holds several choices, like the experiments map,
+                names every row in a tuple instead.
   ui_state   -- remembered UI state (window size, split layout, last view):
                 toggled from the chrome itself, not a hidden preference.
   per_thread -- per-thread / per-turn state (stars, mutes, per-thread theme):
@@ -89,7 +91,8 @@ CLASS = {
     # (no caller), so there is nothing a reader set that they cannot undo.
     "triage_bindings": ("settings", "inbox_triage"),
     "send_chords": ("settings", "send_chords"),
-    "experiments": ("settings", "send_chords"),
+    "experiments": ("settings", ("send_chords", "node_picker_kinds",
+                                   "element_table_tools")),
     "changed_file_rows": ("settings", "changed_file_rows"),
     "diff_cards": ("settings", "diff_cards"),
     "send_key": ("settings", "send_key"),
@@ -236,12 +239,13 @@ def check(persisted=None, rows=None, dispatched=None):
     for key, (cls, control) in sorted(CLASS.items()):
         if cls != "settings":
             continue
-        if control not in rows:
-            errors.append(f"{key}: control row '{control}' not in "
-                          f"settings_catalog.h kRows")
-        elif control not in dispatched:
-            errors.append(f"{key}: control row '{control}' in the catalog "
-                          f"but never dispatched in settings_system.h")
+        for row in (control,) if isinstance(control, str) else control:
+            if row not in rows:
+                errors.append(f"{key}: control row '{row}' not in "
+                              f"settings_catalog.h kRows")
+            elif row not in dispatched:
+                errors.append(f"{key}: control row '{row}' in the catalog "
+                              f"but never dispatched in settings_system.h")
     return errors
 
 
@@ -258,6 +262,13 @@ def main():
                      dispatched=set())
         if not any("never dispatched" in e for e in errs):
             print("selftest FAIL: undispatched row passed", file=sys.stderr)
+            return 1
+        errs = check(persisted=["experiments"], rows={"send_chords"},
+                     dispatched={"send_chords"})
+        if not any("node_picker_kinds" in e for e in errs) or \
+                not any("element_table_tools" in e for e in errs):
+            print("selftest FAIL: a missing experiments row passed",
+                  file=sys.stderr)
             return 1
         errs = check()
         if errs:

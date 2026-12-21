@@ -1,0 +1,25 @@
+# The card fixture's table asks for none of the three tools. With the
+# experiment on it gets sort, filter and copy anyway, and the filter
+# really narrows the rows rather than decorating the card.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","experiments":{"elementTableTools":true}}
+# env: HANABI_ELEMENTS_TREE=card HANABI_OPEN=relementtree
+require_thread relementtree
+wait_frames 12
+assert_ui element_table_tools hidden=false
+assert_ui element_table_filter hidden=false
+assert_ui element_copy_csv hidden=false
+assert_ui element_copy_markdown hidden=false
+assert_ui element_table_sort_0 hidden=false
+assert_ui element_table_sort_1 hidden=false
+expect_text "canary"
+expect_text "queued"
+click_ui element_table_sort_0
+wait_frames 8
+expect_text "canary"
+click_ui element_table_filter
+wait_frames 4
+type "canary"
+wait_frames 12
+expect_text "canary"
+expect_no_text "queued"

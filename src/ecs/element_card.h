@@ -41,6 +41,7 @@ struct Host {
     std::function<void()> dirty;
     std::function<void(const std::string&)> open_url;
     std::uint64_t frame = 0;
+    bool table_tools = false;  // sort, filter and copy on every table
 };
 
 // The whole card under its caption, door included. A null parent measures.

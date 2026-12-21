@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "ui/experiments.h"
 #include "ui/inbox_triage.h"
 #include "ui/settings_transfer.h"
 #include "text_zoom.h"
@@ -981,6 +982,22 @@ void Settings::set_experiment_choice(const std::string& key, bool on) {
     if (at != experiments_.end() && at->second == on) return;
     experiments_[key] = on;
     if (auto_save_enabled) write_save_file();
+}
+bool Settings::get_node_picker_kinds() const {
+    const auto* c = hanabi::experiments::find("nodePickerKinds");
+    return c != nullptr &&
+           hanabi::experiments::effective(*c, experiment_choice(c->key));
+}
+void Settings::set_node_picker_kinds(bool on) {
+    set_experiment_choice("nodePickerKinds", on);
+}
+bool Settings::get_element_table_tools() const {
+    const auto* c = hanabi::experiments::find("elementTableTools");
+    return c != nullptr &&
+           hanabi::experiments::effective(*c, experiment_choice(c->key));
+}
+void Settings::set_element_table_tools(bool on) {
+    set_experiment_choice("elementTableTools", on);
 }
 bool Settings::get_inbox_triage() const {
     for (const auto& d : hanabi::triage::kDefinitions)

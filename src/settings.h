@@ -249,6 +249,15 @@ struct Settings {
     // does not need this one.
     std::optional<bool> experiment_choice(const std::string& key) const;
     void set_experiment_choice(const std::string& key, bool on);
+    // The live Labs cases, by their Settings row names. The choices stay in
+    // the experiments map above: Debug reads that map beside the registry,
+    // so a second top-level key would give it a different answer from the
+    // feature. Node kinds start on, because the picker shows them today;
+    // table tools start off, because a card's own props decide today.
+    bool get_node_picker_kinds() const;
+    void set_node_picker_kinds(bool on);  // auto-persists
+    bool get_element_table_tools() const;
+    void set_element_table_tools(bool on);  // auto-persists
     // Triage ships with every command off (ui/inbox_triage.h). The master
     // switch an older install may carry only says how to read that install:
     // the nine commands it had come back on, and the three it never had stay

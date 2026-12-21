@@ -5555,6 +5555,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             Settings::get().get_thinking_open_by_default();
         lf.deliveries_open_by_default =
             Settings::get().get_deliveries_open_by_default();
+        lf.element_table_tools = Settings::get().get_element_table_tools();
         lf.stretch_epoch = app.stretchEpoch;
         lf.unread_first = firstUnread;
         lf.find_open = pane.findOpen;
@@ -9994,11 +9995,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 selected = n.id == app.pendingNodeId;
             }
             std::string label = n.id;
-            std::string facts;
-            if (!n.os.empty()) facts = n.os;
-            if (!n.host_class.empty())
-                facts += (facts.empty() ? "" : " ") + n.host_class;
-            if (!facts.empty()) label += "   \xc2\xb7   " + facts;
+            if (Settings::get().get_node_picker_kinds()) {
+                std::string facts;
+                if (!n.os.empty()) facts = n.os;
+                if (!n.host_class.empty())
+                    facts += (facts.empty() ? "" : " ") + n.host_class;
+                if (!facts.empty()) label += "   \xc2\xb7   " + facts;
+            }
             auto row = button(ctx, mk(pop.ent(), slot++),
                 ComponentConfig{}
                     .with_label(fmtutil::ellipsize(label, 48))
@@ -20792,6 +20795,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         h.dirty = [index] { invalidate_item_geometry(index); };
         h.open_url = [](const std::string& url) { hanabi::links::open(url); };
         h.frame = pointer_state().frame;
+        h.table_tools = Settings::get().get_element_table_tools();
         return h;
     }
     std::shared_ptr<const api::elements::CardPlan> element_plan(

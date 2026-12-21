@@ -255,6 +255,7 @@ struct LedgerFacts {
     bool compress_runs = false;
     bool thinking_open_by_default = false;
     bool deliveries_open_by_default = false;
+    bool element_table_tools = false;
     unsigned stretch_epoch = 0;  // bumped when a stretch is opened or folded
     int unread_first = -1;
     std::string find_query;
@@ -1040,6 +1041,7 @@ class TranscriptLedger {
             f.tool_fold_mode != facts_.tool_fold_mode ||
             f.thinking_open_by_default != facts_.thinking_open_by_default ||
             f.deliveries_open_by_default != facts_.deliveries_open_by_default ||
+            f.element_table_tools != facts_.element_table_tools ||
             f.find_open != facts_.find_open || f.find_query != facts_.find_query;
         if (epochChange) ++epoch_;
         // Reasoning and date dividers are CLASSIFICATION facts (a thinking

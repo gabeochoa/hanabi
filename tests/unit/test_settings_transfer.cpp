@@ -32,6 +32,13 @@ int main() {
                               "row_order", "selected_view", "settings_pane", "account_autocompact"})
         CHECK(!st::is_allowed(state));
 
+    CHECK(st::is_allowed("experiments"));
+    const json labs = st::envelope(
+        json{{"experiments", {{"nodePickerKinds", false}, {"elementTableTools", true}}}},
+        "2026-10-18T00:00:00Z");
+    CHECK(labs["settings"]["experiments"]["nodePickerKinds"] == false);
+    CHECK(labs["settings"]["experiments"]["elementTableTools"] == true);
+
     const json file = {{"theme", "dark"}, {"font", "mono"}, {"open_tabs", json::array({"t1"})},
                        {"window_width", 1100}, {"sound_override", {{"t6", -1}}}};
     const json env = st::envelope(file, "2026-10-18T00:00:00Z");

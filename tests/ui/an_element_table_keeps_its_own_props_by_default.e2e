@@ -1,0 +1,12 @@
+# Table tools start off, so a card that asked for none still draws none.
+# The sibling script turns the experiment on over this same fixture.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ELEMENTS_TREE=card HANABI_OPEN=relementtree
+require_thread relementtree
+wait_frames 12
+expect_text "canary"
+expect_no_ui element_table_tools
+expect_no_ui element_table_filter
+expect_no_ui element_copy_csv
+expect_no_ui element_table_sort_0

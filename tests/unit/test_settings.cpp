@@ -1256,6 +1256,35 @@ static void test_transcript_cache_counts_round_trip_and_clamp() {
     load(R"({})");
 }
 
+
+// Labs choices live in the experiments map, under the registry's keys.
+// Debug reads that map, so the row and the feature can't disagree.
+static void test_labs_choices_live_in_the_experiments_map() {
+    std::printf("test_labs_choices_live_in_the_experiments_map\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(s.get_node_picker_kinds());
+    CHECK(!s.get_element_table_tools());
+    CHECK(!s.experiment_choice("nodePickerKinds").has_value());
+    load(R"({"experiments":{"nodePickerKinds":false,"elementTableTools":true}})");
+    CHECK(!s.get_node_picker_kinds());
+    CHECK(s.get_element_table_tools());
+    s.set_node_picker_kinds(true);
+    s.set_element_table_tools(false);
+    CHECK(s.load_save_file());
+    CHECK(s.get_node_picker_kinds() && !s.get_element_table_tools());
+    CHECK(s.experiment_choice("nodePickerKinds") == std::optional<bool>(true));
+    CHECK(s.experiment_choice("elementTableTools") == std::optional<bool>(false));
+    load(R"({})");
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_settings_path_stays_inside_the_sandbox();
@@ -1290,6 +1319,7 @@ int main() {
     test_composer_chip_choices_round_trip();
     test_row_defaults_keep_the_readers_own_answers();
     test_transcript_cache_counts_round_trip_and_clamp();
+    test_labs_choices_live_in_the_experiments_map();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();
