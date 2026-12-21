@@ -41,3 +41,4 @@ test-failures/
 .zig-cache/
 
 __pycache__/
+.makefile.local

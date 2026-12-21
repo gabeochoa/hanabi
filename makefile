@@ -66,6 +66,11 @@ live:
 	@echo "make $@ -> $(ZIG) build $@ $(ZIG_FLAGS)"
 	@$(ZIG) build $@ $(ZIG_FLAGS)
 
+
+# Personal aliases live in .makefile.local, which is gitignored. It's
+# included before the catch-all so its targets win.
+-include .makefile.local
+
 # Anything else must be a build.zig step of the same name. The script reads
 # Zig's real step list before forwarding, so a renamed or mistyped target
 # gets Hanabi's launch guidance instead of a raw graph error. It doesn't
