@@ -5294,7 +5294,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                             .with_custom_text_color(theme::text_secondary())
                             .with_font_size(theme::type::CHROME_BODY)
                             .with_alignment(TextAlignment::Left)
-                            .with_text_overflow(TextOverflow::Ellipsis)
+                            // Wrap, don't ellipsize: the box already reserves
+                            // two lines, and "Archive a thread from i..."
+                            // was the differential harness's step 03.
+                            .with_text_overflow(TextOverflow::Wrap)
                             .with_debug_name("sb_empty_note"));
                     listContentY_ += 36.0f;
                 }
@@ -5741,7 +5744,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_custom_text_color(ink)
                     .with_font_size(theme::type::CAPTION)
                     .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
+                    // The coverage note exists to admit what wasn't read;
+                    // ellipsizing it to "...conversations - othe..." threw
+                    // away exactly that admission (differential step 05).
+                    .with_text_overflow(TextOverflow::Wrap)
                     .with_roundness(0.0f)
                     .with_debug_name(dbg));
             listContentY_ += 28.0f;

@@ -92,10 +92,11 @@ assert_any_ui main_content x=216 w=140
 assert_ui split_divider x=356 w=8
 assert_ui split_right x=364 w=728
 
-# Close it. The single pane is full width again, and the right pane and
-# ring are gone: one pane has no keyboard ambiguity for a ring to settle.
+# Close it. The single pane is full width again and the right pane is
+# gone. The ring stays: the reference always shows where the keyboard
+# is, split or not (the differential harness's single-pane shots).
 key CMD+BACKSLASH
 wait_frames 20
 assert_ui transcript_scroll x=296 w=796
 expect_no_ui split_right
-expect_no_ui pane_focus_ring
+assert_ui pane_focus_ring x=296 w=796

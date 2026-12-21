@@ -101,12 +101,11 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                                        : static_cast<float>(visible) * kRowH + 8.0f);
         const float noticeH = app->paletteNotice.empty() ? 0.0f : 34.0f;
         const float panelH = noticeH + 52.0f + 1.0f + listH + 1.0f + 38.0f;
-        // Centered over window content excluding the sidebar, clamped
-        // inside the window, top a fifth of the way down.
-        const float contentX = layout != nullptr && layout->sidebarShown
-                                   ? layout->sidebar.x + layout->sidebar.width
-                                   : 0.0f;
-        float x = contentX + (sw - contentX - kPanelW) * 0.5f;
+        // Centered on the WINDOW, like the reference's floating panel.
+        // Centering on the content pane put it ~145pt right of the
+        // reference at 1100 wide, which read as a different surface.
+        (void)layout;
+        float x = (sw - kPanelW) * 0.5f;
         x = std::clamp(x, 8.0f, std::max(8.0f, sw - kPanelW - 8.0f));
         // The top a fifth of the way down, clamped inside the window.
         // The old -18% of the panel had no source and drifted with height.
@@ -114,8 +113,14 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                                    std::max(8.0f, sh - panelH - 8.0f));
         const hanabi::surface::Rect rect{x, y, std::min(kPanelW, sw - 16.0f), panelH};
 
+        // No scrim: the reference palette floats over the visible
+        // workspace. The pre-blended opaque scrim blacked out everything
+        // but the traffic lights, so the app looked like it had vanished.
+        // The backdrop stays as the click-to-dismiss target only.
         auto backdrop = button(ctx, mk(uiRoot, 8300),
                                hanabi::surface::scrim(sw, sh, 10)
+                                   .with_transparent_bg()
+                                   .with_custom_hover_bg(afterhours::colors::transparent())
                                    .with_debug_name("palette_backdrop"));
         if (hanabi::overlay::dismisses(static_cast<bool>(backdrop),
                                        ctx.mouse.pos.x, ctx.mouse.pos.y, rect)) {

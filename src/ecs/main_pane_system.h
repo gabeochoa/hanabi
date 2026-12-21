@@ -3590,8 +3590,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("mini_corners_" + std::to_string(st.pane)));
         }
         if (const model::ShellLeaf* leaf = shellFrame_.leaf_for_pane(app.focusedPane);
-            leaf != nullptr && !leaf->group_selected && Settings::get().get_pane_focus_ring() &&
-            (shellFrame_.leaves.size() > 1 || leaf->mini)) {
+            leaf != nullptr && !leaf->group_selected && Settings::get().get_pane_focus_ring()) {
             const RectangleType card{static_cast<float>(leaf->rect.x), static_cast<float>(leaf->rect.y),
                                      static_cast<float>(leaf->rect.width), static_cast<float>(leaf->rect.height)};
             const float radius = leaf->mini ? theme::radius::kTile : theme::radius::kWindowFrame;
@@ -3603,11 +3602,19 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(8)
-                    .with_on_draw_fg([card, radius,
+                    .with_on_draw_fg([card, radius, outerStrip, miniStrip,
+                                      mini = leaf->mini,
                                       strength = hanabi::pane_ring_strength_ratio(
                                           Settings::get().get_pane_ring_strength())](
                                          RectangleType) {
-                        shell::draw_focus_ring(card, radius, strength);
+                        // The ring frames the pane BODY, below the tab
+                        // strip, and it draws for a single pane too: the
+                        // reference always shows where the keyboard is.
+                        const float strip = mini ? miniStrip : outerStrip;
+                        shell::draw_focus_ring(
+                            RectangleType{card.x, card.y + strip, card.width,
+                                          std::max(0.0f, card.height - strip)},
+                            radius, strength);
                     })
                     .with_debug_name("pane_focus_ring"));
         }

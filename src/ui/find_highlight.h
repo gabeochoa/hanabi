@@ -219,11 +219,19 @@ inline void paint_bands(RectangleType rect, const std::string& text,
                 rect.x + kTextMarginX + measure(lines[i].substr(0, a));
             const float w = measure(lines[i].substr(a, b - a));
             if (w <= 0.0f) continue;
+            // A one-line ellipsized label (a search snippet) shows only
+            // its first wrapped line; bands for the rest floated below it
+            // as blank pills. Nothing outside the rect was ever drawn as
+            // text, so nothing outside it gets a band or a tally.
+            const float bandY = line_y(rect, lineH, lines.size(), i, lead);
+            if (bandY + lineH > rect.y + rect.height + kVPad ||
+                x0 >= rect.x + rect.width)
+                continue;
             if (!counted) {
                 ++tally;
                 counted = true;
             }
-            const float by = line_y(rect, lineH, lines.size(), i, lead) + kVPad;
+            const float by = bandY + kVPad;
             if (on_window(by, lineH))
                 afterhours::draw_rectangle_rounded(
                     RectangleType{x0, by, w, lineH - kVPad * 2.0f}, 0.25f, 6,
