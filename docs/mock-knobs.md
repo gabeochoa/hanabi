@@ -20,7 +20,9 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_ASK_VANISH_AFTER` | `src/api/mock_client.h:706` | 1 |  |
 | `HANABI_BIG_EDITS` | `src/api/mock_client.h:3414` | 1 |  |
 | `HANABI_BIG_EVENTS` | `src/api/mock_client.h:3414` | 2 |  |
+| `HANABI_BIG_METADATA` | `src/api/mock_client.h:3431` | 1 |  |
 | `HANABI_BIG_TABLE_DEMO` | `src/api/mock_client.h:3412` | 1 |  |
+| `HANABI_BIG_TALL_TURN` | `src/api/mock_client.h:3430` | 1 |  |
 | `HANABI_BIG_TRANSCRIPT` | `src/api/mock_client.h:3413` | 22 |  |
 | `HANABI_BIG_TURNS` | `src/api/mock_client.h:3413` | 2 |  |
 | `HANABI_BRAKES_DEMO` | `src/api/mock_client.h:3416` | 8 |  |

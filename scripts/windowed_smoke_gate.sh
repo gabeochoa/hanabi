@@ -3,7 +3,8 @@
 # with lava moving, zooms and unzooms on a double-click, folds the sidebar,
 # takes a live corner drag, receives files dragged in from another process,
 # moves tabs around splits and a Multiplex with the cursor itself, and
-# scrolls up through a very tall turn in a split to the top,
+# scrolls up through a very tall turn in a split to the top, and
+# scrolls six cells of distinct metadata through two folds,
 # without an assertion and with drawables actually reaching the screen.
 #
 #   zig build windowed-smoke-gate      # builds the harness, then runs this
@@ -43,8 +44,17 @@
 # local monitor, the anchor, the phase, the snapshot read back from the
 # presented drawable and the portal in the pixels are all the shipped ones.
 #
-# The work is the windowed_smoke, windowed_*_drag*, windowed_scroll* and
-# windowed_pinch*
+# The metadata Multiplex joined it after a real window exhausted Sokol's
+# image pool on label-sized halos (afterhours_gaps.md #672), with a layout
+# warning per sidebar child per fold beside it. Neither failure needs a
+# swapchain in principle, but both need the real cadence, the real window
+# size and a fixture whose labels don't cluster -- and the assertion that
+# matters is about the log, which only this file can read. So the gate now
+# fails on any pool exhaustion or failed sg_make_* in any of its windows,
+# and on any sidebar or clipped-mini-tab layout warning.
+#
+# The work is the windowed_smoke, windowed_*_drag*, windowed_scroll*,
+# windowed_pinch* and windowed_metadata*
 # scripts, run through
 # the ordinary runner under the `all` policy. They live with the other
 # native scripts and the default headless policy skips them there. Going
@@ -74,6 +84,7 @@ cd "$ROOT"
 SCRIPT="windowed_smoke_lava_zooms_folds_and_resizes"
 SCROLL="windowed_scroll_up_through_a_tall_turn_keeps_the_window"
 PINCH="windowed_pinch_zooms_through_appkit"
+POOL="windowed_metadata_multiplex_scrolls_and_folds"
 DRAGS=(
     windowed_file_drag_from_another_process_sends
     windowed_tab_drags_reorder_join_and_split
@@ -83,7 +94,7 @@ if [ ! -x output/hanabi_uitest.exe ]; then
     echo "windowed_smoke_gate: output/hanabi_uitest.exe not found — run 'zig build windowed-smoke-gate'." >&2
     exit 2
 fi
-for script in "$SCRIPT" "$SCROLL" "$PINCH" "${DRAGS[@]}"; do
+for script in "$SCRIPT" "$SCROLL" "$PINCH" "$POOL" "${DRAGS[@]}"; do
     if [ ! -f "tests/ui/$script.e2e" ]; then
         echo "windowed_smoke_gate: tests/ui/$script.e2e is missing." >&2
         exit 2
@@ -96,7 +107,7 @@ done
 WORK="$(mktemp -d /tmp/hanabi-windowed-smoke.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tests" "$WORK/logs"
-for script in "$SCRIPT" "$SCROLL" "$PINCH" "${DRAGS[@]}"; do cp "tests/ui/$script.e2e" "$WORK/tests/"; done
+for script in "$SCRIPT" "$SCROLL" "$PINCH" "$POOL" "${DRAGS[@]}"; do cp "tests/ui/$script.e2e" "$WORK/tests/"; done
 
 echo "=== windowed smoke: lava, three zooms, a fold, a corner drag, real drags, a tall scroll ==="
 HANABI_UI_POLICY=all HANABI_UI_TESTS="$WORK/tests" \
@@ -189,9 +200,40 @@ else
         echo "  FAIL assertion in $PINCH"; fail=1
     fi
 fi
+# The pools, across every window this gate opened. IMAGE_POOL_EXHAUSTED and
+# a failed sg_make_image are the pair the real run reported; views and
+# samplers ride along because which pool says it first is an accident of
+# what else the process holds -- the reproduction exhausted views, the
+# window exhausted images, and they're the same defect (#672).
+pool_hits=0
+layout_hits=0
+for script in "$SCRIPT" "$SCROLL" "$PINCH" "$POOL" "${DRAGS[@]}"; do
+    log="$WORK/logs/hanabi_uitest_$script.log"
+    [ -f "$log" ] || { echo "  FAIL no log for $script: that window never ran"; fail=1; continue; }
+    hits=$(grep -ciE 'IMAGE_POOL_EXHAUSTED|VIEW_POOL_EXHAUSTED|SAMPLER_POOL_EXHAUSTED|pool exhausted|sg_make_(image|view|sampler) failed' "$log" || true)
+    pool_hits=$((pool_hits + hits))
+    if [ "$hits" -ne 0 ]; then
+        echo "  FAIL $hits Sokol pool failure(s) in $script:"
+        grep -iE 'IMAGE_POOL_EXHAUSTED|VIEW_POOL_EXHAUSTED|SAMPLER_POOL_EXHAUSTED|pool exhausted|sg_make_(image|view|sampler) failed' "$log" | head -8 | sed 's/^/        /'
+        fail=1
+    fi
+    # The fold and the clipped mini tab, by the widgets that warned. This
+    # deliberately doesn't claim the whole log is warning-free: a 175pt
+    # cell still has pane-header arithmetic of its own, and folding that
+    # into this gate would only teach somebody to widen the fixture.
+    warns=$(grep -cE "\[WARN\].*('sb_|'rail_|smart_item|'sv_(icon|label|count)'|folder_(name|head_)|'chat_row'|'row_(title|age)'|mini_tab_[^']*' has [0-9]+px of padding|in parent 'sidebar')" "$log" || true)
+    layout_hits=$((layout_hits + warns))
+    if [ "$warns" -ne 0 ]; then
+        echo "  FAIL $warns sidebar or mini-tab layout warning(s) in $script:"
+        grep -E "\[WARN\].*('sb_|'rail_|smart_item|'sv_(icon|label|count)'|folder_(name|head_)|'chat_row'|'row_(title|age)'|mini_tab_[^']*' has [0-9]+px of padding|in parent 'sidebar')" "$log" | head -8 | sed 's/^/        /'
+        fail=1
+    fi
+done
+echo "  sokol pools    $pool_hits exhaustions or failed sg_make_* across scrolling and folds"
+echo "  fold warnings  $layout_hits sidebar or clipped-mini-tab layout warnings"
 if [ "$RC" -ne 0 ]; then
     echo "  FAIL runner exited $RC"
-    for script in "$SCRIPT" "$SCROLL" "$PINCH" "${DRAGS[@]}"; do
+    for script in "$SCRIPT" "$SCROLL" "$PINCH" "$POOL" "${DRAGS[@]}"; do
         echo "        --- $script"
         tail -12 "$WORK/logs/hanabi_uitest_$script.log" 2>/dev/null | sed 's/^/        /'
     done
