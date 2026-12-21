@@ -1,0 +1,30 @@
+# A thread with its own theme wears five points of diagonals inside its
+# tab, and the selected tab still merges into the pane below it.
+#
+# Both halves were broken in the same capture. The stripe was thick lines,
+# so its caps stood above the tab, ran two points below the band and crossed
+# the rounded corners; the focus ring then cut straight across the seam, so
+# the one tab that should read as part of the pane was the one a bright line
+# separated from it. No widget rect was wrong, which is why this reads the
+# presented frame instead (src/ecs/tab_stripe_commands.h).
+#
+# The middle tab is the selected one on purpose: it has a foot and a ring
+# run on both sides, where a flush first tab has neither on its leading
+# edge. The backdrop is off because the command reads luminance, and a
+# shader behind the strip would make every threshold a coin flip.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t1"],"active_tab":"t6","theme":"dark","background":"off","visual_migration":1,"session_theme":{"t2":"gerudo","t6":"navi","t1":"hyrule"}}
+
+require_thread t6
+assert_ui tab_active hidden=false
+assert_ui pane_focus_ring hidden=false
+wait_frames 6
+expect_tab_stripe_join
+
+# Selecting a neighbour moves the join with the selection rather than
+# leaving last frame's opening in the ring. t1 is themed too, so the same
+# command can ask the same question of the tab that took over.
+click_ui tab_t1
+wait_frames 30
+assert_ui tab_active hidden=false
+expect_tab_stripe_join

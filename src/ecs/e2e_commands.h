@@ -6833,6 +6833,7 @@ struct HandleExpectLiveInputTextCommand
 };
 
 #include "caret_probe_commands.h"
+#include "tab_stripe_commands.h"
 #include "pane_zoom_commands.h"
 #include "tab_fuzz_commands.h"
 #include "soak_commands.h"
@@ -6843,6 +6844,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandlePerfWindowCommand>());
     sm.register_update_system(std::make_unique<HandleWatchInkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectInkTextCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectTabStripeJoinCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLatencyCommand>());
     sm.register_update_system(std::make_unique<HandleRequireThreadCommand>());
     sm.register_update_system(
