@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # scripts/windowed_smoke_gate.sh — the real window runs for several seconds
 # with lava moving, zooms and unzooms on a double-click, folds the sidebar,
-# and takes a live corner drag, without an assertion and with drawables
-# actually reaching the screen the whole time.
+# takes a live corner drag, receives files dragged in from another process,
+# and moves tabs around splits and a Multiplex with the cursor itself,
+# without an assertion and with drawables actually reaching the screen.
 #
 #   zig build windowed-smoke-gate      # builds the harness, then runs this
 #   scripts/windowed_smoke_gate.sh     # the same, once output/ is built
@@ -16,14 +17,27 @@
 # This gate does the ordinary things a person does to a window, in one run,
 # so the next defect that only a real window can reach has somewhere to land.
 #
-# The work is tests/ui/windowed_smoke_lava_zooms_folds_and_resizes.e2e, run
-# alone through the ordinary runner under the `all` policy. It lives with the
-# other native scripts and the default headless policy skips it there. Going
+# Drag and drop joined it for the same reason. A bridge test handed a
+# pasteboard to the view classes and called the destination itself, injected
+# tab drags held each press at its own point for a whole frame, and the
+# fuzzer only ever dragged outer tabs onto Multiplex cells -- all green,
+# while a reader's file drops did nothing, a tab drag begun during a slow
+# frame snapped back, and a cell's tab couldn't be moved at all. Those
+# scripts run at the real frame cadence, because the cadence the harness
+# lends a script is itself one of the things that hid them.
+#
+# The work is the windowed_smoke and windowed_*_drag* scripts, run through
+# the ordinary runner under the `all` policy. They live with the other
+# native scripts and the default headless policy skips them there. Going
 # through the runner is the point: an isolated HOME, the offline mock, the
 # supervisor, and a manifest record all come for free, and this file adds only
-# what a script can't say about itself -- that the log carries no assertion,
-# that every resize the script asked for really moved the window, and that
-# the presented summary exists at all.
+# what a script can't say about itself -- that the logs carry no assertion,
+# that every resize the script asked for really moved the window, that the
+# presented summary exists, and that AppKit really delivered the file drags.
+#
+# The cursor is one machine-wide resource, so the gate holds a lock on it.
+# Two checkouts dragging at once isn't a flake to retry through: each one's
+# press lands wherever the other left the pointer.
 #
 # It opens a window and brings it forward. Counts are floors set far under
 # what a loaded box delivers (100 presented drawables and 30 backdrop installs
@@ -32,17 +46,27 @@
 # stay enabled in the app build -- there's no NDEBUG -- which is what makes
 # "zero assertions" a measurement rather than a hope.
 set -uo pipefail
+if [ "${HANABI_CURSOR_LOCKED:-}" != 1 ] && command -v lockf >/dev/null; then
+    HANABI_CURSOR_LOCKED=1 exec lockf -k -t 900 /tmp/hanabi-cursor.lock bash "$0" "$@"
+fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 SCRIPT="windowed_smoke_lava_zooms_folds_and_resizes"
+DRAGS=(
+    windowed_file_drag_from_another_process_sends
+    windowed_tab_drags_reorder_join_and_split
+    windowed_multiplex_tab_drags_both_ways
+)
 if [ ! -x output/hanabi_uitest.exe ]; then
     echo "windowed_smoke_gate: output/hanabi_uitest.exe not found — run 'zig build windowed-smoke-gate'." >&2
     exit 2
 fi
-if [ ! -f "tests/ui/$SCRIPT.e2e" ]; then
-    echo "windowed_smoke_gate: tests/ui/$SCRIPT.e2e is missing." >&2
-    exit 2
-fi
+for script in "$SCRIPT" "${DRAGS[@]}"; do
+    if [ ! -f "tests/ui/$script.e2e" ]; then
+        echo "windowed_smoke_gate: tests/ui/$script.e2e is missing." >&2
+        exit 2
+    fi
+done
 
 # A private directory for the one script, its log and its manifest: sibling
 # checkouts run gates on this box at the same time, and the runner's default
@@ -50,12 +74,12 @@ fi
 WORK="$(mktemp -d /tmp/hanabi-windowed-smoke.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/tests" "$WORK/logs"
-cp "tests/ui/$SCRIPT.e2e" "$WORK/tests/"
+for script in "$SCRIPT" "${DRAGS[@]}"; do cp "tests/ui/$script.e2e" "$WORK/tests/"; done
 
-echo "=== windowed smoke: lava, three zooms, a fold, a corner drag ==="
+echo "=== windowed smoke: lava, three zooms, a fold, a corner drag, real drags ==="
 HANABI_UI_POLICY=all HANABI_UI_TESTS="$WORK/tests" \
     HANABI_UI_LOG_DIR="$WORK/logs" HANABI_UI_MANIFEST="$WORK/manifest.jsonl" \
-    HANABI_UI_TIMEOUT="${HANABI_WINDOWED_SMOKE_TIMEOUT:-120}" \
+    HANABI_UI_TIMEOUT="${HANABI_WINDOWED_SMOKE_TIMEOUT:-300}" \
     bash scripts/run_ui_tests.sh > "$WORK/run.log" 2>&1
 RC=$?
 sed 's/^/  /' "$WORK/run.log"
@@ -83,9 +107,38 @@ echo "  resizes        $moves of 8 moved the window"
 [ "$moves" -eq 8 ] || { echo "  FAIL expected 8 real resizes, saw $moves"; fail=1; }
 summary=$(grep -m1 '^\[windowed-smoke\] SUMMARY' "$LOG" || true)
 [ -n "$summary" ] || { echo "  FAIL no SUMMARY: presented drawables weren't measured"; fail=1; }
+# Each drag script's own evidence, and the counts a script can't assert
+# about itself. A file drag AppKit ended with operation=0 never reached the
+# destination, whatever the composer happened to show afterwards.
+for script in "${DRAGS[@]}"; do
+    drag_log="$WORK/logs/hanabi_uitest_$script.log"
+    if [ ! -f "$drag_log" ]; then
+        echo "  FAIL no log for $script: that window never ran"
+        fail=1
+        continue
+    fi
+    grep -E '^\[native-drag\] (destination|file drag|press|release)' "$drag_log" |
+        sed 's/^/  /' || true
+    if grep -qiE 'assertion failed|sg_begin_pass|cur_pass' "$drag_log"; then
+        echo "  FAIL assertion in $script"
+        fail=1
+    fi
+done
+file_log="$WORK/logs/hanabi_uitest_${DRAGS[0]}.log"
+drops=$(grep -cE '^\[native-drag\] file drag to .*operation=1 ' "$file_log" 2>/dev/null || true)
+performed=$(grep -c '\[drag\] perform ' "$file_log" 2>/dev/null || true)
+echo "  file drags     $drops of 2 ended in copy, $performed performDragOperation"
+[ "$drops" -eq 2 ] && [ "$performed" -ge 2 ] || {
+    echo "  FAIL AppKit didn't deliver both file drags to the content view"; fail=1; }
+grep -q 'content=_sapp_macos_view' "$file_log" &&
+    grep -q 'window_registered= ' "$file_log" || {
+    echo "  FAIL the destination wasn't sokol's view with its window unregistered"; fail=1; }
 if [ "$RC" -ne 0 ]; then
     echo "  FAIL runner exited $RC"
-    tail -20 "$LOG" | sed 's/^/        /'
+    for script in "$SCRIPT" "${DRAGS[@]}"; do
+        echo "        --- $script"
+        tail -12 "$WORK/logs/hanabi_uitest_$script.log" 2>/dev/null | sed 's/^/        /'
+    done
     fail=1
 fi
 [ "$fail" -eq 0 ] && echo "windowed smoke gate: PASS"

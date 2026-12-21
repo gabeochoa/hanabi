@@ -193,11 +193,25 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                 const LayoutComponent& layout,
                                 const std::vector<StripRun>& runs) const {
         (void)runs;
-        if (!strip.dragging) return {};
-        const auto dragged = EntityHelper::getEntityForID(strip.dragCandidate);
-        if (!dragged.valid() || !dragged->has<Tab>()) return {};
-        const std::string id = dragged->get<Tab>().sessionId;
+        if (!strip.dragging || strip.dragTabId.empty()) return {};
+        const std::string& id = strip.dragTabId;
         const model::LayoutPlace place = model::layout_place_of(app.layoutDocument, id);
+        if (!place.found) return {};
+        // A group can't land inside itself. The document refuses that move,
+        // but a preview that promised it first reads as a drag that snapped
+        // back for no reason, so its own cells aren't targets at all.
+        std::vector<std::string> excluded;
+        if (const auto* window = app.layoutDocument.live_window())
+            if (const model::LayoutNode* node = model::layout_find(window->root, place.node)) {
+                const std::function<void(const model::LayoutNode&)> walk =
+                    [&](const model::LayoutNode& at) {
+                        for (const model::LayoutNode& child : at.children) {
+                            excluded.push_back(child.id);
+                            walk(child);
+                        }
+                    };
+                walk(*node);
+            }
         std::vector<model::LayoutStripFrame> strips;
         std::vector<model::LayoutPanelFrame> panels;
         for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
@@ -205,15 +219,33 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             model::LayoutStripFrame sf;
             sf.tabs = leaf.tabs;
             sf.rect = {leaf.rect.x, leaf.rect.y, leaf.rect.width, sh};
-            // Headers at uniform slots are enough for the gap index; the
-            // drawn strip owns the exact widths.
             if (const auto* window = app.layoutDocument.live_window())
                 if (const model::LayoutNode* node = model::layout_find(window->root, leaf.tabs)) {
-                    const double w = node->children.empty() ? 0.0
-                        : std::min(212.0, leaf.rect.width / static_cast<double>(node->children.size()));
-                    for (std::size_t i = 0; i < node->children.size(); ++i)
-                        sf.headers.push_back({node->children[i].id,
-                                              {leaf.rect.x + 9.0 + i * (w + 6.0), leaf.rect.y, w, sh}});
+                    if (leaf.mini) {
+                        // The mini rail's own widths and scroll, because a
+                        // gap index read off uniform slots lands a tab one
+                        // place from where the reader let go of it.
+                        namespace mini = theme::geometry::tabs::mini;
+                        const auto scrolled = miniScroll_.find(leaf.tabs);
+                        double x = leaf.rect.x + 9.0 -
+                                   (scrolled == miniScroll_.end() ? 0.0 : scrolled->second.x);
+                        for (const model::LayoutNode& child : node->children) {
+                            const double w = model::layout_tab_id(child) == leaf.selected
+                                                 ? mini::kSelectedWidth
+                                                 : mini::kUnselectedWidth;
+                            sf.headers.push_back({child.id, {x, leaf.rect.y, w, sh}});
+                            x += w + mini::kSpacing;
+                        }
+                    } else {
+                        // Headers at uniform slots are enough for an outer
+                        // strip's gap index; the drawn strip owns the exact
+                        // widths, and its own reorder reads those below.
+                        const double w = node->children.empty() ? 0.0
+                            : std::min(212.0, leaf.rect.width / static_cast<double>(node->children.size()));
+                        for (std::size_t i = 0; i < node->children.size(); ++i)
+                            sf.headers.push_back({node->children[i].id,
+                                                  {leaf.rect.x + 9.0 + i * (w + 6.0), leaf.rect.y, w, sh}});
+                    }
                 }
             strips.push_back(std::move(sf));
             model::LayoutPanelFrame pf;
@@ -223,7 +255,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             panels.push_back(std::move(pf));
         }
         return model::layout_resolve_drop(strip.dragCurX, strip.dragCurY, strips, panels,
-                                          place.node);
+                                          place.node, excluded);
     }
 
     static std::vector<afterhours::EntityID> focused_run(const TabStripComponent& strip,
@@ -239,6 +271,17 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static constexpr float kSplitDropMargin = 24.0f;
+
+    // Has this gesture travelled far enough to be a drag? Asked on the way
+    // out as well as while it's held, because a press and a release can
+    // present on consecutive frames with no held frame between them --
+    // a fast drag during a slow frame -- and a release that only read the
+    // latched flag called that gesture a click and put the tab back.
+    static bool drag_travelled(const TabStripComponent& strip) {
+        return std::fabs(strip.dragCurX - strip.dragStartX) >
+                   TabStripComponent::DRAG_THRESHOLD_PX ||
+               std::fabs(strip.dragCurY - strip.dragStartY) > kSplitDropMargin;
+    }
 
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
         hanabi::prof::Scope _sys("system.tab_bar");
@@ -790,25 +833,29 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         RectangleType{hitX, tabY, hitR - hitX, tabH});
                     if (inside && !over_close(px, w, tab_is_pinned(ids[i]))) {
                         strip.dragCandidate = ids[i];
+                        strip.dragMini = false;
+                        if (auto o = EntityHelper::getEntityForID(ids[i]);
+                            o.valid() && o->has<Tab>())
+                            strip.dragTabId = o->get<Tab>().sessionId;
                         strip.dragFromIndex = run.start + i;
                         strip.dragStartX = ctx.mouse.pos.x;
                         strip.dragCurX = ctx.mouse.pos.x;
                         strip.dragStartY = ctx.mouse.pos.y;
                         strip.dragCurY = ctx.mouse.pos.y;
                         strip.dragging = false;
+                        if (std::getenv("HANABI_DRAG_LOG"))
+                            std::fprintf(stderr, "[drag] tab candidate run=%zu i=%zu at %.0f,%.0f\n",
+                                         runIndex, i, ctx.mouse.pos.x, ctx.mouse.pos.y);
                         break;
                     }
                 }
             } else if (ctx.mouse.left_down && strip.has_drag_candidate()) {
                 strip.dragCurX = ctx.mouse.pos.x;
                 strip.dragCurY = ctx.mouse.pos.y;
-                if (std::fabs(strip.dragCurX - strip.dragStartX) >
-                        TabStripComponent::DRAG_THRESHOLD_PX ||
-                    // Vertically only once the pointer has really left the
-                    // strip, so a click that wobbles a few points still clicks.
-                    std::fabs(strip.dragCurY - strip.dragStartY) > kSplitDropMargin)
-                    strip.dragging = true;
-            } else if (ctx.mouse.just_released && strip.has_drag_candidate() &&
+                // Vertically only once the pointer has really left the
+                // strip, so a click that wobbles a few points still clicks.
+                if (drag_travelled(strip)) strip.dragging = true;
+            } else if (ctx.mouse.just_released && strip.has_drag_candidate() && !strip.dragMini &&
                        (index_of(strip.dragCandidate) < nTabs ||
                         (runIndex == 0 &&
                          std::find(strip.tabOrder.begin(), strip.tabOrder.end(), strip.dragCandidate) ==
@@ -824,6 +871,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                                                   : std::string();
                 strip.dragCurX = ctx.mouse.pos.x;
                 strip.dragCurY = ctx.mouse.pos.y;
+                if (drag_travelled(strip)) strip.dragging = true;
                 const model::LayoutDrop drop =
                     app.view == SmartView::Chat ? held_drop(app, strip, layout, runs)
                                                 : model::LayoutDrop{};
@@ -864,6 +912,11 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         wasClick = true;
                     } else {
                         model::reorder_tab(strip, run.start + from, run.start + to);
+                        // The document takes the new order now. Leaving it
+                        // in tabOrder alone meant the next materialisation
+                        // that didn't sync first -- a thread opened in a
+                        // cell, a repair -- quietly put the tab back.
+                        model::sync_layout_from_ui(strip, app);
                         ctx.mouse.just_pressed = false;
                     }
                 } else if (strip.dragging && from < nTabs && nTabs == 1) {
@@ -901,6 +954,11 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         } else switch_to_tab(app, o.asE());
                     }
                 }
+                if (std::getenv("HANABI_DRAG_LOG"))
+                    std::fprintf(stderr,
+                                 "[drag] tab release id=%s dragging=%d at %.0f,%.0f drop=%d own=%d click=%d\n",
+                                 draggedId.c_str(), (int)strip.dragging, ctx.mouse.pos.x,
+                                 ctx.mouse.pos.y, (int)drop.kind, (int)ownStrip, (int)wasClick);
                 strip.clear_drag();
             }
             // The drop preview: exactly the half a quarter would take, the
@@ -1569,6 +1627,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
 
+        resolve_mini_drag(ctx, strip, app, layout, runs);
         render_mini_strips(ctx, uiRoot, strip, app);
 
         // ---- Right-click context menu (render + act) ----------------------
@@ -1583,6 +1642,55 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             } else {
                 render_tab_menu(ctx, uiRoot, strip, app, menuOpt.asE());
             }
+        }
+    }
+
+
+    // A mini tab's release. The document's resolver decides where it lands,
+    // the same one an outer tab uses, so a cell's tab can reorder in its own
+    // rail, join another cell, split a pane or come back out to an outer
+    // strip. None of that existed before: mini tabs were press buttons with
+    // no candidate, and the fuzzer only ever dragged outer tabs onto them,
+    // so the missing half never showed up as a failure.
+    void resolve_mini_drag(UIContext<InputAction>& ctx, TabStripComponent& strip,
+                           AppComponent& app, const LayoutComponent& layout,
+                           const std::vector<StripRun>& runs) {
+        if (!strip.dragMini || !ctx.mouse.just_released) return;
+        strip.dragCurX = ctx.mouse.pos.x;
+        strip.dragCurY = ctx.mouse.pos.y;
+        if (drag_travelled(strip)) strip.dragging = true;
+        const std::string id = strip.dragTabId;
+        const int pane = strip.dragSourcePane;
+        const bool wasShown = strip.dragWasShown;
+        const model::LayoutDrop drop =
+            strip.dragging && app.view == SmartView::Chat
+                ? held_drop(app, strip, layout, runs)
+                : model::LayoutDrop{};
+        if (std::getenv("HANABI_DRAG_LOG"))
+            std::fprintf(stderr, "[drag] mini release id=%s dragging=%d at %.0f,%.0f drop=%d\n",
+                         id.c_str(), (int)strip.dragging, ctx.mouse.pos.x, ctx.mouse.pos.y,
+                         (int)drop.kind);
+        const bool wasDragging = strip.dragging;
+        strip.clear_drag();
+        if (drop.valid()) {
+            model::sync_layout_from_ui(strip, app);
+            if (model::layout_apply_drop(app.layoutDocument, id, drop)) {
+                model::materialize_layout(strip, app);
+                app.view = SmartView::Chat;
+                shellFrame_ = build_frame(app, layout);
+            }
+            ctx.mouse.just_pressed = false;
+            return;
+        }
+        if (wasDragging || pane < 0 || id.empty()) return;
+        // A click chooses the tab, on release, the way an outer one does.
+        app.focusedPane = pane;
+        if (!wasShown) {
+            model::sync_layout_from_ui(strip, app);
+            model::layout_select(app.layoutDocument, id);
+            model::materialize_layout(strip, app);
+            app.focusedPane = pane;
+            shellFrame_ = build_frame(app, layout);
         }
     }
 
@@ -1688,12 +1796,39 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                             .with_roundness(0.0f).with_render_layer(6)
                             .with_debug_name("mini_tab_separator"));
                 }
+                // A press records a candidate; the release decides whether
+                // it was a click or a drag. The close mark keeps its own
+                // press, and an empty cell has nothing to drag.
+                const bool overClose =
+                    (shown || hovered) && drawW > 40.0f &&
+                    afterhours::ui::is_mouse_inside(
+                        ctx.mouse.pos, RectangleType{tx + tw - 20.0f,
+                                                     y + (h - 14.0f) * 0.5f, 14.0f, 14.0f});
+                if (ctx.mouse.just_pressed && !strip.has_drag_candidate() && hovered &&
+                    !overClose && !model::is_empty_cell(id)) {
+                    strip.dragMini = true;
+                    strip.dragTabId = id;
+                    strip.dragSourcePane = leaf.pane;
+                    strip.dragWasShown = shown;
+                    strip.dragStartX = strip.dragCurX = ctx.mouse.pos.x;
+                    strip.dragStartY = strip.dragCurY = ctx.mouse.pos.y;
+                    strip.dragging = false;
+                    if (std::getenv("HANABI_DRAG_LOG"))
+                        std::fprintf(stderr, "[drag] mini candidate %s pane=%d at %.0f,%.0f\n",
+                                     id.c_str(), leaf.pane, ctx.mouse.pos.x, ctx.mouse.pos.y);
+                }
+                const bool isDragged =
+                    strip.dragMini && strip.dragging && strip.dragTabId == id;
+                const float drawX =
+                    tx + (isDragged ? strip.dragCurX - strip.dragStartX : 0.0f);
+                const float drawY =
+                    y + (isDragged ? strip.dragCurY - strip.dragStartY : 0.0f);
                 const std::string title = model::tab_label_for(app, id);
                 auto btn = button(ctx, mk(uiRoot, 32000 + leaf.pane * 100 + static_cast<int>(i)),
                     ComponentConfig{}
                         .with_label(" ")
                         .with_size(ComponentSize{pixels(tw), pixels(h)})
-                        .with_absolute_position().with_translate(tx, y)
+                        .with_absolute_position().with_translate(drawX, drawY)
                         .with_custom_background(bg)
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
@@ -1702,7 +1837,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_click_activation(ClickActivationMode::Press)
                         .with_corner_radius(flush ? theme::radius::kTile : 8.0f)
                         .with_rounded_corners(tab_colors::tab_corners_top_round_bottom_square())
-                        .with_render_layer(6)
+                        .with_render_layer(isDragged ? 9 : 6)
                         .with_on_draw_fg([shown, bg, flush, stripeInk = stripe_ink(id)](RectangleType box) {
                             if (stripeInk) draw_theme_stripe(box, *stripeInk);
                             if (!shown) return;
@@ -1741,7 +1876,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_roundness(0.0f).with_render_layer(6)
                         .with_debug_name("mini_tab_label"));
-                if (btn) {
+                if (btn && !(strip.dragMini && strip.dragTabId == id)) {
+                    // No candidate means this press didn't come from the
+                    // pointer -- an accessibility action or the keyboard --
+                    // and those choose the tab at once, as they always did.
                     app.focusedPane = leaf.pane;
                     if (!shown) {
                         model::sync_layout_from_ui(strip, app);
@@ -1751,7 +1889,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     }
                     return;
                 }
-                if ((shown || hovered) && drawW > 40.0f) {
+                if (!isDragged && (shown || hovered) && drawW > 40.0f) {
                     auto close = button(ctx, mk(uiRoot, 33000 + leaf.pane * 100 + static_cast<int>(i)),
                         ComponentConfig{}
                             .with_label(" ")
@@ -1765,6 +1903,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                                 "close", "\xc3\x97", tab_colors::close_ink(), 8.0f))
                             .with_debug_name("mini_tab_close_" + id));
                     if (close) {
+                        strip.clear_drag();
                         model::sync_layout_from_ui(strip, app);
                         if (model::layout_close(app.layoutDocument, id))
                             model::materialize_layout(strip, app);

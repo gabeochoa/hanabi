@@ -135,4 +135,47 @@ int hanabi_native_tab_host_is_key(void);
 // every poll reading false.
 void hanabi_native_mods_down(unsigned mods);
 void hanabi_native_mods_up(unsigned mods);
+
+// The pointer itself, through CGEvent at the HID tap.
+//
+// The NSApp queue above cannot make a drag: AppKit's drag manager follows the
+// window server's cursor, not events an application posted to itself, so a
+// file drag begun from a posted mouse-down sat where the person's cursor
+// happened to be (measured). A tab drag posted the same way also skips the
+// window server's choice of window and anything AppKit does before the view
+// sees the press. These events take a real mouse's route instead. That means
+// the cursor really moves, and posting needs the Accessibility grant the
+// windowed smoke machine has; hanabi_native_cg_can_post says so plainly
+// rather than letting a script drag nothing and blame the app. Coordinates
+// are the same content points as the rest of the bridge. Phase: 0 moved,
+// 1 left down, 2 left dragged, 3 left up. The first CG event remembers
+// where the cursor was, and restore puts it back.
+int hanabi_native_cg_can_post(void);
+// Keep the window where the cursor can reach it. A shared box has other
+// lanes' windows coming forward, and a real drag onto a covered window
+// lands on whoever covered it; the reader's window is visible when they
+// drag, so the script's is too. The drag source floats above this level.
+void hanabi_native_raise_window(void);
+void hanabi_native_cg_mouse(int phase, float content_x, float content_y);
+void hanabi_native_cg_restore_cursor(void);
+
+// A file drag from another process, the way the reference receives one from
+// the file manager: this binary re-exec'd as a tiny drag source (only the
+// scripted-UI build answers that argument), a small window of its own in
+// front, and an NSDraggingSession carrying real file URLs once the CGEvent
+// press lands on it. AppKit builds the NSDraggingInfo, resolves the
+// destination, and reports the operation the destination chose; nothing here
+// knows hanabi's queue exists. Paths ride newline-separated.
+int hanabi_native_file_source_start(const char* paths, float content_x,
+                                    float content_y);
+int hanabi_native_file_source_ready(void);
+// The source's one-line result ("operation=1 ...") once its session ends,
+// or 0 while it is still dragging.
+int hanabi_native_file_source_finished(char* out, int cap);
+void hanabi_native_file_source_stop(void);
+int hanabi_native_drag_source_main(int argc, char* argv[]);
+// One log line naming the real window, its content view, who is registered
+// for file URLs and who a hit test finds, so a failed drop can be read
+// against the destination that was actually installed.
+void hanabi_native_drop_destination_report(float content_x, float content_y);
 }

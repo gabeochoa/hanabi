@@ -1598,10 +1598,23 @@ bool native_take_open_thread(char* out, int cap) {
 //     however clearly the person had aimed at the other one, and nothing
 //     highlighted while a drag hovered.
 // Accepting the drop and explaining it in the composer fixes the first two
-// where the explanation already lives. tests/unit/test_file_drop_bridge.mm
-// holds the AppKit half; scripted scripts hold what the composer does next.
+// where the explanation already lives.
+//
+// That measurement still wasn't a gate, and the reader kept hitting drops
+// that did nothing. The bridge test hands a pasteboard it built to the view
+// classes and calls the destination methods itself, so it can't see AppKit
+// resolve a destination, a source that writes its files lazily, an inactive
+// window, or a frame loop that has gone quiet. The windowed smoke now drags
+// real files in from another process with the cursor itself, at the real
+// frame cadence, and sends what landed; the bridge test keeps the cases a
+// cursor can't spell as clearly. Hanabi also leaves sokol's dragndrop flag
+// off, which doesn't stop sokol registering its window in init, so install
+// unregisters that window and the content view stays the one destination a
+// drop can find.
 
 #import <MetalKit/MetalKit.h>
+
+#include <dlfcn.h>
 
 // The file types the orchestrator's message route accepts today. Only the
 // hover and the pasteboard paste ask any more -- a drop arrives whatever it
@@ -1645,10 +1658,33 @@ static void set_drop_hover(NativeDropHover hover) {
 }
 
 static NSArray<NSURL*>* hanabi_dragged_files(id<NSDraggingInfo> sender) {
-    NSArray<NSURL*>* urls = [[sender draggingPasteboard]
+    NSPasteboard* board = [sender draggingPasteboard];
+    NSArray<NSURL*>* urls = [board
         readObjectsForClasses:@[ [NSURL class] ]
                       options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
-    return urls != nil ? urls : @[];
+    if ([urls count] > 0) return urls;
+    // Sources differ in what they actually write behind a file-URL type:
+    // some carry the old filenames list, some only the URL string on each
+    // item. Reading one spelling and calling the rest empty is how a drop
+    // AppKit delivered still staged nothing.
+    NSMutableArray<NSURL*>* out = [NSMutableArray array];
+    id names = [board propertyListForType:@"NSFilenamesPboardType"];
+    if ([names isKindOfClass:[NSArray class]])
+        for (id name in names)
+            if ([name isKindOfClass:[NSString class]] && [name length] > 0)
+                [out addObject:[NSURL fileURLWithPath:name]];
+    if ([out count] > 0) return out;
+    for (NSPasteboardItem* item in [board pasteboardItems]) {
+        NSString* text = [item stringForType:NSPasteboardTypeFileURL];
+        NSURL* url = [text length] > 0 ? [NSURL URLWithString:text] : nil;
+        if (url != nil && [url isFileURL]) [out addObject:url];
+    }
+    return out;
+}
+
+static bool hanabi_pasteboard_has_files(NSPasteboard* board) {
+    return [[board types] containsObject:NSPasteboardTypeFileURL] ||
+           [[board types] containsObject:@"NSFilenamesPboardType"];
 }
 
 static bool hanabi_pasteboard_has_image(NSPasteboard* board) {
@@ -1695,13 +1731,30 @@ static std::string hanabi_image_file_from_pasteboard(NSPasteboard* board) {
     return where;
 }
 
+// The canvas takes the first press too. Sokol's view doesn't say so, and
+// AppKit's default is to spend a press on an inactive window on activation
+// alone -- so a reader who came back from another app and went straight for
+// a tab dragged nothing, however carefully they aimed.
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {
+    (void)event;
+    return YES;
+}
+
 // Say yes to anything we can either stage or explain. Answering None is what
 // made an unsupported file look like hanabi didn't take drops at all.
+//
+// The types decide, not the data behind them. This used to read the files
+// out of the pasteboard here and answer None when that read came back empty,
+// which is a promise a lazy or promised source hasn't filled in yet -- and
+// None at entered is final, because AppKit doesn't ask a destination that
+// refused. Registration already narrowed what can arrive; perform is where
+// the data has to be real.
 - (NSDragOperation)hanabiDragOperation:(id<NSDraggingInfo>)sender {
-    NSArray<NSURL*>* urls = hanabi_dragged_files(sender);
-    const bool image = [urls count] == 0 &&
-                       hanabi_pasteboard_has_image([sender draggingPasteboard]);
-    if ([urls count] == 0 && !image) {
+    NSPasteboard* board = [sender draggingPasteboard];
+    const bool files = hanabi_pasteboard_has_files(board);
+    NSArray<NSURL*>* urls = files ? hanabi_dragged_files(sender) : @[];
+    const bool image = !files && hanabi_pasteboard_has_image(board);
+    if (!files && !image) {
         set_drop_hover(NativeDropHover{});
         return NSDragOperationNone;
     }
@@ -1710,8 +1763,11 @@ static std::string hanabi_image_file_from_pasteboard(NSPasteboard* board) {
     hover.active = true;
     hover.x = where.x;
     hover.y = where.y;
-    hover.count = image ? 1 : static_cast<int>([urls count]);
-    hover.supported = image;
+    hover.count = image ? 1
+                  : [urls count] > 0 ? static_cast<int>([urls count])
+                                     : std::max(1, static_cast<int>([[board pasteboardItems] count]));
+    // Unknown until perform reads it, and unknown isn't unsupported.
+    hover.supported = image || [urls count] == 0;
     for (NSURL* u in urls)
         if (hanabi_is_attachment_path([u path])) hover.supported = true;
     set_drop_hover(hover);
@@ -1719,7 +1775,16 @@ static std::string hanabi_image_file_from_pasteboard(NSPasteboard* board) {
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    return [self hanabiDragOperation:sender];
+    const NSDragOperation op = [self hanabiDragOperation:sender];
+    if (getenv("HANABI_DRAG_LOG"))
+        NSLog(@"[drag] entered view=%@ op=%lu loc=%@ types=%@ files=%lu source=%@ mask=%lu",
+              [self className], (unsigned long)op,
+              NSStringFromPoint([sender draggingLocation]),
+              [[sender draggingPasteboard] types],
+              (unsigned long)[hanabi_dragged_files(sender) count],
+              [sender draggingSource],
+              (unsigned long)[sender draggingSourceOperationMask]);
+    return op;
 }
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
@@ -1761,7 +1826,25 @@ static std::string hanabi_image_file_from_pasteboard(NSPasteboard* board) {
             ++taken;
         }
     }
-    if (taken > 0) NSLog(@"native_extras: file drop -> %d file(s)", taken);
+    if (getenv("HANABI_DRAG_LOG"))
+        NSLog(@"[drag] perform view=%@ taken=%d where=%.0f,%.0f", [self className],
+              taken, where.x, where.y);
+    if (taken > 0) {
+        NSLog(@"native_extras: file drop -> %d file(s)", taken);
+        // The drop doesn't wait on the display link. An inactive or partly
+        // covered window can have its frames paused, and intake runs in a
+        // frame, so a file let go over one sat in the queue until something
+        // else happened to draw. One synchronous frame on the next run-loop
+        // turn stages it now; the guard inside refuses a nested one.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            // By lookup, because the native-extras unit test links this
+            // file without sokol: there, no frame exists to drive.
+            using Drive = int (*)(void);
+            if (const Drive drive =
+                    reinterpret_cast<Drive>(dlsym(RTLD_DEFAULT, "metal_drive_one_frame")))
+                drive();
+        });
+    }
     return taken > 0;
 }
 
@@ -1793,8 +1876,8 @@ void native_filedrop_install(void) {
         // collect a drop that missed the content view into a buffer nobody
         // enabled, which is a drop that looked accepted and went nowhere.
         [window unregisterDraggedTypes];
-        NSMutableArray<NSString*>* types =
-            [NSMutableArray arrayWithObject:NSPasteboardTypeFileURL];
+        NSMutableArray<NSString*>* types = [NSMutableArray
+            arrayWithObjects:NSPasteboardTypeFileURL, @"NSFilenamesPboardType", nil];
         for (const hanabi::paste_image::Kind& k : hanabi::paste_image::kPreferred)
             [types addObject:[NSString stringWithUTF8String:std::string(k.uti).c_str()]];
         [types addObject:NSPasteboardTypeTIFF];

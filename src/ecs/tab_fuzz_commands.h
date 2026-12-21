@@ -387,10 +387,14 @@ struct HandleTabFuzzCommand
     }
 
     bool drag(ecs::AppComponent& app) {
+        // Mini tabs drag too. They were only ever targets here, which is
+        // how a Multiplex cell's tab could be impossible to move while
+        // every fuzz seed stayed green.
         const std::vector<Widget> tabs = widgets(
-            {"tab_active", "tab_hanabi:", "tab_t", "tab_r", "tab_bz", "tab_s"},
-            {"tab_close", "tab_split", "tab_status", "tab_separator", "tab_strip",
-             "tab_new", "tab_label", "tab_glyph", "tab_pin"});
+            {"tab_active", "tab_hanabi:", "mini_tab_", "tab_t", "tab_r", "tab_bz", "tab_s"},
+            {"tab_close", "tab_split", "mini_tab_close", "mini_tab_new",
+             "mini_tab_label", "mini_tab_separator", "tab_status", "tab_separator",
+             "tab_strip", "tab_new", "tab_label", "tab_glyph", "tab_pin"});
         if (tabs.empty()) return false;
         const Widget from = tabs[rng_.below(tabs.size())];
         // Where it lands: another tab (a strip gap), a mini tab, a point in

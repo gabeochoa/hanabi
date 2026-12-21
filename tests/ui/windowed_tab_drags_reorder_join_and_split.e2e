@@ -1,0 +1,59 @@
+# Outer tabs dragged with the real cursor, at the real frame cadence: a
+# reorder whose press lands during a slow frame, a join through a pane's
+# middle, a move from one strip to another, and a split off a quarter.
+#
+# Injected drags hold the press at its own point for a whole frame before
+# they move, which is the favour that hid the defect: a press presented
+# after the hand had already travelled was hit-tested where the pointer had
+# got to, so no candidate was recorded and the tab snapped back. The first
+# drag here spells that timing deterministically. Every arm reads the layout
+# document as well as the strips, because a reorder that lived only in the
+# drawn order was one materialisation away from being undone.
+#
+# Two cards at x=216 and x=658, each 434 wide; the right strip's tabs sit
+# around x=761 and x=956.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t1","tab_layout":{"groups":[{"tabs":["t1"],"kept":[],"selected":"t1"},{"tabs":["t2","t3"],"kept":[],"selected":"t2"}],"active":"t1","axis":"horizontal"},"theme":"dark","visual_migration":1}
+# timeout: 90s
+# env: HANABI_E2E_WINDOWED=1 HANABI_E2E_REAL_CADENCE=1 HANABI_DRAG_LOG=1
+require_thread t1
+wait_wall 1
+native_mode on
+native_raise_window
+expect_layout "row(tabs(t1),tabs(t2,t3))"
+
+native_cg_press_and_drag_to 956 38 760 38
+wait_wall 0.4
+native_cg_release
+wait_wall 0.6
+expect_groups "t1|t3,t2"
+expect_layout "row(tabs(t1),tabs(t3,t2))"
+
+# Through the left pane's middle, which joins it.
+native_cg_press_ui tab_t3
+native_cg_drag_to 600 200 10
+native_cg_drag_to 433 400 10
+assert_ui tab_split_drop_zone hidden=false
+native_cg_release
+wait_wall 0.6
+expect_layout "row(tabs(t1,t3),tabs(t2))"
+
+# Onto the other strip, at the gap the pointer names. The join made t3 the
+# active tab, which is the name the strip gives it now.
+native_cg_press_ui tab_active
+native_cg_drag_to 700 120 10
+native_cg_drag_to 900 38 10
+native_cg_release
+wait_wall 0.6
+expect_layout "row(tabs(t1),tabs(t2,t3))"
+
+# And off the right pane's quarter, which gives it a pane of its own. The
+# preview has to be there before the release, not reconstructed after it.
+native_cg_press_ui tab_active
+native_cg_drag_to 1000 200 10
+native_cg_drag_to 1030 400 10
+assert_ui tab_split_drop_zone hidden=false
+native_cg_release
+wait_wall 0.6
+expect_layout "row(tabs(t1),tabs(t2),tabs(t3))"
+native_cg_restore_cursor

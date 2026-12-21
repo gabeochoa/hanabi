@@ -1,0 +1,49 @@
+# A Multiplex cell's tabs drag, in every direction the reference allows:
+# reorder inside the rail, join the neighbouring cell, come back out to an
+# outer pane, and an outer tab going in. The real cursor does all of it at
+# the real frame cadence.
+#
+# Mini tabs used to be press buttons with no drag candidate at all, because
+# only the document knows them and the drag state named an entity. The
+# fuzzer dragged outer tabs onto cells and clicked mini tabs, so the missing
+# half never appeared as a failure. The layout is the imported fixture the
+# other Multiplex scripts share in shape: an outer split whose right strip
+# holds a group of two cells beside t3.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1}
+# timeout: 90s
+# env: HANABI_E2E_WINDOWED=1 HANABI_E2E_REAL_CADENCE=1 HANABI_DRAG_LOG=1 HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
+wait_wall 1
+native_mode on
+native_raise_window
+expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t4,t5),tabs(t6))),t3))"
+
+native_cg_press_ui mini_tab_t5
+native_cg_drag_to 700 83 6
+native_cg_drag_to 630 83 6
+native_cg_release
+wait_wall 0.6
+expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t5,t4),tabs(t6))),t3))"
+
+native_cg_press_ui mini_tab_t5
+native_cg_drag_to 850 200 10
+native_cg_drag_to 966 400 10
+assert_ui tab_split_drop_zone hidden=false
+native_cg_release
+wait_wall 0.6
+expect_layout "row(tabs(t1,t2),tabs(group(row(tabs(t4),tabs(t6,t5))),t3))"
+
+native_cg_press_ui mini_tab_t5
+native_cg_drag_to 700 200 10
+native_cg_drag_to 398 400 12
+native_cg_release
+wait_wall 0.6
+expect_layout "row(tabs(t1,t2,t5),tabs(group(row(tabs(t4),tabs(t6))),t3))"
+
+native_cg_press_ui tab_t2
+native_cg_drag_to 600 200 10
+native_cg_drag_to 714 400 10
+native_cg_release
+wait_wall 0.6
+expect_layout "row(tabs(t1,t5),tabs(group(row(tabs(t4,t2),tabs(t6))),t3))"
+native_cg_restore_cursor

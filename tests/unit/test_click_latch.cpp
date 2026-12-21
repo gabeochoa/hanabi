@@ -97,12 +97,40 @@ static void buttons_do_not_borrow_each_others_edges() {
     CHECK(!b[1].down && b[1].released);
 }
 
+static void an_edge_carries_the_point_it_happened_at() {
+    ClickLatch latch;
+    // A press on a tab and a release across the window, both dispatched
+    // after one slow frame. The live pointer is at the release by then, so
+    // the press frame has to be handed the tab's point or nothing records
+    // a drag candidate.
+    latch.observe_edge(0, true, 956.0f, 38.0f);
+    latch.observe_edge(0, false, 433.0f, 400.0f);
+    std::array<LatchedButton, 3> b;
+    latch.hold(b);
+    CHECK(!b[0].down);
+    const auto press = latch.present(b);
+    CHECK(b[0].down && b[0].pressed);
+    CHECK(press && press->first == 956.0f && press->second == 38.0f);
+    const auto release = latch.present(b);
+    CHECK(!b[0].down && b[0].released);
+    CHECK(release && release->first == 433.0f && release->second == 400.0f);
+    CHECK(!latch.pending());
+}
+
+static void a_release_whose_press_a_menu_took_queues_nothing() {
+    ClickLatch latch;
+    latch.observe_edge(0, false, 100.0f, 100.0f);
+    CHECK(!latch.pending());
+}
+
 int main() {
     a_tap_between_frames_becomes_a_press_then_a_release();
     an_ordinary_click_is_unchanged();
     a_skipped_frame_does_not_eat_the_press();
     a_second_click_starting_in_the_same_gap_survives();
     buttons_do_not_borrow_each_others_edges();
+    an_edge_carries_the_point_it_happened_at();
+    a_release_whose_press_a_menu_took_queues_nothing();
     if (failures) {
         std::printf("test_click_latch: %d failure(s)\n", failures);
         return 1;

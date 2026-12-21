@@ -34,6 +34,8 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <mutex>
 
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
@@ -551,4 +553,96 @@ extern "C" void metal_window_zoom(void) {
             if (window) [window zoom:nil];
         }
     });
+}
+
+// Every real button edge, at the point it happened.
+//
+// Sokol records that a button went down and where the pointer is NOW, and by
+// the time a slow frame lets the app read those two facts they no longer
+// describe the same moment: a tab drag begun during that frame presented its
+// press hundreds of points from the tab, so nothing recorded a candidate and
+// the gesture dragged air. The events themselves still carry their own
+// locations when AppKit finally dispatches them, in order, so a local monitor
+// reads them there. This translation unit is where sokol's own mapping lives,
+// which keeps the points in exactly the framebuffer space its mouse_x/mouse_y
+// already speak -- no second transform to drift.
+//
+// Only presses inside the content count, less the resize edges and the
+// traffic lights. Those belong to AppKit, and latching their presses would
+// hand the UI a click sokol never saw; the drag band over the tabs is
+// content even though the titlebar container hit-tests it, which is why this
+// reads the frame rather than the hit view. A release follows its
+// press wherever it lands, at the press point when it lands in another
+// window, because its own coordinates would be that window's.
+namespace {
+struct PointerEdge { int button; bool down; float x, y; };
+std::mutex g_edge_mu;
+std::deque<PointerEdge> g_edges;
+bool g_edge_held[3] = {};
+float g_edge_down_x[3] = {}, g_edge_down_y[3] = {};
+id g_edge_monitor = nil;
+}
+extern "C" void metal_pointer_edges_install(void) {
+    if (g_edge_monitor != nil) return;
+    const NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp |
+                             NSEventMaskRightMouseDown | NSEventMaskRightMouseUp |
+                             NSEventMaskOtherMouseDown | NSEventMaskOtherMouseUp;
+    g_edge_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:mask
+                                                            handler:^NSEvent*(NSEvent* e) {
+        NSWindow* win = hanabi_metal_window();
+        if (win == nil || ![[win contentView] isKindOfClass:[MTKView class]]) return e;
+        int button = -1;
+        bool down = false;
+        switch (e.type) {
+            case NSEventTypeLeftMouseDown: button = 0; down = true; break;
+            case NSEventTypeLeftMouseUp: button = 0; break;
+            case NSEventTypeRightMouseDown: button = 1; down = true; break;
+            case NSEventTypeRightMouseUp: button = 1; break;
+            case NSEventTypeOtherMouseDown: button = e.buttonNumber == 2 ? 2 : -1; down = true; break;
+            case NSEventTypeOtherMouseUp: button = e.buttonNumber == 2 ? 2 : -1; break;
+            default: break;
+        }
+        if (button < 0) return e;
+        std::lock_guard<std::mutex> lk(g_edge_mu);
+        float x = 0.0f, y = 0.0f;
+        if (e.window == win) {
+            // Sokol's mapping, verbatim (_sapp_macos_mouse_update_from_nspoint).
+            x = e.locationInWindow.x * _sapp.dpi_scale;
+            y = _sapp.framebuffer_height - e.locationInWindow.y * _sapp.dpi_scale - 1;
+        }
+        if (down) {
+            if (e.window != win) return e;
+            const NSRect content = [win contentView].frame;
+            const NSPoint at = e.locationInWindow;
+            constexpr CGFloat kResizeEdge = 4.0;
+            if (at.x < NSMinX(content) + kResizeEdge || at.x > NSMaxX(content) - kResizeEdge ||
+                at.y < NSMinY(content) + kResizeEdge || at.y > NSMaxY(content) - kResizeEdge)
+                return e;
+            for (NSWindowButton button : {NSWindowCloseButton, NSWindowMiniaturizeButton,
+                                          NSWindowZoomButton}) {
+                NSButton* light = [win standardWindowButton:button];
+                if (light != nil && light.superview != nil &&
+                    NSPointInRect(at, [light.superview convertRect:light.frame toView:nil]))
+                    return e;
+            }
+            g_edge_held[button] = true;
+            g_edge_down_x[button] = x;
+            g_edge_down_y[button] = y;
+        } else {
+            if (!g_edge_held[button]) return e;
+            g_edge_held[button] = false;
+            if (e.window != win) { x = g_edge_down_x[button]; y = g_edge_down_y[button]; }
+        }
+        if (g_edges.size() < 64) g_edges.push_back({button, down, x, y});
+        return e;
+    }];
+}
+extern "C" int metal_pointer_edges_installed(void) { return g_edge_monitor != nil; }
+extern "C" int metal_take_pointer_edge(int* button, int* down, float* x, float* y) {
+    std::lock_guard<std::mutex> lk(g_edge_mu);
+    if (g_edges.empty()) return 0;
+    const PointerEdge e = g_edges.front();
+    g_edges.pop_front();
+    *button = e.button; *down = e.down; *x = e.x; *y = e.y;
+    return 1;
 }

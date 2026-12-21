@@ -211,7 +211,11 @@ inline void collect_ui_frame_signals(FrameSignals& s) {
         }
         if (entity->has<ecs::TabStripComponent>()) {
             const auto& tabs = entity->get<ecs::TabStripComponent>();
-            s.dragging = s.dragging || tabs.dragging;
+            // A candidate counts too: the press frame sits at the press
+            // point, so nothing has crossed the threshold yet, and without
+            // frames the live pointer that would cross it waits out the
+            // idle pulse.
+            s.dragging = s.dragging || tabs.dragging || tabs.has_drag_candidate();
         }
     }
 }

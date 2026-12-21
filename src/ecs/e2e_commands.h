@@ -1087,6 +1087,15 @@ struct HandleResizeDeferredCommand
 //   native_drag_resize dw dh [steps]
 //                           -- drag the bottom-right corner through AppKit's
 //                              tracking loop; the window ends (dw, dh) larger
+//   native_cg_press x y / native_cg_press_ui <name>, native_cg_drag_to x y
+//   [steps], native_cg_release, native_cg_restore_cursor
+//                           -- the pointer itself, through CGEvent, over
+//                              real milliseconds; the only way a tab drag
+//                              takes a hand's route into the app
+//   native_file_drag x y <path...>
+//                           -- files dragged in from another process's
+//                              window, so AppKit builds the dragging info
+//                              and resolves the destination itself
 //   native_key <keycode> [chars] [shift|ctrl|alt|cmd ...]
 //   expect_content_size w h -- the window's CONTENT size as AppKit reports it
 //   note_content_size label / expect_content_size_changed label [points]
@@ -1422,6 +1431,278 @@ struct HandleNativeDragResizeCommand
         const int steps = cmd.has_args(3) ? std::max(1, std::atoi(cmd.arg(2).c_str())) : 12;
         hanabi_native_drag_resize(dw, dh, steps);
         cmd.consume();
+    }
+};
+
+
+// Real drags, over wall time. A person doesn't move the pointer in one frame
+// and neither does a script here: the press, every step of the drag and the
+// release are separated by real milliseconds, because the defects worth
+// catching live in that spacing -- a drag manager that hasn't caught up, a
+// frame loop that skips the intermediate positions, a candidate the first
+// system to see the press already spent. Commands hold themselves open with
+// start_running, so the app keeps rendering between events exactly as it
+// would under a hand.
+//
+//   native_cg_press x y / native_cg_press_ui <name>
+//   native_cg_drag_to x y [steps]
+//   native_cg_release
+//   native_cg_restore_cursor
+//   native_file_drag x y <path...>
+//
+// Tab drags assert their preview between drag_to and release, which is why
+// those are separate commands. The file drag is one command because its
+// source is another process with its own timing, and a script shouldn't be
+// able to forget to wait for it.
+struct NativeCgCursor {
+    bool down = false;
+    float x = 0.0f, y = 0.0f;
+};
+inline NativeCgCursor& native_cg_cursor() {
+    static NativeCgCursor cursor;
+    return cursor;
+}
+
+struct HandleNativeDragCommands
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point stageAt_{};
+    int stage_ = 0;
+    int step_ = 0;
+    float fromX_ = 0.0f, fromY_ = 0.0f, toX_ = 0.0f, toY_ = 0.0f;
+
+    double stage_ms() const {
+        return std::chrono::duration<double, std::milli>(Clock::now() - stageAt_).count();
+    }
+    void next_stage(int stage) {
+        stage_ = stage;
+        step_ = 0;
+        stageAt_ = Clock::now();
+    }
+    // One interpolated step every 35ms. Returns true once the last step has
+    // had 90ms to land, so the caller never releases into a stale frame.
+    bool drag_steps(int steps) {
+        while (step_ < steps && stage_ms() >= step_ * 35.0) {
+            ++step_;
+            const float f = static_cast<float>(step_) / static_cast<float>(steps);
+            NativeCgCursor& c = native_cg_cursor();
+            c.x = fromX_ + (toX_ - fromX_) * f;
+            c.y = fromY_ + (toY_ - fromY_) * f;
+            hanabi_native_cg_mouse(2, c.x, c.y);
+        }
+        return step_ >= steps && stage_ms() >= steps * 35.0 + 90.0;
+    }
+
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        const bool press = cmd.is("native_cg_press") || cmd.is("native_cg_press_ui") ||
+                           cmd.is("native_cg_press_and_drag_to");
+        const bool drag = cmd.is("native_cg_drag_to");
+        const bool release = cmd.is("native_cg_release");
+        const bool restore = cmd.is("native_cg_restore_cursor");
+        const bool file = cmd.is("native_file_drag");
+        if (cmd.is("native_raise_window")) {
+            if (!hanabi_native_has_window() || !native_mode_on()) {
+                cmd.fail("native_raise_window needs `native_mode on` in a windowed run");
+                return;
+            }
+            hanabi_native_raise_window();
+            cmd.consume();
+            return;
+        }
+        if (!press && !drag && !release && !restore && !file) return;
+        if (!hanabi_native_has_window() || !native_mode_on()) {
+            cmd.fail("a real drag needs `native_mode on` in a windowed run "
+                     "(HANABI_E2E_WINDOWED=1): the injected pointer never "
+                     "reaches the window server");
+            return;
+        }
+        if (!hanabi_native_cg_can_post()) {
+            cmd.fail("this process can't post CGEvents (no Accessibility "
+                     "grant), so a real drag would move nothing; run the "
+                     "windowed smoke on a machine that grants it");
+            return;
+        }
+        if (restore) {
+            hanabi_native_cg_restore_cursor();
+            cmd.consume();
+            return;
+        }
+        NativeCgCursor& cursor = native_cg_cursor();
+        if (cmd.frames_alive == 0) {
+            cmd.start_running(20.0f);
+            next_stage(0);
+            if (press) {
+                if (cursor.down) {
+                    cmd.fail("native_cg_press while the button is already down");
+                    return;
+                }
+                if (cmd.is("native_cg_press_ui")) {
+                    if (!cmd.has_args(1)) {
+                        cmd.fail("native_cg_press_ui requires a widget name");
+                        return;
+                    }
+                    const auto pos =
+                        afterhours::testing::ui_commands::find_component_center<InputAction>(
+                            cmd.arg(0));
+                    if (!pos.has_value()) {
+                        cmd.fail(std::format("native_cg_press_ui: {} isn't on screen",
+                                             cmd.arg(0)));
+                        return;
+                    }
+                    toX_ = static_cast<float>(pos->x);
+                    toY_ = static_cast<float>(pos->y);
+                } else {
+                    if (!cmd.has_args(2)) {
+                        cmd.fail("native_cg_press requires x y");
+                        return;
+                    }
+                    toX_ = std::strtof(cmd.arg(0).c_str(), nullptr);
+                    toY_ = std::strtof(cmd.arg(1).c_str(), nullptr);
+                }
+                cursor.x = toX_;
+                cursor.y = toY_;
+                std::printf("[native-drag] press at %.0f,%.0f\n", toX_, toY_);
+                std::fflush(stdout);
+                hanabi_native_cg_mouse(0, toX_, toY_);
+                if (cmd.is("native_cg_press_and_drag_to")) {
+                    // The press and the first moves in one batch, while this
+                    // frame is still running. AppKit dispatches them in
+                    // order afterwards, and by the next frame the live
+                    // pointer is already at the far end -- a slow frame,
+                    // spelled deterministically instead of waited for.
+                    if (!cmd.has_args(4)) {
+                        cmd.fail("native_cg_press_and_drag_to requires x y x2 y2");
+                        return;
+                    }
+                    const float x2 = std::strtof(cmd.arg(2).c_str(), nullptr);
+                    const float y2 = std::strtof(cmd.arg(3).c_str(), nullptr);
+                    hanabi_native_cg_mouse(1, toX_, toY_);
+                    cursor.down = true;
+                    for (int i = 1; i <= 8; ++i) {
+                        const float f = static_cast<float>(i) / 8.0f;
+                        cursor.x = toX_ + (x2 - toX_) * f;
+                        cursor.y = toY_ + (y2 - toY_) * f;
+                        hanabi_native_cg_mouse(2, cursor.x, cursor.y);
+                    }
+                    next_stage(1);
+                }
+            } else if (drag) {
+                if (!cursor.down || !cmd.has_args(2)) {
+                    cmd.fail("native_cg_drag_to requires x y [steps], after a press");
+                    return;
+                }
+                fromX_ = cursor.x;
+                fromY_ = cursor.y;
+                toX_ = std::strtof(cmd.arg(0).c_str(), nullptr);
+                toY_ = std::strtof(cmd.arg(1).c_str(), nullptr);
+            } else if (release) {
+                if (!cursor.down) {
+                    cmd.fail("native_cg_release with no button down");
+                    return;
+                }
+                hanabi_native_cg_mouse(3, cursor.x, cursor.y);
+                cursor.down = false;
+                std::printf("[native-drag] release at %.0f,%.0f\n", cursor.x, cursor.y);
+                std::fflush(stdout);
+            } else if (file) {
+                if (cursor.down || !cmd.has_args(3)) {
+                    cmd.fail("native_file_drag requires x y <path...>, button up");
+                    return;
+                }
+                toX_ = std::strtof(cmd.arg(0).c_str(), nullptr);
+                toY_ = std::strtof(cmd.arg(1).c_str(), nullptr);
+                std::string paths;
+                for (std::size_t i = 2; i < cmd.args.size(); ++i) {
+                    std::error_code ec;
+                    const std::filesystem::path path =
+                        std::filesystem::absolute(cmd.args[i], ec);
+                    if (!std::filesystem::is_regular_file(path)) {
+                        cmd.fail(std::format("native_file_drag: no file at {}", path.string()));
+                        return;
+                    }
+                    paths += (paths.empty() ? "" : "\n") + path.string();
+                }
+                hanabi_native_drop_destination_report(toX_, toY_);
+                // The source window overlaps the sidebar, the way a file
+                // manager window overlaps whatever it's dragged onto. Its
+                // centre is where the press lands.
+                fromX_ = 90.0f;
+                fromY_ = 320.0f;
+                if (!hanabi_native_file_source_start(paths.c_str(), fromX_, fromY_)) {
+                    cmd.fail("native_file_drag: couldn't start the drag source process");
+                    return;
+                }
+            }
+        }
+        cmd.report_progress(std::format("{} stage {} step {}", cmd.name, stage_, step_));
+        if (press) {
+            if (stage_ == 0 && stage_ms() >= 90.0) {
+                hanabi_native_cg_mouse(1, toX_, toY_);
+                cursor.down = true;
+                next_stage(1);
+            } else if (stage_ == 1 && stage_ms() >= 120.0) {
+                cmd.consume();
+            }
+            return;
+        }
+        if (drag) {
+            const int steps = cmd.has_args(3) ? std::max(1, std::atoi(cmd.arg(2).c_str())) : 18;
+            if (drag_steps(steps)) cmd.consume();
+            return;
+        }
+        if (release) {
+            if (stage_ms() >= 150.0) cmd.consume();
+            return;
+        }
+        // The file drag: source up, press it, drag across, hover where the
+        // drop would land, let go, then read what AppKit told the source.
+        if (stage_ == 0) {
+            if (hanabi_native_file_source_ready()) {
+                cursor.x = fromX_;
+                cursor.y = fromY_;
+                hanabi_native_cg_mouse(0, fromX_, fromY_);
+                next_stage(1);
+            } else if (stage_ms() > 6000.0) {
+                hanabi_native_file_source_stop();
+                cmd.fail("native_file_drag: the drag source never came up");
+            }
+        } else if (stage_ == 1 && stage_ms() >= 120.0) {
+            hanabi_native_cg_mouse(1, fromX_, fromY_);
+            cursor.down = true;
+            next_stage(2);
+        } else if (stage_ == 2) {
+            if (stage_ms() >= 120.0) next_stage(3);
+        } else if (stage_ == 3) {
+            if (drag_steps(24)) next_stage(4);
+        } else if (stage_ == 4 && stage_ms() >= 350.0) {
+            hanabi_native_cg_mouse(3, toX_, toY_);
+            cursor.down = false;
+            next_stage(5);
+        } else if (stage_ == 5) {
+            char result[512] = {};
+            if (hanabi_native_file_source_finished(result, sizeof(result))) {
+                std::printf("[native-drag] file drag to %.0f,%.0f: %s", toX_, toY_, result);
+                std::fflush(stdout);
+                hanabi_native_file_source_stop();
+                // The other process stays in front, as it does for a person.
+                // Reactivating here would hide the first press that follows,
+                // which is exactly the press an inactive canvas used to eat.
+                if (std::string(result).find("operation=1 ") != 0) {
+                    cmd.fail(std::format(
+                        "native_file_drag: AppKit ended the session with '{}' -- "
+                        "the destination never took the drop (operation=1 is copy)",
+                        result));
+                    return;
+                }
+                cmd.consume();
+            } else if (stage_ms() > 6000.0) {
+                hanabi_native_file_source_stop();
+                cmd.fail("native_file_drag: the source session never ended");
+            }
+        }
     }
 };
 
@@ -6445,6 +6726,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleNativeMouseCommand>());
     sm.register_update_system(std::make_unique<HandleNativeClickTargetCommand>());
     sm.register_update_system(std::make_unique<HandleNativeDragResizeCommand>());
+    sm.register_update_system(std::make_unique<HandleNativeDragCommands>());
     sm.register_update_system(std::make_unique<HandleNativeKeyCommand>());
     sm.register_update_system(std::make_unique<HandleExpectContentSizeCommand>());
     sm.register_update_system(std::make_unique<HandleWindowedSmokeCommand>());
