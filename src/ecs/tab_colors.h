@@ -40,10 +40,9 @@ inline afterhours::Color tab_active() {
     return theme::color::to_color(theme::roles().tab);
 }
 // A Multiplex tab continues into its lifted stage, so that one tab wears
-// the stage rather than the filed tab.
-inline afterhours::Color tab_stage() {
-    return theme::color::to_color(shell().stage);
-}
+// the stage rather than the filed tab. The stage is chrome furniture, so
+// it comes from the chrome shell even while a themed pane's scope is up.
+inline afterhours::Color tab_stage() { return theme::chrome::stage(); }
 inline afterhours::Color tab_inactive() {
     const theme::ShellColors sh = shell();
     return theme::color::to_color(sh.rail);
@@ -70,7 +69,11 @@ inline afterhours::Color selected_top_hairline() {
                                theme::opacity::kSelectedTabTopHairline);
 }
 inline afterhours::Color tab_text() { return theme::color::to_color(theme::roles().inactive); }
-inline afterhours::Color tab_separator() { return theme::hairline_on(strip_bg()); }
+// The chrome separator token, not a hairline derived from whichever pane
+// happens to be selected.
+inline afterhours::Color tab_separator() {
+    return theme::chrome_tokens().divider;
+}
 
 // The pin's ink, before it composites over whichever tab carries it: muted at
 // 70%, the same ink whether or not the tab is current. Reading it off the

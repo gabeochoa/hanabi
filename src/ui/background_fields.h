@@ -52,7 +52,8 @@ struct Inputs {
     bool mouse_inside = false;
     float scroll = 0, stream_rate = 0;
     bool reduced_motion = false, light = false;
-    Rgba foreground, accent, highlight, success, bubble;
+    Rgba background, foreground, accent, highlight, attention, success, bubble;
+    float lava_intensity = 0.4f;
     // Filled by prepare(), read by the scene it was prepared for.
     float ph = 0;
     struct Bird { float x = 0, y = 0, lift = 0; } birds[18];
@@ -64,6 +65,13 @@ struct Inputs {
     struct Walker { float x = 0, y = 0; } beach_walkers[3];
     struct Satellite { float x = 0, y = 0; } orbit_satellites[5];
     float orbit_t = 0;
+    struct LavaBlob {
+        float cell_x = 0, cell_y = 0, x = 0, y = 0;
+        float stretch = 1, reach = 1;
+        Rgba lamp;
+    };
+    std::vector<LavaBlob> lava_blobs;
+    float lava_fg_luminance = 0;
     std::vector<Column> columns;
 };
 
@@ -130,6 +138,17 @@ inline float pointer(const Inputs& u, float x, float y, float reach) {
 }
 
 
+inline float lava_hash(float n) {
+    const float v = std::sin(n * 12.9898f) * 43758.5453f;
+    return v - std::floor(v);
+}
+inline float lava_luminance(Rgba c) {
+    const auto lin = [](float v) {
+        return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+    };
+    return 0.2126f * lin(c.r) + 0.7152f * lin(c.g) + 0.0722f * lin(c.b);
+}
+
 // Everything about this frame that isn't about a particular pixel, plus
 // everything about a column that isn't about a particular row. `xs` are
 // the window-space x coordinates the renderer will sample, in order, and
@@ -189,6 +208,50 @@ inline void prepare(Preset preset, Inputs& u, const std::vector<float>& xs) {
             break;
         }
         case Preset::TidalReef: u.ph = phase(u, 240, 60 * kTau / 240); break;
+        case Preset::Lava: {
+            // The reference holds reduced motion at 45 seconds into its
+            // two-minute clock, rather than at the clock's start.
+            const float t = u.reduced_motion ? 45.0f : u.time;
+            const float turn = wrap(t, 120.0f) / 120.0f * 6.2832f;
+            u.ph = turn;
+            u.lava_fg_luminance = lava_luminance(u.foreground);
+            // Every blob a pixel in this window could ask about, filed
+            // once. A blob's centre, stretch and colour depend only on
+            // the clock, and making a pixel re-derive 27 of them through
+            // sines cost more than the rest of the lamp together. The
+            // pixel still reads only its own nine cells, so the field is
+            // the reference's field rather than a wider one.
+            constexpr float kCellX = 420.0f, kCellY = 640.0f;
+            const int lastX = static_cast<int>(std::floor(u.width / kCellX)) + 1;
+            const int lastY = static_cast<int>(std::floor(u.height / kCellY)) + 1;
+            for (int cellY = -1; cellY <= lastY; ++cellY)
+                for (int cellX = -1; cellX <= lastX; ++cellX) {
+                    const float seed = lava_hash(cellX * 7.0f + cellY * 131.0f) * 6.2832f;
+                    for (int k = 0; k < 3; ++k) {
+                        const float fk = static_cast<float>(k);
+                        const float h1 = lava_hash(fk + 1.0f + seed);
+                        const float h2 = lava_hash(fk + 17.0f + seed);
+                        const float h3 = lava_hash(fk + 43.0f + seed);
+                        const float rateY = 1.0f + std::floor(h1 * 2.0f);
+                        const float rateX = 1.0f + std::floor(h2 * 2.0f);
+                        const float phaseY = h1 * 6.2832f + seed;
+                        const float phaseX = h2 * 6.2832f + seed * 0.5f;
+                        const float lane = (fk + 0.5f) / 3.0f - 0.5f;
+                        const float wave = 0.5f + 0.5f * std::sin(turn * 2.0f + h1 * 6.2832f + 0.35f * fk);
+                        const float pulse = 0.5f + 0.5f * std::sin(turn * 3.0f - h2 * 6.2832f);
+                        u.lava_blobs.push_back(Inputs::LavaBlob{
+                            static_cast<float>(cellX), static_cast<float>(cellY),
+                            (cellX + 0.5f) * kCellX + lane * kCellX * 0.5f +
+                                90.0f * (0.5f + 0.5f * h3) * std::sin(turn * rateX + phaseX),
+                            (cellY + 0.5f) * kCellY +
+                                220.0f * (0.6f + 0.4f * h2) * std::sin(turn * rateY + phaseY),
+                            1.0f + 0.3f * std::abs(std::cos(turn * rateY + phaseY)),
+                            (46.0f + 46.0f * h3) * 2.1f,
+                            mix(mix(u.accent, u.highlight, wave), u.attention, 0.35f * pulse)});
+                    }
+                }
+            break;
+        }
         case Preset::SilkLoom: {
             u.ph = phase(u, 200, 50 * kTau / 200);
             const float stream = clamp01(u.stream_rate / 40);
@@ -550,6 +613,107 @@ inline Rgba test_card(const Inputs& u, float x, float y, int) {
     if (gx < 3 || gy < 3) col = {1, 1, 1, 1};
     if (x < 6 || y < 6 || x > u.width - 6 || y > u.height - 6) col = {1, 0.95f, 0, 1};
     return col;
+}
+
+// The lava lamp, at the reference's own numbers.
+//
+// This one is not an approximation in the way the scenes above are. The
+// lamp is the backdrop a reader can name when it's wrong -- blobs that
+// restart at a pane, a lamp washed to grey by a scrim nobody filed, a
+// bright core under a timestamp -- so its arithmetic comes across whole:
+// window-space cells of 420x640 points, three blobs a cell over the nine
+// cells around the pixel, the 0.40 everyday ceiling on the lit colour,
+// and the composited pixel capped so body text keeps 4.6:1 on it. The
+// lamp keeps 40% of every pixel at the balanced strength and the pane's
+// ground keeps the other 60%; there is no scrim over it, because the
+// share and the cap already are the legibility rule.
+//
+// Nothing here reads a thread. One lamp and one clock serve every pane,
+// so two panes in one theme meet with no seam and a themed pane shows
+// the same blobs in its own colours.
+namespace lava_detail {
+inline Rgba bounded(Rgba c) {
+    c.r = std::max(c.r, 0.0f); c.g = std::max(c.g, 0.0f); c.b = std::max(c.b, 0.0f);
+    const float peak = std::max({c.r, c.g, c.b});
+    if (peak > 0.4f) { c.r *= 0.4f / peak; c.g *= 0.4f / peak; c.b *= 0.4f / peak; }
+    return c;
+}
+inline float linear(float c) {
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+inline float srgb(float c) {
+    return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(std::max(c, 0.0f), 1.0f / 2.4f) - 0.055f;
+}
+inline Rgba linear(Rgba c) { return {linear(c.r), linear(c.g), linear(c.b), 1.0f}; }
+inline Rgba srgb(Rgba c) { return {srgb(c.r), srgb(c.g), srgb(c.b), 1.0f}; }
+inline float luminance(Rgba c) {
+    const Rgba l = linear(c);
+    return 0.2126f * l.r + 0.7152f * l.g + 0.0722f * l.b;
+}
+}  // namespace lava_detail
+
+inline Rgba lava(const Inputs& u, float x, float y) {
+    using namespace lava_detail;
+    const float homeX = std::floor(x / 420.0f), homeY = std::floor(y / 640.0f);
+    float bodySum = 0.0f, heatSum = 0.0f;
+    Rgba tintSum{0, 0, 0, 1};
+    for (const Inputs::LavaBlob& blob : u.lava_blobs) {
+        if (std::abs(blob.cell_x - homeX) > 1.0f ||
+            std::abs(blob.cell_y - homeY) > 1.0f)
+            continue;
+        const float dx = x - blob.x;
+        const float dy = (y - blob.y) / blob.stretch;
+        const float q = dx * dx + dy * dy;
+        const float kk = std::max(0.0f, 1.0f - q / (blob.reach * blob.reach));
+        const float weight = kk * kk * kk * 2.5f;
+        const float heatK = std::max(0.0f, 1.0f - q / (440.0f * 440.0f));
+        const float heatW = heatK * heatK;
+        bodySum += weight;
+        heatSum += heatW;
+        const float w = weight + heatW * 0.05f;
+        tintSum.r += blob.lamp.r * w;
+        tintSum.g += blob.lamp.g * w;
+        tintSum.b += blob.lamp.b * w;
+    }
+    const Rgba bg = u.background;
+    const float denom = std::max(bodySum + heatSum * 0.05f, 1e-4f);
+    const Rgba tint{tintSum.r / denom, tintSum.g / denom, tintSum.b / denom, 1.0f};
+    const float body = smooth(1.0f - 0.22f, 1.0f + 0.22f, bodySum);
+    const float rim = body * std::exp(-std::max(bodySum - 1.0f, 0.0f) * 0.6f);
+    const float halo = 0.55f * (1.0f - std::exp(-bodySum * 1.2f));
+    const float heat = 0.16f * (1.0f - std::exp(-heatSum));
+    const float glow = 0.25f * halo * (1.0f - body);
+    const float coverage = clamp01(std::max(body, halo + heat));
+    const float intensity = std::clamp(u.lava_intensity, 0.01f, 1.0f);
+    Rgba lit = bounded(scale(tint, (0.7f + 0.45f * rim + glow) * intensity));
+    lit = scale(lit, 1.0f / intensity);
+    const Rgba col = mix(bg, lit, coverage);
+    // The pixel a reader gets: the lamp's share over the ground's, then
+    // capped against the body ink. Dark ink lightens the pixel toward
+    // white and light ink darkens it toward black, in linear luminance,
+    // so the hue survives as far as the move allows.
+    Rgba effective{col.r * intensity + bg.r * (1.0f - intensity),
+                   col.g * intensity + bg.g * (1.0f - intensity),
+                   col.b * intensity + bg.b * (1.0f - intensity), 1.0f};
+    const float fgLum = u.lava_fg_luminance;
+    const float effLum = luminance(effective);
+    constexpr float kContrastTarget = 4.6f;
+    if (fgLum <= 0.18f) {
+        const float need = kContrastTarget * (fgLum + 0.05f) - 0.05f;
+        if (effLum < need) {
+            const float t = clamp01((need - effLum) / std::max(1.0f - effLum, 1e-4f));
+            effective = srgb(mix(linear(effective), Rgba{1, 1, 1, 1}, t));
+        }
+    } else {
+        const float need = (fgLum + 0.05f) / kContrastTarget - 0.05f;
+        if (effLum > need && effLum > 1e-4f)
+            effective = srgb(scale(linear(effective), clamp01(need / effLum)));
+    }
+    effective.r = clamp01(effective.r);
+    effective.g = clamp01(effective.g);
+    effective.b = clamp01(effective.b);
+    effective.a = 1.0f;
+    return effective;
 }
 
 }  // namespace hanabi::background::fields

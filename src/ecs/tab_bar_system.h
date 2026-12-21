@@ -1706,7 +1706,10 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
             // A mini pane paints from its own theme, the way an outer one
             // does; without this scope a light conversation in a
             // Multiplex kept a dark rail over its light header.
-            const theme::PaneScope miniTheme = thread_scope(leaf.selected);
+            const theme::PaneScope miniTheme = thread_scope(
+                leaf.pane >= 0 && leaf.pane < static_cast<int>(app.panes.size())
+                    ? app.panes[static_cast<std::size_t>(leaf.pane)].selectedId
+                    : leaf.selected);
             const model::LayoutNode* node = model::layout_find(window->root, leaf.tabs);
             if (node == nullptr) continue;
             const RectangleType card{static_cast<float>(leaf.rect.x), static_cast<float>(leaf.rect.y),

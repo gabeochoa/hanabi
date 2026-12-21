@@ -2,12 +2,13 @@
 
 // The window bed, and the shapes that stand on it.
 //
-// One backdrop runs unbroken in window coordinates through the outer
-// frame, the gutters and the pane bodies. The frame and gutters wear the
-// bed colour at 30% over it; a pane body shows it plain; the sidebar sits
-// over it at its derived ground opacity, and the tab rail and composer
-// are solid, so nothing there moves. With the backdrop off the bed is
-// flat and exact, which is the arm the probes check.
+// One backdrop geometry runs unbroken in window coordinates through the
+// outer frame, the gutters and the pane bodies, in each surface's own
+// palette. The frame and gutters wear the bed colour at 30% over the
+// chrome field; a pane body shows its field plain; the sidebar wears its
+// derived ground over its own un-veiled field, and the tab rail and
+// composer are solid, so nothing there moves. With the backdrop off the
+// bed is flat and exact, which is the arm the probes check.
 //
 // Cards clip to a 13pt continuous corner in the reference. Afterhours
 // clips rectangles, not corners, so the corner is cut the other way:
@@ -51,27 +52,54 @@ inline float strip_height(bool mini = false) {
                          : theme::geometry::tabs::kStripHeight;
 }
 
+// The palette one backdrop surface draws in, captured where the surface
+// is built.
+//
+// A window doesn't have one field in the reference. The bed and the
+// sidebar draw the chrome palette, every chat pane draws its own, and
+// Settings draws chrome again -- the geometry and the clock are shared,
+// so the blobs don't move at a boundary, only their colours do. This
+// struct is that surface's colours as values, because a draw closure
+// runs long after the pane's scope has ended and anything it read from
+// theme:: then would be the chrome palette wearing the pane's name.
+struct FieldPalette {
+    theme::Rgb canvas, stripe, tab_ink, stamp;
+    theme::Rgb highlight, attention, success, user;
+    bool dark = true;
+    std::string theme_name;
+    bool operator==(const FieldPalette&) const = default;
+};
+
+inline FieldPalette palette_of(const theme::Tokens& tokens) {
+    const auto& ro = tokens.resolved.roles;
+    const auto& declared = tokens.resolved.declared;
+    return {ro.canvas, ro.stripe, ro.tab_ink, ro.stamp,
+            declared.highlight, declared.warning, declared.success, ro.user,
+            tokens.resolved.dark, tokens.name != nullptr ? tokens.name : ""};
+}
+inline FieldPalette active_palette() { return palette_of(theme::active_tokens()); }
+inline FieldPalette chrome_palette() { return palette_of(theme::chrome_tokens()); }
+
 namespace detail {
 
-// What a field is of, apart from its clock: the size it was rendered for,
-// the palette, the thread whose hash seeds it and the preset's own
-// settings. The clock isn't here any more -- it moves every frame, and a
-// cache key that moves every frame is just a string built every frame.
+// What a field is of, apart from its clock and its palette: the size it
+// was rendered for and the preset's own settings. The clock isn't here
+// -- it moves every frame, and a cache key that moves every frame is
+// just a string built every frame. A thread is here only for the scenes
+// that seed from one; the lamp and the smoke serve every thread from one
+// clock, so focusing another conversation can't move them.
 struct FieldIdentity {
-    float win_w = 0, win_h = 0;
-    std::uint32_t canvas = 0, accent = 0;
-    bool dark = true, reduced = false;
+    float win_w = 0, win_h = 0, scale = 1;
+    bool reduced = false;
     hanabi::background::Preset preset = hanabi::background::Preset::Off;
     std::string thread, dim, colour;
     bool operator==(const FieldIdentity&) const = default;
 };
 
-struct SmokeTexture {
+struct FieldEntry {
+    FieldPalette palette;
     TextureType tex{};
     int w = 0, h = 0;
-    // The texture this frame is drawing, decided once. Every draw in a
-    // frame reads the same one, however the clock or the size moves
-    // while the frame is being built.
     std::uint32_t frame = 0;
     bool frame_decided = false;
     // Replaced last frame; destroyed on a later frame, never while a
@@ -80,12 +108,19 @@ struct SmokeTexture {
     FieldIdentity identity;
     std::uint64_t identity_seq = 0;
     double requested_time = -1.0;
+};
+
+struct FieldCache {
+    std::vector<FieldEntry> entries;
+    std::uint64_t next_seq = 0;
+    std::uint32_t prepared_frame = 0;
+    bool frame_prepared = false;
     float last_win_w = 0.0f, last_win_h = 0.0f;
     double size_changed_at = -1.0;
 };
 
-inline SmokeTexture& smoke_texture() {
-    static SmokeTexture t;
+inline FieldCache& field_cache() {
+    static FieldCache t;
     return t;
 }
 
@@ -105,15 +140,15 @@ inline void recycle_field(std::vector<unsigned char> buffer) {
     if (auto* worker = field_worker_slot()) worker->recycle(std::move(buffer));
 }
 
-inline void install_smoke(SmokeTexture& cache,
+inline void install_field(FieldEntry& entry,
                           hanabi::background::FieldPixels made) {
     const hanabi::AutoreleaseFrame pool;
     hanabi::prof::Scope _p("backdrop.upload");
-    if (cache.tex.img_id != 0 && cache.w == made.w && cache.h == made.h) {
+    if (entry.tex.img_id != 0 && entry.w == made.w && entry.h == made.h) {
         // The texture keeps its ids (afterhours_gaps.md #618). Making a
         // new one a frame would cycle the image and sampler pools at the
         // display's cadence, which is why this waited for the API.
-        if (afterhours::update_texture_rgba(cache.tex, made.pixels)) {
+        if (afterhours::update_texture_rgba(entry.tex, made.pixels)) {
             recycle_field(std::move(made.pixels));
             return;
         }
@@ -122,192 +157,261 @@ inline void install_smoke(SmokeTexture& cache,
                                                          made.w, made.h);
     hanabi::decode_to_fit::detail::reject_if_unsamplable(tex);
     if (tex.img_id == 0) return;
-    if (cache.retired.img_id != 0) afterhours::unload_texture(cache.retired);
-    cache.retired = cache.tex;
-    cache.tex = tex;
-    cache.w = made.w;
-    cache.h = made.h;
+    if (entry.retired.img_id != 0) afterhours::unload_texture(entry.retired);
+    entry.retired = entry.tex;
+    entry.tex = tex;
+    entry.w = made.w;
+    entry.h = made.h;
     recycle_field(std::move(made.pixels));
 }
 
-// The backdrop field, at the texel size its scene can afford, moving at
-// the display's cadence. There is no custom-shader path through
-// afterhours (#616, #617), so the honest version is the one the gaps
-// named: a low-resolution field evaluated off the frame thread and
-// bilinear-upscaled by the GPU, with the texture rewritten in place now
-// that updates exist. The frame policy wakes for it through the backdrop
-// signal; backdrop_activity.h is the one answer both sides read.
-//
-// Three rules keep it from eating frames, or the process:
-//
-//   One texture per frame. The decision happens on the frame's first
-//   draw and every later draw reuses it. Regenerating mid-frame -- a
-//   clock step crossing while corners were still being cut -- destroyed
-//   the texture the bed had already queued, and sokol aborted the whole
-//   app at the flush ("view no longer alive", measured on the first frame
-//   and inside almost every resize).
-//
-//   No new field while the size is moving. The existing one stretches
-//   over the new window (draw_field samples by fraction, so it stays
-//   unbroken), and rendering resumes once the size has held still for a
-//   beat. Keying the cache on the exact size used to re-evaluate the
-//   whole CPU field for every pixel of a drag: about 14 ms of a 16 ms
-//   live-resize frame. A sidebar fold doesn't move the window, so the
-//   field keeps moving through one and never regenerates for it.
-//
-//   The field is evaluated off the frame thread, newest request winning.
-//   A windowed frame only ever uploads pixels that are already made; it
-//   draws the previous field while the next one cooks, so a machine that
-//   can't keep up loses backdrop frames and never UI frames. The first
-//   texture and every headless capture stay synchronous, because neither
-//   has an old texture to draw or a later frame to catch up in. The click
-//   sweep is the one headless run that takes the windowed path: it has
-//   later frames, and charging a tab switch for a synchronous field the
-//   real app cooks off-thread would measure the harness, not the click.
-inline TextureType* smoke(float winW, float winH) {
-#if defined(AFTER_HOURS_USE_METAL)
-    SmokeTexture& cache = smoke_texture();
-    const std::uint32_t frame =
-        afterhours::graphics::metal_detail::g_frame_index;
-    if (cache.frame_decided && cache.frame == frame)
-        return cache.tex.img_id != 0 ? &cache.tex : nullptr;
-    cache.frame = frame;
-    cache.frame_decided = true;
-    if (cache.retired.img_id != 0) {
-        const hanabi::AutoreleaseFrame pool;
-        afterhours::unload_texture(cache.retired);
-        cache.retired = TextureType{};
+// Once a frame, before any surface reads a texture: retired textures go,
+// the size's stillness is noted, and every field the pool finished lands
+// in its own palette's texture. A field that arrived for an identity the
+// window has left -- another preset, a settled new size -- is dropped
+// rather than shown for a frame.
+inline void prepare_frame(FieldCache& cache, std::uint32_t frame,
+                          float winW, float winH, double now) {
+    if (cache.frame_prepared && cache.prepared_frame == frame) return;
+    cache.frame_prepared = true;
+    cache.prepared_frame = frame;
+    for (FieldEntry& entry : cache.entries) {
+        if (entry.retired.img_id != 0) {
+            const hanabi::AutoreleaseFrame pool;
+            afterhours::unload_texture(entry.retired);
+            entry.retired = TextureType{};
+        }
     }
-
-    const double now = hanabi::ui_clock::now_seconds();
     if (winW != cache.last_win_w || winH != cache.last_win_h) {
         cache.last_win_w = winW;
         cache.last_win_h = winH;
         cache.size_changed_at = now;
     }
+    if (hanabi::ui_clock::headless_run() && !hanabi::click_sweep::enabled())
+        return;
+    while (auto made = field_worker().take()) {
+        for (FieldEntry& entry : cache.entries) {
+            if (entry.identity_seq != made->identity) continue;
+            install_field(entry, std::move(*made));
+            hanabi::prof::tick("smoke.installed");
+            break;
+        }
+    }
+}
+
+// One palette's backdrop field, at the texel size its scene can afford,
+// moving at the display's cadence. There is no custom-shader path
+// through afterhours (#616, #617), so the honest version is the one the
+// gaps named: low-resolution fields evaluated off the frame thread and
+// bilinear-upscaled by the GPU, with each texture rewritten in place
+// now that updates exist. A window holds one texture per palette in
+// use -- chrome, plus a themed pane's own where one differs -- and
+// every texture samples the same window coordinates on the same clock,
+// so the field's geometry never restarts at a pane. The frame policy
+// wakes for it through the backdrop signal; backdrop_activity.h is the
+// one answer both sides read.
+//
+// A window where every pane wears a different theme does pay for a field
+// apiece, where the reference pays a clipped GPU surface apiece. The
+// pool keeps one waiting slot per palette, so a machine that can't keep
+// up moves every lamp a little late rather than starving the last pane,
+// and the UI's own frame never waits for any of them.
+//
+// Three rules keep it from eating frames, or the process:
+//
+//   One texture per palette per frame. The decision happens on the
+//   frame's first draw of that palette and every later draw reuses it.
+//   Regenerating mid-frame -- a clock step crossing while corners were
+//   still being cut -- destroyed the texture the bed had already
+//   queued, and sokol aborted the whole app at the flush ("view no
+//   longer alive", measured on the first frame and inside almost every
+//   resize).
+//
+//   No new field while the size is moving. The existing ones stretch
+//   over the new window (draw_field samples by fraction, so they stay
+//   unbroken), and rendering resumes once the size has held still for a
+//   beat. Keying the cache on the exact size used to re-evaluate the
+//   whole CPU field for every pixel of a drag: about 14 ms of a 16 ms
+//   live-resize frame. A sidebar fold doesn't move the window, so the
+//   fields keep moving through one and never regenerate for it.
+//
+//   The fields are evaluated off the frame thread. A windowed frame
+//   only ever uploads pixels that are already made; it draws the
+//   previous field while the next one cooks. A palette's first texture
+//   and every headless capture stay synchronous, because neither has an
+//   old texture to draw or a later frame to catch up in. The click
+//   sweep is the one headless run that takes the windowed path: it has
+//   later frames, and charging a tab switch for a synchronous field the
+//   real app cooks off-thread would measure the harness, not the click.
+inline FieldEntry* field_entry(float winW, float winH,
+                               const FieldPalette& palette) {
+#if defined(AFTER_HOURS_USE_METAL)
+    FieldCache& cache = field_cache();
+    const std::uint32_t frame =
+        afterhours::graphics::metal_detail::g_frame_index;
+    const double now = hanabi::ui_clock::now_seconds();
+    prepare_frame(cache, frame, winW, winH, now);
+    FieldEntry* entry = nullptr;
+    for (FieldEntry& e : cache.entries)
+        if (e.palette == palette) entry = &e;
+    if (entry == nullptr) {
+        // Bounded, the way the theme memo is: a reader cycling themes
+        // shouldn't keep every field they ever looked at. Entries this
+        // frame already drew stay, because their textures are queued.
+        if (cache.entries.size() >= 12) {
+            const hanabi::AutoreleaseFrame pool;
+            std::erase_if(cache.entries, [&](FieldEntry& e) {
+                if (e.frame_decided && e.frame == frame) return false;
+                if (e.tex.img_id != 0) afterhours::unload_texture(e.tex);
+                if (e.retired.img_id != 0) afterhours::unload_texture(e.retired);
+                return true;
+            });
+        }
+        cache.entries.push_back(FieldEntry{});
+        entry = &cache.entries.back();
+        entry->palette = palette;
+        entry->identity_seq = ++cache.next_seq;
+    }
+    if (entry->frame_decided && entry->frame == frame)
+        return entry->tex.img_id != 0 ? entry : nullptr;
+    entry->frame = frame;
+    entry->frame_decided = true;
+
     const bool headless = hanabi::ui_clock::headless_run();
     constexpr double kSizeSettleSeconds = 0.15;
-    const bool settling = !headless && cache.tex.img_id != 0 &&
+    const bool settling = !headless && entry->tex.img_id != 0 &&
                           now - cache.size_changed_at < kSizeSettleSeconds;
-    if (settling) return &cache.tex;
+    if (settling) return entry;
 
     const bool reduced = hanabi::ui_clock::reduce_motion();
-    const auto packed = [](theme::Color c) {
-        return (std::uint32_t{c.r} << 24) | (std::uint32_t{c.g} << 16) |
-               (std::uint32_t{c.b} << 8) | c.a;
-    };
-    const FieldIdentity identity{winW, winH, packed(theme::canvas()),
-                                 packed(theme::accent()),
-                                 theme::is_dark(), reduced, preset(), thread_id(),
-                                 Settings::get().get_background_dim(),
-                                 Settings::get().get_background_color()};
-    const bool identity_changed = !(identity == cache.identity);
+    const auto chosen = preset();
+    const bool shared = chosen == hanabi::background::Preset::Lava ||
+                        chosen == hanabi::background::Preset::Smoke;
+    const FieldIdentity identity{
+        winW, winH, afterhours::graphics::metal_detail::dpi_scale(), reduced,
+        chosen, shared ? std::string() : thread_id(),
+        Settings::get().get_background_dim(),
+        Settings::get().get_background_color()};
+    const bool identity_changed = !(identity == entry->identity);
     if (identity_changed) {
-        cache.identity = identity;
-        ++cache.identity_seq;
-    }
-
-    // A field that landed for an identity the window has left -- another
-    // preset, another theme, a settled new size -- is dropped rather
-    // than shown for a frame.
-    if (!headless || hanabi::click_sweep::enabled()) {
-        if (auto made = field_worker().take();
-            made && made->identity == cache.identity_seq) {
-            install_smoke(cache, std::move(*made));
-            hanabi::prof::tick("smoke.installed");
-        }
+        entry->identity = identity;
+        entry->identity_seq = ++cache.next_seq;
     }
 
     const double time = reduced ? 0.0 : now;
-    const bool due = cache.tex.img_id == 0 || identity_changed ||
-                     (time != cache.requested_time &&
+    const bool due = entry->tex.img_id == 0 || identity_changed ||
+                     (time != entry->requested_time &&
                       (hanabi::backdrop_moving() || headless));
-    if (!due) return cache.tex.img_id != 0 ? &cache.tex : nullptr;
-    cache.requested_time = time;
+    if (!due) return entry->tex.img_id != 0 ? entry : nullptr;
+    entry->requested_time = time;
 
-    const auto& ro = theme::roles();
     hanabi::background::FieldJob job;
-    job.preset = preset();
-    job.palette = {ro.canvas, ro.stripe, ro.tab_ink, ro.stamp, theme::is_dark()};
+    job.preset = chosen;
+    job.palette = {palette.canvas, palette.stripe, palette.tab_ink,
+                   palette.stamp, palette.dark};
     job.win_w = winW;
     job.win_h = winH;
     job.time = time;
-    job.hash = hanabi::background::hash_id(thread_id());
-    job.identity = cache.identity_seq;
+    job.scale = identity.scale;
+    job.identity = entry->identity_seq;
     if (job.preset != hanabi::background::Preset::Smoke) {
         auto u = background_pane::uniforms(
             LayoutComponent::Rect{0.0f, 0.0f, winW, winH}, -1.0f, -1.0f,
-            true, reduced, 0, false, 0.0f, 0.0f, thread_id(), 0.0f);
+            true, reduced, 0, false, 0.0f, 0.0f, identity.thread, 0.0f);
         u.time = static_cast<float>(time);
+        // The surface's own colours, over whatever the active palette
+        // happened to be when the draw ran.
+        const auto rgba = [](theme::Rgb c) {
+            return hanabi::background::Rgba{static_cast<float>(c.r),
+                                            static_cast<float>(c.g),
+                                            static_cast<float>(c.b), 1.0f};
+        };
+        u.background = rgba(palette.canvas);
+        u.foreground = rgba(palette.tab_ink);
+        u.accent = rgba(palette.stripe);
+        u.highlight = rgba(palette.highlight);
+        u.attention = rgba(palette.attention);
+        u.success = rgba(palette.success);
+        u.bubble = rgba(palette.user);
+        u.light = !palette.dark;
+        if (chosen == hanabi::background::Preset::Lava &&
+            palette.theme_name == "win95") {
+            // That theme's lamp is cerulean and hill-green clouded with
+            // white, where its navy slots drew one murky lamp on a white
+            // window. Only the three slots the lamp mixes move; the
+            // ground and both inks stay the pane's.
+            u.accent = {0x38 / 255.0f, 0xBE / 255.0f, 0xEB / 255.0f, 1.0f};
+            u.highlight = {0x6F / 255.0f, 0xC2 / 255.0f, 0x4A / 255.0f, 1.0f};
+            u.attention = {1.0f, 1.0f, 1.0f, 1.0f};
+        }
+        const auto dim =
+            hanabi::background::dim_from_key(Settings::get().get_background_dim());
+        u.lava_intensity_value = hanabi::background::lava_intensity(dim);
         job.scene = hanabi::background::scene_for(job.preset, u);
-        job.base = background_pane::rgba(theme::canvas());
-        job.scrim = hanabi::background::scrim_alpha(
-            hanabi::background::dim_from_key(Settings::get().get_background_dim()));
+        job.base = rgba(palette.canvas);
+        job.scrim = chosen == hanabi::background::Preset::Solid
+                        ? 0.0f
+                        : hanabi::background::scrim_alpha(dim);
         ++background_pane::state().paints;
         background_pane::state().lastPrimitives =
             hanabi::background::primitive_count(job.scene);
     }
-    if (cache.tex.img_id == 0 || (headless && !hanabi::click_sweep::enabled())) {
+    if (entry->tex.img_id == 0 || (headless && !hanabi::click_sweep::enabled())) {
         hanabi::prof::tick("smoke.sync_regen");
-        install_smoke(cache, hanabi::background::render_field(std::move(job)));
-        return cache.tex.img_id != 0 ? &cache.tex : nullptr;
+        install_field(*entry, hanabi::background::render_field(std::move(job)));
+        return entry->tex.img_id != 0 ? entry : nullptr;
     }
     hanabi::prof::tick("smoke.async_regen");
     field_worker().request(std::move(job));
-    return &cache.tex;
+    return entry;
 #else
     (void)winW;
     (void)winH;
+    (void)palette;
     return nullptr;
 #endif
 }
 
 }  // namespace detail
 
-// The backdrop inside `rect`, sampled in window coordinates so two panes
-// never show a seam where the field restarted. Every preset but a photo
-// comes through the one cached texture; a photo draws once as the bed
-// and the panes stand transparent over it, so its cards keep square
-// corner squares where the cut would need the picture back.
-inline void draw_field(RectangleType rect) {
+// The backdrop inside `rect`, in one surface's palette and sampled in
+// window coordinates, so the geometry never restarts where a pane
+// begins. A photo is one picture for the window: each surface repaints
+// its own slice of it, which is what lets the bed wear the veil without
+// the panes wearing it too.
+inline void draw_field(RectangleType rect, const FieldPalette& palette) {
     const float winW = hanabi::viewport::width();
     const float winH = hanabi::viewport::height();
+    const theme::Color canvas = theme::color::to_color(palette.canvas);
     if (!backdrop_on()) {
-        afterhours::draw_rectangle(rect, theme::canvas());
+        afterhours::draw_rectangle(rect, canvas);
         return;
     }
     if (preset() == hanabi::background::Preset::Photo) {
-        if (rect.width >= winW && rect.height >= winH) {
-            const auto u = background_pane::uniforms(
-                LayoutComponent::Rect{0.0f, 0.0f, winW, winH}, -1.0f, -1.0f,
-                true, hanabi::ui_clock::reduce_motion(), 0, false, 0.0f,
-                0.0f, thread_id(), 0.0f);
-            background_pane::draw(
-                RectangleType{0.0f, 0.0f, winW, winH},
-                hanabi::background::scene_for(preset(), u), theme::canvas(),
-                hanabi::background::scrim_alpha(
-                    hanabi::background::dim_from_key(
-                        Settings::get().get_background_dim())));
-        }
+        const auto u = background_pane::uniforms(
+            LayoutComponent::Rect{0.0f, 0.0f, winW, winH}, -1.0f, -1.0f,
+            true, hanabi::ui_clock::reduce_motion(), 0, false, 0.0f,
+            0.0f, thread_id(), 0.0f);
+        background_pane::draw(
+            RectangleType{0.0f, 0.0f, winW, winH},
+            hanabi::background::scene_for(preset(), u), canvas,
+            hanabi::background::scrim_alpha(
+                hanabi::background::dim_from_key(
+                    Settings::get().get_background_dim())),
+            &rect);
         return;
     }
-    if (TextureType* tex = detail::smoke(winW, winH)) {
-        const auto& cache = detail::smoke_texture();
-        const RectangleType src{rect.x / winW * cache.w,
-                                rect.y / winH * cache.h,
-                                rect.width / winW * cache.w,
-                                rect.height / winH * cache.h};
-        afterhours::draw_texture_pro(*tex, src, rect,
+    if (detail::FieldEntry* entry = detail::field_entry(winW, winH, palette)) {
+        const RectangleType src{rect.x / winW * entry->w,
+                                rect.y / winH * entry->h,
+                                rect.width / winW * entry->w,
+                                rect.height / winH * entry->h};
+        afterhours::draw_texture_pro(entry->tex, src, rect,
                                      Vector2Type{0.0f, 0.0f}, 0.0f,
                                      theme::Color{255, 255, 255, 255});
-        if (smoke_on()) {
-            theme::Color veil = theme::chrome::bed();
-            veil.a = static_cast<unsigned char>(std::lround(0.30 * 255.0));
-            afterhours::draw_rectangle(rect, veil);
-        }
         return;
     }
-    afterhours::draw_rectangle(rect, theme::canvas());
+    afterhours::draw_rectangle(rect, canvas);
 }
 
 inline theme::Color veil_color() {
@@ -316,13 +420,18 @@ inline theme::Color veil_color() {
     return c;
 }
 
-// Frame and gutters: the field under the bed at 30%. Flat with no backdrop.
+// Frame and gutters: the chrome field under the bed at 30%, for every
+// backdrop. The veil is the bed's alone -- a pane body, the sidebar's
+// own field and Settings all show the field plain, and putting the veil
+// everywhere the smoke drew was what flattened them. Flat with no
+// backdrop.
 inline void draw_bed(RectangleType rect) {
     if (!backdrop_on()) {
         afterhours::draw_rectangle(rect, theme::chrome::bed());
         return;
     }
-    draw_field(rect);
+    draw_field(rect, chrome_palette());
+    afterhours::draw_rectangle(rect, veil_color());
 }
 
 inline void draw_rounded(RectangleType r, float radius, theme::Color c) {

@@ -31,6 +31,7 @@ static bg::Uniforms sample(float t) {
     u.bubble = {0.15f, 0.25f, 0.35f, 1.0f};
     u.foreground = {0.9f, 0.9f, 0.92f, 1.0f};
     u.background = {0.08f, 0.08f, 0.1f, 1.0f};
+    u.attention = {0.95f, 0.45f, 0.10f, 1.0f};
     u.thread_hash = bg::hash_id("t2x1");
     return u;
 }
@@ -91,7 +92,7 @@ int main() {
         }
     }
 
-    for (auto p : {bg::Preset::Gradient, bg::Preset::Aurora, bg::Preset::Lava, bg::Preset::Embers}) {
+    for (auto p : {bg::Preset::Gradient, bg::Preset::Aurora, bg::Preset::Embers}) {
         CHECK(!same(bg::scene_for(p, sample(0.0f)), bg::scene_for(p, sample(5.0f))));
         bg::Uniforms a = sample(0.0f), b = sample(5.0f);
         a.reduced_motion = b.reduced_motion = true;
@@ -102,10 +103,38 @@ int main() {
         CHECK(same(bg::scene_for(p, c), bg::scene_for(p, d)));
     }
 
+    // One lamp and one clock serve every thread: the hash moves nothing,
+    // the scrim touches nothing, and a light ground gets the same blobs
+    // in its own colours rather than a restarted field.
     {
-        bg::Uniforms a = sample(1.0f), b = sample(1.0f);
+        bg::Uniforms a = sample(37.0f), b = sample(37.0f);
         b.thread_hash = bg::hash_id("t9");
-        CHECK(!same(bg::scene_for(bg::Preset::Lava, a), bg::scene_for(bg::Preset::Lava, b)));
+        const bg::Scene sa = bg::scene_for(bg::Preset::Lava, a);
+        const bg::Scene sb = bg::scene_for(bg::Preset::Lava, b);
+        CHECK(bg::lava_intensity(bg::Dim::Balanced) == 0.40f);
+        for (float y = 10; y < 600; y += 43)
+            for (float x = 10; x < 900; x += 43) {
+                const bg::Rgba c = bg::sample_scene(sa, x, y, a.background, 0.0f);
+                const bg::Rgba d = bg::sample_scene(sb, x, y, b.background, 0.62f);
+                CHECK(c.r == d.r && c.g == d.g && c.b == d.b);
+                // Body text keeps its contrast on every pixel the lamp
+                // makes, which is the cap doing its job rather than a wash.
+                const auto lum = [](bg::Rgba v) {
+                    const auto lin = [](float q) {
+                        return q <= 0.04045f ? q / 12.92f
+                                             : std::pow((q + 0.055f) / 1.055f, 2.4f);
+                    };
+                    return 0.2126f * lin(v.r) + 0.7152f * lin(v.g) + 0.0722f * lin(v.b);
+                };
+                CHECK((lum(a.foreground) + 0.05f) / (lum(c) + 0.05f) > 4.55f);
+            }
+        bg::Uniforms light = sample(37.0f);
+        light.background = {0.95f, 0.95f, 0.94f, 1.0f};
+        light.foreground = {0.10f, 0.10f, 0.12f, 1.0f};
+        light.light = true;
+        const bg::Rgba pale = bg::sample_scene(bg::scene_for(bg::Preset::Lava, light),
+                                               210, 320, light.background, 0.32f);
+        CHECK(pale.r > 0.55f && pale.g > 0.55f);
     }
 
     {
@@ -183,7 +212,7 @@ int main() {
     // Every field scene paints, moves, and holds still under reduced
     // motion. Comparing sampled pixels is the point: an empty scene with
     // a preset name on it would pass a primitive count and show nothing.
-    for (auto p : {bg::Preset::Flock, bg::Preset::Beach, bg::Preset::Orbit,
+    for (auto p : {bg::Preset::Lava, bg::Preset::Flock, bg::Preset::Beach, bg::Preset::Orbit,
                    bg::Preset::Northlight, bg::Preset::DeepCurrent,
                    bg::Preset::Fogline, bg::Preset::TidalReef,
                    bg::Preset::SilkLoom, bg::Preset::TestCard}) {

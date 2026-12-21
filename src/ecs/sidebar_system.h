@@ -250,8 +250,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             render_row_menu(ctx, uiRoot, *app);
             return;
         }
-        // The sidebar card: its shadow, then the filed tab ground at the
-        // derived opacity over the smoke (solid with no backdrop).
+        // The sidebar card: its shadow, its own un-veiled chrome field,
+        // then the filed tab ground at the derived opacity over that
+        // field (solid with no backdrop). Repainting the field matters,
+        // because the bed under it wears the 30% veil and the sidebar in
+        // the reference doesn't -- the collapsed rail comes through this
+        // same card, so it gets the same rule.
         {
             const RectangleType card{r.x, r.y, r.width, r.height};
             const double ground = shell::backdrop_on() ? theme::grounds().sidebar : 1.0;
@@ -263,10 +267,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_render_layer(0)
-                    .with_on_draw_bg([card, ground](RectangleType) {
+                    .with_on_draw_bg([card, ground,
+                                      palette = shell::chrome_palette(),
+                                      chromeTab = theme::chrome_tokens().sidebar_bg](
+                                         RectangleType) {
                         shell::draw_shadow(card, theme::radius::kWindowFrame,
                                            theme::shadow::kWindowCard);
-                        theme::Color fill = theme::chrome::sidebar();
+                        if (shell::backdrop_on()) shell::draw_field(card, palette);
+                        theme::Color fill = chromeTab;
                         fill.a = static_cast<unsigned char>(std::lround(ground * 255.0));
                         shell::draw_rounded(card, theme::radius::kWindowFrame, fill);
                     })
@@ -879,9 +887,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                    .with_align_items(AlignItems::Center)
                    .with_padding(Padding{.right = pixels(kCountRightPad),
                                          .left = pixels(kSbInset)})
-                   .with_custom_background(theme::chrome::sidebar())
+                   .with_transparent_bg()
                    .with_custom_hover_bg(
-                       theme::hover_over(theme::chrome::sidebar()))
+                       theme::row_hover_wash())
                    .with_click_activation(ClickActivationMode::Press)
                    .with_roundness(0.0f)
                    .with_debug_name("subagent_row_" + child.id));
@@ -1002,8 +1010,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                       .bottom = pixels(4.0f), .left = pixels(0)})
                 .with_margin(Margin{.top = pixels(kSvFillTop), .right = pixels(0),
                                     .bottom = pixels(1.0f), .left = pixels(0)})
-                .with_custom_background(theme::chrome::sidebar())
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::row_hover_wash())
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_roundness(0.3f)
                 .with_debug_name("rail_search"));
@@ -3384,7 +3392,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(" ")
                 .with_size(ComponentSize{pixels(28), pixels(28)})
                 .with_transparent_bg()
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_custom_hover_bg(theme::row_hover_wash())
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
                 .with_corner_radius(6.0f)
@@ -3400,7 +3408,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(" ")
                 .with_size(ComponentSize{pixels(28), pixels(28)})
                 .with_transparent_bg()
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_custom_hover_bg(theme::row_hover_wash())
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
                 .with_corner_radius(6.0f)
@@ -3641,7 +3649,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
-                .with_custom_background(theme::chrome::sidebar())
+                .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_render_layer(2)
                 .with_debug_name("sb_update_ready"));
@@ -3666,7 +3674,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(w), pixels(22)})
                     .with_margin(Margin{.right = pixels(4)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_custom_text_color(theme::text_primary())
                     .with_font_size(theme::type::SM)
                     .with_corner_radius(4.0f)
@@ -3835,7 +3843,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             const auto ep = mk(parent, btns[k].id);
             const bool hovered = ctx.was_hot(ep.first.get().id) || ctx.is_hot(ep.first.get().id) ||
                                  hanabi::test_hooks::force_hover(std::string("footer:") + btns[k].name);
-            const theme::Color chip = theme::hover_over(theme::chrome::sidebar());
+            const theme::Color chip = theme::row_hover_wash();
             const std::string icon = btns[k].icon;
             auto hit = button(ctx, ep,
                 ComponentConfig{}
@@ -3904,8 +3912,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         return ComponentConfig{}
             .with_label(label)
             .with_size(ComponentSize{pixels(26), pixels(26)})
-            .with_custom_background(theme::chrome::sidebar())
-            .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+            .with_transparent_bg()
+            .with_custom_hover_bg(theme::row_hover_wash())
             .with_custom_text_color(theme::text_secondary())
             .with_font_size(FontSize::Medium)
             .with_alignment(TextAlignment::Center)
@@ -3925,8 +3933,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         return ComponentConfig{}
             .with_label(" ")
             .with_size(ComponentSize{pixels(28), pixels(28)})
-            .with_custom_background(theme::chrome::sidebar())
-            .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+            .with_transparent_bg()
+            .with_custom_hover_bg(theme::row_hover_wash())
             .with_cursor(afterhours::ui::CursorType::Pointer)
             .with_click_activation(ClickActivationMode::Press)
             .with_roundness(0.3f)
@@ -3997,7 +4005,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(iconW), pixels(kSbFieldH)})
                     .with_margin(Margin{.left = pixels(gap)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_skip_tabbing(true)
@@ -4025,7 +4033,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_custom_text_color(theme::accent())
                     .with_font_size(theme::type::SM)
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_skip_tabbing(true)
@@ -4056,7 +4064,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_transparent_bg()
                 .with_custom_text_color(theme::accent())
                 .with_font_size(theme::type::SM)
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_custom_hover_bg(theme::row_hover_wash())
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
                 .with_skip_tabbing(true)
@@ -4184,7 +4192,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // render it as an opaque black outline.
         // The one well's paint: text at 6% over the tab ground with a 1pt
         // muted 30% border, and no caret edge while focused.
-        theme::Color fieldFill = theme::well_on(theme::chrome::sidebar());
+        theme::Color fieldFill = theme::wash(theme::roles().tab_ink, theme::opacity::kSearchFieldGround);
         (void)searchHot;
         theme::Color fieldBorder = theme::field_border_on(theme::chrome::sidebar());
         // Field width in pixels: the wrap's content box minus the filter
@@ -4288,7 +4296,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(" ")
                     .with_size(ComponentSize{pixels(18), pixels(20)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_custom_text_color(theme::text_faint())
                     .with_font_size(theme::type::LG)
                     .with_alignment(TextAlignment::Center)
@@ -4308,7 +4316,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(" ")
                     .with_size(ComponentSize{pixels(18), pixels(20)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_on_draw_fg([](RectangleType rc) {
@@ -4323,7 +4331,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(" ")
                     .with_size(ComponentSize{pixels(18), pixels(20)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_on_draw_fg([](RectangleType rc) {
@@ -4508,8 +4516,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                       app.savedViewId.empty() &&
                                       app.sidebarPanel == v.id &&
                                       !app.subagentSidebarOpen;
-        const theme::Color selectedFill = theme::chrome::selected_on(theme::chrome::sidebar());
-        const theme::Color ground = active ? selectedFill : theme::chrome::sidebar();
+        const theme::Color selectedFill = theme::selected_wash();
+        // What a crescent glyph cuts against, which has to be flat.
+        const theme::Color ground = active
+            ? theme::selected_on(theme::chrome::sidebar())
+            : theme::chrome::sidebar();
         auto row = div(ctx, mk(parent, 100 + idx),
             ComponentConfig{}
                 // 8 outside the wash and 9 inside it, so the selected wash
@@ -4528,7 +4539,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                       .left = pixels(folded ? 5.0f : 9.0f)})
                 .with_custom_background(active ? selectedFill : theme::Color{0, 0, 0, 0})
                 .with_custom_hover_bg(active ? selectedFill
-                                             : theme::hover_over(theme::chrome::sidebar()))
+                                             : theme::row_hover_wash())
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_corner_radius(6.0f)
                 .with_debug_name("smart_item"));
@@ -4681,7 +4692,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_label(manage)
                 .with_size(ComponentSize{pixels(manageW), pixels(24)})
                 .with_transparent_bg()
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_custom_hover_bg(theme::row_hover_wash())
                 .with_custom_text_color(theme::text_secondary())
                 .with_font_size(theme::type::CHROME_BODY)
                 .with_font_weight(theme::type::EMPHASIS)
@@ -4727,8 +4738,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.left = pixels(8)})
-                .with_custom_background(theme::over_opacity(
-                    theme::roles().tab_ink, theme::chrome::sidebar(), 0.05))
+                .with_custom_background(theme::wash(theme::roles().tab_ink, 0.05))
                 .with_roundness(0.0f)
                 .with_debug_name("folder_head_Multiplexes"));
         div(ctx, mk(head.ent(), 1),
@@ -4773,7 +4783,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_align_items(AlignItems::Center)
                     .with_padding(Padding{.left = pixels(8), .right = pixels(8)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_corner_radius(6.0f)
                     .with_debug_name("sb_multiplex_" + id));
@@ -4825,8 +4835,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                       .bottom = pixels(5), .left = pixels(8)})
                 .with_transparent_bg()
                 .with_debug_name("sb_saved_row"));
-        const theme::Color plate = theme::over_opacity(
-            theme::resolved().text_secondary, theme::chrome::sidebar(), 0.10);
+        const theme::Color plate =
+            theme::wash(theme::resolved().text_secondary, 0.10);
         const float dropW = std::max(64.0f, panelW - 16.0f - 6.0f - filterW);
         const auto* lit = app.savedViewId.empty()
                               ? nullptr
@@ -4839,7 +4849,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.left = pixels(8), .right = pixels(6)})
                 .with_custom_background(plate)
-                .with_custom_hover_bg(theme::hover_over(plate))
+                .with_custom_hover_bg(theme::wash(theme::roles().tab_ink, 0.18))
                 .with_border(theme::hairline_on(theme::chrome::sidebar()), pixels(1.0f))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_corner_radius(8.0f)
@@ -4892,7 +4902,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_justify_content(JustifyContent::Center)
                 .with_custom_background(plate)
-                .with_custom_hover_bg(theme::hover_over(plate))
+                .with_custom_hover_bg(theme::wash(theme::roles().tab_ink, 0.18))
                 .with_border(theme::hairline_on(theme::chrome::sidebar()), pixels(1.0f))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_corner_radius(8.0f)
@@ -4992,8 +5002,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label("Retry")
                 .with_size(ComponentSize{pixels(52), pixels(24)})
-                .with_custom_background(theme::chrome::sidebar())
-                .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::row_hover_wash())
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::CHROME_BODY)
                 .with_alignment(TextAlignment::Center)
@@ -5399,8 +5409,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         // count sits beside the name the way the reference spells it --
         // "NEEDS YOU (2)" -- rather than in a right-aligned column with a
         // second, competing claim about what needs you.
-        const theme::Color band = theme::over_opacity(
-            theme::roles().tab_ink, theme::chrome::sidebar(), 0.05);
+        const theme::Color band = theme::wash(theme::roles().tab_ink, 0.05);
         auto head = div(ctx, mk(parent, base),
             ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(kSbSectionH)})
@@ -5409,7 +5418,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.right = pixels(8), .left = pixels(8)})
                 .with_custom_background(band)
-                .with_custom_hover_bg(theme::hover_over(band))
+                .with_custom_hover_bg(theme::wash(theme::roles().tab_ink, 0.13))
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_roundness(0.0f)
                 .with_debug_name("folder_head_" + name));
@@ -5706,8 +5715,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                           .bottom = pixels(2),
                                           .left = pixels(kRowLeftInset + kGlyphW +
                                                          kRowTitlePad)})
-                    .with_custom_background(theme::chrome::sidebar())
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_custom_text_color(theme::text_faint())
                     .with_font_size(theme::type::ROW)
                     .with_alignment(TextAlignment::Left)
@@ -5787,7 +5796,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(28)})
                     .with_margin(Margin{.left = pixels(8)})
                     .with_transparent_bg()
-                    .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_hover_bg(theme::row_hover_wash())
                     .with_custom_text_color(theme::text_secondary())
                     .with_font_size(theme::type::CHROME_BODY)
                     .with_alignment(TextAlignment::Left)
@@ -6026,7 +6035,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                         .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(25)})
                         .with_margin(Margin{.left = pixels(8)})
                         .with_transparent_bg()
-                        .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+                        .with_custom_hover_bg(theme::row_hover_wash())
                         .with_custom_text_color(theme::text_primary())
                         .with_font_size(theme::type::LIST_ROW)
                         .with_alignment(TextAlignment::Left)
@@ -6108,7 +6117,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(chip)
                     .with_size(ComponentSize{pixels(46), pixels(14)})
                     .with_margin(Margin{.left = pixels(indent)})
-                    .with_custom_background(theme::hover_over(theme::chrome::sidebar()))
+                    .with_custom_background(theme::row_hover_wash())
                     .with_custom_text_color(theme::text_secondary())
                     .with_font_size(theme::type::CAPTION)
                     .with_alignment(TextAlignment::Center)
@@ -6190,7 +6199,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             if (pane.selectedId == s.id) selected = true;
         if (!app.searchQuery.empty() && app.searchCursorId == s.id) selected = true;
         const theme::Color selectedFill =
-            theme::chrome::selected_on(theme::chrome::sidebar());
+            theme::selected_wash();
         auto row = div(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(panelW - 4.0f), pixels(kRowHeight)})
@@ -6205,7 +6214,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 .with_custom_background(selected ? selectedFill
                                                  : theme::Color{0, 0, 0, 0})
                 .with_custom_hover_bg(selected ? selectedFill
-                                               : theme::hover_over(theme::chrome::sidebar()))
+                                               : theme::row_hover_wash())
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Release)
                 .with_corner_radius(6.0f)
@@ -6240,7 +6249,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                 if (row.ent().has<afterhours::HasColor>())
                     row.ent()
                         .get<afterhours::HasColor>()
-                        .set(theme::hover_over(theme::chrome::sidebar()));
+                        .set(theme::row_hover_wash());
             }
         }
 

@@ -1,16 +1,53 @@
 #pragma once
 
+#include <memory>
 #include <utility>
 
 #include <afterhours/src/plugins/ui/imm_components.h>
 
+#include "theme.h"
+
 namespace hanabi::ui {
+
+// A component's draw closures, put back under the palette that built
+// them. See theme::DrawPalette: without this, every mark a themed pane
+// draws for itself takes the chrome colours, because the render pass
+// runs after the pane's scope has ended. Chrome components pay nothing
+// -- they're already under the palette the render pass will have.
+inline void restore_pane_palette(afterhours::ui::imm::ComponentConfig& config) {
+    if (!theme::in_pane()) return;
+    if (!config.on_draw_bg && !config.on_draw_fg && !config.on_draw_over) return;
+    const auto palette =
+        std::make_shared<theme::DrawPalette>(theme::capture_draw_palette());
+    if (config.on_draw_bg) {
+        auto draw = std::move(config.on_draw_bg);
+        config.on_draw_bg = [palette, draw](RectangleType r) {
+            const theme::DrawScope scope(*palette);
+            draw(r);
+        };
+    }
+    if (config.on_draw_fg) {
+        auto draw = std::move(config.on_draw_fg);
+        config.on_draw_fg = [palette, draw](RectangleType r) {
+            const theme::DrawScope scope(*palette);
+            draw(r);
+        };
+    }
+    if (config.on_draw_over) {
+        auto draw = std::move(config.on_draw_over);
+        config.on_draw_over = [palette, draw](RectangleType r) {
+            const theme::DrawScope scope(*palette);
+            draw(r);
+        };
+    }
+}
 
 inline constexpr struct DivFn {
     template <typename Ctx>
     afterhours::ui::imm::ElementResult operator()(
         Ctx& ctx, afterhours::ui::imm::EntityParent ep,
         afterhours::ui::imm::ComponentConfig& config) const {
+        restore_pane_palette(config);
         return afterhours::ui::imm::div(ctx, ep, std::move(config));
     }
 
@@ -18,8 +55,19 @@ inline constexpr struct DivFn {
     afterhours::ui::imm::ElementResult operator()(
         Ctx& ctx, afterhours::ui::imm::EntityParent ep,
         afterhours::ui::imm::ComponentConfig&& config = {}) const {
+        restore_pane_palette(config);
         return afterhours::ui::imm::div(ctx, ep, std::move(config));
     }
 } div{};
+
+inline constexpr struct ButtonFn {
+    template <typename Ctx>
+    afterhours::ui::imm::ElementResult operator()(
+        Ctx& ctx, afterhours::ui::imm::EntityParent ep,
+        afterhours::ui::imm::ComponentConfig config = {}) const {
+        restore_pane_palette(config);
+        return afterhours::ui::imm::button(ctx, ep, std::move(config));
+    }
+} button{};
 
 }  // namespace hanabi::ui

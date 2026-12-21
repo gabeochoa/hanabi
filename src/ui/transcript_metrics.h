@@ -79,7 +79,10 @@ inline constexpr double kFoldRailOpacity = 0.20;  // stamp ink over the canvas
 inline constexpr float kRowCardSpacing = 2.0f;
 inline constexpr double kToolHeaderFill = 0.60;
 inline constexpr double kThinkingHeaderFill = 0.50;
-inline constexpr float kHaloRadius = 1.5f;
+// The reference names a 1.5pt shadow radius; this library's text
+// shadow takes a Gaussian sigma, and passing the same number through
+// doubled the spread. Status and node rows were the visible cost.
+inline constexpr float kHaloRadius = 0.75f;
 
 // The band a reading column is solved in: the pane less the scroller's lane
 // and, while it shows, the minimap rail's. The insets then live inside the
@@ -144,36 +147,61 @@ inline theme::color::Rgb avatar_fill(std::string_view name) {
     return theme::color::deepened(theme::color::hsb_color(hue, 0.55, 0.72), 4.5);
 }
 
-// Bare metadata over a backdrop: no backing, and no pill. The ink moves the
-// least whole percent toward black or white that clears its bar over the
-// bounded shader's extremes -- AA for words, 3:1 for glyphs -- and the
-// caller adds the canvas halo. On the flat canvas nothing moves.
+// Bare metadata over a backdrop: no backing, and no pill. The ink moves
+// the least whole percent toward black or white that clears its bar over
+// the bounded shader's extremes -- AA for words, 3:1 for glyphs -- and
+// the caller adds the canvas halo. On the flat canvas nothing moves, and
+// where even the endpoint can't clear the bar on a mid-dark canvas, the
+// endpoint is what draws.
 //
-// The reference states the rule and the two filed themes' answers, but not
-// the bound's own arithmetic, so the shifts below are the ones that
-// reproduce both filed answers exactly (the dark stamp to #E2E6EA as text
-// and #B6BEC8 as an icon; the light one to #404651 and #57606F). A custom
-// theme follows the same rule rather than inheriting a filed hex.
+// The extremes are the bound's own arithmetic now, not a fixed shift
+// tuned to reproduce the two defaults: the lightest pixel it can draw
+// from this canvas, and the three one-channel hues that darken it most,
+// from the same 0.40 ceiling, 0.75 tint and 0.35/0.65 ground constants
+// ui/smoke.h bounds with. A custom theme therefore follows the shader
+// rather than a number that happened to fit Night and Day.
 inline theme::color::Rgb metadata_ink(theme::color::Rgb ink,
                                       theme::color::Rgb canvas,
                                       bool backdrop, bool glyph = false) {
     using namespace theme::color;
     if (!backdrop) return ink;
-    const bool dark = luminance(canvas) <= kDirectionFlipLuminance;
-    const double shift = dark ? 0.309 : 0.267;
-    const auto moved = [](Rgb c, double d) {
-        return Rgb{std::clamp(c.r + d, 0.0, 1.0), std::clamp(c.g + d, 0.0, 1.0),
-                   std::clamp(c.b + d, 0.0, 1.0)};
+    constexpr double kCeiling = 0.40, kTint = 0.75;
+    const double channels[3] = {canvas.r, canvas.g, canvas.b};
+    const double luma =
+        0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    const double t = std::clamp((luma - 0.35) / 0.30, 0.0, 1.0);
+    const double light = t * t * (3.0 - 2.0 * t);
+    const double share = kCeiling * (1.0 - (1.0 - kTint) * light);
+    const double cap =
+        std::max(kCeiling, *std::max_element(channels, channels + 3) * (1.0 + kCeiling));
+    Rgb grounds[5];
+    grounds[0] = canvas;
+    double lightest[3];
+    for (int i = 0; i < 3; ++i)
+        lightest[i] = std::min(cap, channels[i] + share * (1.0 - channels[i]));
+    grounds[1] = {lightest[0], lightest[1], lightest[2]};
+    for (int kept = 0; kept < 3; ++kept) {
+        double away[3], fit = 1.0;
+        for (int i = 0; i < 3; ++i) {
+            away[i] = ((i == kept ? 1.0 : 0.0) - channels[i]) * share;
+            fit = std::min(fit, (cap - channels[i]) / std::max(away[i], 0.00001));
+        }
+        grounds[2 + kept] = {channels[0] + away[0] * fit,
+                             channels[1] + away[1] * fit,
+                             channels[2] + away[2] * fit};
+    }
+    const auto worst = [&](Rgb candidate) {
+        double out = 21.0;
+        for (const Rgb ground : grounds)
+            out = std::min(out, contrast(candidate, ground));
+        return out;
     };
-    const Rgb grounds[3] = {moved(canvas, shift), moved(canvas, -shift), canvas};
     const double bar = glyph ? 3.0 : 4.5;
-    const Rgb toward = dark ? kWhite : kBlack;
+    if (worst(ink) >= bar) return ink;
+    const Rgb toward = worst(kWhite) >= worst(kBlack) ? kWhite : kBlack;
     for (int percent = 0; percent <= 100; ++percent) {
         const Rgb candidate = mixed(ink, toward, percent / 100.0);
-        bool clears = true;
-        for (const Rgb ground : grounds)
-            clears = clears && contrast(candidate, ground) >= bar;
-        if (clears) return candidate;
+        if (worst(candidate) >= bar + 0.05) return candidate;
     }
     return toward;
 }

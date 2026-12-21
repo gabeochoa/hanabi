@@ -317,7 +317,13 @@ inline ResolvedColors resolve(const ThemeDefinition& definition) {
     g.agent_bubble = 1.0;
     g.composer_strip = 1.0;
     g.composer_dock = 1.0;
-    const double bubble = 0.60;
+    // Both bubbles price hypothetically -- max(0.60, the AA floor over
+    // the shader's behinds) each -- and the larger one sets the band,
+    // even though the bubbles themselves draw opaque. Hardcoding 0.60
+    // priced every theme like the defaults.
+    const double bubble = std::max(
+        color::bubble_opacity(ro.tab_ink, ro.user, ro.canvas),
+        color::bubble_opacity(ro.tab_ink, ro.bot, ro.canvas));
     const double own_surface = color::bubble_opacity(ro.tab_ink, ro.tab, ro.canvas);
     const double own_canvas = color::bubble_opacity(ro.tab_ink, ro.canvas, ro.canvas);
     g.sidebar = color::strip_opacity(bubble, own_surface,
@@ -805,6 +811,54 @@ class PaneScope {
     bool active_;
 };
 
+// The palette a draw closure was built under, restored while it runs.
+//
+// Components built inside a PaneScope carry their colours as values, so
+// they were always the pane's. A draw closure isn't built that way: it
+// runs during the render pass, long after every scope has ended, and
+// anything it reads from theme:: then is the chrome palette -- a light
+// pane's chevrons, rails, header icons and composer glyphs all came out
+// dark beside its own light bubble. ui/div.h wraps every closure a pane
+// builds in one of these, which makes the fix the default rather than a
+// colour each call site has to remember to capture.
+struct DrawPalette {
+    Mode mode;
+    std::string preset, accent;
+    Tokens tokens;
+};
+inline bool in_pane() { return g_in_pane; }
+inline DrawPalette capture_draw_palette() {
+    return {g_mode, g_preset, g_accent_choice, t};
+}
+class DrawScope {
+   public:
+    explicit DrawScope(const DrawPalette& palette)
+        : savedMode_(g_mode), savedPreset_(g_preset),
+          savedAccent_(g_accent_choice), savedTokens_(t),
+          savedInPane_(g_in_pane) {
+        g_mode = palette.mode;
+        g_preset = palette.preset;
+        g_accent_choice = palette.accent;
+        t = palette.tokens;
+        g_in_pane = true;
+    }
+    ~DrawScope() {
+        g_mode = savedMode_;
+        g_preset = savedPreset_;
+        g_accent_choice = savedAccent_;
+        t = savedTokens_;
+        g_in_pane = savedInPane_;
+    }
+    DrawScope(const DrawScope&) = delete;
+    DrawScope& operator=(const DrawScope&) = delete;
+
+   private:
+    Mode savedMode_;
+    std::string savedPreset_, savedAccent_;
+    Tokens savedTokens_;
+    bool savedInPane_;
+};
+
 inline const char* accent_label(const std::string& key) {
     for (const Swatch& s : kAccentSwatches)
         if (key == s.key) return s.label;
@@ -951,6 +1005,39 @@ inline Color field_border_on(Color ground, bool focused = false) {
 }
 inline Color transcript_row_card_on(Color ground) {
     return over_opacity(roles().tab, ground, opacity::kTranscriptRowCard);
+}
+// A wash that keeps its alpha, for a surface whose backdrop is the field
+// itself. The *_on helpers above pre-composite over a known flat ground,
+// which is right on an opaque card and wrong over a lamp: the composite
+// punches a flat patch into the field and the reader sees the rectangle
+// rather than the row. Shapes blend src-over in this renderer
+// (afterhours_gaps.md #96), so the alpha can simply travel.
+inline Color wash(Rgb ink, double o) { return color::to_color(ink, o); }
+inline Color wash(Color ink, double o) {
+    return wash(color::from_color(ink), o);
+}
+inline Color row_card_fill() {
+    return wash(roles().tab, opacity::kTranscriptRowCard);
+}
+inline Color thinking_fill() { return wash(roles().tab, 0.50); }
+inline Color queued_bubble_fill() {
+    return wash(roles().user, opacity::kQueuedBubble);
+}
+inline Color row_hover_wash() { return wash(roles().tab_ink, opacity::kRowHover); }
+inline Color selected_wash() { return wash(roles().stripe, opacity::kSelected); }
+// An expanded tool panel's total share. The reference stacks a derived
+// body layer over the 0.60 card and a derived code layer over that, each
+// halfway to opaque or its AA floor, whichever is larger; hanabi's panel
+// stands straight on the field under its header, so it wears the code
+// layer's effective share in one fill.
+inline double tool_code_share() {
+    const auto& ro = roles();
+    const double body = std::max(
+        (1.0 + opacity::kTranscriptRowCard) / 2.0,
+        color::bubble_opacity(ro.tab_ink, ro.canvas, ro.canvas));
+    return std::max((1.0 + body) / 2.0,
+                    color::bubble_opacity(
+                        ro.tab_ink, color::from_color(t.code_bg), ro.canvas));
 }
 inline Color dock_focus_wash_on(Color ground) {
     return over_opacity(roles().stripe, ground,
