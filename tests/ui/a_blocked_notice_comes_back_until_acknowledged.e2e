@@ -31,7 +31,7 @@ seed_outbox hanabi:surface/settings second kept message
 expect_no_toast
 
 # The restore pass: the first record is offered, nothing is asked of the client.
-expect_mock_outbound_calls 1
+expect_mock_outbound_calls 0
 outbox_restore_again
 wait_frames 8
 expect_toast_holds "never sent"
@@ -41,7 +41,7 @@ expect_toast_holds "first kept message"
 # so the sentence clipped and the actions ran past the edge.
 expect_label_fits toast_message
 expect_children_inside toast
-expect_mock_outbound_calls 1
+expect_mock_outbound_calls 0
 expect_outbox_retry_count hanabi:surface/settings 0
 expect_backend_no_message t2 first kept message
 expect_backend_no_message t9 first kept message
@@ -76,7 +76,7 @@ expect_no_toast
 expect_outbox hanabi:surface/settings first kept message
 expect_outbox hanabi:surface/settings second kept message
 expect_outbox_attachment hanabi:surface/settings forced.png
-expect_mock_outbound_calls 1
+expect_mock_outbound_calls 0
 expect_outbox_retry_count hanabi:surface/settings 0
 expect_backend_no_message t2 first kept message
 expect_backend_no_message t2 second kept message

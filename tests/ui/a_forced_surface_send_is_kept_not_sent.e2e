@@ -34,12 +34,12 @@ wait_frames 6
 expect_input_text composer_reply_input "left pane draft stays"
 
 # Nothing has been sent yet in this run; the counter starts the proof.
-expect_mock_outbound_calls 1
+expect_mock_outbound_calls 0
 
 # The malformed request, from the focused (left) pane.
 force_send hanabi:surface/settings kept words that had no thread
 wait_frames 12
-expect_mock_outbound_calls 1
+expect_mock_outbound_calls 0
 expect_toast_holds "not sent"
 expect_toast_holds "kept words that had no thread"
 # This notice is the longer of the two, so it's the one that has to grow the
@@ -60,7 +60,7 @@ expect_input_text composer_reply_input_other "right pane draft stays"
 # Two seconds later: still not retried, still held, still nowhere.
 wait_frames 120
 expect_toast_holds "not sent"
-expect_mock_outbound_calls 1
+expect_mock_outbound_calls 0
 expect_outbox_retry_count hanabi:surface/settings 0
 expect_backend_no_message t2 kept words that had no thread
 expect_backend_no_message t9 kept words that had no thread

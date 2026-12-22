@@ -54,7 +54,7 @@ wait_frames 10
 expect_input_text composer_reply_input "Yesterday I shipped the ledger fix."
 expect_no_ui slash_menu
 # Nothing was sent: the text is the reader's to finish.
-expect_mock_outbound_calls 1
+expect_mock_outbound_calls 0
 
 # Typed in full and Entered, it is the same act.
 key CMD+A
@@ -63,7 +63,7 @@ wait_frames 6
 key ENTER
 wait_frames 10
 expect_input_text composer_reply_input "Yesterday I shipped the ledger fix."
-expect_mock_outbound_calls 1
+expect_mock_outbound_calls 0
 
 # Removed in Settings, the menu stops offering it.
 key CMD+A

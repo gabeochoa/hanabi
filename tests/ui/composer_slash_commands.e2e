@@ -39,4 +39,6 @@ key ENTER
 wait_frames 60
 expect_text "chase the launch regression"
 expect_input_text composer_reply_input ""
-expect_mock_outbound_calls 4
+# Three calls of its own: the model patch, the effort patch and the
+# create. The empty window used to fetch the model menu first.
+expect_mock_outbound_calls 3

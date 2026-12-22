@@ -2368,8 +2368,23 @@ static int windowed_e2e_exit_code() { return -1; }
 // Knobs that ask the LOADER for something and therefore need frames pumped
 // afterwards. Split from apply_test_knobs so each headless entry point can run
 // them before its own settle loop rather than growing a pump of its own.
+static bool test_opens_already_restored() {
+    const char* oid = std::getenv("HANABI_OPEN");
+    const char* sid = std::getenv("HANABI_SPLIT");
+    return oid && sid && Settings::get().get_split_open() &&
+           Settings::get().get_split_pane(0) == oid &&
+           Settings::get().get_split_pane(1) == sid;
+}
+
 static void request_test_opens(ecs::AppComponent* app) {
     if (app == nullptr) return;
+    // Restore puts the saved panes in the first frame now, focused pane
+    // included. Asking for the same split again would refocus the first
+    // pane and undo the state the script declared.
+    if (test_opens_already_restored()) {
+        app->view = ecs::SmartView::Chat;
+        return;
+    }
     // HANABI_OPEN=<id> opens a specific thread (the long perf fixture "rbig",
     // say). Sets requestOpenTab; the caller's settle frames land it.
     if (const char* oid = std::getenv("HANABI_OPEN"); oid && *oid) {
@@ -3600,7 +3615,8 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         // in the headless capture (used to open the long perf fixture "rbig"
         // or the rich mock "r9"). Sets requestOpenTab so the loader fetches +
         // opens it; a few pump frames below let it land before capture/timing.
-        if (const char* oid = std::getenv("HANABI_OPEN"); oid && *oid) {
+        if (const char* oid = std::getenv("HANABI_OPEN");
+            oid && *oid && !test_opens_already_restored()) {
             appForWait->requestOpenTab = oid;
             appForWait->view = ecs::SmartView::Chat;
             for (int p = 0; p < 6; ++p) {
@@ -3615,7 +3631,8 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         // Screenshot affordance: HANABI_SPLIT=<id> opens a SECOND thread in the
         // right split pane (I2), so the split-view can be captured headlessly.
         // Requires HANABI_OPEN to have set the primary pane first.
-        if (const char* sid = std::getenv("HANABI_SPLIT"); sid && *sid) {
+        if (const char* sid = std::getenv("HANABI_SPLIT");
+            sid && *sid && !test_opens_already_restored()) {
             appForWait->requestSplitOpen = sid;
             appForWait->requestSplitOpenKeepsFocus = true;
             appForWait->view = ecs::SmartView::Chat;
