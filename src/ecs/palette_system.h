@@ -683,19 +683,43 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             r.source = source++;
             rows.push_back(std::move(r));
         }
-        for (const auto& s : app.subagentSessions) {
-            const bool tab = openTabs.count(s.id) > 0;
-            if (!app.subagentSidebarOpen && !tab) continue;
-            if (s.title.empty() || model::is_hidden_session(s, rules)) continue;
-            Row r;
-            r.kind = tab ? Kind::Tab : Kind::Child;
-            r.id = (tab ? "tab:" : "child:") + s.id;
-            r.title = s.title;
-            const auto* parent = app.find_summary(s.parent_id);
-            r.detail = "Sub-agent of " +
-                       (parent != nullptr ? parent->title : std::string("a thread"));
-            r.source = source++;
-            rows.push_back(std::move(r));
+        {
+            // Children in catalog order, both halves. The archived half
+            // only joins while the sub-agent list is open, which is the
+            // same condition that admitted a child at all; an open tab
+            // comes back by name instead of by scan.
+            std::deque<api::SessionSummary> coldKids;
+            std::vector<const api::SessionSummary*> kids;
+            for (const auto& s : app.subagentSessions) kids.push_back(&s);
+            if (app.subagentSidebarOpen)
+                app.coldChildren.scan_rows([&](const api::SessionSummary& row) {
+                    coldKids.push_back(row);
+                    kids.push_back(&coldKids.back());
+                });
+            else
+                for (const std::string& id : openTabs)
+                    if (const auto row = app.coldChildren.find(id)) {
+                        coldKids.push_back(*row);
+                        kids.push_back(&coldKids.back());
+                    }
+            std::sort(kids.begin(), kids.end(), [](const auto* a, const auto* b) {
+                return a->catalog_order < b->catalog_order;
+            });
+            for (const auto* kid : kids) {
+                const auto& s = *kid;
+                const bool tab = openTabs.count(s.id) > 0;
+                if (!app.subagentSidebarOpen && !tab) continue;
+                if (s.title.empty() || model::is_hidden_session(s, rules)) continue;
+                Row r;
+                r.kind = tab ? Kind::Tab : Kind::Child;
+                r.id = (tab ? "tab:" : "child:") + s.id;
+                r.title = s.title;
+                const auto* parent = app.find_summary(s.parent_id);
+                r.detail = "Sub-agent of " +
+                           (parent != nullptr ? parent->title : std::string("a thread"));
+                r.source = source++;
+                rows.push_back(std::move(r));
+            }
         }
         namespace cat = hanabi::settings_catalog;
         for (const auto& pane : cat::kPanes) {

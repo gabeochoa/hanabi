@@ -175,6 +175,32 @@ int main() {
         CHECK(M::sub_agent_label(busy, false, true) == "3");
     }
 
+    {
+        // A fold over both halves: the count comes from the file while
+        // the fold is shut, and opening it puts the archived children
+        // back where the catalog had them rather than behind the live
+        // ones.
+        api::ColdCatalog cold;
+        auto a1 = child("a1", "p1"); a1.catalog_order = 0;
+        auto a3 = child("a3", "p1"); a3.catalog_order = 2;
+        cold.replace_rows({a1, a3});
+        std::vector<api::SessionSummary> hot{child("live", "p1")};
+        hot[0].catalog_order = 1;
+        M::ChildIndex folded;
+        std::vector<std::string> none;
+        folded.sync(hot, 1, &cold, &none, 1);
+        CHECK(folded.count_for("p1") == 3);
+        CHECK(folded.find("p1")->size() == 1);  // nothing hydrated yet
+        std::vector<std::string> open{"p1"};
+        folded.sync(hot, 1, &cold, &open, 2);
+        const auto* kids = folded.find("p1");
+        CHECK(kids != nullptr && kids->size() == 3);
+        if (kids != nullptr && kids->size() == 3)
+            CHECK((*kids)[0]->id == "a1" && (*kids)[1]->id == "live" &&
+                  (*kids)[2]->id == "a3");
+        CHECK(folded.count_for("p1") == 3);
+    }
+
     if (failures == 0) std::printf("OK\n");
     return failures == 0 ? 0 : 1;
 }

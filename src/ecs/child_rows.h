@@ -19,12 +19,16 @@
 // new is fetched and no pass over the main catalog is added: the index is
 // rebuilt only when that catalog's revision changes.
 
+#include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
+#include "../api/cold_catalog.h"
 #include "../api/types.h"
 
 namespace ecs::model {
@@ -49,19 +53,53 @@ enum class RowGlyphRole {
 
 // The children of each parent, in catalog order, rebuilt only when the
 // sub-agent catalog changes.
+//
+// Archived children live in the cold file, so this index holds the hot
+// half plus whatever the reader actually opened. A count comes from
+// the file's parent index without hydrating anything -- every drawn
+// row asks -- and an unfolded parent's archived children join its live
+// ones in catalog order, because a fold that showed live children
+// first and history after would be a different list from the one the
+// catalog delivered.
 class ChildIndex {
    public:
     // `revision` is any value that changes when `children` does -- the app
-    // bumps one on every replace_subagents.
+    // bumps one on every replace_subagents. `expandedRevision` does the
+    // same for the folds, since opening one is what hydrates it.
     void sync(const std::vector<api::SessionSummary>& children,
-              std::uint64_t revision) {
-        if (revision == revision_ && !byParent_.empty()) return;
+              std::uint64_t revision,
+              const api::ColdCatalog* cold = nullptr,
+              const std::vector<std::string>* expanded = nullptr,
+              std::uint64_t expandedRevision = 0) {
+        if (revision == revision_ &&
+            expandedRevision == expandedRevision_ && cold == cold_ &&
+            (!byParent_.empty() || children.empty()))
+            return;
         revision_ = revision;
+        expandedRevision_ = expandedRevision;
+        cold_ = cold;
         byParent_.clear();
+        hydrated_.clear();
+        complete_.clear();
         for (const auto& child : children) {
             if (child.parent_id.empty()) continue;
             byParent_[child.parent_id].push_back(&child);
         }
+        if (cold != nullptr && expanded != nullptr)
+            for (const std::string& parent : *expanded) {
+                if (!complete_.insert(parent).second) continue;
+                auto archived = cold->children_of(parent);
+                if (archived.empty()) continue;
+                auto& kids = byParent_[parent];
+                for (auto& row : archived) {
+                    hydrated_.push_back(std::move(row));
+                    kids.push_back(&hydrated_.back());
+                }
+                std::sort(kids.begin(), kids.end(),
+                          [](const auto* a, const auto* b) {
+                              return a->catalog_order < b->catalog_order;
+                          });
+            }
         ++rebuilds_;
     }
 
@@ -73,20 +111,31 @@ class ChildIndex {
 
     [[nodiscard]] std::size_t count_for(const std::string& parentId) const {
         const auto* kids = find(parentId);
-        return kids == nullptr ? 0u : kids->size();
+        const std::size_t hot = kids == nullptr ? 0u : kids->size();
+        // An opened fold already holds both halves.
+        if (cold_ == nullptr || complete_.count(parentId)) return hot;
+        return hot + cold_->child_count(parentId);
     }
 
     [[nodiscard]] std::size_t rebuilds() const { return rebuilds_; }
     void clear() {
         byParent_.clear();
+        hydrated_.clear();
+        complete_.clear();
+        cold_ = nullptr;
         revision_ = 0;
+        expandedRevision_ = 0;
         rebuilds_ = 0;
     }
 
    private:
     std::unordered_map<std::string, std::vector<const api::SessionSummary*>>
         byParent_;
+    std::deque<api::SessionSummary> hydrated_;
+    std::unordered_set<std::string> complete_;
+    const api::ColdCatalog* cold_ = nullptr;
     std::uint64_t revision_ = 0;
+    std::uint64_t expandedRevision_ = 0;
     std::size_t rebuilds_ = 0;
 };
 

@@ -60,7 +60,7 @@ inline void print_soak_mark(const char* label, ecs::AppComponent& app) {
         "index_bytes=%zu index_accounted=%zu index_pending=%zu "
         "index_queued=%zu entities=%zu allocs=%llu alloc_kb=%llu\n",
         label, hanabi::soak::rss_kb(), heap.bytes / 1024, heap.count,
-        app.catalog_size(), app.subagentSessions.size(), soak_tab_count(app),
+        app.catalog_size(), app.child_catalog_size(), soak_tab_count(app),
         app.panes.size(), app.visiblePaneCount, app.layoutDocument.closed.size(),
         app.transcriptCache.size(), app.liveSubs.size(), heldMessages,
         app.searchIndex.index.size(), app.searchIndex.index.content_docs(),
@@ -169,7 +169,7 @@ inline void print_ram_mark(const char* label, ecs::AppComponent& app) {
         (unsigned long long)vm.internal, (unsigned long long)vm.compressed,
         (unsigned long long)vm.device, (long long)vm.ledger_tag_graphics_footprint,
         hanabi::gpu::ledger_bytes(), app.catalog_size(),
-        app.subagentSessions.size(), summaries(app.sessions),
+        app.child_catalog_size(), summaries(app.sessions),
         summaries(app.subagentSessions),
         app.searchIndex.index.accounted_bytes(), app.searchIndex.index.bytes(),
         app.searchIndex.index.size(), app.searchIndex.index.content_docs(),
@@ -820,7 +820,7 @@ struct HandleSoakCommand
             app.paneFocusPending = 0;
             std::printf("[soak] tabs threads=%zu specials=%zu catalog=%zu children=%zu\n",
                 threads_, specials_, app.catalog_size(),
-                        app.subagentSessions.size());
+                        app.child_catalog_size());
             std::fflush(stdout);
         }
         if (phase_ == 0 || phase_ == 1) {

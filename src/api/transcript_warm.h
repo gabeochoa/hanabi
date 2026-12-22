@@ -180,7 +180,10 @@ std::vector<BackfillCandidate> backfill_candidates(
     std::int64_t cutoff_ms, const std::unordered_map<std::string, std::int64_t>& barren,
     const std::unordered_set<std::string>& open, Current&& current,
     const std::function<void(
-        const std::function<void(const SessionSummary&)>&)>& coldScan = {}) {
+        const std::function<void(const SessionSummary&)>&)>& coldScan = {},
+    const std::function<void(
+        const std::function<void(const SessionSummary&)>&)>& coldChildScan =
+        {}) {
     std::vector<BackfillCandidate> out;
     const auto consider = [&](const SessionSummary& s) {
         if (open.count(s.id) != 0) return;
@@ -195,8 +198,12 @@ std::vector<BackfillCandidate> backfill_candidates(
     };
     for (const auto& s : roots) consider(s);
     if (coldScan) coldScan(consider);
-    if (sweeps_children)
+    if (sweeps_children) {
         for (const auto& s : children) consider(s);
+        // An archived child's words are as searchable as a live one's
+        // once the reader turned children on.
+        if (coldChildScan) coldChildScan(consider);
+    }
     std::sort(out.begin(), out.end(), [](const BackfillCandidate& a,
                                          const BackfillCandidate& b) {
         if (a.child != b.child) return !a.child;

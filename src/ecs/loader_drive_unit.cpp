@@ -506,20 +506,58 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
         std::erase_if(app.subagentSessions,
                       [&](const auto& s) { return s.id == id; });
         app.coldSessions.erase(id);
+        app.coldChildren.erase(id);
     }
     for (api::SessionSummary& child : update.children) {
         const auto it = std::find_if(
             app.subagentSessions.begin(), app.subagentSessions.end(),
             [&](const auto& s) { return s.id == child.id; });
-        if (it != app.subagentSessions.end()) *it = std::move(child);
-        else {
-            // Make room before inserting: a full exact-sized vector
-            // doubles first and only then gets resized back to the cap,
-            // keeping the doubled allocation forever.
-            if (app.subagentSessions.size() >= AppComponent::kMaxSubagentSessions)
-                app.subagentSessions.resize(AppComponent::kMaxSubagentSessions - 1);
-            app.subagentSessions.insert(app.subagentSessions.begin(),
-                                        std::move(child));
+        std::optional<api::SessionSummary> before;
+        if (it != app.subagentSessions.end())
+            before = *it;
+        else
+            before = app.coldChildren.find(child.id);
+        if (before) {
+            // The child keeps the place the catalog gave it. A delta
+            // doesn't reorder the list, it only says what moved.
+            child.catalog_order = before->catalog_order;
+        } else {
+            child.catalog_order = --app.childOrderHead;
+            // The cap drops the oldest child, whichever half holds it.
+            // Dropping the hot vector's tail unconditionally would have
+            // kept old archive and thrown away live work, because the
+            // hot half is mostly the young half. The packed probe finds
+            // the archive's oldest without unpacking it, and this only
+            // runs when a genuinely new child arrives at a full cap.
+            if (app.child_catalog_size() >=
+                AppComponent::kMaxSubagentSessions) {
+                std::string coldOldest;
+                int coldOrder = -1;
+                app.coldChildren.scan_packed([&](std::string_view packed) {
+                    const auto probe = api::catalog_packed::probe(packed);
+                    if (probe.catalog_order > coldOrder) {
+                        coldOrder = probe.catalog_order;
+                        coldOldest = probe.id;
+                    }
+                });
+                if (!app.subagentSessions.empty() &&
+                    (coldOldest.empty() ||
+                     app.subagentSessions.back().catalog_order >= coldOrder))
+                    app.subagentSessions.pop_back();
+                else if (!coldOldest.empty())
+                    app.coldChildren.erase(coldOldest);
+            }
+        }
+        if (app.child_goes_cold(child)) {
+            if (it != app.subagentSessions.end())
+                app.subagentSessions.erase(it);
+            app.coldChildren.upsert(std::move(child));
+        } else {
+            app.coldChildren.erase(child.id);
+            if (it != app.subagentSessions.end())
+                *it = std::move(child);
+            else
+                app.insert_hot_child(std::move(child));
         }
     }
     for (api::SessionSummary& root : update.roots) {
@@ -761,6 +799,9 @@ void LoaderSystem::start_backfill(AppComponent& app) {
             },
             [&app](const std::function<void(const api::SessionSummary&)>& fn) {
                 app.scan_cold(fn);
+            },
+            [&app](const std::function<void(const api::SessionSummary&)>& fn) {
+                app.coldChildren.scan_rows(fn);
             });
         std::erase_if(candidates, [](const api::warm::BackfillCandidate& s) {
             return api::session_modes_refuse_storage(s.admission_row());

@@ -1,0 +1,36 @@
+# An archived child lives in the cold file, not the catalog vector, and
+# nobody should be able to tell. t2's finished child carries the server's
+# archive stamp here; the parent's fold still counts and shows it beside
+# the running child, the sub-agent list still lists it, and clicking it
+# still opens that thread.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","subagent_sidebar_open":false}
+# env: HANABI_MOCK_ARCHIVED_CHILD=t2s2 HANABI_INVERT_SCROLL=1
+wait_frames 12
+expect_text "needs a decision before it can go on"
+expect_no_text "Duplicate-harvest check"
+
+click_ui row_fold_t2
+wait_frames 10
+expect_text "Ledger diff scan"
+expect_text "Duplicate-harvest check"
+
+click_ui row_fold_open_t2
+wait_frames 10
+
+# The sub-agent list is the one screen that lists every child, archived
+# included, with the same counts it had when they were all in memory.
+click_ui sb_search_filter
+wait_frames 10
+mouse_move 300 300
+scroll_wheel 0 40
+wait_frames 6
+click_ui list_menu_subagents
+wait_frames 30
+expect_text "SUB-AGENTS"
+expect_text "active 3  ·  completed 5  ·  failed 1  ·  blocked 1"
+expect_text "Duplicate-harvest check"
+
+click_ui subagent_row_t2s2
+wait_frames 24
+require_thread t2s2

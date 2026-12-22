@@ -14,6 +14,9 @@
 // badge counts give them one.
 
 #include <cstdint>
+#include <deque>
+#include <unordered_map>
+#include <unordered_set>
 #include <set>
 #include <string>
 
@@ -79,11 +82,22 @@ inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app,
         boards.coldNodeRows.clear();
         auto rows =
             hanabi::boards::one_row_an_id(app.sessions, app.subagentSessions);
-        app.scan_cold([&](const api::SessionSummary& row) {
-            if (row.attached_nodes.empty()) return;
-            boards.coldNodeRows.push_back(row);
-            rows.push_back(&boards.coldNodeRows.back());
-        });
+        // The packed probe says whether a row names a node, so only
+        // the rows that do get unpacked. Scanning summaries here
+        // allocated a string a text for the whole archive, on every
+        // catalog delta the pane stood open through.
+        const auto take_cold = [&](const api::ColdCatalog& cold, bool dress) {
+            cold.scan_packed([&](std::string_view packed) {
+                if (api::catalog_packed::probe(packed).attached_nodes == 0)
+                    return;
+                boards.coldNodeRows.push_back(
+                    api::catalog_packed::unpack(packed));
+                if (dress) app.dress_cold(boards.coldNodeRows.back());
+                rows.push_back(&boards.coldNodeRows.back());
+            });
+        };
+        take_cold(app.coldSessions, true);
+        take_cold(app.coldChildren, false);
         boards.nodes = hanabi::boards::node_allocation(app.nodeRoster, rows);
     };
     if (boards.key == key) {
@@ -101,10 +115,12 @@ inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app,
     o.asking = std::move(asking);
     o.subagents_silenced = !Settings::get().get_notify_subagents();
     // The sidebar's unseen mark, exactly: a trailing dot only where the
-    // reader has a read cursor and the thread moved past it.
+    // reader has a read cursor and the thread moved past it. Only a
+    // finished thread can join Catch Up for being unseen, so only a
+    // finished thread pays for the read-cursor map.
     for (const auto* rows : {&app.sessions, &app.subagentSessions})
         for (const api::SessionSummary& s : *rows)
-            if (!s.muted &&
+            if (s.tag == api::ThreadTag::Done && !s.muted &&
                 hanabi::read_cursor::unread_count(
                     s.last_seq, Settings::get().get_read_seq(s.id)) > 0)
                 o.unseen.insert(s.id);
@@ -129,8 +145,42 @@ inline AppComponent::CatalogBoards::RosterState& board_roster(
     auto& state = boards.rosters[parent];
     if (state.key != boards.key) {
         state.key = boards.key;
+        // The roster walks THROUGH archived children to the live work
+        // below them, so it needs the archive's links for this subtree
+        // and no more of it. The parent index hands over one parent at
+        // a time, and the visited set keeps a cycle in the wire's
+        // parent links from turning the collection into a hang.
+        std::deque<api::SessionSummary> archived;
+        std::vector<const api::SessionSummary*> extra;
+        std::unordered_set<std::string> seen{parent};
+        std::vector<std::string> queue{parent};
+        std::unordered_map<std::string_view,
+                           std::vector<const api::SessionSummary*>>
+            hotByParent;
+        for (const auto* rows : {&app.sessions, &app.subagentSessions})
+            for (const auto& child : *rows)
+                if (!child.parent_id.empty())
+                    hotByParent[child.parent_id].push_back(&child);
+        for (std::size_t i = 0; i < queue.size(); ++i) {
+            const std::string id = queue[i];
+            if (const auto it = hotByParent.find(id);
+                it != hotByParent.end())
+                for (const auto* child : it->second)
+                    if (seen.insert(child->id).second)
+                        queue.push_back(child->id);
+            for (auto& row : app.coldChildren.children_of(id)) {
+                if (!seen.insert(row.id).second) continue;
+                queue.push_back(row.id);
+                archived.push_back(std::move(row));
+                extra.push_back(&archived.back());
+            }
+        }
+        // `archived` dies with the derivation, which is safe exactly
+        // because the roster never lists an archived row -- it walks
+        // through one and keeps pointers only to what it draws.
         state.roster = hanabi::boards::subagent_roster(
-            parent, app.sessions, app.subagentSessions, boards.options);
+            parent, app.sessions, app.subagentSessions, boards.options,
+            extra);
     }
     return state;
 }
@@ -153,13 +203,21 @@ inline bool nodes_hold_data(AppComponent& app) {
         for (const auto& s : *rows)
             if (!s.attached_nodes.empty()) return true;
     auto& boards = app.boards;
-    if (boards.coldAttachedGeneration != app.coldSessions.generation()) {
+    if (boards.coldAttachedGeneration != app.coldSessions.generation() ||
+        boards.coldChildAttachedGeneration !=
+            app.coldChildren.generation()) {
         boards.coldAttachedGeneration = app.coldSessions.generation();
+        boards.coldChildAttachedGeneration = app.coldChildren.generation();
         boards.coldAttached = false;
-        app.scan_cold([&](const api::SessionSummary& s) {
-            boards.coldAttached =
-                boards.coldAttached || !s.attached_nodes.empty();
-        });
+        const auto probe = [&](const api::ColdCatalog& cold) {
+            cold.scan_packed([&](std::string_view packed) {
+                boards.coldAttached =
+                    boards.coldAttached ||
+                    api::catalog_packed::probe(packed).attached_nodes > 0;
+            });
+        };
+        probe(app.coldSessions);
+        if (!boards.coldAttached) probe(app.coldChildren);
     }
     return boards.coldAttached;
 }

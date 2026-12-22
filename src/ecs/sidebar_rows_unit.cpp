@@ -1188,8 +1188,8 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     bool rowClicked = pointer_click(ctx, row.ent());
     // The row announces its children too, for a reader who never
     // reaches the small chevron: "<title>, 3 sub-agents, collapsed".
+    const std::size_t kids = childIndex_.count_for(s.id);
     {
-        const std::size_t kids = childIndex_.count_for(s.id);
         std::string spoken = std::string(display_title_view(s.title));
         if (kids > 0) {
             spoken += ", " + std::to_string(kids) +
@@ -1207,7 +1207,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     // `.fold` for quiet parents, `.foldMark(state)` for the rest). A
     // click on the slot folds; a click anywhere else on the row opens
     // the thread, as ever -- the two are different targets.
-    const bool hasChildren = childIndex_.count_for(s.id) > 0;
+    const bool hasChildren = kids > 0;
     // One decision for the row (thread_model.h): everything below draws
     // from `marks` and the title's width is priced from it as well.
     const model::RowMarks marks = model::row_marks(

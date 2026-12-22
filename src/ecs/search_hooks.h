@@ -37,7 +37,8 @@ inline void drive_search_index(AppComponent& app) {
     app.searchIndex.drive(
         app.sessions, app.subagentSessions, app.sessionCatalogRevision,
         app.subagentCatalogRevision, open, held, &app.coldSessions,
-        [&app](const std::string& id) { return app.find_summary(id); });
+        [&app](const std::string& id) { return app.find_summary(id); },
+        &app.coldChildren);
 }
 
 // The archive on disk, for a carve. A limit of zero admits every match,
@@ -52,6 +53,11 @@ inline model::ColdRows cold_rows(AppComponent& app, std::size_t limit,
     cold.scan =
         [&app](const std::function<void(const api::SessionSummary&)>& fn) {
             app.scan_cold(fn);
+        };
+    cold.childGeneration = app.coldChildren.generation();
+    cold.childScan =
+        [&app](const std::function<void(const api::SessionSummary&)>& fn) {
+            app.coldChildren.scan_rows(fn);
         };
     return cold;
 }

@@ -313,6 +313,12 @@ struct ColdRows {
     std::vector<std::string> pinned;  // hand-arranged ids, always kept
     std::function<void(const std::function<void(const api::SessionSummary&)>&)>
         scan;
+    // Archived children, read only by a search that asked for children.
+    // An ordinary list never listed them -- they live under their
+    // parents -- so it doesn't pay to scan them either.
+    std::uint64_t childGeneration = 0;
+    std::function<void(const std::function<void(const api::SessionSummary&)>&)>
+        childScan;
 };
 
 // What the carve asks the message index and the app. One set of hooks, so
@@ -351,6 +357,9 @@ class SidebarBuckets {
             cold == nullptr
                 ? std::string()
                 : std::to_string(cold->generation) + ":" +
+                      (q.empty() ? std::string()
+                                 : std::to_string(cold->childGeneration)) +
+                      ":" +
                       std::to_string(cold->limit) + ":" +
                       std::to_string(cold->pinned.size()) +
                       (cold->pinned.empty()
@@ -551,7 +560,7 @@ class SidebarBuckets {
         }
         if (cold != nullptr && cold->scan)
             merge_cold(*cold, options, parsed, searching, hooks, keep, keepKey,
-                       facts_of, shelf_admits);
+                       facts_of, shelf_admits, wantChildren);
         hanabi::prof::gauge("sidebar.folders", sections_.size());
         ++rebuilds_;
         return true;
@@ -871,7 +880,7 @@ class SidebarBuckets {
                     const hanabi::sidebar_query::Query& parsed, bool searching,
                     const SearchHooks& hooks, const KeepFn& keep,
                     const std::string& keepKey, FactsOf&& facts_of,
-                    ShelfAdmits&& shelf_admits) {
+                    ShelfAdmits&& shelf_admits, bool wantChildren = false) {
         const std::string& shelf = options.shelf;
         if (shelf != "home" && shelf != "spaces" && shelf != "custom" &&
             shelf != "archived")
@@ -888,8 +897,11 @@ class SidebarBuckets {
             std::to_string(options.visibility.showAutomation) +
             std::to_string(options.includeArchived) +
             std::to_string(options.searchContent) +
-            std::to_string(options.needsYouFirst) + "\x1f" +
-            std::to_string(cold.limit);
+            std::to_string(options.needsYouFirst) +
+            std::to_string(wantChildren) + "\x1f" +
+            (wantChildren ? std::to_string(cold.childGeneration)
+                          : std::string()) +
+            "\x1f" + std::to_string(cold.limit);
         for (const auto& id : options.snoozed) key += "\x1e" + id;
         for (const auto& id : cold.pinned) key += "\x1d" + id;
         if (key != coldKey_) {
@@ -911,10 +923,12 @@ class SidebarBuckets {
                 if (cold.limit != 0 && kept.size() > cold.limit)
                     kept.resize(cold.limit);
             };
-            cold.scan([&](const api::SessionSummary& row) {
+            const auto take = [&](const api::SessionSummary& row, bool child) {
                 const bool hidden = is_hidden_session(row, options.visibility);
-                if (hidden) ++coldHidden_;
-                if (!shelf_admits(row, false, hidden)) return;
+                // The hidden count is the root catalog's, as it was when
+                // children rode in the pool.
+                if (hidden && !child) ++coldHidden_;
+                if (!shelf_admits(row, child, hidden)) return;
                 std::optional<hanabi::sidebar_query::Query::Facts> facts;
                 if (searching || keep) facts = facts_of(row);
                 if (keep && !keep(row, *facts)) return;
@@ -937,7 +951,13 @@ class SidebarBuckets {
                     if (cold.limit != 0 && kept.size() > cold.limit + 1024)
                         trim();
                 }
-            });
+            };
+            cold.scan([&](const api::SessionSummary& row) { take(row, false); });
+            // An archived child a search admits lands in Archived, the
+            // one section this merge owns, with its true count beside it.
+            if (wantChildren && cold.childScan)
+                cold.childScan(
+                    [&](const api::SessionSummary& row) { take(row, true); });
             trim();
             for (auto& row : kept) coldRows_.push_back(std::move(row));
             for (auto& row : pinnedRows) coldRows_.push_back(std::move(row));

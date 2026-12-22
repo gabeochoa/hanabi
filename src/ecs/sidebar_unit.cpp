@@ -249,7 +249,9 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     if (!folded) render_resize_handle(ctx, uiRoot, *layout, *app);
     // Children by parent, rebuilt only when the sub-agent catalog's
     // revision moves -- no pass over the main catalog is added.
-    childIndex_.sync(app->subagentSessions, app->subagentCatalogRevision);
+    childIndex_.sync(app->subagentSessions, app->subagentCatalogRevision,
+                     &app->coldChildren, &app->expandedParents,
+                     app->expandedRevision);
 
 
     if (folded) {
@@ -372,6 +374,15 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     listContentY_ = 0.0f;
     listRowIndex_ = 0;
     auditFirstSet_ = false;
+    if (!app->subagentSidebarOpen && subagentAllRevision_ != 0) {
+        // The archived half goes back to disk with the mode.
+        subagentCold_.clear();
+        subagentAll_.clear();
+        subagentAll_.shrink_to_fit();
+        subagentOrdered_.clear();
+        subagentAllRevision_ = 0;
+        subagentOrderKey_ = {};
+    }
     if (app->subagentSidebarOpen) {
         shown += render_subagent_sidebar(ctx, scroll.ent(), *app, q, r.width);
     } else {

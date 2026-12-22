@@ -91,15 +91,19 @@ inline bool newest_first(const Row* a, const Row* b) {
 // Roots and children as one row set, one row an id. A child the root catalog
 // also names keeps the root catalog's copy, which is the copy the sidebar
 // draws; two opinions about one thread is the bug this prevents.
-inline std::vector<const Row*> one_row_an_id(const std::vector<Row>& roots,
-                                             const std::vector<Row>& children) {
+inline std::vector<const Row*> one_row_an_id(
+    const std::vector<Row>& roots, const std::vector<Row>& children,
+    const std::vector<const Row*>& extra = {}) {
     std::vector<const Row*> out;
-    out.reserve(roots.size() + children.size());
+    out.reserve(roots.size() + children.size() + extra.size());
     std::unordered_set<std::string_view> seen;
-    seen.reserve(roots.size() + children.size());
+    seen.reserve(roots.size() + children.size() + extra.size());
     for (const auto* rows : {&roots, &children})
         for (const Row& s : *rows)
             if (!s.id.empty() && seen.insert(s.id).second) out.push_back(&s);
+    for (const Row* s : extra)
+        if (s != nullptr && !s->id.empty() && seen.insert(s->id).second)
+            out.push_back(s);
     return out;
 }
 
@@ -486,11 +490,12 @@ inline int roster_group(const Row& s, const Options& o) {
 // work. The walk carries its visited set: parent links come off the wire, and
 // a cycle in them is a hang rather than a roster unless something says so.
 inline Roster subagent_roster(std::string_view parent, const std::vector<Row>& roots,
-                              const std::vector<Row>& children, const Options& o) {
+                              const std::vector<Row>& children, const Options& o,
+                              const std::vector<const Row*>& extra = {}) {
     Roster out;
     if (parent.empty()) return out;
     std::unordered_map<std::string_view, std::vector<const Row*>> by_parent;
-    for (const Row* s : detail::one_row_an_id(roots, children))
+    for (const Row* s : detail::one_row_an_id(roots, children, extra))
         if (!s->parent_id.empty()) by_parent[s->parent_id].push_back(s);
 
     std::unordered_set<std::string_view> visited{parent};

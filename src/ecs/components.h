@@ -474,12 +474,28 @@ struct AppComponent : public afterhours::BaseComponent {
                                                api::ThreadState::Archived ||
                                            s.server_archived_at_ms > 0);
     }
-    [[nodiscard]] bool row_goes_cold(const api::SessionSummary& s) const {
-        return s.parent_id.empty() && row_is_archived(s) && !s.starred &&
+    // Archived and quiet. Anything a frame reads for its own sake stays
+    // hot -- a pin, attention, work still running, a parked question
+    // (the row's word or an attach's, whichever arrived), a brake, a
+    // refusal, a row storage refuses -- and the rest is history a
+    // surface can hydrate when somebody actually opens it.
+    [[nodiscard]] bool row_is_cold_eligible(
+        const api::SessionSummary& s) const {
+        const auto asks = attachAsks.find(s.id);
+        return row_is_archived(s) && !s.starred &&
                s.state != api::ThreadState::Running &&
                s.state != api::ThreadState::Attention && !s.asking &&
+               (asks == attachAsks.end() || asks->second.empty()) &&
                !s.frozen && !api::session_modes_refuse_storage(s) &&
                attachRefusals.count(s.id) == 0;
+    }
+    [[nodiscard]] bool row_goes_cold(const api::SessionSummary& s) const {
+        return s.parent_id.empty() && row_is_cold_eligible(s);
+    }
+    [[nodiscard]] bool child_goes_cold(const api::SessionSummary& s) const {
+        // A child with no parent belongs to no fold and no roster, so
+        // the file's parent index couldn't hand it back to anyone.
+        return !s.parent_id.empty() && row_is_cold_eligible(s);
     }
     // A cold row as the app knows it now: the file holds the catalog's
     // answer, and filing and creation times learned since ride on top,
@@ -504,21 +520,46 @@ struct AppComponent : public afterhours::BaseComponent {
             fn(s);
         });
     }
-    // Move one archived row into the hot list, for a mutation or a
+    // Move one archived row into its hot list, for a mutation or a
     // gesture that means somebody is looking at it. It stays hot until
-    // the next whole catalog sorts it again.
+    // the next whole catalog sorts it again. Both catalogs, because a
+    // child the root catalog also names carries the mutation in both
+    // copies or the two disagree.
     bool promote_cold(const std::string& id) {
-        for (const auto& s : sessions)
-            if (s.id == id) return false;
-        auto row = coldSessions.find(id);
-        if (!row) return false;
-        dress_cold(*row);
-        coldSessions.erase(id);
-        if (sessions.size() == sessions.capacity())
-            sessions.reserve(sessions.size() + 256);
-        sessions.push_back(std::move(*row));
-        ++sessionCatalogRevision;
-        return true;
+        bool moved = false;
+        if (std::none_of(sessions.begin(), sessions.end(),
+                         [&](const auto& s) { return s.id == id; }))
+            if (auto row = coldSessions.find(id)) {
+                dress_cold(*row);
+                coldSessions.erase(id);
+                if (sessions.size() == sessions.capacity())
+                    sessions.reserve(sessions.size() + 256);
+                sessions.push_back(std::move(*row));
+                ++sessionCatalogRevision;
+                moved = true;
+            }
+        if (std::none_of(subagentSessions.begin(), subagentSessions.end(),
+                         [&](const auto& s) { return s.id == id; }))
+            if (auto row = coldChildren.find(id)) {
+                coldChildren.erase(id);
+                insert_hot_child(std::move(*row));
+                bump_subagent_catalog_revision();
+                moved = true;
+            }
+        return moved;
+    }
+    // A hot child joins the vector where the catalog put it, so the hot
+    // half stays in catalog order and a fold only has to merge.
+    void insert_hot_child(api::SessionSummary row) {
+        if (subagentSessions.size() == subagentSessions.capacity())
+            subagentSessions.reserve(subagentSessions.size() + 256);
+        const auto at = std::upper_bound(
+            subagentSessions.begin(), subagentSessions.end(),
+            row.catalog_order,
+            [](int order, const api::SessionSummary& s) {
+                return order < s.catalog_order;
+            });
+        subagentSessions.insert(at, std::move(row));
     }
     LoadState listState = LoadState::Idle;
     std::string listError;
@@ -771,7 +812,21 @@ struct AppComponent : public afterhours::BaseComponent {
     bool subagentListPending = false;
     LoadState subagentListState = LoadState::Idle;
     std::string subagentListError;
+    // Children split the way roots split. About half the twenty
+    // thousand the cap admits were archived at live scale, and every
+    // per-delta walk paid for them -- boards, counts, notifications,
+    // the search sync, the summary index -- even though an archived
+    // child is silent in all of them. What actually reads one hydrates
+    // it: a fold somebody opened (the file's parent index answers the
+    // count without that), a roster walking through it to live work
+    // below, the sub-agent list while it's open, search, the palette,
+    // the Nodes pane, or one thread somebody named.
     std::vector<api::SessionSummary> subagentSessions;
+    api::ColdCatalog coldChildren;
+    int childOrderHead = 0;  // a delta's new child joins the head
+    [[nodiscard]] std::size_t child_catalog_size() const {
+        return subagentSessions.size() + coldChildren.size();
+    }
     std::uint64_t subagentCatalogRevision = 1;
     std::future<api::Result<std::vector<api::SessionSummary>>>
         subagentListFuture;
@@ -783,16 +838,33 @@ struct AppComponent : public afterhours::BaseComponent {
 
     void replace_subagent_sessions(
         std::vector<api::SessionSummary> replacement) {
-        subagentSessions = std::move(replacement);
-        ++subagentCatalogRevision;
-        if (subagentCatalogRevision == 0) subagentCatalogRevision = 1;
+        childOrderHead = 0;
+        std::vector<api::SessionSummary> hot, cold;
+        // Exact capacities, counted first: a hot vector that doubles
+        // past the live children keeps the archive's worth of empty
+        // summaries, which is most of what this split was for.
+        std::size_t coldCount = 0;
+        int order = 0;
+        for (auto& row : replacement) {
+            row.catalog_order = order++;
+            coldCount += child_goes_cold(row);
+        }
+        cold.reserve(coldCount);
+        hot.reserve(replacement.size() - coldCount);
+        for (auto& row : replacement)
+            (child_goes_cold(row) ? cold : hot).push_back(std::move(row));
+        replacement.clear();
+        replacement.shrink_to_fit();
+        coldChildren.replace_rows(std::move(cold));
+        subagentSessions = std::move(hot);
+        bump_subagent_catalog_revision();
     }
 
     void clear_subagent_sessions() {
-        if (subagentSessions.empty()) return;
+        if (subagentSessions.empty() && coldChildren.empty()) return;
         subagentSessions.clear();
-        ++subagentCatalogRevision;
-        if (subagentCatalogRevision == 0) subagentCatalogRevision = 1;
+        coldChildren.clear();
+        bump_subagent_catalog_revision();
     }
     // Look up a summary by id (for tab labels, row rendering).
     const api::SessionSummary* find_summary(const std::string& id) const {
@@ -815,9 +887,13 @@ struct AppComponent : public afterhours::BaseComponent {
         // the catalog moves, so it can never answer with a stale row,
         // and a frame that names a handful of tabs pays for a handful.
         if (coldHydratedRevision_ != sessionCatalogRevision ||
-            coldHydratedGeneration_ != coldSessions.generation()) {
+            coldHydratedChildRevision_ != subagentCatalogRevision ||
+            coldHydratedGeneration_ != coldSessions.generation() ||
+            coldHydratedChildGeneration_ != coldChildren.generation()) {
             coldHydratedRevision_ = sessionCatalogRevision;
+            coldHydratedChildRevision_ = subagentCatalogRevision;
             coldHydratedGeneration_ = coldSessions.generation();
+            coldHydratedChildGeneration_ = coldChildren.generation();
             coldHydrated_.clear();
             coldHydratedIndex_.clear();
         }
@@ -825,8 +901,12 @@ struct AppComponent : public afterhours::BaseComponent {
             held != coldHydratedIndex_.end())
             return held->second;
         auto row = coldSessions.find(id);
+        if (row) dress_cold(*row);
+        // A child wears no dressing: the hot catalog doesn't file
+        // children in Spaces or folders either, and a hydrated copy
+        // that did would disagree with the vector it came from.
+        if (!row) row = coldChildren.find(id);
         if (!row) return nullptr;
-        dress_cold(*row);
         coldHydrated_.push_back(std::move(*row));
         const api::SessionSummary* out = &coldHydrated_.back();
         coldHydratedIndex_[id] = out;
@@ -836,7 +916,9 @@ struct AppComponent : public afterhours::BaseComponent {
     mutable std::unordered_map<std::string, const api::SessionSummary*>
         coldHydratedIndex_;
     mutable std::uint64_t coldHydratedRevision_ = 0;
+    mutable std::uint64_t coldHydratedChildRevision_ = 0;
     mutable std::uint64_t coldHydratedGeneration_ = 0;
+    mutable std::uint64_t coldHydratedChildGeneration_ = 0;
     mutable std::unordered_map<std::string_view, const api::SessionSummary*>
         summaryIndex_;
     mutable std::uint64_t summaryIndexSessionRevision_ = 0;
@@ -1439,6 +1521,7 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string nodesKey;
         std::deque<api::SessionSummary> coldNodeRows;
         std::uint64_t coldAttachedGeneration = 0;
+        std::uint64_t coldChildAttachedGeneration = 0;
         bool coldAttached = false;
         // The two floating panels. Neither is modal: catching up happens
         // in the thread the walk opens, so opening one hands the keyboard
@@ -1933,8 +2016,13 @@ struct AppComponent : public afterhours::BaseComponent {
         bool changed = false;
         for (auto& s : sessions)
             if (s.id == id) { changed = s.asking != asking; s.asking = asking; }
+        bool childChanged = false;
         for (auto& s : subagentSessions)
-            if (s.id == id) s.asking = asking;
+            if (s.id == id && s.asking != asking) {
+                s.asking = asking;
+                childChanged = true;
+            }
+        if (childChanged) bump_subagent_catalog_revision();
         for (Pane& pane : panes)
             if (pane.openSession && pane.openSession->summary.id == id)
                 pane.openSession->summary.asking = asking;
@@ -3052,10 +3140,17 @@ struct AppComponent : public afterhours::BaseComponent {
                 s.starred = starred;
                 changed = true;
             }
+        bool childChanged = false;
+        for (auto& s : subagentSessions)
+            if (s.id == id && s.starred != starred) {
+                s.starred = starred;
+                childChanged = true;
+            }
         for (Pane& p : panes)
             if (p.openSession && p.openSession->summary.id == id)
                 p.openSession->summary.starred = starred;
         if (changed) mark_session_catalog_changed();
+        if (childChanged) bump_subagent_catalog_revision();
     }
 
     // Set (or clear, nullopt) the archive overlay itself.
@@ -3067,10 +3162,17 @@ struct AppComponent : public afterhours::BaseComponent {
                 s.archive_override = v;
                 changed = true;
             }
+        bool childChanged = false;
+        for (auto& s : subagentSessions)
+            if (s.id == id && s.archive_override != v) {
+                s.archive_override = v;
+                childChanged = true;
+            }
         for (Pane& p : panes)
             if (p.openSession && p.openSession->summary.id == id)
                 p.openSession->summary.archive_override = v;
         mark_session_catalog_changed();
+        if (childChanged) bump_subagent_catalog_revision();
         (void)changed;
     }
 
@@ -3082,10 +3184,17 @@ struct AppComponent : public afterhours::BaseComponent {
                 s.archive_override = archived;
                 changed = true;
             }
+        bool childChanged = false;
+        for (auto& s : subagentSessions)
+            if (s.id == id && s.archive_override != archived) {
+                s.archive_override = archived;
+                childChanged = true;
+            }
         for (Pane& p : panes)
             if (p.openSession && p.openSession->summary.id == id)
                 p.openSession->summary.archive_override = archived;
         if (changed) mark_session_catalog_changed();
+        if (childChanged) bump_subagent_catalog_revision();
     }
 
     // --- Attach-learned brakes, carried to the catalog --------------------
@@ -3232,10 +3341,21 @@ struct AppComponent : public afterhours::BaseComponent {
                     changed = true;
                 write(s);
             }
+        bool childChanged = false;
+        for (auto& s : subagentSessions)
+            if (s.id == id) {
+                if (s.replies_paused != brakes.replies_paused ||
+                    s.frozen != brakes.frozen ||
+                    s.frozen_by != brakes.frozen_by ||
+                    s.frozen_reason != brakes.frozen_reason)
+                    childChanged = true;
+                write(s);
+            }
         for (Pane& p : panes)
             if (p.openSession && p.openSession->summary.id == id)
                 write(p.openSession->summary);
         if (changed) mark_session_catalog_changed();
+        if (childChanged) bump_subagent_catalog_revision();
     }
 
     // A thread the server REFUSED to attach. The refusal arrives on the pane
@@ -3413,10 +3533,17 @@ struct AppComponent : public afterhours::BaseComponent {
                 s.muted = muted;
                 changed = true;
             }
+        bool childChanged = false;
+        for (auto& s : subagentSessions)
+            if (s.id == id && s.muted != muted) {
+                s.muted = muted;
+                childChanged = true;
+            }
         for (Pane& p : panes)
             if (p.openSession && p.openSession->summary.id == id)
                 p.openSession->summary.muted = muted;
         if (changed) mark_session_catalog_changed();
+        if (childChanged) bump_subagent_catalog_revision();
     }
 
     // ==== Feature #4: settings read from the API =========================

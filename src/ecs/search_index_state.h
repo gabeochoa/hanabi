@@ -145,13 +145,14 @@ struct SearchIndexState {
         const std::vector<const api::Session*>& held,
         const api::ColdCatalog* cold = nullptr,
         const std::function<const api::SessionSummary*(const std::string&)>&
-            lookup = {}) {
+            lookup = {},
+        const api::ColdCatalog* coldChildren = nullptr) {
         ensure_provider();
         const std::uint64_t generation = api::disk_cache::content_generation();
         if (revision != revision_ || child_revision != child_revision_ ||
             (!reading() && generation != generation_ && synced_)) {
             hanabi::prof::Scope _p("search_index.sync");
-            sync(sessions, children, revision, child_revision, open, generation, cold, lookup);
+            sync(sessions, children, revision, child_revision, open, generation, cold, lookup, coldChildren);
         }
         // Indexing runs on a worker, one job at a time, and the frame only
         // admits what it finished. Both halves used to run here: a live row
@@ -238,7 +239,8 @@ struct SearchIndexState {
         const std::unordered_set<std::string>& open, std::uint64_t generation,
         const api::ColdCatalog* cold,
         const std::function<const api::SessionSummary*(const std::string&)>&
-            lookup) {
+            lookup,
+        const api::ColdCatalog* coldChildren = nullptr) {
         const bool rootsMoved = revision != revision_ || !synced_;
         const bool childrenMoved =
             child_revision != child_revision_ || !synced_;
@@ -270,17 +272,24 @@ struct SearchIndexState {
                 for (const auto& s : children) consider(s);
             // Archived previews change only when the archive does. A live
             // delta or a backfill digest used to rehash every one.
-            if (cold != nullptr && cold->generation() != coldGeneration_) {
-                coldGeneration_ = cold->generation();
-                if (cold->base_generation() != coldBaseGeneration_) {
-                    coldBaseGeneration_ = cold->base_generation();
-                    cold->scan_base([&](const api::ColdCatalog::Entry& e) {
+            const auto cold_previews = [&](const api::ColdCatalog* store,
+                                           std::uint64_t& generation,
+                                           std::uint64_t& base) {
+                if (store == nullptr || store->generation() == generation)
+                    return;
+                generation = store->generation();
+                if (store->base_generation() != base) {
+                    base = store->base_generation();
+                    store->scan_base([&](const api::ColdCatalog::Entry& e) {
                         consider(e.row);
                     });
                 }
-                cold->scan_overlay(
+                store->scan_overlay(
                     [&](const api::ColdCatalog::Entry& e) { consider(e.row); });
-            }
+            };
+            cold_previews(cold, coldGeneration_, coldBaseGeneration_);
+            cold_previews(coldChildren, coldChildGeneration_,
+                          coldChildBaseGeneration_);
         }
         const auto marks = [&] {
             hanabi::prof::Scope _p("search_index.sync_marks");
@@ -357,6 +366,8 @@ struct SearchIndexState {
                 std::optional<api::SessionSummary> coldRow;
                 if (row == nullptr && cold != nullptr) {
                     coldRow = cold->find(id);
+                    if (!coldRow && coldChildren != nullptr)
+                        coldRow = coldChildren->find(id);
                     if (coldRow) row = &*coldRow;
                 }
                 if (row == nullptr || api::session_modes_refuse_storage(*row))
@@ -397,6 +408,8 @@ struct SearchIndexState {
     std::uint64_t transcripts_generation_ = 0;
     std::uint64_t coldGeneration_ = 0;
     std::uint64_t coldBaseGeneration_ = 0;
+    std::uint64_t coldChildGeneration_ = 0;
+    std::uint64_t coldChildBaseGeneration_ = 0;
 };
 
 }  // namespace ecs::model

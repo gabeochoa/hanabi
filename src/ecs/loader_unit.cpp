@@ -647,6 +647,10 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
             disk_cache_enabled(app) && !api::disk_cache::cache_dir().empty()
                 ? api::disk_cache::cache_dir() + "/cold_catalog.bin"
                 : std::string());
+        app.coldChildren.set_path(
+            disk_cache_enabled(app) && !api::disk_cache::cache_dir().empty()
+                ? api::disk_cache::cache_dir() + "/cold_children.bin"
+                : std::string());
         app.requestListRefresh = false;
         app.listPending = true;
         app.lastCatalogReadBegan = steady_now();

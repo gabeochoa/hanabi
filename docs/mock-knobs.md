@@ -134,6 +134,7 @@ its `# env:` line, and the app honours them when launched by hand too.
 |---|---|---|---|
 | `HANABI_MOCK_ACCESS` | `src/api/mock_client.h:3425` | 5 |  |
 | `HANABI_MOCK_AUTOCOMPACT` | `src/api/mock_client.h:261` | 2 |  |
+| `HANABI_MOCK_ARCHIVED_CHILD` | `src/api/mock_client.h:1295` | 1 |  |
 | `HANABI_MOCK_AUTOMATION` | `src/api/mock_client.h:511` | 3 |  |
 | `HANABI_MOCK_CHILDREN` | `src/api/mock_client.h:3409` | 1 |  |
 | `HANABI_MOCK_CREATED_AT_UNKNOWN` | `src/api/mock_client.h:1155` | 2 |  |

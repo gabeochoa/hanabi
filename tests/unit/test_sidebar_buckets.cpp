@@ -323,6 +323,35 @@ int main() {
         cold.limit = 50;
         b.rebuild(21, hot, "", o, kNone, {}, {}, nullptr, &cold);
         CHECK(find(b, "archived")->size() == 300);
+
+        // Archived children join only a search that asked for children,
+        // and they land in Archived with the count beside them. An
+        // ordinary list doesn't scan them at all.
+        std::vector<SessionSummary> oldKids;
+        for (int i = 0; i < 20; ++i) {
+            oldKids.push_back(sess("kid-" + std::to_string(i), 400 + i));
+            oldKids.back().archive_override = true;
+            oldKids.back().parent_id = "live";
+            oldKids.back().title = i % 2 == 0 ? "harbor child" : "old child";
+        }
+        int childScans = 0;
+        cold.childGeneration = 7;
+        cold.childScan = [&](const std::function<void(const SessionSummary&)>& fn) {
+            ++childScans;
+            for (const auto& row : oldKids) fn(row);
+        };
+        std::vector<SessionSummary> noKids;
+        o = ListOptions{};
+        o.grouping = Grouping::Status;
+        cold.limit = 0;
+        b.rebuild(22, hot, "harbor", o, kNone, {}, {}, &noKids, &cold);
+        CHECK(childScans == 0);
+        CHECK(find(b, "archived")->members.size() == 30);
+        o.includeSubagents = true;
+        b.rebuild(22, hot, "harbor", o, kNone, {}, {}, &noKids, &cold);
+        CHECK(childScans == 1);
+        CHECK(find(b, "archived")->members.size() == 40);
+        CHECK(find(b, "archived")->totalBeforeQuery == 320);
     }
 
     std::printf("test_sidebar_buckets: %d failures\n", failures);

@@ -1288,6 +1288,16 @@ class MockClient : public Client {
                     child.tag = ThreadTag::Done;
                     child.status = "done";
                 }
+                // HANABI_MOCK_ARCHIVED_CHILD=<id>[,<id>]: those children
+                // carry the server's archive stamp, so a fixture can
+                // prove a fold, a list and a search still find a child
+                // the app parks on disk.
+                if (const char* spec = std::getenv("HANABI_MOCK_ARCHIVED_CHILD");
+                    spec != nullptr) {
+                    const std::string ids = std::string(",") + spec + ",";
+                    if (ids.find("," + child.id + ",") != std::string::npos)
+                        child.server_archived_at_ms = 1700000000000LL;
+                }
                 out.push_back(std::move(child));
             }
         };

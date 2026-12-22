@@ -243,6 +243,25 @@ int main() {
             working.push_back(e.row->id + ":" + std::to_string(e.depth));
         CHECK(working == std::vector<std::string>({"b:2", "c:3", "loop:4"}));
         CHECK(B::subagent_roster("nobody", {}, children, B::Options{}).total() == 0);
+
+        // The archived half arrives as extra rows for one subtree, and
+        // the walk goes through them: live work three spawns down
+        // doesn't vanish because its parent was archived.
+        auto old = kid("old", "p", ThreadState::Archived, ThreadTag::Done,
+                       "done", 500);
+        old.server_archived_at_ms = 5000;
+        const std::vector<api::SessionSummary> live{
+            kid("deep", "old", ThreadState::Running, ThreadTag::None,
+                "working", 900),
+        };
+        const std::vector<const api::SessionSummary*> extra{&old};
+        const auto through =
+            B::subagent_roster("p", {}, live, B::Options{}, extra);
+        CHECK(through.total() == 1);
+        CHECK(through.working.size() == 1 &&
+              through.working[0].row->id == "deep" &&
+              through.working[0].depth == 2);
+        CHECK(B::subagent_roster("p", {}, live, B::Options{}).total() == 0);
     }
 
     if (failures == 0) std::printf("catalog boards: all checks passed\n");

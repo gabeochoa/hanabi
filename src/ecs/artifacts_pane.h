@@ -124,10 +124,12 @@ inline void start_walk(AppComponent& app) {
     // An archived thread with a cached transcript still made artifacts.
     // The transcripts on disk name who's worth looking up.
     for (const auto& id : api::disk_cache::transcript_ids())
-        if (!refused.count(id) && seen.count(id) == 0)
+        if (!refused.count(id) && seen.count(id) == 0) {
             if (const auto row = app.coldSessions.find(id))
-
                 rows.emplace_back(row->updated_at, id);
+            else if (const auto kid = app.coldChildren.find(id))
+                rows.emplace_back(kid->updated_at, id);
+        }
     st.pendingFirst = true;
     st.pending = std::async(std::launch::async, [rows = std::move(rows)]() mutable {
         std::vector<std::string> ids;

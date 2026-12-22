@@ -1387,6 +1387,52 @@ static void test_a_refusal_reaches_a_child_row_and_survives_its_poll() {
     CHECK(app.find_summary("c1")->preview == "child done");
 }
 
+static void test_archived_children_park_on_disk_until_somebody_names_them() {
+    std::printf("test_archived_children_park_on_disk_until_somebody_names_them\n");
+    ecs::AppComponent app;
+    const auto kid = [](const char* id, const char* parent, bool archived) {
+        api::SessionSummary s;
+        s.id = id;
+        s.title = id;
+        s.parent_id = parent;
+        s.server_archived_at_ms = archived ? 5000 : 0;
+        return s;
+    };
+    auto working = kid("working", "p", true);
+    working.state = api::ThreadState::Running;
+    auto frozen = kid("frozen", "p", true);
+    frozen.frozen = true;
+    auto guarded = kid("guarded", "p", true);
+    guarded.control_modes = std::vector<std::string>{"sensitive"};
+    auto asking = kid("asking", "p", true);
+    asking.asking = true;
+    app.replace_subagent_sessions({kid("old", "p", true), kid("live", "p", false),
+                                   working, frozen, guarded, asking,
+                                   kid("orphan", "", true)});
+    // Only the quiet archived child goes to the file. Work, a brake, a
+    // question, a refused set and a child with no parent stay hot,
+    // because a frame reads the first four and nobody could hand the
+    // last one back.
+    CHECK(app.coldChildren.size() == 1);
+    CHECK(app.subagentSessions.size() == 6);
+    CHECK(app.child_catalog_size() == 7);
+    CHECK(app.coldChildren.child_count("p") == 1);
+    // Catalog order survives the split, and one named child hydrates.
+    CHECK(app.find_summary("old") != nullptr);
+    CHECK(app.find_summary("old")->catalog_order == 0);
+    CHECK(app.subagentSessions.front().catalog_order == 1);
+    // A refusal promotes it before writing, so the single writer still
+    // sees it and the file doesn't keep a stale copy.
+    app.apply_attach_refusal("old", "attach refused: child");
+    CHECK(app.coldChildren.size() == 0);
+    CHECK(app.subagentSessions.front().id == "old");
+    CHECK(app.subagentSessions.front().tag == api::ThreadTag::Failed);
+    app.clear_attach_refusal("old");
+    // Clearing is both halves.
+    app.clear_subagent_sessions();
+    CHECK(app.child_catalog_size() == 0);
+}
+
 static void test_the_saved_catalog_never_carries_a_refusal() {
     std::printf("test_the_saved_catalog_never_carries_a_refusal\n");
     ecs::AppComponent app;
@@ -2538,6 +2584,7 @@ int main() {
     test_a_lifted_refusal_restores_the_row_before_the_next_poll();
     test_a_poll_under_a_refusal_refreshes_what_the_lift_restores();
     test_a_refusal_reaches_a_child_row_and_survives_its_poll();
+    test_archived_children_park_on_disk_until_somebody_names_them();
     test_the_saved_catalog_never_carries_a_refusal();
     test_a_failed_transcript_fetch_keeps_its_reason_and_retry();
     test_the_mock_catalog_cannot_carry_paused();

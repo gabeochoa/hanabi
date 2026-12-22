@@ -154,9 +154,29 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
        int completed = 0;
        int blocked = 0;
        int failed = 0;
+       // The one screen that lists every child, so the one that
+       // hydrates the archived half -- once a catalog revision, merged
+       // back into catalog order, and let go when the mode closes.
+       if (subagentAllRevision_ != app.subagentCatalogRevision) {
+           subagentAllRevision_ = app.subagentCatalogRevision;
+           subagentCold_.clear();
+           subagentAll_.clear();
+           subagentAll_.reserve(app.child_catalog_size());
+           for (const auto& child : app.subagentSessions)
+               subagentAll_.push_back(&child);
+           app.coldChildren.scan_rows([&](const api::SessionSummary& row) {
+               subagentCold_.push_back(row);
+               subagentAll_.push_back(&subagentCold_.back());
+           });
+           std::sort(subagentAll_.begin(), subagentAll_.end(),
+                     [](const auto* a, const auto* b) {
+                         return a->catalog_order < b->catalog_order;
+                     });
+       }
        {
        hanabi::prof::Scope collectScope("sidebar.subagent_collect");
-       for (const auto& child : app.subagentSessions) {
+       for (const auto* childPtr : subagentAll_) {
+           const auto& child = *childPtr;
            const auto* parentSummary =
                q.empty() ? nullptr : indexed_summary(app, child.parent_id);
            const std::string parentTitle =
@@ -1550,6 +1570,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::uint64_t railPeekEpoch_ = 0;
     model::ChildIndex childIndex_;
     std::vector<const api::SessionSummary*> subagentMembers_;
+    std::deque<api::SessionSummary> subagentCold_;
+    std::vector<const api::SessionSummary*> subagentAll_;
+    std::uint64_t subagentAllRevision_ = 0;
     // The held order of the sub-agent list and what it was computed for.
     struct SubagentOrderKey {
         std::uint64_t revision = ~0ull;
