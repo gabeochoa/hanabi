@@ -31,6 +31,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -204,21 +205,33 @@ struct HeldMark {
 // differ in some per-minute leaf every poll and the feed carries every
 // real change; otherwise the whole fingerprint must match, since the
 // walk is then the only witness.
+using HeldLookup = std::function<std::optional<HeldMark>(std::string_view)>;
+
 inline bool holds_unchanged(const std::vector<json>& page,
-                            const std::unordered_map<std::string, HeldMark>& held,
-                            bool by_recency) {
-    if (page.empty()) return false;
+                            const HeldLookup& held, bool by_recency) {
+    if (page.empty() || !held) return false;
     for (const json& row : page) {
         const std::string id = row_id(row);
-        const auto it = held.find(id);
-        if (id.empty() || it == held.end()) return false;
-        if (by_recency && it->second.recency && recency_ms(row)) {
-            if (*it->second.recency == *recency_ms(row)) continue;
+        const auto mark = id.empty() ? std::nullopt : held(id);
+        if (!mark) return false;
+        if (by_recency && mark->recency && recency_ms(row)) {
+            if (*mark->recency == *recency_ms(row)) continue;
             return false;
         }
-        if (it->second.digest != row_digest(row)) return false;
+        if (mark->digest != row_digest(row)) return false;
     }
     return true;
+}
+inline bool holds_unchanged(
+    const std::vector<json>& page,
+    const std::unordered_map<std::string, HeldMark>& held, bool by_recency) {
+    return holds_unchanged(
+        page,
+        [&held](std::string_view id) -> std::optional<HeldMark> {
+            const auto it = held.find(std::string(id));
+            return it == held.end() ? std::nullopt : std::optional(it->second);
+        },
+        by_recency);
 }
 
 enum class WalkStop { RowBound, TripBound, EmptyPage, CaughtUp };
@@ -244,8 +257,7 @@ struct Walk {
 // `fetch(cursor)` is the only thing here that touches a socket, so a test
 // drives every exit without one. An error is the fetch's, passed through.
 template <typename Fetch, typename Sink>
-Result<Walk> walk_pages(Fetch&& fetch, Sink&& sink,
-                        const std::unordered_map<std::string, HeldMark>* held = nullptr,
+Result<Walk> walk_pages(Fetch&& fetch, Sink&& sink, const HeldLookup& held = {},
                         bool by_recency = false,
                         std::size_t max_rows = kMaxRows,
                         std::size_t max_trips = kMaxTrips) {
@@ -258,8 +270,7 @@ Result<Walk> walk_pages(Fetch&& fetch, Sink&& sink,
         Page& page = reply.value;
         walk.received += page.sessions.size();
         const bool empty = page.sessions.empty();
-        const bool caught_up =
-            held != nullptr && holds_unchanged(page.sessions, *held, by_recency);
+        const bool caught_up = holds_unchanged(page.sessions, held, by_recency);
         ++walk.pages;
         if (seen.empty() && page.total && *page.total > 0)
             seen.reserve(static_cast<std::size_t>(*page.total));
@@ -287,6 +298,22 @@ Result<Walk> walk_pages(Fetch&& fetch, Sink&& sink,
         else if (walk.pages >= max_trips) walk.stopped_early = WalkStop::TripBound;
         if (walk.stopped_early) return Result<Walk>::success(walk);
     }
+}
+
+template<typename Fetch, typename Sink>
+Result<Walk> walk_pages(Fetch&& fetch, Sink&& sink,
+                        const std::unordered_map<std::string, HeldMark>* held,
+                        bool by_recency = false,
+                        std::size_t max_rows = kMaxRows,
+                        std::size_t max_trips = kMaxTrips) {
+    HeldLookup lookup;
+    if (held != nullptr)
+        lookup = [held](std::string_view id) -> std::optional<HeldMark> {
+            const auto it = held->find(std::string(id));
+            return it == held->end() ? std::nullopt : std::optional(it->second);
+        };
+    return walk_pages(std::forward<Fetch>(fetch), std::forward<Sink>(sink),
+                      lookup, by_recency, max_rows, max_trips);
 }
 
 // A host whose fleet asks get no reply stops being asked for a while.

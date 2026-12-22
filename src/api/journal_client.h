@@ -34,6 +34,7 @@
 #include <nlohmann/json.hpp>
 
 #include "client.h"
+#include "cold_catalog.h"
 #include "elicitation.h"
 #include "journal_auth.h"
 #include "inbox_state_wire.h"
@@ -311,19 +312,19 @@ class JournalClient : public Client {
     // Shared, since the feed's thread folds pushes into it while a poll
     // walks, and a subscription may outlive a stop by a moment.
     struct Catalog {
-        struct Row {
-            // Packed, because the app holds the live copy (catalog_packed.h).
-            // Parent and running stay out where tallying and listing can
-            // read them without unpacking anything.
-            std::string packed;
-            std::string parent_id;
-            fleet::HeldMark mark;
-            std::uint64_t written = 0;  // catalog revision of this copy
-            bool running = false;
-        };
         mutable std::mutex mu;
-        std::unordered_map<std::string, Row> rows;
-        std::vector<std::string> order;  // the server's recency order
+        // The whole catalog in a mapped file (cold_catalog.h), with
+        // deltas and head walks in its small in-memory overlay. The app
+        // holds the hot summaries it draws; this copy exists so a head
+        // poll can answer for rows beyond the head, and at live scale
+        // an in-memory packed copy was still most of a hundred megabytes
+        // of map nodes, packed strings and duplicated ids.
+        ColdCatalog rows;
+        // Rows a delta or a head walk moved, newest first. Everything
+        // else keeps the file's own catalog order, so the order costs
+        // the rows that moved rather than the catalog.
+        std::vector<std::string> front;
+        std::uint64_t base_revision = 0;
         std::unordered_map<std::string, std::pair<int, int>> child_tally;  // parent -> total, running
         std::optional<double> whole_at;
         double whole_presence = 0;
@@ -341,9 +342,8 @@ class JournalClient : public Client {
     std::shared_ptr<Catalog> catalog_ = std::make_shared<Catalog>();
     std::mutex catalog_read_mu_;  // one walk at a time, whoever asked
     Result<bool> refresh_catalog();
-    static SessionSummary catalog_summary(const Catalog& c, const Catalog::Row& row);
-    static Catalog::Row packed_row(const SessionSummary& s, fleet::HeldMark mark,
-                                   std::uint64_t written = 0);
+    static SessionSummary catalog_summary(const Catalog& c,
+                                          const ColdCatalog::Entry& row);
     static void rebuild_child_tally(Catalog& c);
     // One batch of pushes folded into the held catalog, answering what the
     // loader must redraw. A snapshot replaces; a delta never reads absence.
@@ -353,8 +353,7 @@ class JournalClient : public Client {
     // closes its window on the first page; the list fallback never sends
     // one, because a cursor ask never streams either way.
     Result<fleet::Walk> walk_control(
-        const char* cmd, const char* expect,
-        const std::unordered_map<std::string, fleet::HeldMark>* held,
+        const char* cmd, const char* expect, const fleet::HeldLookup& held,
         bool by_recency,
         const std::function<void(std::vector<nlohmann::json>, std::optional<std::int64_t>)>& sink);
 

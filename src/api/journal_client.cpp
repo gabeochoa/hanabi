@@ -1345,8 +1345,7 @@ void parse_session_brakes(const std::string& hello_json, Session& out) {
 // the same rows inside stated bounds.
 
 Result<fleet::Walk> JournalClient::walk_control(
-    const char* cmd, const char* expect,
-    const std::unordered_map<std::string, fleet::HeldMark>* held,
+    const char* cmd, const char* expect, const fleet::HeldLookup& held,
     bool by_recency,
     const std::function<void(std::vector<json>, std::optional<std::int64_t>)>& sink) {
     const auto& cfg = auth_.config();
@@ -1401,16 +1400,79 @@ Result<fleet::Walk> JournalClient::walk_control(
         sink, held, by_recency);
 }
 
-JournalClient::Catalog::Row JournalClient::packed_row(const SessionSummary& s,
-                                                       fleet::HeldMark mark,
-                                                       std::uint64_t written) {
-    return {catalog_packed::pack(s), s.parent_id, mark, written,
-            s.state == ThreadState::Running};
+namespace {
+
+ColdCatalog::Entry catalog_entry(const SessionSummary& s, fleet::HeldMark mark,
+                                 std::uint64_t written = 0) {
+    ColdCatalog::Entry e;
+    e.row = s;
+    e.mark.digest = mark.digest.hash;
+    e.mark.leaves = static_cast<std::uint32_t>(mark.digest.leaves);
+    e.mark.recency = mark.recency;
+    e.mark.written = static_cast<std::uint32_t>(written);
+    return e;
 }
 
+fleet::HeldMark held_mark(const ColdMark& m) {
+    return {{m.digest, m.leaves}, m.recency};
+}
+
+template<typename Catalog>
+void tally_row(Catalog& c, const SessionSummary& s, int delta) {
+    if (s.parent_id.empty()) return;
+    auto& t = c.child_tally[s.parent_id];
+    t.first += delta;
+    if (s.state == ThreadState::Running) t.second += delta;
+    if (t.first <= 0) c.child_tally.erase(s.parent_id);
+}
+
+// Changed rows first, in the order they arrived; the rest keep theirs.
+template<typename Catalog>
+void move_to_front(Catalog& c, const std::vector<std::string>& ids) {
+    if (ids.empty()) return;
+    std::unordered_set<std::string_view> placed;
+    std::vector<std::string> next;
+    next.reserve(ids.size() + c.front.size());
+    for (const std::string& id : ids)
+        if (placed.insert(id).second && c.rows.contains(id)) next.push_back(id);
+    for (const std::string& id : c.front)
+        if (placed.insert(id).second && c.rows.contains(id)) next.push_back(id);
+    c.front = std::move(next);
+}
+
+// Every row in catalog order: what moved, then the file. The visitor
+// says false to stop.
+template<typename Catalog, typename Fn>
+void each_in_order(const Catalog& c, Fn&& fn,
+                   std::optional<bool> child = std::nullopt) {
+    std::unordered_set<std::string_view> front;
+    front.reserve(c.front.size());
+    for (const std::string& id : c.front) {
+        front.insert(id);
+        if (const auto e = c.rows.find_entry(id))
+            if ((!child || e->mark.child == *child) && !fn(*e)) return;
+    }
+    bool going = true;
+    c.rows.scan_base(
+        [&](const ColdCatalog::Entry& e) {
+            if (going && front.count(e.row.id) == 0) going = fn(e);
+        },
+        [&](const ColdMark& m) { return !child || m.child == *child; });
+    if (!going) return;
+    // Overlay rows nothing moved to the front -- a refused row the file
+    // wouldn't take -- still belong to the catalog.
+    c.rows.scan_overlay([&](const ColdCatalog::Entry& e) {
+        if (going && front.count(e.row.id) == 0 &&
+            (!child || e.mark.child == *child))
+            going = fn(e);
+    });
+}
+
+}  // namespace
+
 SessionSummary JournalClient::catalog_summary(const Catalog& c,
-                                                 const Catalog::Row& row) {
-    SessionSummary out = catalog_packed::unpack(row.packed);
+                                              const ColdCatalog::Entry& row) {
+    SessionSummary out = row.row;
     if (auto it = c.child_tally.find(out.id); it != c.child_tally.end()) {
         out.sub_agent_count = it->second.first;
         out.sub_agent_running_count = it->second.second;
@@ -1420,20 +1482,17 @@ SessionSummary JournalClient::catalog_summary(const Catalog& c,
 
 void JournalClient::rebuild_child_tally(Catalog& c) {
     c.child_tally.clear();
-    for (const auto& [id, row] : c.rows) {
-        (void)id;
-        if (row.parent_id.empty()) continue;
-        auto& tally = c.child_tally[row.parent_id];
-        ++tally.first;
-        if (row.running) ++tally.second;
-    }
+    c.rows.scan_rows([&](const SessionSummary& s) { tally_row(c, s, 1); });
 }
 
 Result<bool> JournalClient::refresh_catalog() {
     std::lock_guard<std::mutex> read_lock(catalog_read_mu_);
     Catalog& c = *catalog_;
     const double now = steady_secs();
-    std::unordered_map<std::string, fleet::HeldMark> marks;
+    // A snapshot, not a copy of the catalog: the mapped file is shared
+    // and only the small overlay travels. Pushes that land during the
+    // walk fold into the live catalog and win at the merge below.
+    ColdCatalog held;
     bool by_recency = false;
     bool head_vouched = false;
     bool asks_fleet = true;
@@ -1448,22 +1507,19 @@ Result<bool> JournalClient::refresh_catalog() {
             fleet::whole_walk_vouches(now - *c.whole_at,
                                       c.presence.seconds(now) - c.whole_presence,
                                       c.feed_live);
-        // Fingerprints are useful on every walk. Only an early stop needs
-        // a recent whole walk to vouch for the rows beyond the head.
-        marks.reserve(c.rows.size());
-        for (const auto& [id, row] : c.rows) marks.emplace(id, row.mark);
+        held = c.rows;
     }
+    const fleet::HeldLookup marks =
+        [&held](std::string_view id) -> std::optional<fleet::HeldMark> {
+        const auto m = held.mark_of(id);
+        return m ? std::optional(held_mark(*m)) : std::nullopt;
+    };
     // Decode outside the lock, a page at a time, and only what moved. An
-    // unchanged row keeps the summary already held, which is most of a
+    // unchanged row keeps the copy already held, which is most of a
     // catalog on most polls. The page's JSON dies in this sink; see
     // fleet_catalog.h for what holding it all cost live.
-    // Decoded rows go straight into a map, with the walk's order beside
-    // it. A vector of optional rows looked tidier and cost a 51 MB
-    // allocation live -- and macOS then handed that whole dirty region
-    // to the app's smaller session vector, so the transient never really
-    // left the footprint.
     std::vector<std::string> read;
-    std::unordered_map<std::string, Catalog::Row> decoded_rows;
+    std::unordered_map<std::string, ColdCatalog::Entry> decoded_rows;
     std::size_t decoded = 0;
     const auto decode_page = [&](std::vector<json> rows,
                                  std::optional<std::int64_t> total) {
@@ -1475,8 +1531,8 @@ Result<bool> JournalClient::refresh_catalog() {
             const std::string id = fleet::row_id(wire);
             if (id.empty()) continue;
             const fleet::RowDigest digest = fleet::row_digest(wire);
-            if (auto it = marks.find(id);
-                it != marks.end() && it->second.digest == digest) {
+            if (const auto m = held.mark_of(id);
+                m && m->digest == digest.hash && m->leaves == digest.leaves) {
                 read.push_back(id);
                 continue;
             }
@@ -1485,8 +1541,9 @@ Result<bool> JournalClient::refresh_catalog() {
             ++decoded;
             read.push_back(id);
             decoded_rows.emplace(
-                id, packed_row(summary,
-                               fleet::HeldMark{digest, fleet::recency_ms(wire)}));
+                id,
+                catalog_entry(
+                    summary, fleet::HeldMark{digest, fleet::recency_ms(wire)}));
         }
     };
     std::optional<fleet::Walk> walk;
@@ -1495,7 +1552,7 @@ Result<bool> JournalClient::refresh_catalog() {
     std::string fleet_error;
     if (asks_fleet) {
         auto got = walk_control("fleet", "fleet",
-                                head_vouched ? &marks : nullptr, by_recency,
+                                head_vouched ? marks : fleet::HeldLookup{}, by_recency,
                                 decode_page);
         if (got.ok) {
             walk = std::move(got.value);
@@ -1517,7 +1574,7 @@ Result<bool> JournalClient::refresh_catalog() {
         read.clear();  // a failed fleet walk's pages prove nothing
         decoded_rows.clear();
         decoded = 0;
-        auto got = walk_control("list", "sessions", nullptr, false, decode_page);
+        auto got = walk_control("list", "sessions", {}, false, decode_page);
         if (!got.ok)
             return Result<bool>::failure(fleet_error.empty() ? got.error
                                                              : fleet_error +
@@ -1531,10 +1588,8 @@ Result<bool> JournalClient::refresh_catalog() {
     if (std::getenv("HANABI_DUMP"))
         std::fprintf(stderr,
                      "[catalog] walk pages=%zu rows=%zu duplicates=%zu decoded=%zu held_before=%zu fallback=%d\n",
-                     pages, wire_rows, walk->duplicates, decoded, marks.size(),
+                     pages, wire_rows, walk->duplicates, decoded, held.size(),
                      fallback ? 1 : 0);
-    marks.clear();
-    marks.rehash(0);
 
     std::lock_guard<std::mutex> lock(c.mu);
     ++c.revision;
@@ -1542,58 +1597,78 @@ Result<bool> JournalClient::refresh_catalog() {
     std::unordered_set<std::string_view> read_ids;
     read_ids.reserve(read.size());
     for (const std::string& id : read) read_ids.insert(id);
-    std::vector<std::string> order;
-    order.reserve(read.size() + (coverage != fleet::Coverage::Whole ? c.order.size() : 0));
-    std::unordered_set<std::string_view> placed;
-    placed.reserve(order.capacity());
     // A push that landed while this walk ran is newer than the page that
     // named its row, so the held copy -- or its removal -- wins. Rows the
     // walk never saw but a push did go first: they just moved.
-    std::unordered_map<std::string, Catalog::Row> next;
-    // A partial read doesn't prove an omitted row left. Only a whole walk
-    // may replace the held set.
+    std::vector<ColdCatalog::Entry> pushed;
+    const auto note_pushed = [&](const ColdCatalog::Entry& e) {
+        if (e.mark.written > started_at && read_ids.count(e.row.id) == 0)
+            pushed.push_back(e);
+    };
+    if (c.base_revision > started_at)
+        c.rows.scan(note_pushed);
+    else
+        c.rows.scan_overlay(note_pushed);
     const bool head = coverage != fleet::Coverage::Whole;
-    if (!head) next.reserve(read.size());
-    for (const std::string& id : c.order) {
-        const auto it = c.rows.find(id);
-        if (it != c.rows.end() && it->second.written > started_at &&
-            read_ids.count(id) == 0) {
-            order.push_back(id);
-            placed.insert(id);
-            if (!head) next[id] = it->second;
+    if (!head) {
+        // Only a whole walk may replace the held set, and it rewrites
+        // the file in walk order: pushes first, then what it read.
+        std::vector<ColdCatalog::Entry> entries;
+        entries.reserve(pushed.size() + read.size());
+        std::unordered_set<std::string> placed;
+        for (auto& e : pushed)
+            if (placed.insert(e.row.id).second) entries.push_back(std::move(e));
+        for (const std::string& id : read) {
+            if (auto gone = c.removed_at.find(id);
+                gone != c.removed_at.end() && gone->second > started_at)
+                continue;
+            if (!placed.insert(id).second) continue;
+            if (const auto live = c.rows.find_entry(id);
+                live && live->mark.written > started_at) {
+                entries.push_back(*live);
+            } else if (auto fresh = decoded_rows.find(id);
+                       fresh != decoded_rows.end()) {
+                fresh->second.mark.written =
+                    static_cast<std::uint32_t>(revision);
+                entries.push_back(std::move(fresh->second));
+            } else if (const auto was = held.find_entry(id)) {
+                entries.push_back(*was);
+            }
         }
-    }
-    for (const std::string& id : read) {
-        if (auto gone = c.removed_at.find(id);
-            gone != c.removed_at.end() && gone->second > started_at) {
-            if (head) c.rows.erase(id);
-            continue;
-        }
-        if (!placed.insert(id).second) continue;
-        order.push_back(id);
-        const auto held = c.rows.find(id);
-        if (held != c.rows.end() && held->second.written > started_at) {
-            if (!head) next[id] = held->second;
-        } else if (auto fresh = decoded_rows.find(id);
-                   fresh != decoded_rows.end()) {
-            fresh->second.written = revision;
-            // The node itself moves, strings and all.
-            auto& target = head ? c.rows : next;
-            target.erase(id);
-            target.insert(decoded_rows.extract(fresh));
-        } else if (held != c.rows.end() && !head) {
-            next[id] = held->second;
-        }
-    }
-    if (head) {
-        for (const std::string& id : c.order)
-            if (placed.count(id) == 0 && c.rows.count(id) != 0)
-                order.push_back(id);
+        c.rows.replace(std::move(entries));
+        c.front.clear();
+        c.base_revision = revision;
+        rebuild_child_tally(c);
     } else {
-        c.rows = std::move(next);
+        // A partial read doesn't prove an omitted row left. Decoded rows
+        // land in the overlay and the read order becomes the front.
+        std::vector<std::string> order;
+        order.reserve(read.size() + pushed.size());
+        for (const auto& e : pushed) order.push_back(e.row.id);
+        for (const std::string& id : read) {
+            if (auto gone = c.removed_at.find(id);
+                gone != c.removed_at.end() && gone->second > started_at) {
+                if (const auto was = c.rows.find(id)) tally_row(c, *was, -1);
+                c.rows.erase(id);
+                continue;
+            }
+            const auto live = c.rows.find_entry(id);
+            if (live && live->mark.written > started_at) {
+                order.push_back(id);
+                continue;
+            }
+            if (auto fresh = decoded_rows.find(id);
+                fresh != decoded_rows.end()) {
+                if (live) tally_row(c, live->row, -1);
+                fresh->second.mark.written =
+                    static_cast<std::uint32_t>(revision);
+                tally_row(c, fresh->second.row, 1);
+                c.rows.upsert(std::move(fresh->second));
+            }
+            if (c.rows.contains(id)) order.push_back(id);
+        }
+        move_to_front(c, order);
     }
-    c.order = std::move(order);
-    rebuild_child_tally(c);
     c.has_read = true;
     c.last_read = now;
     if (coverage == fleet::Coverage::Whole) {
@@ -1644,25 +1719,26 @@ CatalogUpdate JournalClient::fold_catalog_delta(Catalog& c,
     CatalogUpdate out;
     out.snapshot = snapshot;
     if (snapshot) {
-        c.rows.clear();
-        c.order.clear();
         c.removed_at.clear();
-        for (auto& row : decoded) {
-            if (c.rows.emplace(row.summary.id,
-                               packed_row(row.summary, row.mark, revision))
-                    .second)
-                c.order.push_back(row.summary.id);
-        }
+        c.front.clear();
+        std::vector<ColdCatalog::Entry> entries;
+        std::unordered_set<std::string> seen;
+        for (auto& row : decoded)
+            if (seen.insert(row.summary.id).second)
+                entries.push_back(
+                    catalog_entry(row.summary, row.mark, revision));
+        c.rows.replace(std::move(entries));
+        c.base_revision = revision;
         rebuild_child_tally(c);
         c.has_read = true;
         c.last_read = steady_secs();
         c.whole_at = c.last_read;
         c.whole_presence = c.presence.seconds(c.last_read);
-        for (const std::string& id : c.order) {
-            const Catalog::Row& row = c.rows.at(id);
-            (row.parent_id.empty() ? out.roots : out.children)
-                .push_back(catalog_summary(c, row));
-        }
+        each_in_order(c, [&](const ColdCatalog::Entry& e) {
+            (e.row.parent_id.empty() ? out.roots : out.children)
+                .push_back(catalog_summary(c, e));
+            return true;
+        });
         return out;
     }
     std::vector<std::string> affected_roots;
@@ -1673,69 +1749,46 @@ CatalogUpdate JournalClient::fold_catalog_delta(Catalog& c,
             affected_roots.push_back(id);
     };
     std::vector<std::string> changed;
-    // A delta names a handful of rows. Rebuilding the child tally from
-    // the whole catalog, and copying the whole recency order to move
-    // those rows to its front, ran once a second for as long as anything
-    // anywhere was working.
-    const auto tally = [&](const std::string& parent, bool running, int delta) {
-        if (parent.empty()) return;
-        auto& t = c.child_tally[parent];
-        t.first += delta;
-        if (running) t.second += delta;
-        if (t.first <= 0) c.child_tally.erase(parent);
-    };
+    // A delta names a handful of rows. The tally moves by those rows and
+    // the overlay takes them; the file behind it doesn't move at all.
     for (const std::string& id : batch.removed) {
-        if (auto it = c.rows.find(id); it != c.rows.end()) {
-            note_root(it->second.parent_id);
-            tally(it->second.parent_id, it->second.running, -1);
-            c.rows.erase(it);
+        if (const auto was = c.rows.find(id)) {
+            note_root(was->parent_id);
+            tally_row(c, *was, -1);
+            c.rows.erase(id);
         }
         c.removed_at[id] = revision;
         out.removed.push_back(id);
     }
     for (auto& row : decoded) {
-        const bool carried_tree = row.carried_tree;
-        if (auto it = c.rows.find(row.summary.id); it != c.rows.end()) {
-            note_root(it->second.parent_id);
-            tally(it->second.parent_id, it->second.running, -1);
+        if (const auto was = c.rows.find(row.summary.id)) {
+            note_root(was->parent_id);
+            tally_row(c, *was, -1);
             // The push omitted the tree, so the held copy stands.
-            if (!carried_tree) {
-                const SessionSummary held = catalog_packed::unpack(it->second.packed);
-                row.summary.working_descendants = held.working_descendants;
-                row.summary.parked_descendants = held.parked_descendants;
-                row.summary.parked_wait = held.parked_wait;
-                row.summary.parked_since_unix_ms = held.parked_since_unix_ms;
+            if (!row.carried_tree) {
+                row.summary.working_descendants = was->working_descendants;
+                row.summary.parked_descendants = was->parked_descendants;
+                row.summary.parked_wait = was->parked_wait;
+                row.summary.parked_since_unix_ms = was->parked_since_unix_ms;
             }
         }
         changed.push_back(row.summary.id);
-        if (row.summary.parent_id.empty()) note_root(row.summary.id);
-        else note_root(row.summary.parent_id);
-        tally(row.summary.parent_id,
-              row.summary.state == ThreadState::Running, 1);
-        c.rows[row.summary.id] = packed_row(row.summary, row.mark, revision);
+        if (row.summary.parent_id.empty())
+            note_root(row.summary.id);
+        else
+            note_root(row.summary.parent_id);
+        tally_row(c, row.summary, 1);
+        c.rows.upsert(catalog_entry(row.summary, row.mark, revision));
         c.removed_at.erase(changed.back());
     }
-    // Changed rows first, in the batch's own order; the rest keep theirs.
-    std::unordered_set<std::string_view> placed;
-    std::vector<std::string> front;
+    move_to_front(c, changed);
     for (const std::string& id : changed)
-        if (placed.insert(id).second) front.push_back(id);
-    std::erase_if(c.order, [&](const std::string& id) {
-        return placed.count(id) != 0 || c.rows.count(id) == 0;
-    });
-    if (c.order.size() + front.size() > c.order.capacity())
-        c.order.reserve(c.order.size() + front.size() + 1024);
-    c.order.insert(c.order.begin(), std::make_move_iterator(front.begin()),
-                   std::make_move_iterator(front.end()));
-    for (const std::string& id : changed) {
-        const Catalog::Row& row = c.rows.at(id);
-        if (!row.parent_id.empty())
-            out.children.push_back(catalog_summary(c, row));
-    }
+        if (const auto e = c.rows.find_entry(id);
+            e && !e->row.parent_id.empty())
+            out.children.push_back(catalog_summary(c, *e));
     for (const std::string& id : affected_roots)
-        if (auto it = c.rows.find(id);
-            it != c.rows.end() && it->second.parent_id.empty())
-            out.roots.push_back(catalog_summary(c, it->second));
+        if (const auto e = c.rows.find_entry(id); e && e->row.parent_id.empty())
+            out.roots.push_back(catalog_summary(c, *e));
     return out;
 }
 
@@ -1745,22 +1798,15 @@ Result<std::vector<SessionSummary>> JournalClient::list_sessions() {
     if (!refreshed.ok)
         return Result<std::vector<SessionSummary>>::failure(refreshed.error);
     std::lock_guard<std::mutex> lock(catalog_->mu);
-    // Roots are often barely half the order. Reserving for every row
-    // handed the app a summary vector far larger than its catalog, and
-    // the slack stayed resident for the life of the process. A little
-    // headroom matters too: an exact vector doubles -- tens of megabytes
-    // at live scale -- the first time a push names a new root.
-    std::vector<const Catalog::Row*> roots;
-    roots.reserve(catalog_->order.size() / 2 + 1);
-    for (const std::string& id : catalog_->order) {
-        const auto it = catalog_->rows.find(id);
-        if (it != catalog_->rows.end() && it->second.parent_id.empty())
-            roots.push_back(&it->second);
-    }
     std::vector<SessionSummary> out;
-    out.reserve(roots.size() + 1024);
-    for (const Catalog::Row* row : roots)
-        out.push_back(catalog_summary(*catalog_, *row));
+    out.reserve(catalog_->rows.size() / 2 + 1024);
+    each_in_order(
+        *catalog_,
+        [&](const ColdCatalog::Entry& e) {
+            out.push_back(catalog_summary(*catalog_, e));
+            return true;
+        },
+        false);
     if (out.empty())
         return Result<std::vector<SessionSummary>>::failure(
             "catalog walk had no readable sessions");
@@ -1785,13 +1831,14 @@ Result<std::vector<SessionSummary>> JournalClient::list_subagents(
     }
     std::lock_guard<std::mutex> lock(catalog_->mu);
     std::vector<SessionSummary> out;
-    out.reserve(std::min(limit, catalog_->order.size()));
-    for (const std::string& id : catalog_->order) {
-        if (out.size() == limit) break;
-        const auto it = catalog_->rows.find(id);
-        if (it != catalog_->rows.end() && !it->second.parent_id.empty())
-            out.push_back(catalog_summary(*catalog_, it->second));
-    }
+    out.reserve(std::min(limit, catalog_->rows.size()));
+    each_in_order(
+        *catalog_,
+        [&](const ColdCatalog::Entry& e) {
+            out.push_back(catalog_summary(*catalog_, e));
+            return out.size() < limit;
+        },
+        true);
     return Result<std::vector<SessionSummary>>::success(std::move(out));
 }
 
