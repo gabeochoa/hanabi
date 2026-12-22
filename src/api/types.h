@@ -562,6 +562,176 @@ struct NodeInfo {
     int64_t last_seen_ms = 0;
 };
 
+// Text almost no catalog row carries, held only when a row has some.
+//
+// A std::string is 24 bytes whether it holds anything or not, and the
+// live catalog made that visible: well over a hundred thousand rows in
+// the client, most of them again in the app, with frozen, parked,
+// forked and filing fields empty on nearly every one. Boxing the rare
+// ones takes each from 24 bytes a row to a pointer, at the cost of an
+// allocation for the rows that really carry the fact. Copies copy the
+// text, because summaries are values everywhere else too.
+class RareText {
+   public:
+    RareText() = default;
+    RareText(std::string text) { *this = std::move(text); }
+    RareText(const char* text) { *this = std::string(text ? text : ""); }
+    RareText(const RareText& other)
+        : text_(other.text_ ? std::make_unique<std::string>(*other.text_)
+                             : nullptr) {}
+    RareText(RareText&&) = default;
+    RareText& operator=(const RareText& other) {
+        if (this != &other) *this = other.str();
+        return *this;
+    }
+    RareText& operator=(RareText&&) = default;
+    RareText& operator=(std::string text) {
+        text_ = text.empty() ? nullptr
+                             : std::make_unique<std::string>(std::move(text));
+        return *this;
+    }
+    RareText& operator=(const char* text) {
+        return *this = std::string(text ? text : "");
+    }
+    [[nodiscard]] const std::string& str() const {
+        static const std::string empty;
+        return text_ ? *text_ : empty;
+    }
+    operator const std::string&() const { return str(); }
+    operator std::string_view() const { return str(); }
+    [[nodiscard]] bool empty() const { return !text_; }
+    void clear() { text_.reset(); }
+    [[nodiscard]] std::size_t rfind(const char* needle, std::size_t at) const {
+        return str().rfind(needle, at);
+    }
+    [[nodiscard]] std::size_t size() const { return str().size(); }
+    [[nodiscard]] std::size_t find(char c, std::size_t at = 0) const {
+        return str().find(c, at);
+    }
+    [[nodiscard]] std::string substr(std::size_t at,
+                                     std::size_t n = std::string::npos) const {
+        return str().substr(at, n);
+    }
+    [[nodiscard]] std::size_t find_first_not_of(const char* chars) const {
+        return str().find_first_not_of(chars);
+    }
+    friend bool operator==(const RareText& a, const std::string& b) { return a.str() == b; }
+    friend bool operator==(const RareText& a, const char* b) { return a.str() == b; }
+    friend bool operator==(const RareText& a, const RareText& b) { return a.str() == b.str(); }
+    friend bool operator!=(const RareText& a, const std::string& b) { return !(a == b); }
+    friend bool operator!=(const RareText& a, const char* b) { return !(a == b); }
+    friend bool operator!=(const RareText& a, const RareText& b) { return !(a == b); }
+
+   private:
+    std::unique_ptr<std::string> text_;
+};
+
+// The nodes a row is attached to, and its policy modes: the same bargain
+// as RareText. An empty vector is 24 bytes and an empty optional of one
+// is 32, paid by every catalog row for facts a handful carry. Standard
+// is the one empty set that must stay distinguishable from absence, so
+// ControlModes keeps the presence bit beside the pointer rather than
+// allocating an empty vector a row.
+class RareNodes {
+   public:
+    RareNodes() = default;
+    RareNodes(std::vector<std::string> nodes) { *this = std::move(nodes); }
+    RareNodes(std::initializer_list<const char*> nodes) {
+        *this = std::vector<std::string>(nodes.begin(), nodes.end());
+    }
+    RareNodes(const RareNodes& o)
+        : nodes_(o.nodes_ ? std::make_unique<std::vector<std::string>>(*o.nodes_) : nullptr) {}
+    RareNodes(RareNodes&&) = default;
+    RareNodes& operator=(const RareNodes& o) {
+        if (this != &o) *this = o.nodes();
+        return *this;
+    }
+    RareNodes& operator=(RareNodes&&) = default;
+    RareNodes& operator=(std::vector<std::string> nodes) {
+        nodes_ = nodes.empty() ? nullptr
+                               : std::make_unique<std::vector<std::string>>(std::move(nodes));
+        return *this;
+    }
+    RareNodes& operator=(std::initializer_list<const char*> nodes) {
+        return *this = std::vector<std::string>(nodes.begin(), nodes.end());
+    }
+    [[nodiscard]] const std::vector<std::string>& nodes() const {
+        static const std::vector<std::string> empty;
+        return nodes_ ? *nodes_ : empty;
+    }
+    [[nodiscard]] bool empty() const { return !nodes_; }
+    [[nodiscard]] std::size_t size() const { return nodes().size(); }
+    [[nodiscard]] std::size_t capacity() const { return nodes().capacity(); }
+    void clear() { nodes_.reset(); }
+    void push_back(std::string node) {
+        if (!nodes_) nodes_ = std::make_unique<std::vector<std::string>>();
+        nodes_->push_back(std::move(node));
+    }
+    [[nodiscard]] auto begin() const { return nodes().begin(); }
+    [[nodiscard]] auto end() const { return nodes().end(); }
+    [[nodiscard]] const std::string& operator[](std::size_t i) const { return nodes()[i]; }
+
+   private:
+    std::unique_ptr<std::vector<std::string>> nodes_;
+};
+
+class ControlModes {
+   public:
+    ControlModes() = default;
+    ControlModes(std::vector<std::string> modes) { *this = std::move(modes); }
+    ControlModes(const std::optional<std::vector<std::string>>& modes) { *this = modes; }
+    ControlModes(const ControlModes& o) : present_(o.present_) {
+        if (o.modes_) modes_ = std::make_unique<std::vector<std::string>>(*o.modes_);
+    }
+    ControlModes(ControlModes&&) = default;
+    ControlModes& operator=(const ControlModes& o) {
+        if (this != &o) *this = o.present_ ? std::optional<std::vector<std::string>>(o.modes())
+                                            : std::nullopt;
+        return *this;
+    }
+    ControlModes& operator=(ControlModes&&) = default;
+    ControlModes& operator=(std::vector<std::string> modes) {
+        present_ = true;
+        modes_ = modes.empty() ? nullptr
+                               : std::make_unique<std::vector<std::string>>(std::move(modes));
+        return *this;
+    }
+    ControlModes& operator=(std::initializer_list<const char*> modes) {
+        return *this = std::vector<std::string>(modes.begin(), modes.end());
+    }
+    ControlModes& operator=(const std::optional<std::vector<std::string>>& modes) {
+        if (!modes) { reset(); return *this; }
+        return *this = *modes;
+    }
+    ControlModes& operator=(std::nullopt_t) { reset(); return *this; }
+    void reset() { present_ = false; modes_.reset(); }
+    [[nodiscard]] bool has_value() const { return present_; }
+    explicit operator bool() const { return present_; }
+    [[nodiscard]] const std::vector<std::string>& modes() const {
+        static const std::vector<std::string> empty;
+        return modes_ ? *modes_ : empty;
+    }
+    [[nodiscard]] const std::vector<std::string>& operator*() const { return modes(); }
+    [[nodiscard]] const std::vector<std::string>* operator->() const { return &modes(); }
+    operator std::optional<std::vector<std::string>>() const {
+        return present_ ? std::optional<std::vector<std::string>>(modes()) : std::nullopt;
+    }
+    friend bool operator==(const ControlModes& a, const ControlModes& b) {
+        return a.present_ == b.present_ && (!a.present_ || a.modes() == b.modes());
+    }
+    friend bool operator==(const ControlModes& a,
+                           const std::optional<std::vector<std::string>>& b) {
+        return a.present_ == b.has_value() && (!a.present_ || a.modes() == *b);
+    }
+    friend bool operator!=(const ControlModes& a, const ControlModes& b) { return !(a == b); }
+    friend bool operator!=(const ControlModes& a,
+                           const std::optional<std::vector<std::string>>& b) { return !(a == b); }
+
+   private:
+    std::unique_ptr<std::vector<std::string>> modes_;
+    bool present_ = false;
+};
+
 // Lightweight summary of a session for the list view.
 struct SessionSummary {
     std::string id;
@@ -578,7 +748,7 @@ struct SessionSummary {
     // the adapter can pass through whatever the backend reports.
     std::string status;
     // Optional preview snippet of the latest message.
-    std::string preview;
+    RareText preview;
 
     // High-signal attention model (see ThreadState / ThreadTag above). The
     // mock backend populates these; the generic http adapter leaves them at
@@ -603,7 +773,7 @@ struct SessionSummary {
     std::optional<int> working_descendants;
     std::optional<int> parked_descendants;
     // Optional user-defined folder this thread is filed under ("" = none).
-    std::string folder;
+    RareText folder;
     // User-pinned to the top / Starred view.
     // Machine-local archive overlay; unset means "whatever `state` says".
     // The per-viewer route that would carry archive to the server is not
@@ -634,24 +804,24 @@ struct SessionSummary {
     // reports no parentage and leaves both at 0, which renders as no column.
 
     std::string parent_id;
-    std::string forked_from;
+    RareText forked_from;
 
     // Where the session was started (`origin_application`, stamped once at
     // create, never rewritten) and whether a PERSON set its title
     // (`title_is_human`, skip-if-false on list rows). Together they say
     // whether a session is automation-born -- see is_automation_born below.
     std::string origin_application;
-    std::vector<std::string> attached_nodes;
+    RareNodes attached_nodes;
 
     // "space:<person_id>" when the thread is filed in a Space this viewer
     // can see, from the session->Space index (spaces_wire.h); "" otherwise.
     // Set on the catalogue by AppComponent::replace_sessions, never by the
     // list row (the row does not carry it). The sidebar groups by it first.
-    std::string space_group;
+    RareText space_group;
     // "folder:<id>" when the thread is filed in one of the viewer's web-app
     // folders (api/folders_wire.h); "" otherwise. Stamped by the app, like
     // space_group.
-    std::string web_folder;
+    RareText web_folder;
 
     // --- Brakes the SERVER holds ------------------------------------------
     //
@@ -672,8 +842,8 @@ struct SessionSummary {
     //             (AppComponent::apply_attach_brakes) so the mark survives the
     //             pane it was learned in -- everything that decides what the
     //             UI does reads the catalog row, not the pane's own copy.
-    std::string frozen_by;
-    std::string frozen_reason;
+    RareText frozen_by;
+    RareText frozen_reason;
 
     // `archived_at_unix_ms` on the list row, the server's own archive stamp
     // (0 = unarchived). Held apart from `archive_override` — that one is this
@@ -689,7 +859,7 @@ struct SessionSummary {
     // answered without the key. `control_modes_unreadable` is a field that
     // arrived in a shape this build cannot read; storage refuses it, because
     // guessing Standard there is the same mistake with better manners.
-    std::optional<std::vector<std::string>> control_modes;
+    ControlModes control_modes;
     // `hidden: true` on the catalog row: the session asked not to be listed.
     // Absence and false read the same, since only an explicit true hides.
     // The server's own tree facts (`tree` on a fleet row), when it sent a
@@ -697,7 +867,7 @@ struct SessionSummary {
     // are parked (`tree.descendants.parked` -- one level down, where a
     // reader of the top level never finds it), and what the newest parked
     // one is waiting on. Absent is unknown, never zero.
-    std::string parked_wait;
+    RareText parked_wait;
     // A question is really parked here: pending asks on the attach, or on
     // a row that carried them. It is its own fact rather than a seventh
     // ThreadTag, because testimony still says what the run thinks it's

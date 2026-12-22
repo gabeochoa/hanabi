@@ -141,18 +141,39 @@ inline BackfillStep backfill_step(bool auth_failure, int failures,
                                              : BackfillStep::SkipSession;
 }
 
+// What a backfill round needs from a row, and nothing else. It used to
+// copy whole summaries -- tens of thousands of them live, held for as
+// long as the round ran -- to read an id, a sequence and the storage
+// modes at the end.
+struct BackfillCandidate {
+    std::string id;
+    std::int64_t last_seq = 0;
+    std::int64_t last_event_unix_ms = 0;
+    bool child = false;
+    std::optional<std::vector<std::string>> control_modes;
+    bool control_modes_unreadable = false;
+    // The probe the cache's admission check reads.
+    [[nodiscard]] SessionSummary admission_row() const {
+        SessionSummary s;
+        s.id = id;
+        s.control_modes = control_modes;
+        s.control_modes_unreadable = control_modes_unreadable;
+        return s;
+    }
+};
+
 // The sessions this round should ask about, newest first. Children only
 // when the reader turned them on: a child's words are not reachable from
 // the default search, and fetching them sized the index by a corpus
 // nobody could query. Open threads are out too, since their socket streams
 // every event and their own save keeps the cache current.
 template <typename Current>
-std::vector<SessionSummary> backfill_candidates(
+std::vector<BackfillCandidate> backfill_candidates(
     const std::vector<SessionSummary>& roots,
     const std::vector<SessionSummary>& children, bool sweeps_children,
     std::int64_t cutoff_ms, const std::unordered_map<std::string, std::int64_t>& barren,
     const std::unordered_set<std::string>& open, Current&& current) {
-    std::vector<SessionSummary> out;
+    std::vector<BackfillCandidate> out;
     const auto consider = [&](const SessionSummary& s) {
         if (open.count(s.id) != 0) return;
         if (!s.last_event_unix_ms || *s.last_event_unix_ms < cutoff_ms) return;
@@ -160,17 +181,17 @@ std::vector<SessionSummary> backfill_candidates(
             it != barren.end() && s.last_seq <= it->second)
             return;  // asked at this head, answered with nothing
         if (current(s.id, s.last_seq)) return;
-        out.push_back(s);
+        out.push_back({s.id, s.last_seq, *s.last_event_unix_ms,
+                       !s.parent_id.empty(), s.control_modes,
+                       s.control_modes_unreadable});
     };
     for (const auto& s : roots) consider(s);
     if (sweeps_children)
         for (const auto& s : children) consider(s);
-    std::sort(out.begin(), out.end(), [](const SessionSummary& a,
-                                         const SessionSummary& b) {
-        const bool child_a = !a.parent_id.empty();
-        const bool child_b = !b.parent_id.empty();
-        if (child_a != child_b) return !child_a;
-        return a.last_event_unix_ms.value_or(0) > b.last_event_unix_ms.value_or(0);
+    std::sort(out.begin(), out.end(), [](const BackfillCandidate& a,
+                                         const BackfillCandidate& b) {
+        if (a.child != b.child) return !a.child;
+        return a.last_event_unix_ms > b.last_event_unix_ms;
     });
     return out;
 }

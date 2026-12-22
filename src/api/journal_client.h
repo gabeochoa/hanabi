@@ -312,9 +312,14 @@ class JournalClient : public Client {
     // walks, and a subscription may outlive a stop by a moment.
     struct Catalog {
         struct Row {
-            SessionSummary summary;
+            // Packed, because the app holds the live copy (catalog_packed.h).
+            // Parent and running stay out where tallying and listing can
+            // read them without unpacking anything.
+            std::string packed;
+            std::string parent_id;
             fleet::HeldMark mark;
             std::uint64_t written = 0;  // catalog revision of this copy
+            bool running = false;
         };
         mutable std::mutex mu;
         std::unordered_map<std::string, Row> rows;
@@ -337,6 +342,8 @@ class JournalClient : public Client {
     std::mutex catalog_read_mu_;  // one walk at a time, whoever asked
     Result<bool> refresh_catalog();
     static SessionSummary catalog_summary(const Catalog& c, const Catalog::Row& row);
+    static Catalog::Row packed_row(const SessionSummary& s, fleet::HeldMark mark,
+                                   std::uint64_t written = 0);
     static void rebuild_child_tally(Catalog& c);
     // One batch of pushes folded into the held catalog, answering what the
     // loader must redraw. A snapshot replaces; a delta never reads absence.
@@ -348,7 +355,8 @@ class JournalClient : public Client {
     Result<fleet::Walk> walk_control(
         const char* cmd, const char* expect,
         const std::unordered_map<std::string, fleet::HeldMark>* held,
-        bool by_recency);
+        bool by_recency,
+        const std::function<void(std::vector<nlohmann::json>, std::optional<std::int64_t>)>& sink);
 
     journal::TokenCache auth_;
     journal::TokenCache web_auth_;

@@ -84,14 +84,14 @@ struct Page {
     [[nodiscard]] bool whole_snapshot() const { return !cursor && !total; }
 };
 
-inline std::optional<Page> page_from_reply(const json& msg) {
+inline std::optional<Page> page_from_reply(json msg) {
     if (!msg.is_object() || !msg.contains("sessions") ||
         !msg.at("sessions").is_array())
         return std::nullopt;
     Page out;
-    out.sessions.assign(msg.at("sessions").begin(), msg.at("sessions").end());
+    for (auto& row : msg["sessions"]) out.sessions.push_back(std::move(row));
     if (msg.contains("cursor") && msg.at("cursor").is_object())
-        out.cursor = msg.at("cursor");
+        out.cursor = std::move(msg["cursor"]);
     if (msg.contains("total") && msg.at("total").is_number_integer())
         out.total = msg.at("total").get<std::int64_t>();
     return out;
@@ -225,8 +225,9 @@ enum class WalkStop { RowBound, TripBound, EmptyPage, CaughtUp };
 enum class Coverage { Whole, Head, Partial };
 
 struct Walk {
-    std::vector<std::vector<json>> pages;
+    std::size_t pages = 0;
     std::size_t received = 0;
+    std::size_t duplicates = 0;
     std::optional<WalkStop> stopped_early;  // absent: the server closed it
     [[nodiscard]] Coverage coverage() const {
         if (!stopped_early) return Coverage::Whole;
@@ -235,17 +236,22 @@ struct Walk {
     }
 };
 
-// Follow cursors until the server closes one, or a bound says stop.
+// Follow cursors until the server closes one, or a bound says stop. The
+// sink also gets the page's stated total, because growing a summary
+// vector exactly a page at a time left every retired large allocation
+// resident on macOS -- measured live, hundreds of megabytes of dirty
+// malloc regions beside a heap that had already freed them.
 // `fetch(cursor)` is the only thing here that touches a socket, so a test
 // drives every exit without one. An error is the fetch's, passed through.
-template <typename Fetch>
-Result<Walk> walk_pages(Fetch&& fetch,
+template <typename Fetch, typename Sink>
+Result<Walk> walk_pages(Fetch&& fetch, Sink&& sink,
                         const std::unordered_map<std::string, HeldMark>* held = nullptr,
                         bool by_recency = false,
                         std::size_t max_rows = kMaxRows,
                         std::size_t max_trips = kMaxTrips) {
     Walk walk;
     std::optional<json> cursor;
+    std::unordered_set<std::string> seen;
     while (true) {
         Result<Page> reply = fetch(cursor);
         if (!reply.ok) return Result<Walk>::failure(reply.error);
@@ -254,41 +260,33 @@ Result<Walk> walk_pages(Fetch&& fetch,
         const bool empty = page.sessions.empty();
         const bool caught_up =
             held != nullptr && holds_unchanged(page.sessions, *held, by_recency);
-        walk.pages.push_back(std::move(page.sessions));
-        cursor = page.cursor;
-        if (!cursor) return Result<Walk>::success(std::move(walk));
+        ++walk.pages;
+        if (seen.empty() && page.total && *page.total > 0)
+            seen.reserve(static_cast<std::size_t>(*page.total));
+        // The sink decodes this page and lets its JSON die here. Holding
+        // every page until the cursor closed looked harmless at the
+        // fixture's few thousand rows; on the live catalog it kept well
+        // over a hundred thousand nlohmann rows -- over a gigabyte of
+        // heap and thirteen million blocks -- beside the summaries the
+        // walk actually wanted, and the allocator never gave most of
+        // those pages back.
+        // An id seen on an earlier page wins over a later copy: rows are
+        // recency-descending, so one that moved mid-walk can arrive twice.
+        std::erase_if(page.sessions, [&](const json& row) {
+            const std::string id = row_id(row);
+            if (id.empty() || seen.insert(id).second) return false;
+            ++walk.duplicates;
+            return true;
+        });
+        sink(std::move(page.sessions), page.total);
+        cursor = std::move(page.cursor);
+        if (!cursor) return Result<Walk>::success(walk);
         if (empty) walk.stopped_early = WalkStop::EmptyPage;
         else if (caught_up) walk.stopped_early = WalkStop::CaughtUp;
         else if (walk.received >= max_rows) walk.stopped_early = WalkStop::RowBound;
-        else if (walk.pages.size() >= max_trips) walk.stopped_early = WalkStop::TripBound;
-        if (walk.stopped_early) return Result<Walk>::success(std::move(walk));
+        else if (walk.pages >= max_trips) walk.stopped_early = WalkStop::TripBound;
+        if (walk.stopped_early) return Result<Walk>::success(walk);
     }
-}
-
-// The pages of one walk as one row set: an id seen on an earlier page wins
-// over a later copy (rows are recency-descending, so a row that moved
-// mid-walk can arrive twice), order otherwise the pages' own.
-struct Folded {
-    std::vector<json> rows;
-    std::size_t duplicates = 0;
-};
-inline Folded fold_pages(std::vector<std::vector<json>> pages) {
-    Folded out;
-    std::unordered_set<std::string> seen;
-    std::size_t total = 0;
-    for (const auto& p : pages) total += p.size();
-    seen.reserve(total);
-    out.rows.reserve(total);
-    for (auto& page : pages)
-        for (json& row : page) {
-            const std::string id = row_id(row);
-            if (!id.empty() && !seen.insert(id).second) {
-                ++out.duplicates;
-                continue;
-            }
-            out.rows.push_back(std::move(row));
-        }
-    return out;
 }
 
 // A host whose fleet asks get no reply stops being asked for a while.

@@ -22,6 +22,7 @@
 // each of those boundaries rather than teaching parsers about it.
 #include <map>
 #include <string>
+#include <utility>
 
 #include "../../vendor/nlohmann/json.hpp"
 
@@ -102,27 +103,27 @@ inline std::string token(const std::string& s, const Map& names,
     return best != nullptr ? best->second + s.substr(best->first.size()) : s;
 }
 
-inline json translate(const json& in, const Map& names, const Map& prefixes,
+inline json translate(json in, const Map& names, const Map& prefixes,
                       const Map& tokens,
                       bool all_values, const std::string& parent = "") {
     if (names.empty() && prefixes.empty() && tokens.empty()) return in;
     if (in.is_object()) {
         json out = json::object();
-        for (const auto& [k, v] : in.items()) {
+        for (auto& [k, v] : in.items()) {
             const auto it = names.find(k);
             const std::string key = it == names.end() ? k : it->second;
             // The translated key names the field from here on. A token
             // under the server's spelling of a field is still that
             // field's token, and looking it up by the old key is how a
             // renamed field silently kept its renamed values.
-            out[key] = translate(v, names, prefixes, tokens, all_values, key);
+            out[key] = translate(std::move(v), names, prefixes, tokens, all_values, key);
         }
         return out;
     }
     if (in.is_array()) {
         json out = json::array();
-        for (const auto& v : in)
-            out.push_back(translate(v, names, prefixes, tokens, all_values, parent));
+        for (auto& v : in)
+            out.push_back(translate(std::move(v), names, prefixes, tokens, all_values, parent));
         return out;
     }
     if (in.is_string()) {
@@ -135,9 +136,9 @@ inline json translate(const json& in, const Map& names, const Map& prefixes,
         bool nested_json = all_values;
         for (const auto k : json_keys) nested_json = nested_json || parent == k;
         if (nested_json && !s.empty() && (s.front() == '{' || s.front() == '[')) {
-            const json nested = json::parse(s, nullptr, false);
+            json nested = json::parse(s, nullptr, false);
             if (!nested.is_discarded())
-                return translate(nested, names, prefixes, tokens, all_values, parent).dump();
+                return translate(std::move(nested), names, prefixes, tokens, all_values, parent).dump();
         }
         // Every field whose value is a word from a vocabulary rather than
         // prose: envelope and event types, an element's registry key
@@ -170,30 +171,35 @@ inline json translate(const json& in, const Map& names, const Map& prefixes,
     return in;
 }
 
-inline json translate(const json& in, const Map& names, bool all_values,
+inline json translate(json in, const Map& names, bool all_values,
                       const std::string& parent = "") {
-    return translate(in, names, Map{}, Map{}, all_values, parent);
+    return translate(std::move(in), names, Map{}, Map{}, all_values, parent);
 }
 
-inline json inbound(const json& in, const Vocabulary& v) {
-    return translate(in, inbound_names(v), reversed(v.prefixes),
+// By value on purpose. A catalog page is tens of thousands of JSON nodes,
+// and a translator that copied every one beside the parsed page doubled
+// the walk's peak for the sake of renaming a handful of keys. Callers
+// that still need their document pay for that copy at the call, where it
+// can be seen; the socket moves its frame in.
+inline json inbound(json in, const Vocabulary& v) {
+    return translate(std::move(in), inbound_names(v), reversed(v.prefixes),
                      reversed(v.tokens), false);
 }
-inline json outbound(const json& in, const Vocabulary& v) {
-    return translate(in, v.names, v.prefixes, v.tokens, false);
+inline json outbound(json in, const Vocabulary& v) {
+    return translate(std::move(in), v.names, v.prefixes, v.tokens, false);
 }
 
 // A whole JSON document in text, for the HTTP routes. Anything that
 // isn't JSON -- a picture, a plain refusal -- comes back byte for byte.
 inline std::string inbound_text(const std::string& text, const Vocabulary& v) {
     if (v.empty() || text.empty()) return text;
-    const json parsed = json::parse(text, nullptr, false);
-    return parsed.is_discarded() ? text : inbound(parsed, v).dump();
+    json parsed = json::parse(text, nullptr, false);
+    return parsed.is_discarded() ? text : inbound(std::move(parsed), v).dump();
 }
 inline std::string outbound_text(const std::string& text, const Vocabulary& v) {
     if (v.empty() || text.empty()) return text;
-    const json parsed = json::parse(text, nullptr, false);
-    return parsed.is_discarded() ? text : outbound(parsed, v).dump();
+    json parsed = json::parse(text, nullptr, false);
+    return parsed.is_discarded() ? text : outbound(std::move(parsed), v).dump();
 }
 
 // A refusal code out of an HTTP header, in Hanabi's spelling.
@@ -222,10 +228,10 @@ inline std::string graphql_body(const std::string& body, const Vocabulary& v,
     const auto q = queries.find(operation(doc));
     root["query_text"] = q != queries.end() ? q->second : words(doc, v.names);
     if (root.contains("variables") && root["variables"].is_string()) {
-        const json vars =
+        json vars =
             json::parse(root["variables"].get<std::string>(), nullptr, false);
         if (!vars.is_discarded())
-            root["variables"] = translate(vars, v.names, v.prefixes, v.tokens, true).dump();
+            root["variables"] = translate(std::move(vars), v.names, v.prefixes, v.tokens, true).dump();
     }
     return root.dump();
 }

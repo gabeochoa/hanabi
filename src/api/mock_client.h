@@ -716,7 +716,7 @@ class MockClient : public Client {
                 message.role = Role::Assistant;
                 message.text = child.preview.empty()
                                    ? std::string("Sub-agent session")
-                                   : child.preview;
+                                   : child.preview.str();
                 message.created_at = child.updated_at;
                 session.messages.push_back(std::move(message));
                 return Result<Session>::success(std::move(session));

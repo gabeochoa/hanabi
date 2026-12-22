@@ -135,3 +135,31 @@ production page caps, proxy behavior, real delta cadence, credential expiry,
 or whether the events route's production limits match the reference client.
 Those need an allowlisted identity and the smallest probe on the reader's own
 sessions.
+
+## The live catalog, measured
+
+The audit above guessed 5,407 rows. The real one answered with about
+127,000 -- 77,000 roots, most of them archived, and the rest children --
+in 255 pages of 500, and that scale broke assumptions the fixture never
+touched. Holding every page's JSON until the cursor closed put live heap
+past a gigabyte; the walk now decodes each page into the client's packed
+rows and lets the page die before asking for the next. The disk cache
+streams its catalog file a row at a time in both directions for the same
+reason, summaries box the facts almost no row carries (488 bytes became
+328), and the search backfill keeps lean candidates rather than whole
+summaries for the life of a round.
+
+A delta also isn't cheap just because it's small. The feed coalesces to
+about a batch a second while anything anywhere is working, and each one
+used to rebuild the child tally and the recency order, re-sort a second
+summary index, hash the catalog three times for the boards, scan the
+cache directory against every id for search, and copy every id into sets
+for the badge counts and the notification gather. Those paths share one
+row set, keep their tallies incrementally, or cache what only the corpus
+generation can change now.
+
+What's left is honest retention, and it's still large: the app holds every
+root and 20,000 children as live summaries, the client holds the catalog
+packed beside it, and a Retina window's drawables and driver ledger sit
+under both. Cold archived records are past the 20,000-row revisit line
+this file set by a wide margin, and they're the next real cut.

@@ -615,6 +615,36 @@ bool write_file(const std::string& path, const std::string& content) {
     return true;
 }
 
+// The same atomic write, for a document too large to build first. The
+// catalog cache is tens of megabytes live; making its JSON tree and a
+// dumped copy of that tree left the process holding the allocator pages
+// long after both had died.
+template <typename Write>
+bool write_file_streamed(const std::string& path, Write&& write) {
+    if (path.empty()) return false;
+    const std::string tmp = path + ".tmp";
+    std::streampos bytes = 0;
+    {
+        char buffer[65536];
+        std::ofstream out;
+        out.rdbuf()->pubsetbuf(buffer, sizeof(buffer));
+        out.open(tmp, std::ios::trunc | std::ios::binary);
+        if (!out.good()) return false;
+        write(out);
+        out.flush();
+        if (!out.good()) return false;
+        bytes = out.tellp();
+    }
+    std::error_code ec;
+    fs::rename(tmp, path, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    if (bytes > 0) note_cache_bytes_written(static_cast<std::size_t>(bytes));
+    return true;
+}
+
 // ---- admission and the known-sensitive latch (see disk_cache.h) -----------
 void drop_queued_transcript(const std::string& id);
 
@@ -863,10 +893,24 @@ SessionsWriter& sessions_writer() {
 
 void save_sessions(const std::vector<SessionSummary>& sessions) {
     if (!ensure_dir(cache_dir())) return;
-    json arr = json::array();
-    for (const auto& s : admitted_catalog(sessions)) arr.push_back(to_json(s));
-    json doc{{"version", 1}, {"sessions", std::move(arr)}};
-    write_file(sessions_file(), doc.dump());
+    // One row of JSON at a time. This used to copy the whole catalog to
+    // filter it, build a nlohmann tree for every row, then dump that tree
+    // into another whole-file string -- three catalogs beside the one the
+    // writer was already holding, on every poll that landed.
+    write_file_streamed(sessions_file(), [&](std::ofstream& out) {
+        out << "{\"version\":1,\"sessions\":[";
+        bool first = true;
+        for (const auto& s : sessions) {
+            if (session_admission(s) == Admission::Refused) {
+                erase_cached_transcript(s.id);
+                continue;
+            }
+            if (!first) out << ',';
+            first = false;
+            out << to_json(s).dump();
+        }
+        out << "]}";
+    });
 }
 
 namespace {
@@ -915,6 +959,78 @@ bool flush_session_writes(std::chrono::milliseconds limit) {
     return w.idle.wait_for(lk, limit, [&] { return w.quiet(); });
 }
 
+namespace {
+// The session rows out of sessions.json, one object at a time. Parsing
+// the file whole built a node for every field of every row before the
+// first summary existed; live that's tens of megabytes of JSON turning
+// into hundreds of megabytes of tree on the frame that wants an instant
+// stale paint. The format is this cache's own, so the scan only has to
+// find the sessions array and hand each balanced object to the parser,
+// which still decides whether the row itself is readable.
+std::optional<std::vector<SessionSummary>> read_sessions_file(
+    const std::string& path) {
+    char buffer[65536];
+    std::ifstream in;
+    in.rdbuf()->pubsetbuf(buffer, sizeof(buffer));
+    in.open(path, std::ios::binary);
+    if (!in.good()) return std::nullopt;
+    const auto skip_space = [&] {
+        int c;
+        do c = in.get(); while (c == ' ' || c == '\t' || c == '\n' || c == '\r');
+        return c;
+    };
+    // Up to the sessions key there's only the envelope. Strings are read
+    // as strings, so a key can't be found inside some other value.
+    bool found = false;
+    for (int c = in.get(); c != EOF && !found; c = in.get()) {
+        if (c != '"') continue;
+        std::string key;
+        bool escaped = false;
+        for (int d = in.get(); d != EOF; d = in.get()) {
+            if (escaped) { key += static_cast<char>(d); escaped = false; continue; }
+            if (d == '\\') { escaped = true; continue; }
+            if (d == '"') break;
+            key += static_cast<char>(d);
+        }
+        found = key == "sessions";
+        if (found) break;
+    }
+    if (!found || skip_space() != ':' || skip_space() != '[')
+        return std::nullopt;
+    std::vector<SessionSummary> out;
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    if (!ec && size > 0) out.reserve(size / 512 + 1025);
+    while (true) {
+        int c = skip_space();
+        if (c == ',') c = skip_space();
+        if (c == ']') return out;
+        if (c != '{') return std::nullopt;
+        std::string row = "{";
+        int depth = 1;
+        bool in_string = false, escaped = false;
+        while (depth > 0) {
+            const int d = in.get();
+            if (d == EOF) return std::nullopt;
+            row += static_cast<char>(d);
+            if (in_string) {
+                if (escaped) escaped = false;
+                else if (d == '\\') escaped = true;
+                else if (d == '"') in_string = false;
+                continue;
+            }
+            if (d == '"') in_string = true;
+            else if (d == '{' || d == '[') ++depth;
+            else if (d == '}' || d == ']') --depth;
+        }
+        const json parsed = json::parse(row, nullptr, false);
+        if (parsed.is_discarded() || !parsed.is_object()) return std::nullopt;
+        if (out.size() == out.capacity()) out.reserve(out.size() + 8192);
+        out.push_back(summary_from_json(parsed));
+    }
+}
+}  // namespace
+
 std::optional<std::vector<SessionSummary>> load_sessions() {
     {
         SessionsWriter& w = sessions_writer();
@@ -924,20 +1040,15 @@ std::optional<std::vector<SessionSummary>> load_sessions() {
     }
     const std::string path = sessions_file();
     if (path.empty()) return std::nullopt;
-    std::ifstream in(path);
-    if (!in.good()) return std::nullopt;
     try {
-        json doc;
-        in >> doc;
-        if (!doc.contains("sessions") || !doc["sessions"].is_array())
-            return std::nullopt;
-        std::vector<SessionSummary> stored;
-        for (const auto& e : doc["sessions"]) stored.push_back(summary_from_json(e));
+        auto stored = read_sessions_file(path);
+        if (!stored) return std::nullopt;
         // A file an older build wrote is purged on the read that finds it,
         // not left for the next catalog write: a launch that never reaches
         // the network would otherwise keep painting and keeping it.
-        std::vector<SessionSummary> out = admitted_catalog(stored);
-        if (out.size() != stored.size()) save_sessions(out);
+        const std::size_t before = stored->size();
+        std::vector<SessionSummary> out = admitted_catalog(std::move(*stored));
+        if (out.size() != before) save_sessions(out);
         return out;
     } catch (...) {
         return std::nullopt;
@@ -1484,23 +1595,48 @@ bool scan_search_digest(const std::string& id,
 }
 
 std::unordered_set<std::string> transcripts_present(
-    const std::vector<std::string>& ids) {
+    const std::vector<std::string_view>& ids) {
     std::unordered_set<std::string> out;
     const std::string dir = cache_dir();
     if (dir.empty() || ids.empty()) return out;
-    std::unordered_map<std::string, std::string> by_name;
-    by_name.reserve(ids.size());
-    for (const std::string& id : ids) by_name.emplace(safe_name(id), id);
+    // The directory is the small side. This used to index the catalog
+    // instead -- a hash map with a copy of every id, rebuilt on every
+    // search sync, which a live feed asks for about once a second.
+    struct Hash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view s) const {
+            return std::hash<std::string_view>{}(s);
+        }
+    };
+    std::unordered_set<std::string, Hash, std::equal_to<>> present;
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
         const std::string name = entry.path().filename().string();
         if (name.rfind("tx_", 0) != 0 || name.size() < 8 ||
             name.substr(name.size() - 5) != ".json")
             continue;
-        const auto it = by_name.find(name.substr(3, name.size() - 8));
-        if (it != by_name.end()) out.insert(it->second);
+        present.insert(name.substr(3, name.size() - 8));
+    }
+    if (present.empty()) return out;
+    for (const std::string_view id : ids) {
+        // Ordinary ids are already filename-safe; only an odd one pays
+        // for safe_name's copy.
+        const bool safe = id.size() <= 120 && !id.empty() &&
+            std::all_of(id.begin(), id.end(), [](char c) {
+                return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                       (c >= '0' && c <= '9') || c == '-' || c == '_';
+            });
+        if (safe ? present.count(id) != 0
+                 : present.count(safe_name(std::string(id))) != 0)
+            out.emplace(id);
     }
     return out;
+}
+
+std::unordered_set<std::string> transcripts_present(
+    const std::vector<std::string>& ids) {
+    std::vector<std::string_view> views(ids.begin(), ids.end());
+    return transcripts_present(views);
 }
 
 void erase_search_digest(const std::string& id) {

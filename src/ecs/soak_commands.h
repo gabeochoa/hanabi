@@ -82,11 +82,13 @@ inline std::size_t ram_string_bytes(const std::string& s) {
 }
 inline std::size_t ram_summary_heap(const ::api::SessionSummary& s) {
     std::size_t n = 0;
-    for (const std::string* x : {&s.id, &s.title, &s.status, &s.preview,
-             &s.folder, &s.parent_id, &s.forked_from, &s.origin_application,
+    for (const std::string* x : {&s.id, &s.title, &s.status,
+             &s.parent_id, &s.origin_application})
+        n += ram_string_bytes(*x);
+    for (const ::api::RareText* x : {&s.preview, &s.folder, &s.forked_from,
              &s.space_group, &s.web_folder, &s.frozen_by, &s.frozen_reason,
              &s.parked_wait})
-        n += ram_string_bytes(*x);
+        if (!x->empty()) n += sizeof(std::string) + ram_string_bytes(x->str());
     n += s.attached_nodes.capacity() * sizeof(std::string);
     for (const auto& x : s.attached_nodes) n += ram_string_bytes(x);
     if (s.control_modes) {

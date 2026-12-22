@@ -14,6 +14,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "types.h"
@@ -22,6 +23,16 @@ namespace api::catalog {
 
 // Returns how many duplicate rows were dropped.
 inline std::size_t keep_one_row_per_id(std::vector<SessionSummary>& rows) {
+    // The common catalog has no duplicates, and rebuilding it anyway
+    // allocated a second whole summary vector beside the first on every
+    // poll. macOS kept the retired large allocation resident, so a check
+    // that changed nothing still cost tens of megabytes live.
+    std::unordered_set<std::string_view> ids;
+    ids.reserve(rows.size());
+    bool duplicate = false;
+    for (const auto& row : rows)
+        if (!ids.insert(row.id).second) { duplicate = true; break; }
+    if (!duplicate) return 0;
     std::unordered_map<std::string, std::size_t> firstAt;
     firstAt.reserve(rows.size());
     std::vector<SessionSummary> out;

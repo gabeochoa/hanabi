@@ -1,0 +1,145 @@
+#pragma once
+
+// A catalog summary in one allocation, for the client's held copy.
+//
+// The app needs live summaries -- it draws them, overlays local facts on
+// them and indexes them. The journal client doesn't. It holds the same
+// catalog so a head poll can answer for rows beyond the head and a delta
+// can preserve a tree the push omitted, and at live scale that second
+// copy was well over a hundred thousand summaries, each with its own
+// string allocations, beside the app's. Packed, a row is one short string
+// the client unpacks only when somebody asks for the catalog.
+//
+// This is a private in-memory shape, not a file format: nothing here is
+// written anywhere, so there's no version to keep readable.
+
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "types.h"
+
+namespace api::catalog_packed {
+
+namespace detail {
+inline void put(std::string& out, const void* p, std::size_t n) {
+    out.append(static_cast<const char*>(p), n);
+}
+template <typename T>
+void put_num(std::string& out, T v) { put(out, &v, sizeof(v)); }
+inline void put_text(std::string& out, std::string_view s) {
+    put_num(out, static_cast<std::uint32_t>(s.size()));
+    out.append(s);
+}
+struct Reader {
+    std::string_view s;
+    template <typename T>
+    T num() {
+        T v{};
+        if (s.size() >= sizeof(v)) {
+            std::memcpy(&v, s.data(), sizeof(v));
+            s.remove_prefix(sizeof(v));
+        }
+        return v;
+    }
+    std::string text() {
+        const std::size_t n = num<std::uint32_t>();
+        std::string out(s.substr(0, n));
+        s.remove_prefix(std::min(n, s.size()));
+        return out;
+    }
+};
+}  // namespace detail
+
+inline std::string pack(const SessionSummary& s) {
+    using namespace detail;
+    std::string out;
+    for (const std::int64_t v : {s.updated_at, s.last_seq, s.created_at,
+                                 s.server_archived_at_ms,
+                                 s.last_event_unix_ms.value_or(0),
+                                 s.last_run_complete_unix_ms.value_or(0),
+                                 s.parked_since_unix_ms.value_or(0)})
+        put_num(out, v);
+    for (const int v : {static_cast<int>(s.state), static_cast<int>(s.tag),
+                        s.sub_agent_count, s.sub_agent_running_count,
+                        s.working_descendants.value_or(0),
+                        s.parked_descendants.value_or(0)})
+        put_num(out, v);
+    std::uint32_t flags = 0;
+    const bool bits[] = {s.starred, s.muted, s.title_is_human, s.frozen,
+                         s.replies_paused, s.control_modes_unreadable,
+                         s.hidden, s.asking, s.archive_override.has_value(),
+                         s.archive_override.value_or(false),
+                         s.working_descendants.has_value(),
+                         s.parked_descendants.has_value(),
+                         s.last_event_unix_ms.has_value(),
+                         s.last_run_complete_unix_ms.has_value(),
+                         s.parked_since_unix_ms.has_value(),
+                         s.control_modes.has_value()};
+    for (std::size_t i = 0; i < sizeof(bits); ++i)
+        if (bits[i]) flags |= 1u << i;
+    put_num(out, flags);
+    for (const std::string_view v :
+         {std::string_view(s.id), std::string_view(s.title),
+          std::string_view(s.status), std::string_view(s.preview),
+          std::string_view(s.folder), std::string_view(s.parent_id),
+          std::string_view(s.forked_from),
+          std::string_view(s.origin_application),
+          std::string_view(s.space_group), std::string_view(s.web_folder),
+          std::string_view(s.frozen_by), std::string_view(s.frozen_reason),
+          std::string_view(s.parked_wait)})
+        put_text(out, v);
+    put_num(out, static_cast<std::uint32_t>(s.attached_nodes.size()));
+    for (const auto& v : s.attached_nodes) put_text(out, v);
+    put_num(out, static_cast<std::uint32_t>(
+                     s.control_modes ? s.control_modes->size() : 0));
+    if (s.control_modes)
+        for (const auto& v : *s.control_modes) put_text(out, v);
+    return out;
+}
+
+inline SessionSummary unpack(std::string_view packed) {
+    detail::Reader r{packed};
+    SessionSummary s;
+    s.updated_at = r.num<std::int64_t>();
+    s.last_seq = r.num<std::int64_t>();
+    s.created_at = r.num<std::int64_t>();
+    s.server_archived_at_ms = r.num<std::int64_t>();
+    const std::int64_t event = r.num<std::int64_t>();
+    const std::int64_t run = r.num<std::int64_t>();
+    const std::int64_t parked = r.num<std::int64_t>();
+    s.state = static_cast<ThreadState>(r.num<int>());
+    s.tag = static_cast<ThreadTag>(r.num<int>());
+    s.sub_agent_count = r.num<int>();
+    s.sub_agent_running_count = r.num<int>();
+    const int working = r.num<int>();
+    const int parked_n = r.num<int>();
+    const std::uint32_t flags = r.num<std::uint32_t>();
+    const auto bit = [&](int i) { return (flags >> i & 1u) != 0; };
+    s.starred = bit(0); s.muted = bit(1); s.title_is_human = bit(2);
+    s.frozen = bit(3); s.replies_paused = bit(4);
+    s.control_modes_unreadable = bit(5); s.hidden = bit(6); s.asking = bit(7);
+    if (bit(8)) s.archive_override = bit(9);
+    if (bit(10)) s.working_descendants = working;
+    if (bit(11)) s.parked_descendants = parked_n;
+    if (bit(12)) s.last_event_unix_ms = event;
+    if (bit(13)) s.last_run_complete_unix_ms = run;
+    if (bit(14)) s.parked_since_unix_ms = parked;
+    s.id = r.text(); s.title = r.text(); s.status = r.text();
+    s.preview = r.text(); s.folder = r.text(); s.parent_id = r.text();
+    s.forked_from = r.text(); s.origin_application = r.text();
+    s.space_group = r.text(); s.web_folder = r.text();
+    s.frozen_by = r.text(); s.frozen_reason = r.text();
+    s.parked_wait = r.text();
+    for (std::uint32_t i = 0, n = r.num<std::uint32_t>(); i < n; ++i)
+        s.attached_nodes.push_back(r.text());
+    std::vector<std::string> modes;
+    for (std::uint32_t i = 0, n = r.num<std::uint32_t>(); i < n; ++i)
+        modes.push_back(r.text());
+    if (bit(15)) s.control_modes = std::move(modes);
+    return s;
+}
+
+}  // namespace api::catalog_packed

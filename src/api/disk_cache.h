@@ -24,6 +24,7 @@
 #include <chrono>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -220,6 +221,8 @@ bool scan_search_digest(const std::string& id,
 // 20,000-row catalog is 20,000 syscalls to learn what one readdir says.
 std::unordered_set<std::string> transcripts_present(
     const std::vector<std::string>& ids);
+std::unordered_set<std::string> transcripts_present(
+    const std::vector<std::string_view>& ids);
 void erase_search_digest(const std::string& id);
 
 // --- Introspection / maintenance (for the settings screen) --------------
