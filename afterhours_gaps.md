@@ -15681,3 +15681,19 @@ Hanabi now orders a card's preview sub-line in the app, and that's where the wor
 **Cost of the workaround.** The most-read surface is the wrong one. A card preview now reads correctly while the conversation it opens doesn't, so the app contradicts itself, and every other consumer with user text in it has to discover the same border before finding out that labels can't carry them past it.
 
 CLASS: TEXT / WRONG
+
+<a id="gap-674"></a>
+
+### #674 — a two-dimensional window can't decline its depth texture or its third drawable, and can't size the draw buffers
+
+**Class:** GRAPHICS / PERF (cc889090. `backends/sokol/backend.h:279` fixes the immediate-mode buffers at 262,144 vertices and 65,536 commands, :474 takes Sokol's environment whole, and :904 hands `sglue_swapchain()` to the pass as it comes. Underneath, sokol_app sets the MTKView's `depthStencilPixelFormat` to Depth32Float_Stencil8 and CAMetalLayer keeps its default three drawables. `RunConfig` has no field for any of it. #652 asked for the buffer sizes as part of reporting an overrun; this is what the defaults cost while nothing overruns.)
+
+**What happens.** Hanabi's census of a 3420x2148 drawable found 155 MB allocated on the device, and the app's own textures were 3.4 MB of it. The depth-stencil texture was 38.6 MB for an interface whose every pipeline tests depth with ALWAYS, because draw order and scissors do the work. Three drawables were about 89 MB, although Sokol's semaphore admits two frames in flight and the display link paces the callbacks. The fixed buffers held another 18 MB of CPU and 23 MB on the device, sized for no particular window: the densest measured layout draws 105,651 vertices and 3,058 commands at 1710x1074, then 145,003 and 8,640 at 1890x3360, where commands are what a tall display runs out of first. Sokol's offscreen default is worse in the other direction. At 65,536 vertices it dropped the tail of that same layout in every headless capture, silently, at the size the window drew whole.
+
+**What was wanted.** Run config fields for the swapchain's depth format, the drawable count and the immediate-mode buffer sizes, with the depth format reaching the default context and the swapchain together, since a pipeline built for one can't draw into the other. Better than constants, the backend would size the buffers from the window and grow them after a frame that overran, which is the only version that's right on a laptop and a tall external display without keeping the tall display's buffers on the laptop. A census call belongs beside them: `currentAllocatedSize` says "graphics" and nothing else, and two rounds of memory work here couldn't attribute it.
+
+**Hanabi reference.** `src/sokol_impl.mm` compiles Sokol, so the three setup calls arrive there first under renamed symbols and take Hanabi's numbers; `src/util/draw_budget.h` holds the area policy, `metal_ensure_draw_buffers` reallocates at a frame boundary and retires uniform rings past the frames in flight, and `metal_graphics_census` prints Metal's own `allocatedSize` for every buffer, image and window texture. `docs/perf/GRAPHICS.md` has the readings.
+
+**Cost of the workaround.** The app reads Sokol's private pools and replaces its uniform rings, so a pin that moves a field breaks this file at compile time. That's the right way for it to break, and it's still a consumer maintaining a piece of the backend. The live resize also needs the third drawable back for its length -- with two throughout, the resize gate painted 182 of 362 applied sizes and lagged the window by 5 points -- so the app raises and lowers the count around a drag, which is a policy the backend could state once.
+
+CLASS: GRAPHICS / PERF

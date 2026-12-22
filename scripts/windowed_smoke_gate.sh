@@ -145,6 +145,16 @@ echo "  resizes        $moves of 8 moved the window"
 [ "$moves" -eq 8 ] || { echo "  FAIL expected 8 real resizes, saw $moves"; fail=1; }
 summary=$(grep -m1 '^\[windowed-smoke\] SUMMARY' "$LOG" || true)
 [ -n "$summary" ] || { echo "  FAIL no SUMMARY: presented drawables weren't measured"; fail=1; }
+# The graphics census after the resizes. It reads the device's own
+# allocatedSize for every buffer, image and window texture, because the
+# totals alone spent two rounds saying "graphics" without saying whose.
+grep -E '^Graphics: (sokol|sgl|window|layer)' "$LOG" | sed 's/^/  /' || true
+grep -qE '^Graphics: window depth_format=0 depth=0x0 depth_allocated=0 ' "$LOG" || {
+    echo "  FAIL the window holds a depth-stencil texture nothing tests"; fail=1; }
+grep -qE '^Graphics: layer .*max_drawables=2 ' "$LOG" || {
+    echo "  FAIL the layer didn't give the spare drawable back after the resizes"; fail=1; }
+grep -qE '^Graphics: sgl context=1 vertices_cap=163840 commands_cap=8192 ' "$LOG" || {
+    echo "  FAIL Sokol's buffers aren't the sizes Hanabi asked for"; fail=1; }
 # Each drag script's own evidence, and the counts a script can't assert
 # about itself. A file drag AppKit ended with operation=0 never reached the
 # destination, whatever the composer happened to show afterwards.

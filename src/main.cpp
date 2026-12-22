@@ -113,6 +113,7 @@ extern "C" int metal_pointer_edges_installed(void);
 extern "C" int metal_take_pointer_edge(int* button, int* down, float* x, float* y);
 extern "C" void metal_configure_shell_window(void);
 extern "C" unsigned metal_take_window_activity(void);
+extern "C" void metal_graphics_census(void);
 
 static unsigned frame_input_activity() {
     namespace md = afterhours::graphics::metal_detail;
@@ -1224,6 +1225,7 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
                 hanabi::draw_budget::counts().max_vertices,
                 hanabi::draw_budget::counts().last_commands,
                 hanabi::draw_budget::counts().max_commands);
+    metal_graphics_census();
     hanabi::heapwalk::dump_sizes(0);
     std::fflush(stdout);
     afterhours::graphics::request_quit();
@@ -4176,6 +4178,8 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
                 sm.run(1.0f / 60.0f);
             }
             auto b = std::chrono::high_resolution_clock::now();
+            hanabi::draw_budget::record(sgl_num_vertices(), sgl_num_commands(),
+                                        sgl_error().any);
             graphics::end_frame();
             ms.push_back(
                 std::chrono::duration<double, std::milli>(b - a).count());
@@ -4199,9 +4203,13 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         // is walking for nothing.
         log_info(
             "FrameTiming: frames={} widgets={} min={:.2f}ms median={:.2f}ms "
-            "mean={:.2f}ms max={:.2f}ms built={}",
+            "mean={:.2f}ms max={:.2f}ms built={} vertices={} commands={} "
+            "overflow={}",
             ms.size(), widgets, ms.front(), median, mean, ms.back(),
-            hanabi::widget_epoch::built_this_epoch());
+            hanabi::widget_epoch::built_this_epoch(),
+            hanabi::draw_budget::counts().max_vertices,
+            hanabi::draw_budget::counts().max_commands,
+            hanabi::draw_budget::counts().overflow_frames);
         // What the last digest frame BUILT against what MATCHED. Zero on a
         // screen that is not a digest view. scripts/digest_gate.sh reads this
         // rather than the widget total, because the widget total is the whole

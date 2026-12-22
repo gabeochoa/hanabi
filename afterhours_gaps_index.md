@@ -191,7 +191,7 @@ nobody installs (#657). Occlusion-blind visible text, the caret origin and
 the harness's frame floor were already filed as #638, #644 and #645-#647,
 and each gained today's measurements instead of a second number.
 
-`afterhours_gaps.md` is about 15,600 lines and 344 parsed entries, written by dozens of
+`afterhours_gaps.md` is about 15,600 lines and 345 parsed entries, written by dozens of
 hands over several months. As a record it is good. As a work queue it is
 unusable: you cannot see what matters, what is one change, what is the same
 finding filed four times, and what has already been fixed under it.
@@ -220,7 +220,7 @@ that do not exist, and `make source-checks` runs it.
 | Numbered headings parsed by the reference checker | **345** (288 through #615, then #616–#672; the number 604 is unused) |
 | Distinct numeric gap numbers | **340** (283 through #615, then #616–#672; several numbers are used twice, #31 three times - §5) |
 | Plus the `AN-8`…`AN-12` animation sub-series | **5** |
-| **Rows in the triage table (§6)** | **344** rows, **344** unique identifiers - includes index-only ids with no detailed entry |
+| **Rows in the triage table (§6)** | **345** rows, **345** unique identifiers - includes index-only ids with no detailed entry |
 | Standalone live asks | not recounted; see §6 verdicts |
 | **Live with NO app-side workaround** (status pass 2026-10-02) | **6** — #36 #54 #92 #155 #212 #336, each judged not app-fixable (migration risk / library seam / vendor renderer / library-level); every other live row's status now names what Hanabi does instead (app workaround, proof patch, negative result, or perf finding) |
 | Live but subsumed into a family canonical | **56** (§3) |
@@ -1154,6 +1154,7 @@ correction narrows them rather than closing them.
 | 671 | A script can't name the caret, the end of a selection it's on, or a byte to click in a field | TESTING / MISSING | MED | S | live - app caret probe reading draw calls |
 | 672 | A blurred label is two GPU images and neither text cache bounds one frame: retired effect handles wait for the next pass, stroke handles wait forever | GRAPHICS / WRONG | CRIT | S | live - P0; app halo is a hard canvas copy and a checker bans rasterised text |
 | 673 | Mixed-direction text isn't ordered: Arabic shaping reverses every word in the label, Hebrew gets nothing | TEXT / WRONG | HIGH | M | live - app orders preview sub-lines only; the transcript still takes the library's answer |
+| 674 | A two-dimensional window can't decline its depth texture or third drawable, and can't size the draw buffers | GRAPHICS / PERF | HIGH | S | live - app interposes Sokol's setup calls and reallocates at frame boundaries |
 | 550–559 | Session-lifecycle audit: no new framework gaps; existing #112/#458 and #326/#420 apply | NOT A GAP | — | — | unassigned |
 ---
 

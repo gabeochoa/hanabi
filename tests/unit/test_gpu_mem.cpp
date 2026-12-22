@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../src/util/draw_budget.h"
 #include "../../src/util/gpu_mem.h"
 
 static int g_failures = 0;
@@ -139,12 +140,43 @@ static void test_device_accounting_says_when_it_is_absent() {
     CHECK(hanabi::gpu::device_bytes() == 0ull);
 }
 
+static void test_the_draw_buffers_follow_the_window() {
+    std::printf("test_the_draw_buffers_follow_the_window\n");
+    using namespace hanabi::draw_budget;
+
+    // The densest measured layout drew 105,651 vertices and 3,058
+    // commands at 1710x1074, and Sokol's offscreen default dropped its
+    // tail at 65,536. The floor has to hold that frame with room, or
+    // the cut is just a smaller constant waiting for a denser window.
+    const Sizes laptop = sizes_for_points(1710, 1074);
+    CHECK(laptop.vertices > 105651 * 3 / 2);
+    CHECK(laptop.commands > 3058 * 2);
+    CHECK(sizes_for_points(640, 480) == laptop);
+    CHECK(sizes_for_points(0, 0) == laptop);
+
+    // The same layout at 1890x3360 drew 145,003 vertices and 8,640
+    // commands: commands run out first on a tall display, and the
+    // laptop floor wouldn't have held them.
+    const Sizes tall = sizes_for_points(1890, 3360);
+    CHECK(tall.vertices > 145003 * 3 / 2);
+    CHECK(tall.commands > 8640 * 3 / 2);
+    CHECK(sizes_for_points(3008, 1692).vertices > 169679 * 4 / 3);
+
+    // The uniform ring holds every command the cap allows at Sokol's
+    // 256-byte alignment, plus the backdrop passes that run first.
+    for (const Sizes sizes : {laptop, tall, grown(tall)})
+        CHECK(sizes.uniform_bytes() > sizes.commands * 256 + 12 * 14000);
+    CHECK(grown(laptop).vertices > laptop.vertices);
+    CHECK(grown(laptop).commands > laptop.commands);
+}
+
 int main() {
     std::printf("=== test_gpu_mem ===\n");
     test_a_texture_costs_more_than_its_base_level();
     test_a_degenerate_strip_still_has_a_chain();
     test_the_ledger_tracks_live_bytes_and_churn();
     test_device_accounting_says_when_it_is_absent();
+    test_the_draw_buffers_follow_the_window();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

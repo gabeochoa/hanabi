@@ -13,6 +13,8 @@
 #include "../rl.h"
 #include <afterhours/src/plugins/window_manager.h>
 
+extern "C" void metal_ensure_draw_buffers(int width, int height, int live_resize);
+
 namespace hanabi::gfx {
 
 struct PendingResize {
@@ -110,6 +112,14 @@ inline void begin_frame() {
         if (afterhours::graphics::is_headless()) readAfterOpen = true;
         else observePending = true;
     }
+    // The draw buffers follow the size that's about to draw, before
+    // the backdrop passes spend uniform ring (src/sokol_impl.mm). A
+    // resize this boundary applied is the size, even where the backend
+    // won't report it until the frame opens.
+    if (const auto* pcr = afterhours::EntityHelper::get_singleton_cmp<
+            afterhours::window_manager::ProvidesCurrentResolution>())
+        metal_ensure_draw_buffers(pcr->current_resolution.width,
+                                  pcr->current_resolution.height, 0);
     run_pre_frame();
     afterhours::graphics::begin_frame();
     if (readAfterOpen) observe();

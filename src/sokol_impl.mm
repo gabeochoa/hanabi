@@ -6,6 +6,24 @@
 #define SOKOL_METAL
 #define SOKOL_NO_ENTRY
 
+// Hanabi sizes its own graphics buffers, because nothing underneath it
+// will. The library fixes Sokol's immediate-mode buffers at 262,144
+// vertices and 65,536 commands (afterhours_gaps.md #652), Sokol
+// defaults its uniform ring to 4 MB a frame in flight, and MTKView
+// makes a Depth32Float_Stencil8 texture the size of the drawable and
+// keeps three drawables -- none of which a two-dimensional window can
+// reach through any run config. This file already compiles Sokol, so
+// the three setup calls arrive here first, get Hanabi's numbers, and
+// then run Sokol's own implementations under the renamed symbols.
+// Nothing in vendor/ changes, and a pin that renames or resizes one of
+// these breaks the build here rather than silently restoring the
+// defaults. The census below (metal_graphics_census) is how the numbers
+// were measured and how anyone checks them again.
+#define sg_setup hanabi_sg_setup_impl
+#define sgl_setup hanabi_sgl_setup_impl
+#define sgl_make_context hanabi_sgl_make_context_impl
+#define sglue_swapchain hanabi_sglue_swapchain_impl
+
 #include <sokol/sokol_app.h>
 #include <sokol/sokol_gfx.h>
 #include <sokol/sokol_glue.h>
@@ -31,12 +49,20 @@
 // header-only backend). Must be included from the SOKOL_IMPL .mm after the
 // sokol headers.
 #include <afterhours/src/backends/sokol/capture_impl.h>
+
+#undef sg_setup
+#undef sgl_setup
+#undef sgl_make_context
+#undef sglue_swapchain
+
+#include "util/draw_budget.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <vector>
 
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
@@ -95,14 +121,377 @@ static NSWindow* hanabi_metal_window() {
     return win;
 }
 
+// Every graphics allocation, named, because the totals don't attribute.
+//
+// The idle diagnostic already prints the device's allocated bytes and the
+// system's graphics ledger, and for two rounds of catalog work those two
+// numbers were all anyone had: the ledger was most of the footprint and
+// nobody could say which part was a drawable, which was a fixed buffer
+// and which was the driver charging the process for existing. Sokol has
+// no way to list its pools from outside, so this reads them in the one
+// translation unit that compiles sokol -- the same bargain the resize
+// transaction above makes, and it breaks at compile time if upstream
+// moves a field.
+//
+// `allocated` is Metal's own allocatedSize for the resource, so a texture
+// the driver holds as a tile or a buffer it rounded up says what it
+// really costs rather than what its dimensions suggest. The window's own
+// textures come last: the drawable the last frame presented (the layer
+// holds up to maximumDrawableCount of them) and the depth-stencil texture
+// MTKView made, which nobody in this app or the library ever asked for by
+// name.
+extern "C" void metal_graphics_census(void) {
+    if (!_sg.valid || !_sg.mtl.valid) return;
+    unsigned long long buffers = 0, images = 0, uniforms = 0;
+    for (int i = 0; i < _sg.pools.buffer_pool.size; ++i) {
+        const _sg_buffer_t& b = _sg.pools.buffers[i];
+        if (b.slot.state != SG_RESOURCESTATE_VALID) continue;
+        unsigned long long allocated = 0;
+        for (int s = 0; s < b.cmn.num_slots; ++s)
+            if (id<MTLBuffer> buf = _sg_mtl_id(b.mtl.buf[s]))
+                allocated += (unsigned long long)buf.allocatedSize;
+        buffers += allocated;
+        std::printf("Graphics: buffer slot=%d size=%d slots=%d allocated=%llu "
+                    "vertex=%d index=%d stream=%d dynamic=%d\n",
+                    i, b.cmn.size, b.cmn.num_slots, allocated,
+                    (int)b.cmn.usage.vertex_buffer, (int)b.cmn.usage.index_buffer,
+                    (int)b.cmn.usage.stream_update, (int)b.cmn.usage.dynamic_update);
+    }
+    for (int i = 0; i < _sg.pools.image_pool.size; ++i) {
+        const _sg_image_t& im = _sg.pools.images[i];
+        if (im.slot.state != SG_RESOURCESTATE_VALID) continue;
+        unsigned long long allocated = 0;
+        unsigned long long storage = 0;
+        for (int s = 0; s < im.cmn.num_slots; ++s)
+            if (id<MTLTexture> tex = _sg_mtl_id(im.mtl.tex[s])) {
+                allocated += (unsigned long long)tex.allocatedSize;
+                storage = (unsigned long long)tex.storageMode;
+            }
+        images += allocated;
+        std::printf("Graphics: image slot=%d %dx%d format=%d mips=%d samples=%d "
+                    "slots=%d slices=%d allocated=%llu storage=%llu color=%d "
+                    "depth=%d dynamic=%d stream=%d\n",
+                    i, im.cmn.width, im.cmn.height, (int)im.cmn.pixel_format,
+                    im.cmn.num_mipmaps, im.cmn.sample_count, im.cmn.num_slots,
+                    im.cmn.num_slices, allocated, storage,
+                    (int)im.cmn.usage.color_attachment,
+                    (int)im.cmn.usage.depth_stencil_attachment,
+                    (int)im.cmn.usage.dynamic_update, (int)im.cmn.usage.stream_update);
+    }
+    for (int i = 0; i < SG_NUM_INFLIGHT_FRAMES; ++i)
+        if (_sg.mtl.uniform_buffers[i] != nil)
+            uniforms += (unsigned long long)_sg.mtl.uniform_buffers[i].allocatedSize;
+    std::printf("Graphics: sokol buffers=%llu images=%llu uniforms=%llu "
+                "uniform_size=%d device=%llu\n",
+                buffers, images, uniforms, _sg.mtl.ub_size,
+                (unsigned long long)_sg.mtl.device.currentAllocatedSize);
+    if (_sgl.init_cookie == _SGL_INIT_COOKIE) {
+        for (int i = 0; i < _sgl.context_pool.pool.size; ++i) {
+            const _sgl_context_t& c = _sgl.context_pool.contexts[i];
+            if (c.vertices.ptr == nullptr) continue;
+            std::printf("Graphics: sgl context=%d vertices_cap=%d commands_cap=%d "
+                        "cpu_bytes=%zu color=%d depth=%d samples=%d\n",
+                        i, c.vertices.cap, c.commands.cap,
+                        (std::size_t)c.vertices.cap * sizeof(_sgl_vertex_t) +
+                            (std::size_t)c.uniforms.cap * sizeof(_sgl_uniform_t) +
+                            (std::size_t)c.commands.cap * sizeof(_sgl_command_t),
+                        (int)c.desc.color_format, (int)c.desc.depth_format,
+                        c.desc.sample_count);
+        }
+    }
+    NSWindow* win = hanabi_metal_window();
+    if (win == nil) return;
+    NSView* view = [win contentView];
+    if ([view isKindOfClass:[MTKView class]]) {
+        MTKView* mtk = (MTKView*)view;
+        id<MTLTexture> depth = mtk.depthStencilTexture;
+        id<MTLTexture> msaa = mtk.multisampleColorTexture;
+        std::printf("Graphics: window depth_format=%lu depth=%zux%zu "
+                    "depth_allocated=%llu depth_storage=%llu msaa_allocated=%llu "
+                    "sample_count=%lu\n",
+                    (unsigned long)mtk.depthStencilPixelFormat,
+                    depth ? (std::size_t)depth.width : 0,
+                    depth ? (std::size_t)depth.height : 0,
+                    depth ? (unsigned long long)depth.allocatedSize : 0,
+                    depth ? (unsigned long long)depth.storageMode : 0,
+                    msaa ? (unsigned long long)msaa.allocatedSize : 0,
+                    (unsigned long)mtk.sampleCount);
+    }
+    if (CALayer* layer = [view layer];
+        [layer isKindOfClass:[CAMetalLayer class]]) {
+        CAMetalLayer* metal = (CAMetalLayer*)layer;
+        id<MTLTexture> drawable =
+            _sg.mtl.cur_drawable != nil ? _sg.mtl.cur_drawable.texture : nil;
+        std::printf("Graphics: layer drawable_size=%.0fx%.0f max_drawables=%lu "
+                    "pixel_format=%lu framebuffer_only=%d drawable=%zux%zu "
+                    "drawable_allocated=%llu drawable_storage=%llu\n",
+                    metal.drawableSize.width, metal.drawableSize.height,
+                    (unsigned long)metal.maximumDrawableCount,
+                    (unsigned long)metal.pixelFormat, (int)metal.framebufferOnly,
+                    drawable ? (std::size_t)drawable.width : 0,
+                    drawable ? (std::size_t)drawable.height : 0,
+                    drawable ? (unsigned long long)drawable.allocatedSize : 0,
+                    drawable ? (unsigned long long)drawable.storageMode : 0);
+    }
+}
+
+// The planted controls, one a cut, so an A/B runs the same binary the
+// way HANABI_RESIZE_NO_TRANSACTION does: HANABI_GFX_BASELINE_BUFFERS=1
+// keeps the library's buffer sizes, HANABI_GFX_KEEP_DEPTH=1 keeps the
+// window's depth-stencil texture, and HANABI_GFX_DRAWABLES=3 keeps the
+// third drawable.
+static bool hanabi_gfx_control(const char* name) {
+    const char* value = std::getenv(name);
+    return value != nullptr && *value != '\0' && std::strcmp(value, "0") != 0;
+}
+
+// A two-dimensional window needs no depth and two drawables.
+//
+// MTKView creates a Depth32Float_Stencil8 texture the size of the
+// drawable -- 38.6 MB at 3420x2148, measured -- and everything this
+// app draws tests depth with ALWAYS and writes none of it that anyone
+// reads back: the UI's order is its draw order, and clipping is
+// scissors. The render targets a headless run draws into keep their
+// own depth, because that context names its format itself; only the
+// window's swapchain and the default immediate-mode context lose it,
+// together, since a pipeline built for one can't draw into the other.
+//
+// The third drawable is another 29.4 MB at that size. Sokol already
+// bounds frames in flight to two with its own semaphore, and the
+// display link paces the callbacks, so the layer was holding one
+// drawable on screen, one being drawn and one for a frame Sokol
+// wouldn't have admitted. A live resize really does want the third,
+// though, and measuring it is what separated the two cases: with two
+// drawables throughout, the resize gate painted 182 of 362 applied
+// sizes and its drawables lagged the window by 5 points, because the
+// synchronous draws outside the display link waited on a drawable the
+// compositor still held. So the layer takes the third for the length
+// of a live resize and gives it back on the first ordinary frame.
+static int hanabi_drawables(bool live_resize) {
+    if (const char* value = std::getenv("HANABI_GFX_DRAWABLES"); value && *value) {
+        const int asked = std::atoi(value);
+        if (asked == 2 || asked == 3) return asked;
+    }
+    return live_resize ? 3 : 2;
+}
+
+static void hanabi_configure_metal_view(void) {
+    const int drawables = hanabi_drawables(false);
+    for (NSWindow* win in [NSApp windows]) {
+        NSView* view = [win contentView];
+        if (![view isKindOfClass:[MTKView class]]) continue;
+        if (!hanabi_gfx_control("HANABI_GFX_KEEP_DEPTH"))
+            ((MTKView*)view).depthStencilPixelFormat = MTLPixelFormatInvalid;
+        if (CALayer* layer = [view layer];
+            [layer isKindOfClass:[CAMetalLayer class]])
+            ((CAMetalLayer*)layer).maximumDrawableCount = (NSUInteger)drawables;
+    }
+}
+
+// What the buffers hold now, and the uniform rings a resize retired.
+// A ring can't go when it's replaced: Sokol's command buffers don't
+// retain their references, so a ring a frame in flight still reads has
+// to outlive it. Four frame indexes is past the two Sokol admits.
+static hanabi::draw_budget::Sizes& hanabi_draw_sizes(void) {
+    static hanabi::draw_budget::Sizes sizes;
+    return sizes;
+}
+struct HanabiRetiredRing {
+    id<MTLBuffer> buffers[SG_NUM_INFLIGHT_FRAMES];
+    std::uint32_t frame;
+};
+static std::vector<HanabiRetiredRing>& hanabi_retired_rings(void) {
+    static std::vector<HanabiRetiredRing> rings;
+    return rings;
+}
+
+extern "C" void sg_setup(const sg_desc* desc) {
+    sg_desc copy = *desc;
+    if (!hanabi_gfx_control("HANABI_GFX_BASELINE_BUFFERS"))
+        copy.uniform_buffer_size = hanabi_draw_sizes().uniform_bytes();
+    // Before the first draw, while the layer has made neither a drawable
+    // nor a depth texture. A headless run has no window to configure.
+    if (sapp_isvalid()) hanabi_configure_metal_view();
+    hanabi_sg_setup_impl(&copy);
+}
+
+extern "C" void sgl_setup(const sgl_desc_t* desc) {
+    sgl_desc_t copy = *desc;
+    if (!hanabi_gfx_control("HANABI_GFX_BASELINE_BUFFERS")) {
+        copy.max_vertices = hanabi_draw_sizes().vertices;
+        copy.max_commands = hanabi_draw_sizes().commands;
+    }
+    if (sapp_isvalid() && !hanabi_gfx_control("HANABI_GFX_KEEP_DEPTH"))
+        copy.depth_format = SG_PIXELFORMAT_NONE;
+    hanabi_sgl_setup_impl(&copy);
+}
+
+// The offscreen contexts get the same buffers as the window's. Sokol's
+// own default for them was 65,536 vertices, which the measured
+// layout already overran, so a capture of a layout the window draws whole could
+// lose its tail -- the sizes have to agree whichever way they move.
+extern "C" sgl_context sgl_make_context(const sgl_context_desc_t* desc) {
+    sgl_context_desc_t copy = *desc;
+    if (!hanabi_gfx_control("HANABI_GFX_BASELINE_BUFFERS")) {
+        copy.max_vertices = hanabi_draw_sizes().vertices;
+        copy.max_commands = hanabi_draw_sizes().commands;
+    }
+    return hanabi_sgl_make_context_impl(&copy);
+}
+
+extern "C" sg_swapchain sglue_swapchain(void) {
+    sg_swapchain swapchain = hanabi_sglue_swapchain_impl();
+    if (!hanabi_gfx_control("HANABI_GFX_KEEP_DEPTH")) {
+        swapchain.depth_format = SG_PIXELFORMAT_NONE;
+        swapchain.metal.depth_stencil_texture = nullptr;
+    }
+    return swapchain;
+}
+
+// Size the draw buffers for the window that's about to draw, with no
+// pass open. The frame openers call this before the backdrop passes,
+// because those spend uniform ring too.
+//
+// Two things move the sizes. The window's area is the estimate, and it
+// can shrink them as well as grow them, so moving back to a laptop
+// gives the memory back; a live resize doesn't shrink, since every
+// step of a drag would otherwise reallocate the buffers under it. The
+// other is a frame that overran anyway. That frame is already gone,
+// but the same layout usually draws again a moment later, so the
+// buffers take half again and the estimate for that area doesn't get
+// to argue them back down.
+extern "C" void metal_ensure_draw_buffers(int width, int height, int live_resize) {
+    if (!_sg.valid || !_sg.mtl.valid ||
+        hanabi_gfx_control("HANABI_GFX_BASELINE_BUFFERS"))
+        return;
+    auto& rings = hanabi_retired_rings();
+    for (std::size_t i = 0; i < rings.size();) {
+        if (_sg.frame_index < rings[i].frame + 4) { ++i; continue; }
+        for (id<MTLBuffer> buffer : rings[i].buffers) [buffer release];
+        rings.erase(rings.begin() + static_cast<long>(i));
+    }
+    static hanabi::draw_budget::Sizes floor_sizes;
+    static std::int64_t seen_overflow = 0;
+    const std::int64_t overflow = hanabi::draw_budget::counts().overflow_frames;
+    if (overflow < seen_overflow) seen_overflow = overflow;  // a script reset it
+    if (overflow > seen_overflow) {
+        seen_overflow = overflow;
+        floor_sizes = hanabi::draw_budget::grown(hanabi_draw_sizes());
+        std::printf("Graphics: a frame overran, growing buffers to %d vertices "
+                    "and %d commands\n", floor_sizes.vertices, floor_sizes.commands);
+    }
+    hanabi::draw_budget::Sizes wanted =
+        hanabi::draw_budget::sizes_for_points(width, height);
+    if (wanted.vertices < floor_sizes.vertices) wanted = floor_sizes;
+    if (live_resize && wanted.vertices < hanabi_draw_sizes().vertices)
+        wanted = hanabi_draw_sizes();
+    if (wanted == hanabi_draw_sizes() && _sg.mtl.ub_size == wanted.uniform_bytes())
+        return;
+    // The contexts first. Their CPU buffers hold nothing at a frame
+    // boundary -- sgl_draw rewound them -- and Sokol defers a destroyed
+    // buffer's release past the frames that read it, so the vertex
+    // buffer can simply be replaced. A context that can't get its new
+    // buffers keeps the old ones whole.
+    if (_sgl.init_cookie == _SGL_INIT_COOKIE) {
+        for (int i = 0; i < _sgl.context_pool.pool.size; ++i) {
+            _sgl_context_t& c = _sgl.context_pool.contexts[i];
+            if (c.vertices.ptr == nullptr ||
+                (c.vertices.cap == wanted.vertices &&
+                 c.commands.cap == wanted.commands))
+                continue;
+            auto* vertices = static_cast<_sgl_vertex_t*>(
+                std::malloc((std::size_t)wanted.vertices * sizeof(_sgl_vertex_t)));
+            auto* uniforms = static_cast<_sgl_uniform_t*>(
+                std::malloc((std::size_t)wanted.commands * sizeof(_sgl_uniform_t)));
+            auto* commands = static_cast<_sgl_command_t*>(
+                std::malloc((std::size_t)wanted.commands * sizeof(_sgl_command_t)));
+            sg_buffer_desc vbuf_desc{};
+            vbuf_desc.size = (std::size_t)wanted.vertices * sizeof(_sgl_vertex_t);
+            vbuf_desc.usage.vertex_buffer = true;
+            vbuf_desc.usage.stream_update = true;
+            vbuf_desc.label = "sgl-vertex-buffer";
+            const sg_buffer vbuf =
+                vertices && uniforms && commands ? sg_make_buffer(&vbuf_desc)
+                                                 : sg_buffer{};
+            if (vbuf.id == SG_INVALID_ID) {
+                std::free(vertices); std::free(uniforms); std::free(commands);
+                continue;
+            }
+            sg_destroy_buffer(c.vbuf);
+            std::free(c.vertices.ptr);
+            std::free(c.uniforms.ptr);
+            std::free(c.commands.ptr);
+            c.desc.max_vertices = wanted.vertices;
+            c.desc.max_commands = wanted.commands;
+            c.vertices = {wanted.vertices, 0, vertices};
+            c.uniforms = {wanted.commands, 0, uniforms};
+            c.commands = {wanted.commands, 0, commands};
+            c.vbuf = vbuf;
+            c.bind.vertex_buffers[0] = vbuf;
+            // The next draw has to upload into the new buffer rather
+            // than trust the frame id the old one was updated under.
+            c.update_frame_id = 0;
+        }
+    }
+    if (_sg.mtl.ub_size != wanted.uniform_bytes()) {
+        HanabiRetiredRing retired{};
+        bool made = true;
+        id<MTLBuffer> fresh[SG_NUM_INFLIGHT_FRAMES] = {};
+        for (int i = 0; i < SG_NUM_INFLIGHT_FRAMES; ++i) {
+            fresh[i] = [_sg.mtl.device
+                newBufferWithLength:(NSUInteger)wanted.uniform_bytes()
+                options:MTLResourceCPUCacheModeWriteCombined |
+                        MTLResourceStorageModeShared];
+            made = made && fresh[i] != nil;
+            retired.buffers[i] = _sg.mtl.uniform_buffers[i];
+        }
+        if (!made) {
+            for (id<MTLBuffer> buffer : fresh) [buffer release];
+            return;
+        }
+        retired.frame = _sg.frame_index;
+        rings.push_back(retired);
+        for (int i = 0; i < SG_NUM_INFLIGHT_FRAMES; ++i)
+            _sg.mtl.uniform_buffers[i] = fresh[i];
+        _sg.mtl.ub_size = wanted.uniform_bytes();
+        _sg.mtl.cur_ub_offset = 0;
+        _sg.mtl.cur_ub_base_ptr = nullptr;
+    }
+    hanabi_draw_sizes() = wanted;
+}
+
+// The first live context's real caps, for a script. The sizes Hanabi
+// wanted aren't evidence that a context took them.
+extern "C" void metal_draw_buffer_sizes(int* vertices, int* commands) {
+    *vertices = *commands = 0;
+    if (_sgl.init_cookie != _SGL_INIT_COOKIE) return;
+    for (int i = 0; i < _sgl.context_pool.pool.size; ++i) {
+        const _sgl_context_t& c = _sgl.context_pool.contexts[i];
+        if (c.vertices.ptr == nullptr) continue;
+        *vertices = c.vertices.cap;
+        *commands = c.commands.cap;
+        return;
+    }
+}
+
 extern "C" void metal_live_resize_frame_begin(void) {
-    // The planted control for the gate and for A/B runs.
-    if (const char* e = getenv("HANABI_RESIZE_NO_TRANSACTION"); e && *e && strcmp(e, "0") != 0) return;
     NSWindow* win = hanabi_metal_window();
     if (win == nil) return;
     CALayer* layer = [[win contentView] layer];
     if (![layer isKindOfClass:[CAMetalLayer class]]) return;
     CAMetalLayer* metal = (CAMetalLayer*)layer;
+    // The third drawable, for the resize alone (hanabi_drawables). This
+    // runs before the frame takes a drawable either way, so raising it
+    // here is in time for the first synchronous draw and lowering it
+    // here is what lets the layer release the spare.
+    const NSUInteger drawables = (NSUInteger)hanabi_drawables([win inLiveResize]);
+    if (metal.maximumDrawableCount != drawables)
+        metal.maximumDrawableCount = drawables;
+    const NSRect content = [[win contentView] frame];
+    metal_ensure_draw_buffers((int)content.size.width, (int)content.size.height,
+                              [win inLiveResize] ? 1 : 0);
+    // The planted control for the gate and for A/B runs.
+    if (const char* e = getenv("HANABI_RESIZE_NO_TRANSACTION"); e && *e && strcmp(e, "0") != 0) return;
     if (![win inLiveResize]) {
         if (metal.presentsWithTransaction) metal.presentsWithTransaction = NO;
         return;

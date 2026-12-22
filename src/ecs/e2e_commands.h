@@ -126,6 +126,9 @@
 #include "transcript_reconcile.h"
 #include "../ui/status_mark.h"
 
+extern "C" void metal_graphics_census(void);
+extern "C" void metal_draw_buffer_sizes(int* vertices, int* commands);
+
 namespace hanabi::e2e {
 
 // A handler that retries has to give up before the runner's generic 30-frame
@@ -2731,7 +2734,9 @@ struct HandlePresentedCommand
         const bool expect = cmd.is("expect_presented");
         const bool flat = cmd.is("expect_presented_flat_between");
         const bool capture = cmd.is("capture_presented");
-        if (!begin && !expect && !flat && !capture) return;
+        const bool census = cmd.is("graphics_census");
+        const bool buffers = cmd.is("expect_draw_buffers");
+        if (!begin && !expect && !flat && !capture && !census && !buffers) return;
         const ecs::AppComponent* app = app_component();
         const std::string backend = app ? app->backend_label : std::string("none");
         if (backend != "mock") {
@@ -2740,8 +2745,32 @@ struct HandlePresentedCommand
                                  backend));
             return;
         }
+        if (buffers) {
+            int vertices = 0, commands = 0;
+            metal_draw_buffer_sizes(&vertices, &commands);
+            const int want_v = std::atoi(cmd.arg(0).c_str());
+            const int want_c = std::atoi(cmd.arg(1).c_str());
+            std::printf("[graphics] buffers vertices=%d commands=%d\n", vertices, commands);
+            if (vertices != want_v || commands != want_c) {
+                cmd.fail(std::format("expect_draw_buffers: the context holds {} "
+                                     "vertices and {} commands, not {} and {}",
+                                     vertices, commands, want_v, want_c));
+                return;
+            }
+            cmd.consume();
+            return;
+        }
         if (!hanabi_native_has_window()) {
             cmd.fail("the presented commands need a real window: this run is headless");
+            return;
+        }
+        if (census) {
+            // The gate reads this line by line: a depth texture or a
+            // third drawable standing after a resize is in the log
+            // whether or not a script could phrase it.
+            metal_graphics_census();
+            std::fflush(stdout);
+            cmd.consume();
             return;
         }
         if (begin) {

@@ -82,3 +82,7 @@ expect_content_size_changed dragged 80
 expect_open t2
 expect_background lava balanced painted gpu
 windowed_smoke_expect 6 100 30
+
+# After eight resizes: the spare drawable a live resize borrows has to be
+# gone again, and no depth texture may have appeared for the new size.
+graphics_census

@@ -1,0 +1,27 @@
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=760
+#
+# Sokol's buffers were one constant for every window, and the constant
+# was wrong at both ends: 262,144 vertices and 65,536 commands held
+# tens of megabytes beside a laptop frame, while an offscreen context's
+# own 65,536 vertices already dropped the tail of the measured layout
+# in a capture. The buffers follow the window's area now, at a frame
+# boundary with no pass open, and coming back to a laptop gives the
+# memory back. This script is the reallocations themselves; what a
+# frame at each size actually draws is in docs/perf/GRAPHICS.md.
+
+require_thread t2
+wait_frames 12
+expect_draw_buffers 163840 8192
+
+# A tall external display. Commands are what it runs out of first,
+# because text columns cap their width while rows keep coming.
+resize 1890 3360
+wait_frames 12
+expect_draw_buffers 327680 17408
+assert_ui sidebar x=8
+
+resize 1100 760
+wait_frames 12
+expect_draw_buffers 163840 8192
+assert_ui sidebar x=8 w=280
