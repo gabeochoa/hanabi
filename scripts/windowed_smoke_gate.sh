@@ -93,6 +93,7 @@ DRAGS=(
     windowed_file_drag_from_another_process_sends
     windowed_tab_drags_reorder_join_and_split
     windowed_multiplex_tab_drags_both_ways
+    windowed_titlebar_drag_moves_the_window
 )
 if [ ! -x output/hanabi_uitest.exe ]; then
     echo "windowed_smoke_gate: output/hanabi_uitest.exe not found — run 'zig build windowed-smoke-gate'." >&2

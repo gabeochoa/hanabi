@@ -282,27 +282,52 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
     const auto& whole = layout.tabStrip;
     if (whole.height <= 0.0f || whole.width <= 0.0f) return;
     Entity& uiRoot = ui_imm::getUIRootEntity();
-    // The 20pt band over the tabs drags the window; a double-click zooms.
+    // The titlebar drags the window; a double-click zooms. That means the
+    // whole 20pt band, not only the piece over the workspace -- grabbing
+    // above the sidebar did nothing, which is most of what a person calls
+    // the titlebar. Empty space in a top strip joins it below, once the
+    // strip knows where its tabs end. Controls standing in the band keep
+    // their presses: the sidebar actions, and the zoom plate or its map.
+    // The traffic lights and resize edges never reach here at all, because
+    // the native pointer monitor leaves those presses to AppKit.
+    static bool windowDrag = false;
+    static double bandLast = -1.0;
+    const auto begin_window_drag = [&] {
+        if (windowDrag) return;
+        windowDrag = true;
+        metal_window_drag(0);
+    };
+    const auto end_window_drag = [&] {
+        if (!windowDrag) return;
+        windowDrag = false;
+        metal_window_drag(2);
+    };
     {
-        static bool bandDrag = false;
-        static double bandLast = -1.0;
-        const RectangleType band{layout.workspace.x, 0.0f, layout.workspace.width,
+        const RectangleType band{0.0f, 0.0f, hanabi::viewport::width(),
                                  layout.dragBandH};
-        if (ctx.mouse.just_pressed && afterhours::ui::is_mouse_inside(ctx.mouse.pos, band)) {
+        const auto inside = [&](RectangleType r) {
+            return r.width > 0.0f && afterhours::ui::is_mouse_inside(ctx.mouse.pos, r);
+        };
+        const bool sidebarActions =
+            layout.sidebarShown && !layout.sidebarCollapsed &&
+            inside({layout.sidebar.x + layout.sidebar.width - 64.0f,
+                    layout.sidebar.y, 64.0f, 32.0f});
+        const bool zoomed = !model::effective_pane_zoom(app).nodes.empty();
+        const bool zoomChrome =
+            zoomed && ctx.mouse.pos.x >= hanabi::viewport::width() - 336.0f;
+        if (ctx.mouse.just_pressed && inside(band) && !sidebarActions && !zoomChrome) {
             const double now = hanabi::ui_clock::now_seconds();
             if (bandLast >= 0.0 && now - bandLast < 0.4) {
                 metal_window_zoom();
                 bandLast = -1.0;
             } else {
                 bandLast = now;
-                bandDrag = true;
-                metal_window_drag(0);
+                begin_window_drag();
             }
-        } else if (bandDrag && ctx.mouse.left_down) {
+        } else if (windowDrag && ctx.mouse.left_down) {
             metal_window_drag(1);
-        } else if (bandDrag) {
-            bandDrag = false;
-            metal_window_drag(2);
+        } else if (windowDrag) {
+            end_window_drag();
         }
     }
     const std::vector<StripRun> runs = strip_runs(app, strip, layout);
@@ -609,6 +634,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 if (st.lastEmptyPress >= 0.0 && now - st.lastEmptyPress < 0.4 &&
                     std::abs(ctx.mouse.pos.x - st.lastEmptyX) < 6.0f) {
                     st.lastEmptyPress = -1.0;
+                    end_window_drag();
                     if (app.groupCount > 1) {
                         app.focusedPane = run.group;
                         app.paneFocusPending = run.group;
@@ -617,6 +643,12 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 } else {
                     st.lastEmptyPress = now;
                     st.lastEmptyX = ctx.mouse.pos.x;
+                    // The empty end of a strip at the window's top is
+                    // titlebar, exactly as it is in a browser. Only that
+                    // strip: a nested pane's rail isn't the window's edge,
+                    // and tabs, the + column and close marks
+                    // never reach this branch.
+                    if (r.y <= layout.dragBandH + 1.0f) begin_window_drag();
                 }
             }
         }

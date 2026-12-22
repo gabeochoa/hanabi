@@ -3364,6 +3364,10 @@ inline std::map<std::string, std::pair<int, int>>& noted_content_sizes() {
     static std::map<std::string, std::pair<int, int>> sizes;
     return sizes;
 }
+inline std::map<std::string, std::pair<float, float>>& noted_window_origins() {
+    static std::map<std::string, std::pair<float, float>> origins;
+    return origins;
+}
 
 struct WindowedSmokeState {
     bool begun = false;
@@ -3390,7 +3394,9 @@ struct HandleWindowedSmokeCommand
         const bool note = cmd.is("note_content_size");
         const bool changed = cmd.is("expect_content_size_changed");
         const bool expect = cmd.is("windowed_smoke_expect");
-        if (!begin && !note && !changed && !expect) return;
+        const bool noteOrigin = cmd.is("note_window_origin");
+        const bool moved = cmd.is("expect_window_moved");
+        if (!begin && !note && !changed && !expect && !noteOrigin && !moved) return;
         if (!hanabi_native_has_window()) {
             cmd.fail("the windowed smoke commands need a real window: this run "
                      "is headless, and a headless pass would prove nothing "
@@ -3411,6 +3417,34 @@ struct HandleWindowedSmokeCommand
                      windowed_smoke_backdrop_installs()};
             noted_content_sizes().clear();
             cmd.consume();
+            return;
+        }
+        if (noteOrigin || moved) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("note_window_origin/expect_window_moved require a label");
+                return;
+            }
+            float x = 0, y = 0;
+            hanabi_native_window_origin(&x, &y);
+            if (noteOrigin) {
+                noted_window_origins()[cmd.arg(0)] = {x, y};
+                std::printf("[window-drag] origin %s=%.0f,%.0f\n", cmd.arg(0).c_str(), x, y);
+                std::fflush(stdout);
+                cmd.consume();
+                return;
+            }
+            const auto it = noted_window_origins().find(cmd.arg(0));
+            if (it == noted_window_origins().end()) {
+                cmd.fail(std::format("expect_window_moved: no origin noted as '{}'", cmd.arg(0)));
+                return;
+            }
+            const float margin = cmd.has_args(2) ? std::strtof(cmd.arg(1).c_str(), nullptr) : 30.0f;
+            const float dx = x - it->second.first, dy = y - it->second.second;
+            std::printf("[window-drag] %s moved %.0f,%.0f (origin %.0f,%.0f)\n",
+                        cmd.arg(0).c_str(), dx, dy, x, y);
+            std::fflush(stdout);
+            if (std::abs(dx) >= margin || std::abs(dy) >= margin) cmd.consume();
+            else cmd.fail(std::format("expect_window_moved {}: origin moved {:.0f},{:.0f}, not {} points", cmd.arg(0), dx, dy, margin));
             return;
         }
         if (note || changed) {

@@ -1,0 +1,48 @@
+# The titlebar a person grabs, with the real cursor at the real cadence.
+# Only the 20pt band over the workspace used to move the window, so the
+# stretch above the sidebar and the empty end of the top tab strip were
+# both dead. Each arm reads AppKit's own frame origin before and after,
+# because an in-process dragging flag is exactly what stayed green while
+# the window sat still. A tab reorder at the end proves the wider strip
+# didn't take the tabs' presses with it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2"],"active_tab":"t1","theme":"dark","visual_migration":1}
+# timeout: 90s
+# env: HANABI_E2E_WINDOWED=1 HANABI_E2E_REAL_CADENCE=1 HANABI_DRAG_LOG=1
+require_thread t1
+wait_wall 1
+native_mode on
+native_raise_window
+
+# Above the sidebar, clear of the traffic lights and its actions.
+note_window_origin start
+native_cg_press 170 10
+native_cg_drag_to 200 25 10
+native_cg_release
+wait_wall 0.5
+expect_window_moved start 30
+
+# The empty end of the top strip, back the other way.
+note_window_origin after_sidebar
+native_cg_press 900 38
+native_cg_drag_to 870 23 10
+native_cg_release
+wait_wall 0.5
+expect_window_moved after_sidebar 30
+
+# And the band over the workspace that always worked.
+note_window_origin after_strip
+native_cg_press 600 10
+native_cg_drag_to 625 22 10
+native_cg_release
+wait_wall 0.5
+expect_window_moved after_strip 30
+
+# A tab is still a tab: the same cursor reorders it instead of carrying
+# the whole window off.
+native_cg_press_ui tab_t2
+native_cg_drag_to 360 38 12
+native_cg_release
+wait_wall 0.6
+expect_groups "t2,t1"
+native_cg_restore_cursor

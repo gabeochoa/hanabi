@@ -1050,6 +1050,12 @@ extern "C" void hanabi_native_content_size(float* w, float* h) {
     if (w) *w = static_cast<float>(cs.width);
     if (h) *h = static_cast<float>(cs.height);
 }
+extern "C" void hanabi_native_window_origin(float* x, float* y) {
+    NSWindow* win = the_window();
+    if (!win) { if (x) *x = 0; if (y) *y = 0; return; }
+    if (x) *x = static_cast<float>(win.frame.origin.x);
+    if (y) *y = static_cast<float>(win.frame.origin.y);
+}
 extern "C" void hanabi_native_drag_resize(int dw, int dh, int steps) {
     NSWindow* win = the_window();
     if (!win || steps < 1) return;

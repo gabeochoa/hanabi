@@ -136,6 +136,7 @@ void hanabi_native_mouse_up(float content_x, float content_y, int right);
 // is read back by hanabi_native_content_size.
 void hanabi_native_drag_resize(int dw, int dh, int steps);
 void hanabi_native_content_size(float* w, float* h);
+void hanabi_native_window_origin(float* x, float* y);
 // A key press (down + up) for one character with modifier flags
 // (1 = shift, 2 = control, 4 = option, 8 = command); `key_code` is the
 // macOS virtual key code, `chars` the characters the key produces (may be
