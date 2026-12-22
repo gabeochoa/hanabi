@@ -42,6 +42,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -49,6 +50,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -290,6 +292,27 @@ struct ListSection {
     // While searching: how many rows this section held before the query,
     // so its header can read matched N of M. -1 when not searching.
     int totalBeforeQuery = -1;
+    // The section's true size when `members` is only the page somebody
+    // asked to see (Archived hydrates its prefix from disk). -1 means
+    // the members are the whole section.
+    int total = -1;
+    [[nodiscard]] int size() const {
+        return total >= 0 ? total : static_cast<int>(members.size());
+    }
+};
+
+// The archived catalog on disk, as the carve needs it: a generation to
+// cache by, a scan that unpacks a row at a time, and how many rows the
+// reader has actually asked to see. Archived rows only ever land in
+// one section, so the carve keeps that section's answer apart from the
+// hot catalog's -- a feed delta about a live thread shouldn't rescan
+// history, and the cache key says exactly what would change it.
+struct ColdRows {
+    std::uint64_t generation = 0;
+    std::size_t limit = 0;            // 0: every admitted row (a search)
+    std::vector<std::string> pinned;  // hand-arranged ids, always kept
+    std::function<void(const std::function<void(const api::SessionSummary&)>&)>
+        scan;
 };
 
 // What the carve asks the message index and the app. One set of hooks, so
@@ -322,8 +345,18 @@ class SidebarBuckets {
                  const std::string& q, const ListOptions& options,
                  const SearchHooks& hooks, const KeepFn& keep = {},
                  const std::string& keepKey = {},
-                 const std::vector<api::SessionSummary>* children = nullptr) {
-        if (valid_ && q == query_ &&
+                 const std::vector<api::SessionSummary>* children = nullptr,
+                 const ColdRows* cold = nullptr) {
+        const std::string coldIdentity =
+            cold == nullptr
+                ? std::string()
+                : std::to_string(cold->generation) + ":" +
+                      std::to_string(cold->limit) + ":" +
+                      std::to_string(cold->pinned.size()) +
+                      (cold->pinned.empty()
+                           ? ""
+                           : cold->pinned.front() + cold->pinned.back());
+        if (valid_ && q == query_ && coldIdentity == coldIdentity_ &&
             ((q.empty() && keepKey.empty()) ||
              (!hooks.revision.empty() &&
                            hooks.revision == hooksRevision_)) &&
@@ -341,6 +374,7 @@ class SidebarBuckets {
         query_ = q;
         options_ = options;
         keepKey_ = keepKey;
+        coldIdentity_ = coldIdentity;
         hooksRevision_ = hooks.revision;
         valid_ = true;
         sections_.clear();
@@ -515,6 +549,9 @@ class SidebarBuckets {
                         });
             }
         }
+        if (cold != nullptr && cold->scan)
+            merge_cold(*cold, options, parsed, searching, hooks, keep, keepKey,
+                       facts_of, shelf_admits);
         hanabi::prof::gauge("sidebar.folders", sections_.size());
         ++rebuilds_;
         return true;
@@ -529,7 +566,7 @@ class SidebarBuckets {
 
     std::size_t total_rows() const {
         std::size_t n = 0;
-        for (const auto& s : sections_) n += s.members.size();
+        for (const auto& s : sections_) n += static_cast<std::size_t>(s.size());
         return n;
     }
 
@@ -829,7 +866,136 @@ class SidebarBuckets {
         }
     }
 
+    template<typename FactsOf, typename ShelfAdmits>
+    void merge_cold(const ColdRows& cold, const ListOptions& options,
+                    const hanabi::sidebar_query::Query& parsed, bool searching,
+                    const SearchHooks& hooks, const KeepFn& keep,
+                    const std::string& keepKey, FactsOf&& facts_of,
+                    ShelfAdmits&& shelf_admits) {
+        const std::string& shelf = options.shelf;
+        if (shelf != "home" && shelf != "spaces" && shelf != "custom" &&
+            shelf != "archived")
+            return;
+        if (shelf != "archived" && shelf != "custom" &&
+            !options.includeArchived)
+            return;
+        std::string key =
+            std::to_string(cold.generation) + "\x1f" + shelf + "\x1f" + query_ +
+            "\x1f" + keepKey + "\x1f" +
+            ((searching || keep) ? hooks.revision : std::string()) + "\x1f" +
+            options.sortOrder + "\x1f" + options.visibility.hidePattern +
+            "\x1f" + std::to_string(options.visibility.showHidden) +
+            std::to_string(options.visibility.showAutomation) +
+            std::to_string(options.includeArchived) +
+            std::to_string(options.searchContent) +
+            std::to_string(options.needsYouFirst) + "\x1f" +
+            std::to_string(cold.limit);
+        for (const auto& id : options.snoozed) key += "\x1e" + id;
+        for (const auto& id : cold.pinned) key += "\x1d" + id;
+        if (key != coldKey_) {
+            hanabi::prof::Scope _pcold("sidebar.cold_scan");
+            coldKey_ = std::move(key);
+            coldRows_.clear();
+            coldTotal_ = 0;
+            coldBefore_ = 0;
+            coldHidden_ = 0;
+            const std::unordered_set<std::string> pinned(cold.pinned.begin(),
+                                                         cold.pinned.end());
+            std::vector<api::SessionSummary> kept, pinnedRows;
+            const auto order = sidebar_order_for(options.sortOrder);
+            const auto trim = [&] {
+                std::sort(kept.begin(), kept.end(),
+                          [&](const auto& a, const auto& b) {
+                              return order(&a, &b);
+                          });
+                if (cold.limit != 0 && kept.size() > cold.limit)
+                    kept.resize(cold.limit);
+            };
+            cold.scan([&](const api::SessionSummary& row) {
+                const bool hidden = is_hidden_session(row, options.visibility);
+                if (hidden) ++coldHidden_;
+                if (!shelf_admits(row, false, hidden)) return;
+                std::optional<hanabi::sidebar_query::Query::Facts> facts;
+                if (searching || keep) facts = facts_of(row);
+                if (keep && !keep(row, *facts)) return;
+                ++coldBefore_;
+                if (searching) {
+                    if (!parsed.admitsRow(*facts)) return;
+                    const bool title = hanabi::search::title_admits(
+                        row.title, parsed, is_archived(row));
+                    if (!title && !(options.searchContent && hooks.content &&
+                                    hooks.content(row.id, parsed)))
+                        return;
+                }
+                ++coldTotal_;
+                if (pinned.count(row.id) != 0 && !searching)
+                    pinnedRows.push_back(row);
+                else {
+                    kept.push_back(row);
+                    // A page, not the archive: trim as the scan goes so a
+                    // rebuild never holds every archived summary at once.
+                    if (cold.limit != 0 && kept.size() > cold.limit + 1024)
+                        trim();
+                }
+            });
+            trim();
+            for (auto& row : kept) coldRows_.push_back(std::move(row));
+            for (auto& row : pinnedRows) coldRows_.push_back(std::move(row));
+        }
+        hiddenCount_ += coldHidden_;
+        if (coldTotal_ == 0 && !(searching && coldBefore_ > 0)) return;
+        ListSection* section = nullptr;
+        for (auto& candidate : sections_)
+            if (candidate.key == "archived") section = &candidate;
+        if (section == nullptr) {
+            // A home with only an archive isn't empty.
+            std::erase_if(sections_, [](const ListSection& x) {
+                return x.key == "recent" && x.members.empty();
+            });
+            ListSection& made = add("archived", "Archived");
+            made.archived = true;
+            made.page = kArchivedPage;
+            if (shelf == "archived")
+                made.emptyNote =
+                    "Nothing archived. Archive a thread from its right-click "
+                    "menu.";
+            section = &made;
+        }
+        const int hotTotal = section->size();
+        for (const auto& row : coldRows_) section->members.push_back(&row);
+        section->total = hotTotal + coldTotal_;
+        if (section->total > 0) section->headerless = false;
+        if (searching)
+            section->totalBeforeQuery =
+                std::max(0, section->totalBeforeQuery) + coldBefore_;
+        if (searching && !parsed.text.empty() && options.searchContent &&
+            hooks.tier) {
+            std::unordered_map<std::string, int> tiers;
+            for (const auto* row : section->members)
+                tiers.emplace(row->id, hooks.tier(row->id, row->title, parsed));
+            std::stable_sort(section->members.begin(), section->members.end(),
+                             [&](const api::SessionSummary* a,
+                                 const api::SessionSummary* b) {
+                                 const int ta = tiers[a->id], tb = tiers[b->id];
+                                 if (ta != tb) return ta < tb;
+                                 if (a->updated_at != b->updated_at)
+                                     return a->updated_at > b->updated_at;
+                                 if (a->last_seq != b->last_seq)
+                                     return a->last_seq > b->last_seq;
+                                 return a->id < b->id;
+                             });
+        } else {
+            finish(*section, options);
+        }
+    }
+
     std::vector<ListSection> sections_;
+    std::deque<api::SessionSummary> coldRows_;
+    std::string coldKey_;
+    std::string coldIdentity_;
+    int coldTotal_ = 0;
+    int coldBefore_ = 0;
+    int coldHidden_ = 0;
     hanabi::sidebar_query::Query parsed_;
     ListOptions options_;
     std::string query_;

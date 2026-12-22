@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -165,10 +166,13 @@ inline std::string space_reference(const std::string& id) {
 }
 
 template <class IsArchived>
-std::vector<Row> rows(const std::vector<api::SessionSummary>& sessions,
-                      std::string_view draft, const std::string& webBase,
-                      const std::string& excludeId, IsArchived&& isArchived,
-                      const std::vector<api::spaces::Space>& spaces = {}) {
+std::vector<Row> rows(
+    const std::vector<api::SessionSummary>& sessions, std::string_view draft,
+    const std::string& webBase, const std::string& excludeId,
+    IsArchived&& isArchived, const std::vector<api::spaces::Space>& spaces = {},
+    const std::function<void(
+        const std::function<void(const api::SessionSummary&)>&)>& coldScan =
+        {}) {
     std::vector<Row> out;
     const auto q = query(draft);
     if (!q) return out;
@@ -180,16 +184,19 @@ std::vector<Row> rows(const std::vector<api::SessionSummary>& sessions,
         Row row;
     };
     std::vector<Ranked> found;
-    for (const api::SessionSummary& s : sessions) {
-        if (!threadsOk) break;
-        if (!s.parent_id.empty() || s.id == excludeId || s.id.empty()) continue;
+    const auto consider = [&](const api::SessionSummary& s) {
+        if (!s.parent_id.empty() || s.id == excludeId || s.id.empty()) return;
         // Nobody mentions an unattended run (the reference's 0.8.6).
-        if (api::is_automation_born(s)) continue;
+        if (api::is_automation_born(s)) return;
         Row r{s.id, row_title(s), s.updated_at, isArchived(s), false};
         const int k = rank(r.title, needle);
-        if (k < 0) continue;
+        if (k < 0) return;
         r.alreadyNamed = names(draft, link_for(webBase, s.id));
         found.push_back({needle.empty() ? 0 : k, std::move(r)});
+    };
+    if (threadsOk) {
+        for (const api::SessionSummary& s : sessions) consider(s);
+        if (coldScan) coldScan(consider);
     }
     std::stable_sort(found.begin(), found.end(), [](const Ranked& a, const Ranked& b) {
         if (a.rank != b.rank) return a.rank < b.rank;

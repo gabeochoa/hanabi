@@ -206,8 +206,7 @@ struct HandleOpenThreadCommand
         ecs::AppComponent& app = q[0].get().get<ecs::AppComponent>();
         const std::string& want = cmd.arg(0);
         bool known = false;
-        for (const auto& s : app.sessions)
-            if (s.id == want) known = true;
+        known = app.find_summary(want) != nullptr;
         if (!known) {
             if (cmd.frames_alive < kGiveUpFrame) {
                 cmd.retry();
@@ -5718,6 +5717,7 @@ struct HandleRowFacesCommands : afterhours::System<afterhours::testing::PendingE
             const std::string want = cmd.arg(1);
             const long quiet = cmd.args.size() > 2 ? std::stol(cmd.arg(2)) : 0;
             bool found = false;
+            app->promote_cold(cmd.arg(0));
             for (auto& s : app->sessions) {
                 if (s.id != cmd.arg(0)) continue;
                 found = true;

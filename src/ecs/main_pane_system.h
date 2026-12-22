@@ -827,7 +827,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                        AppComponent& app, const std::string& title,
                        float paneW, float paneH, Pred pred,
                        const std::string& emptyTitle,
-                       const std::string& emptyDetail) {
+                       const std::string& emptyDetail,
+                       bool includeCold = false) {
         // Reused across frames so the collection costs no allocation once the
         // catalog has been seen at its largest. clear() keeps the capacity;
         // the old local vector malloc'd a pointer per matching session on
@@ -840,6 +841,27 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::prof::AllocScope _a("digest.collect.allocs");
             for (const auto& s : app.sessions)
                 if (pred(s)) rows.push_back(&s);
+            if (includeCold) {
+                // The Archived digest is the one screen that lists the
+                // whole archive, so it's the one that hydrates it -- once
+                // a catalog generation, and the rows go when another
+                // digest takes the pane.
+                if (digestColdGeneration_ != app.coldSessions.generation()) {
+                    digestColdGeneration_ = app.coldSessions.generation();
+                    digestCold_.clear();
+                    app.scan_cold([&](const api::SessionSummary& row) {
+                        if (pred(row)) digestCold_.push_back(row);
+                    });
+                }
+                for (const auto& s : digestCold_) rows.push_back(&s);
+                std::stable_sort(rows.begin(), rows.end(),
+                                 [](const auto* a, const auto* b) {
+                                     return a->updated_at > b->updated_at;
+                                 });
+            } else if (!digestCold_.empty()) {
+                digestCold_.clear();
+                digestColdGeneration_ = 0;
+            }
         }
 
         header(ctx, parent, title, std::to_string(rows.size()), theme::type::H1);
@@ -993,6 +1015,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     int homeMatched_ = 0;
     int homeFirstBuilt_ = -1;
     std::vector<const api::SessionSummary*> digestRows_;
+    std::deque<api::SessionSummary> digestCold_;
+    std::uint64_t digestColdGeneration_ = 0;
     model::HomeBuckets homeBuckets_{kMaxSection};
     std::string subScratch_;
 

@@ -5,6 +5,8 @@
 // loader_system.h.
 #include "system_prelude.h"
 
+#include <malloc/malloc.h>
+
 #include "loader_system.h"
 
 namespace ecs {
@@ -503,6 +505,7 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
                       [&](const auto& s) { return s.id == id; });
         std::erase_if(app.subagentSessions,
                       [&](const auto& s) { return s.id == id; });
+        app.coldSessions.erase(id);
     }
     for (api::SessionSummary& child : update.children) {
         const auto it = std::find_if(
@@ -522,29 +525,48 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
     for (api::SessionSummary& root : update.roots) {
         const auto it = std::find_if(app.sessions.begin(), app.sessions.end(),
                                      [&](const auto& s) { return s.id == root.id; });
-        if (it == app.sessions.end()) {
+        // The row before this delta, wherever it lives. An archived
+        // thread that moves usually stays archived, and hydrating the
+        // one row a delta named is the whole point of the file.
+        std::optional<api::SessionSummary> before;
+        if (it != app.sessions.end())
+            before = *it;
+        else
+            before = app.coldSessions.find(root.id);
+        if (!before) {
             // A thread seen for the first time is not news, so it does
             // not alert either -- the same rule the banners keep.
             titles_moved = true;
-            if (app.sessions.size() == app.sessions.capacity())
-                app.sessions.reserve(app.sessions.size() + 1024);
-            app.sessions.push_back(std::move(root));
         } else {
-            titles_moved = titles_moved || it->title != root.title;
-            if (alerting(root) && !alerting(*it)) alerted.push_back(root);
+            titles_moved = titles_moved || before->title != root.title;
+            if (alerting(root) && !alerting(*before)) alerted.push_back(root);
             if (!root.last_event_unix_ms) {
-                root.last_event_unix_ms = it->last_event_unix_ms;
-                root.last_run_complete_unix_ms = it->last_run_complete_unix_ms;
-                root.updated_at = it->updated_at;
+                root.last_event_unix_ms = before->last_event_unix_ms;
+                root.last_run_complete_unix_ms =
+                    before->last_run_complete_unix_ms;
+                root.updated_at = before->updated_at;
             }
-            *it = std::move(root);
+        }
+        if (app.row_goes_cold(root)) {
+            if (it != app.sessions.end()) app.sessions.erase(it);
+            app.coldSessions.upsert(std::move(root));
+        } else {
+            app.coldSessions.erase(root.id);
+            if (it != app.sessions.end()) {
+                *it = std::move(root);
+            } else {
+                if (app.sessions.size() == app.sessions.capacity())
+                    app.sessions.reserve(app.sessions.size() + 256);
+                app.sessions.push_back(std::move(root));
+            }
         }
     }
     // Hashing every id and title to learn that a delta renamed nothing
     // ran about once a second at live scale.
-    if (titles_moved) app.note_titles(app.sessions);
+    if (titles_moved) ++app.threadTitlesEpoch;
     app.mark_session_catalog_changed();
-    ++app.subagentCatalogRevision;
+    if (!update.children.empty() || !update.removed.empty())
+        ++app.subagentCatalogRevision;
     app.liveListSeen = true;
     if (!alerted.empty()) queue_alert_warms(app, std::move(alerted));
 }
@@ -587,6 +609,9 @@ void LoaderSystem::on_catalog_landed(AppComponent& app) {
                 return open.count(s.id) != 0 ||
                        api::session_modes_refuse_storage(s) ||
                        api::disk_cache::known_sensitive(s.id);
+            },
+            [&app](const std::function<void(const api::SessionSummary&)>& fn) {
+                app.scan_cold(fn);
             });
         {
             std::lock_guard<std::mutex> lock(app.warmState->mu);
@@ -733,22 +758,27 @@ void LoaderSystem::start_backfill(AppComponent& app) {
                 const auto it = marks.find(id);
                 return (it != marks.end() && it->second.head_seq >= head) ||
                        api::disk_cache::known_sensitive(id);
+            },
+            [&app](const std::function<void(const api::SessionSummary&)>& fn) {
+                app.scan_cold(fn);
             });
         std::erase_if(candidates, [](const api::warm::BackfillCandidate& s) {
             return api::session_modes_refuse_storage(s.admission_row());
         });
         state->coverage_ids.clear();
         state->coverage.indexed = 0;
-        for (const auto& row : app.sessions) {
+        const auto cover = [&](const api::SessionSummary& row) {
             if (!row.last_event_unix_ms || *row.last_event_unix_ms < cutoff ||
                 api::session_modes_refuse_storage(row) ||
                 api::disk_cache::known_sensitive(row.id))
-                continue;
+                return;
             state->coverage_ids.insert(row.id);
             if (auto it = marks.find(row.id);
                 it != marks.end() && it->second.head_seq >= row.last_seq)
                 ++state->coverage.indexed;
-        }
+        };
+        for (const auto& row : app.sessions) cover(row);
+        app.scan_cold(cover);
         state->coverage.catalog = state->coverage_ids.size();
         if (candidates.empty()) return;
         state->backfill_running = true;
@@ -850,6 +880,10 @@ void LoaderSystem::start_backfill(AppComponent& app) {
                             ? s.last_seq
                             : static_cast<std::int64_t>(harvest.value.cursor));
                 }
+                // A journal read is megabytes of JSON the digest doesn't
+                // keep. Returning its pages keeps a long backfill from
+                // sizing footprint by the largest thread it ever read.
+                malloc_zone_pressure_relief(nullptr, 0);
                 const std::size_t finished = done.fetch_add(1) + 1;
                 std::lock_guard<std::mutex> lock(state->mu);
                 state->coverage.done = finished;

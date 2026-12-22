@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "../api/cold_catalog.h"
 #include "../api/disk_cache.h"
 #include "../api/types.h"
 #include "../search/message_index.h"
@@ -136,17 +137,21 @@ struct SearchIndexState {
         return {};
     }
 
-    void drive(const std::vector<api::SessionSummary>& sessions,
-               const std::vector<api::SessionSummary>& children,
-               std::uint64_t revision, std::uint64_t child_revision,
-               const std::unordered_set<std::string>& open,
-               const std::vector<const api::Session*>& held) {
+    void drive(
+        const std::vector<api::SessionSummary>& sessions,
+        const std::vector<api::SessionSummary>& children,
+        std::uint64_t revision, std::uint64_t child_revision,
+        const std::unordered_set<std::string>& open,
+        const std::vector<const api::Session*>& held,
+        const api::ColdCatalog* cold = nullptr,
+        const std::function<const api::SessionSummary*(const std::string&)>&
+            lookup = {}) {
         ensure_provider();
         const std::uint64_t generation = api::disk_cache::content_generation();
         if (revision != revision_ || child_revision != child_revision_ ||
             (!reading() && generation != generation_ && synced_)) {
             hanabi::prof::Scope _p("search_index.sync");
-            sync(sessions, children, revision, child_revision, open, generation);
+            sync(sessions, children, revision, child_revision, open, generation, cold, lookup);
         }
         // Indexing runs on a worker, one job at a time, and the frame only
         // admits what it finished. Both halves used to run here: a live row
@@ -226,25 +231,28 @@ struct SearchIndexState {
     }
 
    private:
-    void sync(const std::vector<api::SessionSummary>& sessions,
-              const std::vector<api::SessionSummary>& children,
-              std::uint64_t revision, std::uint64_t child_revision,
-              const std::unordered_set<std::string>& open,
-              std::uint64_t generation) {
+    void sync(
+        const std::vector<api::SessionSummary>& sessions,
+        const std::vector<api::SessionSummary>& children,
+        std::uint64_t revision, std::uint64_t child_revision,
+        const std::unordered_set<std::string>& open, std::uint64_t generation,
+        const api::ColdCatalog* cold,
+        const std::function<const api::SessionSummary*(const std::string&)>&
+            lookup) {
+        const bool rootsMoved = revision != revision_ || !synced_;
+        const bool childrenMoved =
+            child_revision != child_revision_ || !synced_;
         revision_ = revision;
         child_revision_ = child_revision;
         generation_ = generation;
         synced_ = true;
         refused_ = api::disk_cache::known_sensitive_ids();
-        std::vector<std::string_view> ids;
-        ids.reserve(sessions.size() + children.size());
         const auto consider = [&](const api::SessionSummary& s) {
             if (api::session_modes_refuse_storage(s)) refused_.insert(s.id);
             if (refused_.count(s.id)) {
                 index.erase(s.id);
                 return;
             }
-            ids.push_back(s.id);
             if (s.preview.empty()) return;
             const auto* doc = index.doc(s.id);
             const std::uint64_t sig = std::hash<std::string>{}(s.preview);
@@ -254,19 +262,33 @@ struct SearchIndexState {
         };
         {
             hanabi::prof::Scope _p("search_index.sync_previews");
-            for (const auto& s : sessions) consider(s);
-            for (const auto& s : children) consider(s);
+            // A digest landing moves the corpus, not a preview, and a
+            // root delta doesn't move twenty thousand children.
+            if (rootsMoved)
+                for (const auto& s : sessions) consider(s);
+            if (childrenMoved)
+                for (const auto& s : children) consider(s);
+            // Archived previews change only when the archive does. A live
+            // delta or a backfill digest used to rehash every one.
+            if (cold != nullptr && cold->generation() != coldGeneration_) {
+                coldGeneration_ = cold->generation();
+                if (cold->base_generation() != coldBaseGeneration_) {
+                    coldBaseGeneration_ = cold->base_generation();
+                    cold->scan_base([&](const api::ColdCatalog::Entry& e) {
+                        consider(e.row);
+                    });
+                }
+                cold->scan_overlay(
+                    [&](const api::ColdCatalog::Entry& e) { consider(e.row); });
+            }
         }
         const auto marks = [&] {
             hanabi::prof::Scope _p("search_index.sync_marks");
             return api::disk_cache::search_digest_marks();
         }();
-        // The directory only changes when the corpus generation does.
-        // Scanning it -- and hashing every catalog id against it -- on
-        // every catalog delta was half of what a sync cost live.
         if (!transcripts_ || transcripts_generation_ != generation) {
             hanabi::prof::Scope _p("search_index.sync_transcripts");
-            transcripts_ = api::disk_cache::transcripts_present(ids);
+            transcripts_ = api::disk_cache::transcript_ids();
             transcripts_generation_ = generation;
         }
         const auto& transcripts = *transcripts_;
@@ -277,23 +299,73 @@ struct SearchIndexState {
             std::int64_t head = 0;
         };
         std::vector<Candidate> candidates;
-        const auto queue_row = [&](const api::SessionSummary& s, bool child) {
-            if (refused_.count(s.id)) return;
-            const auto mark = marks.find(s.id);
-            const bool digest = mark != marks.end();
-            if (!digest && !transcripts.count(s.id)) return;
-            const std::int64_t head = digest ? mark->second.head_seq : 0;
-            const auto done = loaded_.find(s.id);
-            if (done != loaded_.end() && done->second >= head &&
-                (digest || done->second >= 0))
-                return;
-            candidates.push_back(
-                {s.id, s.updated_at, open.count(s.id) ? 0 : (child ? 2 : 1), head});
-        };
         {
             hanabi::prof::Scope _p("search_index.sync_queue");
-            for (const auto& s : sessions) queue_row(s, false);
-            for (const auto& s : children) queue_row(s, true);
+            // What's on disk is the small side: a hundred digests and
+            // transcripts against a six-figure catalog. Start there and
+            // look each one up, rather than asking every row whether a
+            // file exists for it.
+            std::unordered_set<std::string> wanted;
+            for (const auto& [id, mark] : marks) wanted.insert(id);
+            for (const auto& id : transcripts) wanted.insert(id);
+            // An id a filename can't spell sits under its safe spelling;
+            // only a transcript nobody can look up pays for that scan.
+            std::unordered_map<std::string, const api::SessionSummary*> odd;
+            if (!transcripts.empty()) {
+                bool missing = false;
+                for (const auto& id : transcripts)
+                    if (!lookup || lookup(id) == nullptr) missing = true;
+                if (missing) {
+                    const auto take = [&](const api::SessionSummary& row) {
+                        const bool safe =
+                            row.id.size() <= 120 &&
+                            std::all_of(row.id.begin(), row.id.end(),
+                                        [](char c) {
+                                            return (c >= 'a' && c <= 'z') ||
+                                                   (c >= 'A' && c <= 'Z') ||
+                                                   (c >= '0' && c <= '9') ||
+                                                   c == '-' || c == '_';
+                                        });
+                        if (safe) return;
+                        std::string name = row.id.substr(0, 120);
+                        for (char& c : name)
+                            if (!((c >= 'a' && c <= 'z') ||
+                                  (c >= 'A' && c <= 'Z') ||
+                                  (c >= '0' && c <= '9') || c == '-' ||
+                                  c == '_'))
+                                c = '_';
+                        if (transcripts.count(name)) {
+                            wanted.insert(row.id);
+                            odd[row.id] = &row;
+                        }
+                    };
+                    for (const auto& row : sessions) take(row);
+                    for (const auto& row : children) take(row);
+                }
+            }
+            for (const std::string& id : wanted) {
+                if (refused_.count(id)) continue;
+                const auto mark = marks.find(id);
+                const bool digest = mark != marks.end();
+                const std::int64_t head = digest ? mark->second.head_seq : 0;
+                const auto done = loaded_.find(id);
+                if (done != loaded_.end() && done->second >= head &&
+                    (digest || done->second >= 0))
+                    continue;
+                const api::SessionSummary* row =
+                    odd.count(id) ? odd[id] : (lookup ? lookup(id) : nullptr);
+                std::optional<api::SessionSummary> coldRow;
+                if (row == nullptr && cold != nullptr) {
+                    coldRow = cold->find(id);
+                    if (coldRow) row = &*coldRow;
+                }
+                if (row == nullptr || api::session_modes_refuse_storage(*row))
+                    continue;  // a digest for a thread that's gone or refused
+                const std::int64_t at = row->updated_at;
+                const bool child = !row->parent_id.empty();
+                candidates.push_back(
+                    {id, at, open.count(id) ? 0 : (child ? 2 : 1), head});
+            }
         }
         std::sort(candidates.begin(), candidates.end(),
                   [](const Candidate& a, const Candidate& b) {
@@ -323,6 +395,8 @@ struct SearchIndexState {
     std::unordered_map<std::string, std::uint64_t> held_;
     std::optional<std::unordered_set<std::string>> transcripts_;
     std::uint64_t transcripts_generation_ = 0;
+    std::uint64_t coldGeneration_ = 0;
+    std::uint64_t coldBaseGeneration_ = 0;
 };
 
 }  // namespace ecs::model

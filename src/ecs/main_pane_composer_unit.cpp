@@ -2327,7 +2327,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         mentionMemo_.rows = hanabi::mention::rows(
             app.sessions, replyDraft, app.webBaseUrl, openId,
             [](const api::SessionSummary& s) { return model::is_archived(s); },
-            app.spaces);
+            app.spaces,
+            [&app](const std::function<void(const api::SessionSummary&)>& fn) {
+                app.scan_cold(fn);
+            });
         mentionMemo_.spacesRevision = app.spacesRevision;
         mentionMemo_.draft = replyDraft;
         mentionMemo_.revision = app.sessionCatalogRevision;

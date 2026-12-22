@@ -60,7 +60,7 @@ inline void print_soak_mark(const char* label, ecs::AppComponent& app) {
         "index_bytes=%zu index_accounted=%zu index_pending=%zu "
         "index_queued=%zu entities=%zu allocs=%llu alloc_kb=%llu\n",
         label, hanabi::soak::rss_kb(), heap.bytes / 1024, heap.count,
-        app.sessions.size(), app.subagentSessions.size(), soak_tab_count(app),
+        app.catalog_size(), app.subagentSessions.size(), soak_tab_count(app),
         app.panes.size(), app.visiblePaneCount, app.layoutDocument.closed.size(),
         app.transcriptCache.size(), app.liveSubs.size(), heldMessages,
         app.searchIndex.index.size(), app.searchIndex.index.content_docs(),
@@ -168,7 +168,7 @@ inline void print_ram_mark(const char* label, ecs::AppComponent& app) {
         heap.bytes, heap.count, hanabi::gpu::device_bytes(),
         (unsigned long long)vm.internal, (unsigned long long)vm.compressed,
         (unsigned long long)vm.device, (long long)vm.ledger_tag_graphics_footprint,
-        hanabi::gpu::ledger_bytes(), app.sessions.size(),
+        hanabi::gpu::ledger_bytes(), app.catalog_size(),
         app.subagentSessions.size(), summaries(app.sessions),
         summaries(app.subagentSessions),
         app.searchIndex.index.accounted_bytes(), app.searchIndex.index.bytes(),
@@ -780,13 +780,19 @@ struct HandleSoakCommand
         if (!started_) {
             started_ = true;
             const std::size_t want =
-                args_.empty() || args_[0] == "all" ? app.sessions.size()
+                args_.empty() || args_[0] == "all" ? app.catalog_size()
                                                    : std::stoul(args_[0]);
             for (const auto& s : app.sessions) {
                 if (threads_ >= want) break;
                 items_.push_back(s.id);
                 ++threads_;
             }
+            if (threads_ < want)
+                app.scan_cold([&](const api::SessionSummary& s) {
+                    if (threads_ >= want) return;
+                    items_.push_back(s.id);
+                    ++threads_;
+                });
             // Every special tab the vocabulary names, with a payload where
             // one means something, plus the layout-only panels.
             for (const auto& def : M::kSurfaceDefs) {
@@ -813,7 +819,7 @@ struct HandleSoakCommand
             app.focusedPane = 0;
             app.paneFocusPending = 0;
             std::printf("[soak] tabs threads=%zu specials=%zu catalog=%zu children=%zu\n",
-                        threads_, specials_, app.sessions.size(),
+                threads_, specials_, app.catalog_size(),
                         app.subagentSessions.size());
             std::fflush(stdout);
         }

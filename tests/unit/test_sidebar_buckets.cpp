@@ -284,6 +284,47 @@ int main() {
         CHECK(b.rebuild(8, big, "other", o, hooks));
     }
 
+    {
+        // The archive on disk: a page hydrates, the header still counts
+        // the whole shelf, a hand-arranged row past the page rides along,
+        // and a search finds every match with its before-query total.
+        std::vector<SessionSummary> archive;
+        for (int i = 0; i < 300; ++i) {
+            archive.push_back(sess("cold-" + std::to_string(i), i));
+            archive.back().archive_override = true;
+            archive.back().title = i % 10 == 0 ? "harbor old" : "old thread";
+        }
+        int scans = 0;
+        ColdRows cold;
+        cold.generation = 4;
+        cold.limit = 50;
+        cold.pinned = {"cold-3"};
+        cold.scan = [&](const std::function<void(const SessionSummary&)>& fn) {
+            ++scans;
+            for (const auto& row : archive) fn(row);
+        };
+        o = ListOptions{};
+        o.grouping = Grouping::Status;
+        std::vector<SessionSummary> hot{sess("live", 500)};
+        b.rebuild(20, hot, "", o, kNone, {}, {}, nullptr, &cold);
+        CHECK(find(b, "archived") != nullptr);
+        CHECK(find(b, "archived")->size() == 300);
+        CHECK(find(b, "archived")->members.size() == 51);
+        CHECK(find(b, "archived")->members.front()->id == "cold-299");
+        // A hot delta doesn't rescan history.
+        b.rebuild(21, hot, "", o, kNone, {}, {}, nullptr, &cold);
+        CHECK(scans == 1);
+        cold.limit = 0;
+        cold.pinned.clear();
+        b.rebuild(21, hot, "harbor", o, kNone, {}, {}, nullptr, &cold);
+        CHECK(find(b, "archived")->members.size() == 30);
+        CHECK(find(b, "archived")->totalBeforeQuery == 300);
+        o.shelf = "archived";
+        cold.limit = 50;
+        b.rebuild(21, hot, "", o, kNone, {}, {}, nullptr, &cold);
+        CHECK(find(b, "archived")->size() == 300);
+    }
+
     std::printf("test_sidebar_buckets: %d failures\n", failures);
     return failures ? 1 : 0;
 }

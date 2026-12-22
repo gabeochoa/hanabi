@@ -106,7 +106,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
                 .with_debug_name("sb_backend_label"));
     }
 
-    const std::string count = std::to_string(app.sessions.size()) + " sessions";
+    const std::string count = std::to_string(app.catalog_size()) + " sessions";
     const float textW = theme::text_px(count, theme::type::SM);
     const float textRight = panelW - kActionsLeft - kActionGap;
     const float textLeft = textRight - textW;

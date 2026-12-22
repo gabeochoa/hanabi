@@ -33,6 +33,7 @@
 #include "../api/session_catalog.h"
 #include "../api/backend_endpoints.h"
 #include "../api/client.h"
+#include "../api/cold_catalog.h"
 #include "memory_page.h"
 #include "companion_container.h"
 #include "companion_state.h"
@@ -453,8 +454,72 @@ struct AppComponent : public afterhours::BaseComponent {
     std::string trackerBaseUrl;
     std::string codeBaseUrl;
 
-    // Session list.
+    // Session list. `sessions` is the hot half -- everything that isn't
+    // archived, plus the archived rows something still reads every frame
+    // (pins, attention Home still shows, a question parked, a brake,
+    // a refusal, a row storage
+    // refuses). The rest of the archive lives in `coldSessions`, packed
+    // in a mapped file (api/cold_catalog.h), and surfaces hydrate the
+    // rows they draw: Archived's page, a search's matches, one thread
+    // somebody opened. At live scale the archive is about 98% of the
+    // roots, so every per-delta walk -- counts, boards, notifications,
+    // the search sync -- now costs the hot catalog rather than history.
     std::vector<api::SessionSummary> sessions;
+    api::ColdCatalog coldSessions;
+    [[nodiscard]] std::size_t catalog_size() const {
+        return sessions.size() + coldSessions.size();
+    }
+    static bool row_is_archived(const api::SessionSummary& s) {
+        return s.archive_override.value_or(s.state ==
+                                               api::ThreadState::Archived ||
+                                           s.server_archived_at_ms > 0);
+    }
+    [[nodiscard]] bool row_goes_cold(const api::SessionSummary& s) const {
+        return s.parent_id.empty() && row_is_archived(s) && !s.starred &&
+               s.state != api::ThreadState::Running &&
+               s.state != api::ThreadState::Attention && !s.asking &&
+               !s.frozen && !api::session_modes_refuse_storage(s) &&
+               attachRefusals.count(s.id) == 0;
+    }
+    // A cold row as the app knows it now: the file holds the catalog's
+    // answer, and filing and creation times learned since ride on top,
+    // the way they ride on the hot rows when those answers land.
+    void dress_cold(api::SessionSummary& s) const {
+        const auto sp = sessionSpace.find(s.id);
+        s.space_group =
+            sp == sessionSpace.end() ? std::string() : "space:" + sp->second;
+        const auto fo = webFolders.membership.find(s.id);
+        s.web_folder = fo == webFolders.membership.end()
+                           ? std::string()
+                           : "folder:" + fo->second;
+        if (const auto at = createdAt.find(s.id); at != createdAt.end())
+            s.created_at = at->second;
+        if (attachPausedIds.count(s.id) != 0) s.replies_paused = true;
+    }
+    template<typename Fn>
+    void scan_cold(Fn&& fn) const {
+        coldSessions.scan_rows([&](const api::SessionSummary& held) {
+            api::SessionSummary s = held;
+            dress_cold(s);
+            fn(s);
+        });
+    }
+    // Move one archived row into the hot list, for a mutation or a
+    // gesture that means somebody is looking at it. It stays hot until
+    // the next whole catalog sorts it again.
+    bool promote_cold(const std::string& id) {
+        for (const auto& s : sessions)
+            if (s.id == id) return false;
+        auto row = coldSessions.find(id);
+        if (!row) return false;
+        dress_cold(*row);
+        coldSessions.erase(id);
+        if (sessions.size() == sessions.capacity())
+            sessions.reserve(sessions.size() + 256);
+        sessions.push_back(std::move(*row));
+        ++sessionCatalogRevision;
+        return true;
+    }
     LoadState listState = LoadState::Idle;
     std::string listError;
     // The list refresh has failed since it last succeeded, and the reader has
@@ -744,8 +809,34 @@ struct AppComponent : public afterhours::BaseComponent {
             summaryIndexChildRevision_ = subagentCatalogRevision;
         }
         const auto it = summaryIndex_.find(id);
-        return it == summaryIndex_.end() ? nullptr : it->second;
+        if (it != summaryIndex_.end()) return it->second;
+        // One archived thread somebody named -- a tab, a link, a search
+        // hit -- hydrates into a small cache. The cache empties whenever
+        // the catalog moves, so it can never answer with a stale row,
+        // and a frame that names a handful of tabs pays for a handful.
+        if (coldHydratedRevision_ != sessionCatalogRevision ||
+            coldHydratedGeneration_ != coldSessions.generation()) {
+            coldHydratedRevision_ = sessionCatalogRevision;
+            coldHydratedGeneration_ = coldSessions.generation();
+            coldHydrated_.clear();
+            coldHydratedIndex_.clear();
+        }
+        if (const auto held = coldHydratedIndex_.find(id);
+            held != coldHydratedIndex_.end())
+            return held->second;
+        auto row = coldSessions.find(id);
+        if (!row) return nullptr;
+        dress_cold(*row);
+        coldHydrated_.push_back(std::move(*row));
+        const api::SessionSummary* out = &coldHydrated_.back();
+        coldHydratedIndex_[id] = out;
+        return out;
     }
+    mutable std::deque<api::SessionSummary> coldHydrated_;
+    mutable std::unordered_map<std::string, const api::SessionSummary*>
+        coldHydratedIndex_;
+    mutable std::uint64_t coldHydratedRevision_ = 0;
+    mutable std::uint64_t coldHydratedGeneration_ = 0;
     mutable std::unordered_map<std::string_view, const api::SessionSummary*>
         summaryIndex_;
     mutable std::uint64_t summaryIndexSessionRevision_ = 0;
@@ -1345,6 +1436,10 @@ struct AppComponent : public afterhours::BaseComponent {
         std::vector<hanabi::boards::LiveRow> live;
         std::vector<hanabi::boards::SpaceCard> spaces;
         std::vector<hanabi::boards::NodeRow> nodes;
+        std::string nodesKey;
+        std::deque<api::SessionSummary> coldNodeRows;
+        std::uint64_t coldAttachedGeneration = 0;
+        bool coldAttached = false;
         // The two floating panels. Neither is modal: catching up happens
         // in the thread the walk opens, so opening one hands the keyboard
         // to the thread and leaves the panel exactly where it was.
@@ -1834,6 +1929,7 @@ struct AppComponent : public afterhours::BaseComponent {
         const auto it = attachAsks.find(id);
         if (it == attachAsks.end()) return;
         const bool asking = !it->second.empty();
+        if (asking) promote_cold(id);
         bool changed = false;
         for (auto& s : sessions)
             if (s.id == id) { changed = s.asking != asking; s.asking = asking; }
@@ -2874,10 +2970,22 @@ struct AppComponent : public afterhours::BaseComponent {
                 !api::create_title::is_placeholder(s.title))
                 generatedTitleWait.settle(s.id);
         carry_held_clocks(replacement, sessions);
+        // A fresh row with no event clock keeps a cold row's clock too.
+        for (auto& row : replacement)
+            if (!row.last_event_unix_ms)
+                if (auto held = coldSessions.find(row.id))
+                    row.last_event_unix_ms = held->last_event_unix_ms;
         apply_space_filing(replacement);
         apply_web_folders(replacement);
         note_titles(replacement);
-        sessions = std::move(replacement);
+        std::vector<api::SessionSummary> hot, cold;
+        hot.reserve(std::min<std::size_t>(replacement.size(), 4096));
+        for (auto& row : replacement)
+            (row_goes_cold(row) ? cold : hot).push_back(std::move(row));
+        replacement.clear();
+        replacement.shrink_to_fit();
+        coldSessions.replace_rows(std::move(cold));
+        sessions = std::move(hot);
         mark_session_catalog_changed();
     }
 
@@ -2891,6 +2999,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // every frame, so they follow with no work here.
     void apply_renamed_title(const std::string& id, const std::string& title) {
         generatedTitleWait.settle(id);
+        promote_cold(id);
         bool changed = false;
         bool subagentChanged = false;
         for (auto& s : sessions)
@@ -2936,6 +3045,7 @@ struct AppComponent : public afterhours::BaseComponent {
     }
 
     void apply_starred(const std::string& id, bool starred) {
+        promote_cold(id);
         bool changed = false;
         for (auto& s : sessions)
             if (s.id == id && s.starred != starred) {
@@ -2950,6 +3060,7 @@ struct AppComponent : public afterhours::BaseComponent {
 
     // Set (or clear, nullopt) the archive overlay itself.
     void apply_archived_override(const std::string& id, std::optional<bool> v) {
+        promote_cold(id);
         bool changed = false;
         for (auto& s : sessions)
             if (s.id == id && s.archive_override != v) {
@@ -2964,6 +3075,7 @@ struct AppComponent : public afterhours::BaseComponent {
     }
 
     void apply_archived(const std::string& id, bool archived) {
+        promote_cold(id);
         bool changed = false;
         for (auto& s : sessions)
             if (s.id == id && s.archive_override != archived) {
@@ -3033,6 +3145,7 @@ struct AppComponent : public afterhours::BaseComponent {
 
     void apply_control_modes(const std::string& id, ControlModeFact fact) {
         if (!fact.modes && !fact.unreadable) return;
+        promote_cold(id);
         remember_control_modes(id, fact);
         const auto write = [&](api::SessionSummary& s) {
             s.control_modes = fact.modes;
@@ -3101,6 +3214,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // than at the next refresh.
     void apply_attach_brakes(const std::string& id,
                              const AttachBrakes& brakes) {
+        promote_cold(id);
         remember_attach_brakes(id, brakes);
         const auto write = [&](api::SessionSummary& s) {
             s.replies_paused = brakes.replies_paused;
@@ -3195,6 +3309,7 @@ struct AppComponent : public afterhours::BaseComponent {
         // rather than asking for the window that already drew nothing.
         transcriptFetchFailures[id].why =
             why.empty() ? "The server refused this conversation." : why;
+        promote_cold(id);
         AttachRefusal& refusal = attachRefusals[id];
         refusal.why = why;
         bool changed = false;
@@ -3275,8 +3390,13 @@ struct AppComponent : public afterhours::BaseComponent {
         }
     }
 
-    std::vector<api::SessionSummary> catalog_without_refusals() const {
+    std::vector<api::SessionSummary> catalog_without_refusals(
+        bool includeCold = true) const {
         std::vector<api::SessionSummary> rows = sessions;
+        if (includeCold) {
+            rows.reserve(catalog_size());
+            scan_cold([&](const api::SessionSummary& s) { rows.push_back(s); });
+        }
         if (attachRefusals.empty()) return rows;
         for (auto& s : rows) {
             auto it = attachRefusals.find(s.id);
@@ -3286,6 +3406,7 @@ struct AppComponent : public afterhours::BaseComponent {
     }
 
     void apply_muted(const std::string& id, bool muted) {
+        promote_cold(id);
         bool changed = false;
         for (auto& s : sessions)
             if (s.id == id && s.muted != muted) {

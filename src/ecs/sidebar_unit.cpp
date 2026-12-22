@@ -60,6 +60,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     const auto star_id = !app->requestToggleStar.empty() ? app->requestToggleStar
                                                          : app->requestSetStarId;
     if (!star_id.empty()) {
+        app->promote_cold(star_id);
         const bool directed = app->requestToggleStar.empty();
         for (auto& s : app->sessions) {
             if (s.id == star_id) {
@@ -82,6 +83,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     const auto archive_id = !app->requestToggleArchive.empty() ? app->requestToggleArchive
                                                               : app->requestSetArchiveId;
     if (!archive_id.empty()) {
+        app->promote_cold(archive_id);
         const bool directed = app->requestToggleArchive.empty();
         for (auto& s : app->sessions) {
             if (s.id != archive_id) continue;
@@ -107,6 +109,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     // the same reason: the notification gate reads s.muted off this vector
     // on the very next frame, so a bell click has to land before then.
     if (!app->requestToggleMute.empty()) {
+        app->promote_cold(app->requestToggleMute);
         for (auto& s : app->sessions) {
             if (s.id == app->requestToggleMute) {
                 const bool muted = !s.muted;
@@ -439,9 +442,17 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
             Settings::get().get_search_include_subagents();
         options.includeArchived =
             Settings::get().get_search_include_archived();
-        buckets_.rebuild(app->sessionCatalogRevision, app->sessions, q,
-                         options, search_hooks(*app), keep, keepKey,
-                         &app->subagentSessions);
+        const int archivedPages = std::max(1, sectionPages_["archived"]);
+        auto cold = cold_rows(
+            *app,
+            q.empty()
+                ? static_cast<std::size_t>(model::kArchivedPage * archivedPages)
+                : 0,
+            app->rowOrder.count("archived") ? app->rowOrder["archived"]
+                                            : std::vector<std::string>{});
+        buckets_.rebuild(app->sessionCatalogRevision, app->sessions, q, options,
+                         search_hooks(*app), keep, keepKey,
+                         &app->subagentSessions, &cold);
         // The keyboard order is what is drawn, sections unfolded and
         // all: a visible row cannot be missing from it.
         app->searchDrawnIds.clear();
@@ -1694,7 +1705,7 @@ void SidebarSystem::render_saved_menu(UIContext<InputAction>& ctx, Entity& uiRoo
         for (const auto& v : store.shelves())
             if (!v.builtIn && !v.hidden) views.push_back(&v);
         const auto now = static_cast<std::int64_t>(std::time(nullptr));
-        for (const auto& row : app.sessions) {
+        const auto count_row = [&](const api::SessionSummary& row) {
             auto facts = model::search_facts(row);
             if (hooks.enrich) hooks.enrich(row, facts);
             for (const auto* v : views) {
@@ -1702,7 +1713,13 @@ void SidebarSystem::render_saved_menu(UIContext<InputAction>& ctx, Entity& uiRoo
                 if (v->badge == "unread" && !facts.unread) continue;
                 ++savedMenuCounts_[v->id];
             }
-        }
+        };
+        for (const auto& row : app.sessions) count_row(row);
+        if (std::any_of(views.begin(), views.end(), [](const auto* v) {
+                return v->scope == hanabi::views::Scope::Archived ||
+                       v->scope == hanabi::views::Scope::Spaces;
+            }))
+            app.scan_cold(count_row);
         savedMenuKey_.store(app.sessionCatalogRevision, hooks.revision,
                             store.shelves());
     }

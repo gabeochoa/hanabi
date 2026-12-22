@@ -1119,7 +1119,8 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
                 }
             std::printf("Holders: sessions=%zu/%zu children=%zu/%zu summary=%zu "
                         "search=%zu search_text=%zu docs=%zu vocab=%zu messages=%zu/%zu "
-                        "cache=%zu live=%zu known_modes=%zu list_pending=%d\n",
+                "cache=%zu live=%zu known_modes=%zu list_pending=%d cold=%zu "
+                "cold_bytes=%zu\n",
                         app.sessions.size(), app.sessions.capacity(),
                         app.subagentSessions.size(), app.subagentSessions.capacity(),
                         sizeof(api::SessionSummary),
@@ -1127,9 +1128,75 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
                         app.searchIndex.index.bytes(), app.searchIndex.index.size(),
                         app.searchIndex.index.vocabulary(), messages, message_cap,
                         app.transcriptCache.size(), app.liveSubs.size(),
-                        app.knownControlModes.size(), app.listPending ? 1 : 0);
+                app.knownControlModes.size(), app.listPending ? 1 : 0,
+                app.coldSessions.size(), app.coldSessions.file_bytes());
         }
     }
+    {
+        auto q = afterhours::EntityQuery({.force_merge = true})
+                     .whereHasComponent<ecs::AppComponent>()
+                     .gen();
+        if (!q.empty()) {
+            auto& app = q[0].get().get<ecs::AppComponent>();
+            // Why the hot catalog is the size it is, and whether the
+            // panels the layout restored are still standing.
+            for (int k = 0; k < 2; ++k) {
+                const auto& rows = k ? app.subagentSessions : app.sessions;
+                std::size_t archived = 0, working = 0, starred = 0, hidden = 0;
+                for (const auto& row : rows) {
+                    archived += ecs::model::is_archived(row);
+                    working += row.state == api::ThreadState::Working ||
+                               row.state == api::ThreadState::Running;
+                    starred += row.starred;
+                    hidden += row.hidden;
+                }
+                std::printf(
+                    "CatalogDiag: %s n=%zu archived=%zu working=%zu "
+                    "starred=%zu hidden=%zu\n",
+                    k ? "children" : "roots", rows.size(), archived, working,
+                    starred, hidden);
+            }
+            std::printf("Panels: panes=%zu groups=%d visible=%d\n",
+                        app.panes.size(), app.groupCount, app.visiblePaneCount);
+        }
+    }
+    {
+        thread_act_array_t threads = nullptr;
+        mach_msg_type_number_t count = 0;
+        if (task_threads(mach_task_self(), &threads, &count) == KERN_SUCCESS) {
+            std::vector<double> cpu;
+            for (mach_msg_type_number_t i = 0; i < count; ++i) {
+                thread_basic_info_data_t info{};
+                mach_msg_type_number_t n = THREAD_BASIC_INFO_COUNT;
+                if (thread_info(threads[i], THREAD_BASIC_INFO,
+                                reinterpret_cast<thread_info_t>(&info),
+                                &n) == KERN_SUCCESS)
+                    cpu.push_back(
+                        (info.user_time.seconds + info.system_time.seconds) *
+                            1000.0 +
+                        (info.user_time.microseconds +
+                         info.system_time.microseconds) /
+                            1000.0);
+                mach_port_deallocate(mach_task_self(), threads[i]);
+            }
+            vm_deallocate(mach_task_self(),
+                          reinterpret_cast<vm_address_t>(threads),
+                          count * sizeof(thread_t));
+            std::sort(cpu.begin(), cpu.end(), std::greater<>());
+            std::printf("Threads: n=%zu cpu_ms=", cpu.size());
+            for (std::size_t i = 0; i < std::min<std::size_t>(cpu.size(), 12);
+                 ++i)
+                std::printf("%s%.0f", i ? "," : "", cpu[i]);
+            std::printf("\n");
+        }
+    }
+    std::printf("Window: %.0fx%.0f scale=%.2f vertices=%d/%d commands=%d/%d\n",
+                hanabi::viewport::width(), hanabi::viewport::height(),
+                hanabi::viewport::scale(),
+                hanabi::draw_budget::counts().last_vertices,
+                hanabi::draw_budget::counts().max_vertices,
+                hanabi::draw_budget::counts().last_commands,
+                hanabi::draw_budget::counts().max_commands);
     hanabi::heapwalk::dump_sizes(0);
     std::fflush(stdout);
     afterhours::graphics::request_quit();
@@ -1419,7 +1486,11 @@ static void post_frame_work() {
                         spotlight.revision = app.sessionCatalogRevision;
                         spotlight.sensitive = std::move(sensitive);
                         spotlight.items = hanabi::spotlight::make_catalog(
-                            app.sessions, spotlight.sensitive);
+                            app.sessions, spotlight.sensitive,
+                            [&app](const std::function<void(
+                                       const api::SessionSummary&)>& fn) {
+                                app.scan_cold(fn);
+                            });
                         spotlight.sig = hanabi::spotlight::signature(spotlight.items);
                     }
                     sig = spotlight.sig;
@@ -1966,7 +2037,10 @@ static void app_frame_body() {
     hanabi::resize_drive::phase(0);
     afterhours::graphics::clear_background(theme::window_bg());
     ecs::drive_caret_clocks(dt);
-    app_state::systemManager->run(dt);
+    {
+        hanabi::prof::Scope _psystems("frame.systems");
+        app_state::systemManager->run(dt);
+    }
     if (livePointer) {
         auto& input = afterhours::graphics::metal_detail::input_state();
         input.mouse_x = livePointer->first;
@@ -2021,7 +2095,10 @@ static void app_frame_body() {
         }
     }
     metal_live_resize_frame_capture();
-    afterhours::graphics::end_drawing();
+    {
+        hanabi::prof::Scope _pend("frame.end_drawing");
+        afterhours::graphics::end_drawing();
+    }
     metal_live_resize_frame_end();
     hanabi::resize_drive::service_drawable_pixels();
     hanabi::click_sweep::frame_end();
@@ -2869,7 +2946,7 @@ static std::string hold_note(const ecs::AppComponent& app) {
                   "liveSubs=%zu find=%zu ledger=%zu/%zu outbox=%zu "
                   "sendQueue=%zu stream=%zu/%zuB entities=%zu "
                   "images=%zu(%zu KB) %s",
-                  app.sessions.size(), tabs, app.transcriptCache.size(),
+                  app.catalog_size(), tabs, app.transcriptCache.size(),
                   ecs::model::pane_states().size(),
                   ecs::model::pane_states().drafts(), app.liveSubs.size(),
                   findEntries, ecs::model::transcript_ledgers().slots(),
@@ -2929,7 +3006,7 @@ static int run_mem_ladder(afterhours::SystemManager& sm) {
     // 1. The catalog.
     app->requestListRefresh = true;
     for (int guard = 0;
-         guard < 300 && (app->sessions.empty() || app->listPending); ++guard)
+         guard < 300 && (app->catalog_size() == 0 || app->listPending); ++guard)
         pump(1);
     ladder.mark("+ catalog loaded, sidebar drawing it");
     const size_t catalogSize = app->sessions.size();
@@ -4003,7 +4080,7 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
                 }
             }
             log_info("Headless capture: {} sessions, listState={}",
-                     app.sessions.size(), (int)app.listState);
+                     app.catalog_size(), (int)app.listState);
         }
     }
 
@@ -4388,7 +4465,7 @@ static int run_e2e(const std::string& path, int w, int h) {
                     "sessions=%zu listState=%d open=%s msgs=%zu\n",
                     g_settle_frames, g_content_ready_frame,
                     g_settle_frames - g_content_ready_frame,
-                    a.sessions.size(), static_cast<int>(a.listState),
+                    a.catalog_size(), static_cast<int>(a.listState),
                     a.pane().openSession ? a.pane().openSession->summary.id.c_str() : "-",
                     a.pane().openSession ? a.pane().openSession->messages.size() : 0u);
         }

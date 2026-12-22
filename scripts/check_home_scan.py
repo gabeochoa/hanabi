@@ -20,7 +20,7 @@ TARGET = ", ".join(TARGETS)
 COMPONENTS = "src/ecs/components.h"
 # render_composer: the @ picker's one catalog read, memoised on the draft and
 # sessionCatalogRevision (ui/thread_mention.h) -- not a per-frame walk.
-ACCESS_BASELINE = {"render_digest": 1, "render_home": 2, "render_composer": 1}
+ACCESS_BASELINE = {"render_digest": 1, "render_home": 1, "render_composer": 1}
 WALK_BASELINE = {"render_digest": 1}
 
 SIGNATURE = re.compile(

@@ -1508,6 +1508,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     };
     SavedCacheKey savedSectionKey_;
     std::vector<SavedSectionAnswer> savedSections_;
+    std::deque<api::SessionSummary> savedCold_;
     mutable std::uint64_t viewCountsRevision_ = 0;
     mutable std::set<std::string> viewCountsSnoozed_;
     mutable model::VisibilityRules viewCountsRules_;

@@ -21,6 +21,8 @@
 #include <branding.h>
 #include <cctype>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_set>
@@ -85,11 +87,37 @@ inline bool indexable(const api::SessionSummary& s,
 
 inline std::vector<Item> make_catalog(
     const std::vector<api::SessionSummary>& sessions,
-    const std::unordered_set<std::string>& known_sensitive = {}) {
+    const std::unordered_set<std::string>& known_sensitive = {},
+    const std::function<void(
+        const std::function<void(const api::SessionSummary&)>&)>& coldScan =
+        {}) {
     std::vector<const api::SessionSummary*> ordered;
     ordered.reserve(sessions.size());
     for (const auto& session : sessions)
         if (indexable(session, known_sensitive)) ordered.push_back(&session);
+    // Only the newest few thousand are indexed, so the archive only
+    // ever offers that many candidates, trimmed as the scan goes.
+    std::deque<api::SessionSummary> cold;
+    if (coldScan) {
+        std::vector<api::SessionSummary> kept;
+        coldScan([&](const api::SessionSummary& session) {
+            if (!indexable(session, known_sensitive)) return;
+            kept.push_back(session);
+            if (kept.size() > kMaxCatalogItems + 1024) {
+                std::nth_element(
+                    kept.begin(),
+                    kept.begin() + static_cast<long>(kMaxCatalogItems),
+                    kept.end(), [](const auto& a, const auto& b) {
+                        return moved_at(a) > moved_at(b);
+                    });
+                kept.resize(kMaxCatalogItems);
+            }
+        });
+        for (auto& row : kept) {
+            cold.push_back(std::move(row));
+            ordered.push_back(&cold.back());
+        }
+    }
     // Only the newest few thousand are indexed, so only they get sorted.
     // A live feed changes the catalog about once a second, and stable-
     // sorting every row each time to keep 2,000 was frame work sized by

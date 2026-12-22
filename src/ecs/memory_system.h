@@ -624,6 +624,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
             if (!it->pin) {
                 const std::string sid = it->id;
                 const bool on = it->on;
+                app.promote_cold(sid);
                 const auto waiting = app.archiveWaiting.find(sid);
                 if (r.ok && waiting == app.archiveWaiting.end()) {
                     // Landed and nothing newer is waiting: the server's state

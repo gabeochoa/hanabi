@@ -58,9 +58,7 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static const api::SessionSummary* summary_of(const AppComponent& app, const std::string& id) {
-        for (const auto& s : app.sessions)
-            if (s.id == id) return &s;
-        return nullptr;
+        return app.find_summary(id);
     }
 
     static bool already_done(const AppComponent& app, const Action& a, const std::string& id) {
@@ -80,6 +78,7 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static void apply_locally(AppComponent& app, const Action& a, const std::string& id) {
+        app.promote_cold(id);
         const api::SessionSummary* s = summary_of(app, id);
         switch (a.kind) {
             case Action::Kind::Archive:

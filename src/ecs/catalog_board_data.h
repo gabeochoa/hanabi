@@ -44,7 +44,8 @@ inline std::set<std::string> parked_snoozes(const AppComponent& app) {
     return out;
 }
 
-inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app) {
+inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app,
+                                                   bool wantNodes = false) {
     const std::set<std::string> snoozed = parked_snoozes(app);
     std::string asks;
     std::set<std::string> asking;
@@ -69,7 +70,26 @@ inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app) {
     for (const std::string& id : snoozed) key += id + ',';
 
     AppComponent::CatalogBoards& boards = app.boards;
-    if (boards.key == key) return boards;
+    const auto derive_nodes = [&] {
+        if (!wantNodes || boards.nodesKey == boards.key) return;
+        // Tens of thousands of archived threads still name a node, and
+        // the Nodes pane is the only screen that lists them. Every other
+        // board derivation -- one a catalog delta -- leaves them on disk.
+        boards.nodesKey = boards.key;
+        boards.coldNodeRows.clear();
+        auto rows =
+            hanabi::boards::one_row_an_id(app.sessions, app.subagentSessions);
+        app.scan_cold([&](const api::SessionSummary& row) {
+            if (row.attached_nodes.empty()) return;
+            boards.coldNodeRows.push_back(row);
+            rows.push_back(&boards.coldNodeRows.back());
+        });
+        boards.nodes = hanabi::boards::node_allocation(app.nodeRoster, rows);
+    };
+    if (boards.key == key) {
+        derive_nodes();
+        return boards;
+    }
     hanabi::prof::Scope _p("boards.derive");
     boards.key = std::move(key);
     hanabi::boards::Options& o = boards.options;
@@ -93,7 +113,10 @@ inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app) {
     boards.catchQueue = hanabi::boards::catch_up_queue(rows, o);
     boards.live = hanabi::boards::live_agents(rows, o);
     boards.spaces = hanabi::boards::space_cards(app.spaces, app.sessions, o);
-    boards.nodes = hanabi::boards::node_allocation(app.nodeRoster, rows);
+    boards.nodes.clear();
+    boards.coldNodeRows.clear();
+    boards.nodesKey.clear();
+    derive_nodes();
     return boards;
 }
 
@@ -125,7 +148,20 @@ inline bool spaces_hold_data(const AppComponent& app) {
     return !app.spaces.empty();
 }
 inline bool nodes_hold_data(AppComponent& app) {
-    return !catalog_boards(app).nodes.empty();
+    if (!app.nodeRoster.empty()) return true;
+    for (const auto* rows : {&app.sessions, &app.subagentSessions})
+        for (const auto& s : *rows)
+            if (!s.attached_nodes.empty()) return true;
+    auto& boards = app.boards;
+    if (boards.coldAttachedGeneration != app.coldSessions.generation()) {
+        boards.coldAttachedGeneration = app.coldSessions.generation();
+        boards.coldAttached = false;
+        app.scan_cold([&](const api::SessionSummary& s) {
+            boards.coldAttached =
+                boards.coldAttached || !s.attached_nodes.empty();
+        });
+    }
+    return boards.coldAttached;
 }
 
 }  // namespace ecs

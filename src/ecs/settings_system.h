@@ -2809,7 +2809,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                       std::to_string(index.truncated_docs()) +
                           " long conversation(s) are only partly searchable.",
                       "settings_search_index_truncated");
-        const std::string coverage = app.searchIndex.coverage_line(app.sessions.size());
+        const std::string coverage = app.searchIndex.coverage_line(app.catalog_size());
         if (!coverage.empty())
             help_line(ctx, parent, 889, coverage, "settings_search_index_coverage");
     }

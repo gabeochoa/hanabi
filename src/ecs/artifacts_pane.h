@@ -121,6 +121,13 @@ inline void start_walk(AppComponent& app) {
         for (const api::SessionSummary& s : *list)
             if (!s.id.empty() && !refused.count(s.id) && seen.insert(s.id).second)
                 rows.emplace_back(s.updated_at, s.id);
+    // An archived thread with a cached transcript still made artifacts.
+    // The transcripts on disk name who's worth looking up.
+    for (const auto& id : api::disk_cache::transcript_ids())
+        if (!refused.count(id) && seen.count(id) == 0)
+            if (const auto row = app.coldSessions.find(id))
+
+                rows.emplace_back(row->updated_at, id);
     st.pendingFirst = true;
     st.pending = std::async(std::launch::async, [rows = std::move(rows)]() mutable {
         std::vector<std::string> ids;

@@ -34,9 +34,26 @@ inline void drive_search_index(AppComponent& app) {
     for (const std::string& id : app.transcriptCache.order())
         if (heldIds.insert(id).second)
             if (const api::Session* s = app.transcriptCache.peek(id)) held.push_back(s);
-    app.searchIndex.drive(app.sessions, app.subagentSessions,
-                          app.sessionCatalogRevision,
-                          app.subagentCatalogRevision, open, held);
+    app.searchIndex.drive(
+        app.sessions, app.subagentSessions, app.sessionCatalogRevision,
+        app.subagentCatalogRevision, open, held, &app.coldSessions,
+        [&app](const std::string& id) { return app.find_summary(id); });
+}
+
+// The archive on disk, for a carve. A limit of zero admits every match,
+// which is what a search owes its count; an ordinary list asks only for
+// the pages the reader opened.
+inline model::ColdRows cold_rows(AppComponent& app, std::size_t limit,
+                                 std::vector<std::string> pinned = {}) {
+    model::ColdRows cold;
+    cold.generation = app.coldSessions.generation();
+    cold.limit = limit;
+    cold.pinned = std::move(pinned);
+    cold.scan =
+        [&app](const std::function<void(const api::SessionSummary&)>& fn) {
+            app.scan_cold(fn);
+        };
+    return cold;
 }
 
 inline model::SearchHooks search_hooks(AppComponent& app) {

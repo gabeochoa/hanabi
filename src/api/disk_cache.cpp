@@ -879,8 +879,12 @@ struct SessionsWriter {
     std::mutex mu;
     std::condition_variable work;
     std::condition_variable idle;
-    std::optional<std::vector<SessionSummary>> pending;
-    std::optional<std::vector<SessionSummary>> inflight;
+    struct Snapshot {
+        std::vector<SessionSummary> hot;
+        std::optional<ColdCatalog> cold;
+    };
+    std::optional<Snapshot> pending;
+    std::optional<Snapshot> inflight;
     bool started = false;
     [[nodiscard]] bool quiet() const { return !pending && !inflight; }
 };
@@ -888,6 +892,28 @@ struct SessionsWriter {
 SessionsWriter& sessions_writer() {
     static auto* w = new SessionsWriter;
     return *w;
+}
+}  // namespace
+
+namespace {
+void save_snapshot(const SessionsWriter::Snapshot& snapshot) {
+    if (!ensure_dir(cache_dir())) return;
+    write_file_streamed(sessions_file(), [&](std::ofstream& out) {
+        out << "{\"version\":1,\"sessions\":[";
+        bool first = true;
+        const auto take = [&](const SessionSummary& s) {
+            if (session_admission(s) == Admission::Refused) {
+                erase_cached_transcript(s.id);
+                return;
+            }
+            if (!first) out << ',';
+            first = false;
+            out << to_json(s).dump();
+        };
+        for (const auto& s : snapshot.hot) take(s);
+        if (snapshot.cold) snapshot.cold->scan_rows(take);
+        out << "]}";
+    });
 }
 }  // namespace
 
@@ -922,7 +948,7 @@ void sessions_writer_loop() {
         w.inflight = std::move(w.pending);
         w.pending.reset();
         lk.unlock();
-        save_sessions(*w.inflight);
+        save_snapshot(*w.inflight);
         lk.lock();
         w.inflight.reset();
         if (w.quiet()) w.idle.notify_all();
@@ -938,13 +964,20 @@ void discard_session_writes() {
 }  // namespace
 
 void save_sessions_async(std::vector<SessionSummary> sessions) {
+    save_sessions_async(std::move(sessions), ColdCatalog{});
+}
+
+void save_sessions_async(std::vector<SessionSummary> sessions,
+                         ColdCatalog cold) {
     // Admitted before it is queued, not when it is written: load_sessions
     // answers from the pending snapshot, so a refused row queued whole
-    // would be readable for as long as the writer took to reach it.
+    // would be readable for as long as the writer took to reach it. Cold
+    // rows were admitted before they were parked, and the writer checks
+    // each one again as it scans.
     sessions = admitted_catalog(std::move(sessions));
     SessionsWriter& w = sessions_writer();
     std::lock_guard<std::mutex> lk(w.mu);
-    w.pending = std::move(sessions);
+    w.pending = SessionsWriter::Snapshot{std::move(sessions), std::move(cold)};
     if (!w.started) {
         w.started = true;
         std::thread(sessions_writer_loop).detach();
@@ -1035,8 +1068,15 @@ std::optional<std::vector<SessionSummary>> load_sessions() {
     {
         SessionsWriter& w = sessions_writer();
         std::lock_guard<std::mutex> lk(w.mu);
-        if (w.pending) return *w.pending;
-        if (w.inflight) return *w.inflight;
+        const auto materialise = [](const SessionsWriter::Snapshot& snap) {
+            std::vector<SessionSummary> out = snap.hot;
+            if (snap.cold)
+                snap.cold->scan_rows(
+                    [&](const SessionSummary& s) { out.push_back(s); });
+            return out;
+        };
+        if (w.pending) return materialise(*w.pending);
+        if (w.inflight) return materialise(*w.inflight);
     }
     const std::string path = sessions_file();
     if (path.empty()) return std::nullopt;
@@ -1637,6 +1677,20 @@ std::unordered_set<std::string> transcripts_present(
     const std::vector<std::string>& ids) {
     std::vector<std::string_view> views(ids.begin(), ids.end());
     return transcripts_present(views);
+}
+
+std::unordered_set<std::string> transcript_ids() {
+    std::unordered_set<std::string> out;
+    const std::string dir = cache_dir();
+    if (dir.empty()) return out;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.rfind("tx_", 0) == 0 && name.size() >= 8 &&
+            name.substr(name.size() - 5) == ".json")
+            out.insert(name.substr(3, name.size() - 8));
+    }
+    return out;
 }
 
 void erase_search_digest(const std::string& id) {

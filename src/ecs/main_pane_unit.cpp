@@ -352,7 +352,8 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
                           contentH, ecs::model::in_archived_view,
                           "Nothing archived",
                           "Archived threads rest here, out of Home. Sending a "
-                          "message to one brings it back.");
+                          "message to one brings it back.",
+                          true);
             break;
     }
 
@@ -1456,7 +1457,7 @@ void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
     // the app reads as "loading" rather than empty. (A WARM launch paints the
     // stale disk cache instantly, so sessions is non-empty and this is
     // skipped — this only bites the first-ever launch.)
-    const bool noRows = app.sessions.empty();
+    const bool noRows = app.catalog_size() == 0;
     if (noRows && app.listState == LoadState::Loading) {
         for (int k = 0; k < 6; ++k) skeleton_card(ctx, wrap, k);
         return;

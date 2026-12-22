@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <set>
 #include <string>
 #include <vector>
@@ -106,7 +107,16 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         if (!app) return;
         const bool justOpened = app->paletteOpen && !wasOpen_;
         wasOpen_ = app->paletteOpen;
-        if (!app->paletteOpen) return;
+        if (!app->paletteOpen) {
+            // The palette's rows name the whole archive while it's open.
+            // They don't get to keep naming it after it closes.
+            if (!cache_.empty()) {
+                cache_.clear();
+                cache_.shrink_to_fit();
+                cacheKey_.clear();
+            }
+            return;
+        }
         if (justOpened) {
             focusFrames_ = 3;
             centerPending_ = true;
@@ -655,6 +665,12 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         for (const auto& s : app.sessions)
             if (!s.title.empty() && model::sidebar_visible(s, rules))
                 sessions.push_back(&s);
+        std::deque<api::SessionSummary> cold;
+        app.scan_cold([&](const api::SessionSummary& s) {
+            if (s.title.empty() || !model::sidebar_visible(s, rules)) return;
+            cold.push_back(s);
+            sessions.push_back(&cold.back());
+        });
         std::sort(sessions.begin(), sessions.end(), model::sidebar_before);
         hanabi::prof::tick("palette.candidates", sessions.size());
         for (const auto* s : sessions) {

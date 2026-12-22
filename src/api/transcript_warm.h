@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -79,8 +80,11 @@ struct WarmRecord {
 // that arrives newest first asks the predicate about the window plus one
 // row for each exclusion, not about the whole fleet.
 template <typename Excluded>
-std::vector<SessionSummary> newest_rows(const std::vector<SessionSummary>& rows,
-                                        std::size_t limit, Excluded&& excluded) {
+std::vector<SessionSummary> newest_rows(
+    const std::vector<SessionSummary>& rows, std::size_t limit,
+    Excluded&& excluded,
+    const std::function<void(
+        const std::function<void(const SessionSummary&)>&)>& coldScan = {}) {
     if (limit == 0) return {};
     const auto newer = [](const SessionSummary& a, const SessionSummary& b) {
         const std::int64_t ca = a.last_event_unix_ms.value_or(0);
@@ -89,19 +93,21 @@ std::vector<SessionSummary> newest_rows(const std::vector<SessionSummary>& rows,
     };
     std::vector<SessionSummary> top;
     top.reserve(limit + 1);
-    for (const SessionSummary& row : rows) {
-        if (top.size() == limit && !newer(row, top.back())) continue;
+    const auto consider = [&](const SessionSummary& row) {
+        if (top.size() == limit && !newer(row, top.back())) return;
         const auto twin = std::find_if(top.begin(), top.end(), [&](const auto& r) {
             return r.id == row.id;
         });
-        if (twin != top.end() && !newer(row, *twin)) continue;
-        if (excluded(row)) continue;
+        if (twin != top.end() && !newer(row, *twin)) return;
+        if (excluded(row)) return;
         if (twin != top.end()) top.erase(twin);
         std::size_t at = top.size();
         while (at > 0 && newer(row, top[at - 1])) --at;
         top.insert(top.begin() + static_cast<std::ptrdiff_t>(at), row);
         if (top.size() > limit) top.pop_back();
-    }
+    };
+    for (const SessionSummary& row : rows) consider(row);
+    if (coldScan) coldScan(consider);
     return top;
 }
 
@@ -172,7 +178,9 @@ std::vector<BackfillCandidate> backfill_candidates(
     const std::vector<SessionSummary>& roots,
     const std::vector<SessionSummary>& children, bool sweeps_children,
     std::int64_t cutoff_ms, const std::unordered_map<std::string, std::int64_t>& barren,
-    const std::unordered_set<std::string>& open, Current&& current) {
+    const std::unordered_set<std::string>& open, Current&& current,
+    const std::function<void(
+        const std::function<void(const SessionSummary&)>&)>& coldScan = {}) {
     std::vector<BackfillCandidate> out;
     const auto consider = [&](const SessionSummary& s) {
         if (open.count(s.id) != 0) return;
@@ -186,6 +194,7 @@ std::vector<BackfillCandidate> backfill_candidates(
                        s.control_modes_unreadable});
     };
     for (const auto& s : roots) consider(s);
+    if (coldScan) coldScan(consider);
     if (sweeps_children)
         for (const auto& s : children) consider(s);
     std::sort(out.begin(), out.end(), [](const BackfillCandidate& a,

@@ -7,6 +7,8 @@
 #include "system_units.h"
 
 #include "loader_system.h"
+#include <malloc/malloc.h>
+
 #include "layout_system.h"
 
 namespace ecs {
@@ -52,6 +54,14 @@ void LoaderSystem::walk_created_at(AppComponent& app) {
     if (!app.client->supports_created_at()) return;
     std::vector<std::string> batch = hanabi::created_at::next_batch(
         app.sessions, app.createdAt, app.createdAtRefused);
+    if (batch.size() < hanabi::created_at::kBatch)
+        app.scan_cold([&](const api::SessionSummary& s) {
+            if (batch.size() >= hanabi::created_at::kBatch || s.id.empty() ||
+                s.created_at > 0 || app.createdAt.count(s.id) != 0 ||
+                app.createdAtRefused.count(s.id) != 0)
+                return;
+            batch.push_back(s.id);
+        });
     if (batch.empty()) return;
     std::shared_ptr<api::Client> c = app.client;
     app.createdAtPending = true;
@@ -633,6 +643,10 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
 
     // --- Session list ---
     if (app.requestListRefresh && !app.listPending) {
+        app.coldSessions.set_path(
+            disk_cache_enabled(app) && !api::disk_cache::cache_dir().empty()
+                ? api::disk_cache::cache_dir() + "/cold_catalog.bin"
+                : std::string());
         app.requestListRefresh = false;
         app.listPending = true;
         app.lastCatalogReadBegan = steady_now();
@@ -642,7 +656,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         // shows the sidebar + Home instantly instead of a "Loading…" wall.
         // The async fetch below still runs and swaps in fresh data when it
         // arrives. Only prime once (when the in-memory list is empty).
-        if (app.sessions.empty()) {
+        if (app.catalog_size() == 0) {
             if (auto cached = disk_cache_enabled(app)
                                   ? api::disk_cache::load_sessions()
                                   : std::nullopt;
@@ -680,20 +694,28 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 // out of the archive (iss-xxxx): read against the rows
                 // this client already had, before they are replaced.
                 std::vector<std::string> woken;
-                if (!app.sessions.empty()) {
+                if (app.catalog_size() != 0) {
                     std::unordered_map<std::string, const api::SessionSummary*> before;
                     before.reserve(app.sessions.size());
                     for (const auto& s : app.sessions) before.emplace(s.id, &s);
-                    for (const auto& s : r.value)
-                        if (const auto b = before.find(s.id);
-                            b != before.end() && model::wakes_from_archive(*b->second, s))
-                            woken.push_back(s.id);
+                    for (const auto& s : r.value) {
+                        if (const auto b = before.find(s.id); b != before.end()) {
+                            if (model::wakes_from_archive(*b->second, s))
+                                woken.push_back(s.id);
+                        } else if (model::is_archived(s) &&
+                                   model::is_working_state(s.state)) {
+                            if (const auto held = app.coldSessions.find(s.id);
+                                held && model::wakes_from_archive(*held, s))
+                                woken.push_back(s.id);
+                        }
+                    }
                 }
                 app.replace_sessions(std::move(r.value));
                 // The same single writer a hand Unarchive goes through
                 // (the overlay, Settings, and the server write), and no
                 // toast: routine automatic activity is not announced.
                 for (const auto& id : woken) {
+                    app.promote_cold(id);
                     for (const auto& s : app.sessions)
                         if (s.id == id && app.archivePrior.count(id) == 0)
                             app.archivePrior[id] = s.archive_override;
@@ -724,12 +746,19 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 app.listFailureNoticed = false;
                 app.liveListSeen = true;
                 on_catalog_landed(app);
+                // The walk's pages and the catalog vector they became are
+                // free now, and the archive is in a file. Without this the
+                // allocator sits on tens of megabytes of dirty pages for
+                // the life of the process, which footprint charges as if
+                // the app still held them.
+                malloc_zone_pressure_relief(nullptr, 0);
                 // Persist the fresh list for the next launch's instant paint.
                 if (disk_cache_enabled(app))
                     api::disk_cache::save_sessions_async(
                         app.attachRefusals.empty()
                             ? app.sessions
-                            : app.catalog_without_refusals());
+                            : app.catalog_without_refusals(false),
+                        app.coldSessions);
                 // Nothing auto-opens here. The loader used to fetch the
                 // first session whenever nothing was selected, so a
                 // fresh launch drew Home under an empty strip while a
@@ -755,7 +784,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 // transient failure shouldn't blank the sidebar. Only show
                 // the error state when we have nothing to show.
                 app.listError = r.error;
-                if (app.sessions.empty())
+                if (app.catalog_size() == 0)
                     app.listState = LoadState::Error;
                 else
                     app.listState = LoadState::Loaded;  // keep stale data
@@ -766,7 +795,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 // the saved one. Once per failure streak, with the
                 // server's own words; an empty list already shows the
                 // error in place of the rows.
-                if (!app.sessions.empty() && !app.listFailureNoticed) {
+                if (app.catalog_size() != 0 && !app.listFailureNoticed) {
                     app.listFailureNoticed = true;
                     // Signed out reads as signed out, never as a status
                     // code (iss-xxxx); other failures keep their words.
@@ -818,6 +847,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
             app.overlay_attach_refusals(r.value);
             app.replace_subagent_sessions(std::move(r.value));
             app.subagentListState = LoadState::Loaded;
+            malloc_zone_pressure_relief(nullptr, 0);
             app.subagentListError.clear();
         } else {
             app.subagentListState = LoadState::Error;

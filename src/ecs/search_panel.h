@@ -275,12 +275,17 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
             for (const auto& sp : app.spaces)
                 options.spaceKeys.push_back("space:" + sp.id);
             model::SidebarBuckets buckets;
+            auto cold = cold_rows(app, 0);
             buckets.rebuild(app.sessionCatalogRevision, app.sessions, st.draft,
                             options, search_hooks(app), {}, {},
-                            &app.subagentSessions);
+                            &app.subagentSessions, &cold);
             for (const auto& section : buckets.sections())
                 for (const auto* row : section.members)
-                    if (seen.insert(row->id).second) hits.push_back(row);
+                    if (seen.insert(row->id).second)
+                        // The carve's cold rows die with the carve; the
+                        // app's hydrated cache is what outlives it.
+                        if (const auto* held = app.find_summary(row->id))
+                            hits.push_back(held);
         }
         st.hitsKey = hitsKey;
         st.hitIds.clear();
@@ -366,7 +371,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
     const std::string coverage =
         !app.searchIndexingLine.empty()
             ? app.searchIndexingLine
-            : app.searchIndex.coverage_line(app.sessions.size());
+            : app.searchIndex.coverage_line(app.catalog_size());
     if (!coverage.empty())
         div(ctx, mk(scroll.ent(), rowId++),
             ComponentConfig{}

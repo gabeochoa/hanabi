@@ -284,7 +284,7 @@ inline void render_nodes_pane(UIContext<InputAction>& ctx, Entity& parent,
         app.nodeRosterFuture =
             std::async(std::launch::async, [c] { return c->list_nodes(); });
     }
-    auto& boards = catalog_boards(app);
+    auto& boards = catalog_boards(app, true);
     Entity& wrap = pane(ctx, parent, 88, paneW, paneH, "Nodes",
                         boards.nodes.empty()
                             ? ""

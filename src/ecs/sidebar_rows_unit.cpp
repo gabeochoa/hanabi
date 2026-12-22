@@ -247,9 +247,11 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
     std::vector<const api::SessionSummary*>& members = members_;
     members.assign(collected.begin(), collected.end());
     sectionTotalBefore_ = section != nullptr ? section->totalBeforeQuery : -1;
-    const model::FolderState folderState = model::folder_state(
+    model::FolderState folderState = model::folder_state(
         members, 0, model::catalog_read(app.liveListSeen, app.listError));
-    const int total = static_cast<int>(members.size());
+    const int total =
+        section != nullptr ? section->size() : static_cast<int>(members.size());
+    folderState.total = total;
     rowsMatched_ += total;
     if (members.empty()) {
         {
@@ -281,10 +283,11 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
         return 0;
     }
     // Archived pages fifty at a time; ordinary sections are whole.
-    int limit = total;
+    int limit = static_cast<int>(members.size());
     if (cap < total) {
         const int pages = std::max(1, sectionPages_[key]);
-        limit = std::min(total, cap * pages);
+        limit =
+            std::min({total, cap * pages, static_cast<int>(members.size())});
     }
     // The carve already ordered the section. A hand-arranged prefix
     // still wins inside it, and nothing re-sorts (or holds rows
@@ -435,11 +438,11 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
         listContentY_ += kSbSectionH;
         if (collapsed) {
             listRowIndex_ += static_cast<int>(visible_->size());
-            return static_cast<int>(members.size());
+            return folderState.total;
         }
     }
 
-    const int total = static_cast<int>(members.size());
+    const int total = folderState.total;
     rowsRendered_ += win.last - win.first;
     if (win.last > win.first && !auditFirstSet_) {
         rowsFirst_ = listRowIndex_ + win.first;
@@ -681,7 +684,7 @@ void SidebarSystem::render_search_notes(UIContext<InputAction>& ctx, Entity& par
     line(parsed.ignored_line(), theme::attention_badge(), "sb_search_ignored");
     line(!app.searchIndexingLine.empty()
              ? app.searchIndexingLine
-             : app.searchIndex.coverage_line(app.sessions.size()),
+             : app.searchIndex.coverage_line(app.catalog_size()),
          theme::text_faint(), "sb_search_coverage");
     if (!buckets_.sections().empty() || !app.searchDrawnIds.empty()) {
         // The match count is a tally, so its digits take the code face.
@@ -883,6 +886,7 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
     if (!savedSectionKey_.matches(app.sessionCatalogRevision,
                                   hooks.revision, shelves)) {
         savedSections_.clear();
+        savedCold_.clear();
         std::vector<const hanabi::views::SavedView*> views;
         for (const auto& v : shelves)
             if (!v.builtIn && !v.hidden &&
@@ -891,17 +895,35 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
                 savedSections_.push_back({v.id, {}, 0});
             }
         const auto now = static_cast<std::int64_t>(std::time(nullptr));
-        if (!views.empty())
-            for (const auto& row : app.sessions) {
-                auto facts = model::search_facts(row);
-                if (hooks.enrich) hooks.enrich(row, facts);
+        if (!views.empty()) {
+            const auto take = [&](const api::SessionSummary* row) {
+                auto facts = model::search_facts(*row);
+                if (hooks.enrich) hooks.enrich(*row, facts);
                 for (std::size_t i = 0; i < views.size(); ++i) {
-                    if (!hanabi::views::keeps(*views[i], row, facts, now))
+                    if (!hanabi::views::keeps(*views[i], *row, facts, now))
                         continue;
                     if (facts.unread) ++savedSections_[i].unread;
-                    savedSections_[i].rows.push_back(&row);
+                    savedSections_[i].rows.push_back(row);
                 }
-            }
+            };
+            for (const auto& row : app.sessions) take(&row);
+            if (std::any_of(views.begin(), views.end(), [](const auto* v) {
+                    return v->scope == hanabi::views::Scope::Archived ||
+                           v->scope == hanabi::views::Scope::Spaces;
+                }))
+                app.scan_cold([&](const api::SessionSummary& row) {
+                    // Kept only where a section actually took it.
+                    const std::size_t before = savedCold_.size();
+                    savedCold_.push_back(row);
+                    std::size_t held = 0;
+                    for (const auto& a : savedSections_) held += a.rows.size();
+                    take(&savedCold_.back());
+                    std::size_t nowHeld = 0;
+                    for (const auto& a : savedSections_)
+                        nowHeld += a.rows.size();
+                    if (nowHeld == held) savedCold_.resize(before);
+                });
+        }
         for (auto& answer : savedSections_)
             std::sort(answer.rows.begin(), answer.rows.end(),
                       [](const api::SessionSummary* a,

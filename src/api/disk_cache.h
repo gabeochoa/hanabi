@@ -29,6 +29,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "cold_catalog.h"
 #include "types.h"
 
 namespace api::disk_cache {
@@ -101,6 +102,11 @@ void save_created_at(const std::unordered_map<std::string, std::int64_t>& times)
 // answers from a queued or in-flight snapshot first, wipe_all drops the queue,
 // set_namespace and the quit flush it (bounded).
 void save_sessions_async(std::vector<SessionSummary> sessions);
+// The same write with the archive still on disk: the writer scans the
+// mapped cold catalog a row at a time, so persisting a poll doesn't
+// materialise the history the app just parked.
+void save_sessions_async(std::vector<SessionSummary> sessions,
+                         ColdCatalog cold);
 bool flush_session_writes(std::chrono::milliseconds limit = std::chrono::milliseconds(3000));
 std::unordered_map<std::string, std::int64_t> load_created_at();
 
@@ -223,6 +229,11 @@ std::unordered_set<std::string> transcripts_present(
     const std::vector<std::string>& ids);
 std::unordered_set<std::string> transcripts_present(
     const std::vector<std::string_view>& ids);
+// The transcript files themselves, by the id in each name. The search
+// queue starts from what's on disk now, because scanning a six-figure
+// catalog to find the hundred conversations a digest exists for was
+// most of what a catalog delta cost.
+std::unordered_set<std::string> transcript_ids();
 void erase_search_digest(const std::string& id);
 
 // --- Introspection / maintenance (for the settings screen) --------------
