@@ -236,7 +236,7 @@ struct SearchIndexState {
         generation_ = generation;
         synced_ = true;
         refused_ = api::disk_cache::known_sensitive_ids();
-        std::vector<std::string> ids;
+        std::vector<std::string_view> ids;
         ids.reserve(sessions.size() + children.size());
         const auto consider = [&](const api::SessionSummary& s) {
             if (api::session_modes_refuse_storage(s)) refused_.insert(s.id);
@@ -252,11 +252,24 @@ struct SearchIndexState {
             preview_[s.id] = sig;
             index.put(s.id, {{hanabi::search::LineKind::Preview, s.preview, ""}});
         };
-        for (const auto& s : sessions) consider(s);
-        for (const auto& s : children) consider(s);
-
-        const auto marks = api::disk_cache::search_digest_marks();
-        const auto transcripts = api::disk_cache::transcripts_present(ids);
+        {
+            hanabi::prof::Scope _p("search_index.sync_previews");
+            for (const auto& s : sessions) consider(s);
+            for (const auto& s : children) consider(s);
+        }
+        const auto marks = [&] {
+            hanabi::prof::Scope _p("search_index.sync_marks");
+            return api::disk_cache::search_digest_marks();
+        }();
+        // The directory only changes when the corpus generation does.
+        // Scanning it -- and hashing every catalog id against it -- on
+        // every catalog delta was half of what a sync cost live.
+        if (!transcripts_ || transcripts_generation_ != generation) {
+            hanabi::prof::Scope _p("search_index.sync_transcripts");
+            transcripts_ = api::disk_cache::transcripts_present(ids);
+            transcripts_generation_ = generation;
+        }
+        const auto& transcripts = *transcripts_;
         struct Candidate {
             std::string id;
             std::int64_t at = 0;
@@ -277,8 +290,11 @@ struct SearchIndexState {
             candidates.push_back(
                 {s.id, s.updated_at, open.count(s.id) ? 0 : (child ? 2 : 1), head});
         };
-        for (const auto& s : sessions) queue_row(s, false);
-        for (const auto& s : children) queue_row(s, true);
+        {
+            hanabi::prof::Scope _p("search_index.sync_queue");
+            for (const auto& s : sessions) queue_row(s, false);
+            for (const auto& s : children) queue_row(s, true);
+        }
         std::sort(candidates.begin(), candidates.end(),
                   [](const Candidate& a, const Candidate& b) {
                       if (a.band != b.band) return a.band < b.band;
@@ -305,6 +321,8 @@ struct SearchIndexState {
     std::unordered_map<std::string, std::int64_t> loaded_;
     std::unordered_map<std::string, std::uint64_t> preview_;
     std::unordered_map<std::string, std::uint64_t> held_;
+    std::optional<std::unordered_set<std::string>> transcripts_;
+    std::uint64_t transcripts_generation_ = 0;
 };
 
 }  // namespace ecs::model

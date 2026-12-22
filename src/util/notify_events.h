@@ -36,6 +36,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace hanabi::notify {
@@ -64,7 +65,10 @@ struct Event {
     bool one_shot = false;  // "Notify me when finished", not a kind switch
 };
 
-using Snapshot = std::map<std::string, Activity>;
+// A hash map, because this holds every catalog row and the frame asks
+// it about every one of them on each catalog change. Ordered iteration
+// was never part of the bargain.
+using Snapshot = std::unordered_map<std::string, Activity>;
 
 // Which threads are somebody else's child. Membership comes from the session
 // model's own parent link, never from a title: a thread called "sub-agent" is

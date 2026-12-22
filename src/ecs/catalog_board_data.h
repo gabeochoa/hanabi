@@ -88,13 +88,12 @@ inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app) {
                 hanabi::read_cursor::unread_count(
                     s.last_seq, Settings::get().get_read_seq(s.id)) > 0)
                 o.unseen.insert(s.id);
-    boards.catchQueue =
-        hanabi::boards::catch_up_queue(app.sessions, app.subagentSessions, o);
-    boards.live =
-        hanabi::boards::live_agents(app.sessions, app.subagentSessions, o);
+    const auto rows =
+        hanabi::boards::one_row_an_id(app.sessions, app.subagentSessions);
+    boards.catchQueue = hanabi::boards::catch_up_queue(rows, o);
+    boards.live = hanabi::boards::live_agents(rows, o);
     boards.spaces = hanabi::boards::space_cards(app.spaces, app.sessions, o);
-    boards.nodes = hanabi::boards::node_allocation(app.nodeRoster, app.sessions,
-                                                    app.subagentSessions);
+    boards.nodes = hanabi::boards::node_allocation(app.nodeRoster, rows);
     return boards;
 }
 

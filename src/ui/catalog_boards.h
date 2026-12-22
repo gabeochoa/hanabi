@@ -152,11 +152,10 @@ inline bool suppressed(const Row& s, const Options& o) {
 // calls done whose newest words the reader hasn't seen, read off the same
 // unseen mark the sidebar draws -- a thread nobody ever opened has no mark,
 // so an old catalog doesn't turn the walk into an archive.
-inline std::vector<Stop> catch_up_queue(const std::vector<Row>& roots,
-                                        const std::vector<Row>& children,
+inline std::vector<Stop> catch_up_queue(const std::vector<const Row*>& rows,
                                         const Options& o) {
     std::vector<Stop> wants, finishes;
-    for (const Row* s : detail::one_row_an_id(roots, children)) {
+    for (const Row* s : rows) {
         if (suppressed(*s, o)) continue;
         if (std::string reason = catch_up_reason(*s, o); !reason.empty()) {
             wants.push_back({s, std::move(reason), 0});
@@ -264,11 +263,10 @@ struct LiveRow {
 // it wants a look, so neither is here. Hidden machinery stays out; a mute or
 // a snooze doesn't stop a run, so neither takes a running agent off a board
 // whose whole job is saying what's running.
-inline std::vector<LiveRow> live_agents(const std::vector<Row>& roots,
-                                        const std::vector<Row>& children,
+inline std::vector<LiveRow> live_agents(const std::vector<const Row*>& rows,
                                         const Options& o) {
     std::vector<LiveRow> needs, running;
-    for (const Row* s : detail::one_row_an_id(roots, children)) {
+    for (const Row* s : rows) {
         if (detail::hidden(*s, o)) continue;
         const bool asking = o.asking.count(s->id) != 0;
         const bool parked =
@@ -395,8 +393,7 @@ inline NodeSection node_section(const api::NodeInfo& n) {
 }
 
 inline std::vector<NodeRow> node_allocation(const std::vector<api::NodeInfo>& roster,
-                                            const std::vector<Row>& roots,
-                                            const std::vector<Row>& children) {
+                                            const std::vector<const Row*>& rows) {
     std::vector<NodeRow> out;
     std::unordered_map<std::string, std::size_t> at;
     for (const api::NodeInfo& n : roster) {
@@ -404,7 +401,8 @@ inline std::vector<NodeRow> node_allocation(const std::vector<api::NodeInfo>& ro
         at.emplace(n.id, out.size());
         out.push_back({n.id, &n, node_section(n), {}});
     }
-    for (const Row* s : detail::one_row_an_id(roots, children)) {
+    for (const Row* s : rows) {
+        if (s->attached_nodes.empty()) continue;
         std::unordered_set<std::string_view> held;
         for (const std::string& id : s->attached_nodes) {
             if (id.empty() || !held.insert(id).second) continue;
@@ -426,6 +424,30 @@ inline std::vector<NodeRow> node_allocation(const std::vector<api::NodeInfo>& ro
         return a.id < b.id;
     });
     return out;
+}
+
+// The two-catalog spellings, for tests and one-off callers. The app
+// gathers one row an id once and hands it to every board, because
+// hashing the whole catalog three times a catalog change was most of
+// what deriving the boards cost.
+inline std::vector<Stop> catch_up_queue(const std::vector<Row>& roots,
+                                        const std::vector<Row>& children,
+                                        const Options& o) {
+    return catch_up_queue(detail::one_row_an_id(roots, children), o);
+}
+inline std::vector<LiveRow> live_agents(const std::vector<Row>& roots,
+                                        const std::vector<Row>& children,
+                                        const Options& o) {
+    return live_agents(detail::one_row_an_id(roots, children), o);
+}
+inline std::vector<NodeRow> node_allocation(const std::vector<api::NodeInfo>& roster,
+                                            const std::vector<Row>& roots,
+                                            const std::vector<Row>& children) {
+    return node_allocation(roster, detail::one_row_an_id(roots, children));
+}
+inline std::vector<const Row*> one_row_an_id(const std::vector<Row>& roots,
+                                             const std::vector<Row>& children) {
+    return detail::one_row_an_id(roots, children);
 }
 
 // ── One conversation's sub-agents ───────────────────────────────────────────

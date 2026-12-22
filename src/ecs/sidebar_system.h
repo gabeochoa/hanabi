@@ -108,18 +108,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override;
 
   private:
-    void rebuild_parent_index(const AppComponent& app) {
-        if (!parentIndex_.update(app.sessionCatalogRevision,
-                                 app.subagentCatalogRevision, app.sessions,
-                                 app.subagentSessions)) {
-            hanabi::prof::tick("sidebar.subagent_index_hit");
-            return;
-        }
-        hanabi::prof::tick("sidebar.subagent_index_rebuild");
-    }
-
-    const api::SessionSummary* indexed_summary(std::string_view id) const {
-        return parentIndex_.find(id);
+    // The app already indexes summaries by id for every other surface.
+    // A second sorted index here rebuilt -- and re-sorted -- the whole
+    // catalog on each change to answer the same question, and only a
+    // live query in this sidebar ever asked it.
+    const api::SessionSummary* indexed_summary(const AppComponent& app,
+                                               const std::string& id) const {
+        return app.find_summary(id);
     }
 
    int render_subagent_sidebar(UIContext<InputAction>& ctx, Entity& parent,
@@ -154,7 +149,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
            return 0;
        }
 
-       rebuild_parent_index(app);
        subagentMembers_.clear();
        int active = 0;
        int completed = 0;
@@ -164,7 +158,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
        hanabi::prof::Scope collectScope("sidebar.subagent_collect");
        for (const auto& child : app.subagentSessions) {
            const auto* parentSummary =
-               q.empty() ? nullptr : indexed_summary(child.parent_id);
+               q.empty() ? nullptr : indexed_summary(app, child.parent_id);
            const std::string parentTitle =
                parentSummary == nullptr ? std::string{} : parentSummary->title;
            if (!q.empty() && !model::title_matches(child.title, q) &&
@@ -268,7 +262,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
        render_row_spacer(ctx, parent, 8721, window.above);
        for (int i = window.first; i < window.last; ++i) {
            const api::SessionSummary& child = *subagentMembers_[i];
-           const auto* parentSummary = indexed_summary(child.parent_id);
+           const auto* parentSummary = indexed_summary(app, child.parent_id);
            const std::string parentTitle =
                parentSummary == nullptr
                    ? std::string("unknown parent")
@@ -1564,7 +1558,6 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     };
     SubagentOrderKey subagentOrderKey_;
     std::vector<const api::SessionSummary*> subagentOrdered_;
-    model::SubagentParentIndex parentIndex_;
     std::vector<std::string> folderNames_;
     std::map<std::string, int> folderBases_;
     int nextFolderBase_ = 1000000;
@@ -1588,8 +1581,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // only while the Spaces list actually holds one.
     void render_smart_views(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, bool folded, float panelW) {
-        rebuild_parent_index(app);
-        const auto snoozed = parked_snoozes(app);
+         const auto snoozed = parked_snoozes(app);
         const ViewCounts counts = view_counts(app, snoozed);
         auto container = div(ctx, mk(parent, 3),
             ComponentConfig{}

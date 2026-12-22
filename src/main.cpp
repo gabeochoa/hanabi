@@ -45,6 +45,7 @@
 #include "frame_activity_collect.h"
 #include "api/mock_hooks.h"
 #include "ui/status_mark.h"
+#include <mach/mach.h>
 #include "util/gpu_mem.h"
 #include "util/launch_curve.h"
 #include "util/prewarm.h"
@@ -1083,6 +1084,53 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
     std::printf("FrameCpu: mean_ms=%.3f worst_ms=%.3f callback_cpu_ms_per_sec=%.3f\n",
                 d.frames == 0 ? 0.0 : d.frameCpuMs / static_cast<double>(d.frames),
                 d.worstFrameMs, (cpuMs - d.frameCpuMs) / elapsed);
+    // Footprint beside the CPU, because the windowed process isn't the
+    // headless one: drawables, AppKit and the post-frame catalog work all
+    // live only here, and external footprint/vmmap hang on this Mac.
+    {
+        task_vm_info_data_t vm{};
+        mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+        if (task_info(mach_task_self(), TASK_VM_INFO,
+                      reinterpret_cast<task_info_t>(&vm), &count) == KERN_SUCCESS) {
+            const auto heap = hanabi::soak::heap_in_use();
+            std::printf("Memory: phys=%llu rss_kb=%ld heap=%zu blocks=%u gpu=%llu "
+                        "internal=%llu compressed=%llu device=%llu graphics=%lld "
+                        "gpu_ledger=%zu\n",
+                        (unsigned long long)vm.phys_footprint, hanabi::soak::rss_kb(),
+                        heap.bytes, heap.count, hanabi::gpu::device_bytes(),
+                        (unsigned long long)vm.internal,
+                        (unsigned long long)vm.compressed,
+                        (unsigned long long)vm.device,
+                        (long long)vm.ledger_tag_graphics_footprint,
+                        hanabi::gpu::ledger_bytes());
+        }
+    }
+    {
+        auto q = afterhours::EntityQuery({.force_merge = true})
+                     .whereHasComponent<ecs::AppComponent>()
+                     .gen();
+        if (!q.empty()) {
+            auto& app = q[0].get().get<ecs::AppComponent>();
+            std::size_t messages = 0, message_cap = 0;
+            for (const auto& pane : app.panes)
+                if (pane.openSession) {
+                    messages += pane.openSession->messages.size();
+                    message_cap += pane.openSession->messages.capacity();
+                }
+            std::printf("Holders: sessions=%zu/%zu children=%zu/%zu summary=%zu "
+                        "search=%zu search_text=%zu docs=%zu vocab=%zu messages=%zu/%zu "
+                        "cache=%zu live=%zu known_modes=%zu list_pending=%d\n",
+                        app.sessions.size(), app.sessions.capacity(),
+                        app.subagentSessions.size(), app.subagentSessions.capacity(),
+                        sizeof(api::SessionSummary),
+                        app.searchIndex.index.accounted_bytes(),
+                        app.searchIndex.index.bytes(), app.searchIndex.index.size(),
+                        app.searchIndex.index.vocabulary(), messages, message_cap,
+                        app.transcriptCache.size(), app.liveSubs.size(),
+                        app.knownControlModes.size(), app.listPending ? 1 : 0);
+        }
+    }
+    hanabi::heapwalk::dump_sizes(0);
     std::fflush(stdout);
     afterhours::graphics::request_quit();
 }
@@ -1260,6 +1308,7 @@ static void post_frame_work() {
                 counts.hidePattern != alertRules.hidePattern ||
                 counts.asks != askSignature || counts.snoozed != snoozedNow) {
                 hanabi::prof::tick("catalog.counts_rebuild");
+                hanabi::prof::Scope _pcounts("catalog.counts");
                 counts = {};
                 counts.revision = app.sessionCatalogRevision;
                 counts.childRevision = app.subagentCatalogRevision;
@@ -1275,7 +1324,9 @@ static void post_frame_work() {
                 hiddenRules.showHidden = false;
                 const auto sensitiveIds = api::disk_cache::known_sensitive_ids();
                 std::vector<hanabi::notify::BadgeRow> badgeRows;
-                std::set<std::string> counted;
+                badgeRows.reserve(app.sessions.size() + app.subagentSessions.size());
+                std::unordered_set<std::string_view> counted;
+                counted.reserve(badgeRows.capacity());
                 const auto count_row = [&](const api::SessionSummary& s, bool childRow) {
                     if (s.id.empty() || !counted.insert(s.id).second) return;
                     const bool child = childRow || !s.parent_id.empty();
@@ -1433,6 +1484,7 @@ static void post_frame_work() {
                 notifiedAsks = askSignature;
                 notifiedSnoozed = snoozedNow;
                 hanabi::prof::tick("catalog.notify_rebuild");
+                hanabi::prof::Scope _pnotify("catalog.notify");
                 // The first look at a thread's asks is a baseline, not news:
                 // opening a thread that was already waiting must not banner
                 // the wait. From then on a pending ask makes the thread
@@ -1454,7 +1506,8 @@ static void post_frame_work() {
                             onScreen.insert(app.panes[i].openSession->summary.id);
                 std::vector<std::pair<std::string, hanabi::notify::Activity>> now;
                 hanabi::notify::FactsById facts;
-                std::set<std::string> gathered;
+                std::unordered_set<std::string_view> gathered;
+                gathered.reserve(app.sessions.size() + app.subagentSessions.size());
                 now.reserve(app.sessions.size() + app.subagentSessions.size());
                 const auto gather_row = [&](const api::SessionSummary& s, bool childRow) {
                     if (s.id.empty() || !gathered.insert(s.id).second) return;

@@ -90,10 +90,25 @@ inline std::vector<Item> make_catalog(
     ordered.reserve(sessions.size());
     for (const auto& session : sessions)
         if (indexable(session, known_sensitive)) ordered.push_back(&session);
-    std::stable_sort(ordered.begin(), ordered.end(),
-                     [](const auto* a, const auto* b) {
-                         return moved_at(*a) > moved_at(*b);
-                     });
+    // Only the newest few thousand are indexed, so only they get sorted.
+    // A live feed changes the catalog about once a second, and stable-
+    // sorting every row each time to keep 2,000 was frame work sized by
+    // the archive. The index in the pair keeps ties in catalog order,
+    // which is what the stable sort promised.
+    std::vector<std::size_t> at(ordered.size());
+    for (std::size_t i = 0; i < at.size(); ++i) at[i] = i;
+    const auto newer = [&](std::size_t a, std::size_t b) {
+        const int64_t ma = moved_at(*ordered[a]), mb = moved_at(*ordered[b]);
+        return ma != mb ? ma > mb : a < b;
+    };
+    const std::size_t keep = std::min(at.size(), kMaxCatalogItems);
+    if (keep < at.size())
+        std::nth_element(at.begin(), at.begin() + static_cast<long>(keep), at.end(), newer);
+    std::sort(at.begin(), at.begin() + static_cast<long>(keep), newer);
+    std::vector<const api::SessionSummary*> newest;
+    newest.reserve(keep);
+    for (std::size_t i = 0; i < keep; ++i) newest.push_back(ordered[at[i]]);
+    ordered = std::move(newest);
 
     std::vector<Item> result;
     result.reserve(std::min(ordered.size(), kMaxCatalogItems));

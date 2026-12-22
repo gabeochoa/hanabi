@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# The sidebar reads the app's one summary index now, so there's no
+# second index whose rebuilds this could count. What remains is the
+# shape check and the frame cost, which is what a per-frame rebuild
+# would actually break.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,7 +11,6 @@ cd "$ROOT" || exit 2
 
 EXE="${1:-$ROOT/output/hanabi.exe}"
 FRAMES="${HANABI_SUBAGENT_INDEX_FRAMES:-600}"
-MAX_REBUILDS="${HANABI_SUBAGENT_INDEX_MAX_REBUILDS:-4}"
 MAX_FRAME_MS="${HANABI_SUBAGENT_INDEX_MAX_FRAME_MS:-1.8}"
 HOME_DIR="$(mktemp -d /tmp/hanabi_subagent_index.XXXXXX)"
 LOG="$(mktemp -t hanabi_subagent_index_XXXX).log"
@@ -30,24 +33,19 @@ if ! env HOME="$HOME_DIR" HANABI_CACHE_DIR="$HOME_DIR/cache" \
     exit 2
 fi
 
-counter() { grep -E "^\[prof\] $1 " "$LOG" | awk '{print $3}' | tail -1; }
 gauge() { grep -E "^\[prof\] $1 " "$LOG" | awk '{print $NF}' | tail -1; }
 phase_ms() { grep -E "^\[prof\] $1 " "$LOG" | awk '{print $NF}' | tail -1; }
 
-HITS="$(counter sidebar.subagent_index_hit)"
-REBUILDS="$(counter sidebar.subagent_index_rebuild)"
 FRAME_MS="$(phase_ms 'FRAME \(cpu\)')"
 MATCHES="$(gauge sidebar.subagent_matches)"
 FRAMES_DONE="$(grep -E '^\[prof\] [0-9]+ frames' "$LOG" | awk '{print $2}' | tail -1)"
 
-if ! [[ "${HITS:-}" =~ ^[0-9]+$ &&
-        "${REBUILDS:-}" =~ ^[0-9]+$ &&
-        "${MATCHES:-}" =~ ^[0-9]+$ &&
+if ! [[ "${MATCHES:-}" =~ ^[0-9]+$ &&
         "${FRAMES_DONE:-}" =~ ^[0-9]+$ &&
         "${FRAME_MS:-}" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
     echo "subagent-index-gate: INCOMPLETE — malformed profiler counters" >&2
-    printf 'hits=%q rebuilds=%q matches=%q frames=%q frame_ms=%q\n' \
-        "${HITS:-}" "${REBUILDS:-}" "${MATCHES:-}" "${FRAMES_DONE:-}" \
+    printf 'matches=%q frames=%q frame_ms=%q\n' \
+        "${MATCHES:-}" "${FRAMES_DONE:-}" \
         "${FRAME_MS:-}" >&2
     exit 2
 fi
@@ -61,12 +59,6 @@ printf '%-30s %10s %10s %8s\n' metric measured ceiling verdict
 verdict=ok
 if [ "$MATCHES" -lt 400 ]; then verdict=FAIL; FAIL=1; fi
 printf '%-30s %10s %10s %8s\n' subagent_matches "$MATCHES" '>=400' "$verdict"
-verdict=ok
-if [ "$REBUILDS" -gt "$MAX_REBUILDS" ]; then verdict=FAIL; FAIL=1; fi
-printf '%-30s %10s %10s %8s\n' index_rebuilds "$REBUILDS" "$MAX_REBUILDS" "$verdict"
-verdict=ok
-if [ "$HITS" -le "$REBUILDS" ]; then verdict=FAIL; FAIL=1; fi
-printf '%-30s %10s %10s %8s\n' index_cache_hits "$HITS" ">$REBUILDS" "$verdict"
 verdict=ok
 if awk "BEGIN{exit !($FRAME_MS > $MAX_FRAME_MS)}"; then verdict=FAIL; FAIL=1; fi
 printf '%-30s %10s %10s %8s\n' frame_cpu_ms "$FRAME_MS" "$MAX_FRAME_MS" "$verdict"

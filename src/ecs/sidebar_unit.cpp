@@ -267,7 +267,6 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     // The reference's column order: brand, search, panels, Multiplexes,
     // Saved views and Filter, then the list the lit panel carves.
     const bool viewsOpen = true;
-    rebuild_parent_index(*app);
 
     // Settings swaps the LOWER HALF of the column and nothing above it.
     // This used to replace the whole sidebar, which took the way out
@@ -699,7 +698,6 @@ void SidebarSystem::render_rail_dots(UIContext<InputAction>& ctx, Entity& parent
     if (railRevision_ != app.sessionCatalogRevision ||
         railShowAuto_ != app.showAutomation) {
         railSessions_.clear();
-        rebuild_parent_index(app);
         const auto snoozed = parked_snoozes(app);
         const auto rules = visibility_rules(app);
         for (const api::SessionSummary& s : app.sessions)

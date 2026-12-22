@@ -497,6 +497,7 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
                s.tag == api::ThreadTag::Waiting ||
                s.tag == api::ThreadTag::Done;
     };
+    bool titles_moved = !update.removed.empty();
     for (const std::string& id : update.removed) {
         std::erase_if(app.sessions,
                       [&](const auto& s) { return s.id == id; });
@@ -509,10 +510,13 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
             [&](const auto& s) { return s.id == child.id; });
         if (it != app.subagentSessions.end()) *it = std::move(child);
         else {
+            // Make room before inserting: a full exact-sized vector
+            // doubles first and only then gets resized back to the cap,
+            // keeping the doubled allocation forever.
+            if (app.subagentSessions.size() >= AppComponent::kMaxSubagentSessions)
+                app.subagentSessions.resize(AppComponent::kMaxSubagentSessions - 1);
             app.subagentSessions.insert(app.subagentSessions.begin(),
                                         std::move(child));
-            if (app.subagentSessions.size() > AppComponent::kMaxSubagentSessions)
-                app.subagentSessions.resize(AppComponent::kMaxSubagentSessions);
         }
     }
     for (api::SessionSummary& root : update.roots) {
@@ -521,8 +525,12 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
         if (it == app.sessions.end()) {
             // A thread seen for the first time is not news, so it does
             // not alert either -- the same rule the banners keep.
+            titles_moved = true;
+            if (app.sessions.size() == app.sessions.capacity())
+                app.sessions.reserve(app.sessions.size() + 1024);
             app.sessions.push_back(std::move(root));
         } else {
+            titles_moved = titles_moved || it->title != root.title;
             if (alerting(root) && !alerting(*it)) alerted.push_back(root);
             if (!root.last_event_unix_ms) {
                 root.last_event_unix_ms = it->last_event_unix_ms;
@@ -532,7 +540,9 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
             *it = std::move(root);
         }
     }
-    app.note_titles(app.sessions);
+    // Hashing every id and title to learn that a delta renamed nothing
+    // ran about once a second at live scale.
+    if (titles_moved) app.note_titles(app.sessions);
     app.mark_session_catalog_changed();
     ++app.subagentCatalogRevision;
     app.liveListSeen = true;
@@ -708,7 +718,7 @@ void LoaderSystem::start_warm_pump(AppComponent& app) {
 void LoaderSystem::start_backfill(AppComponent& app) {
     const auto state = app.warmState;
     const double now = steady_now();
-    std::vector<api::SessionSummary> candidates;
+    std::vector<api::warm::BackfillCandidate> candidates;
     {
         std::lock_guard<std::mutex> lock(state->mu);
         if (state->backfill_running) return;
@@ -724,8 +734,8 @@ void LoaderSystem::start_backfill(AppComponent& app) {
                 return (it != marks.end() && it->second.head_seq >= head) ||
                        api::disk_cache::known_sensitive(id);
             });
-        std::erase_if(candidates, [](const api::SessionSummary& s) {
-            return api::session_modes_refuse_storage(s);
+        std::erase_if(candidates, [](const api::warm::BackfillCandidate& s) {
+            return api::session_modes_refuse_storage(s.admission_row());
         });
         state->coverage_ids.clear();
         state->coverage.indexed = 0;
@@ -771,7 +781,7 @@ void LoaderSystem::start_backfill(AppComponent& app) {
                 if (at >= candidates.size()) return;
                 std::this_thread::sleep_for(std::chrono::duration<double>(
                     api::warm::kPolitenessSecs));
-                const api::SessionSummary& s = candidates[at];
+                const api::warm::BackfillCandidate& s = candidates[at];
                 const std::uint64_t from =
                     api::disk_cache::search_digest_cursor(s.id);
                 if (api::disk_cache::epoch() != epoch) return;
@@ -835,7 +845,7 @@ void LoaderSystem::start_backfill(AppComponent& app) {
                     }
                     if (api::disk_cache::epoch() != epoch) return;
                     api::disk_cache::record_search_digest(
-                        s, harvest.value.text, harvest.value.cursor,
+                        s.admission_row(), harvest.value.text, harvest.value.cursor,
                         harvest.value.complete
                             ? s.last_seq
                             : static_cast<std::int64_t>(harvest.value.cursor));

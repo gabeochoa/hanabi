@@ -3020,10 +3020,20 @@ struct AppComponent : public afterhours::BaseComponent {
         bool unreadable = false;
     };
     std::map<std::string, ControlModeFact> knownControlModes;
+    // Only a refusal needs remembering. Every live row carries an empty
+    // Standard set, and storing that fact a row built a map the size of
+    // the catalog to say nothing was refused; a Standard answer's job is
+    // to erase a refusal remembered earlier, which this still does.
+    void remember_control_modes(const std::string& id, ControlModeFact fact) {
+        if (fact.unreadable || (fact.modes && !fact.modes->empty()))
+            knownControlModes[id] = std::move(fact);
+        else if (fact.modes)
+            knownControlModes.erase(id);
+    }
 
     void apply_control_modes(const std::string& id, ControlModeFact fact) {
         if (!fact.modes && !fact.unreadable) return;
-        knownControlModes[id] = fact;
+        remember_control_modes(id, fact);
         const auto write = [&](api::SessionSummary& s) {
             s.control_modes = fact.modes;
             s.control_modes_unreadable = fact.unreadable;
@@ -3062,7 +3072,7 @@ struct AppComponent : public afterhours::BaseComponent {
         for (const auto& s : rows) {
             if (s.replies_paused) attachPausedIds.insert(s.id);
             if (s.control_modes || s.control_modes_unreadable)
-                knownControlModes[s.id] = {s.control_modes, s.control_modes_unreadable};
+                remember_control_modes(s.id, {s.control_modes, s.control_modes_unreadable});
         }
     }
 
@@ -3075,7 +3085,7 @@ struct AppComponent : public afterhours::BaseComponent {
                 asks != attachAsks.end())
                 s.asking = !asks->second.empty();
             if (s.control_modes || s.control_modes_unreadable) {
-                knownControlModes[s.id] = {s.control_modes, s.control_modes_unreadable};
+                remember_control_modes(s.id, {s.control_modes, s.control_modes_unreadable});
             } else if (const auto known = knownControlModes.find(s.id);
                        known != knownControlModes.end()) {
                 s.control_modes = known->second.modes;

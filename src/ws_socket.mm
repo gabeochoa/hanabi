@@ -89,6 +89,7 @@ static void ws_pump(std::shared_ptr<ws_conn> c) {
     dispatch_group_enter(group);
     [task receiveMessageWithCompletionHandler:^(
               NSURLSessionWebSocketMessage* message, NSError* error) {
+      @autoreleasepool {
         const ws_inflight_armed busy(group);
         if (error != nil) {
             ws_finish(c.get(), std::string("receive failed: ") +
@@ -108,10 +109,12 @@ static void ws_pump(std::shared_ptr<ws_conn> c) {
         // Binary frames are ignored: this protocol is JSON text only, and
         // silently dropping one is better than guessing at an encoding.
         ws_pump(c);
+      }
     }];
 }
 
 ws_conn* ws_open_owned(const ws_config* cfg, std::shared_ptr<void> owner) {
+  @autoreleasepool {
     if (cfg == nullptr || cfg->url == nullptr) return nullptr;
 
     NSString* urlStr = [NSString stringWithUTF8String:cfg->url];
@@ -165,6 +168,7 @@ ws_conn* ws_open_owned(const ws_config* cfg, std::shared_ptr<void> owner) {
     [c->task resume];
     ws_pump(owned);
     return reinterpret_cast<ws_conn*>(c->handle);
+  }
 }
 
 ws_conn* ws_open(const ws_config* cfg) {
@@ -172,6 +176,7 @@ ws_conn* ws_open(const ws_config* cfg) {
 }
 
 bool ws_send_text(ws_conn* c, const char* text, size_t len) {
+  @autoreleasepool {
     if (c == nullptr || text == nullptr) return false;
     std::shared_ptr<ws_conn> held = ws_hold(c);
     if (!held || held->closed.load()) return false;
@@ -193,6 +198,7 @@ bool ws_send_text(ws_conn* c, const char* text, size_t len) {
                               [[error localizedDescription] UTF8String]);
           }];
     return true;
+  }
 }
 
 void ws_close(ws_conn* c) {
