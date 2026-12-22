@@ -123,6 +123,7 @@ struct FieldEntry {
     FieldIdentity identity;
     std::uint64_t identity_seq = 0;
     double requested_time = -1.0;
+    double last_seen = 0.0;
 };
 
 struct FieldCache {
@@ -336,6 +337,7 @@ inline FieldEntry* field_entry(float winW, float winH,
         return entry->tex.img_id != 0 ? entry : nullptr;
     entry->frame = frame;
     entry->frame_decided = true;
+    entry->last_seen = now;
 
     const bool headless = hanabi::ui_clock::headless_run();
     constexpr double kSizeSettleSeconds = 0.15;
@@ -660,6 +662,31 @@ inline void render_gpu_entry(FieldEntry& entry, double now, bool moving) {
 // the new one.
 inline void render_gpu_fields() {
 #if defined(AFTER_HOURS_USE_METAL)
+    // A lava palette's target is the window's backing size -- about
+    // 29 MB on a Retina laptop, one a palette, twelve allowed -- and
+    // nothing used to let one go while its entry stood. Cycling themes
+    // or turning the backdrop off kept every lamp the window had ever
+    // shown. The small texel grids stay, because remaking one costs a
+    // synchronous CPU field and holding one costs a few hundred
+    // kilobytes; a large target nobody has drawn for ten seconds goes,
+    // and its palette takes the CPU field for one frame if it comes
+    // back, exactly as a palette appearing out of nowhere does.
+    {
+        const double now = hanabi::ui_clock::now_seconds();
+        for (FieldEntry& entry : field_cache().entries) {
+            if (!entry.gpu_live || entry.last_seen <= 0.0 ||
+                now - entry.last_seen < 10.0 ||
+                static_cast<long long>(entry.w) * entry.h < 1000000)
+                continue;
+            const hanabi::AutoreleaseFrame pool;
+            hanabi::lava_gpu::destroy(entry.gpu);
+            entry.gpu_live = false;
+            entry.gpu_dirty = false;
+            entry.gpu_job.reset();
+            entry.tex = TextureType{};
+            entry.w = entry.h = 0;
+        }
+    }
     if (!((preset() == hanabi::background::Preset::Lava &&
            hanabi::lava_gpu::enabled()) ||
           (preset() == hanabi::background::Preset::Smoke &&

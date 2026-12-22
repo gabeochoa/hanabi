@@ -45,17 +45,25 @@ inline SnapshotTexture& snapshot_texture() {
     return value;
 }
 
-// The transition's pixels as a texture, uploaded once per zoom. The old one
-// goes back here rather than at the end of its transition: by the time a new
-// zoom asks, nothing is still drawing it.
+// The transition's pixels as a texture, uploaded once per zoom and
+// released when the transition ends. It used to stand until the next
+// zoom, which held a whole Retina window -- and, uploaded dynamic, two
+// slots of it plus a mip chain, about 78 MB at 3420x2148 -- for the
+// rest of the process after a single pinch. Immutable now, because a
+// snapshot never changes; the mips stay, since the portal shrinks it.
 inline TextureType* texture_for(const model::PaneZoomTransition& t) {
     if (!t.has_snapshot()) return nullptr;
     SnapshotTexture& cache = snapshot_texture();
     if (cache.generation != t.generation) {
         const hanabi::AutoreleaseFrame framePool;
         if (cache.tex.img_id != 0) afterhours::unload_texture(cache.tex);
+#if defined(AFTER_HOURS_USE_METAL)
+        cache.tex = afterhours::metal_texture_detail::load_texture_from_pixels(
+            t.rgba.data(), t.pixelW, t.pixelH);
+#else
         cache.tex = afterhours::load_texture_from_rgba(
             const_cast<std::uint8_t*>(t.rgba.data()), t.pixelW, t.pixelH);
+#endif
         cache.generation = t.generation;
     }
     return cache.tex.img_id != 0 ? &cache.tex : nullptr;
@@ -151,6 +159,14 @@ inline void render_transition(UIContext<InputAction>& ctx, Entity& uiRoot,
     if (!t.live) return;
     if (!t.running(now)) {
         t = {};
+        // Sokol defers the release past the frames that read it, so the
+        // portal's last frame doesn't have to be waited for here.
+        SnapshotTexture& cache = snapshot_texture();
+        if (cache.tex.img_id != 0) {
+            const hanabi::AutoreleaseFrame pool;
+            afterhours::unload_texture(cache.tex);
+            cache = {};
+        }
         return;
     }
     const double eased = theme::motion::house(t.progress(now));
