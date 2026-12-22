@@ -28,6 +28,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../api/catalog_packed.h"
 #include "../api/types.h"
 
 namespace hanabi::spotlight {
@@ -85,74 +86,113 @@ inline bool indexable(const api::SessionSummary& s,
            known_sensitive.count(s.id) == 0;
 }
 
-inline std::vector<Item> make_catalog(
-    const std::vector<api::SessionSummary>& sessions,
-    const std::unordered_set<std::string>& known_sensitive = {},
-    const std::function<void(
-        const std::function<void(const api::SessionSummary&)>&)>& coldScan =
-        {}) {
-    std::vector<const api::SessionSummary*> ordered;
-    ordered.reserve(sessions.size());
-    for (const auto& session : sessions)
-        if (indexable(session, known_sensitive)) ordered.push_back(&session);
-    // Only the newest few thousand are indexed, so the archive only
-    // ever offers that many candidates, trimmed as the scan goes.
-    std::deque<api::SessionSummary> cold;
-    if (coldScan) {
-        std::vector<api::SessionSummary> kept;
-        coldScan([&](const api::SessionSummary& session) {
-            if (!indexable(session, known_sensitive)) return;
-            kept.push_back(session);
+struct Candidate {
+    std::string id, title;
+    int64_t moved = 0;
+    std::size_t seq = 0;  // catalog order, for ties
+};
+
+// The archive's newest candidates, read through the packed probe.
+// Rebuilding this catalog used to unpack every archived summary -- a
+// string a text, plus the dressing a cold scan lays over it -- on
+// every catalog delta, measured at 31 ms a rebuild live and the worst
+// frame of the idle window with it. Only a row that can still make
+// the newest few thousand copies its strings, and the cutoff from
+// the last trim is what says so. The caller caches this by the cold
+// catalog's generation, because most deltas move a live root and
+// leave the archive exactly as it was.
+inline std::vector<Candidate> cold_candidates(
+    const std::unordered_set<std::string>& known_sensitive,
+    const std::function<void(const std::function<void(std::string_view)>&)>&
+        coldScan) {
+    std::size_t seq = 0;
+    {
+        // Views into the caller's set, so asking about an archived id
+        // doesn't allocate one first.
+        const std::unordered_set<std::string_view> sensitive(
+            known_sensitive.begin(), known_sensitive.end());
+        std::vector<Candidate> kept;
+        int64_t cutoff = 0;
+        bool haveCutoff = false;
+        const auto newer = [](const Candidate& a, const Candidate& b) {
+            return a.moved != b.moved ? a.moved > b.moved : a.seq < b.seq;
+        };
+        coldScan([&](std::string_view packed) {
+            const auto probe = api::catalog_packed::probe(packed);
+            const std::size_t at = seq++;
+            if (probe.id.empty() || !probe.parent_id.empty() || probe.hidden ||
+                probe.refuses_storage ||
+                sensitive.count(probe.id) != 0)
+                return;
+            const int64_t moved = probe.last_event_unix_ms > 0
+                                      ? probe.last_event_unix_ms / 1000
+                                      : probe.updated_at;
+            if (haveCutoff && moved < cutoff) return;
+            kept.push_back({std::string(probe.id), std::string(probe.title),
+                            moved, at});
             if (kept.size() > kMaxCatalogItems + 1024) {
                 std::nth_element(
                     kept.begin(),
                     kept.begin() + static_cast<long>(kMaxCatalogItems),
-                    kept.end(), [](const auto& a, const auto& b) {
-                        return moved_at(a) > moved_at(b);
-                    });
+                    kept.end(), newer);
                 kept.resize(kMaxCatalogItems);
+                cutoff = kept.back().moved;
+                for (const auto& c : kept) cutoff = std::min(cutoff, c.moved);
+                haveCutoff = true;
             }
         });
-        for (auto& row : kept) {
-            cold.push_back(std::move(row));
-            ordered.push_back(&cold.back());
-        }
+        return kept;
+    }
+}
+
+inline std::vector<Item> make_catalog(
+    const std::vector<api::SessionSummary>& sessions,
+    const std::unordered_set<std::string>& known_sensitive = {},
+    const std::vector<Candidate>& cold = {}) {
+    std::vector<Candidate> ordered;
+    ordered.reserve(sessions.size() + cold.size());
+    std::size_t seq = 0;
+    for (const auto& session : sessions) {
+        if (indexable(session, known_sensitive))
+            ordered.push_back(
+                {session.id, session.title, moved_at(session), seq});
+        ++seq;
+    }
+    for (const auto& row : cold) {
+        ordered.push_back(row);
+        ordered.back().seq += seq;  // the archive follows the hot list
     }
     // Only the newest few thousand are indexed, so only they get sorted.
     // A live feed changes the catalog about once a second, and stable-
     // sorting every row each time to keep 2,000 was frame work sized by
-    // the archive. The index in the pair keeps ties in catalog order,
-    // which is what the stable sort promised.
-    std::vector<std::size_t> at(ordered.size());
-    for (std::size_t i = 0; i < at.size(); ++i) at[i] = i;
-    const auto newer = [&](std::size_t a, std::size_t b) {
-        const int64_t ma = moved_at(*ordered[a]), mb = moved_at(*ordered[b]);
-        return ma != mb ? ma > mb : a < b;
+    // the archive. The sequence keeps ties in catalog order, which is
+    // what the stable sort promised.
+    const auto newer = [](const Candidate& a, const Candidate& b) {
+        return a.moved != b.moved ? a.moved > b.moved : a.seq < b.seq;
     };
-    const std::size_t keep = std::min(at.size(), kMaxCatalogItems);
-    if (keep < at.size())
-        std::nth_element(at.begin(), at.begin() + static_cast<long>(keep), at.end(), newer);
-    std::sort(at.begin(), at.begin() + static_cast<long>(keep), newer);
-    std::vector<const api::SessionSummary*> newest;
-    newest.reserve(keep);
-    for (std::size_t i = 0; i < keep; ++i) newest.push_back(ordered[at[i]]);
-    ordered = std::move(newest);
+    const std::size_t keep = std::min(ordered.size(), kMaxCatalogItems);
+    if (keep < ordered.size())
+        std::nth_element(ordered.begin(),
+                         ordered.begin() + static_cast<long>(keep),
+                         ordered.end(), newer);
+    std::sort(ordered.begin(), ordered.begin() + static_cast<long>(keep),
+              newer);
+    ordered.resize(keep);
 
     std::vector<Item> result;
-    result.reserve(std::min(ordered.size(), kMaxCatalogItems));
+    result.reserve(ordered.size());
     std::unordered_set<std::string> seen;
     seen.reserve(result.capacity());
-    for (const auto* session : ordered) {
-        if (result.size() == kMaxCatalogItems) break;
-        if (!seen.insert(session->id).second) continue;
+    for (const auto& session : ordered) {
+        if (!seen.insert(session.id).second) continue;
         Item item;
-        item.id = session->id;
+        item.id = session.id;
         item.title = utf8_prefix(
-            session->title.empty() ? "Untitled thread" : session->title,
+            session.title.empty() ? "Untitled thread" : session.title,
             kMaxTitleBytes);
         item.url = std::string(product_branding::kUrlScheme) + "://thread/" +
-                   path_segment(session->id);
-        item.updated_at = moved_at(*session);
+                   path_segment(session.id);
+        item.updated_at = session.moved;
         result.push_back(std::move(item));
     }
     return result;

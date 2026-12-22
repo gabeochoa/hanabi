@@ -591,8 +591,12 @@ struct System : afterhours::System<> {
                        app->workspaces.previousIndex != app->workspaces.activeIndex);
             // A board with nothing in it isn't a command that can act, so
             // the menu greys it and the palette leaves it out entirely.
-            enable(C::CatchUp, catch_up_holds_data(*app));
-            enable(C::LiveAgents, live_agents_holds_data(*app));
+            // One ask, because the board key walks the snoozes and the
+            // asks to say whether anything moved, and this runs on every
+            // frame the backdrop draws.
+            const auto& boards = catalog_boards(*app);
+            enable(C::CatchUp, !boards.catchQueue.empty());
+            enable(C::LiveAgents, !boards.live.empty());
             const auto shelves = Settings::get().saved_views().shelves();
             for (int slot = 1; slot <= 9; ++slot)
                 enable(hanabi::shortcuts::command_for_view_slot(slot),

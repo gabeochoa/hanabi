@@ -161,6 +161,30 @@ inline void frame_cpu(unsigned long long ns) {
     e.nanos += ns;
 }
 
+// A run of systems nobody can put a Scope around, because the manager
+// owns the loop and the vendor registers half of them itself. Marker
+// systems sit between the groups (main.cpp): the first one starts the
+// clock, each later one books everything since the last marker under
+// its label. That is the only reading that covers the WHOLE frame --
+// the named system scopes summed to about half of a live idle frame,
+// and the other half was autolayout, draw and a dozen small systems
+// nobody had ever timed, which is where an idle-frame argument has to
+// start.
+inline unsigned long long& segment_start() {
+    static unsigned long long t = 0;
+    return t;
+}
+inline void segment(const char* label) {
+    if (!enabled()) return;
+    const unsigned long long now = cpu_nanos();
+    if (label != nullptr && segment_start() != 0) {
+        Entry& e = table()[label];
+        ++e.calls;
+        e.nanos += now - segment_start();
+    }
+    segment_start() = now;
+}
+
 using Snapshot = std::unordered_map<std::string, Entry>;
 
 inline Snapshot snapshot() {

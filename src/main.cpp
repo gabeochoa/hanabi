@@ -736,8 +736,22 @@ static void setup_app_state() {
 
 // Register the full system pipeline into a SystemManager. Shared by the
 // windowed and headless (screenshot) paths so both render identically.
+// Books the systems since the last marker under one prof label
+// (util/prof.h segment). Costs one bool read a marker when the
+// profiler is off.
+struct ProfMarkerSystem : afterhours::System<> {
+    const char* label;
+    explicit ProfMarkerSystem(const char* l) : label(l) {}
+    [[nodiscard]] bool should_iterate() const override { return false; }
+    void once(float) override { hanabi::prof::segment(label); }
+};
+
 static void build_systems(afterhours::SystemManager& sm) {
     using namespace afterhours;
+    const auto marker = [&sm](const char* label) {
+        sm.register_update_system(std::make_unique<ProfMarkerSystem>(label));
+    };
+    marker(nullptr);
     hanabi::gfx::pre_frame_hook() = &ecs::render_backdrop_gpu_pass;
 
     // CRITICAL: populate the InputCollector each frame. add_singleton_components
@@ -768,6 +782,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     afterhours::window_manager::register_update_systems(sm);
 
     ui_imm::registerUIPreLayoutSystems(sm);
+    marker("seg.input_prelayout");
 
     sm.register_update_system(ecs::make_widget_retire_system());
 
@@ -779,12 +794,14 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(ecs::make_memory_system());
     sm.register_update_system(ecs::make_issue_system());
     sm.register_update_system(ecs::make_layout_system());
+    marker("seg.data_layout");
 
     // Ahead of every UI-creating system: a rotation lands the new palette
     // before this frame's widgets read their colours, so a flip is never half
     // a frame old.
     sm.register_update_system(ecs::make_theme_rotation_system());
     sm.register_update_system(ecs::make_command_system());
+    marker("seg.prep_theme_command");
 
     // Resolve Esc before anything reads it, so one keystroke means one thing.
     sm.register_update_system(
@@ -796,9 +813,11 @@ static void build_systems(afterhours::SystemManager& sm) {
     // Same for Up/Down, which the composer, the transcript and the lists all
     // want.
     sm.register_update_system(ecs::make_arrow_system());
+    marker("seg.prep_escape_zoom_arrow");
     sm.register_update_system(ecs::make_inbox_triage_system());
     sm.register_update_system(ecs::make_bulk_select_system());
     sm.register_update_system(ecs::make_activate_system());
+    marker("seg.prep_triage_bulk");
     // And for the focus ring: decided once, ahead of every widget, so nothing
     // renders a ring the keyboard has not earned (ui/focus_visible.h).
     sm.register_update_system(ecs::make_focus_visible_system());
@@ -810,9 +829,11 @@ static void build_systems(afterhours::SystemManager& sm) {
     // systems for the same reason: the composer built later this frame is what
     // adopts the character (ecs/focus_routing.h).
     sm.register_update_system(ecs::make_focus_routing_system());
+    marker("seg.prep_focus");
     // Pasted images / dropped files become composer attachments here, before
     // systems: MainPaneSystem reserves the composer strip from that list.
     sm.register_update_system(ecs::make_attachment_intake_system());
+    marker("seg.prep");
 
     // UI-creating systems (draw order: later on top).
     sm.register_update_system(ecs::make_sidebar_system());
@@ -841,9 +862,11 @@ static void build_systems(afterhours::SystemManager& sm) {
     // not configured.
     sm.register_update_system(ecs::make_auth_system());
     sm.register_update_system(ecs::make_tooltip_system());
+    marker("seg.ui_build");
 
     // Post-layout (autolayout, interactions).
     ui_imm::registerUIPostLayoutSystems(sm);
+    marker("seg.postlayout");
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     // After HandleClicks: what the pointer pipeline decided on a press frame,
     // for the scripts' `dump_last_press`.
@@ -859,8 +882,10 @@ static void build_systems(afterhours::SystemManager& sm) {
         ecs::make_accessibility_action_system());
     sm.register_update_system(ecs::make_keyboard_claim_system());
     sm.register_update_system(ecs::make_char_backlog_system());
+    marker("seg.post");
 
     // Render systems.
+    sm.register_render_system(std::make_unique<ProfMarkerSystem>("seg.render_start"));
     sm.register_render_system(std::make_unique<MainRenderSystem>());
     // Hanabi-side eased scrolling: runs BEFORE the UI render systems read
     // scroll_offset, gliding the offset toward the wheel's destination so
@@ -869,6 +894,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     // HANABI_SCROLL_SMOOTH=1. Safe with the transcript follow-latch (a pin to
     // the end is detected as a snap, not eased).
     ui_imm::registerUIRenderSystems(sm);
+    sm.register_render_system(std::make_unique<ProfMarkerSystem>("seg.render"));
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     sm.register_render_system(
         std::make_unique<hanabi::a11y::RegisterAccessibleNames>());
@@ -1120,7 +1146,7 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
             std::printf("Holders: sessions=%zu/%zu children=%zu/%zu summary=%zu "
                         "search=%zu search_text=%zu docs=%zu vocab=%zu messages=%zu/%zu "
                 "cache=%zu live=%zu known_modes=%zu list_pending=%d cold=%zu "
-                "cold_bytes=%zu\n",
+                "cold_bytes=%zu cold_children=%zu cold_child_bytes=%zu\n",
                         app.sessions.size(), app.sessions.capacity(),
                         app.subagentSessions.size(), app.subagentSessions.capacity(),
                         sizeof(api::SessionSummary),
@@ -1129,7 +1155,8 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
                         app.searchIndex.index.vocabulary(), messages, message_cap,
                         app.transcriptCache.size(), app.liveSubs.size(),
                 app.knownControlModes.size(), app.listPending ? 1 : 0,
-                app.coldSessions.size(), app.coldSessions.file_bytes());
+                app.coldSessions.size(), app.coldSessions.file_bytes(),
+                app.coldChildren.size(), app.coldChildren.file_bytes());
         }
     }
     {
@@ -1279,6 +1306,7 @@ static void app_frame() {
 // stall hid (docs/perf/RESIZE.md). The native calls no-op unbundled, so
 // the sweep runs the shipping code rather than a copy of it.
 static void post_frame_work() {
+    hanabi::prof::Scope _ppost("frame.post_work");
     // Reflect the current blocked count onto the menu-bar title + status row.
     // `ecs::model::in_blocked_view` is the ONE rule -- Blocked OR Failed, the
     // same predicate the sidebar's Blocked badge counts and the reference app's own
@@ -1472,6 +1500,8 @@ static void post_frame_work() {
                     std::uint64_t revision = 0;
                     std::unordered_set<std::string> sensitive;
                     std::vector<hanabi::spotlight::Item> items;
+                    std::vector<hanabi::spotlight::Candidate> cold;
+                    std::uint64_t coldGeneration = 0;
                     std::size_t sig = 0;
                 };
                 static SpotlightCatalog spotlight;
@@ -1483,14 +1513,29 @@ static void post_frame_work() {
                     if (spotlight.revision != app.sessionCatalogRevision ||
                         spotlight.sensitive != sensitive) {
                         hanabi::prof::tick("catalog.spotlight_rebuild");
+                        hanabi::prof::Scope _pspot("catalog.spotlight");
                         spotlight.revision = app.sessionCatalogRevision;
+                        // A newly latched id retracts its archived row
+                        // too, so the cached candidates can't outlive
+                        // the set they were filtered by.
+                        if (spotlight.sensitive != sensitive)
+                            spotlight.coldGeneration = 0;
                         spotlight.sensitive = std::move(sensitive);
+                        if (spotlight.coldGeneration !=
+                            app.coldSessions.generation()) {
+                            spotlight.coldGeneration =
+                                app.coldSessions.generation();
+                            spotlight.cold =
+                                hanabi::spotlight::cold_candidates(
+                                    spotlight.sensitive,
+                                    [&app](const std::function<void(
+                                               std::string_view)>& fn) {
+                                        app.coldSessions.scan_packed(fn);
+                                    });
+                        }
                         spotlight.items = hanabi::spotlight::make_catalog(
                             app.sessions, spotlight.sensitive,
-                            [&app](const std::function<void(
-                                       const api::SessionSummary&)>& fn) {
-                                app.scan_cold(fn);
-                            });
+                            spotlight.cold);
                         spotlight.sig = hanabi::spotlight::signature(spotlight.items);
                     }
                     sig = spotlight.sig;
@@ -2206,6 +2251,7 @@ static void app_frame_body() {
 }
 
 static void persist_app_state(bool onlyIfChanged = false) {
+    hanabi::prof::Scope _ppersist("frame.persist");
     static std::string lastPersisted;
     std::string signature;
     using namespace afterhours;

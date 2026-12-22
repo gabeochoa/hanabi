@@ -3,6 +3,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../../src/api/cold_catalog.h"
 #include "../../src/util/spotlight_catalog.h"
 
 static int failures = 0;
@@ -182,6 +183,42 @@ static void test_the_switch_clears_and_then_resumes() {
     CHECK(racing.step(true, 7, 5, SyncOutcome::Ready) == Action::Sync);
 }
 
+static void test_the_archive_is_probed_not_unpacked() {
+    // The cold half through the packed probe: newest first across both
+    // halves, the event clock outranking updated_at, and every
+    // exclusion the hot rows get -- a child, a hidden row, a refused
+    // set and a latched id -- still out.
+    api::ColdCatalog cold;
+    std::vector<api::SessionSummary> rows;
+    for (int i = 0; i < 4000; ++i)
+        rows.push_back(session("old-" + std::to_string(i), "old title", "", i));
+    rows[3999].last_event_unix_ms = 9000000;  // moved at 9000, not 3999
+    auto kid = session("kid", "child", "", 99999);
+    kid.parent_id = "old-1";
+    auto hidden = session("hidden", "hidden", "", 99998);
+    hidden.hidden = true;
+    auto guarded = session("guarded", "guarded", "", 99997);
+    guarded.control_modes = std::vector<std::string>{"sensitive"};
+    rows.push_back(kid);
+    rows.push_back(hidden);
+    rows.push_back(guarded);
+    rows.push_back(session("latched", "latched", "", 99996));
+    cold.replace_rows(std::move(rows));
+    const std::unordered_set<std::string> sensitive{"latched"};
+    const auto archived = sp::cold_candidates(
+        sensitive, [&](const std::function<void(std::string_view)>& fn) {
+            cold.scan_packed(fn);
+        });
+    const auto items = sp::make_catalog(
+        {session("live", "live", "", 5000)}, sensitive, archived);
+    CHECK(items.size() == sp::kMaxCatalogItems);
+    CHECK(items.front().id == "old-3999");
+    CHECK(items[1].id == "live");
+    for (const auto& item : items)
+        CHECK(item.id != "kid" && item.id != "hidden" &&
+              item.id != "guarded" && item.id != "latched");
+}
+
 int main() {
     test_recent_first_and_bounded();
     test_titles_and_dates_only();
@@ -189,6 +226,7 @@ int main() {
     test_empty_and_duplicate_ids_are_removed();
     test_a_refused_sync_stays_owed();
     test_the_switch_clears_and_then_resumes();
+    test_the_archive_is_probed_not_unpacked();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

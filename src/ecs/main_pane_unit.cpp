@@ -316,9 +316,11 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
                    layout->tabStripHeight, false, false);
     }
     switch (app->view) {
-        case SmartView::Chat:
+        case SmartView::Chat: {
+            hanabi::prof::Scope _pshell("main_pane.shell");
             render_shell(ctx, uiRoot, *app, settingsPane);
             break;
+        }
         case SmartView::Home:
             render_home(ctx, content.ent(), *app, r.width, contentH);
             break;
@@ -366,6 +368,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     // ALWAYS rendered — render_composer disables the input + shows a reason
     // when the backend can't send, rather than the pane hiding it.
     {
+        hanabi::prof::Scope _pcomposer("main_pane.composer");
         const auto& cr = layout->composer;
         model::CaretYield::ReconcileInputs yieldIn;
         yieldIn.splitView = splitView;
