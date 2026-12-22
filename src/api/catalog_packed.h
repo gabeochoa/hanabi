@@ -65,7 +65,7 @@ inline std::string pack(const SessionSummary& s) {
     for (const int v : {static_cast<int>(s.state), static_cast<int>(s.tag),
                         s.sub_agent_count, s.sub_agent_running_count,
                         s.working_descendants.value_or(0),
-                        s.parked_descendants.value_or(0)})
+                        s.parked_descendants.value_or(0), s.catalog_order})
         put_num(out, v);
     std::uint32_t flags = 0;
     const bool bits[] = {s.starred, s.muted, s.title_is_human, s.frozen,
@@ -103,12 +103,93 @@ inline std::string pack(const SessionSummary& s) {
 // A packed row's id without unpacking it: the fixed-width facts, then
 // the id as the first length-prefixed text.
 inline std::string_view packed_id(std::string_view packed) {
-    constexpr std::size_t kFixed = 7 * 8 + 6 * 4 + 4;
+    constexpr std::size_t kFixed = 7 * 8 + 7 * 4 + 4;
     if (packed.size() < kFixed + 4) return {};
     std::uint32_t n = 0;
     std::memcpy(&n, packed.data() + kFixed, 4);
     return packed.substr(kFixed + 4,
                          std::min<std::size_t>(n, packed.size() - kFixed - 4));
+}
+
+// The few facts a whole-archive scan usually came for, read straight
+// off the packed bytes. Unpacking a row allocates a string for every
+// text it carries, and a scan that wants an id, a title and a clock --
+// Spotlight rebuilding its catalog on a catalog delta, say -- paid
+// that seventy thousand times to keep two thousand rows. The views
+// point into the packed bytes, so they're good for exactly as long as
+// the caller holds them.
+struct Probe {
+    std::string_view id, title, parent_id;
+    std::int64_t updated_at = 0;
+    std::int64_t last_event_unix_ms = 0;  // 0: the row carries none
+    int catalog_order = 0;
+    std::uint32_t attached_nodes = 0;
+    bool hidden = false;
+    bool refuses_storage = false;
+};
+
+namespace detail {
+// One length-prefixed text, as a view, or skipped when `keep` is null.
+inline std::string_view text_view(std::string_view& s) {
+    if (s.size() < 4) return {};
+    std::uint32_t n = 0;
+    std::memcpy(&n, s.data(), 4);
+    s.remove_prefix(4);
+    const std::string_view out = s.substr(0, std::min<std::size_t>(n, s.size()));
+    s.remove_prefix(out.size());
+    return out;
+}
+template <typename T>
+inline T take(std::string_view& s) {
+    T v{};
+    if (s.size() >= sizeof(v)) {
+        std::memcpy(&v, s.data(), sizeof(v));
+        s.remove_prefix(sizeof(v));
+    }
+    return v;
+}
+}  // namespace detail
+
+inline Probe probe(std::string_view packed) {
+    Probe out;
+    std::string_view s = packed;
+    out.updated_at = detail::take<std::int64_t>(s);
+    (void)detail::take<std::int64_t>(s);  // last_seq
+    (void)detail::take<std::int64_t>(s);  // created_at
+    (void)detail::take<std::int64_t>(s);  // server_archived_at_ms
+    const std::int64_t event = detail::take<std::int64_t>(s);
+    (void)detail::take<std::int64_t>(s);
+    (void)detail::take<std::int64_t>(s);
+    for (int i = 0; i < 6; ++i) (void)detail::take<int>(s);
+    out.catalog_order = detail::take<int>(s);
+    const std::uint32_t flags = detail::take<std::uint32_t>(s);
+    const auto bit = [&](int i) { return (flags >> i & 1u) != 0; };
+    if (bit(12)) out.last_event_unix_ms = event;
+    out.hidden = bit(6);
+    out.id = detail::text_view(s);
+    out.title = detail::text_view(s);
+    for (int i = 0; i < 3; ++i) (void)detail::text_view(s);
+    out.parent_id = detail::text_view(s);
+    for (int i = 0; i < 7; ++i) (void)detail::text_view(s);
+    out.attached_nodes = detail::take<std::uint32_t>(s);
+    for (std::uint32_t i = 0; i < out.attached_nodes; ++i)
+        (void)detail::text_view(s);
+    const std::uint32_t modes = detail::take<std::uint32_t>(s);
+    // session_modes_refuse_storage, over the counts: an unreadable set,
+    // or a set that arrived and isn't empty.
+    out.refuses_storage = bit(5) || (bit(15) && modes > 0);
+    return out;
+}
+
+// Just the parent: a binary search over the parent index asks this
+// about a dozen rows for every sidebar row on screen, so it stops
+// where the parent ends instead of walking the rest of the record.
+inline std::string_view packed_parent(std::string_view packed) {
+    constexpr std::size_t kFixed = 7 * 8 + 7 * 4 + 4;
+    if (packed.size() < kFixed) return {};
+    std::string_view s = packed.substr(kFixed);
+    for (int i = 0; i < 5; ++i) (void)detail::text_view(s);
+    return detail::text_view(s);
 }
 
 inline SessionSummary unpack(std::string_view packed) {
@@ -127,6 +208,7 @@ inline SessionSummary unpack(std::string_view packed) {
     s.sub_agent_running_count = r.num<int>();
     const int working = r.num<int>();
     const int parked_n = r.num<int>();
+    s.catalog_order = r.num<int>();
     const std::uint32_t flags = r.num<std::uint32_t>();
     const auto bit = [&](int i) { return (flags >> i & 1u) != 0; };
     s.starred = bit(0); s.muted = bit(1); s.title_is_human = bit(2);

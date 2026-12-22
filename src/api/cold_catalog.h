@@ -12,8 +12,12 @@
 // to be findable.
 //
 // A replacement catalog is packed (catalog_packed.h) into one file in
-// catalog order, with an index of record offsets sorted by id at the
-// end, and the file is mapped read-only. Mapped clean pages aren't
+// catalog order, with indexes of record offsets sorted by id and by
+// parent at the end, and the file is mapped read-only. The parent
+// index is what a fold reads: how many archived children a row has,
+// and which ones they are when somebody opens it, without the app
+// keeping a lean string index of the whole archive in memory to
+// answer a question the file already knows. Mapped clean pages aren't
 // footprint -- the system can drop them and fault them back -- so a
 // scan costs time, not residency, and a lookup faults the page or two
 // its record sits on. Changes after the replacement (feed deltas,
@@ -76,6 +80,7 @@ class ColdCatalog {
 
     void replace(std::vector<Entry> entries) {
         overlay_.clear();
+        overlayChildDelta_.clear();
         overlayBase_ = 0;
         ++generation_;
         baseGeneration_ = generation_;
@@ -85,8 +90,10 @@ class ColdCatalog {
         admitted.reserve(entries.size());
         for (auto& e : entries) {
             e.mark.child = !e.row.parent_id.empty();
-            if (session_modes_refuse_storage(e.row))
+            if (session_modes_refuse_storage(e.row)) {
+                adjust_children(e.row.parent_id, 1);
                 overlay_[e.row.id] = std::move(e);
+            }
             else
                 admitted.push_back(std::move(e));
         }
@@ -126,10 +133,29 @@ class ColdCatalog {
                   });
         const std::uint32_t index_at = static_cast<std::uint32_t>(out.size());
         for (const std::uint32_t off : index) put<std::uint32_t>(out, off);
-        std::memcpy(out.data(), "HNC1", 4);
+        // Children by parent, catalog order kept inside a parent by the
+        // stable sort. Sorted by the entries still in hand, because a
+        // comparator probing packed bytes would parse a row a comparison.
+        std::vector<std::uint32_t> by_parent;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            if (!entries[i].row.parent_id.empty())
+                by_parent.push_back(static_cast<std::uint32_t>(i));
+        std::stable_sort(by_parent.begin(), by_parent.end(),
+                         [&](std::uint32_t a, std::uint32_t b) {
+                             return entries[a].row.parent_id <
+                                    entries[b].row.parent_id;
+                         });
+        const std::uint32_t parent_at = static_cast<std::uint32_t>(out.size());
+        for (const std::uint32_t i : by_parent)
+            put<std::uint32_t>(out, offsets[i]);
+        const std::uint32_t parent_count =
+            static_cast<std::uint32_t>(by_parent.size());
+        std::memcpy(out.data(), "HNC2", 4);
         const std::uint32_t count = static_cast<std::uint32_t>(entries.size());
         std::memcpy(out.data() + 4, &count, 4);
         std::memcpy(out.data() + 8, &index_at, 4);
+        std::memcpy(out.data() + 12, &parent_at, 4);
+        std::memcpy(out.data() + 16, &parent_count, 4);
         entries.clear();
         entries.shrink_to_fit();
         if (!write_and_map(st, path_, out)) st.bytes = std::move(out);
@@ -164,7 +190,7 @@ class ColdCatalog {
     [[nodiscard]] bool mapped() const { return base_->map != nullptr; }
 
     [[nodiscard]] std::optional<Entry> find_entry(std::string_view id) const {
-        if (const auto it = overlay_.find(std::string(id));
+        if (const auto it = overlay_.find(id);
             it != overlay_.end())
             return it->second;
         const std::uint32_t off = base_offset(id);
@@ -178,14 +204,14 @@ class ColdCatalog {
         return std::move(e->row);
     }
     [[nodiscard]] bool contains(std::string_view id) const {
-        if (const auto it = overlay_.find(std::string(id));
+        if (const auto it = overlay_.find(id);
             it != overlay_.end())
             return it->second.has_value();
         return base_offset(id) != 0;
     }
     // The fingerprint alone, for a walk asking whether a page moved.
     [[nodiscard]] std::optional<ColdMark> mark_of(std::string_view id) const {
-        if (const auto it = overlay_.find(std::string(id));
+        if (const auto it = overlay_.find(id);
             it != overlay_.end()) {
             if (!it->second) return std::nullopt;
             return it->second->mark;
@@ -197,6 +223,9 @@ class ColdCatalog {
 
     void upsert(Entry e) {
         if (e.row.id.empty()) return;
+        if (const auto before = find_entry(e.row.id))
+            adjust_children(before->row.parent_id, -1);
+        adjust_children(e.row.parent_id, 1);
         note_overlay(e.row.id);
         e.mark.child = !e.row.parent_id.empty();
         overlay_[e.row.id] = std::move(e);
@@ -208,11 +237,9 @@ class ColdCatalog {
         upsert(std::move(e));
     }
     void erase(const std::string& id) {
-        if (const auto it = overlay_.find(id); it != overlay_.end()) {
-            if (!it->second) return;
-        } else if (base_offset(id) == 0) {
-            return;
-        }
+        const auto before = find_entry(id);
+        if (!before) return;
+        adjust_children(before->row.parent_id, -1);
         note_overlay(id);
         overlay_[id] = std::nullopt;
         ++generation_;
@@ -231,7 +258,7 @@ class ColdCatalog {
                 const std::string_view id =
                     catalog_packed::packed_id(d.substr(off + kRecord, len));
                 if (overlay_.empty() ||
-                    overlay_.find(std::string(id)) == overlay_.end())
+                    overlay_.find(id) == overlay_.end())
                     fn(entry_at(d, static_cast<std::uint32_t>(off)));
                 off += kRecord + len;
             }
@@ -240,7 +267,7 @@ class ColdCatalog {
             if (e) fn(*e);
     }
     [[nodiscard]] bool in_overlay(std::string_view id) const {
-        return overlay_.count(std::string(id)) != 0;
+        return overlay_.count(id) != 0;
     }
     // The file alone, in catalog order, skipping what the overlay shadows.
     template<typename Fn>
@@ -259,7 +286,7 @@ class ColdCatalog {
                 catalog_packed::packed_id(d.substr(off + kRecord, len));
             if (keep(mark_at(d, static_cast<std::uint32_t>(off))) &&
                 (overlay_.empty() ||
-                 overlay_.find(std::string(id)) == overlay_.end()))
+                 overlay_.find(id) == overlay_.end()))
                 fn(entry_at(d, static_cast<std::uint32_t>(off)));
             off += kRecord + len;
         }
@@ -274,8 +301,73 @@ class ColdCatalog {
         scan([&](const Entry& e) { fn(e.row); });
     }
 
+    // How many archived children a parent has. The file answers by
+    // binary search and the overlay by a running adjustment, because a
+    // sidebar row asks this on every frame it draws and neither a scan
+    // nor hydrating the children belongs there.
+    [[nodiscard]] std::size_t child_count(std::string_view parent) const {
+        if (parent.empty()) return 0;
+        const auto [lo, hi] = parent_range(parent);
+        long n = static_cast<long>(hi - lo);
+        if (const auto it = overlayChildDelta_.find(parent);
+            it != overlayChildDelta_.end())
+            n += it->second;
+        return n > 0 ? static_cast<std::size_t>(n) : 0;
+    }
+    // One parent's archived children, unpacked. A fold somebody opened
+    // and a roster walking a subtree are the callers; both named the
+    // parent, so both pay for that parent alone.
+    [[nodiscard]] std::vector<SessionSummary> children_of(
+        std::string_view parent) const {
+        std::vector<SessionSummary> out;
+        if (parent.empty()) return out;
+        const std::string_view d = data();
+        const auto [lo, hi] = parent_range(parent);
+        const std::uint32_t parent_at =
+            d.size() >= kHeader ? get<std::uint32_t>(d, 12) : 0;
+        for (std::uint32_t i = lo; i < hi; ++i) {
+            const std::uint32_t off = get<std::uint32_t>(d, parent_at + i * 4u);
+            const std::string_view id = catalog_packed::packed_id(
+                d.substr(off + kRecord, packed_len(d, off)));
+            if (!overlay_.empty() && overlay_.count(id)) continue;
+            out.push_back(entry_at(d, off).row);
+        }
+        for (const auto& [id, e] : overlay_)
+            if (e && e->row.parent_id == parent) out.push_back(e->row);
+        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+            return a.catalog_order < b.catalog_order;
+        });
+        return out;
+    }
+    // Every live row as packed bytes, for a scan that wants a probe
+    // (catalog_packed::probe) rather than a summary. The visitor may
+    // unpack the bytes it's handed; it may not keep views of them,
+    // because an overlay row is packed on the spot.
+    template<typename Fn>
+    void scan_packed(Fn&& fn) const {
+        const std::string_view d = data();
+        if (d.size() >= kHeader) {
+            const std::uint32_t index_at = get<std::uint32_t>(d, 8);
+            std::size_t off = kHeader;
+            while (off + kRecord <= index_at) {
+                const std::uint32_t len = packed_len(d, off);
+                const std::string_view packed = d.substr(off + kRecord, len);
+                if (overlay_.empty() ||
+                    overlay_.find(catalog_packed::packed_id(packed)) ==
+                        overlay_.end())
+                    fn(packed);
+                off += kRecord + len;
+            }
+        }
+        for (const auto& [id, e] : overlay_)
+            if (e) {
+                const std::string packed = catalog_packed::pack(e->row);
+                fn(std::string_view(packed));
+            }
+    }
+
    private:
-    static constexpr std::size_t kHeader = 16;
+    static constexpr std::size_t kHeader = 24;
     static constexpr std::size_t kRecord = 32;
 
     // The mapped file is shared and immutable, so a copy of the catalog
@@ -297,7 +389,52 @@ class ColdCatalog {
     std::size_t overlayBase_ = 0;  // base rows the overlay shadows
     std::uint64_t generation_ = 1;
     std::uint64_t baseGeneration_ = 0;
-    std::unordered_map<std::string, std::optional<Entry>> overlay_;
+    // Transparent, because every scan asks the overlay about each
+    // packed id and an id string a row is the allocation the packed
+    // scan exists to avoid.
+    struct TextHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view s) const {
+            return std::hash<std::string_view>{}(s);
+        }
+    };
+    std::unordered_map<std::string, std::optional<Entry>, TextHash,
+                       std::equal_to<>>
+        overlay_;
+    // What the overlay did to each parent's child count since the file
+    // was written. Small by construction: one entry a parent a delta
+    // actually touched, and the next whole catalog empties it.
+    std::unordered_map<std::string, int, TextHash, std::equal_to<>>
+        overlayChildDelta_;
+
+    void adjust_children(const std::string& parent, int by) {
+        if (!parent.empty()) overlayChildDelta_[parent] += by;
+    }
+    // The parent index's run for one parent, as index positions.
+    [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> parent_range(
+        std::string_view parent) const {
+        const std::string_view d = data();
+        if (d.size() < kHeader) return {0, 0};
+        const std::uint32_t parent_at = get<std::uint32_t>(d, 12);
+        const std::uint32_t count = get<std::uint32_t>(d, 16);
+        const auto at = [&](std::uint32_t i) {
+            const std::uint32_t off = get<std::uint32_t>(d, parent_at + i * 4u);
+            return catalog_packed::packed_parent(
+                d.substr(off + kRecord, packed_len(d, off)));
+        };
+        std::uint32_t lo = 0, hi = count;
+        while (lo < hi) {
+            const std::uint32_t mid = lo + (hi - lo) / 2;
+            if (at(mid) < parent) lo = mid + 1; else hi = mid;
+        }
+        const std::uint32_t first = lo;
+        hi = count;
+        while (lo < hi) {
+            const std::uint32_t mid = lo + (hi - lo) / 2;
+            if (parent < at(mid)) hi = mid; else lo = mid + 1;
+        }
+        return {first, lo};
+    }
 
     void note_overlay(const std::string& id) {
         if (overlay_.count(id) == 0 && base_offset(id) != 0) ++overlayBase_;

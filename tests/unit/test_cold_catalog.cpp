@@ -75,6 +75,63 @@ int main() {
     });
     CHECK(seen == 2000 && !saw11);
 
+    // Children by parent, answered by the file's parent index with the
+    // overlay riding on top: a count a sidebar row can ask every frame,
+    // and one parent's rows when somebody opens the fold.
+    {
+        api::ColdCatalog kids;
+        const auto kid = [](const char* id, const char* parent, int order) {
+            api::SessionSummary r = row(id, id);
+            r.parent_id = parent;
+            r.catalog_order = order;
+            return r;
+        };
+        kids.replace_rows({kid("a1", "p1", 0), kid("b1", "p2", 1),
+                           kid("a2", "p1", 2), row("root", "root"),
+                           kid("a3", "p1", 4)});
+        CHECK(kids.child_count("p1") == 3);
+        CHECK(kids.child_count("p2") == 1);
+        CHECK(kids.child_count("nobody") == 0);
+        CHECK(kids.child_count("") == 0);
+        const auto a = kids.children_of("p1");
+        CHECK(a.size() == 3 && a[0].id == "a1" && a[1].id == "a2" &&
+              a[2].id == "a3");
+        // A delta moves a child, removes one and delivers a new one at
+        // the head. Counts and rows follow without a rewrite.
+        kids.upsert(kid("a2", "p2", 2));
+        kids.erase("a3");
+        kids.upsert(kid("a0", "p1", -1));
+        CHECK(kids.child_count("p1") == 2);
+        CHECK(kids.child_count("p2") == 2);
+        const auto moved = kids.children_of("p1");
+        CHECK(moved.size() == 2 && moved[0].id == "a0" &&
+              moved[1].id == "a1");
+        // The packed probe reads the same facts an unpack would, and a
+        // refused set is still a refusal through it.
+        api::SessionSummary guarded = kid("g", "p1", 9);
+        guarded.title = "a guarded title";
+        guarded.hidden = true;
+        guarded.last_event_unix_ms = 123456;
+        guarded.attached_nodes = {"one", "two"};
+        guarded.control_modes = std::vector<std::string>{"sensitive"};
+        std::size_t probes = 0;
+        bool saw = false;
+        kids.upsert(guarded);  // overlay, in memory, as refused rows are
+        kids.scan_packed([&](std::string_view packed) {
+            ++probes;
+            const auto probe = api::catalog_packed::probe(packed);
+            if (probe.id == "g") {
+                saw = true;
+                CHECK(probe.title == "a guarded title");
+                CHECK(probe.parent_id == "p1" && probe.catalog_order == 9);
+                CHECK(probe.hidden && probe.refuses_storage);
+                CHECK(probe.last_event_unix_ms == 123456);
+                CHECK(probe.attached_nodes == 2);
+            }
+        });
+        CHECK(saw && probes == kids.size());
+    }
+
     // The next whole catalog rewrites the file and forgets the overlay.
     cold.replace_rows({row("only", "only")});
     CHECK(cold.size() == 1 && cold.find("only") && !cold.find("id-new"));

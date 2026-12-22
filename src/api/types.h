@@ -770,6 +770,14 @@ struct SessionSummary {
     std::optional<bool> archive_override;
     int sub_agent_count = 0;
     int sub_agent_running_count = 0;
+    // Where this row stood in the catalog that delivered it. Only the
+    // child catalog means anything by it: archived children live in a
+    // mapped file and live ones in a vector, and a fold or the sub-agent
+    // list has to put the two halves back in the order they arrived in
+    // rather than showing every live child before every archived one.
+    // A child a delta delivers first takes a negative number, because a
+    // new child joins the head of the list.
+    int catalog_order = 0;
     std::optional<int> working_descendants;
     std::optional<int> parked_descendants;
     // Optional user-defined folder this thread is filed under ("" = none).
