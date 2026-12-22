@@ -234,3 +234,84 @@ pause. Nothing in that list is the archive any more. The allocator
 also returns transient pages after a catalog lands and after each
 journal read, so a long backfill doesn't size footprint by the largest
 thread it happened to read.
+
+## The children, and the frame beside them
+
+Children took the same split the roots took, and the surfaces turned
+out to be the whole job. About ten thousand of the twenty thousand the
+cap admits are archived and quiet, so they live in their own mapped
+file now, while work that's running, attention, a parked question, a
+brake, a refusal, a refused set, and a child with no parent stay hot.
+
+What each reader got instead:
+
+- A fold's count comes from a parent index in the file, binary
+  searched, with the overlay keeping a running adjustment for the
+  parents a delta touched. Opening the fold hydrates that parent
+  alone and merges both halves in catalog order, which every child
+  now carries on the row.
+- A roster walks through archived children to live work below them, so
+  it collects its own subtree through the parent index and nothing
+  more of the archive. The archived rows die with the derivation,
+  because the roster never lists one.
+- The sub-agent list is the one screen that lists every child, so it's
+  the one that hydrates the archived half, once a revision, and lets
+  it go when the mode closes. Search reads archived children only
+  when somebody asked for children, the palette only while that list
+  is open (an open tab comes back by name), the Nodes pane and the
+  Artifacts walk probe or look up what they named, and the backfill
+  still sweeps them when children are turned on.
+- A mutation promotes its row in both catalogs and writes both copies.
+  The second half of that is new: brakes, pins, mutes and archive
+  overrides used to reach the root copy of a child and leave the child
+  copy stale.
+- The cap drops the oldest child whichever half holds it. Dropping the
+  hot vector's tail unconditionally would have kept old archive and
+  thrown away live work, since the hot half is mostly the young half.
+
+Catch Up, Live Agents, the badge and the notifications needed nothing.
+An archived row was already silent in every one of them, which is
+exactly why paying for ten thousand of them a delta was waste. One
+edge does move, the same one cold roots moved: a child that unarchives
+and blocks in the same delta reads as a first sighting to the
+notification snapshot, so it doesn't banner.
+
+The idle frame got its own reading with markers between the system
+groups, because the named system scopes summed to about half of it and
+the rest was autolayout, draw, and systems nobody had timed. The
+markers stay. UI build is about 2.4 ms, the vendor's render 1.7,
+postlayout 0.6, and everything before the sidebar a few tenths. The
+find was after the frame, though. Spotlight rebuilt its catalog on
+every root delta by unpacking all 73,000 archived summaries, dressing
+included, to keep two thousand: 31 ms a rebuild, and the worst frame
+of the idle window with it. The archive is read through a packed probe
+now -- an id, a title, a clock and the exclusions, straight off the
+bytes -- and the candidates are cached by the cold catalog's
+generation, because most deltas move a live root and leave the archive
+as it was. A newly latched sensitive id invalidates that cache, or a
+retraction wouldn't reach the archive. Cold scans also stopped
+allocating an id string a row to ask the overlay about it.
+
+Measured live on the same layout as before, 60 seconds of warmup and
+20 measured, three runs a side on a laptop whose load moved around
+under both:
+
+| | before | after |
+| --- | ---: | ---: |
+| phys footprint | 553-576 MB | 549-564 MB |
+| live heap | 118-119 MB, 0.46-0.47M blocks | 113-117 MB, 0.38-0.39M blocks |
+| internal | 145-154 MB | 127-142 MB |
+| children | 20,000 hot | 9,855 hot, 10,145 cold in 3.5 MB |
+| worst frame in the window | 73-81 ms | 38-48 ms |
+| post-frame work | 0.79 ms/frame | 0.13-0.32 ms/frame |
+| Spotlight a rebuild | 31 ms | about 2 ms |
+
+The footprint reading deserves the honest version: the graphics
+ledger is still about 314 MB of it and it doesn't sit still, so the
+phys ranges overlap while the heap, the block count and the internal
+pages all move the same way. The mean frame didn't move outside the
+noise either -- smoke still redraws the whole immediate-mode UI at 15
+fps, and that redraw is the frame. What changed is the tail. A catalog
+delta no longer spends 31 ms in Spotlight plus a boards, counts and
+notifications walk over ten thousand archived children, so the frame
+a delta lands in stopped being two or three frames late.
