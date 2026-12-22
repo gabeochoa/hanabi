@@ -163,3 +163,74 @@ root and 20,000 children as live summaries, the client holds the catalog
 packed beside it, and a Retina window's drawables and driver ledger sit
 under both. Cold archived records are past the 20,000-row revisit line
 this file set by a wide margin, and they're the next real cut.
+
+## Cold records, finally
+
+The archive is almost the whole catalog, which the first live reading
+didn't say plainly enough: 76,459 of 77,382 roots were archived, and
+the client held all 127,000 rows packed in a hash map beside the app's
+live summaries, its id index, the sidebar carve and the notification
+snapshot. Archiving a thread moved it between sections. It freed
+nothing.
+
+Archived roots now live in a packed file the process maps read-only
+(`src/api/cold_catalog.h`), with an id index at the end and a small
+in-memory overlay for everything a delta changes after the last whole
+catalog. The journal client holds its whole catalog the same way,
+fingerprints included, because its copy exists to answer for rows
+beyond a head walk rather than to draw them. Mapped clean pages aren't
+footprint, so a scan costs time rather than residency.
+
+The app keeps an archived row hot only where something reads it every
+frame: a pin, attention Home still shows, a parked question, a brake,
+an attach refusal, or a row storage refuses. That last one matters
+most. A title is content, and this is a file, so refused rows ride in
+memory whoever hands them over. Everything else hydrates where the
+reader asks for it. Archived gets its open pages and a true header
+count, a search gets its matches and the total it searched, the
+palette and mentions scan titles while they're open, the Archived
+digest and the Nodes pane hydrate while they're on screen, and one
+named thread comes back through `find_summary`. A gesture promotes its
+row first, which is what keeps archive, pin, mute, rename and bulk
+writes on the single writers they already had.
+
+Measured live on the same layout as the 762 MB reading -- 1710x1074,
+four visible panes, smoke moving, search backfill running, 60 seconds
+of warmup and 20 measured:
+
+| | before | after |
+| --- | ---: | ---: |
+| phys footprint | 762 MB | 566 MB |
+| live heap | 268 MB, 1.55M blocks | 119 MB, 0.46M blocks |
+| internal | 354 MB | 143 MB |
+| hot roots | 77,380 | 3,673, with 73,723 cold in 23 MB |
+
+The reference read 599 MB on this layout, so Hanabi is under it now,
+though not by enough to stop caring. What remains is mostly not the
+catalog. The graphics ledger is 314 MB of the 566, with 156 MB
+device-allocated for a Retina window's three drawables, the font
+atlas and fixed Sokol buffers that hold 262,144 vertices and 65,536
+commands for a frame that used 52,637 and 1,734. Those sizes are the
+vendor's, and docs/perf/RAM.md already measured most of the ledger as
+a driver floor any process that draws once pays. In the heap, the two
+largest allocations are those same Sokol buffers at 22 and 11 MB,
+then 20,000 child summaries and the search index. Children are the
+next real cut if one is needed: 10,442 of them are archived, but their
+surfaces are more entangled than the roots' were, since folds, rosters
+that traverse through archived children and the sub-agent list all
+read them differently.
+
+Idle CPU needed separating before it meant anything. The main thread's
+catalog work per delta fell from about 63 ms to about 8 -- search sync
+24.5 to 1.7 ms, boards 15.8 to 6.2, notifications 15.7 to 3.7, counts
+6.8 to 1.7 -- because a digest landing no longer rescans every preview
+and the search queue starts from the hundred files on disk instead of
+asking six figures of rows whether one exists. The process still
+reads about a quarter of a core in this state, and that number is now
+honest work: smoke holds the whole immediate-mode UI at 15 fps with
+frames around 8 ms, three GPU field passes for three palettes ride
+along, and two backfill workers read journals behind their politeness
+pause. Nothing in that list is the archive any more. The allocator
+also returns transient pages after a catalog lands and after each
+journal read, so a long backfill doesn't size footprint by the largest
+thread it happened to read.
