@@ -492,16 +492,14 @@ struct TabFlowSystem : afterhours::System<AppComponent> {
                 model::move_pane(*groupStrip, app, 1);
         }
         app.groupCountGrown = app.groupCount;
-        // Restore persisted tabs once the session list has answered, either
-        // way. A refusal is an answer: the reader's window still opens, with
-        // the refusal in the panes that tried to attach.
-        const bool waitingForSubagents =
-            app.subagentSidebarOpen &&
-            app.subagentListState != LoadState::Loaded &&
-            app.subagentListState != LoadState::Error;
-        if (!app.restoreDone &&
-            ((app.listState == LoadState::Loaded && !waitingForSubagents) ||
-             app.listState == LoadState::Error)) {
+        // The saved window is the first frame, not a reward for a catalog
+        // that answered. Tab flow runs ahead of the loader and every UI
+        // system, so materialising here puts the panes, their Multiplex
+        // cells and their loading states into the frame the reader first
+        // sees. A refusal was already covered by waiting for either
+        // answer; a whole walk that simply takes a minute was not, because
+        // it never becomes an error. The child catalog gets no vote either.
+        if (!app.restoreDone) {
             app.restoreDone = true;
             auto* strip = find_singleton<TabStripComponent>();
             // The document was loaded, imported or migrated at launch, and

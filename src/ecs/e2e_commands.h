@@ -5734,6 +5734,30 @@ struct HandleRowFacesCommands : afterhours::System<afterhours::testing::PendingE
     }
 };
 
+// mock_release_list: a catalog held by HANABI_MOCK_LIST_HOLD answers.
+// expect_list_pending: that worker really is still out, so a script can't
+// earn its pass from a catalog that quietly landed during the settle.
+struct HandleMockReleaseListCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        if (cmd.is("mock_release_list")) {
+            api::MockClient::release_list();
+            cmd.consume();
+            return;
+        }
+        if (!cmd.is("expect_list_pending")) return;
+        ecs::AppComponent* app = app_component();
+        if (app != nullptr && app->listPending &&
+            app->listState == ecs::LoadState::Loading)
+            cmd.consume();
+        else
+            cmd.fail("expect_list_pending: the catalog isn't still loading");
+    }
+};
+
 // mock_release_archive: archive writes held by HANABI_MOCK_ARCHIVE_HOLD go.
 struct HandleMockReleaseArchiveCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
@@ -7277,6 +7301,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectRowOrderCommand>());
     sm.register_update_system(std::make_unique<HandleRefreshWebPinsCommand>());
     sm.register_update_system(std::make_unique<HandleMockWebArchiveCommand>());
+    sm.register_update_system(std::make_unique<HandleMockReleaseListCommand>());
     sm.register_update_system(std::make_unique<HandleMockReleaseArchiveCommand>());
     sm.register_update_system(std::make_unique<HandleFacesMovingCommand>());
     sm.register_update_system(std::make_unique<HandleQueueCommands>());

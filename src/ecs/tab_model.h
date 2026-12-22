@@ -362,8 +362,8 @@ inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
         if (tab.group >= 0 && tab.group < static_cast<int>(panes.size()))
             how.tabs = panes[static_cast<std::size_t>(tab.group)].tabs;
     }
-    // Before the catalog has had its say the tree still holds the restored
-    // focus. An open that lands in those frames joins it quietly rather than
+    // Before the first frame has materialised it, the tree still holds the
+    // restored focus. An open that lands there joins it quietly rather than
     // deciding where the reader was.
     if (app.layoutDocumentPending) {
         if (!layout_place_of(app.layoutDocument, id).found) {

@@ -483,9 +483,9 @@ struct AppComponent : public afterhours::BaseComponent {
     // groups, other windows, kinds from a newer build -- and drawing panes in
     // a row does not flatten any of it away.
     model::LayoutDocument layoutDocument = model::empty_layout_document();
-    // Loaded but not drawn yet: the catalog has not had its say, so the empty
-    // strip must not be read back into the tree as though the reader closed
-    // everything.
+    // Loaded but not drawn yet, which lasts only until tab flow's first
+    // frame: until then the empty strip must not be read back into the
+    // tree as though the reader closed everything.
     bool layoutDocumentPending = false;
     // The reader closed the last tab themselves. Only that empty document
     // may replace tabs on disk (layout_json.h); an empty one the app
@@ -751,12 +751,11 @@ struct AppComponent : public afterhours::BaseComponent {
     mutable std::uint64_t summaryIndexSessionRevision_ = 0;
     mutable std::uint64_t summaryIndexChildRevision_ = 0;
 
-    // Tab set to restore once the session list has loaded (from Settings).
+    // Legacy tab fields, cleared when tab flow materialises the document
+    // on its first frame. No catalog state gates that restore.
     std::vector<std::string> restoreTabIds;
     std::string restoreTabLayout;
-    // What each pane was showing at quit. Serviced by the same restore pass as
-    // the tabs, and for the same reason: a thread has to be in the session
-    // list before a pane can be told to open it.
+    // What each pane was showing at quit, for the legacy record above.
     int restoreFocusedPane = 0;
     std::vector<std::string> restorePinnedIds;
     std::string restoreActiveId;

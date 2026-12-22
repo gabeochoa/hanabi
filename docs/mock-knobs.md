@@ -103,6 +103,7 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_MOCK_ARCHIVE_HOLD` | `src/api/mock_client.h:197` | 1 |  |
 | `HANABI_MOCK_COMPACT_HOLD_MS` | `src/api/mock_client.h:3082` | 1 |  |
 | `HANABI_MOCK_COMPACT_SEND_HOLD` | `src/api/mock_client.h:2941` | 1 |  |
+| `HANABI_MOCK_LIST_HOLD` | `src/api/mock_client.h:498` | 1 | 1: the catalog worker waits for `mock_release_list`, so a script can inspect a window whose list hasn't answered at all |
 | `HANABI_MOCK_LIVE` | `src/api/mock_client.h:753` | 3 |  |
 | `HANABI_MOCK_NOW` | `src/api/mock_client.h:86` | 11 |  |
 | `HANABI_MOCK_OPEN_DELAY_MS` | `src/api/mock_faults.h:21` | 0 | every transcript read (a full open or a since-delta) sleeps this long first: a round trip's worth of latency for the perf probes |

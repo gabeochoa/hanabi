@@ -249,6 +249,10 @@ void LoaderSystem::prune_settled_stream(AppComponent& app, Pane& pane,
 }
 
 void LoaderSystem::service_pane(AppComponent& app, Pane& pane) {
+    // Panes now exist behind the sign-in sheet. Their opens stay queued
+    // until there's a credential to make them with, rather than failing
+    // once without one and needing the reader to retry every pane.
+    if (app.showAuth) return;
     pane.reap_superseded_loads();
     // --- Transcript ---
     if (!pane.requestOpenId.empty() && !pane.transcriptPending) {
@@ -651,10 +655,9 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 app.overlay_attach_refusals(sessions);
                 app.replace_sessions(std::move(sessions));
                 app.listState = LoadState::Loaded;  // show stale now
-                // sessions is provably non-empty here (loaded from a
-                // !cached->empty() cache), so no re-check needed.
-                if (app.pane().selectedId.empty())
-                    app.pane().requestOpenId = app.sessions.front().id;
+                // Nothing auto-opens from the stale list either. Restore
+                // already queued every pane the reader left; an empty
+                // layout means Home, not the catalog's first row.
             } else {
                 app.listState = LoadState::Loading;
             }

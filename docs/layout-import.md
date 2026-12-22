@@ -85,8 +85,9 @@ layout and says so in a toast and on stderr.
 - **Conversations Hanabi can't attach.** Their tabs still open in the right
   places, with the stored title when the file has one. The pane shows why the
   backend wouldn't attach the conversation; closing the tab stays your move.
-  A catalog refusal doesn't hold the window hostage either — the layout opens
-  once the list answers either way.
+  The catalog doesn't hold the window hostage either: the saved panes are
+  the first frame, whether the list is slow, broken, or still counting
+  children, and each conversation attaches beside that work.
 
 ## The source is never written
 

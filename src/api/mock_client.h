@@ -469,8 +469,36 @@ class MockClient : public Client {
         s.last_run_complete_unix_ms = seeded.clocks.run_complete_ms;
     }
 
+    static std::mutex& list_hold_mu() {
+        static std::mutex m;
+        return m;
+    }
+    static std::condition_variable& list_hold_cv() {
+        static std::condition_variable cv;
+        return cv;
+    }
+    static bool& list_released() {
+        static bool b = false;
+        return b;
+    }
+    static void release_list() {
+        {
+            std::lock_guard<std::mutex> lk(list_hold_mu());
+            list_released() = true;
+        }
+        list_hold_cv().notify_all();
+    }
+
     Result<std::vector<SessionSummary>> list_sessions() override {
         const int poll = list_polls().fetch_add(1) + 1;
+        // HANABI_MOCK_LIST_HOLD=1: the catalog doesn't answer until the
+        // script says `mock_release_list`. A slow whole walk isn't a
+        // failure with a longer fuse -- it never reaches LoadState::Error,
+        // so only a held worker can show what the window does meanwhile.
+        if (const char* h = std::getenv("HANABI_MOCK_LIST_HOLD"); h != nullptr && *h == '1') {
+            std::unique_lock<std::mutex> hl(list_hold_mu());
+            list_hold_cv().wait(hl, [] { return list_released(); });
+        }
         // HANABI_MOCK_LIST_FAIL_FROM=<n>: the n-th list call and every one
         // after it is refused, the way a credential the server stopped
         // accepting is -- the list a fixture already has stays on screen.

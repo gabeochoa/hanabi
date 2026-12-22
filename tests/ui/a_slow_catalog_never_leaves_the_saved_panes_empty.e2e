@@ -1,0 +1,18 @@
+# The saved Multiplex is on screen while the catalog worker is still out.
+# Restore used to wait for the list to answer either way, which covered a
+# refusal and missed the ordinary bad case: a whole walk that takes a
+# minute never becomes an error, so the layout held every panel and the
+# window showed none of them. The latch keeps that minute honest -- no
+# sleep, and no chance the list landed during the settle.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","subagent_sidebar_open":true}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/import.settings.json HANABI_MOCK_LIST_HOLD=1
+
+expect_list_pending
+expect_layout "row(tabs(group(row(tabs(t1,t2),tabs(t6))),t5),tabs(t4,not-attachable))" 1
+expect_groups "hanabi:group/g1,t5|t4,not-attachable" 1 "hanabi:group/g1,not-attachable,t2,t6"
+expect_text "Mock multiplex"
+expect_text "Imported but refused"
+mock_release_list
+wait_frames 60
+expect_groups "hanabi:group/g1,t5|t4,not-attachable" 1 "hanabi:group/g1,not-attachable,t2,t6"
