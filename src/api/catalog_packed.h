@@ -100,6 +100,17 @@ inline std::string pack(const SessionSummary& s) {
     return out;
 }
 
+// A packed row's id without unpacking it: the fixed-width facts, then
+// the id as the first length-prefixed text.
+inline std::string_view packed_id(std::string_view packed) {
+    constexpr std::size_t kFixed = 7 * 8 + 6 * 4 + 4;
+    if (packed.size() < kFixed + 4) return {};
+    std::uint32_t n = 0;
+    std::memcpy(&n, packed.data() + kFixed, 4);
+    return packed.substr(kFixed + 4,
+                         std::min<std::size_t>(n, packed.size() - kFixed - 4));
+}
+
 inline SessionSummary unpack(std::string_view packed) {
     detail::Reader r{packed};
     SessionSummary s;
