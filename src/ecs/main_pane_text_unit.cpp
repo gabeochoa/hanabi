@@ -147,7 +147,7 @@ void MainPaneSystem::render_spaced_lines(
                     sp.object = r.object;
                     part.push_back(std::move(sp));
                 }
-                cfg.with_styled_label(part);
+                cfg.with_styled_label(std::move(part));
             }
             div(ctx, mk(host, static_cast<afterhours::EntityID>(i)), cfg);
             continue;
@@ -2560,7 +2560,6 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
             auto cfg = spacedSeg
                     ? spaced_host_cfg(segH, "asst_line")
                     : hanabi::ui::built_config(ComponentConfig{}
-                    .with_label(ip.visible)
                     .with_styled_label(ip.spans)
                     .with_size(ComponentSize{pixels(block_text_w(block, textW)), pixels(segH)})
                     .with_line_height(pixels(line_pitch()))

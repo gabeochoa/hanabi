@@ -56,6 +56,7 @@
 #include <string>
 #include <vector>
 
+#include "../util/small_vector.h"
 #include "caret_geometry.h"
 
 namespace hanabi::ui::field_caret {
@@ -70,8 +71,8 @@ inline std::string name_of(Entity& e) {
                : std::string();
 }
 
-inline std::vector<Entity*> children_of(Entity& e) {
-    std::vector<Entity*> out;
+inline hanabi::SmallVector<Entity*, 8> children_of(Entity& e) {
+    hanabi::SmallVector<Entity*, 8> out;
     if (!e.has<afterhours::ui::UIComponent>()) return out;
     for (const auto child : e.get<afterhours::ui::UIComponent>().children) {
         auto opt = afterhours::ui::UICollectionHolder::getEntityForID(child);

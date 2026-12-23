@@ -400,9 +400,10 @@ class PaneStateStore {
     };
 
     void promote(std::unordered_map<std::string, Entry>::iterator it) {
-        order_.erase(it->second.pos);
-        order_.push_front(it->first);
-        it->second.pos = order_.begin();
+        // Splice, don't erase and reinsert: every touch of a pane used to
+        // free and reallocate its list node and copy its key.
+        if (it->second.pos != order_.begin())
+            order_.splice(order_.begin(), order_, it->second.pos);
     }
 
     // Drop the oldest entry that is not holding an unsent draft. Walking back

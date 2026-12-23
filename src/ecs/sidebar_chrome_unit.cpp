@@ -53,7 +53,7 @@ void SidebarSystem::render_section_title(UIContext<InputAction>& ctx, Entity& ro
                          theme::type::EMPHASIS);
 }
 
-void SidebarSystem::draw_sidebar_glyph(const std::string& name, RectangleType rect,
+void SidebarSystem::draw_sidebar_glyph(std::string_view name, RectangleType rect,
                                theme::Color c, theme::Color bg, float px) {
     const float cx = rect.x + rect.width * 0.5f;
     const float cy = rect.y + rect.height * 0.5f;
@@ -589,7 +589,7 @@ void SidebarSystem::render_footer(UIContext<InputAction>& ctx, Entity& parent,
         const bool hovered = ctx.was_hot(ep.first.get().id) || ctx.is_hot(ep.first.get().id) ||
                              hanabi::test_hooks::force_hover(std::string("footer:") + btns[k].name);
         const theme::Color chip = theme::row_hover_wash();
-        const std::string icon = btns[k].icon;
+        const char* icon = btns[k].icon;
         auto hit = button(ctx, ep,
             ComponentConfig{}
                 
@@ -1076,14 +1076,14 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
         app.open_view_menu(v.id, ctx.mouse.pos.x, ctx.mouse.pos.y);
 
     const theme::Color ink = active ? theme::text_primary() : theme::text_secondary();
-    const std::string glyph = panel_glyph(v.id);
+    const char* glyph = panel_glyph(v.id);
     // The shelf faces, reconnected: draw_shelf_face had no caller after
     // the panel rows were rebuilt, whatever the gaps file records.
     // Home and Pinned blink calmly; Archived and Settings keep their
     // marks, because no face says those.
     hanabi::faces::Face face{};
     const bool wears_face = hanabi::status_mark::faces_on() &&
-                            hanabi::faces::shelf_face(glyph.c_str(), &face);
+                            hanabi::faces::shelf_face(glyph, &face);
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
             

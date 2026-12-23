@@ -296,7 +296,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
         return;
     }
 
-    app->bulkVisibleOrderShown = std::move(app->bulkVisibleOrder);
+    app->bulkVisibleOrderShown.swap(app->bulkVisibleOrder);  // both keep capacity
     app->bulkVisibleOrder.clear();
     columnTop_ = measure_column(*app, false);
     if (app->bulk.selecting) render_bulk_bar(ctx, panel.ent(), *app, r.width);

@@ -1178,7 +1178,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                 at = r.off + len;
             }
             if (at < text.size()) spans.push_back({text.substr(at), theme::syntax_plain()});
-            cfg.with_styled_label(spans);
+            cfg.with_styled_label(std::move(spans));
         }
         div(ctx, mk(row.ent(), 3), cfg);
     }

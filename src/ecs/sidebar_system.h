@@ -1041,10 +1041,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // reference names system glyphs, and slots, sizes and tints are the
     // exact targets here while outlines are the closest honest drawing.
     // `bg` is the ground behind the glyph, which a crescent needs.
-    static void draw_sidebar_glyph(const std::string& name, RectangleType rect,
+    static void draw_sidebar_glyph(std::string_view name, RectangleType rect,
                                    theme::Color c, theme::Color bg, float px = 14.0f);
 
-    static std::string panel_glyph(const std::string& id) {
+    static const char* panel_glyph(const std::string& id) {
         if (id == "home") return "home";
         if (id == "settings") return "gear";
         if (id == "blocked") return "hand";

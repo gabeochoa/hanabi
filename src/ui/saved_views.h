@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 
+#include "../util/small_vector.h"
 #include "../api/types.h"
 #include "../ecs/surface_tabs.h"
 #include "../ecs/thread_model.h"
@@ -553,8 +554,8 @@ class Store {
 
     // The panels not on screen, in registry order: what the "N hidden"
     // line counts and what its Manage menu can bring back.
-    [[nodiscard]] std::vector<const SavedView*> hidden_panels() const {
-        std::vector<const SavedView*> out;
+    [[nodiscard]] hanabi::SmallVector<const SavedView*, 12> hidden_panels() const {
+        hanabi::SmallVector<const SavedView*, 12> out;
         for (const auto& def : built_ins())
             if (find(def.id) == nullptr) out.push_back(&def);
         return out;
