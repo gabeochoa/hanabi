@@ -896,6 +896,28 @@ class TranscriptLedger {
         counters_.reindexed += rows_.size();
     }
 
+    // The tail's classification again. Liveness only decides whether the
+    // block that reaches the end folds (work_stretch.h folds()), so a
+    // stream starting or ending used to re-classify a 57,000-row thread
+    // to move its last block. Walk back over the few boundary rows a send
+    // appends, then over the routine block itself, and redo that suffix
+    // in order.
+    template <class Classify>
+    void reclassify_tail(Classify&& classify) {
+        const auto routine = [](RowGeom::Kind k) {
+            return k == RowGeom::Stretch || k == RowGeom::ToolBlock ||
+                   k == RowGeom::ToolPile || k == RowGeom::Thinking ||
+                   k == RowGeom::Delivery || k == RowGeom::RunOutcome;
+        };
+        std::size_t i = rows_.size();
+        for (int skipped = 0; i > 0 && skipped < 8 && !routine(rows_[i - 1].kind);
+             ++skipped)
+            --i;
+        while (i > 0 && routine(rows_[i - 1].kind)) --i;
+        for (std::size_t r = i; r < rows_.size(); ++r) rows_[r].hiddenAfter = 0;
+        for (std::size_t r = i; r < rows_.size(); ++r) classify_row(r, classify);
+    }
+
     // The row's id changed (an optimistic local id replaced by the server's
     // on reconcile): drop the old key, insert the new. O(1), by the key the
     // row remembers -- never a scan of the map.
@@ -1074,10 +1096,12 @@ class TranscriptLedger {
         if (f.show_reasoning != facts_.show_reasoning ||
             f.show_date_dividers != facts_.show_date_dividers ||
             f.compress_runs != facts_.compress_runs ||
-            f.stretch_epoch != facts_.stretch_epoch ||
-            (f.compress_runs && f.streaming != facts_.streaming)) {
+            f.stretch_epoch != facts_.stretch_epoch) {
             facts_ = f;  // classify reads the new facts through the caller
             reclassify_all(classify);
+        } else if (f.compress_runs && f.streaming != facts_.streaming) {
+            facts_ = f;
+            reclassify_tail(classify);
         }
         if (f.unread_first != facts_.unread_first) {
             if (facts_.unread_first >= 0 &&

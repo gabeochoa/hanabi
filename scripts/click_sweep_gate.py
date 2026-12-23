@@ -171,6 +171,10 @@ def fixture_env(scene, home):
         "HANABI_PASTEBOARD_NAME": f"hanabi-click-sweep-{scene}-{os.getpid()}",
         "HANABI_E2E_HEADLESS_ONLY": "1",
         "HANABI_CLICK_SWEEP": "1",
+        # The scripts scroll the filter menu downward the same way the
+        # ui tests do; without this the wheel goes the other way and
+        # the menu's lower rows never arrive.
+        "HANABI_INVERT_SCROLL": "1",
         "HANABI_PROF": "1",
         "HANABI_WIN_W": "1709", "HANABI_WIN_H": "1050",
         "TZ": "UTC", "HANABI_MOCK_NOW": "1781524800",

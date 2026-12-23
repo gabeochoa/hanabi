@@ -52,7 +52,7 @@ if [ "${1:-}" = "--selftest" ]; then
     export HANABI_LEDGER_EAGER=1
     TURNS=(75 750)
 fi
-declare -A VIS MEAS BUILT PROBES ROWS REIDX RECAL UNFILLED
+# Indexed by turn count; macOS bash 3.2 has no declare -A.
 overall=0
 gauge() { grep -oE "\[prof\] $1 +[0-9]+" "$2" | awk '{print $3}' | head -1; }
 for turns in "${TURNS[@]}"; do
