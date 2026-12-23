@@ -352,7 +352,7 @@ inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
     how.preview = !keep;
     how.pinned = pinned;
     if (const LayoutWindow* window = app.layoutDocument.live_window()) {
-        const std::vector<LayoutPane> panes = layout_panes(*window);
+        const auto panes = layout_panes(*window);
         if (tab.group >= 0 && tab.group < static_cast<int>(panes.size()))
             how.tabs = panes[static_cast<std::size_t>(tab.group)].tabs;
     }
@@ -644,7 +644,7 @@ inline void sync_layout_from_ui(const TabStripComponent& strip, AppComponent& ap
     for (const auto& [id, tab] : drawn)
         wanted[static_cast<std::size_t>(std::clamp(tab->group, 0, groupCount - 1))].push_back(id);
 
-    std::vector<LayoutPane> panes = layout_panes(*window);
+    auto panes = layout_panes(*window);
     const bool sameShape = panes.size() == wanted.size() &&
                            [&] {
                                for (std::size_t i = 0; i < panes.size(); ++i)
@@ -719,7 +719,7 @@ inline void materialize_layout(TabStripComponent& strip, AppComponent& app, bool
     normalize_document(doc);
     const LayoutWindow* window = doc.live_window();
     if (window == nullptr) return;
-    const std::vector<LayoutPane> panes = layout_panes(*window);
+    const auto panes = layout_panes(*window);
 
     std::map<std::string, afterhours::EntityID> held;
     for (const auto id : strip.tabOrder) {
@@ -863,7 +863,7 @@ inline void repair_groups(TabStripComponent& strip, AppComponent& app) {
     if (app.layoutDocumentPending) return;
     const LayoutWindow* window = app.layoutDocument.live_window();
     if (window == nullptr) return;
-    const std::vector<LayoutPane> panes = layout_panes(*window);
+    const auto panes = layout_panes(*window);
     const std::vector<std::string> leaves =
         shell_pane_order(app.layoutDocument, *window, effective_pane_zoom(app));
     bool same = static_cast<int>(panes.size()) == app.groupCount &&
@@ -910,7 +910,7 @@ inline bool split_tab(TabStripComponent& strip, AppComponent& app, afterhours::E
     if (index == from || index == from + 1) {
         done = layout_split(app.layoutDocument, id, direction_for(axis, index > from));
     } else {
-        const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+        const auto panes = layout_panes(*app.layoutDocument.live_window());
         const int target = std::clamp(index > from ? index - 1 : index, 0,
                                       static_cast<int>(panes.size()) - 1);
         done = layout_split_beside(app.layoutDocument, id,
@@ -928,7 +928,7 @@ inline bool split_tab_beside(TabStripComponent& strip, AppComponent& app, afterh
                              int pane, bool before) {
     sync_layout_from_ui(strip, app);
     const std::string id = tab_id_of(tab);
-    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    const auto panes = layout_panes(*app.layoutDocument.live_window());
     if (id.empty() || pane < 0 || pane >= static_cast<int>(panes.size())) return false;
     if (!layout_split_beside(app.layoutDocument, id, panes[static_cast<std::size_t>(pane)].tabs,
                              before ? LayoutDirection::Left : LayoutDirection::Right))
@@ -939,7 +939,7 @@ inline bool split_tab_beside(TabStripComponent& strip, AppComponent& app, afterh
 
 inline bool split_focused(TabStripComponent& strip, AppComponent& app, SplitAxis axis) {
     sync_layout_from_ui(strip, app);
-    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    const auto panes = layout_panes(*app.layoutDocument.live_window());
     const std::size_t at = static_cast<std::size_t>(std::clamp(app.focusedPane, 0,
                                                                static_cast<int>(panes.size()) - 1));
     if (panes[at].selected.empty() ||
@@ -951,7 +951,7 @@ inline bool split_focused(TabStripComponent& strip, AppComponent& app, SplitAxis
 
 inline bool move_pane(TabStripComponent& strip, AppComponent& app, int delta) {
     sync_layout_from_ui(strip, app);
-    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    const auto panes = layout_panes(*app.layoutDocument.live_window());
     if (app.focusedPane < 0 || app.focusedPane >= static_cast<int>(panes.size())) return false;
     // The keyboard stays in the pane that moved, which is the pane the reader
     // was typing into before they moved it.
@@ -980,7 +980,7 @@ inline bool open_in_split(TabStripComponent& strip, AppComponent& app, const std
         // focused pane, which is what a drag onto the pane does. Returning
         // here left every split of an open thread a silent no-op.
         sync_layout_from_ui(strip, app);
-        const std::vector<LayoutPane> panes =
+        const auto panes =
             layout_panes(*app.layoutDocument.live_window());
         const std::size_t at = static_cast<std::size_t>(std::clamp(
             app.focusedPane, 0, static_cast<int>(panes.size()) - 1));
@@ -998,7 +998,7 @@ inline bool open_in_split(TabStripComponent& strip, AppComponent& app, const std
         return false;
     }
     sync_layout_from_ui(strip, app);
-    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    const auto panes = layout_panes(*app.layoutDocument.live_window());
     const std::size_t at = static_cast<std::size_t>(std::clamp(app.focusedPane, 0,
                                                                static_cast<int>(panes.size()) - 1));
     if (!layout_open_in_split(app.layoutDocument, id, panes[at].tabs, LayoutDirection::Right,
@@ -1012,7 +1012,7 @@ inline void move_tab_to_group(TabStripComponent& strip, AppComponent& app, after
                               int group) {
     sync_layout_from_ui(strip, app);
     const std::string id = tab_id_of(tab);
-    const std::vector<LayoutPane> panes = layout_panes(*app.layoutDocument.live_window());
+    const auto panes = layout_panes(*app.layoutDocument.live_window());
     if (id.empty() || group < 0 || group > static_cast<int>(panes.size())) return;
     // One past the end is a pane of its own, which is what the flat model made
     // of it.

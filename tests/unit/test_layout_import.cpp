@@ -257,7 +257,7 @@ static void test_every_kind_keeps_its_place() {
     const auto panes = M::layout_panes(window);
     CHECK(panes.size() == 2);
     if (panes.empty()) return;
-    const std::vector<std::string>& tabs = panes[0].tabIds;
+    const auto& tabs = panes[0].tabIds;
     const auto has = [&](const std::string& id) {
         return std::find(tabs.begin(), tabs.end(), id) != tabs.end();
     };

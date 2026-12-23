@@ -587,7 +587,7 @@ struct LegacyLayout {
     // The flat record could focus a pane other than the one holding its active
     // tab, and it said so explicitly. That pane is where the keyboard was.
     if (legacy.splitOpen) {
-        const std::vector<LayoutPane> panes = layout_panes(*doc.live_window());
+        const auto panes = layout_panes(*doc.live_window());
         if (legacy.focusedPane >= 0 && legacy.focusedPane < static_cast<int>(panes.size()))
             layout_focus_pane(doc, panes[static_cast<std::size_t>(legacy.focusedPane)].tabs);
     }

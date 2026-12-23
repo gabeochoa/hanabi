@@ -159,6 +159,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
     }
     if (app.restoreDone) {
         std::vector<std::string> openIds;
+        openIds.reserve(strip.tabOrder.size());
         for (auto id : strip.tabOrder) {
             auto o = EntityHelper::getEntityForID(id);
             if (o.valid() && o->has<Tab>() && !model::is_surface_tab(o->get<Tab>().sessionId))

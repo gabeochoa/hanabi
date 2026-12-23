@@ -183,7 +183,7 @@ inline void insert_tab(LayoutDocument& doc, LayoutNode& tabs, LayoutNode node,
 }
 
 inline LayoutNode* focused_leaf(LayoutWindow& window) {
-    const std::vector<const LayoutNode*> leaves = layout_leaves(window.root);
+    const auto leaves = layout_leaves(window.root);
     if (leaves.empty()) return nullptr;
     return layout_find(window.root, leaves[layout_focused_pane(window)]->id);
 }
@@ -412,7 +412,7 @@ inline void focus_after_loss(LayoutDocument& doc, LayoutWindow& window, std::siz
     if (layout_find(live->root, live->info.focused) != nullptr && !live->info.focused.empty() &&
         intendedTabs.empty())
         return;
-    const std::vector<const LayoutNode*> leaves = layout_leaves(live->root);
+    const auto leaves = layout_leaves(live->root);
     if (leaves.empty()) return;
     const LayoutNode* leaf = nullptr;
     for (const LayoutNode* candidate : leaves)
@@ -440,7 +440,7 @@ inline bool layout_close(LayoutDocument& doc, std::string_view tabId, const std:
         const bool wasFocused =
             std::find(focusPath.begin(), focusPath.end(), found.node->id) != focusPath.end();
         std::size_t oldPane = 0;
-        const std::vector<const LayoutNode*> leaves = layout_leaves(window->root);
+        const auto leaves = layout_leaves(window->root);
         for (std::size_t i = 0; i < leaves.size(); ++i)
             if (leaves[i]->id == tabsId) oldPane = i;
         ClosedOrigin origin = origin_of(next, found, how);
@@ -714,7 +714,7 @@ inline bool layout_move_pane(LayoutDocument& doc, std::string_view tabsId, int d
         const Found found = find_node(next, tabsId);
         if (found.node == nullptr || found.node->kind != LayoutNode::Kind::Tabs) return false;
         LayoutWindow* window = found.window;
-        const std::vector<const LayoutNode*> leaves = layout_leaves(window->root);
+        const auto leaves = layout_leaves(window->root);
         std::size_t at = leaves.size();
         for (std::size_t i = 0; i < leaves.size(); ++i)
             if (leaves[i]->id == tabsId) at = i;
@@ -797,7 +797,7 @@ inline bool layout_adopt_leaf_shares(LayoutDocument& doc, const std::vector<doub
     return layout_apply(doc, [&](LayoutDocument& next) {
         LayoutWindow* window = layout_detail::window_or_live(next, windowId);
         if (window == nullptr) return false;
-        const std::vector<const LayoutNode*> leaves = layout_leaves(window->root);
+        const auto leaves = layout_leaves(window->root);
         if (shares.size() != leaves.size() || leaves.size() < 2) return false;
         std::map<std::string, double> byId;
         for (std::size_t i = 0; i < leaves.size(); ++i) {

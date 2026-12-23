@@ -91,12 +91,23 @@ struct WorkspaceSwitcher {
     // already assigned keeps its workspace (duplicates keep both copies).
     void syncChats(const std::vector<std::string>& openIds) {
         for (auto& w : workspaces) {
-            std::vector<std::string> kept;
-            for (const auto& id : w.sessionIds)
-                if (std::find(openIds.begin(), openIds.end(), id) != openIds.end() &&
-                    std::find(kept.begin(), kept.end(), id) == kept.end())
-                    kept.push_back(id);
-            w.sessionIds = std::move(kept);
+            // In place: this reconciles every frame, and rebuilding each
+            // workspace's list charged the frame its growth series.
+            std::size_t kept = 0;
+            for (std::size_t i = 0; i < w.sessionIds.size(); ++i) {
+                const std::string& id = w.sessionIds[i];
+                if (std::find(openIds.begin(), openIds.end(), id) ==
+                        openIds.end() ||
+                    std::find(w.sessionIds.begin(),
+                              w.sessionIds.begin() +
+                                  static_cast<std::ptrdiff_t>(kept),
+                              id) != w.sessionIds.begin() +
+                                         static_cast<std::ptrdiff_t>(kept))
+                    continue;
+                if (kept != i) w.sessionIds[kept] = std::move(w.sessionIds[i]);
+                ++kept;
+            }
+            w.sessionIds.resize(kept);
         }
         if (workspaces.empty()) workspaces.push_back(Workspace{"Workspace", {}});
         activeIndex = std::clamp(activeIndex, 0, count() - 1);

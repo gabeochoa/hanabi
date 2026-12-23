@@ -226,7 +226,7 @@ static void test_dividers_and_shares() {
     // Panes in a row is all this client draws, so its divider numbers have to
     // come back into the tree without flattening the column.
     CHECK(M::layout_adopt_leaf_shares(doc, {0.2, 0.2, 0.6}));
-    const std::vector<double> shares = M::layout_leaf_shares(doc.live_window()->root);
+    const auto shares = M::layout_leaf_shares(doc.live_window()->root);
     CHECK(near(shares[0], 0.2) && near(shares[1], 0.2) && near(shares[2], 0.6));
     CHECK(doc.live_window()->root.children.front().axis == M::LayoutAxis::Column);
     // One divider moves its two neighbours and nothing else.

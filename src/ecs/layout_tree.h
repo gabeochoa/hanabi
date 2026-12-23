@@ -58,6 +58,7 @@
 #include <vector>
 
 #include "../../vendor/nlohmann/json.hpp"
+#include "../util/small_vector.h"
 #include "surface_tabs.h"
 
 namespace ecs::model {
@@ -337,7 +338,9 @@ inline void layout_collect(const LayoutNode& node, LayoutNode::Kind kind,
 // The strips a window shows, in reading order. A group is a tab in a strip,
 // so the strips inside it are not panes of this window -- they are panes of
 // the mini window the group draws when it is selected.
-inline void layout_collect_leaves(const LayoutNode& node, std::vector<const LayoutNode*>& out) {
+using LayoutLeaves = hanabi::SmallVector<const LayoutNode*, 8>;
+
+inline void layout_collect_leaves(const LayoutNode& node, LayoutLeaves& out) {
     if (node.kind == LayoutNode::Kind::Tabs) {
         out.push_back(&node);
         return;
@@ -346,8 +349,8 @@ inline void layout_collect_leaves(const LayoutNode& node, std::vector<const Layo
         for (const LayoutNode& child : node.children) layout_collect_leaves(child, out);
 }
 
-[[nodiscard]] inline std::vector<const LayoutNode*> layout_leaves(const LayoutNode& root) {
-    std::vector<const LayoutNode*> out;
+[[nodiscard]] inline LayoutLeaves layout_leaves(const LayoutNode& root) {
+    LayoutLeaves out;
     layout_collect_leaves(root, out);
     if (out.empty() && root.kind != LayoutNode::Kind::Split) out.push_back(&root);
     return out;
@@ -449,31 +452,35 @@ inline bool layout_path_into(const LayoutNode& node, std::string_view id,
 // a divider drag both speak. A column inside a row contributes its strips'
 // shares of the row, so the numbers stay meaningful before the renderer can
 // stack anything.
-inline void layout_shares_into(const LayoutNode& node, double share,
-                               std::map<std::string, double>& out) {
+using LayoutShares = hanabi::SmallVector<double, 8>;
+
+inline void layout_shares_in_order(const LayoutNode& node, double share,
+                                   LayoutShares& out) {
     if (node.kind == LayoutNode::Kind::Tabs) {
-        out[node.id] = share;
+        out.push_back(share);
         return;
     }
     if (node.kind != LayoutNode::Kind::Split) return;
     for (std::size_t i = 0; i < node.children.size(); ++i) {
         const double part = i < node.sizes.size() ? node.sizes[i] : 0.0;
-        layout_shares_into(node.children[i], share * part, out);
+        layout_shares_in_order(node.children[i], share * part, out);
     }
 }
 
-[[nodiscard]] inline std::vector<double> layout_leaf_shares(const LayoutNode& root) {
-    std::map<std::string, double> byId;
-    layout_shares_into(root, 1.0, byId);
-    std::vector<double> out;
-    for (const LayoutNode* leaf : layout_leaves(root)) {
-        const auto it = byId.find(leaf->id);
-        out.push_back(it == byId.end() ? 0.0 : it->second);
-    }
+[[nodiscard]] inline LayoutShares layout_leaf_shares(const LayoutNode& root) {
+    // The leaves' own order, so no map keyed by id has to reunite them.
+    LayoutShares out;
+    layout_shares_in_order(root, 1.0, out);
+    if (out.empty() && root.kind != LayoutNode::Kind::Split)
+        out.push_back(0.0);
     double total = 0.0;
     for (double share : out) total += share;
-    if (!(total > 0.0) || !std::isfinite(total))
-        return std::vector<double>(out.size(), out.empty() ? 0.0 : 1.0 / out.size());
+    if (!(total > 0.0) || !std::isfinite(total)) {
+        LayoutShares even;
+        for (std::size_t i = 0; i < out.size(); ++i)
+            even.push_back(1.0 / static_cast<double>(out.size()));
+        return even;
+    }
     for (double& share : out) share /= total;
     return out;
 }
@@ -483,16 +490,18 @@ inline void layout_shares_into(const LayoutNode& node, double share,
 // anyone asks, and nothing writes back into it.
 struct LayoutPane {
     std::string tabs;
-    std::vector<std::string> tabIds;
-    std::vector<std::string> nodeIds;
+    hanabi::SmallVector<std::string, 8> tabIds;
+    hanabi::SmallVector<std::string, 8> nodeIds;
     std::string selected;
     double share = 1.0;
 };
 
-[[nodiscard]] inline std::vector<LayoutPane> layout_panes(const LayoutWindow& window) {
-    const std::vector<const LayoutNode*> leaves = layout_leaves(window.root);
-    const std::vector<double> shares = layout_leaf_shares(window.root);
-    std::vector<LayoutPane> out;
+using LayoutPanes = hanabi::SmallVector<LayoutPane, 4>;
+
+[[nodiscard]] inline LayoutPanes layout_panes(const LayoutWindow& window) {
+    const LayoutLeaves leaves = layout_leaves(window.root);
+    const LayoutShares shares = layout_leaf_shares(window.root);
+    LayoutPanes out;
     for (std::size_t i = 0; i < leaves.size(); ++i) {
         LayoutPane pane;
         pane.tabs = leaves[i]->id;
@@ -511,7 +520,7 @@ struct LayoutPane {
 // Which visible pane holds the focused node. A panel inside a group focuses
 // the pane whose strip holds the group, which is the pane the reader is in.
 [[nodiscard]] inline std::size_t layout_focused_pane(const LayoutWindow& window) {
-    const std::vector<LayoutPane> panes = layout_panes(window);
+    const LayoutPanes panes = layout_panes(window);
     const std::vector<std::string> path = layout_path(window.root, window.info.focused);
     for (std::size_t i = 0; i < panes.size(); ++i)
         if (std::find(path.begin(), path.end(), panes[i].tabs) != path.end()) return i;

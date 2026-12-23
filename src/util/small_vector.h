@@ -55,12 +55,22 @@ class SmallVector {
     [[nodiscard]] bool empty() const { return size() == 0; }
     T& operator[](std::size_t i) { return data()[i]; }
     const T& operator[](std::size_t i) const { return data()[i]; }
+    T& front() { return data()[0]; }
+    const T& front() const { return data()[0]; }
     T& back() { return data()[size() - 1]; }
     const T& back() const { return data()[size() - 1]; }
     T* begin() { return data(); }
     T* end() { return data() + size(); }
     const T* begin() const { return data(); }
     const T* end() const { return data() + size(); }
+
+    template <typename Other>
+    [[nodiscard]] bool operator==(const Other& other) const {
+        if (size() != other.size()) return false;
+        for (std::size_t i = 0; i < size(); ++i)
+            if (!((*this)[i] == other[i])) return false;
+        return true;
+    }
 
   private:
     T* data() { return spill_.empty() ? inline_.data() : spill_.data(); }
