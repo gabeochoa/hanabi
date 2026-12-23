@@ -1818,8 +1818,11 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
     // in, and this copy did not, so a search made the drawn turn shorter
     // than the height every spacer below it was placed from.
     const bool folded = is_folded(m, index, lineCount, isLive);
-    const std::string shown =
-        folded ? first_n_lines(mr.body, textW, kFoldLines) : mr.body;
+    // The measured body itself, unless the fold cuts it. Copying every
+    // visible reply to draw it was a heap string per message per frame.
+    std::string foldedShown;
+    if (folded) foldedShown = first_n_lines(mr.body, textW, kFoldLines);
+    const std::string& shown = folded ? foldedShown : mr.body;
     const float laneTextW = textW;
     // Words held back whole -- a table header without its separator --
     // leave the bubble with nothing to draw, so the thinking row stands
@@ -1834,8 +1837,25 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
             // parts (thinking_parts).
             textW = std::min(laneTextW,
                              thinking_parts(app, activity).textW);
-        } else {
+        } else if (isLive) {
             textW = asst_hug_text_w(shown, laneTextW);
+        } else {
+            // The reader's bubble has memoized its hug for a long time; a
+            // reply re-parsed every line of itself every frame to learn
+            // the same width. Shown text is the source, so a renamed
+            // thread reference or a fold can't be served the old answer.
+            const std::string hugKey =
+                (m.id.empty() ? ("i" + std::to_string(index)) : m.id) +
+                (folded ? "|ahugf" : "|ahug") + zoom_key();
+            if (const auto w = render_cache().hug(hugKey, laneTextW, 0.0f, shown))
+                textW = w->text_w;
+            else {
+                textW = asst_hug_text_w(shown, laneTextW);
+                render_cache().put_hug(hugKey, shown, laneTextW, textW, false,
+                                       -1.0f, textW);
+            }
+        }
+        if (!liveThinking) {
             if (isLive) {
                 // Room for the caret after the last glyph, and for a tool
                 // row under a short reply.

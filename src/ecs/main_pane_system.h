@@ -4057,6 +4057,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         static hanabi::text::TextKeyCache<std::vector<hanabi::run_text::Line>>
             memo(kEntries);
         std::string key = ip.visible;
+        key.reserve(ip.visible.size() + runs.size() * 40);
         for (const auto& run : runs) {
             key += '\0';
             key += run.face;
@@ -4291,7 +4292,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // room goes between those too, as it does between wrapped lines -- but
     // not above a list item, which the reference spaces as a list
     // (MarkdownBlockView's bulletSpacing), not as lines of one paragraph.
-    static float prose_gap_before(bool afterProse, const std::string& line) {
+    static float prose_gap_before(bool afterProse, std::string_view line) {
         if (!afterProse || hanabi::md::is_list_item(line)) return 0.0f;
         return line_gap();
     }
@@ -4332,14 +4333,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // We render the fence markers as ZERO-height (skipped) and the inner lines
     // in a monospace, sunken code style — this keeps every OTHER line's height
     // identical, so the render/measure mirror below stays in lock-step.
-    static bool is_code_fence(const std::string& line) {
+    static bool is_code_fence(std::string_view line) {
         size_t i = 0;
         while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
         return line.compare(i, 3, "```") == 0;
     }
     // Language token after the opening fence (```ts -> "ts"), upper-cased for
     // the block's lang bar; empty if none.
-    static std::string fence_lang(const std::string& line) {
+    static std::string fence_lang(std::string_view line) {
         size_t i = 0;
         while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
         i += 3;  // past ```
@@ -4655,7 +4656,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     // Split a "| a | b | c |" row into trimmed cells (drops the leading/trailing
     // empty cells the outer pipes create).
-    static std::vector<std::string> table_cells(const std::string& line) {
+    static std::vector<std::string> table_cells(std::string_view line) {
         std::vector<std::string> cells;
         std::string cur;
         // Skip a single leading pipe if present.
@@ -4681,7 +4682,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (!cells.empty() && cells.back().empty()) cells.pop_back();
         return cells;
     }
-    static bool is_table_separator(const std::string& line) {
+    static bool is_table_separator(std::string_view line) {
         return hanabi::md_table_ops::is_separator(line);
     }
     // True if the line at `start` begins a table: a pipe row immediately
@@ -4689,13 +4690,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static bool is_table_start(const std::string& body, size_t start) {
         size_t nl = body.find('\n', start);
         if (nl == std::string::npos) return false;  // need a 2nd line
-        std::string l1 = body.substr(start, nl - start);
-        if (l1.find('|') == std::string::npos) return false;
+        const std::string_view view(body);
+        if (view.substr(start, nl - start).find('|') ==
+            std::string_view::npos)
+            return false;
         size_t nl2 = body.find('\n', nl + 1);
-        std::string l2 = body.substr(nl + 1, (nl2 == std::string::npos)
-                                                 ? std::string::npos
-                                                 : nl2 - (nl + 1));
-        return is_table_separator(l2);
+        return is_table_separator(view.substr(
+            nl + 1,
+            nl2 == std::string::npos ? std::string_view::npos
+                                     : nl2 - (nl + 1)));
     }
     // Scan a table starting at `start`; fill `rows` (each a cell vector; row 0
     // is the header, the separator row is skipped) and return the byte offset
@@ -4708,9 +4711,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         while (p <= body.size()) {
             size_t nl = body.find('\n', p);
             size_t end = (nl == std::string::npos) ? body.size() : nl;
-            std::string line = body.substr(p, end - p);
+            const std::string_view line =
+                std::string_view(body).substr(p, end - p);
             // A table ends at the first line with no pipe (or EOF).
-            if (line.find('|') == std::string::npos) break;
+            if (line.find('|') == std::string_view::npos) break;
             if (lineIdx == 1 && is_table_separator(line)) {
                 // The separator row draws nothing; it says how each column
                 // aligns (iss-xxxx).
@@ -4821,28 +4825,28 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // Level 5 and 6 stay body text: four sizes already reach body size, and a
     // fifth step would be a heading nobody can see is one. Returns 0 for
     // "not a heading".
-    static int md_heading_level(const std::string& line) {
+    static int md_heading_level(std::string_view line) {
         size_t i = 0;
         while (i < line.size() && line[i] == '#') ++i;
         if (i == 0 || i > 4) return 0;
         if (i >= line.size() || line[i] != ' ') return 0;
-        if (line.find_first_not_of(' ', i) == std::string::npos) return 0;
+        if (line.find_first_not_of(' ', i) == std::string_view::npos) return 0;
         return static_cast<int>(i);
     }
     // The heading's own text: hashes, the space after them, and a closing run
     // of hashes ("## Text ##") removed. Inline markers are resolved the same
     // way a body line's are, so "## **Done**" is not drawn with its asterisks.
-    static InlineParse md_heading_parse(const std::string& line) {
+    static InlineParse md_heading_parse(std::string_view line) {
         size_t b = line.find_first_not_of('#');
-        if (b == std::string::npos) return {};
+        if (b == std::string_view::npos) return {};
         b = line.find_first_not_of(' ', b);
-        if (b == std::string::npos) return {};
+        if (b == std::string_view::npos) return {};
         size_t e = line.find_last_not_of(" \t");
         while (e > b && line[e] == '#') --e;
         while (e > b && (line[e] == ' ' || line[e] == '\t')) --e;
-        return md_to_spans(std::string_view(line).substr(b, e - b + 1));
+        return md_to_spans(line.substr(b, e - b + 1));
     }
-    static std::string md_heading_text(const std::string& line) {
+    static std::string md_heading_text(std::string_view line) {
         return md_heading_parse(line).visible;
     }
     static float heading_points(int level) {
@@ -4888,7 +4892,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                static_cast<float>(lines) * heading_line_h(level);
     }
     // Measured height of the heading on `line` when wrapped to `textW`.
-    static float heading_seg_h_for(const std::string& line, float textW) {
+    static float heading_seg_h_for(std::string_view line, float textW) {
         const int level = md_heading_level(line);
         return heading_seg_h(
             level, count_styled_lines(md_heading_parse(line), textW,
@@ -4953,7 +4957,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // or a code block, and 10 either side of a rule.
     enum class Seg { None, Prose, Bullet, Ordered, Quote, Rule, Heading, Code, Table, Other };
     static Seg seg_of(const std::string& body, std::size_t start,
-                      const std::string& line) {
+                      std::string_view line) {
         if (line.empty()) return Seg::None;
         if (is_table_start(body, start)) return Seg::Table;
         if (is_code_fence(line)) return Seg::Code;
@@ -4970,7 +4974,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         while (start <= body.size()) {
             const std::size_t nl = body.find('\n', start);
             const std::size_t end = nl == std::string::npos ? body.size() : nl;
-            const std::string line = body.substr(start, end - start);
+            const std::string_view line = std::string_view(body).substr(start, end - start);
             if (!line.empty()) return seg_of(body, start, line);
             if (nl == std::string::npos) break;
             start = nl + 1;
@@ -5353,7 +5357,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         while (start <= body.size()) {
             const std::size_t nl = body.find('\n', start);
             const std::size_t end = nl == std::string::npos ? body.size() : nl;
-            const std::string line = body.substr(start, end - start);
+            const std::string_view line = std::string_view(body).substr(start, end - start);
             if (is_code_fence(line) || is_table_start(body, start) ||
                 hanabi::md_image::parse_line(line) ||
                 hanabi::display_math::block_at(body, start))
@@ -5856,7 +5860,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // — the same call the measure pass makes — and is split between the two
     // elements here, so what this builds occupies exactly what was measured.
     void render_heading(UIContext<InputAction>& ctx, Entity& parent, int seg,
-                        int level, const std::string& source, float blockH,
+                        int level, std::string_view source, float blockH,
                         const std::string& findQuery, int messageIndex,
                         std::size_t findLine, float textW = 0.0f,
                         bool streamCaret = false);

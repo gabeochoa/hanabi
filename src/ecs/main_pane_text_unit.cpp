@@ -411,7 +411,7 @@ float MainPaneSystem::natural_advance_rich(const std::string& body) {
     while (start <= body.size()) {
         const std::size_t nl = body.find('\n', start);
         const std::size_t end = (nl == std::string::npos) ? body.size() : nl;
-        const std::string line = body.substr(start, end - start);
+        const std::string_view line = std::string_view(body).substr(start, end - start);
         if (is_table_start(body, start)) {
             std::vector<std::vector<std::string>> rows;
             start = scan_table(body, start, &rows);
@@ -501,7 +501,7 @@ float MainPaneSystem::rich_body_h(const std::string& bodyIn, float textW,
     while (start <= body.size()) {
         size_t nl = body.find('\n', start);
         size_t end = (nl == std::string::npos) ? body.size() : nl;
-        std::string line = body.substr(start, end - start);
+        const std::string_view line = std::string_view(body).substr(start, end - start);
         // Line spacing's room between two lines of one paragraph
         // (prose_gap_before); every block but a prose line resets it.
         const bool afterProse = prevProse;
@@ -1999,7 +1999,7 @@ void MainPaneSystem::render_thinking_indicator(UIContext<InputAction>& ctx, Enti
 }
 
 void MainPaneSystem::render_heading(UIContext<InputAction>& ctx, Entity& parent, int seg,
-                    int level, const std::string& source, float blockH,
+                    int level, std::string_view source, float blockH,
                     const std::string& findQuery, int messageIndex,
                     std::size_t findLine, float textW,
                     bool streamCaret) {
@@ -2250,7 +2250,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
     while (start <= shown.size()) {
         size_t nl = shown.find('\n', start);
         size_t end = (nl == std::string::npos) ? shown.size() : nl;
-        std::string line = shown.substr(start, end - start);
+        const std::string_view line = std::string_view(shown).substr(start, end - start);
         // Mirrors rich_body_h: the room between two lines of a paragraph.
         const bool afterProse = prevProse;
         prevProse = false;
